@@ -517,3 +517,30 @@ test('cold-start restore marks humans disconnected, re-arms host transfer and sh
   b.tickRoom('SNAP-1', restoredAt + 1);
   assert.equal(b.getMatchState('SNAP-1')!.round, 1);
 });
+
+test('night hides living poses (no "who is awake" leak); prop throws are rate limited per sender', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('SYNC-1', { id: 'a', name: 'A', avatar: '🙂', elo: 1500 }, { villageSize: 4 });
+  for (const id of ['b', 'c', 'd']) mgr.createOrJoinRoom('SYNC-1', { id, name: id, avatar: '🙂', elo: 1500 });
+  assert.equal(
+    mgr.startMatch('SYNC-1', 'a', { customRoles: { a: 'villager', b: 'werewolf', c: 'seer', d: 'villager' } }).ok,
+    true
+  );
+  const pose = { x: 1, y: 0, z: 1, yaw: 0, stance: 'standing' as const, isRoaming: true, crouchBlend: 0, jumpOffset: 0, isGhost: false };
+  assert.equal(mgr.getMatchState('SYNC-1')!.phase, 'night');
+  assert.equal(mgr.updatePlayerPose('SYNC-1', 'b', pose).ok, false, 'awake wolf must not broadcast a pose at night');
+
+  const m = mgr.getMatchState('SYNC-1')!;
+  m.phase = 'day_discussion';
+  assert.equal(mgr.updatePlayerPose('SYNC-1', 'b', pose).ok, true);
+
+  const throwAt = (i: number) =>
+    mgr.recordProp('SYNC-1', { id: `p${i}`, propType: 'tomato', fromPlayerId: 'a', targetPlayerId: 'c', timestamp: Date.now() });
+  const results = Array.from({ length: 10 }, (_, i) => throwAt(i).ok);
+  assert.deepEqual(results.filter(Boolean).length, 4, 'only a short burst of throws per sender is accepted');
+  assert.equal(
+    mgr.recordProp('SYNC-1', { id: 'other', propType: 'rose', fromPlayerId: 'd', targetPlayerId: 'c', timestamp: Date.now() }).ok,
+    true,
+    'another player is not blocked by A spam'
+  );
+});

@@ -3382,7 +3382,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         }
 
         // Throttled broadcast of local player's 3D pose (~12 Hz on change, immediate on state flips, 2s keepalive)
-        if (isMe && !st.isTitleScreen && st.onLocalPlayerPose) {
+        // Living players are asleep at night; the server rejects their poses (anti role-leak), so don't send.
+        if (isMe && !st.isTitleScreen && st.onLocalPlayerPose && !(st.phase === 'night' && p.isAlive)) {
           const nowMs = Date.now();
           const localIsGhost = !p.isAlive;
           const poseX = localIsGhost ? seat.ghostPos.x : seat.currentPos.x;
@@ -4332,6 +4333,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           return (
             <div
               key={p.id}
+              data-testid="player-nameplate"
+              data-player-id={p.id}
               ref={(el) => {
                 labelElsRef.current[idx] = el;
               }}

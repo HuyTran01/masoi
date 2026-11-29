@@ -1,0 +1,96 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Two real browsers in one Online room: does what one player does in 3D reach the other's screen?
+test('Online 3D sync: guest walking and throwing a prop is seen by the host', async ({ browser }) => {
+  test.setTimeout(240_000); // a full night is 6 steps x 20s by design
+  const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const host = await hostCtx.newPage();
+    const guest = await guestCtx.newPage();
+    await Promise.all([host.goto('/'), guest.goto('/')]);
+
+    await host.getByTestId('title-play-online-btn').click();
+    const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+    await guest.getByTestId('title-play-online-btn').click();
+    await guest.getByTestId('lobby-subtab-join').click();
+    await guest.getByTestId('lobby-join-code-input').fill(code);
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await expect(host.getByTestId('lobby-human-count')).toContainText('2');
+    const fill = host.getByTestId('lobby-fill-bots-btn');
+    if (await fill.isVisible()) await fill.click();
+    await host.getByTestId('lobby-start-online-btn').click();
+    for (const p of [host, guest]) {
+      await expect(p.getByTestId('role-card-modal')).toBeVisible({ timeout: 20_000 });
+      await p.getByTestId('role-card-enter-match-btn').click();
+    }
+
+    // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
+    const guestId = await guest.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
+    expect(guestId).toBeTruthy();
+    const isDay = (p: Page) => p.getByTestId('day-discussion-console').isVisible().catch(() => false);
+    const clickers = [
+      'auto-gm-skip-step-btn',
+      'auto-gm-next-step-btn',
+      'blindfold-skip-step-btn',
+      'blindfold-next-step-btn',
+      'skip-skill-cutscene-btn',
+      'gm-announcement-continue-btn',
+      'night-death-continue-btn',
+    ];
+    for (let i = 0; i < 220 && !((await isDay(guest)) && (await isDay(host))); i++) {
+      for (const p of [host, guest]) {
+        for (const id of clickers) {
+          const b = p.getByTestId(id);
+          if (await b.isVisible().catch(() => false)) await b.click({ timeout: 500 }).catch(() => {});
+        }
+      }
+      await host.waitForTimeout(600);
+    }
+    if (!(await isDay(guest))) {
+      const dump = async (p: Page) =>
+        (await p.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 700);
+      console.log('HOST:', await dump(host));
+      console.log('GUEST:', await dump(guest));
+      const ids = async (p: Page) =>
+        p.evaluate(() => [...document.querySelectorAll('[data-testid]')].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getAttribute('data-testid')).join(','));
+      console.log('HOST TESTIDS:', (await ids(host)).slice(0, 900));
+    }
+    test.skip(!(await isDay(guest)), 'could not reach day (guest may have died at night); rerun');
+
+    // Close any dawn modal so keyboard reaches the 3D canvas.
+    for (const p of [host, guest]) await p.keyboard.press('Escape').catch(() => {});
+
+    // 1) Movement: guest walks forward; on the host screen the guest must move RELATIVE to a seated bot
+    //    (the host camera drifts on its own, so absolute screen deltas prove nothing).
+    const plate = host.locator(`[data-testid="player-nameplate"][data-player-id="${guestId}"]`);
+    const ref = host.locator('[data-testid="player-nameplate"][data-player-id^="bot_"]').first();
+    await expect(plate).toBeVisible({ timeout: 10_000 });
+    await expect(ref).toBeVisible({ timeout: 10_000 });
+    const rel = async () => {
+      const [g, r] = await Promise.all([plate.boundingBox(), ref.boundingBox()]);
+      return { x: g!.x - r!.x, y: g!.y - r!.y };
+    };
+    const before = await rel();
+    // WASD is a window keydown listener, so no canvas click is needed (clicking WebGL in headless can hang).
+    await guest.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await guest.keyboard.down('KeyW');
+    await guest.waitForTimeout(1500);
+    await guest.keyboard.up('KeyW');
+    await host.waitForTimeout(1500);
+    const after = await rel();
+    const moved = Math.hypot(after.x - before.x, after.y - before.y);
+    expect(moved, `host saw guest move ${moved.toFixed(1)}px relative to a seated bot`).toBeGreaterThan(10);
+
+    // 2) Prop: guest arms a tomato and throws it at the host; host must see a reaction badge.
+    await guest.getByTestId('toggle-props-popover-btn').click();
+    await guest.getByTestId('prop-btn-tomato').click();
+    const hostId = await host.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
+    await guest.getByTestId(`dock-player-${hostId}`).click();
+    await expect(host.getByTestId('character-prop-reaction').first()).toBeVisible({ timeout: 8_000 });
+  } finally {
+    await hostCtx.close();
+    await guestCtx.close();
+  }
+});

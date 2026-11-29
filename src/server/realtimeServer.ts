@@ -866,12 +866,18 @@ export async function createRealtimeAppServer(
         const meta = socketMeta.get(ws);
         if (!meta || !meta.userId || meta.roomCode !== code) return;
         const nowPose = Date.now();
-        if (!options.disableRateLimits && nowPose - meta.lastPoseAt < 40) return;
-        meta.lastPoseAt = nowPose;
         const poseObj = (msg.pose && typeof msg.pose === 'object' ? msg.pose : msg) as Record<
           string,
           unknown
         >;
+        // Throttle plain movement only; a roaming/stance/ghost flip is the final word and must go through.
+        const prevPose = roomManager.getPlayerPoses(code, nowPose)[meta.userId];
+        const isStateFlip =
+          !prevPose ||
+          prevPose.isRoaming !== Boolean(poseObj.isRoaming) ||
+          prevPose.stance !== poseObj.stance;
+        if (!options.disableRateLimits && !isStateFlip && nowPose - meta.lastPoseAt < 40) return;
+        meta.lastPoseAt = nowPose;
         const res = roomManager.updatePlayerPose(code, meta.userId, {
           x: Number(poseObj.x) || 0,
           y: Number(poseObj.y) || 0,
@@ -922,6 +928,8 @@ export async function createRealtimeAppServer(
         const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
         if (!targetUserId || !msg.signal || typeof msg.signal !== 'object') return;
         const senderChannel = isPlayerDeadInActiveMatch(code, meta.userId) ? 'ghost' : 'living';
+        // Server-side guard for the same rule: no living voice at night.
+        if (senderChannel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return;
         if (meta.voiceChannel !== senderChannel) {
           meta.voiceChannel = senderChannel;
         }

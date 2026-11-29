@@ -167,7 +167,9 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const userPlayer = players.find((p) => p.id === userPlayerId) || players[0];
   const isUserAlive = userPlayer?.isAlive ?? true;
   const voiceChannel: 'living' | 'ghost' = isUserAlive ? 'living' : 'ghost';
-  const isMicOn = controlledMicOn !== undefined ? controlledMicOn : internalMicOn;
+  // Living players sleep at night: an open "living" mic would let anyone talk and reveal who is awake.
+  const isNightMuted = isUserAlive && phase === 'night';
+  const isMicOn = !isNightMuted && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
   const handleToggleMic = () => {
     if (onToggleMic) onToggleMic();
     else setInternalMicOn((m) => !m);

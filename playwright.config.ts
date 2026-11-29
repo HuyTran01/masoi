@@ -7,6 +7,8 @@ export default defineConfig({
     timeout: 15_000,
   },
   fullyParallel: false,
+  // Each test runs several WebGL browsers; parallel files starve each other.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {

@@ -167,6 +167,9 @@ function safeSecretEqual(expected: string, provided?: string): boolean {
  * and integrated server-authoritative 3D match engine.
  */
 /** Client chat ids are only used for echo-dedupe; they must never collide with server-owned ids. */
+const PROP_BURST = 4;
+const PROP_WINDOW_MS = 3000;
+
 export function safeClientChatId(raw: unknown, userId: string): string {
   const id = String(raw || '');
   return /^[A-Za-z0-9_-]{1,64}$/.test(id) && !/^(sys|bot)_/.test(id)
@@ -1270,6 +1273,14 @@ export class RealtimeRoomManager {
       list = [];
       this.recentProps.set(code, list);
     }
+    // Anti-spam: at most PROP_BURST throws per sender per PROP_WINDOW_MS.
+    const nowMs = Date.now();
+    const recentBySender = list.filter(
+      (p) => p.fromPlayerId === event.fromPlayerId && nowMs - p.timestamp < PROP_WINDOW_MS
+    ).length;
+    if (recentBySender >= PROP_BURST) {
+      return { ok: false, error: 'Bạn ném đạo cụ quá nhanh, chờ một chút nhé.' };
+    }
     if (!list.some((p) => p.id === event.id)) {
       list.push({ ...event });
       if (list.length > MAX_RECENT_PROPS) {
@@ -1321,6 +1332,10 @@ export class RealtimeRoomManager {
     const match = this.matchStates.get(code);
     if (match && match.phase !== 'game_over') {
       const mp = match.players.find((p) => p.id === userId);
+      // At night the living are "asleep": relaying head turns / stance changes would reveal who is awake.
+      if (match.phase === 'night' && mp?.isAlive) {
+        return { ok: false, error: 'Ban đêm không đồng bộ chuyển động của người còn sống.' };
+      }
       if (mp && !mp.isAlive) {
         isGhost = true;
         stance = 'ghost';
