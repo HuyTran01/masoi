@@ -2385,6 +2385,75 @@ function detectHumanRoleClaim(message: string): RoleId | null {
   return null;
 }
 
+const ROLE_KEYWORDS: Array<[RoleId, RegExp]> = [
+  ['wolf_pup', /(soi con|wolf pup)/],
+  ['werewolf', /(ma soi|\bsoi\b|werewolf|\bwolf\b)/],
+  ['seer', /(tien tri|\bseer\b)/],
+  ['bodyguard', /(bao ve|bodyguard|\bguard\b)/],
+  ['witch', /(phu thuy|\bwitch\b)/],
+  ['hunter', /(tho san|hunter)/],
+  ['cupid', /(cupid|than tinh yeu)/],
+  ['elder', /(gia lang|\belder\b)/],
+  ['tanner', /(chan doi|tanner)/],
+  ['doppelganger', /(nhan ban|doppel)/],
+  ['villager', /(dan lang|villager)/],
+];
+
+/**
+ * Newbie questions ("tiên tri làm gì", "luật chơi", "tôi nên làm gì", "cảm ơn") answered from
+ * static role data. Returns candidate lines, or null when the message is not a help question.
+ */
+export function answerBeginnerQuestion(
+  folded: string,
+  human: Player | undefined,
+  lang: Language
+): string[] | null {
+  const asksWhat = /(lam gi|la gi|la sao|nhu the nao|the nao|co tac dung|kha nang|what does|what is|how does|how do)/.test(folded);
+  if (asksWhat) {
+    const hit = ROLE_KEYWORDS.find(([, rx]) => rx.test(folded));
+    if (hit && ROLES[hit[0]]) {
+      const r = ROLES[hit[0]];
+      const name = r.name[lang] || r.name.en;
+      return [
+        tr(lang, {
+          vi: `${name}: ${r.description.vi} Mẹo: ${r.guideForNewbie.vi}`,
+          en: `${name}: ${r.description.en} Tip: ${r.guideForNewbie.en}`,
+        }),
+      ];
+    }
+  }
+  if (/(luat choi|luat the nao|cach choi|choi sao|choi nhu nao|how to play|rules?\b)/.test(folded)) {
+    return [
+      tr(lang, {
+        vi: 'Luật gọn: đêm Sói cắn 1 người, các vai đặc biệt dùng kỹ năng; ngày cả làng thảo luận rồi bỏ phiếu treo 1 người. Dân thắng khi hết Sói, Sói thắng khi đông bằng Dân.',
+        en: 'Quick rules: at night the Wolves kill one player and special roles act; by day everyone debates and votes to hang one. Villagers win when all Wolves die; Wolves win once they equal the Villagers.',
+      }),
+    ];
+  }
+  if (human && /(toi nen lam gi|minh nen lam gi|lam gi bay gio|phai lam gi|what should i do|what do i do)/.test(folded)) {
+    const r = ROLES[human.roleId];
+    return [
+      tr(lang, {
+        vi: `Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. ${r ? `Gợi ý vai của bạn: ${r.guideForNewbie.vi}` : ''}`.trim(),
+        en: `Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. ${r ? `For your role: ${r.guideForNewbie.en}` : ''}`.trim(),
+      }),
+    ];
+  }
+  if (/^(cam on|thank|thanks|tks|ty)\b/.test(folded)) {
+    return [
+      tr(lang, { vi: 'Không có gì! Cùng nhau bắt Sói nào.', en: 'Anytime! Let’s catch those Wolves.' }),
+      tr(lang, { vi: 'Có gì cứ hỏi tiếp nhé!', en: 'Ask away if anything’s unclear!' }),
+    ];
+  }
+  if (/^(haha|hihi|kkk|lol|lmao|=\)\)|gg)\b/.test(folded)) {
+    return [
+      tr(lang, { vi: 'Cười vậy thôi chứ ai là Sói vẫn đang ngồi đây đấy 😏', en: 'Laugh all you want — a Wolf is still sitting at this fire 😏' }),
+      tr(lang, { vi: 'Vui thật, nhưng nhớ chốt phiếu cho chuẩn nhé!', en: 'Fun times, but let’s lock a smart vote!' }),
+    ];
+  }
+  return null;
+}
+
 function formatSeatTag(players: Player[], player: Player): string {
   const idx = players.findIndex((p) => p.id === player.id);
   return idx >= 0 ? `${player.name} (#${idx + 1})` : player.name;
@@ -2567,6 +2636,17 @@ export function generateHumanChatResponses(
       ...(extra?.checkResult ? { checkResult: extra.checkResult } : {}),
     });
   };
+
+  // 0. Beginner help (AIML-style keyword -> template). Answered first, then stop: rules are not a debate.
+  const help = answerBeginnerQuestion(folded, humanPlayer, lang);
+  if (help) {
+    const responder =
+      (primaryMentioned && primaryMentioned.isBot ? primaryMentioned : null) ||
+      aliveBots.find((b) => brain.personas[b.id] === 'protector') ||
+      aliveBots[0];
+    pushReply(responder, help, 1300);
+    return replies;
+  }
 
   // 1. Record Human Role Claim & Counter-Claim Pushback
   if (claimedRole) {

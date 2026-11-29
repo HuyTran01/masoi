@@ -15,6 +15,7 @@ import {
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
+  answerBeginnerQuestion,
   adjustPublicSuspicion,
   buildAiChatServerPayload,
 } from './smartAI.ts';
@@ -836,3 +837,31 @@ test('[Wave 2] buildAiChatServerPayload strictly enforces zero-leak (no human ro
   assert.equal(humanEntry?.revealedRole, undefined, 'Living human must have no revealedRole');
 });
 
+
+test('[SmartAI beginner] role/rules/help questions get a teaching answer; game talk does not', () => {
+  const fold = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const seer = answerBeginnerQuestion(fold('Tiên tri làm gì vậy?'), undefined, 'vi');
+  assert.ok(seer && /Tiên Tri/.test(seer[0]));
+  const hunterEn = answerBeginnerQuestion(fold('what does the hunter do'), undefined, 'en');
+  assert.ok(hunterEn && /Hunter/.test(hunterEn[0]));
+  assert.ok(answerBeginnerQuestion(fold('luật chơi thế nào'), undefined, 'vi'));
+  assert.ok(answerBeginnerQuestion(fold('cảm ơn nha'), undefined, 'vi'));
+  // Deduction talk must fall through to the normal debate engine.
+  for (const t of ['ai là sói', 'vote ai', 'mình nghi #3 là sói', 'tôi là tiên tri, soi #2 là sói']) {
+    assert.equal(answerBeginnerQuestion(fold(t), undefined, 'vi'), null, t);
+  }
+});
+
+test('[SmartAI beginner] generateHumanChatResponses answers a rules question with one helper bot', () => {
+  const players = makeRoster([
+    ['u1', 'Bạn', 'villager'],
+    ['b1', 'Minh Hoàng', 'werewolf'],
+    ['b2', 'Thảo My', 'seer'],
+    ['b3', 'Tuấn Kiệt', 'villager'],
+  ]);
+  const rng = makeSeededRng(7);
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', rng);
+  const out = generateHumanChatResponses(brain, 'Phù thủy có tác dụng gì?', players, 1, 'vi', rng);
+  assert.equal(out.length, 1);
+  assert.match(out[0].text, /Phù Thủy/);
+});
