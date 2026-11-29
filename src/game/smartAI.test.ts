@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { ROLES } from './roles';
 import assert from 'node:assert/strict';
 import type { Language, Player, RoleId, StorylineId } from '../types/game.ts';
 import {
@@ -840,15 +841,15 @@ test('[Wave 2] buildAiChatServerPayload strictly enforces zero-leak (no human ro
 
 test('[SmartAI beginner] role/rules/help questions get a teaching answer; game talk does not', () => {
   const fold = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-  const seer = answerBeginnerQuestion(fold('Tiên tri làm gì vậy?'), undefined, 'vi');
+  const seer = answerBeginnerQuestion(fold('Tiên tri làm gì vậy?'), 'vi');
   assert.ok(seer && /Tiên Tri/.test(seer[0]));
-  const hunterEn = answerBeginnerQuestion(fold('what does the hunter do'), undefined, 'en');
+  const hunterEn = answerBeginnerQuestion(fold('what does the hunter do'), 'en');
   assert.ok(hunterEn && /Hunter/.test(hunterEn[0]));
-  assert.ok(answerBeginnerQuestion(fold('luật chơi thế nào'), undefined, 'vi'));
-  assert.ok(answerBeginnerQuestion(fold('cảm ơn nha'), undefined, 'vi'));
+  assert.ok(answerBeginnerQuestion(fold('luật chơi thế nào'), 'vi'));
+  assert.ok(answerBeginnerQuestion(fold('cảm ơn nha'), 'vi'));
   // Deduction talk must fall through to the normal debate engine.
   for (const t of ['ai là sói', 'vote ai', 'mình nghi #3 là sói', 'tôi là tiên tri, soi #2 là sói']) {
-    assert.equal(answerBeginnerQuestion(fold(t), undefined, 'vi'), null, t);
+    assert.equal(answerBeginnerQuestion(fold(t), 'vi'), null, t);
   }
 });
 
@@ -864,4 +865,13 @@ test('[SmartAI beginner] generateHumanChatResponses answers a rules question wit
   const out = generateHumanChatResponses(brain, 'Phù thủy có tác dụng gì?', players, 1, 'vi', rng);
   assert.equal(out.length, 1);
   assert.match(out[0].text, /Phù Thủy/);
+
+  // Public tip must not reveal the human's secret role guide (human is a wolf here).
+  const wolfRoster = players.map((p) => (p.id === 'u1' ? { ...p, roleId: 'werewolf' as const } : p));
+  const tip = generateHumanChatResponses(brain, 'tôi nên làm gì', wolfRoster, 1, 'vi', rng);
+  assert.ok(!tip[0].text.includes(ROLES.werewolf.guideForNewbie.vi));
+
+  // "who is the wolf" must reach the opinion branch and name a seat.
+  const who = generateHumanChatResponses(brain, 'who is the wolf?', players, 1, 'en', rng);
+  assert.ok(who.some((r) => /#\d/.test(r.text)), who.map((r) => r.text).join(' | '));
 });

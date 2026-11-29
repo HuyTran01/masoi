@@ -394,6 +394,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             value={lang}
             onChange={(e) => onChangeLanguage(e.target.value as Language)}
             aria-label="Select Language"
+            name="language"
             data-testid="language-select"
             className="agrou-wood-panel text-[11px] sm:text-xs font-bold rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2 text-[#f6ebd8] focus:outline-none cursor-pointer whitespace-nowrap shrink-0"
           >

@@ -2403,11 +2403,7 @@ const ROLE_KEYWORDS: Array<[RoleId, RegExp]> = [
  * Newbie questions ("tiên tri làm gì", "luật chơi", "tôi nên làm gì", "cảm ơn") answered from
  * static role data. Returns candidate lines, or null when the message is not a help question.
  */
-export function answerBeginnerQuestion(
-  folded: string,
-  human: Player | undefined,
-  lang: Language
-): string[] | null {
+export function answerBeginnerQuestion(folded: string, lang: Language): string[] | null {
   const asksWhat = /(lam gi|la gi|la sao|nhu the nao|the nao|co tac dung|kha nang|what does|what is|how does|how do)/.test(folded);
   if (asksWhat) {
     const hit = ROLE_KEYWORDS.find(([, rx]) => rx.test(folded));
@@ -2430,12 +2426,12 @@ export function answerBeginnerQuestion(
       }),
     ];
   }
-  if (human && /(toi nen lam gi|minh nen lam gi|lam gi bay gio|phai lam gi|what should i do|what do i do)/.test(folded)) {
-    const r = ROLES[human.roleId];
+  // Spoken in public chat by a bot, so it must never depend on the human's secret role.
+  if (/(toi nen lam gi|minh nen lam gi|lam gi bay gio|phai lam gi|what should i do|what do i do)/.test(folded)) {
     return [
       tr(lang, {
-        vi: `Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. ${r ? `Gợi ý vai của bạn: ${r.guideForNewbie.vi}` : ''}`.trim(),
-        en: `Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. ${r ? `For your role: ${r.guideForNewbie.en}` : ''}`.trim(),
+        vi: 'Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. Xem mẹo riêng cho vai của bạn trong thẻ vai hoặc Bách khoa vai trò.',
+        en: 'Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. Your role card and the Role Encyclopedia have role-specific tips.',
       }),
     ];
   }
@@ -2579,7 +2575,7 @@ export function generateHumanChatResponses(
   const isWolfCountQuery =
     /(con may soi|bao nhieu soi|may con soi|how many wolves|wolves left)/i.test(folded);
   const isOpinionQuery =
-    /(thay .* the nao|nghi sao ve|nghi gi ve|ai la soi|nghi ai|vote ai|treo ai|nen vote ai|who is wolf|who should we vote|who to vote|what do you think|your read on|read on)/i.test(
+    /(thay .* the nao|nghi sao ve|nghi gi ve|ai la soi|nghi ai|vote ai|treo ai|nen vote ai|who is wolf|who(?:'s| is) (?:the )?wol(?:f|ves)|who should we vote|who to vote|what do you think|your read on|read on)/i.test(
       folded
     );
   const isSkipPrompt = /\b(skip|bo phieu trang|khong treo|ko treo|hoa phieu|abstain|pass)\b/i.test(folded);
@@ -2638,7 +2634,7 @@ export function generateHumanChatResponses(
   };
 
   // 0. Beginner help (AIML-style keyword -> template). Answered first, then stop: rules are not a debate.
-  const help = answerBeginnerQuestion(folded, humanPlayer, lang);
+  const help = answerBeginnerQuestion(folded, lang);
   if (help) {
     const responder =
       (primaryMentioned && primaryMentioned.isBot ? primaryMentioned : null) ||
