@@ -568,7 +568,8 @@ async function runFullOnlineMatch(options: {
                 },
               });
             }
-            await delay(50);
+            // Poll instead of a fixed 50ms so a busy CI box does not flake.
+            for (let i = 0; i < 40 && deadClient.blockedIllegals < beforeBlocked + 2; i++) await delay(50);
             assert.ok(
               deadClient.blockedIllegals >= beforeBlocked + 2,
               'Dead player main chat & prop throw must both be rejected by server'
