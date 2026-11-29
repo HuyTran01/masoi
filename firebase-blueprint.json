@@ -2,7 +2,7 @@
   "entities": {
     "PlayerAccount": {
       "title": "PlayerAccount",
-      "description": "Public player profile and game statistics stored in Firestore.",
+      "description": "Extensible player profile, avatar preferences, and game statistics stored in Firestore.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -50,6 +50,35 @@
           "type": "integer",
           "description": "Total victories."
         },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Schema version for forward-compatible profile migrations."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short player status bio.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "presenceStatus": {
+          "type": "string",
+          "description": "Last synced player presence state.",
+          "enum": ["online", "in_lobby", "in_match", "offline"]
+        },
+        "mapBiome": {
+          "type": "string",
+          "description": "Preferred 3D village biome.",
+          "enum": ["forest", "frostpeak", "autumn"]
+        },
+        "avatarHat": {
+          "type": "string",
+          "description": "Equipped 3D villager hat identifier.",
+          "enum": ["none", "witch", "crown", "knight", "straw", "antlers", "pirate"]
+        },
+        "cloakColor": {
+          "type": "integer",
+          "description": "RGB hex integer for 3D cloak tint (0..16777215)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -73,6 +102,151 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Directed friend request between two authenticated players.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "senderAvatar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "receiverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "receiverAvatar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "senderId",
+        "receiverId",
+        "senderName",
+        "senderAvatar",
+        "receiverName",
+        "receiverAvatar",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Mutual friendship link keyed by deterministic sorted pair `${userA}__${userB}`.",
+      "type": "object",
+      "properties": {
+        "userA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userA", "userB", "createdAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable match history record owned by a player.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ai_practice", "online", "gm"]
+        },
+        "biome": {
+          "type": "string",
+          "enum": ["forest", "frostpeak", "autumn"]
+        },
+        "roleId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "faction": {
+          "type": "string",
+          "enum": ["villagers", "werewolves", "third_party"]
+        },
+        "won": {
+          "type": "boolean"
+        },
+        "eloDelta": {
+          "type": "integer"
+        },
+        "rounds": {
+          "type": "integer"
+        },
+        "playerCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "biome",
+        "roleId",
+        "faction",
+        "won",
+        "eloDelta",
+        "rounds",
+        "playerCount",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -80,7 +254,25 @@
       "schema": {
         "$ref": "#/entities/PlayerAccount"
       },
-      "description": "Stores public player account profiles, ELO ratings, and match counters."
+      "description": "Stores extensible player account profiles, avatar preferences, ELO ratings, and match counters."
+    },
+    "/friend_requests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/FriendRequest"
+      },
+      "description": "Stores directed friend requests scoped strictly to sender and receiver."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": {
+        "$ref": "#/entities/Friendship"
+      },
+      "description": "Stores mutual friendships scoped strictly to the two participant user IDs."
+    },
+    "/match_records/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/MatchRecord"
+      },
+      "description": "Stores immutable per-player match history entries."
     }
   }
 }

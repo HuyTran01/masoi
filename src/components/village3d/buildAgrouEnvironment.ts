@@ -95,15 +95,42 @@ export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome):
     return h;
   }
 
-  // REDWOOD FOREST CAMP ('forest') & FROSTPEAK ALPINE CAMP ('frostpeak')
-  const forestRing = THREE.MathUtils.smoothstep(r, 12.0, 26.0);
-  let h = forestRing * (0.42 + Math.sin(x * 0.12 + 0.5) * 0.28 + Math.cos(z * 0.12) * 0.25);
+  if (biome === 'frostpeak') {
+    // FROSTPEAK NORDIC CITADEL ('frostpeak'): flat clearing + sunken frozen tarn + stepped jagged glacial peaks
+    const frostRing = THREE.MathUtils.smoothstep(r, 11.8, 23.0);
+    let h = frostRing * (0.65 + Math.cos(x * 0.16) * 0.22 + Math.sin(z * 0.15) * 0.22);
 
-  if (r > 24.0) {
-    const ridgeT = THREE.MathUtils.smoothstep(r, 24.0, 56.0);
-    const undulating = 1.0 + 0.35 * Math.sin(angle * 4.0 + 0.7) + 0.2 * Math.cos(angle * 7.0);
-    const backBoost = z < -14 ? 1.35 : 0.8;
-    h += ridgeT * 5.2 * undulating * backBoost;
+    // Sunken frozen glacial tarn basin on the right-back flank (x ~ 14.5, z ~ -11.5)
+    const distTarn = Math.hypot(x - 14.5, z + 11.5);
+    if (distTarn < 6.4) {
+      const tarnT = 1 - THREE.MathUtils.smoothstep(distTarn, 2.4, 6.4);
+      h = THREE.MathUtils.lerp(h, -0.58, tarnT);
+    }
+
+    // Stepped jagged alpine mountain ridges ringing the polar summit
+    if (r > 21.5) {
+      const peakT = THREE.MathUtils.smoothstep(r, 21.5, 52.0);
+      const jagged =
+        1.0 +
+        0.55 * Math.abs(Math.sin(angle * 5.0 + 0.4)) +
+        0.3 * Math.cos(angle * 9.0 - 0.8);
+      const northWall = z < -10 ? 1.65 : 0.9;
+      const rawPeak = peakT * 7.8 * jagged * northWall;
+      h += Math.floor(rawPeak / 1.4) * 1.15 + (rawPeak % 1.4) * 0.55;
+    }
+
+    return h;
+  }
+
+  // REDWOOD FOREST CAMP ('forest'): gentle mossy forest hollow
+  const forestRing = THREE.MathUtils.smoothstep(r, 12.2, 27.0);
+  let h = forestRing * (0.38 + Math.sin(x * 0.11 + 0.5) * 0.26 + Math.cos(z * 0.11) * 0.24);
+
+  if (r > 25.0) {
+    const ridgeT = THREE.MathUtils.smoothstep(r, 25.0, 56.0);
+    const undulating = 1.0 + 0.32 * Math.sin(angle * 4.0 + 0.7) + 0.18 * Math.cos(angle * 7.0);
+    const backBoost = z < -14 ? 1.25 : 0.78;
+    h += ridgeT * 4.8 * undulating * backBoost;
   }
 
   return h;
@@ -805,6 +832,12 @@ export function buildAgrouEnvironment(
         if (distRiver < 3.1) {
           cVert.lerp(cBank, (1 - distRiver / 3.1) * 0.55);
         }
+      } else if (biome === 'frostpeak') {
+        const distTarn = Math.hypot(vx - 14.5, vz + 11.5);
+        if (distTarn < 5.6) {
+          cTmp.setHex(isDay ? 0x62b6d8 : 0x1e4d6b);
+          cVert.lerp(cTmp, (1 - distTarn / 5.6) * 0.7);
+        }
       }
       if (vy > 3.8 && r > 18) {
         const slopeApprox = Math.abs(
@@ -1037,6 +1070,67 @@ export function buildAgrouEnvironment(
     st.receiveShadow = true;
     campfireGroup.add(st);
   }
+
+  // Distinct Redwood Hearth Detail: Timber Cooking Tripod + Hanging Cast-Iron Cauldron
+  const forestHearthGroup = new THREE.Group();
+  const tripodWoodMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x5c3c22, map: woodGrainTex, roughness: 0.9 })
+  );
+  const cauldronIronMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1e242a, roughness: 0.45, metalness: 0.65 })
+  );
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.048, 2.05, 6)), tripodWoodMat);
+    pole.position.set(Math.cos(a) * 0.56, 0.86, Math.sin(a) * 0.56);
+    pole.rotation.order = 'YXZ';
+    pole.rotation.y = -a + Math.PI / 2;
+    pole.rotation.x = -0.34;
+    forestHearthGroup.add(pole);
+  }
+  const hookChain = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.72, 5)), cauldronIronMat);
+  hookChain.position.y = 1.38;
+  forestHearthGroup.add(hookChain);
+  const cauldronBody = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.24, 10, 8)), cauldronIronMat);
+  cauldronBody.scale.set(1.05, 0.86, 1.05);
+  cauldronBody.position.y = 0.96;
+  forestHearthGroup.add(cauldronBody);
+  const cauldronRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.19, 0.028, 6, 12)), cauldronIronMat);
+  cauldronRim.rotation.x = Math.PI / 2;
+  cauldronRim.position.y = 1.1;
+  forestHearthGroup.add(cauldronRim);
+  campfireGroup.add(forestHearthGroup);
+
+  // Distinct Frostpeak Hearth Detail: Nordic Runic Stone Dais + Forged-Iron Viking Brazier Claws
+  const frostpeakHearthGroup = new THREE.Group();
+  const nordicSlateMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x4c5d70, map: stoneTex, roughness: 0.82, metalness: 0.12 })
+  );
+  const nordicRuneGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.5,
+      roughness: 0.3,
+    })
+  );
+  const brazierBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.08, 1.24, 0.14, 8)), nordicSlateMat);
+  brazierBase.position.y = 0.06;
+  brazierBase.receiveShadow = true;
+  frostpeakHearthGroup.add(brazierBase);
+  const runeRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.95, 0.025, 6, 16)), nordicRuneGlowMat);
+  runeRing.rotation.x = Math.PI / 2;
+  runeRing.position.y = 0.14;
+  frostpeakHearthGroup.add(runeRing);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const claw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.54, 0.12)), cauldronIronMat);
+    claw.position.set(Math.cos(a) * 0.74, 0.32, Math.sin(a) * 0.74);
+    claw.rotation.y = -a;
+    claw.rotation.z = -0.32;
+    frostpeakHearthGroup.add(claw);
+  }
+  campfireGroup.add(frostpeakHearthGroup);
 
   // Glowing ember bed under logs
   const emberBedMat = trackMat(
@@ -1573,6 +1667,416 @@ export function buildAgrouEnvironment(
   if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
   redwoodCampGroup.add(fernInst);
 
+  // 5g. SIGNATURE REDWOOD LANDMARKS: Rustic Ranger Log Cabin, Carved Forest Owl Totem & String Lanterns!
+  const cabinWallMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x6e472b, map: woodGrainTex, roughness: 0.88 })
+  );
+  const cabinRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b2c22, map: woodGrainTex, roughness: 0.92 })
+  );
+  const warmWindowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xff9f1c,
+      emissiveIntensity: 1.55,
+      roughness: 0.25,
+    })
+  );
+
+  // Timber Ranger Log Cabin (back-left vista — unmistakable Redwood architecture!)
+  const rangerCabin = new THREE.Group();
+  const cabinFoundation = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 0.45, 4.2)), hearthStoneMat);
+  cabinFoundation.position.y = 0.22;
+  rangerCabin.add(cabinFoundation);
+  for (let row = 0; row < 6; row++) {
+    const logFront = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.19, 0.2, 5.4, 7)), cabinWallMat);
+    logFront.rotation.z = Math.PI / 2;
+    logFront.position.set(0, 0.62 + row * 0.36, 1.85);
+    rangerCabin.add(logFront);
+    const logBack = logFront.clone();
+    logBack.position.z = -1.85;
+    rangerCabin.add(logBack);
+    const logSideL = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.19, 0.2, 4.2, 7)), cabinWallMat);
+    logSideL.rotation.x = Math.PI / 2;
+    logSideL.position.set(-2.4, 0.62 + row * 0.36, 0);
+    rangerCabin.add(logSideL);
+    const logSideR = logSideL.clone();
+    logSideR.position.x = 2.4;
+    rangerCabin.add(logSideR);
+  }
+  const cabinCore = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.65, 2.25, 3.55)), cabinWallMat);
+  cabinCore.position.y = 1.55;
+  cabinCore.castShadow = !isSoftwareGl;
+  cabinCore.receiveShadow = true;
+  rangerCabin.add(cabinCore);
+  // Gabled timber roof
+  const roofSlopeL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.8, 0.22, 2.75)), cabinRoofMat);
+  roofSlopeL.position.set(0, 3.35, -1.05);
+  roofSlopeL.rotation.x = -0.58;
+  roofSlopeL.castShadow = !isSoftwareGl;
+  rangerCabin.add(roofSlopeL);
+  const roofSlopeR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.8, 0.22, 2.75)), cabinRoofMat);
+  roofSlopeR.position.set(0, 3.35, 1.05);
+  roofSlopeR.rotation.x = 0.58;
+  roofSlopeR.castShadow = !isSoftwareGl;
+  rangerCabin.add(roofSlopeR);
+  // Stone chimney
+  const cabinChimney = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.75, 4.6, 0.75)), hearthStoneMat);
+  cabinChimney.position.set(1.65, 2.55, -1.15);
+  rangerCabin.add(cabinChimney);
+  // Glowing amber cabin windows & plank door
+  const cabinDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 1.72, 0.14)), timberLogMat);
+  cabinDoor.position.set(0, 1.28, 1.98);
+  rangerCabin.add(cabinDoor);
+  for (const wx of [-1.45, 1.45]) {
+    const winFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.88, 0.88, 0.12)), timberLogMat);
+    winFrame.position.set(wx, 1.68, 1.97);
+    rangerCabin.add(winFrame);
+    const winPane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.68, 0.68)), warmWindowMat);
+    winPane.position.set(wx, 1.68, 2.04);
+    rangerCabin.add(winPane);
+  }
+  const cabinX = -13.6;
+  const cabinZ = -13.8;
+  rangerCabin.position.set(cabinX, sampleTerrainHeight(cabinX, cabinZ, 'forest') - 0.12, cabinZ);
+  rangerCabin.rotation.y = 0.74;
+  redwoodCampGroup.add(rangerCabin);
+  redwoodObstacles.push({ kind: 'obb', x: cabinX, z: cabinZ, hx: 2.95, hz: 2.35, rotY: 0.74 });
+
+  // Carved Forest Owl Totem Pole (back-right vista)
+  const owlTotem = new THREE.Group();
+  const totemShaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.44, 4.4, 8)), cabinWallMat);
+  totemShaft.position.y = 2.2;
+  totemShaft.castShadow = !isSoftwareGl;
+  owlTotem.add(totemShaft);
+  const totemWings = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.55, 0.56, 0.18)), timberEndMat);
+  totemWings.position.set(0, 3.2, 0);
+  owlTotem.add(totemWings);
+  for (const ex of [-0.14, 0.14]) {
+    const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.08, 6, 6)), warmWindowMat);
+    eye.position.set(ex, 3.72, 0.34);
+    owlTotem.add(eye);
+  }
+  const totemCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.55, 0.72, 6)), cabinRoofMat);
+  totemCap.position.y = 4.65;
+  owlTotem.add(totemCap);
+  const totemX = 11.4;
+  const totemZ = -12.2;
+  owlTotem.position.set(totemX, sampleTerrainHeight(totemX, totemZ, 'forest') - 0.05, totemZ);
+  owlTotem.rotation.y = -0.72;
+  redwoodCampGroup.add(owlTotem);
+  redwoodObstacles.push({ kind: 'circle', x: totemX, z: totemZ, r: 0.75 });
+
+  // Cozy Campfire Perimeter Lantern Posts (warm golden lantern dots framing the redwood clearing!)
+  const lanternPostCoords = [
+    [-9.2, -7.8],
+    [0.4, -10.8],
+    [9.4, -6.8],
+    [-10.2, 5.2],
+    [9.8, 5.4],
+  ];
+  for (const [lx, lz] of lanternPostCoords) {
+    const postGroup = new THREE.Group();
+    const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.085, 2.75, 6)), timberLogMat);
+    post.position.y = 1.38;
+    postGroup.add(post);
+    const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.52, 0.07, 0.07)), timberLogMat);
+    arm.position.set(0.24, 2.58, 0);
+    postGroup.add(arm);
+    const bulb = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.15, 0)), warmWindowMat);
+    bulb.position.set(0.45, 2.34, 0);
+    postGroup.add(bulb);
+    postGroup.position.set(lx, sampleTerrainHeight(lx, lz, 'forest') - 0.04, lz);
+    postGroup.rotation.y = Math.atan2(-lx, -lz) - Math.PI / 2;
+    redwoodCampGroup.add(postGroup);
+    redwoodObstacles.push({ kind: 'circle', x: lx, z: lz, r: 0.28 });
+  }
+
+  // =========================================================================
+  // 5B. FROSTPEAK NORDIC CITADEL LAYER ('frostpeak' — 100% Distinct World!)
+  // =========================================================================
+  const frostpeakCampGroup = new THREE.Group();
+  scene.add(frostpeakCampGroup);
+  const frostpeakObstacles: EnvObstacle[] = [];
+
+  const snowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xe2eef8, roughness: 0.9, metalness: 0.02 })
+  );
+  const iceBlockMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2e2f7,
+      roughness: 0.36,
+      metalness: 0.08,
+      flatShading: true,
+    })
+  );
+  const glacierCrystalMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.55,
+      roughness: 0.18,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.86,
+      flatShading: true,
+    })
+  );
+  const darkNordicTimberMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b302a, map: woodGrainTex, roughness: 0.88 })
+  );
+  const alpineSpruceMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1e4347, roughness: 0.9, flatShading: true })
+  );
+  const frostRockMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x5c6e80, map: stoneTex, roughness: 0.88, flatShading: true })
+  );
+
+  // 5B-a. Nordic Viking A-Frame Longhouse (back-left focal landmark, snow-drifted roof + crossed dragon beams!)
+  const vikingLonghouse = new THREE.Group();
+  const lhBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 0.5, 4.4)), frostRockMat);
+  lhBase.position.y = 0.25;
+  vikingLonghouse.add(lhBase);
+  const lhWalls = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.2, 1.95, 3.8)), darkNordicTimberMat);
+  lhWalls.position.y = 1.45;
+  lhWalls.castShadow = !isSoftwareGl;
+  lhWalls.receiveShadow = true;
+  vikingLonghouse.add(lhWalls);
+  // Steep snow-covered A-frame roof
+  const lhRoofL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.0, 0.28, 3.45)), snowMat);
+  lhRoofL.position.set(0, 3.42, -1.12);
+  lhRoofL.rotation.x = -0.78;
+  lhRoofL.castShadow = !isSoftwareGl;
+  vikingLonghouse.add(lhRoofL);
+  const lhRoofR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.0, 0.28, 3.45)), snowMat);
+  lhRoofR.position.set(0, 3.42, 1.12);
+  lhRoofR.rotation.x = 0.78;
+  lhRoofR.castShadow = !isSoftwareGl;
+  vikingLonghouse.add(lhRoofR);
+  // Iconic crossed Nordic gable beams at both ends
+  for (const gx of [-3.32, 3.32]) {
+    for (const dir of [-1, 1]) {
+      const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 1.85, 0.16)), darkNordicTimberMat);
+      beam.position.set(gx, 4.75, dir * 0.34);
+      beam.rotation.x = dir * 0.56;
+      vikingLonghouse.add(beam);
+    }
+  }
+  // Viking wooden shields mounted along the eaves + glowing hearth windows
+  const shieldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65, metalness: 0.2 }));
+  for (const sx of [-2.1, -0.7, 0.7, 2.1]) {
+    const shield = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 10)), shieldMat);
+    shield.rotation.x = Math.PI / 2;
+    shield.position.set(sx, 1.62, 1.96);
+    vikingLonghouse.add(shield);
+  }
+  const lhDoorGlow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.15, 1.62)), warmWindowMat);
+  lhDoorGlow.position.set(0, 1.25, 1.94);
+  vikingLonghouse.add(lhDoorGlow);
+  for (const wx of [-2.15, 2.15]) {
+    const win = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.75, 0.62)), warmWindowMat);
+    win.position.set(wx, 2.25, 1.93);
+    vikingLonghouse.add(win);
+  }
+  // Hanging icy icicles along front eave
+  for (let ic = 0; ic < 9; ic++) {
+    const icicle = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.06, 0.42 + (ic % 3) * 0.14, 5)), glacierCrystalMat);
+    icicle.rotation.x = Math.PI;
+    icicle.position.set(-2.8 + ic * 0.7, 2.08, 2.26);
+    vikingLonghouse.add(icicle);
+  }
+  const lhX = -12.8;
+  const lhZ = -14.2;
+  vikingLonghouse.position.set(lhX, sampleTerrainHeight(lhX, lhZ, 'frostpeak') - 0.1, lhZ);
+  vikingLonghouse.rotation.y = 0.68;
+  frostpeakCampGroup.add(vikingLonghouse);
+  frostpeakObstacles.push({ kind: 'obb', x: lhX, z: lhZ, hx: 3.6, hz: 2.35, rotY: 0.68 });
+
+  // 5B-b. Two Packed-Ice Domed Igloos with warm doorway glow (completely different from canvas tents!)
+  const iglooSpecs = [
+    { x: 13.4, z: 9.2, rotY: -2.42, scale: 1.05 },
+    { x: -14.2, z: 8.6, rotY: 2.32, scale: 0.96 },
+  ];
+  for (const ig of iglooSpecs) {
+    const igloo = new THREE.Group();
+    const dome = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(2.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+      iceBlockMat
+    );
+    dome.castShadow = !isSoftwareGl;
+    dome.receiveShadow = true;
+    igloo.add(dome);
+    // Ice-block rib rings
+    for (const ry of [0.55, 1.15, 1.65]) {
+      const ringR = Math.sqrt(Math.max(0.1, 2.15 * 2.15 - ry * ry)) + 0.03;
+      const rib = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(ringR, 0.045, 5, 14)), snowMat);
+      rib.rotation.x = Math.PI / 2;
+      rib.position.y = ry;
+      igloo.add(rib);
+    }
+    const tunnel = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.88, 0.96, 1.65, 8, 1, false, 0, Math.PI)),
+      iceBlockMat
+    );
+    tunnel.rotation.z = Math.PI / 2;
+    tunnel.rotation.y = Math.PI / 2;
+    tunnel.position.set(0, 0.02, 1.95);
+    igloo.add(tunnel);
+    const doorGlow = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.68, 8)), warmWindowMat);
+    doorGlow.position.set(0, 0.58, 2.18);
+    igloo.add(doorGlow);
+    igloo.scale.setScalar(ig.scale);
+    igloo.position.set(ig.x, sampleTerrainHeight(ig.x, ig.z, 'frostpeak') - 0.08, ig.z);
+    igloo.rotation.y = ig.rotY;
+    frostpeakCampGroup.add(igloo);
+    frostpeakObstacles.push({ kind: 'circle', x: ig.x, z: ig.z, r: 2.45 * ig.scale });
+  }
+
+  // 5B-c. 4 Towering Faceted Runic Ice Monoliths / Glacier Spires ringing the frostpeak camp!
+  const monolithSpecs = [
+    { x: -15.6, z: -2.2, h: 6.2, r: 1.05, rotY: 0.4 },
+    { x: 15.6, z: -1.4, h: 5.8, r: 0.98, rotY: -0.6 },
+    { x: 5.4, z: -15.8, h: 7.4, r: 1.25, rotY: 0.9 },
+    { x: -4.2, z: -16.8, h: 6.6, r: 1.12, rotY: 1.5 },
+  ];
+  for (const ms of monolithSpecs) {
+    const mg = new THREE.Group();
+    const baseRock = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(ms.r * 1.45, 0)), frostRockMat);
+    baseRock.scale.set(1.2, 0.55, 1.2);
+    baseRock.position.y = 0.35;
+    mg.add(baseRock);
+    const mainSpire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(ms.r, ms.h, 5)), glacierCrystalMat);
+    mainSpire.position.y = ms.h * 0.5;
+    mainSpire.castShadow = !isSoftwareGl;
+    mg.add(mainSpire);
+    const sideShard = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(ms.r * 0.58, ms.h * 0.58, 5)), iceBlockMat);
+    sideShard.position.set(ms.r * 0.72, ms.h * 0.26, 0.25);
+    sideShard.rotation.z = -0.26;
+    mg.add(sideShard);
+    const runeBand = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(ms.r * 0.74, 0.045, 5, 10)), nordicRuneGlowMat);
+    runeBand.rotation.x = Math.PI / 2;
+    runeBand.position.y = ms.h * 0.36;
+    mg.add(runeBand);
+    mg.position.set(ms.x, sampleTerrainHeight(ms.x, ms.z, 'frostpeak') - 0.15, ms.z);
+    mg.rotation.y = ms.rotY;
+    frostpeakCampGroup.add(mg);
+    frostpeakObstacles.push({ kind: 'circle', x: ms.x, z: ms.z, r: ms.r * 1.35 });
+  }
+
+  // 5B-d. Sunken Frozen Glacial Tarn (Sparkling Turquoise Ice Pond at x=14.5, z=-11.5)
+  const frozenTarnMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5ec8e8,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.32,
+      roughness: 0.12,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.9,
+    })
+  );
+  const frozenTarn = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(4.5, 18)), frozenTarnMat);
+  frozenTarn.rotation.x = -Math.PI / 2;
+  frozenTarn.position.set(14.5, -0.34, -11.5);
+  frostpeakCampGroup.add(frozenTarn);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    const rx = 14.5 + Math.cos(a) * 4.55;
+    const rz = -11.5 + Math.sin(a) * 4.55;
+    const iceBoulder = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(0.75 + (i % 3) * 0.25, 0)), frostRockMat);
+    iceBoulder.scale.set(1.2, 0.75, 1.0);
+    iceBoulder.position.set(rx, sampleTerrainHeight(rx, rz, 'frostpeak') + 0.18, rz);
+    frostpeakCampGroup.add(iceBoulder);
+  }
+
+  // 5B-e. Snow-Mantled Conical Alpine Spruces (36 crisp tiered snow-covered pines — totally different from Redwoods!)
+  const SPRUCE_COUNT = 36;
+  const spruceTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.32, 3.2, 6));
+  const spruceTierGeo = trackGeo(new THREE.ConeGeometry(2.1, 3.2, 6));
+  const spruceSnowCapGeo = trackGeo(new THREE.ConeGeometry(1.72, 1.55, 6));
+  const spruceTrunkInst = new THREE.InstancedMesh(spruceTrunkGeo, darkNordicTimberMat, SPRUCE_COUNT);
+  const spruceFoliageInst = new THREE.InstancedMesh(spruceTierGeo, alpineSpruceMat, SPRUCE_COUNT * 3);
+  const spruceSnowInst = new THREE.InstancedMesh(spruceSnowCapGeo, snowMat, SPRUCE_COUNT * 3);
+  for (let i = 0; i < SPRUCE_COUNT; i++) {
+    const ang = (i / SPRUCE_COUNT) * Math.PI * 2 + (hash2(i, 4.1) - 0.5) * 0.14;
+    const r = i < 16 ? 19.8 + hash2(i, 7.3) * 4.8 : 26.5 + hash2(i, 2.9) * 11.0;
+    const sx = Math.cos(ang) * r;
+    const sz = Math.sin(ang) * r;
+    const sy = sampleTerrainHeight(sx, sz, 'frostpeak');
+    const sc = 0.85 + hash2(i, 5.7) * 0.52;
+    dummy.position.set(sx, sy + 1.4 * sc, sz);
+    dummy.rotation.set(0, hash2(i, 8.1) * Math.PI * 2, 0);
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    spruceTrunkInst.setMatrixAt(i, dummy.matrix);
+    for (let t = 0; t < 3; t++) {
+      const ty = sy + (2.3 + t * 1.95) * sc;
+      const ts = sc * (1.12 - t * 0.24);
+      dummy.position.set(sx, ty, sz);
+      dummy.rotation.set(0, hash2(i, t + 3) * Math.PI, 0);
+      dummy.scale.set(ts, ts, ts);
+      dummy.updateMatrix();
+      spruceFoliageInst.setMatrixAt(i * 3 + t, dummy.matrix);
+
+      dummy.position.set(sx, ty + 0.72 * ts, sz);
+      dummy.scale.set(ts * 0.94, ts * 0.85, ts * 0.94);
+      dummy.updateMatrix();
+      spruceSnowInst.setMatrixAt(i * 3 + t, dummy.matrix);
+    }
+  }
+  spruceTrunkInst.instanceMatrix.needsUpdate = true;
+  spruceFoliageInst.instanceMatrix.needsUpdate = true;
+  spruceSnowInst.instanceMatrix.needsUpdate = true;
+  frostpeakCampGroup.add(spruceTrunkInst, spruceFoliageInst, spruceSnowInst);
+
+  // 5B-f. Wooden Polar Expedition Sled + Crossed Skis near foreground edge
+  const polarSled = new THREE.Group();
+  for (const rz of [-0.45, 0.45]) {
+    const runner = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 0.08, 0.1)), darkNordicTimberMat);
+    runner.position.set(0, 0.12, rz);
+    polarSled.add(runner);
+  }
+  const sledBed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.1, 1.05)), cabinWallMat);
+  sledBed.position.y = 0.34;
+  polarSled.add(sledBed);
+  const sledCrate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.62, 0.78)), barrelWoodMat);
+  sledCrate.position.set(-0.25, 0.7, 0);
+  polarSled.add(sledCrate);
+  polarSled.position.set(4.6, sampleTerrainHeight(4.6, 12.8, 'frostpeak'), 12.8);
+  polarSled.rotation.y = -0.58;
+  frostpeakCampGroup.add(polarSled);
+  frostpeakObstacles.push({ kind: 'obb', x: 4.6, z: 12.8, hx: 1.25, hz: 0.62, rotY: -0.58 });
+
+  // 5B-g. Curved Shimmering Aurora Borealis Sky Ribbons (signature Frostpeak sky magic!)
+  const auroraGroup = new THREE.Group();
+  const auroraMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; baseY: number }> = [];
+  const auroraSpecs = [
+    { radius: 44, y: 20.5, arc: Math.PI * 0.72, start: -Math.PI * 0.86, color: 0x34d399, h: 6.2, phase: 0.0 },
+    { radius: 48, y: 23.2, arc: Math.PI * 0.66, start: -Math.PI * 0.78, color: 0x38bdf8, h: 5.5, phase: 1.7 },
+    { radius: 41, y: 18.6, arc: Math.PI * 0.54, start: -Math.PI * 0.64, color: 0xa78bfa, h: 4.4, phase: 3.1 },
+  ];
+  for (const au of auroraSpecs) {
+    const auGeo = trackGeo(
+      new THREE.CylinderGeometry(au.radius, au.radius * 1.04, au.h, 28, 1, true, au.start, au.arc)
+    );
+    const auMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: au.color,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+      })
+    );
+    const auMesh = new THREE.Mesh(auGeo, auMat);
+    auMesh.position.y = au.y;
+    auroraGroup.add(auMesh);
+    auroraMeshes.push({ mesh: auMesh, mat: auMat, phase: au.phase, baseY: au.y });
+  }
+  frostpeakCampGroup.add(auroraGroup);
+
   // =========================================================================
   // 6. RIVERSIDE MEADOW LAYER ('autumn' — Matches Images 1 & 3!)
   // =========================================================================
@@ -1828,32 +2332,22 @@ export function buildAgrouEnvironment(
       repositionGrassForBiome(biomeKey, isDay);
       updateSkyDomeColors(biomeKey, isDay, isNightBlindfolded);
 
-      // Show Redwood Camp for 'forest' & 'frostpeak'; show Riverside Meadow for 'autumn'
-      redwoodCampGroup.visible = biomeKey !== 'autumn';
+      // Each of the 3 biomes now has its own dedicated architectural camp group & central hearth props!
+      redwoodCampGroup.visible = biomeKey === 'forest';
+      frostpeakCampGroup.visible = biomeKey === 'frostpeak';
       meadowCampGroup.visible = biomeKey === 'autumn';
+      forestHearthGroup.visible = biomeKey === 'forest';
+      frostpeakHearthGroup.visible = biomeKey === 'frostpeak';
 
-      // Frostpeak snow tint on canopies, rocks & ferns (matte alpine snow with zero glare!)
-      if (biomeKey === 'frostpeak') {
-        redwoodCanopyMat.color.setHex(isDay ? 0x547587 : 0x243b48);
-        redwoodCanopyHiMat.color.setHex(isDay ? 0xa5bfd1 : 0x536e86);
-        mossCapMat.color.setHex(isDay ? 0xb9cddc : 0x5a738a);
-        fernMat.color.setHex(isDay ? 0x9ab3c4 : 0x4f697d);
-        for (let fi = 0; fi < FERN_COUNT; fi++) {
-          cTmp.setHex(fi % 2 === 0 ? 0xaec5d6 : 0x7c9cb0);
-          fernInst.setColorAt(fi, cTmp);
-        }
-        if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
-      } else {
-        redwoodCanopyMat.color.setHex(isDay ? 0x22462d : 0x102218);
-        redwoodCanopyHiMat.color.setHex(isDay ? 0x33633c : 0x1b3624);
-        mossCapMat.color.setHex(isDay ? 0x4c7c32 : 0x233c1b);
-        fernMat.color.setHex(0xffffff);
-        for (let fi = 0; fi < FERN_COUNT; fi++) {
-          cTmp.setHex(fi % 3 === 0 ? 0x67a832 : fi % 3 === 1 ? 0x4f8e2c : 0x3f7a26);
-          fernInst.setColorAt(fi, cTmp);
-        }
-        if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
-      }
+      // Day/Night shading on Redwood & Frostpeak materials
+      redwoodCanopyMat.color.setHex(isDay ? 0x22462d : 0x102218);
+      redwoodCanopyHiMat.color.setHex(isDay ? 0x33633c : 0x1b3624);
+      mossCapMat.color.setHex(isDay ? 0x4c7c32 : 0x233c1b);
+      alpineSpruceMat.color.setHex(isDay ? 0x245158 : 0x10262b);
+      snowMat.color.setHex(isDay ? 0xe2eef8 : 0x7a96b2);
+      iceBlockMat.color.setHex(isDay ? 0xc2e2f7 : 0x5c85a6);
+      glacierCrystalMat.emissiveIntensity = isDay ? 0.52 : 1.05;
+      warmWindowMat.emissiveIntensity = isDay ? 1.15 : 2.15;
 
       riverMat.color.setHex(isDay ? 0x8fd0f2 : 0x26527d);
       particleMat.color.setHex(AGROU_BIOMES[biomeKey].ambientParticleColor);
@@ -1876,6 +2370,16 @@ export function buildAgrouEnvironment(
       }
     }
 
+    // Animate Aurora Borealis sky ribbons in Frostpeak
+    if (frostpeakCampGroup.visible) {
+      for (const au of auroraMeshes) {
+        au.mesh.rotation.y = Math.sin(elapsed * 0.16 + au.phase) * 0.12;
+        au.mesh.position.y = au.baseY + Math.sin(elapsed * 0.45 + au.phase) * 0.65;
+        const baseOp = isDay ? 0.14 : 0.34;
+        au.mat.opacity = baseOp + Math.sin(elapsed * 0.9 + au.phase) * 0.06;
+      }
+    }
+
     // Smooth animated river flow & shimmer drift in Riverside Meadow
     if (meadowCampGroup.visible) {
       waterRippleTex.offset.x = (elapsed * 0.085) % 1;
@@ -1890,15 +2394,17 @@ export function buildAgrouEnvironment(
     // When blindfolded asleep at night, hide distant camp scenery so ONLY the glowing campfire embers shine in darkness!
     if (isNightBlindfolded) {
       redwoodCampGroup.visible = false;
+      frostpeakCampGroup.visible = false;
       meadowCampGroup.visible = false;
       grassInst.visible = false;
       flowerInst.visible = false;
       pebbleInst.visible = false;
       leafInst.visible = false;
     } else {
-      redwoodCampGroup.visible = biomeKey !== 'autumn';
+      redwoodCampGroup.visible = biomeKey === 'forest';
+      frostpeakCampGroup.visible = biomeKey === 'frostpeak';
       meadowCampGroup.visible = biomeKey === 'autumn';
-      grassInst.visible = true;
+      grassInst.visible = biomeKey !== 'frostpeak';
       flowerInst.visible = biomeKey !== 'frostpeak';
       pebbleInst.visible = true;
       leafInst.visible = biomeKey !== 'frostpeak';
@@ -2091,7 +2597,11 @@ export function buildAgrouEnvironment(
   });
 
   const getObstacles = (biome: AgrouMapBiome): readonly EnvObstacle[] =>
-    biome === 'autumn' ? meadowObstacles : redwoodObstacles;
+    biome === 'autumn'
+      ? meadowObstacles
+      : biome === 'frostpeak'
+      ? frostpeakObstacles
+      : redwoodObstacles;
 
   const dispose = () => {
     for (const g of disposableGeos) g.dispose();

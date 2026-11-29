@@ -364,3 +364,127 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
   );
 });
 
+test('3D pose sync clamps coordinates, enforces authoritative isGhost, and hides ghosts from living viewers', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_700_800_000_000;
+
+  mgr.createOrJoinRoom('POSE-1', { id: 'u_host', name: 'Host', avatar: '👑', elo: 1600 }, { villageSize: 5 });
+  mgr.createOrJoinRoom('POSE-1', { id: 'u_wolf', name: 'Wolf', avatar: '🐺', elo: 1550 });
+  mgr.createOrJoinRoom('POSE-1', { id: 'u_seer', name: 'Seer', avatar: '🔮', elo: 1550 });
+  mgr.createOrJoinRoom('POSE-1', { id: 'u_ghost1', name: 'Ghost 1', avatar: '👻', elo: 1500 });
+  mgr.createOrJoinRoom('POSE-1', { id: 'u_ghost2', name: 'Ghost 2', avatar: '💀', elo: 1500 });
+
+  assert.equal(
+    mgr.startMatch('POSE-1', 'u_host', {
+      now: t0,
+      customRoles: {
+        u_host: 'villager',
+        u_wolf: 'werewolf',
+        u_seer: 'seer',
+        u_ghost1: 'villager',
+        u_ghost2: 'villager',
+      },
+    }).ok,
+    true
+  );
+
+  // Kill u_ghost1 on Night 1 -> Dawn
+  mgr.submitNightAction('POSE-1', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_ghost1' }, t0 + 100);
+  mgr.submitNightAction('POSE-1', 'u_wolf', { actionType: 'confirm_done' }, t0 + 120);
+  mgr.submitNightAction('POSE-1', 'u_seer', { actionType: 'confirm_done' }, t0 + 150);
+  assert.equal(mgr.getMatchState('POSE-1')?.phase, 'day_discussion');
+
+  // Living player updates pose with out-of-bounds coordinates -> clamped safely
+  const livingPoseRes = mgr.updatePlayerPose(
+    'POSE-1',
+    'u_host',
+    { x: 999, y: -50, z: -999, yaw: 1.2, stance: 'standing', isRoaming: true, isGhost: true },
+    t0 + 200
+  );
+  assert.equal(livingPoseRes.ok, true);
+  if (livingPoseRes.ok) {
+    assert.equal(livingPoseRes.pose.x, 30);
+    assert.equal(livingPoseRes.pose.z, -30);
+    assert.equal(livingPoseRes.pose.y, -4);
+    // Authoritative server forces isGhost=false for living player
+    assert.equal(livingPoseRes.pose.isGhost, false);
+  }
+
+  // Dead player tries to spoof isGhost=false -> server forces isGhost=true
+  const ghostPoseRes = mgr.updatePlayerPose(
+    'POSE-1',
+    'u_ghost1',
+    { x: 4.5, y: 3.2, z: -2.1, yaw: 0.5, stance: 'ghost', isGhost: false },
+    t0 + 250
+  );
+  assert.equal(ghostPoseRes.ok, true);
+  if (ghostPoseRes.ok) {
+    assert.equal(ghostPoseRes.pose.isGhost, true);
+  }
+
+  // Living viewer MUST NOT see dead ghost poses
+  assert.equal(mgr.canViewerSeeGhosts('POSE-1', 'u_seer'), false);
+  const livingViewPoses = mgr.getPlayerPosesForViewer('POSE-1', 'u_seer', t0 + 300);
+  assert.ok(livingViewPoses['u_host'], 'living viewer sees living peers');
+  assert.equal(livingViewPoses['u_ghost1'], undefined, 'living viewer must NEVER receive ghost poses');
+
+  // Dead ghost viewer CAN see both living players and other ghosts
+  assert.equal(mgr.canViewerSeeGhosts('POSE-1', 'u_ghost1'), true);
+  const ghostViewPoses = mgr.getPlayerPosesForViewer('POSE-1', 'u_ghost1', t0 + 300);
+  assert.ok(ghostViewPoses['u_host']);
+  assert.ok(ghostViewPoses['u_ghost1']);
+});
+
+test('host migration updates match.players.isHost and disconnect grace tick promotes new host or closes empty rooms', () => {
+  const mgr = new RealtimeRoomManager({
+    hostDisconnectGraceMs: 15_000,
+    participantDisconnectGraceMs: 25_000,
+    emptyMatchGraceMs: 60_000,
+  });
+  const t0 = 1_700_900_000_000;
+
+  const created = mgr.createOrJoinRoom('MIG-1', { id: 'h1', name: 'Original Host', avatar: '👑', elo: 1650 }, { villageSize: 4 });
+  assert.equal(created.ok, true);
+  const v1 = created.ok ? created.room.version ?? 0 : 0;
+  mgr.createOrJoinRoom('MIG-1', { id: 'h2', name: 'Next Host', avatar: '🔮', elo: 1580 });
+  mgr.fillBots('MIG-1', 'h1');
+  assert.equal(mgr.startMatch('MIG-1', 'h1', { now: t0 }).ok, true);
+
+  const afterStart = mgr.getRoom('MIG-1')!;
+  assert.ok((afterStart.version ?? 0) > v1, 'room version must increase monotonically');
+
+  // Host disconnects during match -> stays host briefly inside grace window
+  mgr.leaveRoom('MIG-1', 'h1', { isDisconnect: true, now: t0 + 1000 });
+  assert.equal(mgr.getRoom('MIG-1')?.hostId, 'h1');
+
+  // Tick past host disconnect grace (15s) -> promotes h2 and syncs match.players isHost!
+  const tick1 = mgr.tickRoom('MIG-1', t0 + 25_000);
+  assert.equal(tick1.changed, true);
+  assert.equal(tick1.hostChanged?.newHostId, 'h2');
+  assert.equal(tick1.hostChanged?.reason, 'disconnected');
+
+  const roomAfter = mgr.getRoom('MIG-1')!;
+  assert.equal(roomAfter.hostId, 'h2');
+  assert.equal(roomAfter.participants.find((p) => p.id === 'h2')?.isHost, true);
+  const matchAfter = mgr.getMatchState('MIG-1')!;
+  assert.equal(matchAfter.players.find((p) => p.id === 'h2')?.isHost, true);
+  assert.equal(matchAfter.players.find((p) => p.id === 'h1')?.isHost, false);
+
+  // Now remaining human h2 also disconnects -> past emptyMatchGraceMs (60s) -> room is deleted cleanly!
+  mgr.leaveRoom('MIG-1', 'h2', { isDisconnect: true, now: t0 + 30_000 });
+  const tick2 = mgr.tickRoom('MIG-1', t0 + 120_000);
+  assert.equal(tick2.deleted, true);
+  assert.ok(tick2.closedReason);
+  assert.equal(mgr.getRoom('MIG-1'), null);
+});
+
+test('listAllRoomCodes returns all active rooms beyond the 24-room lobby display cap', () => {
+  const mgr = new RealtimeRoomManager();
+  for (let i = 0; i < 30; i++) {
+    mgr.createOrJoinRoom(`BULK-${i + 1}`, { id: `u_${i}`, name: `User ${i}`, avatar: '🐺', elo: 1500 });
+  }
+  assert.equal(mgr.listOpenRooms().length, 24);
+  assert.equal(mgr.listAllRoomCodes().length, 30);
+});
+
+

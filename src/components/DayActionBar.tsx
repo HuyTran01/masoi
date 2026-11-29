@@ -22,6 +22,7 @@ interface DayActionBarProps {
   canAdvancePhase?: boolean;
   onStartDayVoting: () => void;
   onResolveDayVoting: () => void;
+  onSelectPlayer?: (playerId: string) => void;
   onVoteCampfireAbstain?: () => void;
   onClearVote?: () => void;
   onReopenGMAnnouncement?: () => void;
@@ -44,6 +45,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   canAdvancePhase = true,
   onStartDayVoting,
   onResolveDayVoting,
+  onSelectPlayer,
   onVoteCampfireAbstain,
   onClearVote,
   onReopenGMAnnouncement,
@@ -226,7 +228,58 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           </div>
         </div>
 
-        {/* Live Transparent Vote Breakdown (Shows Mayor x2 weight + Campfire Abstentions) */}
+        {/* Quick-Vote Clickable Living Players List (Vote directly from the visible player list!) */}
+        {me.isAlive && onSelectPlayer && (
+          <div
+            data-testid="day-voting-player-list"
+            className="flex flex-wrap items-center gap-1 pt-0.5"
+          >
+            {players.map((p, idx) => {
+              if (!p.isAlive) return null;
+              const isSelf = p.id === me.id;
+              const isSelected = selectedTargetId === p.id;
+              const count = mayorTally.counts[p.id] ?? 0;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid={`vote-list-player-${p.id}`}
+                  disabled={isSelf}
+                  onClick={() => {
+                    if (!isSelf) onSelectPlayer(p.id);
+                  }}
+                  title={
+                    isSelf
+                      ? lang === 'vi'
+                        ? 'Không thể tự bỏ phiếu cho bản thân'
+                        : 'Cannot vote for yourself'
+                      : lang === 'vi'
+                      ? `Bấm để bỏ phiếu loại ${p.name}`
+                      : `Click to vote out ${p.name}`
+                  }
+                  className={`px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold flex items-center gap-1 transition-colors ${
+                    isSelf
+                      ? 'bg-[#1a110a]/70 border-[#4d3522] text-[#9b8267] opacity-65 cursor-not-allowed'
+                      : isSelected
+                      ? 'bg-[#9e2b25] border-[#fca5a5] text-white shadow cursor-pointer'
+                      : 'bg-[#25180f] hover:bg-[#3a2417] border-[#785334] hover:border-[#f5b82e] text-[#f6ebd8] cursor-pointer'
+                  }`}
+                >
+                  <span className="font-mono text-[#f5b82e] text-[9px]">#{idx + 1}</span>
+                  <span>{p.avatar}</span>
+                  <span className="max-w-[82px] truncate">{p.name}</span>
+                  {count > 0 && (
+                    <span className="px-1 rounded bg-[#b83227] text-white font-mono text-[9px]">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Live Transparent Vote Breakdown (Clickable rows + Shows Mayor x2 weight + Campfire Abstentions) */}
         {(voteEntries.length > 0 || mayorTally.abstainCount > 0) && (
           <div
             data-testid="live-vote-breakdown"
@@ -234,12 +287,31 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           >
             {voteEntries.map((entry) => {
               const isMyTarget = selectedTargetId === entry.playerId;
+              const targetAlive = players.find((p) => p.id === entry.playerId)?.isAlive !== false;
+              const canClickVoteRow = Boolean(
+                me.isAlive && onSelectPlayer && targetAlive && entry.playerId !== me.id
+              );
               return (
                 <div
                   key={entry.playerId}
+                  role={canClickVoteRow ? 'button' : undefined}
+                  tabIndex={canClickVoteRow ? 0 : undefined}
                   data-testid={`live-vote-row-${entry.playerId}`}
-                  className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-snug rounded-lg px-2 py-1 ${
-                    isMyTarget ? 'bg-[#5c1d16] border border-[#f97316]/60' : 'bg-[#24180f]/60'
+                  onClick={() => {
+                    if (canClickVoteRow) onSelectPlayer!(entry.playerId);
+                  }}
+                  onKeyDown={(e) => {
+                    if (canClickVoteRow && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onSelectPlayer!(entry.playerId);
+                    }
+                  }}
+                  className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-snug rounded-lg px-2 py-1 transition-colors ${
+                    canClickVoteRow ? 'cursor-pointer hover:border-[#f5b82e]' : ''
+                  } ${
+                    isMyTarget
+                      ? 'bg-[#5c1d16] border border-[#f97316]/60'
+                      : 'bg-[#24180f]/60 border border-transparent'
                   }`}
                 >
                   <span className="font-extrabold text-[#fde7c3] whitespace-nowrap flex items-center gap-1">

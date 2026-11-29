@@ -10,8 +10,10 @@ import {
   verifySessionToken,
 } from './auth.ts';
 import {
+  type HostChangeInfo,
   normalizeRoomCode,
   type RealtimeChatMessage,
+  type RealtimePlayerPose,
   type RealtimePropEvent,
   RealtimeRoomManager,
   type StoredOnlineRoomSnapshot,
@@ -19,12 +21,16 @@ import {
 import { GMRoomManager, type StoredGMRoomSnapshot } from './gmRooms.ts';
 import { createLocalNodeStateStore } from './stateStore.ts';
 import { createApiRouter } from './apiRouter.ts';
+import { isValidSocialUserId, PresenceTracker } from './socialStore.ts';
 import type { EloUpdateEntry, OnlineNightActionType } from './onlineMatchEngine.ts';
 
 interface SocketMeta {
   roomCode: string | null;
   userId: string | null;
   authUserId: string | null;
+  presenceUserId: string | null;
+  voiceChannel: 'living' | 'ghost' | null;
+  lastPoseAt: number;
   clientIp: string;
   isAlive: boolean;
 }
@@ -43,6 +49,8 @@ export interface CreateRealtimeServerOptions {
   snapshotPath?: string;
   enableSnapshots?: boolean;
   hostDisconnectGraceMs?: number;
+  participantDisconnectGraceMs?: number;
+  emptyMatchGraceMs?: number;
   tickIntervalMs?: number;
   attachVite?: boolean;
   disableRateLimits?: boolean;
@@ -58,6 +66,7 @@ export interface RealtimeAppServerHandle {
   wsUrl: string;
   roomManager: RealtimeRoomManager;
   gmRoomManager: GMRoomManager;
+  presenceTracker: PresenceTracker;
   flushSnapshotsNow: () => void;
   close: () => Promise<void>;
 }
@@ -97,8 +106,11 @@ export async function createRealtimeAppServer(
   const localStore = createLocalNodeStateStore(accountsDbPath);
   const roomManager = new RealtimeRoomManager({
     hostDisconnectGraceMs: options.hostDisconnectGraceMs,
+    participantDisconnectGraceMs: options.participantDisconnectGraceMs,
+    emptyMatchGraceMs: options.emptyMatchGraceMs,
   });
   const gmRoomManager = new GMRoomManager();
+  const presenceTracker = new PresenceTracker();
 
   // Restore snapshots from disk on startup if enabled
   if (enableSnapshots && fs.existsSync(snapshotPath)) {
@@ -197,6 +209,7 @@ export async function createRealtimeAppServer(
 
   const socketMeta = new Map<WebSocket, SocketMeta>();
   const roomSockets = new Map<string, Set<WebSocket>>();
+  const userSockets = new Map<string, Set<WebSocket>>();
   const gmHostSockets = new Map<string, Set<WebSocket>>();
   const gmPlayerSockets = new Map<string, Map<WebSocket, string>>();
 
@@ -206,12 +219,168 @@ export async function createRealtimeAppServer(
     }
   }
 
-  function broadcastToRoom(code: string, payload: Record<string, unknown>) {
+  function sendToUser(userId: string, payload: Record<string, unknown>) {
+    const sockets = userSockets.get(userId);
+    if (!sockets || sockets.size === 0) return;
+    const serialized = JSON.stringify(payload);
+    for (const sock of sockets) {
+      if (sock.readyState === WebSocket.OPEN) {
+        sock.send(serialized);
+      }
+    }
+  }
+
+  function bindSocketPresence(
+    ws: WebSocket,
+    user: {
+      userId: string;
+      username?: string;
+      displayName: string;
+      avatar: string;
+      elo?: number;
+      status?: 'online' | 'in_lobby' | 'in_match';
+      roomCode?: string;
+    }
+  ) {
+    const meta = socketMeta.get(ws);
+    if (!meta || !isValidSocialUserId(user.userId)) return;
+    if (meta.presenceUserId && meta.presenceUserId !== user.userId) {
+      unbindSocketPresence(ws);
+    }
+    const alreadyBoundSameUser = meta.presenceUserId === user.userId;
+    meta.presenceUserId = user.userId;
+    let set = userSockets.get(user.userId);
+    if (!set) {
+      set = new Set<WebSocket>();
+      userSockets.set(user.userId, set);
+    }
+    set.add(ws);
+    const updated = alreadyBoundSameUser
+      ? presenceTracker.updateUserStatus(user.userId, {
+          username: user.username,
+          displayName: user.displayName,
+          avatar: user.avatar,
+          elo: user.elo,
+          status: user.status,
+          roomCode: user.roomCode ?? null,
+        })
+      : presenceTracker.markWsConnected(user);
+    if (updated) {
+      broadcastToAll({ type: 'presence:update', presence: updated });
+    }
+  }
+
+  function unbindSocketPresence(ws: WebSocket) {
+    const meta = socketMeta.get(ws);
+    if (!meta || !meta.presenceUserId) return;
+    const prevUid = meta.presenceUserId;
+    meta.presenceUserId = null;
+    const set = userSockets.get(prevUid);
+    if (set) {
+      set.delete(ws);
+      if (set.size === 0) userSockets.delete(prevUid);
+    }
+    const updated = presenceTracker.markWsDisconnected(prevUid);
+    if (updated) {
+      broadcastToAll({ type: 'presence:update', presence: updated });
+    }
+  }
+
+  function broadcastRoomPresenceStatus(code: string, status: 'in_lobby' | 'in_match') {
+    const room = roomManager.getRoom(code);
+    if (!room) return;
+    for (const p of room.participants) {
+      if (p.isBot) continue;
+      const updated = presenceTracker.updateUserStatus(p.id, { status, roomCode: code });
+      if (updated) {
+        broadcastToAll({ type: 'presence:update', presence: updated });
+      }
+    }
+  }
+
+  function isPlayerDeadInActiveMatch(code: string, userId: string | null): boolean {
+    if (!userId) return false;
+    const match = roomManager.getMatchState(code);
+    if (!match || match.phase === 'game_over') return false;
+    const player = match.players.find((p) => p.id === userId);
+    return Boolean(player && !player.isAlive);
+  }
+
+  function isPlayerAliveInActiveMatch(code: string, userId: string | null): boolean {
+    if (!userId) return false;
+    const match = roomManager.getMatchState(code);
+    if (!match || match.phase === 'game_over') return false;
+    const player = match.players.find((p) => p.id === userId);
+    return Boolean(player && player.isAlive);
+  }
+
+  function filterPosesForViewer(
+    code: string,
+    viewerId: string | null,
+    poses: Record<string, RealtimePlayerPose>
+  ): Record<string, RealtimePlayerPose> {
+    if (!isPlayerAliveInActiveMatch(code, viewerId)) return poses;
+    const filtered: Record<string, RealtimePlayerPose> = {};
+    for (const [uid, pose] of Object.entries(poses)) {
+      if (pose.isGhost || isPlayerDeadInActiveMatch(code, uid)) continue;
+      filtered[uid] = pose;
+    }
+    return filtered;
+  }
+
+  function broadcastPoseToRoom(code: string, pose: RealtimePlayerPose, excludeWs?: WebSocket) {
+    const members = roomSockets.get(code);
+    if (!members) return;
+    const match = roomManager.getMatchState(code);
+    const activeMatch = Boolean(match && match.phase !== 'game_over');
+    const isGhostPose = Boolean(
+      pose.isGhost || (activeMatch && isPlayerDeadInActiveMatch(code, pose.userId))
+    );
+    const serialized = JSON.stringify({ type: 'room:pose', code, pose });
+    for (const sock of members) {
+      if (sock === excludeWs || sock.readyState !== WebSocket.OPEN) continue;
+      if (isGhostPose && activeMatch) {
+        const viewerUid = socketMeta.get(sock)?.userId ?? null;
+        if (!isPlayerDeadInActiveMatch(code, viewerUid)) {
+          // Living players MUST NOT receive ghost positions/movements
+          continue;
+        }
+      }
+      sock.send(serialized);
+    }
+  }
+
+  function broadcastVoicePeers(code: string, channel: 'living' | 'ghost') {
+    const members = roomSockets.get(code);
+    if (!members) return;
+    const room = roomManager.getRoom(code);
+    const peers: Array<{ userId: string; name: string }> = [];
+    for (const sock of members) {
+      const m = socketMeta.get(sock);
+      if (sock.readyState === WebSocket.OPEN && m?.userId && m.voiceChannel === channel) {
+        const participant = room?.participants.find((p) => p.id === m.userId);
+        peers.push({ userId: m.userId, name: participant?.name || 'Player' });
+      }
+    }
+    const serialized = JSON.stringify({ type: 'room:voice_peers', code, channel, peers });
+    for (const sock of members) {
+      const m = socketMeta.get(sock);
+      if (sock.readyState === WebSocket.OPEN && m?.voiceChannel === channel) {
+        sock.send(serialized);
+      }
+    }
+  }
+
+  function broadcastToRoom(
+    code: string,
+    payload: Record<string, unknown>,
+    excludeWs?: WebSocket
+  ) {
     const members = roomSockets.get(code);
     if (!members) return;
     const serialized = JSON.stringify(payload);
     for (const sock of members) {
-      if (sock.readyState === WebSocket.OPEN) {
+      if (sock !== excludeWs && sock.readyState === WebSocket.OPEN) {
         sock.send(serialized);
       }
     }
@@ -233,11 +402,77 @@ export async function createRealtimeAppServer(
     }
   }
 
+  function syncVoiceChannelsWithMatchState(code: string) {
+    const members = roomSockets.get(code);
+    if (!members) return;
+    let livingChanged = false;
+    let ghostChanged = false;
+    for (const sock of members) {
+      const m = socketMeta.get(sock);
+      if (!m || !m.userId || !m.voiceChannel) continue;
+      const desiredChannel: 'living' | 'ghost' = isPlayerDeadInActiveMatch(code, m.userId)
+        ? 'ghost'
+        : 'living';
+      if (m.voiceChannel !== desiredChannel) {
+        if (m.voiceChannel === 'living') livingChanged = true;
+        else ghostChanged = true;
+        m.voiceChannel = desiredChannel;
+        if (desiredChannel === 'living') livingChanged = true;
+        else ghostChanged = true;
+      }
+    }
+    if (livingChanged) broadcastVoicePeers(code, 'living');
+    if (ghostChanged) broadcastVoicePeers(code, 'ghost');
+  }
+
+  function broadcastRoomClosed(code: string, reason: string) {
+    const set = roomSockets.get(code);
+    if (!set) return;
+    const payload = JSON.stringify({ type: 'room:closed', code, reason });
+    for (const sock of Array.from(set)) {
+      const m = socketMeta.get(sock);
+      if (sock.readyState === WebSocket.OPEN) {
+        sock.send(payload);
+      }
+      if (m) {
+        const uid = m.userId;
+        m.roomCode = null;
+        m.userId = null;
+        m.authUserId = null;
+        m.voiceChannel = null;
+        if (uid) {
+          const updatedPresence = presenceTracker.updateUserStatus(uid, {
+            status: 'online',
+            roomCode: null,
+          });
+          if (updatedPresence) {
+            broadcastToAll({ type: 'presence:update', presence: updatedPresence });
+          }
+        }
+      }
+    }
+    roomSockets.delete(code);
+  }
+
+  function broadcastHostChanged(code: string, hostChanged: HostChangeInfo) {
+    broadcastToRoom(code, {
+      type: 'room:host_changed',
+      code,
+      previousHostId: hostChanged.previousHostId,
+      previousHostName: hostChanged.previousHostName,
+      newHostId: hostChanged.newHostId,
+      newHostName: hostChanged.newHostName,
+      reason: hostChanged.reason,
+      timestamp: hostChanged.timestamp,
+    });
+  }
+
   function broadcastRoomState(
     code: string,
     type: 'room:state' | 'room:match_started',
     includeMatchView = true
   ) {
+    syncVoiceChannelsWithMatchState(code);
     const members = roomSockets.get(code);
     if (!members) return;
     const now = Date.now();
@@ -320,14 +555,27 @@ export async function createRealtimeAppServer(
   function detachKickedUserSockets(code: string, kickedId: string) {
     const set = roomSockets.get(code);
     if (!set) return;
+    const affectedVoiceChannels = new Set<'living' | 'ghost'>();
     for (const sock of Array.from(set)) {
       const m = socketMeta.get(sock);
       if (m && m.userId === kickedId) {
         set.delete(sock);
+        if (m.voiceChannel) affectedVoiceChannels.add(m.voiceChannel);
         m.roomCode = null;
         m.userId = null;
         m.authUserId = null;
+        m.voiceChannel = null;
       }
+    }
+    for (const ch of affectedVoiceChannels) {
+      broadcastVoicePeers(code, ch);
+    }
+    const updatedPresence = presenceTracker.updateUserStatus(kickedId, {
+      status: 'online',
+      roomCode: null,
+    });
+    if (updatedPresence) {
+      broadcastToAll({ type: 'presence:update', presence: updatedPresence });
     }
   }
 
@@ -343,19 +591,41 @@ export async function createRealtimeAppServer(
       if (set.size === 0) roomSockets.delete(prevCode);
     }
 
+    const prevVoiceChannel = meta.voiceChannel;
     meta.roomCode = null;
     meta.userId = null;
     meta.authUserId = null;
+    meta.voiceChannel = null;
+    if (prevVoiceChannel) {
+      broadcastVoicePeers(prevCode, prevVoiceChannel);
+    }
 
     if (prevUserId) {
+      if (!detachOptions?.isDisconnect) {
+        const updatedPresence = presenceTracker.updateUserStatus(prevUserId, {
+          status: 'online',
+          roomCode: null,
+        });
+        if (updatedPresence) {
+          broadcastToAll({ type: 'presence:update', presence: updatedPresence });
+        }
+      }
       void withRoomLock(prevCode, () => {
         const stillConnected = Array.from(roomSockets.get(prevCode) || []).some(
           (s) => socketMeta.get(s)?.userId === prevUserId
         );
         if (!stillConnected) {
-          const { room } = roomManager.leaveRoom(prevCode, prevUserId, detachOptions);
-          if (room) {
-            broadcastRoomState(prevCode, 'room:state', false);
+          const left = roomManager.leaveRoom(prevCode, prevUserId, detachOptions);
+          if (left.deleted) {
+            broadcastRoomClosed(
+              prevCode,
+              left.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
+            );
+          } else if (left.room) {
+            if (left.hostChanged) {
+              broadcastHostChanged(prevCode, left.hostChanged);
+            }
+            broadcastRoomState(prevCode, 'room:state', Boolean(left.hostChanged));
           }
           broadcastOpenRooms();
           scheduleSnapshotSave();
@@ -411,14 +681,22 @@ export async function createRealtimeAppServer(
     persistRooms: false,
     roomManager,
     gmRoomManager,
+    presenceTracker,
     withRoomLock,
     disableRateLimits: options.disableRateLimits,
     hooks: {
       onRoomMutated(code, kind, extra) {
         scheduleSnapshotSave();
         if (kind === 'deleted') {
+          broadcastRoomClosed(
+            code,
+            extra?.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
+          );
           broadcastOpenRooms();
           return;
+        }
+        if (extra?.hostChanged) {
+          broadcastHostChanged(code, extra.hostChanged);
         }
         if (kind === 'kicked' && extra?.kickedId) {
           broadcastToRoom(code, {
@@ -446,6 +724,7 @@ export async function createRealtimeAppServer(
           return;
         }
         if (kind === 'match_started') {
+          broadcastRoomPresenceStatus(code, 'in_match');
           broadcastRoomState(code, 'room:match_started');
           broadcastOpenRooms();
           return;
@@ -453,10 +732,18 @@ export async function createRealtimeAppServer(
         broadcastRoomState(code, 'room:state');
         broadcastOpenRooms();
       },
+      onRoomPose(code, pose) {
+        broadcastPoseToRoom(code, pose);
+      },
       onGMRoomMutated(code) {
         scheduleSnapshotSave();
         broadcastGMRoomUpdates(code);
         broadcastOpenGMRooms();
+      },
+      onSocialEvent(targetUserIds, payload) {
+        for (const uid of targetUserIds) {
+          sendToUser(uid, payload);
+        }
       },
     },
   });
@@ -535,6 +822,9 @@ export async function createRealtimeAppServer(
       roomCode: null,
       userId: null,
       authUserId: null,
+      presenceUserId: null,
+      voiceChannel: null,
+      lastPoseAt: 0,
       clientIp,
       isAlive: true,
     });
@@ -559,6 +849,140 @@ export async function createRealtimeAppServer(
       }
 
       const type = String(msg.type || '');
+
+      // High-frequency fast-path for 3D avatar movement synchronization (throttled to <=25Hz per socket)
+      if (type === 'room:pose') {
+        const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
+        const meta = socketMeta.get(ws);
+        if (!meta || !meta.userId || meta.roomCode !== code) return;
+        const nowPose = Date.now();
+        if (!options.disableRateLimits && nowPose - meta.lastPoseAt < 40) return;
+        meta.lastPoseAt = nowPose;
+        const poseObj = (msg.pose && typeof msg.pose === 'object' ? msg.pose : msg) as Record<
+          string,
+          unknown
+        >;
+        const res = roomManager.updatePlayerPose(code, meta.userId, {
+          x: Number(poseObj.x) || 0,
+          y: Number(poseObj.y) || 0,
+          z: Number(poseObj.z) || 0,
+          yaw: Number(poseObj.yaw) || 0,
+          stance: poseObj.stance as RealtimePlayerPose['stance'],
+          isRoaming: Boolean(poseObj.isRoaming),
+          crouchBlend: Number(poseObj.crouchBlend) || 0,
+          jumpOffset: Number(poseObj.jumpOffset) || 0,
+          isGhost: Boolean(poseObj.isGhost),
+        });
+        if (res.ok) {
+          broadcastPoseToRoom(code, res.pose, ws);
+        }
+        return;
+      }
+
+      if (type === 'room:voice_join') {
+        const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
+        const meta = socketMeta.get(ws);
+        if (!meta || !meta.userId || meta.roomCode !== code) return;
+        const deadInMatch = isPlayerDeadInActiveMatch(code, meta.userId);
+        // Server enforces channel isolation: dead players can ONLY join 'ghost', living ONLY 'living'
+        const allowedChannel: 'living' | 'ghost' = deadInMatch ? 'ghost' : 'living';
+        const prevChannel = meta.voiceChannel;
+        meta.voiceChannel = allowedChannel;
+        if (prevChannel && prevChannel !== allowedChannel) {
+          broadcastVoicePeers(code, prevChannel);
+        }
+        broadcastVoicePeers(code, allowedChannel);
+        return;
+      }
+
+      if (type === 'room:voice_leave') {
+        const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
+        const meta = socketMeta.get(ws);
+        if (!meta || !meta.voiceChannel) return;
+        const prevChannel = meta.voiceChannel;
+        meta.voiceChannel = null;
+        if (code) broadcastVoicePeers(code, prevChannel);
+        return;
+      }
+
+      if (type === 'room:voice_signal') {
+        const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
+        const meta = socketMeta.get(ws);
+        if (!meta || !meta.userId || meta.roomCode !== code || !meta.voiceChannel) return;
+        const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
+        if (!targetUserId || !msg.signal || typeof msg.signal !== 'object') return;
+        const senderChannel = isPlayerDeadInActiveMatch(code, meta.userId) ? 'ghost' : 'living';
+        if (meta.voiceChannel !== senderChannel) {
+          meta.voiceChannel = senderChannel;
+        }
+        const members = roomSockets.get(code);
+        if (!members) return;
+        for (const sock of members) {
+          if (sock === ws || sock.readyState !== WebSocket.OPEN) continue;
+          const targetMeta = socketMeta.get(sock);
+          if (!targetMeta || targetMeta.userId !== targetUserId) continue;
+          const targetAllowed = isPlayerDeadInActiveMatch(code, targetUserId) ? 'ghost' : 'living';
+          if (targetMeta.voiceChannel !== senderChannel || targetAllowed !== senderChannel) continue;
+          sendJson(sock, {
+            type: 'room:voice_signal',
+            code,
+            channel: senderChannel,
+            fromUserId: meta.userId,
+            signal: msg.signal,
+          });
+        }
+        return;
+      }
+
+      if (type === 'presence:identify') {
+        const userObj = (msg.user && typeof msg.user === 'object' ? msg.user : msg) as Record<
+          string,
+          unknown
+        >;
+        const uid = String(userObj.userId || userObj.id || '').trim().slice(0, 80);
+        if (!isValidSocialUserId(uid)) return;
+        if (uid.startsWith('acc_')) {
+          const rawToken = typeof msg.authToken === 'string' ? msg.authToken.trim() : '';
+          const session = rawToken ? verifySessionToken(rawToken, sessionSecret) : null;
+          if (!session || session.userId !== uid) return;
+        }
+        const status =
+          userObj.status === 'in_lobby' || userObj.status === 'in_match'
+            ? userObj.status
+            : 'online';
+        const roomCode =
+          typeof userObj.roomCode === 'string' && userObj.roomCode.trim()
+            ? normalizeRoomCode(userObj.roomCode)
+            : undefined;
+        bindSocketPresence(ws, {
+          userId: uid,
+          username: typeof userObj.username === 'string' ? userObj.username.slice(0, 32) : undefined,
+          displayName: String(userObj.displayName || userObj.name || 'Player').slice(0, 40),
+          avatar: String(userObj.avatar || '🐺').slice(0, 16),
+          elo: typeof userObj.elo === 'number' ? userObj.elo : undefined,
+          status,
+          roomCode,
+        });
+        return;
+      }
+
+      if (type === 'friend:invite') {
+        const meta = socketMeta.get(ws);
+        const fromUserId = meta?.presenceUserId || meta?.userId;
+        const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
+        const roomCode = normalizeRoomCode(String(msg.roomCode || meta?.roomCode || ''));
+        if (!fromUserId || !isValidSocialUserId(targetUserId) || roomCode.length < 3) return;
+        sendToUser(targetUserId, {
+          type: 'friend:invite',
+          fromUserId,
+          fromName: String(msg.fromName || 'Player').slice(0, 40),
+          fromAvatar: String(msg.fromAvatar || '🐺').slice(0, 16),
+          roomCode,
+          sentAt: Date.now(),
+        });
+        return;
+      }
+
       const lockCode = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
 
       const handleRoomBoundMessage = () => {
@@ -694,7 +1118,17 @@ export async function createRealtimeAppServer(
             );
 
             if (!result.ok) {
+              if (msg.isReconnect === true && !existingRoom) {
+                sendJson(ws, {
+                  type: 'room:closed',
+                  code,
+                  reason: `Phòng ${code} đã bị hủy vì không còn người chơi nào.`,
+                });
+                sendJson(ws, { type: 'room:list', rooms: roomManager.listOpenRooms() });
+                return;
+              }
               sendJson(ws, { type: 'error', message: result.error });
+              sendJson(ws, { type: 'room:list', rooms: roomManager.listOpenRooms() });
               return;
             }
 
@@ -721,6 +1155,26 @@ export async function createRealtimeAppServer(
               code: result.room.code,
               userId: cleanUserId,
               playerSecret,
+            });
+            const existingPoses = filterPosesForViewer(
+              result.room.code,
+              cleanUserId,
+              roomManager.getPlayerPoses(result.room.code)
+            );
+            if (Object.keys(existingPoses).length > 0) {
+              sendJson(ws, {
+                type: 'room:poses',
+                code: result.room.code,
+                poses: existingPoses,
+              });
+            }
+            bindSocketPresence(ws, {
+              userId: cleanUserId,
+              displayName: String(user.name).slice(0, 40),
+              avatar: String(user.avatar || '🐺').slice(0, 16),
+              elo: Number(user.elo) || 1500,
+              status: result.room.status === 'in_match' ? 'in_match' : 'in_lobby',
+              roomCode: result.room.code,
             });
             broadcastRoomState(result.room.code, 'room:state');
             broadcastOpenRooms();
@@ -818,6 +1272,7 @@ export async function createRealtimeAppServer(
               sendJson(ws, { type: 'error', message: res.error });
               return;
             }
+            broadcastRoomPresenceStatus(code, 'in_match');
             broadcastRoomState(code, 'room:match_started');
             broadcastOpenRooms();
             scheduleSnapshotSave();
@@ -833,6 +1288,7 @@ export async function createRealtimeAppServer(
               sendJson(ws, { type: 'error', message: res.error });
               return;
             }
+            broadcastRoomPresenceStatus(code, 'in_match');
             broadcastRoomState(code, 'room:match_started');
             broadcastOpenRooms();
             scheduleSnapshotSave();
@@ -1057,25 +1513,33 @@ export async function createRealtimeAppServer(
     ws.on('close', () => {
       detachSocketFromRoom(ws, { isDisconnect: true });
       detachSocketFromGMRoom(ws);
+      unbindSocketPresence(ws);
       socketMeta.delete(ws);
     });
   });
 
-  // Authoritative server tick for active Online 3D matches & host disconnect grace transfers
+  // Authoritative server tick for ALL active Online 3D rooms, matches, & host disconnect grace transfers
   const matchTickInterval = setInterval(() => {
     const now = Date.now();
-    const openRooms = roomManager.listOpenRooms();
-    for (const summary of openRooms) {
-      void withRoomLock(summary.code, () => {
-        const res = roomManager.tickRoom(summary.code, now);
+    const allCodes = roomManager.listAllRoomCodes();
+    for (const code of allCodes) {
+      void withRoomLock(code, () => {
+        const res = roomManager.tickRoom(code, now);
         if (!res.changed) return;
         if (res.deleted) {
+          broadcastRoomClosed(
+            code,
+            res.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
+          );
           broadcastOpenRooms();
           scheduleSnapshotSave();
           return;
         }
-        applyEloIfNeeded(summary.code, res.eloUpdates);
-        broadcastRoomState(summary.code, 'room:state');
+        if (res.hostChanged) {
+          broadcastHostChanged(code, res.hostChanged);
+        }
+        applyEloIfNeeded(code, res.eloUpdates);
+        broadcastRoomState(code, 'room:state');
         broadcastOpenRooms();
         scheduleSnapshotSave();
       });
@@ -1088,6 +1552,7 @@ export async function createRealtimeAppServer(
       if (!meta.isAlive) {
         detachSocketFromRoom(sock, { isDisconnect: true });
         detachSocketFromGMRoom(sock);
+        unbindSocketPresence(sock);
         socketMeta.delete(sock);
         sock.terminate();
         continue;
@@ -1154,6 +1619,7 @@ export async function createRealtimeAppServer(
     wsUrl: `ws://${connectHost}:${actualPort}/ws`,
     roomManager,
     gmRoomManager,
+    presenceTracker,
     flushSnapshotsNow,
     close,
   };

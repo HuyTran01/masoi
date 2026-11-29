@@ -1,6 +1,31 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { StateStore } from './stateStore.ts';
+import { runWithKeyLock, type StateStore } from './stateStore.ts';
+
+export interface AccountAvatarConfig {
+  hat: string;
+  cloakColor: number;
+  titleId: string;
+  mapBiome: 'forest' | 'frostpeak' | 'autumn';
+}
+
+export interface AccountStats {
+  villageWins: number;
+  wolfWins: number;
+  thirdPartyWins: number;
+  currentStreak: number;
+  bestStreak: number;
+  mvpCount: number;
+  rolesPlayed: Record<string, number>;
+}
+
+export interface AccountPreferences {
+  lang: 'vi' | 'en';
+  cameraPreset?: 'campfire' | 'first_person' | 'third_person';
+  soundMuted?: boolean;
+}
+
+export type AccountCustomFieldValue = string | number | boolean;
 
 export interface DatabaseAccountRecord {
   id: string;
@@ -12,6 +37,13 @@ export interface DatabaseAccountRecord {
   elo: number;
   matchesPlayed: number;
   wins: number;
+  schemaVersion?: number;
+  bio?: string;
+  avatarConfig?: AccountAvatarConfig;
+  stats?: AccountStats;
+  preferences?: AccountPreferences;
+  customFields?: Record<string, AccountCustomFieldValue>;
+  lastSeenAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -25,6 +57,13 @@ export interface PublicAccountRecord {
   elo: number;
   matchesPlayed: number;
   wins: number;
+  schemaVersion: number;
+  bio: string;
+  avatarConfig?: AccountAvatarConfig;
+  stats: AccountStats;
+  preferences: AccountPreferences;
+  customFields?: Record<string, AccountCustomFieldValue>;
+  lastSeenAt: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -34,6 +73,128 @@ export interface SessionTokenPayload {
   username: string;
   iat: number;
   exp: number;
+}
+
+export const ACCOUNT_SCHEMA_VERSION = 2;
+const ALLOWED_BIOMES = new Set(['forest', 'frostpeak', 'autumn']);
+const ALLOWED_HATS = new Set(['none', 'witch', 'crown', 'knight', 'straw', 'antlers', 'pirate']);
+const ALLOWED_CAMERAS = new Set(['campfire', 'first_person', 'third_person']);
+
+export function createDefaultAccountStats(): AccountStats {
+  return {
+    villageWins: 0,
+    wolfWins: 0,
+    thirdPartyWins: 0,
+    currentStreak: 0,
+    bestStreak: 0,
+    mvpCount: 0,
+    rolesPlayed: {},
+  };
+}
+
+export function sanitizeAvatarConfig(raw: unknown): AccountAvatarConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const hat = typeof obj.hat === 'string' && ALLOWED_HATS.has(obj.hat) ? obj.hat : 'witch';
+  const cloakColor =
+    typeof obj.cloakColor === 'number' &&
+    Number.isFinite(obj.cloakColor) &&
+    obj.cloakColor >= 0 &&
+    obj.cloakColor <= 0xffffff
+      ? Math.round(obj.cloakColor)
+      : 0xc83737;
+  const titleId =
+    typeof obj.titleId === 'string' && /^[a-z0-9_-]{1,40}$/i.test(obj.titleId)
+      ? obj.titleId
+      : 'campfire_sleuth';
+  const mapBiome =
+    typeof obj.mapBiome === 'string' && ALLOWED_BIOMES.has(obj.mapBiome)
+      ? (obj.mapBiome as 'forest' | 'frostpeak' | 'autumn')
+      : 'forest';
+  return { hat, cloakColor, titleId, mapBiome };
+}
+
+export function sanitizePreferences(raw: unknown): AccountPreferences {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { lang: 'vi' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: AccountPreferences = {
+    lang: obj.lang === 'en' ? 'en' : 'vi',
+  };
+  if (typeof obj.cameraPreset === 'string' && ALLOWED_CAMERAS.has(obj.cameraPreset)) {
+    out.cameraPreset = obj.cameraPreset as 'campfire' | 'first_person' | 'third_person';
+  }
+  if (typeof obj.soundMuted === 'boolean') {
+    out.soundMuted = obj.soundMuted;
+  }
+  return out;
+}
+
+export function sanitizeCustomFields(
+  raw: unknown
+): Record<string, AccountCustomFieldValue> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  const out: Record<string, AccountCustomFieldValue> = {};
+  let count = 0;
+  for (const [k, v] of entries) {
+    if (count >= 16) break;
+    const cleanKey = k.trim();
+    if (!/^[a-zA-Z0-9_.-]{1,32}$/.test(cleanKey)) continue;
+    if (typeof v === 'string') {
+      out[cleanKey] = v.trim().slice(0, 120);
+      count++;
+    } else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[cleanKey] = Math.max(-1_000_000, Math.min(1_000_000, v));
+      count++;
+    } else if (typeof v === 'boolean') {
+      out[cleanKey] = v;
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+export function normalizeAccountStats(raw: unknown): AccountStats {
+  const base = createDefaultAccountStats();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const obj = raw as Record<string, unknown>;
+  const clampInt = (val: unknown, max = 100_000) =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(max, Math.round(val))) : 0;
+  const rolesPlayed: Record<string, number> = {};
+  if (obj.rolesPlayed && typeof obj.rolesPlayed === 'object' && !Array.isArray(obj.rolesPlayed)) {
+    let rCount = 0;
+    for (const [rk, rv] of Object.entries(obj.rolesPlayed as Record<string, unknown>)) {
+      if (rCount >= 24) break;
+      if (/^[a-z0-9_]{1,32}$/i.test(rk)) {
+        rolesPlayed[rk] = clampInt(rv);
+        rCount++;
+      }
+    }
+  }
+  return {
+    villageWins: clampInt(obj.villageWins),
+    wolfWins: clampInt(obj.wolfWins),
+    thirdPartyWins: clampInt(obj.thirdPartyWins),
+    currentStreak: clampInt(obj.currentStreak, 500),
+    bestStreak: clampInt(obj.bestStreak, 500),
+    mvpCount: clampInt(obj.mvpCount),
+    rolesPlayed,
+  };
+}
+
+export function normalizeAccountRecord(acc: DatabaseAccountRecord): DatabaseAccountRecord {
+  return {
+    ...acc,
+    schemaVersion: ACCOUNT_SCHEMA_VERSION,
+    bio: typeof acc.bio === 'string' ? acc.bio.slice(0, 180) : '',
+    avatarConfig: sanitizeAvatarConfig(acc.avatarConfig),
+    stats: normalizeAccountStats(acc.stats),
+    preferences: sanitizePreferences(acc.preferences),
+    customFields: sanitizeCustomFields(acc.customFields),
+    lastSeenAt: typeof acc.lastSeenAt === 'number' && Number.isFinite(acc.lastSeenAt) ? acc.lastSeenAt : acc.updatedAt,
+  };
 }
 
 const SCRYPT_KEYLEN = 64;
@@ -268,7 +429,7 @@ export function getDefaultSeedAccounts(): DatabaseAccountRecord[] {
   }
   const now = Date.now();
   return [
-    {
+    normalizeAccountRecord({
       id: 'acc_huy132001',
       username: 'huy132001',
       passwordHash: hashPassword('werewolf2026'),
@@ -278,10 +439,11 @@ export function getDefaultSeedAccounts(): DatabaseAccountRecord[] {
       elo: 1680,
       matchesPlayed: 14,
       wins: 9,
+      bio: 'Thám tử lửa trại kỳ cựu',
       createdAt: now - 86400000 * 5,
       updatedAt: now - 3600000,
-    },
-    {
+    }),
+    normalizeAccountRecord({
       id: 'acc_thosandem',
       username: 'thosandem',
       passwordHash: hashPassword('werewolf2026'),
@@ -291,9 +453,10 @@ export function getDefaultSeedAccounts(): DatabaseAccountRecord[] {
       elo: 1620,
       matchesPlayed: 8,
       wins: 5,
+      bio: 'Chuyên săn sói lúc nửa đêm',
       createdAt: now - 86400000 * 2,
       updatedAt: now - 1800000,
-    },
+    }),
   ];
 }
 
@@ -303,7 +466,7 @@ export function readAccountsDb(dbPath: string): DatabaseAccountRecord[] {
       const raw = fs.readFileSync(dbPath, 'utf-8');
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.map((item) => normalizeAccountRecord(item as DatabaseAccountRecord));
       }
     }
   } catch {
@@ -329,24 +492,32 @@ export function writeAccountsDb(dbPath: string, accounts: DatabaseAccountRecord[
 }
 
 export function toPublicAccount(acc: DatabaseAccountRecord): PublicAccountRecord {
+  const norm = normalizeAccountRecord(acc);
   return {
-    id: acc.id,
-    username: acc.username,
-    displayName: acc.displayName,
-    avatar: acc.avatar,
-    region: acc.region,
-    elo: acc.elo,
-    matchesPlayed: acc.matchesPlayed,
-    wins: acc.wins,
-    createdAt: acc.createdAt,
-    updatedAt: acc.updatedAt,
+    id: norm.id,
+    username: norm.username,
+    displayName: norm.displayName,
+    avatar: norm.avatar,
+    region: norm.region,
+    elo: norm.elo,
+    matchesPlayed: norm.matchesPlayed,
+    wins: norm.wins,
+    schemaVersion: norm.schemaVersion ?? ACCOUNT_SCHEMA_VERSION,
+    bio: norm.bio ?? '',
+    avatarConfig: norm.avatarConfig,
+    stats: norm.stats ?? createDefaultAccountStats(),
+    preferences: norm.preferences ?? { lang: 'vi' },
+    customFields: norm.customFields,
+    lastSeenAt: norm.lastSeenAt ?? norm.updatedAt,
+    createdAt: norm.createdAt,
+    updatedAt: norm.updatedAt,
   };
 }
 
 export async function loadAccountsFromStore(store: StateStore): Promise<DatabaseAccountRecord[]> {
   const existing = await store.getJSON<DatabaseAccountRecord[]>('accounts/list');
   if (Array.isArray(existing)) {
-    return existing;
+    return existing.map(normalizeAccountRecord);
   }
   const seeded = getDefaultSeedAccounts();
   if (seeded.length > 0) {
@@ -359,33 +530,118 @@ export async function saveAccountsToStore(
   store: StateStore,
   accounts: DatabaseAccountRecord[]
 ): Promise<void> {
-  await store.setJSON('accounts/list', accounts);
+  await store.setJSON('accounts/list', accounts.map(normalizeAccountRecord));
+}
+
+export async function mutateAccountsLocked<T>(
+  store: StateStore,
+  mutator: (accounts: DatabaseAccountRecord[]) => Promise<{ accounts?: DatabaseAccountRecord[]; result: T }>
+): Promise<T> {
+  return runWithKeyLock(store, 'accounts/list', async () => {
+    const accounts = await loadAccountsFromStore(store);
+    const { accounts: nextAccounts, result } = await mutator(accounts);
+    if (nextAccounts) {
+      await saveAccountsToStore(store, nextAccounts);
+    }
+    return result;
+  });
+}
+
+export interface AccountQueryOptions {
+  q?: string;
+  region?: 'VN' | 'SEA' | 'GLOBAL';
+  sort?: 'elo' | 'wins' | 'recent';
+  limit?: number;
+  offset?: number;
+}
+
+export async function queryPublicAccounts(
+  store: StateStore,
+  options: AccountQueryOptions = {}
+): Promise<{ accounts: PublicAccountRecord[]; total: number; limit: number; offset: number; hasMore: boolean }> {
+  const all = await loadAccountsFromStore(store);
+  const query = String(options.q || '').trim().toLowerCase();
+  const region = options.region;
+  const sort = options.sort || 'elo';
+  const limit = Math.max(1, Math.min(200, Math.round(options.limit ?? 50)));
+  const offset = Math.max(0, Math.round(options.offset ?? 0));
+
+  let filtered = all;
+  if (region) {
+    filtered = filtered.filter((a) => a.region === region);
+  }
+  if (query) {
+    filtered = filtered.filter(
+      (a) =>
+        a.username.toLowerCase().includes(query) ||
+        a.displayName.toLowerCase().includes(query) ||
+        a.id.toLowerCase() === query
+    );
+  }
+
+  filtered.sort((a, b) => {
+    if (sort === 'wins') return b.wins - a.wins || b.elo - a.elo;
+    if (sort === 'recent') return (b.lastSeenAt ?? b.updatedAt) - (a.lastSeenAt ?? a.updatedAt);
+    return b.elo - a.elo || b.wins - a.wins;
+  });
+
+  const total = filtered.length;
+  const sliced = filtered.slice(offset, offset + limit).map(toPublicAccount);
+  return {
+    accounts: sliced,
+    total,
+    limit,
+    offset,
+    hasMore: offset + sliced.length < total,
+  };
 }
 
 export async function applyOnlineMatchEloUpdates(
   store: StateStore,
-  updates: Array<{ userId: string; delta: number; won: boolean }>
+  updates: Array<{
+    userId: string;
+    delta: number;
+    won: boolean;
+    faction?: 'villagers' | 'werewolves' | 'third_party';
+    roleId?: string;
+  }>
 ): Promise<void> {
   const accountUpdates = updates.filter((u) => u.userId.startsWith('acc_'));
   if (accountUpdates.length === 0) return;
 
-  const accounts = await loadAccountsFromStore(store);
-  const byId = new Map(accountUpdates.map((u) => [u.userId, u]));
-  let mutated = false;
-  const now = Date.now();
+  await mutateAccountsLocked(store, async (accounts) => {
+    const byId = new Map(accountUpdates.map((u) => [u.userId, u]));
+    let mutated = false;
+    const now = Date.now();
 
-  for (const acc of accounts) {
-    const upd = byId.get(acc.id);
-    if (!upd) continue;
-    const clampedDelta = Math.max(-80, Math.min(80, Math.round(upd.delta)));
-    acc.elo = Math.max(0, Math.min(10000, acc.elo + clampedDelta));
-    acc.matchesPlayed += 1;
-    if (upd.won) acc.wins = Math.min(acc.matchesPlayed, acc.wins + 1);
-    acc.updatedAt = now;
-    mutated = true;
-  }
+    for (const acc of accounts) {
+      const upd = byId.get(acc.id);
+      if (!upd) continue;
+      const clampedDelta = Math.max(-80, Math.min(80, Math.round(upd.delta)));
+      acc.elo = Math.max(0, Math.min(10000, acc.elo + clampedDelta));
+      acc.matchesPlayed += 1;
+      const stats = normalizeAccountStats(acc.stats);
+      if (upd.won) {
+        acc.wins = Math.min(acc.matchesPlayed, acc.wins + 1);
+        stats.currentStreak += 1;
+        if (stats.currentStreak > stats.bestStreak) {
+          stats.bestStreak = stats.currentStreak;
+        }
+        if (upd.faction === 'werewolves') stats.wolfWins += 1;
+        else if (upd.faction === 'third_party') stats.thirdPartyWins += 1;
+        else stats.villageWins += 1;
+      } else {
+        stats.currentStreak = 0;
+      }
+      if (upd.roleId && /^[a-z0-9_]{1,32}$/i.test(upd.roleId)) {
+        stats.rolesPlayed[upd.roleId] = (stats.rolesPlayed[upd.roleId] || 0) + 1;
+      }
+      acc.stats = stats;
+      acc.lastSeenAt = now;
+      acc.updatedAt = now;
+      mutated = true;
+    }
 
-  if (mutated) {
-    await saveAccountsToStore(store, accounts);
-  }
+    return { accounts: mutated ? accounts : undefined, result: undefined };
+  });
 }

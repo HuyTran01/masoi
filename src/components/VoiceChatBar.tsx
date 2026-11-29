@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Lock,
   Mic,
   MicOff,
   Radio,
@@ -14,6 +13,7 @@ import {
 import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
+import { RoomVoiceMesh, type VoicePeerInfo } from '../utils/ghostVoiceMesh';
 
 interface VoiceChatBarProps {
   players: Player[];
@@ -24,6 +24,7 @@ interface VoiceChatBarProps {
   onToggleMic?: () => void;
   activeSpeakers?: string[];
   onTriggerUserSpeech?: (transcript: string) => void;
+  onlineRoomCode?: string | null;
   lang: Language;
   compact?: boolean;
   onClose?: () => void;
@@ -38,9 +39,13 @@ const VOICE_I18N: Record<
     ghostChannel: string;
     micOnBtn: string;
     micOffBtn: string;
+    ghostMicOnBtn: string;
+    ghostMicOffBtn: string;
     speakNowBtn: string;
+    ghostSpeakBtn: string;
     speakingPrefix: string;
     listeningIdle: string;
+    ghostIdle: string;
     antiCheatGhostTag: string;
     antiCheatEncryptedTag: string;
     ttsOn: string;
@@ -49,19 +54,24 @@ const VOICE_I18N: Record<
     sampleQuotesWolf: string[];
     sampleQuotesGhost: string[];
     userQuickLines: string[];
+    ghostQuickLines: string[];
   }
 > = {
   vi: {
     dayChannel: '🎙️ Mic Local / Thoại Nhanh',
     wolfChannel: '🐺 Mic Local / Thoại Nhanh (Đàn Sói)',
     nightAwakeChannel: '🔮 Mic Local / Thoại Nhanh (Đêm)',
-    ghostChannel: '👻 Kênh Hồn Ma (Đã Chết)',
-    micOnBtn: 'Mic Local BẬT',
-    micOffBtn: 'Mic Local',
+    ghostChannel: '👻 Kênh Voice Hồn Ma (Riêng)',
+    micOnBtn: 'Mic BẬT',
+    micOffBtn: 'Bật Mic',
+    ghostMicOnBtn: 'Mic Ma BẬT',
+    ghostMicOffBtn: 'Mic Hồn Ma',
     speakNowBtn: '💬 Thoại Nhanh',
+    ghostSpeakBtn: '👻 Nói Hồn Ma',
     speakingPrefix: 'Đang nói:',
-    listeningIdle: 'Mic local & nút Thoại Nhanh (gửi câu mẫu vào chat)...',
-    antiCheatGhostTag: 'Cách ly Hồn Ma',
+    listeningIdle: 'Mic voice & nút Thoại Nhanh (gửi câu mẫu vào chat)...',
+    ghostIdle: 'Kênh thoại riêng cho Hồn Ma — người sống hoàn toàn không nghe được!',
+    antiCheatGhostTag: 'Chỉ Hồn Ma nghe',
     antiCheatEncryptedTag: 'Chống Gian Lận',
     ttsOn: 'Giọng đọc AI: BẬT',
     ttsOff: 'Giọng đọc AI: TẮT',
@@ -77,7 +87,7 @@ const VOICE_I18N: Record<
       'Suỵt! Nhẹ chân thôi kẻo Phù Thủy phát hiện.',
     ],
     sampleQuotesGhost: [
-      'Hồn ma tụi mình bay vòng quanh xem ai là Sói thật kìa!',
+      'Hồn ma tụi mình tâm sự riêng ở đây cho đỡ chán nhé!',
       'Tiếc quá đêm qua Bảo Vệ đỡ trượt mất rồi...',
     ],
     userQuickLines: [
@@ -85,18 +95,27 @@ const VOICE_I18N: Record<
       'Tôi cam đoan 100% mình thuộc phe Dân Làng!',
       'Hãy bỏ phiếu minh bạch, đừng để Sói dắt mũi!',
     ],
+    ghostQuickLines: [
+      'Ồ, tụi mình ngồi xem kèo đấu từ cõi âm vui phết!',
+      'Đoán xem đêm nay Sói sẽ chọn ai tiếp theo nào!',
+      'Chỉ có hồn ma tụi mình nghe được nhau thôi nhé!',
+    ],
   },
   en: {
-    dayChannel: '🎙️ Local Mic / Quick Speech',
-    wolfChannel: '🐺 Local Mic / Quick Speech (Wolves)',
-    nightAwakeChannel: '🔮 Local Mic / Quick Speech (Night)',
-    ghostChannel: '👻 Ghost Channel (Dead)',
-    micOnBtn: 'Local Mic ON',
-    micOffBtn: 'Local Mic',
+    dayChannel: '🎙️ Voice Mic / Quick Speech',
+    wolfChannel: '🐺 Voice Mic / Quick Speech (Wolves)',
+    nightAwakeChannel: '🔮 Voice Mic / Quick Speech (Night)',
+    ghostChannel: '👻 Private Ghost Voice Channel',
+    micOnBtn: 'Mic ON',
+    micOffBtn: 'Mic OFF',
+    ghostMicOnBtn: 'Ghost Mic ON',
+    ghostMicOffBtn: 'Ghost Mic',
     speakNowBtn: '💬 Quick Speech',
+    ghostSpeakBtn: '👻 Ghost Talk',
     speakingPrefix: 'Speaking:',
-    listeningIdle: 'Local mic meter & Quick Speech lines sent to chat...',
-    antiCheatGhostTag: 'Ghost Isolated',
+    listeningIdle: 'Voice mic & Quick Speech lines sent to chat...',
+    ghostIdle: 'Private Ghost voice channel — living players cannot hear you!',
+    antiCheatGhostTag: 'Ghosts Only',
     antiCheatEncryptedTag: 'Anti-Cheat ON',
     ttsOn: 'Voice Audio: ON',
     ttsOff: 'Voice Audio: OFF',
@@ -112,13 +131,18 @@ const VOICE_I18N: Record<
       'Keep quiet so the Witch does not use her potion.',
     ],
     sampleQuotesGhost: [
-      'Floating around as a ghost is hilarious, I see the Wolves!',
+      'Nice to chat in the ghost lounge while watching the match!',
       'So close! Bodyguard almost saved me last night.',
     ],
     userQuickLines: [
       'Everyone listen carefully to my deduction for this round!',
       'I am 100% on the Villagers team, trust me!',
       'Let us vote carefully and catch the Werewolf today!',
+    ],
+    ghostQuickLines: [
+      'Watching the drama from the ghost lounge is wild!',
+      'Who do you think the Werewolves will bite tonight?',
+      'Only fellow ghosts can hear us here!',
     ],
   },
 };
@@ -131,18 +155,20 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   onToggleMic,
   activeSpeakers = [],
   onTriggerUserSpeech,
+  onlineRoomCode = null,
   lang,
   compact = false,
   onClose,
 }) => {
   const [internalMicOn, setInternalMicOn] = useState<boolean>(false);
+  const [voicePeers, setVoicePeers] = useState<VoicePeerInfo[]>([]);
   const t = UI_TEXT[lang];
   const vt = VOICE_I18N[lang] || VOICE_I18N.vi;
   const userPlayer = players.find((p) => p.id === userPlayerId) || players[0];
   const isUserAlive = userPlayer?.isAlive ?? true;
-  const isMicOn = isUserAlive && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
+  const voiceChannel: 'living' | 'ghost' = isUserAlive ? 'living' : 'ghost';
+  const isMicOn = controlledMicOn !== undefined ? controlledMicOn : internalMicOn;
   const handleToggleMic = () => {
-    if (!isUserAlive) return;
     if (onToggleMic) onToggleMic();
     else setInternalMicOn((m) => !m);
   };
@@ -163,14 +189,15 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const [quickLineIdx, setQuickLineIdx] = useState<number>(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const voiceMeshRef = useRef<RoomVoiceMesh | null>(null);
   const rafRef = useRef<number | null>(null);
 
   // Determine current voice channel label & theme
   const channelInfo = !isUserAlive
     ? {
-        label: t.ghostMicChatLocked,
-        borderClass: 'border-rose-500/50 bg-[#140a10]/95',
-        badgeClass: 'bg-rose-950 text-rose-300 border-rose-500/50',
+        label: vt.ghostChannel,
+        borderClass: 'border-cyan-400/55 bg-[#071522]/95',
+        badgeClass: 'bg-cyan-950 text-cyan-200 border-cyan-400/50',
       }
     : phase === 'night' && isWerewolf
     ? {
@@ -190,13 +217,18 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         badgeClass: 'bg-amber-950 text-amber-300 border-amber-500/40',
       };
 
-  // Real Web Audio API Microphone Level Analyzer with graceful simulated fallback
+  // Real Web Audio API Microphone Level Analyzer + Online Isolated WebRTC Mesh (Living vs Ghost)
   useEffect(() => {
     if (!isMicOn) {
       setMicLevel(0);
+      setVoicePeers([]);
+      if (voiceMeshRef.current) {
+        voiceMeshRef.current.stop();
+        voiceMeshRef.current = null;
+      }
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
         mediaStreamRef.current = null;
       }
       if (audioContextRef.current) {
@@ -209,17 +241,37 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     let fallbackInterval: ReturnType<typeof setInterval> | null = null;
     let isCancelled = false;
 
+    const startMeshIfOnline = (stream: MediaStream | null) => {
+      if (isCancelled || !onlineRoomCode || !userPlayerId) return;
+      if (voiceMeshRef.current) {
+        voiceMeshRef.current.stop();
+        voiceMeshRef.current = null;
+      }
+      const mesh = new RoomVoiceMesh({
+        roomCode: onlineRoomCode,
+        localUserId: userPlayerId,
+        channel: voiceChannel,
+        onPeersChange: (peers) => {
+          if (!isCancelled) setVoicePeers(peers);
+        },
+      });
+      voiceMeshRef.current = mesh;
+      mesh.start(stream);
+    };
+
     const startRealOrSimulatedMic = async () => {
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           if (isCancelled) {
-            stream.getTracks().forEach((t) => t.stop());
+            stream.getTracks().forEach((tr) => tr.stop());
             return;
           }
           mediaStreamRef.current = stream;
+          startMeshIfOnline(stream);
           const AudioCtx =
-            window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
           const ctx = new AudioCtx();
           audioContextRef.current = ctx;
           const source = ctx.createMediaStreamSource(stream);
@@ -242,9 +294,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           return;
         }
       } catch {
-        // Fallback to realistic simulated voice modulation when in sandboxed iframe or no hardware mic
+        // Fallback to simulated mic meter when in sandboxed iframe or no hardware mic
       }
 
+      startMeshIfOnline(null);
       fallbackInterval = setInterval(() => {
         setMicLevel(Math.floor(35 + Math.random() * 60));
       }, 180);
@@ -254,10 +307,15 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
     return () => {
       isCancelled = true;
+      if (voiceMeshRef.current) {
+        voiceMeshRef.current.stop();
+        voiceMeshRef.current = null;
+      }
+      setVoicePeers([]);
       if (fallbackInterval) clearInterval(fallbackInterval);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
         mediaStreamRef.current = null;
       }
       if (audioContextRef.current) {
@@ -265,7 +323,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         audioContextRef.current = null;
       }
     };
-  }, [isMicOn]);
+  }, [isMicOn, onlineRoomCode, userPlayerId, voiceChannel]);
 
   // Filter activeSpeakers strictly so:
   // - Dead Ghost users NEVER see living players paired with Ghost quotes (anti-leak!)
@@ -329,14 +387,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   }, [filteredActiveSpeakers.join(','), isSoloWolfAtNight, players, isUserAlive, userPlayerId, phase, isWerewolf, vt, ttsEnabled, lang]);
 
   const handlePushToSpeak = () => {
-    if (!isUserAlive) return;
     sound.playCardFlip();
     if (!isMicOn) {
       handleToggleMic();
     }
-    const line = vt.userQuickLines[quickLineIdx % vt.userQuickLines.length];
+    const pool = isUserAlive ? vt.userQuickLines : vt.ghostQuickLines;
+    const line = pool[quickLineIdx % pool.length];
     setQuickLineIdx((i) => i + 1);
-    setLiveTranscript(`${userPlayer.name}: "${line}"`);
+    setLiveTranscript(`${!isUserAlive ? '👻 ' : ''}${userPlayer.name}: "${line}"`);
     setMicLevel(92);
     if (onTriggerUserSpeech) {
       onTriggerUserSpeech(line);
@@ -346,11 +404,18 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const speakerNames = filteredActiveSpeakers
     .map((key) => players.find((p) => p.id === key || p.name === key)?.name || key)
     .filter(Boolean) as string[];
+  const peerCountLabel =
+    onlineRoomCode && isMicOn && voicePeers.length > 0
+      ? lang === 'vi'
+        ? `· ${voicePeers.length} trong kênh`
+        : `· ${voicePeers.length} in channel`
+      : '';
 
   if (compact) {
     return (
       <div
         data-testid="live-voice-chat-bar"
+        data-voice-channel={voiceChannel}
         className={`pointer-events-auto flex items-center justify-between gap-1 sm:gap-2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full border shadow-lg max-w-[94vw] transition-all ${channelInfo.borderClass}`}
       >
         {/* Left: Channel Badge + Equalizer + Active Speaker / Live Quote */}
@@ -360,13 +425,19 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           >
             <Radio
               className={`w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 ${
-                isMicOn || speakerNames.length > 0 ? 'animate-pulse text-emerald-400' : ''
+                isMicOn
+                  ? isUserAlive
+                    ? 'text-emerald-400'
+                    : 'text-cyan-300'
+                  : ''
               }`}
             />
-            <span className="max-w-[115px] sm:max-w-none truncate">{channelInfo.label}</span>
+            <span className="max-w-[130px] sm:max-w-none truncate">
+              {channelInfo.label} {peerCountLabel}
+            </span>
           </span>
 
-          {/* Animated Voice Waveform Bars */}
+          {/* Voice Waveform Bars */}
           <div className="flex items-end gap-0.5 h-3 shrink-0 px-0.5" aria-hidden="true">
             {[0.6, 1, 0.75, 0.9].map((mult, idx) => {
               const active = isMicOn || speakerNames.length > 0;
@@ -381,9 +452,11 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                   style={{ height: `${h}px` }}
                   className={`w-0.5 sm:w-1 rounded-full transition-all duration-150 ${
                     isMicOn
-                      ? 'bg-emerald-400'
+                      ? isUserAlive
+                        ? 'bg-emerald-400'
+                        : 'bg-cyan-400'
                       : active
-                      ? 'bg-amber-400 animate-pulse'
+                      ? 'bg-amber-400'
                       : 'bg-slate-600'
                   }`}
                 />
@@ -400,58 +473,57 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               ? `🎙️ ${liveTranscript}`
               : speakerNames.length > 0
               ? `${vt.speakingPrefix} ${speakerNames.join(', ')}`
+              : !isUserAlive
+              ? vt.ghostIdle
               : vt.listeningIdle}
           </span>
         </div>
 
-        {/* Right: Mic Toggle + Quick Push-to-Speak Button (Strictly Locked When Dead) */}
+        {/* Right: Mic Toggle + Quick Push-to-Speak (Unlocked for Living & Private Ghost Channel!) */}
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             data-testid="voice-mic-toggle-btn"
-            disabled={!isUserAlive}
             onClick={() => {
-              if (!isUserAlive) return;
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 transition-all ${
+            className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 transition-all cursor-pointer ${
               !isUserAlive
-                ? 'bg-slate-800 border border-rose-500/40 text-rose-300 opacity-80 cursor-not-allowed'
+                ? isMicOn
+                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-sm'
+                  : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100'
                 : isMicOn
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
-                : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm cursor-pointer'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm'
+                : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
             }`}
           >
-            {!isUserAlive ? (
-              <>
-                <Lock className="w-3 h-3" />
-                <span>{t.micLockedShort}</span>
-              </>
-            ) : isMicOn ? (
+            {isMicOn ? (
               <>
                 <Mic className="w-3 h-3" />
-                <span>{vt.micOnBtn}</span>
+                <span>{isUserAlive ? vt.micOnBtn : vt.ghostMicOnBtn}</span>
               </>
             ) : (
               <>
                 <MicOff className="w-3 h-3" />
-                <span>{vt.micOffBtn}</span>
+                <span>{isUserAlive ? vt.micOffBtn : vt.ghostMicOffBtn}</span>
               </>
             )}
           </button>
 
-          {isUserAlive && (
-            <button
-              type="button"
-              data-testid="voice-ptt-btn"
-              onClick={handlePushToSpeak}
-              className="hidden sm:flex px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[10px] font-extrabold items-center gap-1 cursor-pointer"
-            >
-              <Waves className="w-3 h-3 text-amber-400" />
-              <span>{vt.speakNowBtn}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="voice-ptt-btn"
+            onClick={handlePushToSpeak}
+            className={`hidden sm:flex px-2 py-0.5 rounded-full border text-[10px] font-extrabold items-center gap-1 cursor-pointer ${
+              !isUserAlive
+                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200'
+                : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200'
+            }`}
+          >
+            <Waves className={`w-3 h-3 ${!isUserAlive ? 'text-cyan-300' : 'text-amber-400'}`} />
+            <span>{isUserAlive ? vt.speakNowBtn : vt.ghostSpeakBtn}</span>
+          </button>
 
           {onClose && (
             <button
@@ -473,6 +545,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   return (
     <div
       data-testid="drawer-voice-chat-panel"
+      data-voice-channel={voiceChannel}
       className={`border rounded-2xl p-3 mb-2.5 shadow-lg ${channelInfo.borderClass}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -480,18 +553,30 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <div
             className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
               isMicOn
-                ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
+                ? isUserAlive
+                  ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
+                  : 'bg-cyan-950 border-cyan-400 text-cyan-200'
                 : 'bg-slate-900 border-slate-700 text-slate-400'
             }`}
           >
-            <Radio className={`w-4 h-4 ${isMicOn ? 'animate-pulse text-emerald-400' : ''}`} />
+            <Radio className="w-4 h-4" />
           </div>
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-extrabold text-amber-200">{channelInfo.label}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-emerald-300 font-mono flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              <span
+                className={`text-xs font-extrabold ${
+                  !isUserAlive ? 'text-cyan-200' : 'text-amber-200'
+                }`}
+              >
+                {channelInfo.label} {peerCountLabel}
+              </span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 font-mono flex items-center gap-1 ${
+                  !isUserAlive ? 'text-cyan-300' : 'text-emerald-300'
+                }`}
+              >
+                <ShieldCheck className="w-3 h-3" />
                 {!isUserAlive ? vt.antiCheatGhostTag : vt.antiCheatEncryptedTag}
               </span>
             </div>
@@ -500,6 +585,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 ? `🎙️ ${liveTranscript}`
                 : speakerNames.length > 0
                 ? `${vt.speakingPrefix} ${speakerNames.join(', ')}`
+                : !isUserAlive
+                ? vt.ghostIdle
                 : vt.listeningIdle}
             </p>
           </div>
@@ -519,48 +606,45 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             <span>{ttsEnabled ? vt.ttsOn : vt.ttsOff}</span>
           </button>
 
-          {isUserAlive && (
-            <button
-              type="button"
-              onClick={handlePushToSpeak}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>{vt.speakNowBtn}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handlePushToSpeak}
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+              !isUserAlive
+                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200'
+                : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200'
+            }`}
+          >
+            <Sparkles className={`w-3.5 h-3.5 ${!isUserAlive ? 'text-cyan-300' : 'text-amber-400'}`} />
+            <span>{isUserAlive ? vt.speakNowBtn : vt.ghostSpeakBtn}</span>
+          </button>
 
           <button
             type="button"
             data-testid="drawer-voice-mic-btn"
-            disabled={!isUserAlive}
             onClick={() => {
-              if (!isUserAlive) return;
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer ${
               !isUserAlive
-                ? 'bg-slate-800 border border-rose-500/50 text-rose-300 opacity-85 cursor-not-allowed'
+                ? isMicOn
+                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                  : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100'
                 : isMicOn
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md cursor-pointer'
-                : 'bg-rose-600 hover:bg-rose-500 text-white shadow-md cursor-pointer'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                : 'bg-rose-600 hover:bg-rose-500 text-white'
             }`}
           >
-            {!isUserAlive ? (
-              <>
-                <Lock className="w-3.5 h-3.5" />
-                <span>{t.micLockedShort}</span>
-              </>
-            ) : isMicOn ? (
+            {isMicOn ? (
               <>
                 <Mic className="w-3.5 h-3.5" />
-                <span>{vt.micOnBtn}</span>
+                <span>{isUserAlive ? vt.micOnBtn : vt.ghostMicOnBtn}</span>
               </>
             ) : (
               <>
                 <MicOff className="w-3.5 h-3.5" />
-                <span>{vt.micOffBtn}</span>
+                <span>{isUserAlive ? vt.micOffBtn : vt.ghostMicOffBtn}</span>
               </>
             )}
           </button>

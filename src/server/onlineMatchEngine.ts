@@ -188,6 +188,7 @@ export interface MatchRoomBridge {
   chatMessages: RealtimeChatMessage[];
   votes: Record<string, string>;
   appendChat: (msg: RealtimeChatMessage) => void;
+  isPlayerConnected?: (userId: string) => boolean;
 }
 
 export interface EloUpdateEntry {
@@ -1288,7 +1289,9 @@ export function applyOnlineNightAction(
 
     case 'confirm_done': {
       match.stepConfirmedBy[userId] = true;
-      const livingHumans = getLivingHumanActorsForStep(match, currentStep);
+      const livingHumans = getLivingHumanActorsForStep(match, currentStep).filter((h) =>
+        ctx.isPlayerConnected ? ctx.isPlayerConnected(h.id) : true
+      );
       const allConfirmed = livingHumans.every((h) => Boolean(match.stepConfirmedBy[h.id]));
       if (allConfirmed) {
         const eloUpdates = advanceNightStepOrResolveDawn(match, ctx, now);
@@ -1354,7 +1357,9 @@ export function applyHostAdvancePhase(
       return { ok: false, error: 'Bước đêm đã thay đổi.' };
     }
     const step = match.nightSchedule[match.nightStepIndex] ?? null;
-    const livingHumans = getLivingHumanActorsForStep(match, step);
+    const livingHumans = getLivingHumanActorsForStep(match, step).filter((h) =>
+      ctx.isPlayerConnected ? ctx.isPlayerConnected(h.id) : true
+    );
     const anyUnconfirmed = livingHumans.some((h) => !match.stepConfirmedBy[h.id]);
     if (anyUnconfirmed) {
       return { ok: false, error: 'Đang chờ người chơi khác hoàn tất hành động đêm.' };

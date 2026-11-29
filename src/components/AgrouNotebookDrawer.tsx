@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpenCheck, Crown, Send, ShieldCheck, Skull, X } from 'lucide-react';
-import { Language, Player, RoleId } from '../types/game';
+import { Language, Phase, Player, RoleId } from '../types/game';
 import { ROLES } from '../game/roles';
 import {
   AgrouNotebookState,
@@ -14,11 +14,14 @@ interface AgrouNotebookDrawerProps {
   players: Player[];
   meId: string;
   isAlive?: boolean;
+  phase?: Phase;
+  selectedTargetId?: string | null;
   mayorId: string | null;
   notebook: AgrouNotebookState;
   onUpdatePlayerNote: (playerId: string, patch: Partial<PlayerNotebookNote>) => void;
   onUpdateFreeText: (text: string) => void;
   onShareSummaryToChat: () => void;
+  onVotePlayer?: (playerId: string) => void;
   onClose: () => void;
 }
 
@@ -63,11 +66,14 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   players,
   meId,
   isAlive = true,
+  phase,
+  selectedTargetId = null,
   mayorId,
   notebook,
   onUpdatePlayerNote,
   onUpdateFreeText,
   onShareSummaryToChat,
+  onVotePlayer,
   onClose,
 }) => {
   if (!isOpen) return null;
@@ -165,8 +171,22 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                       )}
                     </div>
 
-                    {/* Trust Buttons */}
+                    {/* Quick Vote + Trust Buttons */}
                     <div className="flex items-center gap-1 shrink-0">
+                      {phase === 'day_voting' && isAlive && p.isAlive && !isMe && onVotePlayer && (
+                        <button
+                          type="button"
+                          data-testid={`notebook-vote-${p.id}`}
+                          onClick={() => onVotePlayer(p.id)}
+                          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-black cursor-pointer transition-colors ${
+                            selectedTargetId === p.id
+                              ? 'bg-[#b92d2d] text-white border-[#7d1919]'
+                              : 'bg-[#7d241b] hover:bg-[#9c2d22] text-[#fff2e6] border-[#59150f]'
+                          }`}
+                        >
+                          ⚖️ {selectedTargetId === p.id ? (lang === 'vi' ? 'Đã bầu' : 'Voted') : lang === 'vi' ? 'Bầu' : 'Vote'}
+                        </button>
+                      )}
                       {TRUST_BUTTONS.map((tb) => {
                         const active = entry.trust === tb.level;
                         return (

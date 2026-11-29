@@ -24,7 +24,7 @@ import { RoleId, Language } from '../types/game';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
-import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
+import { realtimeClient } from '../utils/realtimeClient';
 import type {
   OpenRoomSummary,
   RealtimeChatMessage,
@@ -33,6 +33,7 @@ import type {
 } from '../server/realtimeRooms';
 import type { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import type { GMDeckMode, GMRoomSummary } from '../server/gmRooms';
+import type { FriendWithPresence } from '../server/socialStore';
 
 export interface LobbyParticipant {
   id: string;
@@ -46,6 +47,9 @@ interface RoomLobbyModalProps {
   isOpen: boolean;
   lang: Language;
   initialMode: 'online' | 'gm';
+  initialJoinCode?: string | null;
+  onlineFriends?: FriendWithPresence[];
+  onInviteFriend?: (friendUserId: string, roomCode: string) => void;
   currentUser: { id: string; name: string; avatar: string; elo: number };
   villageSize: number;
   preferredRole: RoleId | 'random';
@@ -162,6 +166,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   isOpen,
   lang,
   initialMode,
+  initialJoinCode = null,
+  onlineFriends = [],
+  onInviteFriend,
   currentUser,
   villageSize,
   timerConfig = DEFAULT_TIMER_CONFIG,
@@ -182,9 +189,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [lobbyNotice, setLobbyNotice] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>('disconnected');
-  const [transportMode, setTransportMode] = useState<TransportMode>(() =>
-    realtimeClient.getTransportMode()
-  );
   const [liveRoom, setLiveRoom] = useState<RealtimeRoomState | null>(null);
   const [openRooms, setOpenRooms] = useState<OpenRoomSummary[]>([]);
   const [openGMRooms, setOpenGMRooms] = useState<GMRoomSummary[]>([]);
@@ -192,6 +196,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
+  const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
 
   const launchedRef = useRef(false);
   const pendingJoinCodeRef = useRef<string | null>(null);
@@ -249,7 +254,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
   }, []);
 
-  // Preserve active room code across close/reopen instead of wiping it (BUG-26)
+  // Preserve active room code across close/reopen instead of wiping it (BUG-26), or honor initialJoinCode from friend invite
   useEffect(() => {
     if (!isOpen) return;
     launchedRef.current = false;
@@ -258,20 +263,56 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     setIsJoining(false);
     setIsStarting(false);
     setConnectTimedOut(false);
-    setModeTab(initialMode);
-    if (initialMode === 'gm' || !liveRoomRef.current) {
-      setActionTab('create');
-      const nextCode =
-        initialMode === 'online'
-          ? preservedCodesRef.current.online
-          : preservedCodesRef.current.gm;
-      setCreatedRoomId(nextCode);
+    setInvitedFriendIds({});
+    const cleanJoin = initialJoinCode?.trim().toUpperCase() || '';
+    if (cleanJoin) {
+      setModeTab('online');
+      setActionTab('join');
+      setJoinCodeInput(cleanJoin);
+      setJoinError('');
+      setLobbyNotice('');
+      pendingJoinCodeRef.current = cleanJoin;
+      setIsJoining(true);
+      realtimeClient.createOrJoinRoom({
+        code: cleanJoin,
+        user: {
+          id: currentUser.id,
+          name: currentUser.name,
+          avatar: currentUser.avatar,
+          elo: currentUser.elo,
+        },
+        createIfMissing: false,
+        authToken: getStoredAuthToken(),
+        lang,
+      });
+    } else {
+      setModeTab(initialMode);
+      if (initialMode === 'gm' || !liveRoomRef.current) {
+        setActionTab('create');
+        const nextCode =
+          initialMode === 'online'
+            ? preservedCodesRef.current.online
+            : preservedCodesRef.current.gm;
+        setCreatedRoomId(nextCode);
+      }
+      setLobbyNotice('');
+      setJoinError('');
     }
-    setLobbyNotice('');
-    setJoinError('');
     fetchOpenOnlineRooms();
     fetchOpenGMRooms();
-  }, [initialMode, isOpen, fetchOpenOnlineRooms, fetchOpenGMRooms, clearStartTimeout]);
+  }, [
+    initialMode,
+    initialJoinCode,
+    isOpen,
+    fetchOpenOnlineRooms,
+    fetchOpenGMRooms,
+    clearStartTimeout,
+    currentUser.id,
+    currentUser.name,
+    currentUser.avatar,
+    currentUser.elo,
+    lang,
+  ]);
 
   // Subscribe to real WebSocket/HTTP room events while modal is open
   useEffect(() => {
@@ -308,7 +349,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     };
 
     const unsubStatus = realtimeClient.subscribeStatus(setWsStatus);
-    const unsubTransport = realtimeClient.subscribeTransport(setTransportMode);
     const unsubEvents = realtimeClient.subscribe((evt) => {
       if (evt.type === 'room:list') {
         setOpenRooms(evt.rooms);
@@ -330,6 +370,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         liveRoomRef.current = evt.room;
         setJoinError('');
         if (evt.room.hostId === currentUser.id) {
+          isJoinedGuestRoomRef.current = false;
           preservedCodesRef.current.online = evt.room.code;
           setCreatedRoomId(evt.room.code);
         }
@@ -347,6 +388,37 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         ) {
           launchRoomMatch(evt.room);
         }
+      } else if (evt.type === 'room:host_changed') {
+        if (evt.newHostId === currentUser.id) {
+          isJoinedGuestRoomRef.current = false;
+          sound.playNightBell();
+          setLobbyNotice(
+            lang === 'vi'
+              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
+              : `👑 Previous host (${evt.previousHostName}) left — You are now the Room Host!`
+          );
+        } else {
+          setLobbyNotice(
+            lang === 'vi'
+              ? `👑 ${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              : `👑 ${evt.newHostName} is now the new Room Host.`
+          );
+        }
+      } else if (evt.type === 'room:closed') {
+        clearJoinTimeout();
+        clearStartTimeout();
+        isJoinedGuestRoomRef.current = false;
+        pendingJoinCodeRef.current = null;
+        autoCreatedCodeRef.current = null;
+        setIsJoining(false);
+        setIsStarting(false);
+        setLiveRoom(null);
+        liveRoomRef.current = null;
+        setActionTab('join');
+        setJoinError(evt.reason);
+        setLobbyNotice('');
+        realtimeClient.requestRoomList();
+        fetchOpenOnlineRooms();
       } else if (evt.type === 'room:kicked' && evt.targetId === currentUser.id) {
         clearJoinTimeout();
         clearStartTimeout();
@@ -355,6 +427,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setIsJoining(false);
         setIsStarting(false);
         setLiveRoom(null);
+        liveRoomRef.current = null;
         setActionTab('join');
         setJoinError(evt.reason);
         setLobbyNotice('');
@@ -393,7 +466,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       clearJoinTimeout();
       clearStartTimeout();
       unsubStatus();
-      unsubTransport();
       unsubEvents();
     };
   }, [
@@ -836,21 +908,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </button>
         </div>
 
-        {modeTab === 'online' && (
-          <div
-            data-testid="online-sync-badge"
-            className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold ${
-              transportMode === 'ws'
-                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
-                : 'bg-sky-950/50 border-sky-500/40 text-sky-200'
-            }`}
-          >
-            {transportMode === 'ws'
-              ? t.lbSyncWs
-              : t.lbSyncHttp}
-          </div>
-        )}
-
         {/* Action Sub-Tabs (Hidden when Guest is inside a joined room; replaced by Guest Status + Leave button) */}
         {isGuestInOnlineRoom ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
@@ -1202,6 +1259,48 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       );
                     })}
                   </div>
+
+                  {/* Quick Invite Online Friends Strip */}
+                  {onInviteFriend && onlineFriends.length > 0 && liveRoom && (
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                        {lang === 'vi'
+                          ? `Mời bạn đang online (${onlineFriends.length})`
+                          : `Invite Online Friends (${onlineFriends.length})`}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {onlineFriends.slice(0, 6).map((fr) => {
+                          const alreadyInRoom = participants.some((p) => p.id === fr.userId);
+                          const invited = Boolean(invitedFriendIds[fr.userId]);
+                          return (
+                            <button
+                              key={fr.userId}
+                              type="button"
+                              disabled={alreadyInRoom || invited}
+                              onClick={() => {
+                                sound.playCardFlip();
+                                onInviteFriend(fr.userId, liveRoom.code);
+                                setInvitedFriendIds((prev) => ({ ...prev, [fr.userId]: true }));
+                              }}
+                              className="px-2.5 py-1 rounded-xl bg-emerald-950/70 hover:bg-emerald-900 disabled:opacity-45 border border-emerald-500/40 text-[11px] font-bold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <span>{fr.avatar}</span>
+                              <span className="max-w-[90px] truncate">{fr.displayName}</span>
+                              <span className="text-[10px] text-emerald-400">
+                                {alreadyInRoom
+                                  ? '✓'
+                                  : invited
+                                  ? lang === 'vi'
+                                    ? 'Đã mời'
+                                    : 'Sent'
+                                  : `+ ${lang === 'vi' ? 'Mời' : 'Invite'}`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Host-Only Phase Timers (Guests never see editable controls) */}
                   {onChangeTimerConfig && isHost && (

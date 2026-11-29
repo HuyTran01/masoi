@@ -11,6 +11,7 @@ import {
   Firestore,
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -37,6 +38,20 @@ try {
 
 export const db = dbInstance as Firestore;
 export const auth = authInstance as Auth;
+
+async function testConnection() {
+  if (!dbInstance) return;
+  try {
+    await getDocFromServer(doc(dbInstance, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -87,6 +102,11 @@ export async function syncAuthenticatedPlayerAccountToFirestore(account: {
   elo: number;
   matchesPlayed: number;
   wins: number;
+  bio?: string;
+  presenceStatus?: 'online' | 'in_lobby' | 'in_match' | 'offline';
+  mapBiome?: 'forest' | 'frostpeak' | 'autumn';
+  avatarHat?: 'none' | 'witch' | 'crown' | 'knight' | 'straw' | 'antlers' | 'pirate';
+  cloakColor?: number;
 }) {
   if (!dbInstance || !authInstance?.currentUser?.uid || !authInstance?.currentUser?.emailVerified) {
     return;
@@ -106,26 +126,46 @@ export async function syncAuthenticatedPlayerAccountToFirestore(account: {
     const safeMatchesPlayed = Math.max(0, Math.min(100000, Math.round(account.matchesPlayed)));
     const safeWins = Math.max(0, Math.min(safeMatchesPlayed, Math.round(account.wins)));
 
-    await setDoc(
-      accountRef,
-      {
-        ownerId: uid,
-        username:
-          existingData && typeof existingData.username === 'string'
-            ? existingData.username
-            : defaultUsername,
-        displayName: account.displayName.slice(0, 40),
-        avatar: account.avatar.slice(0, 16),
-        region: account.region,
-        elo: Math.max(0, Math.min(10000, Math.round(account.elo))),
-        matchesPlayed: safeMatchesPlayed,
-        wins: safeWins,
-        createdAt:
-          existingData && existingData.createdAt ? existingData.createdAt : serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    const payload: Record<string, unknown> = {
+      ownerId: uid,
+      username:
+        existingData && typeof existingData.username === 'string'
+          ? existingData.username
+          : defaultUsername,
+      displayName: account.displayName.slice(0, 40),
+      avatar: account.avatar.slice(0, 16),
+      region: account.region,
+      elo: Math.max(0, Math.min(10000, Math.round(account.elo))),
+      matchesPlayed: safeMatchesPlayed,
+      wins: safeWins,
+      schemaVersion: 2,
+      createdAt:
+        existingData && existingData.createdAt ? existingData.createdAt : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (typeof account.bio === 'string') {
+      payload.bio = account.bio.trim().slice(0, 160);
+    }
+    if (account.presenceStatus) {
+      payload.presenceStatus = account.presenceStatus;
+    }
+    if (account.mapBiome) {
+      payload.mapBiome = account.mapBiome;
+    }
+    if (account.avatarHat) {
+      payload.avatarHat = account.avatarHat;
+    }
+    if (
+      typeof account.cloakColor === 'number' &&
+      Number.isFinite(account.cloakColor) &&
+      account.cloakColor >= 0 &&
+      account.cloakColor <= 0xffffff
+    ) {
+      payload.cloakColor = Math.round(account.cloakColor);
+    }
+
+    await setDoc(accountRef, payload, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

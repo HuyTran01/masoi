@@ -21,6 +21,15 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidOptionalPlayerFields(data) {
+      return (!('schemaVersion' in data) || (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 20))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 160))
+        && (!('presenceStatus' in data) || (data.presenceStatus is string && (data.presenceStatus == 'online' || data.presenceStatus == 'in_lobby' || data.presenceStatus == 'in_match' || data.presenceStatus == 'offline')))
+        && (!('mapBiome' in data) || (data.mapBiome is string && (data.mapBiome == 'forest' || data.mapBiome == 'frostpeak' || data.mapBiome == 'autumn')))
+        && (!('avatarHat' in data) || (data.avatarHat is string && (data.avatarHat == 'none' || data.avatarHat == 'witch' || data.avatarHat == 'crown' || data.avatarHat == 'knight' || data.avatarHat == 'straw' || data.avatarHat == 'antlers' || data.avatarHat == 'pirate')))
+        && (!('cloakColor' in data) || (data.cloakColor is int && data.cloakColor >= 0 && data.cloakColor <= 16777215));
+    }
+
     function isValidPlayerAccount(data) {
       return data.keys().hasAll([
           'ownerId',
@@ -43,6 +52,12 @@ service cloud.firestore {
           'elo',
           'matchesPlayed',
           'wins',
+          'schemaVersion',
+          'bio',
+          'presenceStatus',
+          'mapBiome',
+          'avatarHat',
+          'cloakColor',
           'createdAt',
           'updatedAt'
         ])
@@ -75,8 +90,113 @@ service cloud.firestore {
         && data.wins >= 0
         && data.wins <= 100000
         && data.wins <= data.matchesPlayed
+        && isValidOptionalPlayerFields(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll([
+          'senderId',
+          'receiverId',
+          'senderName',
+          'senderAvatar',
+          'receiverName',
+          'receiverAvatar',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderId',
+          'receiverId',
+          'senderName',
+          'senderAvatar',
+          'receiverName',
+          'receiverAvatar',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.senderId)
+        && isValidId(data.receiverId)
+        && data.senderId != data.receiverId
+        && data.senderName is string
+        && data.senderName.size() >= 1
+        && data.senderName.size() <= 40
+        && data.senderAvatar is string
+        && data.senderAvatar.size() >= 1
+        && data.senderAvatar.size() <= 16
+        && data.receiverName is string
+        && data.receiverName.size() >= 1
+        && data.receiverName.size() <= 40
+        && data.receiverAvatar is string
+        && data.receiverAvatar.size() >= 1
+        && data.receiverAvatar.size() <= 16
+        && data.status is string
+        && (data.status == 'pending' || data.status == 'accepted' || data.status == 'declined')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendship(data, friendshipId) {
+      return data.keys().hasAll(['userA', 'userB', 'createdAt'])
+        && data.keys().hasOnly(['userA', 'userB', 'createdAt'])
+        && isValidId(data.userA)
+        && isValidId(data.userB)
+        && data.userA < data.userB
+        && friendshipId == (data.userA + '__' + data.userB)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMatchRecord(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'mode',
+          'biome',
+          'roleId',
+          'faction',
+          'won',
+          'eloDelta',
+          'rounds',
+          'playerCount',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'mode',
+          'biome',
+          'roleId',
+          'faction',
+          'won',
+          'eloDelta',
+          'rounds',
+          'playerCount',
+          'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.mode is string
+        && (data.mode == 'ai_practice' || data.mode == 'online' || data.mode == 'gm')
+        && data.biome is string
+        && (data.biome == 'forest' || data.biome == 'frostpeak' || data.biome == 'autumn')
+        && data.roleId is string
+        && data.roleId.size() >= 2
+        && data.roleId.size() <= 32
+        && data.roleId.matches('^[a-z0-9_]+$')
+        && data.faction is string
+        && (data.faction == 'villagers' || data.faction == 'werewolves' || data.faction == 'third_party')
+        && data.won is bool
+        && data.eloDelta is int
+        && data.eloDelta >= -100
+        && data.eloDelta <= 100
+        && data.rounds is int
+        && data.rounds >= 1
+        && data.rounds <= 50
+        && data.playerCount is int
+        && data.playerCount >= 4
+        && data.playerCount <= 20
+        && data.createdAt is timestamp;
     }
 
     match /player_accounts/{accountId} {
@@ -100,17 +220,115 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update Profile Info
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatar', 'region', 'updatedAt'])
+          // Action: Update Profile & Cosmetic Preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'avatar',
+            'region',
+            'bio',
+            'mapBiome',
+            'avatarHat',
+            'cloakColor',
+            'presenceStatus',
+            'schemaVersion',
+            'updatedAt'
+          ])
           ||
           // Action: Update Match Statistics & ELO
           incoming().diff(existing()).affectedKeys().hasOnly(['elo', 'matchesPlayed', 'wins', 'updatedAt'])
           ||
           // Action: Full Sync of Profile & Match Statistics
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatar', 'region', 'elo', 'matchesPlayed', 'wins', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'avatar',
+            'region',
+            'bio',
+            'mapBiome',
+            'avatarHat',
+            'cloakColor',
+            'presenceStatus',
+            'schemaVersion',
+            'elo',
+            'matchesPlayed',
+            'wins',
+            'updatedAt'
+          ])
         );
 
       allow delete: if isSignedIn() && isValidId(accountId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /friend_requests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().senderId == existing().senderId
+        && incoming().receiverId == existing().receiverId
+        && incoming().senderName == existing().senderName
+        && incoming().senderAvatar == existing().senderAvatar
+        && incoming().receiverName == existing().receiverName
+        && incoming().receiverAvatar == existing().receiverAvatar
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (existing().receiverId == request.auth.uid && (incoming().status == 'accepted' || incoming().status == 'declined'))
+          ||
+          (existing().senderId == request.auth.uid && incoming().status == 'declined')
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(requestId)
+        && (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid);
+    }
+
+    match /friendships/{friendshipId} {
+      allow get: if isSignedIn()
+        && isValidId(friendshipId)
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid);
+      allow list: if isSignedIn()
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(friendshipId)
+        && isValidFriendship(incoming(), friendshipId)
+        && (incoming().userA == request.auth.uid || incoming().userB == request.auth.uid)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(friendshipId)
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid);
+    }
+
+    match /match_records/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(matchId)
+        && isValidMatchRecord(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(matchId) && existing().ownerId == request.auth.uid;
     }
   }
 }

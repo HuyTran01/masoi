@@ -51,6 +51,7 @@ import {
 import { buildAgrouEnvironment, sampleTerrainHeight } from './village3d/buildAgrouEnvironment';
 import { buildAgrouAdventurerPool, applyAdventurerBodyPose } from './village3d/buildAgrouAdventurer';
 import { createNightActionDirector } from './village3d/nightActionDirector';
+import type { RealtimePlayerPose } from '../server/realtimeRooms';
 
 type FootstepSurface = 'dirt' | 'grass' | 'snow' | 'water';
 
@@ -100,6 +101,8 @@ interface WerewolfVillage3DProps {
   ghostVerticalRate?: number;
   allowTitleOrbit?: boolean;
   isUiOverlayOpen?: boolean;
+  remotePlayerPosesRef?: React.MutableRefObject<Record<string, RealtimePlayerPose>>;
+  onLocalPlayerPose?: (pose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'>) => void;
   onPointerLockChange?: (locked: boolean) => void;
   onFreeLookChange?: (active: boolean) => void;
   onAimedPlayerChange?: (playerId: string | null) => void;
@@ -223,6 +226,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   ghostVerticalRate = 0,
   allowTitleOrbit = false,
   isUiOverlayOpen = false,
+  remotePlayerPosesRef,
+  onLocalPlayerPose,
   onPointerLockChange,
   onFreeLookChange,
   onAimedPlayerChange,
@@ -276,6 +281,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     ghostVerticalRate,
     allowTitleOrbit,
     isUiOverlayOpen,
+    remotePlayerPosesRef,
+    onLocalPlayerPose,
+    lastPoseSentAt: 0,
+    lastSentPose: null as Omit<RealtimePlayerPose, 'userId' | 'updatedAt'> | null,
     onPointerLockChange,
     onFreeLookChange,
     onAimedPlayerChange,
@@ -380,6 +389,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       ghostVerticalRate,
       allowTitleOrbit,
       isUiOverlayOpen,
+      remotePlayerPosesRef,
+      onLocalPlayerPose,
       onPointerLockChange,
       onFreeLookChange,
       onAimedPlayerChange,
@@ -550,6 +561,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     ghostVerticalRate,
     allowTitleOrbit,
     isUiOverlayOpen,
+    remotePlayerPosesRef,
+    onLocalPlayerPose,
     onPointerLockChange,
     onFreeLookChange,
     onAimedPlayerChange,
@@ -2371,6 +2384,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         const inwardX = -Math.cos(angle);
         const inwardZ = -Math.sin(angle);
 
+        const remotePoseRaw =
+          !isMe && !st.isTitleScreen && !isNightBlindfolded && !seat.nightCutsceneOverride
+            ? st.remotePlayerPosesRef?.current?.[p.id] ?? null
+            : null;
+        const remotePose =
+          remotePoseRaw && Date.now() - remotePoseRaw.updatedAt < 65_000 ? remotePoseRaw : null;
+        let isRemoteRoaming = false;
+
         if (isMe && canUserRoamAlive) {
           const curGroundY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
           const wading = computeRiverWadingState(activeBiomeKey, curGroundY);
@@ -2553,6 +2574,31 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         ) {
           // Hold current standing spot cleanly while a modal/drawer is open (no movement, no snap-back)
           st.jumpQueued = false;
+        } else if (!isMe && p.isAlive && remotePose && !remotePose.isGhost) {
+          // Real-time multiplayer remote human movement synchronization!
+          const posAlpha = 1 - Math.exp(-12 * simDt);
+          if (remotePose.isRoaming) {
+            isRemoteRoaming = true;
+            seat.currentPos.x += (remotePose.x - seat.currentPos.x) * posAlpha;
+            seat.currentPos.z += (remotePose.z - seat.currentPos.z) * posAlpha;
+            seat.yOffset = THREE.MathUtils.damp(seat.yOffset, remotePose.jumpOffset, 14, dt);
+            seat.isGrounded = seat.yOffset < 0.04;
+            seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, remotePose.crouchBlend, 12, dt);
+            const targetBodyYaw = remotePose.yaw - (-angle - Math.PI / 2);
+            const diff = Math.atan2(
+              Math.sin(targetBodyYaw - seat.bodyGroup.rotation.y),
+              Math.cos(targetBodyYaw - seat.bodyGroup.rotation.y)
+            );
+            seat.bodyGroup.rotation.y += diff * (1 - Math.exp(-12 * dt));
+          } else {
+            seat.yOffset = THREE.MathUtils.damp(seat.yOffset, 0, 12, dt);
+            seat.isGrounded = true;
+            seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, 0, 10, dt);
+            seat.currentPos.lerp(seat.homePos, 1 - Math.exp(-8 * simDt));
+            if (seat.reactionTimer <= 0) {
+              seat.bodyGroup.rotation.y = THREE.MathUtils.damp(seat.bodyGroup.rotation.y, 0, 7, dt);
+            }
+          }
         } else {
           seat.yOffset = 0;
           seat.vy = 0;
@@ -2604,6 +2650,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         );
         const shouldStand =
           isDeathKiller ||
+          isRemoteRoaming ||
+          (!isMe && remotePose !== null && !remotePose.isGhost && distFromStool > 0.22) ||
           (isMe &&
             (canUserRoamAlive || (st.isUiOverlayOpen && st.isUserRoaming && Boolean(me?.isAlive))) &&
             (st.isUserRoaming || distFromStool > 0.22 || seat.yOffset > 0.03 || seat.crouchBlend > 0.05));
@@ -2611,6 +2659,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
         // Distance-Driven Stride (zero foot-skating!) + Spatial Footsteps + Surface VFX / River Ripples
         const actualHorizDist = Math.hypot(seat.currentPos.x - prevPosX, seat.currentPos.z - prevPosZ);
+        if (!isMe && isRemoteRoaming) {
+          moveSpeedRatio = Math.min(1.8, actualHorizDist / Math.max(simDt, 0.008) / 5.4);
+        }
         if (actualHorizDist > 0.0005 && seat.isGrounded) {
           seat.walkPhase += actualHorizDist * 4.1;
         } else {
@@ -3175,8 +3226,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         seat.eyeLeftMat.color.setHex(eyeColorHex);
         seat.eyeRightMat.color.setHex(eyeColorHex);
 
+        // ANTI-CHEAT GHOST VISIBILITY: Living players MUST NOT see flying ghosts during an active match!
+        // Only dead ghosts can see each other (or everyone sees ghosts once game_over reveals all).
+        const viewerCanSeeGhosts = Boolean(
+          st.phase === 'game_over' || (me && !me.isAlive)
+        );
+
         // Personalized Spectral Ghost Free-Flight (Matches deceased adventurer's cloak, hat, hair, beard & pauldrons; NEVER snaps back to orbit!)
-        if (!p.isAlive && !st.isTitleScreen && !activeDeathCinematic && !isNightBlindfolded) {
+        if (!p.isAlive && !st.isTitleScreen && !activeDeathCinematic && !isNightBlindfolded && viewerCanSeeGhosts) {
           seat.ghostGroup.visible = !(isMe && isFirstPerson);
 
           // Initialize ghost position right beside/behind this player's tombstone so both the tombstone and spirit are clearly readable!
@@ -3248,6 +3305,17 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             if (gRes.reachedDashTarget) {
               st.dashTargetPos = null;
             }
+          } else if (remotePose && remotePose.isGhost) {
+            // Sync remote human ghost flight position smoothly
+            const ghostAlpha = 1 - Math.exp(-10 * simDt);
+            seat.ghostPos.x += (remotePose.x - seat.ghostPos.x) * ghostAlpha;
+            seat.ghostPos.y += (remotePose.y - seat.ghostPos.y) * ghostAlpha;
+            seat.ghostPos.z += (remotePose.z - seat.ghostPos.z) * ghostAlpha;
+            const gDiff = Math.atan2(
+              Math.sin(remotePose.yaw - seat.ghostFacingYaw),
+              Math.cos(remotePose.yaw - seat.ghostFacingYaw)
+            );
+            seat.ghostFacingYaw += gDiff * (1 - Math.exp(-10 * dt));
           } else {
             // Dead AI/other ghosts drift gently across the village rather than snapping in a robotic circle
             const gGround = sampleTerrainHeight(seat.ghostPos.x, seat.ghostPos.z, activeBiomeKey);
@@ -3301,10 +3369,74 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         } else {
           seat.ghostGroup.visible = false;
           seat.ghostGroundRune.visible = false;
+          if (!p.isAlive && !viewerCanSeeGhosts) {
+            // Keep nameplate anchored over stationary grave marker so living players NEVER see ghost flight path
+            const graveY = sampleTerrainHeight(seat.homePos.x, seat.homePos.z, activeBiomeKey);
+            seat.worldPos.set(seat.homePos.x, graveY + 1.45, seat.homePos.z);
+          }
           if (p.isAlive) {
             seat.ghostInitialized = false;
             seat.ghostVelocity.x = 0;
             seat.ghostVelocity.z = 0;
+          }
+        }
+
+        // Throttled broadcast of local player's 3D pose (~12 Hz on change, immediate on state flips, 2s keepalive)
+        if (isMe && !st.isTitleScreen && st.onLocalPlayerPose) {
+          const nowMs = Date.now();
+          const localIsGhost = !p.isAlive;
+          const poseX = localIsGhost ? seat.ghostPos.x : seat.currentPos.x;
+          const poseY = localIsGhost ? seat.ghostPos.y : seat.currentPos.y;
+          const poseZ = localIsGhost ? seat.ghostPos.z : seat.currentPos.z;
+          const poseYaw = localIsGhost
+            ? seat.ghostFacingYaw
+            : seat.group.rotation.y + seat.bodyGroup.rotation.y;
+          const poseStance: RealtimePlayerPose['stance'] = localIsGhost
+            ? 'ghost'
+            : !st.isUserRoaming && distFromStool <= 0.22
+            ? 'seated'
+            : seat.yOffset > 0.08
+            ? 'jumping'
+            : seat.crouchBlend > 0.25
+            ? 'crouching'
+            : moveSpeedRatio > 1.25
+            ? 'sprinting'
+            : moveSpeedRatio > 0.15
+            ? 'walking'
+            : 'standing';
+
+          const nextPose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'> = {
+            x: Math.round(poseX * 1000) / 1000,
+            y: Math.round(poseY * 1000) / 1000,
+            z: Math.round(poseZ * 1000) / 1000,
+            yaw: Math.round(poseYaw * 1000) / 1000,
+            stance: poseStance,
+            isRoaming: localIsGhost ? true : Boolean(st.isUserRoaming || distFromStool > 0.22),
+            crouchBlend: Math.round(seat.crouchBlend * 100) / 100,
+            jumpOffset: Math.round(seat.yOffset * 100) / 100,
+            isGhost: localIsGhost,
+          };
+
+          const prevPose = st.lastSentPose;
+          const stateFlipped =
+            !prevPose ||
+            prevPose.isRoaming !== nextPose.isRoaming ||
+            prevPose.isGhost !== nextPose.isGhost ||
+            prevPose.stance !== nextPose.stance;
+          const movedSignificantly =
+            !prevPose ||
+            Math.hypot(nextPose.x - prevPose.x, nextPose.z - prevPose.z) > 0.04 ||
+            Math.abs(nextPose.y - prevPose.y) > 0.04 ||
+            Math.abs(nextPose.yaw - prevPose.yaw) > 0.07 ||
+            Math.abs(nextPose.jumpOffset - prevPose.jumpOffset) > 0.04 ||
+            Math.abs(nextPose.crouchBlend - prevPose.crouchBlend) > 0.08;
+          const dtPose = nowMs - st.lastPoseSentAt;
+          const needsKeepalive = nextPose.isRoaming && dtPose >= 2000;
+
+          if (stateFlipped || (movedSignificantly && dtPose >= 80) || needsKeepalive) {
+            st.lastPoseSentAt = nowMs;
+            st.lastSentPose = nextPose;
+            st.onLocalPlayerPose(nextPose);
           }
         }
 

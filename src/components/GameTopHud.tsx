@@ -430,28 +430,35 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         <button
           type="button"
           data-testid="hud-mic-toggle-btn"
-          disabled={isDead}
           onClick={(e) => {
             e.currentTarget.blur();
-            if (isDead) return;
             onToggleMic();
           }}
-          className={`hidden sm:flex p-2 rounded-xl border ${
+          className={`hidden sm:flex p-2 rounded-xl border cursor-pointer ${
             isDead
-              ? 'bg-[#1a1310] border-rose-900/60 text-rose-400/70 opacity-75 cursor-not-allowed'
+              ? isMicOn
+                ? 'bg-cyan-500 border-cyan-200 text-slate-950'
+                : 'bg-[#0b1f2a] border-cyan-500/60 text-cyan-200 hover:bg-[#102d3d]'
               : isMicOn
-              ? 'bg-[#9e2b25] border-[#fca5a5] text-white cursor-pointer'
-              : 'bg-[#1c130c] border-[#6b4a2e] text-[#d6bfa2] hover:bg-[#312115] cursor-pointer'
+              ? 'bg-[#9e2b25] border-[#fca5a5] text-white'
+              : 'bg-[#1c130c] border-[#6b4a2e] text-[#d6bfa2] hover:bg-[#312115]'
           }`}
-          title={isDead ? t.micLockedDead : t.toggleMic}
-          aria-label={isDead ? t.micLockedDead : t.toggleMic}
+          title={
+            isDead
+              ? lang === 'vi'
+                ? '👻 Kênh Voice Hồn Ma (Riêng)'
+                : '👻 Private Ghost Voice Channel'
+              : t.toggleMic
+          }
+          aria-label={
+            isDead
+              ? lang === 'vi'
+                ? '👻 Kênh Voice Hồn Ma (Riêng)'
+                : '👻 Private Ghost Voice Channel'
+              : t.toggleMic
+          }
         >
-          {isDead ? (
-            <span className="relative flex items-center">
-              <MicOff className="w-4 h-4" />
-              <Lock className="w-2.5 h-2.5 -ml-1 -mt-2 text-rose-400" />
-            </span>
-          ) : isMicOn ? (
+          {isMicOn ? (
             <Mic className="w-4 h-4" />
           ) : (
             <MicOff className="w-4 h-4" />

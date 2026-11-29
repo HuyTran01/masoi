@@ -10,6 +10,7 @@ import {
   Plus,
   Shield,
   SlidersHorizontal,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -55,6 +56,10 @@ interface TitleScreenOverlayProps {
   onStartAIPractice: () => void;
   onStartOnboardingTour: () => void;
   onOpenRulesEncyclopedia?: () => void;
+  onlineFriendCount?: number;
+  pendingFriendRequestCount?: number;
+  totalOnlineCount?: number;
+  onOpenFriendsModal?: () => void;
   onMinimizedChange?: (minimized: boolean) => void;
 }
 
@@ -162,6 +167,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onStartAIPractice,
   onStartOnboardingTour,
   onOpenRulesEncyclopedia,
+  onlineFriendCount = 0,
+  pendingFriendRequestCount = 0,
+  totalOnlineCount = 0,
+  onOpenFriendsModal,
   onMinimizedChange,
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -271,6 +280,38 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               {t.lockerAndMaps}
             </span>
           </button>
+
+          {/* Friends & Online Presence Trigger */}
+          {onOpenFriendsModal && (
+            <button
+              type="button"
+              data-testid="title-friends-btn"
+              aria-label={lang === 'vi' ? 'Bạn bè & Online' : 'Friends & Online'}
+              onClick={() => {
+                sound.playCardFlip();
+                onOpenFriendsModal();
+              }}
+              className="relative flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl agrou-wood-panel hover:border-[#6ee7b7] text-[#e6f9ef] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+              <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="hidden md:inline whitespace-nowrap">
+                {lang === 'vi' ? 'Bạn bè' : 'Friends'}
+              </span>
+              <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
+                {onlineFriendCount > 0
+                  ? `${onlineFriendCount} on`
+                  : totalOnlineCount > 0
+                  ? `${totalOnlineCount} on`
+                  : '0'}
+              </span>
+              {pendingFriendRequestCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-black leading-tight">
+                  +{pendingFriendRequestCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">

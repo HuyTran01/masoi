@@ -1,28 +1,46 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import type { StateStore } from './stateStore.ts';
 import {
+  ACCOUNT_SCHEMA_VERSION,
   applyOnlineMatchEloUpdates,
+  createDefaultAccountStats,
   type DatabaseAccountRecord,
   extractBearerToken,
   hashPasswordAsync,
   loadAccountsFromStore,
+  mutateAccountsLocked,
   needsPasswordRehash,
+  queryPublicAccounts,
   resolveClusterSessionSecret,
-  saveAccountsToStore,
+  sanitizeAvatarConfig,
+  sanitizeCustomFields,
+  sanitizePreferences,
   signSessionToken,
   toPublicAccount,
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
 import {
+  type HostChangeInfo,
   normalizeRoomCode,
   type OpenRoomSummary,
   type RealtimeChatMessage,
+  type RealtimePlayerPose,
   type RealtimePropEvent,
   RealtimeRoomManager,
-  type RealtimeRoomState,
   type StoredOnlineRoomSnapshot,
 } from './realtimeRooms.ts';
+import {
+  getSocialOverview,
+  isValidSocialUserId,
+  listMatchHistoryForUser,
+  PresenceTracker,
+  recordMatchHistory,
+  removeFriend,
+  respondToFriendRequest,
+  searchSocialPlayers,
+  sendFriendRequest,
+} from './socialStore.ts';
 import {
   GMRoomManager,
   type GMRoomSummary,
@@ -43,9 +61,13 @@ export interface ApiRouterHooks {
       message?: RealtimeChatMessage;
       propEvent?: RealtimePropEvent;
       votes?: Record<string, string>;
+      hostChanged?: HostChangeInfo;
+      closedReason?: string;
     }
   ) => void;
+  onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
   onGMRoomMutated?: (code: string) => void;
+  onSocialEvent?: (targetUserIds: string[], payload: Record<string, unknown>) => void;
 }
 
 export interface ApiRouterOptions {
@@ -59,6 +81,7 @@ export interface ApiRouterOptions {
   persistRooms: boolean;
   roomManager?: RealtimeRoomManager;
   gmRoomManager?: GMRoomManager;
+  presenceTracker?: PresenceTracker;
   hooks?: ApiRouterHooks;
   withRoomLock?: <T>(code: string, fn: () => Promise<T> | T) => Promise<T>;
   disableRateLimits?: boolean;
@@ -176,10 +199,34 @@ export function createApiRouter(options: ApiRouterOptions) {
   const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits } = options;
   const sharedRoomManager = options.roomManager ?? new RealtimeRoomManager();
   const sharedGMManager = options.gmRoomManager ?? new GMRoomManager();
+  const presenceTracker = options.presenceTracker ?? new PresenceTracker();
   const authRateMap = new Map<string, { count: number; resetAt: number }>();
   const aiChatRateMap = new Map<string, { count: number; resetAt: number }>();
   const roomCreateRateMap = new Map<string, { count: number; resetAt: number }>();
   const chatRateMap = new Map<string, { count: number; resetAt: number }>();
+  const socialRateMap = new Map<string, { count: number; resetAt: number }>();
+
+  async function verifyActorUserId(
+    req: Request,
+    rawUserId: string
+  ): Promise<{ ok: true; userId: string } | { ok: false; status: number; error: string }> {
+    const cleanId = String(rawUserId || '').trim().slice(0, 80);
+    if (!isValidSocialUserId(cleanId)) {
+      return { ok: false, status: 400, error: 'Mã người chơi không hợp lệ.' };
+    }
+    if (cleanId.startsWith('acc_')) {
+      const token = extractBearerToken(readHeader(req, 'authorization'));
+      if (!token) {
+        return { ok: false, status: 401, error: 'Cần xác thực tài khoản để thực hiện thao tác này.' };
+      }
+      const secret = await resolveClusterSessionSecret(store);
+      const session = verifySessionToken(token, secret);
+      if (!session || session.userId !== cleanId) {
+        return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
+      }
+    }
+    return { ok: true, userId: cleanId };
+  }
 
   const runWithRoomLock = async <T>(code: string, fn: () => Promise<T> | T): Promise<T> => {
     if (withRoomLock) return withRoomLock(code, fn);
@@ -492,8 +539,22 @@ export function createApiRouter(options: ApiRouterOptions) {
 
     // 2. Accounts API
     if (method === 'GET' && pathname === '/api/accounts/list') {
-      const accounts = (await loadAccountsFromStore(store)).map(toPublicAccount);
-      return jsonResponse({ ok: true, accounts });
+      const q = url.searchParams.get('q') || undefined;
+      const rawRegion = url.searchParams.get('region');
+      const region =
+        rawRegion === 'VN' || rawRegion === 'SEA' || rawRegion === 'GLOBAL' ? rawRegion : undefined;
+      const rawSort = url.searchParams.get('sort');
+      const sort = rawSort === 'wins' || rawSort === 'recent' ? rawSort : 'elo';
+      const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : 100;
+      const offset = url.searchParams.has('offset') ? Number(url.searchParams.get('offset')) : 0;
+      const result = await queryPublicAccounts(store, {
+        q,
+        region,
+        sort,
+        limit: Number.isFinite(limit) ? limit : 100,
+        offset: Number.isFinite(offset) ? offset : 0,
+      });
+      return jsonResponse({ ok: true, ...result });
     }
 
     if (method === 'GET' && pathname === '/api/accounts/me') {
@@ -566,8 +627,40 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const accounts = await loadAccountsFromStore(store);
-      if (accounts.some((a) => a.username.toLowerCase() === rawUsername)) {
+      const passwordHash = await hashPasswordAsync(password);
+      const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 160) : '';
+      const avatarConfig = sanitizeAvatarConfig(body.avatarConfig);
+      const preferences = sanitizePreferences(body.preferences);
+      const customFields = sanitizeCustomFields(body.customFields);
+
+      const created = await mutateAccountsLocked(store, async (accounts) => {
+        if (accounts.some((a) => a.username.toLowerCase() === rawUsername)) {
+          return { result: null as DatabaseAccountRecord | null };
+        }
+        const newAccount: DatabaseAccountRecord = {
+          id: `acc_${rawUsername.replace(/[^a-z0-9]/g, '')}_${now.toString(36)}`,
+          username: rawUsername,
+          passwordHash,
+          displayName,
+          avatar,
+          region,
+          elo: 1620,
+          matchesPlayed: 0,
+          wins: 0,
+          schemaVersion: ACCOUNT_SCHEMA_VERSION,
+          bio,
+          avatarConfig,
+          stats: createDefaultAccountStats(),
+          preferences,
+          customFields,
+          lastSeenAt: now,
+          createdAt: now,
+          updatedAt: now,
+        };
+        return { accounts: [newAccount, ...accounts], result: newAccount };
+      });
+
+      if (!created) {
         return jsonResponse(
           {
             ok: false,
@@ -578,25 +671,9 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const passwordHash = await hashPasswordAsync(password);
-      const newAccount: DatabaseAccountRecord = {
-        id: `acc_${rawUsername.replace(/[^a-z0-9]/g, '')}_${now.toString(36)}`,
-        username: rawUsername,
-        passwordHash,
-        displayName,
-        avatar,
-        region,
-        elo: 1620,
-        matchesPlayed: 0,
-        wins: 0,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await saveAccountsToStore(store, [newAccount, ...accounts]);
-
       const secret = await resolveClusterSessionSecret(store);
-      const token = signSessionToken({ userId: newAccount.id, username: newAccount.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(newAccount) });
+      const token = signSessionToken({ userId: created.id, username: created.username }, secret);
+      return jsonResponse({ ok: true, token, account: toPublicAccount(created) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/login') {
@@ -619,9 +696,23 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const accounts = await loadAccountsFromStore(store);
-      const foundIdx = accounts.findIndex((a) => a.username.toLowerCase() === rawUsername);
-      if (foundIdx === -1) {
+      const loginResult = await mutateAccountsLocked(store, async (accounts) => {
+        const foundIdx = accounts.findIndex((a) => a.username.toLowerCase() === rawUsername);
+        if (foundIdx === -1) return { result: null as DatabaseAccountRecord | null };
+        const account = accounts[foundIdx];
+        if (!(await verifyPasswordAsync(password, account.passwordHash))) {
+          return { result: null as DatabaseAccountRecord | null };
+        }
+        if (needsPasswordRehash(account.passwordHash)) {
+          account.passwordHash = await hashPasswordAsync(password);
+        }
+        account.lastSeenAt = now;
+        account.updatedAt = now;
+        accounts[foundIdx] = account;
+        return { accounts, result: account };
+      });
+
+      if (!loginResult) {
         return jsonResponse(
           {
             ok: false,
@@ -631,29 +722,13 @@ export function createApiRouter(options: ApiRouterOptions) {
           401
         );
       }
-
-      const account = accounts[foundIdx];
-      if (!(await verifyPasswordAsync(password, account.passwordHash))) {
-        return jsonResponse(
-          {
-            ok: false,
-            code: 'INVALID_CREDENTIALS',
-            error: 'Tài khoản hoặc mật khẩu không chính xác.',
-          },
-          401
-        );
-      }
-
-      if (needsPasswordRehash(account.passwordHash)) {
-        account.passwordHash = await hashPasswordAsync(password);
-      }
-      account.updatedAt = now;
-      accounts[foundIdx] = account;
-      await saveAccountsToStore(store, accounts);
 
       const secret = await resolveClusterSessionSecret(store);
-      const token = signSessionToken({ userId: account.id, username: account.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(account) });
+      const token = signSessionToken(
+        { userId: loginResult.id, username: loginResult.username },
+        secret
+      );
+      return jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/update') {
@@ -684,9 +759,41 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const accounts = await loadAccountsFromStore(store);
-      const idx = accounts.findIndex((a) => a.username.toLowerCase() === session.username);
-      if (idx === -1) {
+      const updatedAccount = await mutateAccountsLocked(store, async (accounts) => {
+        const idx = accounts.findIndex((a) => a.username.toLowerCase() === session.username);
+        if (idx === -1) return { result: null as DatabaseAccountRecord | null };
+
+        const current = accounts[idx];
+        if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2) {
+          current.displayName = body.displayName.trim().slice(0, 40);
+        }
+        if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
+          current.avatar = body.avatar.trim().slice(0, 16);
+        }
+        if (body.region === 'VN' || body.region === 'SEA' || body.region === 'GLOBAL') {
+          current.region = body.region;
+        }
+        if (typeof body.bio === 'string') {
+          current.bio = body.bio.trim().slice(0, 160);
+        }
+        if (body.avatarConfig !== undefined) {
+          const cleanCfg = sanitizeAvatarConfig(body.avatarConfig);
+          if (cleanCfg) current.avatarConfig = cleanCfg;
+        }
+        if (body.preferences !== undefined) {
+          current.preferences = sanitizePreferences(body.preferences);
+        }
+        if (body.customFields !== undefined) {
+          current.customFields = sanitizeCustomFields(body.customFields);
+        }
+
+        current.lastSeenAt = now;
+        current.updatedAt = now;
+        accounts[idx] = current;
+        return { accounts, result: current };
+      });
+
+      if (!updatedAccount) {
         return jsonResponse(
           {
             ok: false,
@@ -697,21 +804,219 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const current = accounts[idx];
-      if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2) {
-        current.displayName = body.displayName.trim().slice(0, 40);
-      }
-      if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
-        current.avatar = body.avatar.trim().slice(0, 16);
-      }
-      if (body.region === 'VN' || body.region === 'SEA' || body.region === 'GLOBAL') {
-        current.region = body.region;
-      }
+      presenceTracker.updateUserStatus(
+        updatedAccount.id,
+        {
+          displayName: updatedAccount.displayName,
+          avatar: updatedAccount.avatar,
+        },
+        now
+      );
+      return jsonResponse({ ok: true, account: toPublicAccount(updatedAccount) });
+    }
 
-      current.updatedAt = now;
-      accounts[idx] = current;
-      await saveAccountsToStore(store, accounts);
-      return jsonResponse({ ok: true, account: toPublicAccount(current) });
+    // 2B. Social, Friends, Online/Offline Presence & Match History API
+    if (method === 'GET' && pathname === '/api/social/overview') {
+      const userId = (url.searchParams.get('userId') || '').trim().slice(0, 80);
+      if (!isValidSocialUserId(userId)) {
+        return jsonResponse({ ok: false, error: 'Thiếu hoặc sai userId.' }, 400);
+      }
+      const overview = await getSocialOverview(store, presenceTracker, userId, now);
+      return jsonResponse({ ok: true, ...overview, serverNow: now });
+    }
+
+    if (method === 'GET' && pathname === '/api/social/search') {
+      const userId = (url.searchParams.get('userId') || '').trim().slice(0, 80);
+      if (!isValidSocialUserId(userId)) {
+        return jsonResponse({ ok: false, error: 'Thiếu hoặc sai userId.' }, 400);
+      }
+      const q = url.searchParams.get('q') || '';
+      const limit = Number(url.searchParams.get('limit') || 25);
+      const players = await searchSocialPlayers(
+        store,
+        presenceTracker,
+        userId,
+        q,
+        Number.isFinite(limit) ? limit : 25,
+        now
+      );
+      return jsonResponse({ ok: true, players, serverNow: now });
+    }
+
+    if (method === 'POST' && pathname === '/api/social/friends/request') {
+      if (!disableRateLimits && !checkRateBucket(socialRateMap, clientIp, 30, 60_000)) {
+        return jsonResponse({ ok: false, error: 'Bạn gửi yêu cầu quá nhanh. Vui lòng chờ giây lát.' }, 429);
+      }
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const body = parsed.body;
+      const senderObj = (body.sender && typeof body.sender === 'object' ? body.sender : body) as Record<
+        string,
+        unknown
+      >;
+      const actor = await verifyActorUserId(req, String(senderObj.userId || body.userId || ''));
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+
+      const res = await sendFriendRequest(
+        store,
+        presenceTracker,
+        {
+          sender: {
+            userId: actor.userId,
+            displayName: String(senderObj.displayName || body.displayName || 'Player').slice(0, 40),
+            avatar: String(senderObj.avatar || body.avatar || '🐺').slice(0, 16),
+            username: typeof senderObj.username === 'string' ? senderObj.username.slice(0, 32) : undefined,
+            elo: typeof senderObj.elo === 'number' ? senderObj.elo : undefined,
+          },
+          targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : undefined,
+          targetUsername: typeof body.targetUsername === 'string' ? body.targetUsername : undefined,
+        },
+        now
+      );
+      if (!res.ok) return jsonResponse(res, 400);
+      hooks?.onSocialEvent?.([res.request.senderId, res.request.receiverId], {
+        type: 'friend:updated',
+        reason: res.status === 'accepted' ? 'accepted' : 'request_received',
+      });
+      return jsonResponse(res);
+    }
+
+    if (method === 'POST' && pathname === '/api/social/friends/respond') {
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const body = parsed.body;
+      const actor = await verifyActorUserId(req, String(body.userId || ''));
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+
+      const decision = body.decision;
+      if (decision !== 'accept' && decision !== 'decline' && decision !== 'cancel') {
+        return jsonResponse({ ok: false, error: 'Hành động phản hồi không hợp lệ.' }, 400);
+      }
+      const res = await respondToFriendRequest(
+        store,
+        {
+          userId: actor.userId,
+          requestId: String(body.requestId || '').slice(0, 80),
+          decision,
+        },
+        now
+      );
+      if (!res.ok) return jsonResponse(res, 400);
+      hooks?.onSocialEvent?.([res.request.senderId, res.request.receiverId], {
+        type: 'friend:updated',
+        reason: decision,
+      });
+      return jsonResponse(res);
+    }
+
+    if (method === 'POST' && pathname === '/api/social/friends/remove') {
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const body = parsed.body;
+      const actor = await verifyActorUserId(req, String(body.userId || ''));
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const friendUserId = String(body.friendUserId || '').trim().slice(0, 80);
+      if (!isValidSocialUserId(friendUserId)) {
+        return jsonResponse({ ok: false, error: 'Mã bạn bè không hợp lệ.' }, 400);
+      }
+      const res = await removeFriend(store, actor.userId, friendUserId);
+      hooks?.onSocialEvent?.([actor.userId, friendUserId], {
+        type: 'friend:updated',
+        reason: 'removed',
+      });
+      return jsonResponse(res);
+    }
+
+    if (method === 'POST' && pathname === '/api/presence/heartbeat') {
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const body = parsed.body;
+      const actor = await verifyActorUserId(req, String(body.userId || ''));
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+
+      const status =
+        body.status === 'in_lobby' || body.status === 'in_match' ? body.status : 'online';
+      const roomCode =
+        typeof body.roomCode === 'string' && body.roomCode.trim()
+          ? normalizeRoomCode(body.roomCode)
+          : undefined;
+      const record = presenceTracker.recordHttpHeartbeat(
+        {
+          userId: actor.userId,
+          username: typeof body.username === 'string' ? body.username.slice(0, 32) : undefined,
+          displayName: String(body.displayName || 'Player').slice(0, 40),
+          avatar: String(body.avatar || '🐺').slice(0, 16),
+          elo: typeof body.elo === 'number' ? body.elo : undefined,
+          status,
+          roomCode,
+        },
+        now
+      );
+      return jsonResponse({
+        ok: true,
+        presence: record,
+        totalOnlineCount: presenceTracker.listOnline(now).length,
+        serverNow: now,
+      });
+    }
+
+    if (method === 'GET' && pathname === '/api/presence') {
+      const idsParam = url.searchParams.get('ids') || '';
+      if (idsParam.trim()) {
+        const ids = idsParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 100);
+        const statuses: Record<string, ReturnType<PresenceTracker['getPresence']>> = {};
+        for (const id of ids) {
+          statuses[id] = presenceTracker.getPresence(id, now);
+        }
+        return jsonResponse({ ok: true, statuses, serverNow: now });
+      }
+      const online = presenceTracker.listOnline(now);
+      return jsonResponse({ ok: true, online, totalOnlineCount: online.length, serverNow: now });
+    }
+
+    if (method === 'GET' && pathname === '/api/matches/history') {
+      const userId = (url.searchParams.get('userId') || '').trim().slice(0, 80);
+      if (!isValidSocialUserId(userId)) {
+        return jsonResponse({ ok: false, error: 'Thiếu hoặc sai userId.' }, 400);
+      }
+      const limit = Number(url.searchParams.get('limit') || 20);
+      const offset = Number(url.searchParams.get('offset') || 0);
+      const history = await listMatchHistoryForUser(
+        store,
+        userId,
+        Number.isFinite(limit) ? limit : 20,
+        Number.isFinite(offset) ? offset : 0
+      );
+      return jsonResponse({ ok: true, ...history });
+    }
+
+    if (method === 'POST' && pathname === '/api/matches/record') {
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const body = parsed.body;
+      const actor = await verifyActorUserId(req, String(body.ownerId || body.userId || ''));
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const entry = await recordMatchHistory(store, {
+        ownerId: actor.userId,
+        roomCode: typeof body.roomCode === 'string' ? normalizeRoomCode(body.roomCode) : undefined,
+        mode: body.mode === 'online' || body.mode === 'gm' ? body.mode : 'ai_practice',
+        biome: body.biome === 'frostpeak' || body.biome === 'autumn' ? body.biome : 'forest',
+        roleId: String(body.roleId || 'villager'),
+        faction:
+          body.faction === 'werewolves' || body.faction === 'third_party'
+            ? body.faction
+            : 'villagers',
+        won: Boolean(body.won),
+        eloDelta: Number(body.eloDelta) || 0,
+        rounds: Number(body.rounds) || 1,
+        playerCount: Number(body.playerCount) || 8,
+        createdAt: now,
+      });
+      return jsonResponse({ ok: true, record: entry });
     }
 
     // 3. GM Rooms API
@@ -724,6 +1029,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (gmMatch) {
       const code = normalizeRoomCode(decodeURIComponent(gmMatch[1]));
       const tail = gmMatch[2];
+      return runWithRoomLock(`gm_${code}`, async () => {
 
       if (method === 'GET' && tail === 'exists') {
         const { mgr } = await loadGMRoomManager(code);
@@ -884,6 +1190,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!view) return jsonResponse({ ok: false, error: 'Không tìm thấy phòng Quản Trò.' }, 404);
         return jsonResponse({ ok: true, view });
       }
+      return jsonResponse({ ok: false, error: 'Endpoint Quản Trò không tồn tại.' }, 404);
+      });
     }
 
     // 4. Online Rooms API (HTTP dual-transport & serverless match state)
@@ -998,11 +1306,30 @@ export function createApiRouter(options: ApiRouterOptions) {
         await saveOnlineRoomManager(mgr, joinRes.room.code, { eloUpdates: tickRes.eloUpdates });
         hooks?.onRoomMutated?.(joinRes.room.code, 'state');
 
+        const rawJoinPoses = mgr.getPlayerPoses(joinRes.room.code, now);
+        const joinMatch = mgr.getMatchState(joinRes.room.code);
+        const joinViewerAlive = Boolean(
+          joinMatch &&
+            joinMatch.phase !== 'game_over' &&
+            joinMatch.players.find((p) => p.id === cleanUserId)?.isAlive
+        );
+        const filteredJoinPoses: Record<string, RealtimePlayerPose> = {};
+        for (const [uid, pose] of Object.entries(rawJoinPoses)) {
+          if (
+            joinViewerAlive &&
+            (pose.isGhost || !joinMatch?.players.find((p) => p.id === uid)?.isAlive)
+          ) {
+            continue;
+          }
+          filteredJoinPoses[uid] = pose;
+        }
+
         return jsonResponse({
           ok: true,
           room: mgr.getSanitizedRoomForUser(joinRes.room.code, cleanUserId),
           matchView: mgr.getMatchViewForUser(joinRes.room.code, cleanUserId, now),
           recentProps: mgr.getRecentProps(joinRes.room.code),
+          playerPoses: filteredJoinPoses,
           playerSecret,
           serverNow: now,
         });
@@ -1012,6 +1339,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         const userId = (url.searchParams.get('userId') || '').trim().slice(0, 64);
         const sinceRaw = url.searchParams.get('since');
         const since = sinceRaw !== null ? Number(sinceRaw) : NaN;
+        const sinceVersionRaw = url.searchParams.get('sinceVersion');
+        const sinceVersion = sinceVersionRaw !== null ? Number(sinceVersionRaw) : NaN;
         const playerSecret = readHeader(req, 'x-room-player-secret');
 
         if (!userId) {
@@ -1020,7 +1349,15 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         const { mgr, existed, shardsMerged } = await loadOnlineRoomManager(code);
         if (!existed) {
-          return jsonResponse({ ok: false, error: 'Phòng không tồn tại.' }, 404);
+          return jsonResponse(
+            {
+              ok: false,
+              roomClosed: true,
+              code: 'ROOM_CLOSED',
+              error: 'Phòng này đã bị hủy hoặc tất cả người chơi đã rời đi.',
+            },
+            404
+          );
         }
 
         if (mgr.wasKickedWithSecret(code, userId, playerSecret)) {
@@ -1047,6 +1384,20 @@ export function createApiRouter(options: ApiRouterOptions) {
         const tickRes = mgr.tickRoom(code, now);
         const afterMatch = mgr.getMatchState(code);
 
+        if (tickRes.deleted) {
+          await saveOnlineRoomManager(mgr, code);
+          hooks?.onRoomMutated?.(code, 'deleted', { closedReason: tickRes.closedReason });
+          return jsonResponse(
+            {
+              ok: false,
+              roomClosed: true,
+              code: 'ROOM_CLOSED',
+              error: tickRes.closedReason || 'Phòng này đã bị hủy vì không còn người chơi nào.',
+            },
+            404
+          );
+        }
+
         if (shardsMerged || tickRes.changed) {
           await saveOnlineRoomManager(mgr, code, {
             clearVoteShards: Boolean(beforePhase === 'day_voting' && afterMatch?.phase !== 'day_voting'),
@@ -1058,16 +1409,48 @@ export function createApiRouter(options: ApiRouterOptions) {
             ),
             eloUpdates: tickRes.eloUpdates,
           });
-          hooks?.onRoomMutated?.(code, 'state');
+          hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
         }
 
         const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId);
         if (!sanitizedRoom) {
-          return jsonResponse({ ok: false, error: 'Phòng không tồn tại.' }, 404);
+          return jsonResponse(
+            {
+              ok: false,
+              roomClosed: true,
+              code: 'ROOM_CLOSED',
+              error: 'Phòng không tồn tại hoặc đã bị hủy.',
+            },
+            404
+          );
         }
 
-        if (!Number.isNaN(since) && !shardsMerged && !tickRes.changed && sanitizedRoom.updatedAt <= since) {
-          return jsonResponse({ ok: true, unchanged: true, serverNow: now });
+        const rawStatePoses = mgr.getPlayerPoses(code, now);
+        const stateViewerAlive = Boolean(
+          afterMatch &&
+            afterMatch.phase !== 'game_over' &&
+            afterMatch.players.find((p) => p.id === userId)?.isAlive
+        );
+        const playerPoses: Record<string, RealtimePlayerPose> = {};
+        for (const [uid, pose] of Object.entries(rawStatePoses)) {
+          if (
+            stateViewerAlive &&
+            (pose.isGhost || !afterMatch?.players.find((p) => p.id === uid)?.isAlive)
+          ) {
+            continue;
+          }
+          playerPoses[uid] = pose;
+        }
+        const roomVersion = sanitizedRoom.version ?? 0;
+        const isUnchanged =
+          !shardsMerged &&
+          !tickRes.changed &&
+          ((!Number.isNaN(sinceVersion) && sinceVersion > 0 && roomVersion <= sinceVersion) ||
+            (!Number.isNaN(since) &&
+              (Number.isNaN(sinceVersion) || sinceVersion <= 0) &&
+              sanitizedRoom.updatedAt <= since));
+        if (isUnchanged) {
+          return jsonResponse({ ok: true, unchanged: true, playerPoses, serverNow: now });
         }
 
         return jsonResponse({
@@ -1076,6 +1459,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           room: sanitizedRoom,
           matchView: mgr.getMatchViewForUser(code, userId, now),
           recentProps: mgr.getRecentProps(code),
+          playerPoses,
           serverNow: now,
         });
       }
@@ -1098,7 +1482,15 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         const { mgr, existed } = await loadOnlineRoomManager(code);
         if (!existed) {
-          return jsonResponse({ ok: false, error: 'Phòng không tồn tại.' }, 404);
+          return jsonResponse(
+            {
+              ok: false,
+              roomClosed: true,
+              code: 'ROOM_CLOSED',
+              error: 'Phòng không tồn tại hoặc đã bị hủy.',
+            },
+            404
+          );
         }
         if (!mgr.verifyPlayerSecret(code, userId, playerSecret)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
@@ -1111,9 +1503,45 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         if (action === 'leave') {
           const left = mgr.leaveRoom(code, userId);
+          presenceTracker.updateUserStatus(userId, { status: 'online', roomCode: null }, now);
           await saveOnlineRoomManager(mgr, code);
-          hooks?.onRoomMutated?.(code, left.deleted ? 'deleted' : 'state');
-          return jsonResponse({ ok: true, left: true, deleted: left.deleted, serverNow: now });
+          hooks?.onRoomMutated?.(code, left.deleted ? 'deleted' : 'state', {
+            hostChanged: left.hostChanged,
+            closedReason: left.closedReason,
+          });
+          return jsonResponse({
+            ok: true,
+            left: true,
+            deleted: left.deleted,
+            hostChanged: left.hostChanged,
+            serverNow: now,
+          });
+        }
+
+        if (action === 'pose') {
+          const poseObj = (body.pose && typeof body.pose === 'object' ? body.pose : {}) as Record<
+            string,
+            unknown
+          >;
+          const res = mgr.updatePlayerPose(
+            code,
+            userId,
+            {
+              x: Number(poseObj.x) || 0,
+              y: Number(poseObj.y) || 0,
+              z: Number(poseObj.z) || 0,
+              yaw: Number(poseObj.yaw) || 0,
+              stance: poseObj.stance as RealtimePlayerPose['stance'],
+              isRoaming: Boolean(poseObj.isRoaming),
+              crouchBlend: Number(poseObj.crouchBlend) || 0,
+              jumpOffset: Number(poseObj.jumpOffset) || 0,
+              isGhost: Boolean(poseObj.isGhost),
+            },
+            now
+          );
+          if (!res.ok) return jsonResponse(res, 400);
+          hooks?.onRoomPose?.(code, res.pose);
+          return jsonResponse({ ok: true, pose: res.pose, serverNow: now });
         }
 
         let hookKind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'votes' = 'state';

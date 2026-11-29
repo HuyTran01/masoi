@@ -72,8 +72,8 @@ export const AGROU_BIOMES: Record<AgrouMapBiome, AgrouBiomePalette> = {
       en: 'Redwood Camp',
     },
     subtitle: {
-      vi: 'Rừng cổ thụ mờ sương, lều vải & ánh lửa ấm áp quanh lửa trại',
-      en: 'Towering misty redwoods, canvas expedition tents & glowing campfire',
+      vi: 'Nhà gỗ kiểm lâm, totem cú rừng & không khí ấm áp quanh lửa trại cổ thụ',
+      en: 'Timber ranger cabin, carved owl totem, string lanterns & cauldron campfire',
     },
     daySky: 0xaab8a2,
     nightSky: 0x0e1828,
@@ -102,11 +102,11 @@ export const AGROU_BIOMES: Record<AgrouMapBiome, AgrouBiomePalette> = {
     icon: '🏔️',
     name: {
       vi: 'Đỉnh Tuyết Trắng',
-      en: 'Frostpeak Camp',
+      en: 'Frostpeak Citadel',
     },
     subtitle: {
-      vi: 'Tuyết rơi lấp lánh, lều thám hiểm phủ băng & rừng thông tuyết',
-      en: 'Drifting snow, frosted expedition tents & alpine pines',
+      vi: 'Nhà dài Bắc Âu, lều tuyết Igloo, cột băng cổ ngữ, hồ băng & cực quang',
+      en: 'Nordic longhouse, glowing igloos, runic ice monoliths, glacial tarn & aurora',
     },
     daySky: 0x9ebcd2,
     nightSky: 0x111f36,

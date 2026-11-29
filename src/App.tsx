@@ -75,10 +75,16 @@ import { AgrouNotebookDrawer } from './components/AgrouNotebookDrawer';
 import { AgrouEmoteWheel } from './components/AgrouEmoteWheel';
 import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOverlay';
 import { RoleRevealRoster } from './components/RoleRevealRoster';
+import { FriendsModal } from './components/FriendsModal';
 import { realtimeClient } from './utils/realtimeClient';
-import type { RealtimeChatMessage, RealtimeTimerConfig } from './server/realtimeRooms';
+import type {
+  RealtimeChatMessage,
+  RealtimePlayerPose,
+  RealtimeTimerConfig,
+} from './server/realtimeRooms';
 import type { OnlinePlayerMatchView } from './server/onlineMatchEngine';
 import type { GMDeckMode } from './server/gmRooms';
+import type { SocialOverviewResponse } from './server/socialStore';
 import {
   Player,
   RoleId,
@@ -782,6 +788,23 @@ export default function App() {
   const [hasVoted, setHasVoted] = useState<boolean>(false);
   const [isMicOn, setIsMicOn] = useState<boolean>(false);
   const [activeSpeakers, setActiveSpeakers] = useState<string[]>([]);
+  const prevAliveForMicRef = useRef<boolean>(true);
+
+  // Real-time Multiplayer 3D Poses, Friends & Presence, and Room Lifecycle Notices
+  const remotePlayerPosesRef = useRef<Record<string, RealtimePlayerPose>>({});
+  const [showFriendsModal, setShowFriendsModal] = useState<boolean>(false);
+  const [friendsOverview, setFriendsOverview] = useState<SocialOverviewResponse | null>(null);
+  const [lobbyJoinCode, setLobbyJoinCode] = useState<string | null>(null);
+  const [incomingRoomInvite, setIncomingRoomInvite] = useState<{
+    fromName: string;
+    fromAvatar: string;
+    roomCode: string;
+    sentAt: number;
+  } | null>(null);
+  const [roomStatusNotice, setRoomStatusNotice] = useState<{
+    tone: 'host' | 'closed';
+    text: string;
+  } | null>(null);
 
   const t = UI_TEXT[lang];
 
@@ -1502,31 +1525,191 @@ export default function App() {
       if (alive.length === 0) return;
       const pick = alive[Math.floor(Math.random() * alive.length)];
       const speakers = [pick.name];
-      if (isMicOn && me.isAlive) speakers.push(me.name);
+      if (isMicOn) speakers.push(me.isAlive ? me.name : `👻 ${me.name}`);
       setActiveSpeakers(speakers);
     }, 3000);
     return () => clearInterval(interval);
   }, [shellState, phase, players, isMicOn, me]);
 
-  // Strictly force Microphone OFF & lock voice whenever player dies (Ghost Silence Rule)
+  // Auto-mute living mic ONCE on alive -> dead transition; dead players may then enable Private Ghost Voice Channel
   useEffect(() => {
-    if (shellState === 'playing' && !me.isAlive && isMicOn) {
+    if (shellState !== 'playing') {
+      prevAliveForMicRef.current = true;
+      return;
+    }
+    if (prevAliveForMicRef.current && !me.isAlive) {
       setIsMicOn(false);
     }
-  }, [shellState, me.isAlive, isMicOn]);
+    prevAliveForMicRef.current = me.isAlive;
+  }, [shellState, me.isAlive]);
 
   const handleToggleMicSafe = useCallback(() => {
     if (!me.isAlive) {
-      setIsMicOn(false);
-      setEventBanner(
-        lang === 'vi'
-          ? '👻 Bạn đã thành Hồn Ma — Micro đã bị khóa!'
-          : '👻 You are a Ghost — Microphone is locked!'
-      );
+      setIsMicOn((prev) => {
+        const next = !prev;
+        setEventBanner(
+          next
+            ? lang === 'vi'
+              ? '👻 Đã bật Mic Kênh Voice Hồn Ma — chỉ các Hồn Ma mới nghe được!'
+              : '👻 Private Ghost Voice Channel ON — only Ghosts can hear you!'
+            : lang === 'vi'
+            ? '👻 Đã tắt Mic Kênh Hồn Ma.'
+            : '👻 Ghost Voice Channel muted.'
+        );
+        return next;
+      });
       return;
     }
     setIsMicOn((prev) => !prev);
   }, [me.isAlive, lang]);
+
+  // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
+  const handleLocalPlayerPose = useCallback(
+    (pose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'>) => {
+      if (gameMode !== 'online' || shellState !== 'playing') return;
+      const targetCode = activeOnlineRoomCodeRef.current || roomId;
+      if (!targetCode) return;
+      realtimeClient.sendPlayerPose(targetCode, pose);
+    },
+    [gameMode, shellState, roomId]
+  );
+
+  // Friends & Online Presence Overview Sync
+  const refreshFriendsOverview = useCallback(async () => {
+    if (!currentUser.id) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) headers.authorization = `Bearer ${authToken}`;
+      const res = await fetch(
+        `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}`,
+        { headers }
+      );
+      const data = await res.json();
+      if (data?.ok) {
+        setFriendsOverview({
+          friends: Array.isArray(data.friends) ? data.friends : [],
+          incomingRequests: Array.isArray(data.incomingRequests) ? data.incomingRequests : [],
+          outgoingRequests: Array.isArray(data.outgoingRequests) ? data.outgoingRequests : [],
+          onlineFriendCount: Number(data.onlineFriendCount || 0),
+          totalOnlineCount: Number(data.totalOnlineCount || 0),
+        });
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, [currentUser.id, authToken]);
+
+  // Auto-dismiss room lifecycle notices (Host Migration / Room Cancelled)
+  useEffect(() => {
+    if (!roomStatusNotice) return;
+    const tid = window.setTimeout(() => setRoomStatusNotice(null), 6500);
+    return () => window.clearTimeout(tid);
+  }, [roomStatusNotice]);
+
+  // Identify live presence to server via WS + periodic HTTP heartbeat fallback
+  useEffect(() => {
+    if (!currentUser.id) return;
+    const status: 'online' | 'in_lobby' | 'in_match' =
+      shellState === 'playing' || shellState === 'paused' || shellState === 'gameover'
+        ? gameMode === 'online'
+          ? 'in_match'
+          : 'online'
+        : lobbyModalState.isOpen && lobbyModalState.mode === 'online'
+        ? 'in_lobby'
+        : 'online';
+    const activeCode =
+      gameMode === 'online' &&
+      (shellState === 'playing' || shellState === 'paused' || shellState === 'gameover')
+        ? activeOnlineRoomCodeRef.current || roomId
+        : undefined;
+
+    const identity = {
+      userId: currentUser.id,
+      username: currentUser.handle,
+      displayName: currentUser.name,
+      avatar: currentUser.avatar,
+      elo: currentUser.elo,
+      status,
+      roomCode: activeCode,
+      authToken: authToken || undefined,
+    };
+
+    realtimeClient.identifyPresence(identity);
+    void refreshFriendsOverview();
+
+    const sendHttpHeartbeat = async () => {
+      try {
+        await fetch('/api/presence/heartbeat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            userId: identity.userId,
+            username: identity.username,
+            displayName: identity.displayName,
+            avatar: identity.avatar,
+            elo: identity.elo,
+            status: identity.status,
+            roomCode: identity.roomCode,
+          }),
+        });
+      } catch {
+        // ignore transient network errors
+      }
+    };
+    void sendHttpHeartbeat();
+
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void sendHttpHeartbeat();
+      void refreshFriendsOverview();
+    }, 25_000);
+
+    return () => window.clearInterval(interval);
+  }, [
+    currentUser.id,
+    currentUser.handle,
+    currentUser.name,
+    currentUser.avatar,
+    currentUser.elo,
+    shellState,
+    gameMode,
+    roomId,
+    lobbyModalState.isOpen,
+    lobbyModalState.mode,
+    authToken,
+    refreshFriendsOverview,
+  ]);
+
+  // Global subscription for live friend presence updates, friend requests & room invitations
+  useEffect(() => {
+    let refreshDebounce: number | null = null;
+    const scheduleRefresh = () => {
+      if (refreshDebounce !== null) window.clearTimeout(refreshDebounce);
+      refreshDebounce = window.setTimeout(() => {
+        refreshDebounce = null;
+        void refreshFriendsOverview();
+      }, 350);
+    };
+
+    const unsub = realtimeClient.subscribe((evt) => {
+      if (evt.type === 'presence:update' || evt.type === 'friend:updated') {
+        scheduleRefresh();
+      } else if (evt.type === 'friend:invite') {
+        sound.playMysticChime();
+        setIncomingRoomInvite({
+          fromName: evt.fromName,
+          fromAvatar: evt.fromAvatar,
+          roomCode: evt.roomCode,
+          sentAt: evt.sentAt,
+        });
+      }
+    });
+
+    return () => {
+      if (refreshDebounce !== null) window.clearTimeout(refreshDebounce);
+      unsub();
+    };
+  }, [refreshFriendsOverview]);
 
   // Throw a Tomato / Rotten Egg / Rose / Water Prop in 3D (Purely visual & audio fun teasing — NO chat message spam)
   const handleThrowProp = useCallback(
@@ -2176,6 +2359,7 @@ export default function App() {
     processedOnlineCutscenesRef.current.clear();
     playedLocalCutscenesRef.current.clear();
     setOnlineGhostNightState(null);
+    remotePlayerPosesRef.current = {};
     setMoveVector({ x: 0, z: 0 });
     setFpvLookTurnRate(0);
     setGhostVerticalRate(0);
@@ -4733,12 +4917,19 @@ export default function App() {
       } else if (evt.type === 'room:match_started' && targetCode && evt.room.code === targetCode) {
         if (isOnlineSessionActive) {
           // Rematch started by Host while players are on Game Over / Playing
+          remotePlayerPosesRef.current = {};
           mergeOnlineChatMessages(evt.room.chatMessages, true);
           setShellState('playing');
         }
       } else if (evt.type === 'room:state' && targetCode && evt.room.code === targetCode) {
         if (isOnlineSessionActive) {
           mergeOnlineChatMessages(evt.room.chatMessages);
+          setPlayers((prev) =>
+            prev.map((p) => ({
+              ...p,
+              isHost: p.id === evt.room.hostId,
+            }))
+          );
         }
       } else if (evt.type === 'room:chat' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive) {
@@ -4755,6 +4946,20 @@ export default function App() {
             true
           );
         }
+      } else if (evt.type === 'room:pose' && targetCode && evt.code === targetCode) {
+        if (isOnlineSessionActive && evt.pose.userId !== currentUserRef.current.id) {
+          remotePlayerPosesRef.current[evt.pose.userId] = evt.pose;
+        }
+      } else if (evt.type === 'room:poses' && targetCode && evt.code === targetCode) {
+        if (isOnlineSessionActive) {
+          const nextPoses: Record<string, RealtimePlayerPose> = {};
+          for (const [uid, pose] of Object.entries(evt.poses)) {
+            if (uid !== currentUserRef.current.id) {
+              nextPoses[uid] = pose;
+            }
+          }
+          remotePlayerPosesRef.current = nextPoses;
+        }
       } else if (evt.type === 'room:votes' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive) {
           const synced: VoteRecord[] = Object.entries(evt.votes).map(([voterId, targetId]) => ({
@@ -4768,6 +4973,49 @@ export default function App() {
             setSelectedTargetId(myV ? myV.targetId : null);
           }
         }
+      } else if (evt.type === 'room:host_changed' && targetCode && evt.code === targetCode) {
+        setPlayers((prev) =>
+          prev.map((p) => ({
+            ...p,
+            isHost: p.id === evt.newHostId,
+          }))
+        );
+        const isMeNewHost = evt.newHostId === currentUserRef.current.id;
+        if (isMeNewHost) {
+          sound.playMysticChime();
+          const msg =
+            lang === 'vi'
+              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
+              : `👑 Previous host (${evt.previousHostName}) left — You are now the new Room Host!`;
+          setRoomStatusNotice({ tone: 'host', text: msg });
+          setEventBanner(msg);
+        } else if (isOnlineSessionActive) {
+          const msg =
+            lang === 'vi'
+              ? `👑 ${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              : `👑 ${evt.newHostName} is now the new Room Host.`;
+          setRoomStatusNotice({ tone: 'host', text: msg });
+          setEventBanner(msg);
+        }
+      } else if (evt.type === 'room:closed' && (!targetCode || evt.code === targetCode)) {
+        if (isOnlineSessionActive) {
+          sound.playGavel();
+          activeOnlineRoomCodeRef.current = null;
+          lastRoleCardMatchIdRef.current = 0;
+          remotePlayerPosesRef.current = {};
+          setOnlineMatchView(null);
+          resetMatchUiState();
+          setLobbyResetKey((k) => k + 1);
+          setShellState('title');
+          setRoomStatusNotice({
+            tone: 'closed',
+            text:
+              evt.reason ||
+              (lang === 'vi'
+                ? 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
+                : 'Room was cancelled because all players left.'),
+          });
+        }
       } else if (
         evt.type === 'room:kicked' &&
         isOnlineSessionActive &&
@@ -4775,10 +5023,19 @@ export default function App() {
       ) {
         activeOnlineRoomCodeRef.current = null;
         lastRoleCardMatchIdRef.current = 0;
+        remotePlayerPosesRef.current = {};
         setOnlineMatchView(null);
         resetMatchUiState();
         setLobbyResetKey((k) => k + 1);
         setShellState('title');
+        setRoomStatusNotice({
+          tone: 'closed',
+          text:
+            evt.reason ||
+            (lang === 'vi'
+              ? 'Chủ phòng đã mời bạn ra khỏi phòng.'
+              : 'You were removed from the room by the host.'),
+        });
       } else if (evt.type === 'error' && isOnlineSessionActive) {
         setEventBanner(`⚠️ ${evt.message}`);
       }
@@ -4787,6 +5044,7 @@ export default function App() {
     shellState,
     gameMode,
     roomId,
+    lang,
     lobbyModalState.isOpen,
     lobbyModalState.mode,
     applyOnlineMatchView,
@@ -4886,6 +5144,7 @@ export default function App() {
     shellState !== 'playing' ||
     showOnboardingTour ||
     showAvatarLocker ||
+    showFriendsModal ||
     isNotebookOpen ||
     showProfileModal ||
     showMyRoleModal ||
@@ -5263,6 +5522,8 @@ export default function App() {
         activeNightScene={activeNightScene}
         wakingActorIds={wakingActorIds}
         returnToSeatTrigger={returnToSeatTrigger}
+        remotePlayerPosesRef={remotePlayerPosesRef}
+        onLocalPlayerPose={handleLocalPlayerPose}
         onPointerLockChange={handlePointerLockChange}
         onAimedPlayerChange={setAimedPlayerId}
         onAimedCampfireChange={setAimedCampfire}
@@ -5537,7 +5798,17 @@ export default function App() {
             setInitialAccountTab(tab);
             setShowProfileModal(true);
           }}
-          onOpenLobbyModal={(mode) => setLobbyModalState({ isOpen: true, mode })}
+          onlineFriendCount={friendsOverview?.onlineFriendCount ?? 0}
+          pendingFriendRequestCount={friendsOverview?.incomingRequests.length ?? 0}
+          totalOnlineCount={friendsOverview?.totalOnlineCount ?? 0}
+          onOpenFriendsModal={() => {
+            void refreshFriendsOverview();
+            setShowFriendsModal(true);
+          }}
+          onOpenLobbyModal={(mode) => {
+            setLobbyJoinCode(null);
+            setLobbyModalState({ isOpen: true, mode });
+          }}
           onStartAIPractice={() =>
             handleStartMatch(
               villageSize,
@@ -5610,7 +5881,7 @@ export default function App() {
             mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}
             cameraPreset={cameraPreset}
             freeLook360={freeLook360}
-            isMicOn={isMicOn && me.isAlive}
+            isMicOn={isMicOn}
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
             onAdjustTimer={(delta) =>
@@ -5721,6 +5992,7 @@ export default function App() {
                 onStartDayVoting={handleStartDayVoting}
                 onResolveDayVoting={() => handleResolveDayVoting()}
                 onVoteCampfireAbstain={handleVoteCampfireAbstain}
+                onSelectPlayer={handleSelect3DPlayer}
                 onClearVote={handleClearMyVote}
                 onReopenGMAnnouncement={
                   lastDawnAnnouncement
@@ -6125,26 +6397,28 @@ export default function App() {
                       userPlayerId={me.id}
                       phase={phase}
                       isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                      isMicOn={isMicOn && me.isAlive}
+                      isMicOn={isMicOn}
+                      onlineRoomCode={gameMode === 'online' ? roomId : null}
                       onToggleMic={handleToggleMicSafe}
                       activeSpeakers={activeSpeakers}
                       onTriggerUserSpeech={(transcript) => {
-                        if (!me.isAlive) return;
-                        setActiveSpeakers((prev) =>
-                          prev.includes(me.name) ? prev : [me.name, ...prev]
-                        );
+                        const isGhostSpeech = !me.isAlive;
+                        setActiveSpeakers((prev) => {
+                          const label = isGhostSpeech ? `👻 ${me.name}` : me.name;
+                          return prev.includes(label) ? prev : [label, ...prev];
+                        });
                         const speechMsg: ChatMessage = {
-                          id: `voice_${Date.now()}`,
+                          id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
                           senderId: me.id,
-                          senderName: `🎙️ ${me.name}`,
+                          senderName: isGhostSpeech ? `👻🎙️ ${me.name}` : `🎙️ ${me.name}`,
                           text: transcript,
                           timestamp: Date.now(),
-                          isGhost: false,
+                          isGhost: isGhostSpeech,
                         };
                         setMessages((prev) => [...prev, speechMsg]);
                         if (gameMode === 'online') {
                           realtimeClient.sendChat(roomId, speechMsg);
-                        } else {
+                        } else if (!isGhostSpeech) {
                           triggerSmartBotRepliesToHuman(transcript);
                         }
                       }}
@@ -6239,19 +6513,31 @@ export default function App() {
                     <button
                       type="button"
                       data-testid="toggle-voice-popover-btn"
-                      aria-label={!me.isAlive ? t.micLockedShort : t.voiceBtn}
+                      aria-label={
+                        !me.isAlive
+                          ? lang === 'vi'
+                            ? 'Kênh Voice Hồn Ma'
+                            : 'Ghost Voice Channel'
+                          : t.voiceBtn
+                      }
                       onClick={() => toggleToolPopoverPanel('voice')}
                       className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                         !me.isAlive
-                          ? 'bg-[#2a1518] border-rose-500/50 text-rose-300'
+                          ? activeToolPopover === 'voice' || isMicOn
+                            ? 'bg-cyan-700 border-cyan-300 text-white'
+                            : 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c]'
                           : activeToolPopover === 'voice' || isMicOn
                           ? 'bg-emerald-700 border-emerald-400 text-white'
                           : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
                       }`}
                     >
-                      {!me.isAlive ? <Lock className="w-3.5 h-3.5 sm:w-3 sm:h-3" /> : <Mic className="w-3.5 h-3.5 sm:w-3 sm:h-3" />}
+                      <Mic className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       <span className="hidden sm:inline">
-                        {!me.isAlive ? t.micLockedShort : t.voiceBtn}
+                        {!me.isAlive
+                          ? lang === 'vi'
+                            ? '👻 Mic Ma'
+                            : '👻 Ghost'
+                          : t.voiceBtn}
                       </span>
                     </button>
 
@@ -6638,26 +6924,28 @@ export default function App() {
                   userPlayerId={me.id}
                   phase={phase}
                   isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                  isMicOn={isMicOn && me.isAlive}
+                  isMicOn={isMicOn}
+                  onlineRoomCode={gameMode === 'online' ? roomId : null}
                   onToggleMic={handleToggleMicSafe}
                   activeSpeakers={activeSpeakers}
                   onTriggerUserSpeech={(transcript) => {
-                    if (!me.isAlive) return;
-                    setActiveSpeakers((prev) =>
-                      prev.includes(me.name) ? prev : [me.name, ...prev]
-                    );
+                    const isGhostSpeech = !me.isAlive;
+                    setActiveSpeakers((prev) => {
+                      const label = isGhostSpeech ? `👻 ${me.name}` : me.name;
+                      return prev.includes(label) ? prev : [label, ...prev];
+                    });
                     const speechMsg: ChatMessage = {
-                      id: `voice_${Date.now()}`,
+                      id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
                       senderId: me.id,
-                      senderName: `🎙️ ${me.name}`,
+                      senderName: isGhostSpeech ? `👻🎙️ ${me.name}` : `🎙️ ${me.name}`,
                       text: transcript,
                       timestamp: Date.now(),
-                      isGhost: false,
+                      isGhost: isGhostSpeech,
                     };
                     setMessages((prev) => [...prev, speechMsg]);
                     if (gameMode === 'online') {
                       realtimeClient.sendChat(roomId, speechMsg);
-                    } else {
+                    } else if (!isGhostSpeech) {
                       triggerSmartBotRepliesToHuman(transcript);
                     }
                   }}
@@ -7116,6 +7404,7 @@ export default function App() {
                   if (gameMode === 'online' && roomId) {
                     realtimeClient.leaveRoom(roomId, currentUser.id);
                     activeOnlineRoomCodeRef.current = null;
+                    remotePlayerPosesRef.current = {};
                     setOnlineMatchView(null);
                   }
                   resetMatchUiState();
@@ -7262,6 +7551,7 @@ export default function App() {
                   if (gameMode === 'online' && roomId) {
                     realtimeClient.leaveRoom(roomId, currentUser.id);
                     activeOnlineRoomCodeRef.current = null;
+                    remotePlayerPosesRef.current = {};
                     setOnlineMatchView(null);
                   }
                   resetMatchUiState();
@@ -7283,6 +7573,14 @@ export default function App() {
         isOpen={lobbyModalState.isOpen}
         lang={lang}
         initialMode={lobbyModalState.mode}
+        initialJoinCode={lobbyJoinCode}
+        onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
+        onInviteFriend={(friendId, code) =>
+          realtimeClient.sendFriendInvite(friendId, code, {
+            name: currentUser.name,
+            avatar: currentUser.avatar,
+          })
+        }
         currentUser={currentUser}
         villageSize={villageSize}
         preferredRole={preferredRole}
@@ -7290,7 +7588,10 @@ export default function App() {
         onChangeVillageSize={setVillageSize}
         onChangePreferredRole={setPreferredRole}
         onChangeTimerConfig={handleUpdateTimerConfig}
-        onClose={() => setLobbyModalState({ ...lobbyModalState, isOpen: false })}
+        onClose={() => {
+          setLobbyJoinCode(null);
+          setLobbyModalState({ ...lobbyModalState, isOpen: false });
+        }}
         onLaunchOnlineRoom={(
           code,
           size,
@@ -7488,7 +7789,10 @@ export default function App() {
         meId={me.id}
         isAlive={me.isAlive}
         mayorId={mayorId}
+        phase={phase}
+        selectedTargetId={selectedTargetId}
         notebook={notebook}
+        onVotePlayer={handleSelect3DPlayer}
         onUpdatePlayerNote={handleUpdateNotebookPlayer}
         onUpdateFreeText={(freeText) =>
           setNotebook((prev) => ({ ...prev, freeText }))
@@ -7496,6 +7800,117 @@ export default function App() {
         onShareSummaryToChat={handleShareNotebookToChat}
         onClose={() => setIsNotebookOpen(false)}
       />
+
+      {/* 13. FRIENDS & LIVE ONLINE PRESENCE MODAL */}
+      <FriendsModal
+        isOpen={showFriendsModal}
+        lang={lang}
+        currentUser={currentUser}
+        authToken={authToken}
+        activeOnlineRoomCode={
+          gameMode === 'online' && shellState !== 'title'
+            ? activeOnlineRoomCodeRef.current || roomId
+            : null
+        }
+        overview={friendsOverview}
+        onRefreshOverview={refreshFriendsOverview}
+        onJoinFriendRoom={(code) => {
+          setShowFriendsModal(false);
+          setLobbyJoinCode(code);
+          setLobbyModalState({ isOpen: true, mode: 'online' });
+        }}
+        onInviteFriendToRoom={(friendUserId, code) => {
+          realtimeClient.sendFriendInvite(friendUserId, code, {
+            name: currentUser.name,
+            avatar: currentUser.avatar,
+          });
+        }}
+        onClose={() => setShowFriendsModal(false)}
+      />
+
+      {/* 14. LIVE ROOM STATUS TOAST (HOST MIGRATION / ROOM CANCELLED) */}
+      {roomStatusNotice && (
+        <div
+          data-testid="room-status-notice"
+          role="status"
+          aria-live="assertive"
+          className={`fixed top-14 left-1/2 -translate-x-1/2 z-[65] pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border-2 shadow-2xl max-w-[92vw] ${
+            roomStatusNotice.tone === 'host'
+              ? 'bg-[#2a1b08]/95 border-amber-400 text-amber-100'
+              : 'bg-[#2a0f12]/95 border-rose-400 text-rose-100'
+          }`}
+        >
+          <span className="text-xs sm:text-sm font-extrabold leading-snug">
+            {roomStatusNotice.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRoomStatusNotice(null)}
+            aria-label={lang === 'vi' ? 'Đóng thông báo' : 'Dismiss notification'}
+            className="p-1 rounded-lg bg-black/25 hover:bg-black/45 text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST */}
+      {incomingRoomInvite && (
+        <div
+          data-testid="incoming-room-invite-toast"
+          role="dialog"
+          aria-label={lang === 'vi' ? 'Lời mời vào phòng' : 'Room invitation'}
+          className="fixed bottom-4 right-4 z-[65] pointer-events-auto w-[min(340px,92vw)] rounded-2xl bg-[#11192b]/98 border-2 border-emerald-400/70 p-3.5 shadow-2xl space-y-2.5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-slate-800 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
+                {incomingRoomInvite.fromAvatar}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-emerald-300 truncate">
+                  {incomingRoomInvite.fromName}
+                </div>
+                <div className="text-[11px] text-slate-200">
+                  {lang === 'vi'
+                    ? `Mời bạn vào phòng ${incomingRoomInvite.roomCode}`
+                    : `Invited you to room ${incomingRoomInvite.roomCode}`}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIncomingRoomInvite(null)}
+              aria-label={lang === 'vi' ? 'Bỏ qua lời mời' : 'Dismiss invite'}
+              className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="accept-room-invite-btn"
+              onClick={() => {
+                const code = incomingRoomInvite.roomCode;
+                setIncomingRoomInvite(null);
+                setLobbyJoinCode(code);
+                setLobbyModalState({ isOpen: true, mode: 'online' });
+              }}
+              className="flex-1 py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
+            >
+              {lang === 'vi' ? `Vào phòng ${incomingRoomInvite.roomCode}` : `Join ${incomingRoomInvite.roomCode}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncomingRoomInvite(null)}
+              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+            >
+              {lang === 'vi' ? 'Để sau' : 'Later'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

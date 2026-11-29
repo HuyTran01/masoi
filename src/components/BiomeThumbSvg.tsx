@@ -4,12 +4,12 @@ import { Language } from '../types/game';
 
 export const BIOME_DESCRIPTIONS: Record<AgrouMapBiome, Record<Language, string>> = {
   forest: {
-    vi: 'Lửa trại ấm áp giữa rừng thông đỏ cổ thụ',
-    en: 'Warm campfire beneath ancient redwood pines',
+    vi: 'Nhà gỗ kiểm lâm, totem cú rừng, đèn lồng ấm & vạc lửa trại giữa rừng cổ thụ',
+    en: 'Timber ranger cabin, carved owl totem, string lanterns & cauldron campfire',
   },
   frostpeak: {
-    vi: 'Đỉnh núi tuyết băng giá dưới bầu trời cực quang',
-    en: 'Snowy alpine summit under polar twilight',
+    vi: 'Nhà dài Bắc Âu, lều tuyết Igloo, cột băng cổ ngữ, hồ băng & cực quang lung linh',
+    en: 'Nordic Viking longhouse, glowing igloos, runic ice monoliths, glacial tarn & aurora',
   },
   autumn: {
     vi: 'Đồi cỏ xanh mướt, suối trong, đại thụ cổ & đom đóm bay lấp lánh',
@@ -26,19 +26,31 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
       <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="bt-frost-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#1e3a5f" />
-            <stop offset="65%" stopColor="#38bdf8" />
-            <stop offset="100%" stopColor="#bae6fd" />
+            <stop offset="0%" stopColor="#0f172a" />
+            <stop offset="55%" stopColor="#1e3a5f" />
+            <stop offset="100%" stopColor="#7dd3fc" />
           </linearGradient>
         </defs>
         <rect width="64" height="40" fill="url(#bt-frost-sky)" />
-        <polygon points="0,34 18,10 34,34" fill="#cbd5e1" />
-        <polygon points="18,10 24,18 14,19" fill="#f8fafc" />
-        <polygon points="24,34 45,7 64,34" fill="#94a3b8" />
-        <polygon points="45,7 51,16 39,17" fill="#ffffff" />
-        <rect y="30" width="64" height="10" fill="#e2e8f0" />
-        <circle cx="32" cy="31" r="4.5" fill="#f97316" />
-        <circle cx="32" cy="30" r="2.2" fill="#fde047" />
+        {/* Aurora Borealis ribbons */}
+        <path d="M 0 11 Q 18 3 36 10 T 64 7" stroke="#34d399" strokeWidth="3" fill="none" opacity="0.7" />
+        <path d="M 4 15 Q 24 8 44 14 T 64 11" stroke="#38bdf8" strokeWidth="2" fill="none" opacity="0.6" />
+        {/* Jagged peaks */}
+        <polygon points="0,33 16,12 30,33" fill="#64748b" />
+        <polygon points="16,12 21,19 12,20" fill="#f8fafc" />
+        <polygon points="34,33 50,9 64,33" fill="#475569" />
+        <polygon points="50,9 55,17 45,18" fill="#ffffff" />
+        {/* Snow ground + Frozen tarn */}
+        <rect y="29" width="64" height="11" fill="#dbeafe" />
+        <ellipse cx="52" cy="34" rx="8" ry="2.6" fill="#38bdf8" />
+        {/* Nordic Longhouse + Igloo + Ice monolith */}
+        <polygon points="7,31 15,21 23,31" fill="#3b302a" />
+        <polyline points="7,31 15,21 23,31" stroke="#f8fafc" strokeWidth="1.6" fill="none" />
+        <rect x="13.5" y="26.5" width="3" height="4" fill="#fbbf24" />
+        <polygon points="41,31 44,18 47,31" fill="#7dd3fc" />
+        {/* Viking runic brazier */}
+        <circle cx="31" cy="32" r="4" fill="#f97316" />
+        <circle cx="31" cy="31" r="1.9" fill="#fde047" />
       </svg>
     );
   }
@@ -82,19 +94,29 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
     <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
       <defs>
         <linearGradient id="bt-forest-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#0f172a" />
-          <stop offset="60%" stopColor="#1e3a5f" />
-          <stop offset="100%" stopColor="#2f5233" />
+          <stop offset="0%" stopColor="#172538" />
+          <stop offset="58%" stopColor="#2c4a3e" />
+          <stop offset="100%" stopColor="#3d5c35" />
         </linearGradient>
       </defs>
       <rect width="64" height="40" fill="url(#bt-forest-sky)" />
-      <circle cx="52" cy="10" r="4.5" fill="#fef9c3" />
-      <polygon points="10,32 16,11 22,32" fill="#14532d" />
-      <polygon points="44,32 51,12 58,32" fill="#166534" />
-      <polygon points="2,32 8,16 14,32" fill="#0f3d21" />
-      <rect y="30" width="64" height="10" fill="#2b4728" />
-      <circle cx="32" cy="31" r="5" fill="#ea580c" />
-      <circle cx="32" cy="30" r="2.4" fill="#fde047" />
+      {/* Towering redwoods */}
+      <rect x="6" y="8" width="4" height="24" fill="#5c3621" />
+      <polygon points="2,18 8,4 14,18" fill="#14532d" />
+      <rect x="52" y="9" width="4" height="23" fill="#5c3621" />
+      <polygon points="48,19 54,5 60,19" fill="#166534" />
+      <rect y="29" width="64" height="11" fill="#3b5328" />
+      {/* Ranger log cabin with warm window */}
+      <rect x="14" y="23" width="12" height="8" fill="#7c4a26" />
+      <polygon points="12,23 20,17 28,23" fill="#3f2b1d" />
+      <rect x="18" y="25.5" width="3.5" height="3.5" fill="#fbbf24" />
+      {/* Owl totem & string lantern dots */}
+      <rect x="44" y="21" width="2.5" height="10" fill="#8b5a2b" />
+      <rect x="41.5" y="23.5" width="7.5" height="1.8" fill="#a87c4f" />
+      <circle cx="31" cy="21" r="1.4" fill="#fde047" />
+      {/* Cauldron campfire */}
+      <circle cx="33" cy="31" r="4.5" fill="#ea580c" />
+      <circle cx="33" cy="30" r="2.2" fill="#fde047" />
     </svg>
   );
 };

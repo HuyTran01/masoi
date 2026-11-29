@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { getDeployStore, getStore } from '@netlify/blobs';
 import type { DatabaseAccountRecord } from './auth.ts';
 import { readAccountsDb, writeAccountsDb } from './auth.ts';
@@ -9,6 +11,38 @@ export interface StateStore {
   setJSONIfNew<T>(key: string, value: T): Promise<boolean>;
   delete(key: string): Promise<void>;
   listKeys(prefix: string): Promise<string[]>;
+}
+
+// Per-store, per-key async mutex to prevent read-modify-write lost updates under concurrent requests.
+const storeLocks = new WeakMap<StateStore, Map<string, Promise<unknown>>>();
+
+export async function runWithKeyLock<T>(
+  store: StateStore,
+  key: string,
+  task: () => Promise<T>
+): Promise<T> {
+  let map = storeLocks.get(store);
+  if (!map) {
+    map = new Map<string, Promise<unknown>>();
+    storeLocks.set(store, map);
+  }
+  const prev = map.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current);
+  map.set(key, chained);
+
+  await prev;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (map.get(key) === chained) {
+      map.delete(key);
+    }
+  }
 }
 
 export interface NetlifyContextLike {
@@ -84,23 +118,76 @@ export class MemoryStateStore implements StateStore {
   }
 }
 
+function isDurableCollectionKey(key: string): boolean {
+  return (
+    key.startsWith('social/') ||
+    key.startsWith('matches/') ||
+    key.startsWith('meta/')
+  );
+}
+
+function readLocalDurableFile(filePath: string): Record<string, unknown> {
+  try {
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    }
+  } catch {
+    // ignore corrupt durable file and start fresh
+  }
+  return {};
+}
+
+function writeLocalDurableFile(filePath: string, data: Record<string, unknown>): void {
+  try {
+    const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    } catch {
+      // ignore disk write failure in read-only sandbox
+    }
+  }
+}
+
 /**
  * Local Node server store: keeps accounts persisted in `.accounts_db.json`
- * (preserving local dev / AI Studio compatibility) while keeping room/meta keys in memory.
+ * and persists durable social/match/meta collections in a sibling `.masoi_state_db.json`,
+ * while keeping transient room snapshots in memory for low-latency realtime gameplay.
  */
 export function createLocalNodeStateStore(accountsDbPath: string): StateStore {
   const mem = new MemoryStateStore();
+  const durableFilePath = path.join(path.dirname(accountsDbPath), '.masoi_state_db.json');
+  const durableCache: Record<string, unknown> = readLocalDurableFile(durableFilePath);
+
+  const flushDurable = () => {
+    writeLocalDurableFile(durableFilePath, durableCache);
+  };
+
   return {
     kind: 'local-node',
     async getJSON<T>(key: string): Promise<T | null> {
       if (key === 'accounts/list') {
         return readAccountsDb(accountsDbPath) as unknown as T;
       }
+      if (isDurableCollectionKey(key)) {
+        const val = durableCache[key];
+        return val === undefined ? null : (JSON.parse(JSON.stringify(val)) as T);
+      }
       return mem.getJSON<T>(key);
     },
     async setJSON<T>(key: string, value: T): Promise<void> {
       if (key === 'accounts/list' && Array.isArray(value)) {
         writeAccountsDb(accountsDbPath, value as unknown as DatabaseAccountRecord[]);
+        return;
+      }
+      if (isDurableCollectionKey(key)) {
+        durableCache[key] = JSON.parse(JSON.stringify(value));
+        flushDurable();
         return;
       }
       await mem.setJSON(key, value);
@@ -114,14 +201,29 @@ export function createLocalNodeStateStore(accountsDbPath: string): StateStore {
         }
         return true;
       }
+      if (isDurableCollectionKey(key)) {
+        if (key in durableCache) return false;
+        durableCache[key] = JSON.parse(JSON.stringify(value));
+        flushDurable();
+        return true;
+      }
       return mem.setJSONIfNew(key, value);
     },
     async delete(key: string): Promise<void> {
       if (key === 'accounts/list') return;
+      if (isDurableCollectionKey(key)) {
+        if (key in durableCache) {
+          delete durableCache[key];
+          flushDurable();
+        }
+        return;
+      }
       await mem.delete(key);
     },
     async listKeys(prefix: string): Promise<string[]> {
-      return mem.listKeys(prefix);
+      const memKeys = await mem.listKeys(prefix);
+      const durableKeys = Object.keys(durableCache).filter((k) => k.startsWith(prefix));
+      return Array.from(new Set([...memKeys, ...durableKeys]));
     },
   };
 }
