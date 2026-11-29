@@ -132,7 +132,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           q: q.trim(),
           limit: '30',
         });
-        const res = await fetch(`/api/social/search?${qs.toString()}`);
+        const res = await fetch(`/api/social/search?${qs.toString()}`, { headers: authHeaders });
         const data = await res.json();
         if (data?.ok && Array.isArray(data.players)) {
           setSearchResults(data.players);
@@ -143,7 +143,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         setIsSearching(false);
       }
     },
-    [currentUser.id]
+    [currentUser.id, authHeaders]
   );
 
   useEffect(() => {

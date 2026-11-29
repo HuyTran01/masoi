@@ -2216,8 +2216,8 @@ export function generateGallowsDefenseBeat(
         en: 'whoever pushed this wagon',
       });
     text = tr(lang, {
-      vi: `Khoan đã! Tôi là Thợ Săn — nếu bị treo cổ hôm nay, phát súng cuối cùng của tôi sẽ bắn thẳng vào ${pusher}! Đừng để Sói cười thầm!`,
-      en: `Wait! I’m the Hunter — if you lynch me today, my dying bullet goes straight into ${pusher}!`,
+      vi: `Khoan đã! Tôi là Thợ Săn — treo cổ tôi là mất một vai mạnh của Dân đấy, ${pusher} đang đẩy phiếu quá vội! Đừng để Sói cười thầm!`,
+      en: `Wait! I’m the Hunter — lynching me throws away a strong Villager role, and ${pusher} is pushing way too fast! Don’t let the wolves laugh!`,
     });
   } else if (leader.roleId === 'elder') {
     claimedRole = 'elder';

@@ -671,3 +671,22 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
     true
   );
 });
+
+test('Social and match-history GET routes require the owner token for account ids', async () => {
+  resetNetlifyApiTestStore();
+  const regRes = await netlifyApiHandler(
+    req('/api/accounts/register', {
+      body: { username: 'priv_wolf', password: 'password123', displayName: 'Priv', avatar: '🐺', region: 'VN' },
+    })
+  );
+  const reg = await regRes.json();
+  const id = reg.account.id as string;
+  for (const path of ['/api/social/overview', '/api/social/search', '/api/matches/history']) {
+    const anon = await netlifyApiHandler(req(`${path}?userId=${encodeURIComponent(id)}`));
+    assert.equal(anon.status, 401, `${path} must reject anonymous access to an account id`);
+    const owner = await netlifyApiHandler(
+      req(`${path}?userId=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${reg.token}` } })
+    );
+    assert.equal(owner.status, 200, `${path} must allow the owner`);
+  }
+});

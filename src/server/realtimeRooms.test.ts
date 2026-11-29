@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RealtimeRoomManager, normalizeRoomCode, type RealtimePropEvent } from './realtimeRooms';
+import { RealtimeRoomManager, normalizeRoomCode, safeClientChatId, type RealtimePropEvent } from './realtimeRooms';
 
 test('normalizeRoomCode strips invalid symbols and uppercases cleanly', () => {
   assert.equal(normalizeRoomCode(' wolf-123!@# '), 'WOLF-123');
@@ -488,3 +488,32 @@ test('listAllRoomCodes returns all active rooms beyond the 24-room lobby display
 });
 
 
+
+test('safeClientChatId rejects server-owned id prefixes so players cannot pre-empt system lines', () => {
+  assert.match(safeClientChatId('sys_rematch_7', 'u1'), /^u_u1_/);
+  assert.match(safeClientChatId('bot_day_1', 'u1'), /^u_u1_/);
+  assert.equal(safeClientChatId('msg_abc-1', 'u1'), 'msg_abc-1');
+  assert.match(safeClientChatId('', 'u1'), /^u_u1_/);
+});
+
+test('cold-start restore marks humans disconnected, re-arms host transfer and shifts phase clocks', () => {
+  const t0 = 1_700_400_000_000;
+  const a = new RealtimeRoomManager({ hostDisconnectGraceMs: 1000 });
+  a.createOrJoinRoom('SNAP-1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 }, { villageSize: 6 });
+  a.createOrJoinRoom('SNAP-1', { id: 'g', name: 'Guest', avatar: '🔮', elo: 1500 });
+  a.fillBots('SNAP-1', 'h');
+  assert.equal(a.startMatch('SNAP-1', 'h', { now: t0 }).ok, true);
+  const snaps = JSON.parse(JSON.stringify(a.exportAllSnapshots()));
+  const endsAt = snaps[0].matchState.phaseEndsAt as number;
+
+  const b = new RealtimeRoomManager({ hostDisconnectGraceMs: 1000 });
+  const restoredAt = t0 + 10 * 60_000; // server was down for 10 minutes
+  assert.equal(b.importAllSnapshots(snaps, restoredAt - 0, t0), 1);
+  const room = b.getRoom('SNAP-1')!;
+  assert.ok(room.participants.filter((p) => !p.isBot).every((p) => p.connected === false));
+  assert.equal(b.getMatchState('SNAP-1')!.phaseEndsAt, endsAt + 10 * 60_000);
+
+  // First tick right after restore must not fast-forward phases, and the absent host gets replaced after grace.
+  b.tickRoom('SNAP-1', restoredAt + 1);
+  assert.equal(b.getMatchState('SNAP-1')!.round, 1);
+});

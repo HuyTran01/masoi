@@ -737,7 +737,10 @@ class WerewolfRealtimeClient {
         return;
       }
       if (action === 'leave') {
-        this.stopRoomHttpPolling();
+        // Leaving a stale room (e.g. the auto-created one) must not stop polling of the room just joined.
+        if (!this.activeRoomJoin || normalizeClientCode(this.activeRoomJoin.code) === code) {
+          this.stopRoomHttpPolling();
+        }
         void this.requestRoomListHttp();
         return;
       }

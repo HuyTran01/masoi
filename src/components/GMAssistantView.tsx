@@ -830,8 +830,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           : 'GM calls: "Hunter, wake up and mark 1 target, or shake your head for No Mark."',
       prompt:
         lang === 'vi'
-          ? 'Nếu Thợ Săn chết đêm nay hoặc bị treo cổ ngày mai, người bị ghim chết theo (xuyên Bảo Vệ & Bình Cứu).'
-          : 'If the Hunter dies tonight or is executed tomorrow, the marked target falls with them (pierces Guard & Heal).',
+          ? 'Chỉ nếu Thợ Săn chết TRONG ĐÊM NAY, người bị ghim chết theo (xuyên Bảo Vệ & Bình Cứu). Bị treo cổ ban ngày thì súng không nổ.'
+          : 'Only if the Hunter dies TONIGHT does the marked target fall with them (pierces Guard & Heal). If lynched by day, the gun does not fire.',
     });
   }
 
@@ -963,7 +963,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleResolveNight = () => {
     pushUndoSnapshot(lang === 'vi' ? `Kết thúc Đêm ${roundNumber}` : `End of Night ${roundNumber}`);
-    setLynchCascadeBanner(null);
     sound.playDayGong();
     const { updatedPlayers, result } = resolveNightActions(players, nightActions, {
       wolfPupTriggered: wolfPupFrenzy,

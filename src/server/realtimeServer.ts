@@ -11,6 +11,8 @@ import {
 } from './auth.ts';
 import {
   type HostChangeInfo,
+  localizeChatMessage,
+  safeClientChatId,
   normalizeRoomCode,
   type RealtimeChatMessage,
   type RealtimePlayerPose,
@@ -20,6 +22,7 @@ import {
 } from './realtimeRooms.ts';
 import { GMRoomManager, type StoredGMRoomSnapshot } from './gmRooms.ts';
 import { createLocalNodeStateStore } from './stateStore.ts';
+import type { Language } from '../types/game.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { isValidSocialUserId, PresenceTracker } from './socialStore.ts';
 import type { EloUpdateEntry, OnlineNightActionType } from './onlineMatchEngine.ts';
@@ -31,6 +34,7 @@ interface SocketMeta {
   presenceUserId: string | null;
   voiceChannel: 'living' | 'ghost' | null;
   lastPoseAt: number;
+  lastInviteAt?: number;
   clientIp: string;
   isAlive: boolean;
 }
@@ -119,7 +123,7 @@ export async function createRealtimeAppServer(
       const parsed = JSON.parse(raw) as Partial<DiskSnapshotPayload>;
       if (parsed && parsed.version === 1) {
         if (Array.isArray(parsed.onlineRooms)) {
-          roomManager.importAllSnapshots(parsed.onlineRooms);
+          roomManager.importAllSnapshots(parsed.onlineRooms, Date.now(), parsed.savedAt);
         }
         if (Array.isArray(parsed.gmRooms)) {
           gmRoomManager.importAllSnapshots(parsed.gmRooms);
@@ -390,15 +394,18 @@ export async function createRealtimeAppServer(
     const members = roomSockets.get(code);
     if (!members) return;
     const match = roomManager.getMatchState(code);
-    const serialized = JSON.stringify({ type: 'room:chat', code, message });
+    const room = roomManager.getRoom(code);
+    const cache: Partial<Record<Language, string>> = {};
     for (const sock of members) {
       if (sock.readyState !== WebSocket.OPEN) continue;
+      const uid = socketMeta.get(sock)?.userId ?? null;
       if (message.isGhost && match && match.phase !== 'game_over') {
-        const uid = socketMeta.get(sock)?.userId ?? null;
         const viewer = uid ? match.players.find((p) => p.id === uid) : undefined;
         if (!viewer || viewer.isAlive) continue;
       }
-      sock.send(serialized);
+      const lang: Language = room?.participants.find((p) => p.id === uid)?.lang === 'en' ? 'en' : 'vi';
+      cache[lang] ??= JSON.stringify({ type: 'room:chat', code, message: localizeChatMessage(message, lang) });
+      sock.send(cache[lang]!);
     }
   }
 
@@ -814,8 +821,11 @@ export async function createRealtimeAppServer(
   const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 64 * 1024 });
 
   wss.on('connection', (ws, req) => {
+    // Only trust x-forwarded-for behind a known proxy (Cloud Run): set TRUST_PROXY=1.
     const clientIp =
-      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+      (process.env.TRUST_PROXY === '1'
+        ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+        : '') ||
       req.socket.remoteAddress ||
       'unknown';
     socketMeta.set(ws, {
@@ -945,6 +955,9 @@ export async function createRealtimeAppServer(
           const rawToken = typeof msg.authToken === 'string' ? msg.authToken.trim() : '';
           const session = rawToken ? verifySessionToken(rawToken, sessionSecret) : null;
           if (!session || session.userId !== uid) return;
+        } else if (socketMeta.get(ws)?.userId !== uid) {
+          // Guests have no token: only trust a guest id the socket already proved via room:join + playerSecret.
+          return;
         }
         const status =
           userObj.status === 'in_lobby' || userObj.status === 'in_match'
@@ -972,13 +985,21 @@ export async function createRealtimeAppServer(
         const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
         const roomCode = normalizeRoomCode(String(msg.roomCode || meta?.roomCode || ''));
         if (!fromUserId || !isValidSocialUserId(targetUserId) || roomCode.length < 3) return;
+        // Sender must really be in that room, and may not spam invites.
+        if (meta?.roomCode !== roomCode || !roomManager.getRoom(roomCode)?.participants.some((p) => p.id === fromUserId)) {
+          return;
+        }
+        const now = Date.now();
+        if (now - (meta.lastInviteAt ?? 0) < 1500) return;
+        meta.lastInviteAt = now;
+        const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;
         sendToUser(targetUserId, {
           type: 'friend:invite',
           fromUserId,
-          fromName: String(msg.fromName || 'Player').slice(0, 40),
-          fromAvatar: String(msg.fromAvatar || '🐺').slice(0, 16),
+          fromName: String(sender.name || 'Player').slice(0, 40),
+          fromAvatar: String(sender.avatar || '🐺').slice(0, 16),
           roomCode,
-          sentAt: Date.now(),
+          sentAt: now,
         });
         return;
       }
@@ -1384,11 +1405,13 @@ export async function createRealtimeAppServer(
               ? msg.message
               : {}) as Partial<RealtimeChatMessage>;
             const res = roomManager.postChat(code, {
-              id: String(rawMsg.id || ''),
+              id: safeClientChatId(rawMsg.id, meta.userId!),
               senderId: meta.userId!,
-              senderName: String(rawMsg.senderName || 'Player'),
+              senderName:
+                (rawMsg.isGhost ? '👻 ' : '') +
+                String(roomManager.getRoom(code)?.participants.find((p) => p.id === meta.userId)?.name || 'Player'),
               text: String(rawMsg.text || ''),
-              timestamp: typeof rawMsg.timestamp === 'number' ? rawMsg.timestamp : Date.now(),
+              timestamp: Date.now(),
               isGhost: Boolean(rawMsg.isGhost),
               isSystem: false,
             });

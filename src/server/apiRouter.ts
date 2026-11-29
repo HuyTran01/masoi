@@ -23,6 +23,7 @@ import {
 import {
   type HostChangeInfo,
   normalizeRoomCode,
+  safeClientChatId,
   type OpenRoomSummary,
   type RealtimeChatMessage,
   type RealtimePlayerPose,
@@ -524,7 +525,9 @@ export function createApiRouter(options: ApiRouterOptions) {
     const clientIp =
       meta?.clientIp ||
       readHeader(req, 'x-nf-client-connection-ip') ||
-      readHeader(req, 'x-forwarded-for')?.split(',')[0]?.trim() ||
+      (isNetlify || process.env.TRUST_PROXY === '1'
+        ? readHeader(req, 'x-forwarded-for')?.split(',')[0]?.trim()
+        : undefined) ||
       'unknown';
     const now = meta?.now ?? Date.now();
 
@@ -817,19 +820,17 @@ export function createApiRouter(options: ApiRouterOptions) {
 
     // 2B. Social, Friends, Online/Offline Presence & Match History API
     if (method === 'GET' && pathname === '/api/social/overview') {
-      const userId = (url.searchParams.get('userId') || '').trim().slice(0, 80);
-      if (!isValidSocialUserId(userId)) {
-        return jsonResponse({ ok: false, error: 'Thiếu hoặc sai userId.' }, 400);
-      }
+      const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const userId = actor.userId;
       const overview = await getSocialOverview(store, presenceTracker, userId, now);
       return jsonResponse({ ok: true, ...overview, serverNow: now });
     }
 
     if (method === 'GET' && pathname === '/api/social/search') {
-      const userId = (url.searchParams.get('userId') || '').trim().slice(0, 80);
-      if (!isValidSocialUserId(userId)) {
-        return jsonResponse({ ok: false, error: 'Thiếu hoặc sai userId.' }, 400);
-      }
+      const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const userId = actor.userId;
       const q = url.searchParams.get('q') || '';
       const limit = Number(url.searchParams.get('limit') || 25);
       const players = await searchSocialPlayers(
@@ -979,10 +980,9 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'GET' && pathname === '/api/matches/history') {
-      const userId = (url.searchParams.get('userId') || '').trim().slice(0, 80);
-      if (!isValidSocialUserId(userId)) {
-        return jsonResponse({ ok: false, error: 'Thiếu hoặc sai userId.' }, 400);
-      }
+      const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
+      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const userId = actor.userId;
       const limit = Number(url.searchParams.get('limit') || 20);
       const offset = Number(url.searchParams.get('offset') || 0);
       const history = await listMatchHistoryForUser(
@@ -1592,11 +1592,13 @@ export function createApiRouter(options: ApiRouterOptions) {
             ? body.message
             : {}) as Partial<RealtimeChatMessage>;
           const res = mgr.postChat(code, {
-            id: String(rawMsg.id || ''),
+            id: safeClientChatId(rawMsg.id, userId),
             senderId: userId,
-            senderName: String(rawMsg.senderName || 'Player'),
+            senderName:
+              (rawMsg.isGhost ? '👻 ' : '') +
+              String(mgr.getRoom(code)?.participants.find((p) => p.id === userId)?.name || 'Player'),
             text: String(rawMsg.text || ''),
-            timestamp: typeof rawMsg.timestamp === 'number' ? rawMsg.timestamp : now,
+            timestamp: now,
             isGhost: Boolean(rawMsg.isGhost),
             isSystem: false,
           });

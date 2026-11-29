@@ -681,6 +681,7 @@ function enterGameOver(
     senderId: 'sys',
     senderName: 'Quản Trò',
     text: `🏆 [KẾT THÚC VÁN ĐẤU] ${reason}`,
+    textEn: `🏆 [GAME OVER] ${GAME_OVER_EN[winner] ?? winner}`,
     timestamp: now,
     isSystem: true,
     isGhost: false,
@@ -707,6 +708,7 @@ function updateMayorAfterDeaths(
       senderId: 'sys',
       senderName: 'Quản Trò',
       text: `👑 Quyền Thị Trưởng đã được trao lại cho ${res.transferredToName}!`,
+      textEn: `👑 Mayor's power passed to ${res.transferredToName}!`,
       timestamp: now,
       isSystem: true,
       isGhost: false,
@@ -782,6 +784,7 @@ function finalizeDawn(
     senderId: 'sys',
     senderName: 'Quản Trò',
     text: dawnAnn.chatMessageText,
+    textEn: dawnAnnEn.chatMessageText,
     timestamp: now,
     isSystem: true,
     isGhost: false,
@@ -797,19 +800,26 @@ function finalizeDawn(
   const botSeerAlive = match.players.some(
     (p) => p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower
   );
-  const botLines = buildBotDayDiscussionLines(
+  const botArgs = [
     match.players,
     dawnAnn.victims.map((v) => v.name),
-    'vi',
-    botSeerAlive ? nightResult.seerInspection ?? null : null,
-    match.round
+  ] as const;
+  const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
+  // Same seed => same speakers/order in both languages, so each line pairs with its English twin.
+  const botLines = withSeededRandom(match.round * 7919 + now, () =>
+    buildBotDayDiscussionLines(botArgs[0], botArgs[1], 'vi', botSeerClue, match.round)
+  );
+  const botLinesEn = withSeededRandom(match.round * 7919 + now, () =>
+    buildBotDayDiscussionLines(botArgs[0], botArgs[1], 'en', botSeerClue, match.round)
   );
   botLines.forEach((line, idx) => {
+    const en = botLinesEn[idx];
     ctx.appendChat({
       id: `bot_day_${match.matchId}_${match.round}_${idx}`,
       senderId: line.senderId,
       senderName: line.senderName,
       text: line.text,
+      textEn: en && en.senderId === line.senderId ? en.text : undefined,
       timestamp: now + (idx + 1) * 10,
       isSystem: false,
       isGhost: false,
@@ -825,6 +835,31 @@ function finalizeDawn(
   match.dayBotVotesComputed = false;
   syncVotesMap(match, ctx);
   return undefined;
+}
+
+const GAME_OVER_EN: Record<string, string> = {
+  villagers: 'All werewolves are dead. The Villagers win!',
+  werewolves: 'The Werewolves have taken over the village. Werewolves win!',
+  lovers: 'The cross-faction Lovers win!',
+  tanner: 'The Tanner tricked the village into lynching them and wins!',
+  draw: 'No one is left alive. It is a draw!',
+};
+
+function withSeededRandom<T>(seed: number, fn: () => T): T {
+  const orig = Math.random;
+  let a = seed >>> 0;
+  Math.random = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try {
+    return fn();
+  } finally {
+    Math.random = orig;
+  }
 }
 
 function finalizeDusk(
@@ -904,6 +939,7 @@ function finalizeDusk(
     senderId: 'sys',
     senderName: 'Quản Trò',
     text: duskAnn.chatMessageText,
+    textEn: duskAnnEn.chatMessageText,
     timestamp: now,
     isSystem: true,
     isGhost: false,
@@ -1005,6 +1041,7 @@ function transitionToDayVoting(
     senderId: 'sys',
     senderName: 'Quản Trò',
     text: `⚖️ [Ngày ${match.round}] Bắt đầu Bỏ Phiếu! Mọi người hãy chọn kẻ khả nghi hoặc bỏ phiếu trắng vào Lửa Trại.`,
+    textEn: `⚖️ [Day ${match.round}] Voting begins! Pick a suspect or abstain at the Campfire.`,
     timestamp: now,
     isSystem: true,
     isGhost: false,

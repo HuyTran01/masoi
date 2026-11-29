@@ -14,3 +14,6 @@ coverage/
 .idea/
 .netlify/
 package-lock.json
+playwright-report/
+test-results/
+.masoi_state_db.json

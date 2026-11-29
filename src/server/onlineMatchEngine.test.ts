@@ -1416,3 +1416,42 @@ test('[Wave 3] Two human Werewolves splitting targets resolve deterministically 
 
 
 
+
+test('Hunter step timing out at 0s becomes "no mark" (null) and the night moves on', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_700_200_000_000;
+  mgr.createOrJoinRoom('HT-0S', { id: 'u_host', name: 'Host', avatar: '👑', elo: 1600 }, { villageSize: 5 });
+  for (const [id, name] of [['u_wolf', 'Wolf'], ['u_hunter', 'Hunter'], ['u_seer', 'Seer'], ['u_witch', 'Witch']]) {
+    mgr.createOrJoinRoom('HT-0S', { id, name, avatar: '🙂', elo: 1600 });
+  }
+  assert.equal(
+    mgr.startMatch('HT-0S', 'u_host', {
+      now: t0,
+      customRoles: { u_host: 'villager', u_wolf: 'werewolf', u_hunter: 'hunter', u_seer: 'seer', u_witch: 'witch' },
+    }).ok,
+    true
+  );
+  const m = mgr.getMatchState('HT-0S')!;
+  assert.equal(m.nightSchedule[m.nightStepIndex]?.key, 'hunter');
+  assert.equal(m.nightActions.hunterTargetId, undefined);
+  mgr.tickRoom('HT-0S', m.phaseEndsAt + 1);
+  const after = mgr.getMatchState('HT-0S')!;
+  assert.equal(after.nightActions.hunterTargetId, null);
+  assert.ok(after.nightStepIndex > 0 || after.phase !== 'night');
+});
+
+test('Server system and bot chat is delivered in each viewer language', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_700_300_000_000;
+  mgr.createOrJoinRoom('LANG-1', { id: 'u_vi', name: 'Viet', avatar: '🙂', elo: 1600 }, { villageSize: 6, lang: 'vi' });
+  mgr.createOrJoinRoom('LANG-1', { id: 'u_en', name: 'Eng', avatar: '🙂', elo: 1600 }, { lang: 'en' });
+  mgr.fillBots('LANG-1', 'u_vi');
+  assert.equal(mgr.startMatch('LANG-1', 'u_vi', { now: t0 }).ok, true);
+  mgr.getMatchState('LANG-1')!.phase = 'game_over'; // rematch is only allowed after game over
+  assert.equal(mgr.restartMatch('LANG-1', 'u_vi', { now: t0 + 1000 }).ok, true);
+  const find = (uid: string) =>
+    mgr.getSanitizedRoomForUser('LANG-1', uid)!.chatMessages.find((m) => m.id.startsWith('sys_rematch_'))!;
+  assert.match(find('u_vi').text, /Ván đấu mới/);
+  assert.match(find('u_en').text, /New match/);
+  assert.ok(!('textEn' in find('u_en')));
+});

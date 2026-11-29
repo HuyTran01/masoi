@@ -5929,7 +5929,7 @@ export default function App() {
                   gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep
                 )}
                 isSeerInspectPending={isSeerInspectPending}
-                canAdvanceBotStep={gameMode !== 'online' || Boolean(me.isHost)}
+                canAdvanceBotStep={(gameMode !== 'online' || Boolean(me.isHost)) && !isNightBlindfolded}
                 wolfPackPicks={gameMode === 'online' ? onlineMatchView?.wolfPackPicks ?? null : null}
                 ghostNightState={effectiveGhostNightState}
                 wakingActors={wakingActors}

@@ -47,6 +47,8 @@ export interface RealtimeChatMessage {
   senderId: string;
   senderName: string;
   text: string;
+  /** English variant for server-generated lines; resolved per viewer by localizeChatMessage. */
+  textEn?: string;
   timestamp: number;
   isGhost?: boolean;
   isSystem?: boolean;
@@ -164,6 +166,19 @@ function safeSecretEqual(expected: string, provided?: string): boolean {
  * zero-leak role/chat sanitization, host permissions, idempotent reconnects,
  * and integrated server-authoritative 3D match engine.
  */
+/** Client chat ids are only used for echo-dedupe; they must never collide with server-owned ids. */
+export function safeClientChatId(raw: unknown, userId: string): string {
+  const id = String(raw || '');
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) && !/^(sys|bot)_/.test(id)
+    ? id
+    : `u_${userId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function localizeChatMessage(m: RealtimeChatMessage, lang: Language): RealtimeChatMessage {
+  const { textEn, ...rest } = m;
+  return lang === 'en' && textEn ? { ...rest, text: textEn } : rest;
+}
+
 export class RealtimeRoomManager {
   private rooms = new Map<string, RealtimeRoomState>();
   private matchStates = new Map<string, OnlineMatchState>();
@@ -239,6 +254,7 @@ export class RealtimeRoomManager {
       senderId: 'sys',
       senderName: 'Quản Trò',
       text: `👑 Chủ phòng ${previousHostName} ${reasonText}. ${nextHost.name} vừa trở thành Chủ Phòng mới!`,
+      textEn: `👑 Host ${previousHostName} ${reason === 'disconnected' ? 'lost connection' : 'left the room'}. ${nextHost.name} is the new Host!`,
       timestamp: now,
       isSystem: true,
       isGhost: false,
@@ -288,6 +304,7 @@ export class RealtimeRoomManager {
         room.chatMessages.push({
           ...msg,
           text: String(msg.text || '').slice(0, 400),
+          textEn: msg.textEn ? String(msg.textEn).slice(0, 400) : undefined,
           isGhost: Boolean(msg.isGhost),
           isSystem: Boolean(msg.isSystem),
         });
@@ -327,6 +344,9 @@ export class RealtimeRoomManager {
     if (!canSeeAll) {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isGhost);
     }
+    const viewerLang: Language =
+      room.participants.find((p) => p.id === viewerId)?.lang === 'en' ? 'en' : 'vi';
+    cloned.chatMessages = cloned.chatMessages.map((m) => localizeChatMessage(m, viewerLang));
 
     if (cloned.matchRoles) {
       if (match && canSeeAll) {
@@ -468,13 +488,38 @@ export class RealtimeRoomManager {
     return out;
   }
 
-  importAllSnapshots(snapshots: StoredOnlineRoomSnapshot[], now = Date.now()): number {
+  /**
+   * Cold-start restore. Nobody is connected after a restart, so humans start as disconnected
+   * (grace timers then prune/transfer host as usual) and running phase clocks are shifted by the
+   * downtime so overdue phases do not all fire at once. `savedAt` = when the snapshot was written.
+   */
+  importAllSnapshots(snapshots: StoredOnlineRoomSnapshot[], now = Date.now(), savedAt?: number): number {
     let loaded = 0;
     if (!Array.isArray(snapshots)) return 0;
+    const downtime = savedAt && now > savedAt ? now - savedAt : 0;
     for (const snap of snapshots) {
       if (!snap?.room?.code) continue;
       if (now - (snap.room.updatedAt || 0) > IDLE_ROOM_TTL_MS) continue;
       this.importSnapshot(snap);
+      const code = normalizeRoomCode(snap.room.code);
+      const room = this.rooms.get(code)!;
+      for (const p of room.participants) {
+        if (p.isBot) continue;
+        p.connected = false;
+        p.disconnectedAt = now;
+      }
+      const host = room.participants.find((p) => p.id === room.hostId);
+      if (host && !host.isBot) {
+        this.pendingHostTransfers.set(code, {
+          disconnectedHostId: host.id,
+          transferAt: now + this.hostDisconnectGraceMs,
+        });
+      }
+      const match = this.matchStates.get(code);
+      if (match && downtime > 0 && match.phase !== 'game_over') {
+        match.phaseStartedAt += downtime;
+        match.phaseEndsAt += downtime;
+      }
       loaded += 1;
     }
     return loaded;
@@ -881,6 +926,7 @@ export class RealtimeRoomManager {
       senderId: 'sys',
       senderName: 'Quản Trò',
       text: `🔄 Ván đấu mới (#${started.matchState.matchId}) đã bắt đầu! Vai trò đã được xáo lại hoàn toàn.`,
+      textEn: `🔄 New match (#${started.matchState.matchId}) started! Roles have been fully reshuffled.`,
       timestamp: now,
       isSystem: true,
       isGhost: false,
