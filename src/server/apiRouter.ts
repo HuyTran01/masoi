@@ -83,6 +83,7 @@ export interface ApiRouterOptions {
   roomManager?: RealtimeRoomManager;
   gmRoomManager?: GMRoomManager;
   presenceTracker?: PresenceTracker;
+  rateState?: ReturnType<typeof createApiRateState>;
   hooks?: ApiRouterHooks;
   withRoomLock?: <T>(code: string, fn: () => Promise<T> | T) => Promise<T>;
   disableRateLimits?: boolean;
@@ -196,16 +197,26 @@ async function parseJsonBody(
   }
 }
 
+type RateBucketMap = Map<string, { count: number; resetAt: number }>;
+
+/** Rate-limit tables. Serverless hosts (Netlify) keep one at module scope so warm invocations share limits. */
+export function createApiRateState() {
+  return {
+    authRateMap: new Map() as RateBucketMap,
+    aiChatRateMap: new Map() as RateBucketMap,
+    roomCreateRateMap: new Map() as RateBucketMap,
+    chatRateMap: new Map() as RateBucketMap,
+    socialRateMap: new Map() as RateBucketMap,
+  };
+}
+
 export function createApiRouter(options: ApiRouterOptions) {
   const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits } = options;
   const sharedRoomManager = options.roomManager ?? new RealtimeRoomManager();
   const sharedGMManager = options.gmRoomManager ?? new GMRoomManager();
   const presenceTracker = options.presenceTracker ?? new PresenceTracker();
-  const authRateMap = new Map<string, { count: number; resetAt: number }>();
-  const aiChatRateMap = new Map<string, { count: number; resetAt: number }>();
-  const roomCreateRateMap = new Map<string, { count: number; resetAt: number }>();
-  const chatRateMap = new Map<string, { count: number; resetAt: number }>();
-  const socialRateMap = new Map<string, { count: number; resetAt: number }>();
+  const { authRateMap, aiChatRateMap, roomCreateRateMap, chatRateMap, socialRateMap } =
+    options.rateState ?? createApiRateState();
 
   async function verifyActorUserId(
     req: Request,
@@ -231,7 +242,26 @@ export function createApiRouter(options: ApiRouterOptions) {
 
   const runWithRoomLock = async <T>(code: string, fn: () => Promise<T> | T): Promise<T> => {
     if (withRoomLock) return withRoomLock(code, fn);
-    return await fn();
+    if (!(isNetlify && persistRooms)) return await fn();
+    // Cross-instance lock on Netlify: load -> change -> save of one room must not interleave.
+    // shortcut: spin-lock with 8s TTL on a Blob key, replace with ETag compare-and-swap if contention grows.
+    const key = `locks/${code}`;
+    const deadline = Date.now() + 6000;
+    for (;;) {
+      const held = await store.getJSON<{ until: number }>(key);
+      if (held && held.until > Date.now()) {
+        if (Date.now() > deadline) throw new Error('Phòng đang bận, vui lòng thử lại.');
+        await new Promise((r) => setTimeout(r, 40 + Math.random() * 60));
+        continue;
+      }
+      if (held) await store.delete(key);
+      if (await store.setJSONIfNew(key, { until: Date.now() + 8000 })) break;
+    }
+    try {
+      return await fn();
+    } finally {
+      await store.delete(key);
+    }
   };
 
   function checkRateBucket(
