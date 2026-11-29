@@ -902,7 +902,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     dpadFlyGhost: 'Ghost Fly',
     ghostFloatingBadge: '👻 Ghost Soul',
     youSuffix: '(You)',
-    votesUnit: 'VOTES',
+    votesUnit: 'VOTE(S)',
     aliveStatus: 'Alive',
     ghostStatus: 'Ghost',
     expandDock: 'Expand Control Dock [H]',

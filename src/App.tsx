@@ -240,6 +240,16 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
   }
 }
 
+const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
+
+function readActiveOnlineRoomCode(): string | null {
+  try {
+    return sessionStorage.getItem(ACTIVE_ONLINE_ROOM_KEY);
+  } catch {
+    return null;
+  }
+}
+
 function clearSavedAIMatchSnapshot(): void {
   try {
     sessionStorage.removeItem(ACTIVE_MATCH_SNAPSHOT_KEY);
@@ -424,7 +434,7 @@ export default function App() {
   const [lobbyModalState, setLobbyModalState] = useState<{
     isOpen: boolean;
     mode: 'online' | 'gm';
-  }>({ isOpen: false, mode: 'online' });
+  }>(() => ({ isOpen: Boolean(readActiveOnlineRoomCode()), mode: 'online' }));
 
   // Interactive Spotlight Onboarding Guide ("Guild hướng dẫn")
   const [showOnboardingTour, setShowOnboardingTour] = useState<boolean>(false);
@@ -622,6 +632,16 @@ export default function App() {
   const onlineClockOffsetRef = useRef<number>(0);
   const onlinePhaseEndsAtRef = useRef<number>(0);
   const activeOnlineRoomCodeRef = useRef<string | null>(null);
+  // Persisted per tab so an F5 mid-match can rejoin the same room/seat (server keeps playerSecret).
+  const setActiveOnlineRoomCode = (code: string | null) => {
+    activeOnlineRoomCodeRef.current = code;
+    try {
+      if (code) sessionStorage.setItem(ACTIVE_ONLINE_ROOM_KEY, code);
+      else sessionStorage.removeItem(ACTIVE_ONLINE_ROOM_KEY);
+    } catch {
+      // storage unavailable (private mode): reload simply lands on title
+    }
+  };
   const lastReceivedMatchStateRef = useRef<{
     code: string;
     view: OnlinePlayerMatchView;
@@ -794,7 +814,7 @@ export default function App() {
   const remotePlayerPosesRef = useRef<Record<string, RealtimePlayerPose>>({});
   const [showFriendsModal, setShowFriendsModal] = useState<boolean>(false);
   const [friendsOverview, setFriendsOverview] = useState<SocialOverviewResponse | null>(null);
-  const [lobbyJoinCode, setLobbyJoinCode] = useState<string | null>(null);
+  const [lobbyJoinCode, setLobbyJoinCode] = useState<string | null>(() => readActiveOnlineRoomCode());
   const [incomingRoomInvite, setIncomingRoomInvite] = useState<{
     fromName: string;
     fromAvatar: string;
@@ -2501,7 +2521,7 @@ export default function App() {
       }
 
       if (nextMode === 'online') {
-        activeOnlineRoomCodeRef.current = effectiveRoomCode;
+        setActiveOnlineRoomCode(effectiveRoomCode);
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
         lastOnlineMatchIdRef.current = 0;
@@ -2514,7 +2534,7 @@ export default function App() {
         lastNotebookSeerKeyRef.current = '';
         setOnlineMatchView(null);
       } else {
-        activeOnlineRoomCodeRef.current = null;
+        setActiveOnlineRoomCode(null);
         lastReceivedMatchStateRef.current = null;
         setOnlineMatchView(null);
       }
@@ -4534,7 +4554,7 @@ export default function App() {
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);
-    activeOnlineRoomCodeRef.current = null;
+    setActiveOnlineRoomCode(null);
     setPlayers(savedMatchSnapshot.players);
     setPhase(savedMatchSnapshot.phase);
     setRound(savedMatchSnapshot.round);
@@ -5000,7 +5020,7 @@ export default function App() {
       } else if (evt.type === 'room:closed' && (!targetCode || evt.code === targetCode)) {
         if (isOnlineSessionActive) {
           sound.playGavel();
-          activeOnlineRoomCodeRef.current = null;
+          setActiveOnlineRoomCode(null);
           lastRoleCardMatchIdRef.current = 0;
           remotePlayerPosesRef.current = {};
           setOnlineMatchView(null);
@@ -5021,7 +5041,7 @@ export default function App() {
         isOnlineSessionActive &&
         evt.targetId === currentUserRef.current.id
       ) {
-        activeOnlineRoomCodeRef.current = null;
+        setActiveOnlineRoomCode(null);
         lastRoleCardMatchIdRef.current = 0;
         remotePlayerPosesRef.current = {};
         setOnlineMatchView(null);
@@ -7403,7 +7423,7 @@ export default function App() {
                 onClick={() => {
                   if (gameMode === 'online' && roomId) {
                     realtimeClient.leaveRoom(roomId, currentUser.id);
-                    activeOnlineRoomCodeRef.current = null;
+                    setActiveOnlineRoomCode(null);
                     remotePlayerPosesRef.current = {};
                     setOnlineMatchView(null);
                   }
@@ -7550,7 +7570,7 @@ export default function App() {
                 onClick={() => {
                   if (gameMode === 'online' && roomId) {
                     realtimeClient.leaveRoom(roomId, currentUser.id);
-                    activeOnlineRoomCodeRef.current = null;
+                    setActiveOnlineRoomCode(null);
                     remotePlayerPosesRef.current = {};
                     setOnlineMatchView(null);
                   }
@@ -7590,6 +7610,8 @@ export default function App() {
         onChangeTimerConfig={handleUpdateTimerConfig}
         onClose={() => {
           setLobbyJoinCode(null);
+          // Closing the auto-reopened lobby after a reload means "don't resume": forget the saved room.
+          if (!activeOnlineRoomCodeRef.current) setActiveOnlineRoomCode(null);
           setLobbyModalState({ ...lobbyModalState, isOpen: false });
         }}
         onLaunchOnlineRoom={(
@@ -7618,7 +7640,7 @@ export default function App() {
         }}
         onLaunchGMHost={(code, size, deckMode) => {
           sound.stopBGM();
-          activeOnlineRoomCodeRef.current = null;
+          setActiveOnlineRoomCode(null);
           setOnlineMatchView(null);
           setLobbyModalState({ isOpen: false, mode: 'gm' });
           setGameMode('gm');
@@ -7634,7 +7656,7 @@ export default function App() {
         }}
         onLaunchGMPlayerCard={(code) => {
           sound.stopBGM();
-          activeOnlineRoomCodeRef.current = null;
+          setActiveOnlineRoomCode(null);
           setOnlineMatchView(null);
           setLobbyModalState({ isOpen: false, mode: 'gm' });
           setGameMode('gm');

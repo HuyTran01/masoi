@@ -102,6 +102,11 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       expect(enBody).toMatch(/Night|Dawn|Day|Survivors|Alive/i);
       expect(viBody).toMatch(/Đêm|Bình Minh|Ngày|Sống sót|Còn sống/i);
 
+      // F5 mid-match: the guest must land back in the running match without retyping the code
+      await guestViPage.reload();
+      await expect(guestViPage.getByTestId('room-lobby-modal')).toBeHidden({ timeout: 20_000 });
+      await expect(guestViPage.locator('body')).toContainText(/Đêm|Ngày|Bình Minh/, { timeout: 20_000 });
+
       // Verify zero console/page errors across all 4 browser contexts
       expect(errors).toEqual([]);
     } finally {
