@@ -13,6 +13,7 @@ import {
 import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
+import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
 import { RoomVoiceMesh, type VoiceChannelKind, type VoicePeerInfo } from '../utils/ghostVoiceMesh';
 import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 
@@ -163,6 +164,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 }) => {
   const [internalMicOn, setInternalMicOn] = useState<boolean>(false);
   const [voicePeers, setVoicePeers] = useState<VoicePeerInfo[]>([]);
+  const [transportMode, setTransportMode] = useState<TransportMode>(() =>
+    realtimeClient.getTransportMode()
+  );
+  useEffect(() => realtimeClient.subscribeTransport(setTransportMode), []);
   const t = UI_TEXT[lang];
   const vt = VOICE_I18N[lang] || VOICE_I18N.vi;
   const userPlayer = players.find((p) => p.id === userPlayerId) || players[0];
@@ -176,6 +181,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     : 'living';
   // Living non-wolf players sleep at night; dead Ghosts and living wolves keep private channels open.
   const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase, userPlayer?.roleId);
+  const isQuickSpeechDisabled = isNightMuted || (Boolean(onlineRoomCode) && phase === 'night' && isUserAlive);
+  const isVoiceHttpUnavailable = Boolean(onlineRoomCode) && transportMode === 'http';
   const isMicOn = !isNightMuted && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
   const handleToggleMic = () => {
     if (isNightMuted) return;
@@ -395,7 +402,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   }, [filteredActiveSpeakers.join(','), isSoloWolfAtNight, players, isUserAlive, userPlayerId, phase, isWerewolf, vt, ttsEnabled, lang]);
 
   const handlePushToSpeak = () => {
-    if (isNightMuted) return;
+    if (isQuickSpeechDisabled) return;
     sound.playCardFlip();
     if (!isMicOn) {
       handleToggleMic();
@@ -422,11 +429,20 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   if (compact) {
     return (
-      <div
-        data-testid="live-voice-chat-bar"
-        data-voice-channel={voiceChannel}
-        className={`pointer-events-auto flex items-center justify-between gap-1 sm:gap-2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full border shadow-lg max-w-[94vw] transition-all ${channelInfo.borderClass}`}
-      >
+      <div className="flex flex-col items-center gap-1 pointer-events-auto">
+        {isVoiceHttpUnavailable && (
+          <div
+            data-testid="voice-http-notice"
+            className="px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/50 text-[10px] font-bold text-amber-200 max-w-[94vw] truncate"
+          >
+            {t.voiceHttpUnavailable}
+          </div>
+        )}
+        <div
+          data-testid="live-voice-chat-bar"
+          data-voice-channel={voiceChannel}
+          className={`flex items-center justify-between gap-1 sm:gap-2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full border shadow-lg max-w-[94vw] transition-all ${channelInfo.borderClass}`}
+        >
         {/* Left: Channel Badge + Equalizer + Active Speaker / Live Quote */}
         <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
           <span
@@ -526,10 +542,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             data-testid="voice-ptt-btn"
-            disabled={isNightMuted}
+            disabled={isQuickSpeechDisabled}
             onClick={handlePushToSpeak}
             className={`hidden sm:flex px-2 py-0.5 rounded-full border text-[10px] font-extrabold items-center gap-1 ${
-              isNightMuted
+              isQuickSpeechDisabled
                 ? 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
                 : !isUserAlive
                 ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 cursor-pointer'
@@ -551,6 +567,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           )}
+        </div>
         </div>
       </div>
     );
@@ -623,10 +640,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
           <button
             type="button"
-            disabled={isNightMuted}
+            disabled={isQuickSpeechDisabled}
             onClick={handlePushToSpeak}
             className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 ${
-              isNightMuted
+              isQuickSpeechDisabled
                 ? 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
                 : !isUserAlive
                 ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 cursor-pointer'
@@ -671,6 +688,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </button>
         </div>
       </div>
+      {isVoiceHttpUnavailable && (
+        <div
+          data-testid="voice-http-notice"
+          className="mt-2 rounded-lg bg-amber-950/70 border border-amber-500/40 px-2.5 py-1 text-[11px] font-bold text-amber-200"
+        >
+          {t.voiceHttpUnavailable}
+        </div>
+      )}
     </div>
   );
 };

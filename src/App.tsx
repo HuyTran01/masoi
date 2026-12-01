@@ -767,6 +767,7 @@ export default function App() {
   const botWitchActedTonightRef = useRef<boolean>(
     initialBootState.prepared.completedBotRoleIds.includes('witch')
   );
+  const resumingNightRef = useRef<boolean>(false);
   const [witchPoisonTargetId, setWitchPoisonTargetId] = useState<string | null>(
     () => initialBootState.prepared.preSimulatedActions.witchPoisonTargetId || null
   );
@@ -1430,6 +1431,10 @@ export default function App() {
   useEffect(() => {
     if (gameMode === 'online') return;
     if (shellState !== 'playing' || phase !== 'night' || !currentNightStep) return;
+    if (resumingNightRef.current) {
+      resumingNightRef.current = false;
+      return;
+    }
 
     const awakeNow = isPlayerAwakeForNightStep(me, currentNightStep.key, round);
     setHasClosedEyesTonight(false);
@@ -2034,6 +2039,9 @@ export default function App() {
         setHasInspectedTonight(false);
         setSelectedTargetId(null);
         setSecondWolfTargetId(null);
+        setGuardTargetTonightId(null);
+        setHunterTargetTonightId(undefined);
+        setSeerTargetTonightId(null);
         setWitchHealTargetTonightId(null);
         setWitchPoisonTargetId(null);
         setCupidLovers(null);
@@ -4587,9 +4595,29 @@ export default function App() {
         : savedMatchSnapshot.witchSaveUsedTonight
         ? savedMatchSnapshot.tonightWolfVictimId
         : null;
+    // shortcut: snapshot omits potion-skip flag, add to SavedAIMatchSnapshot if needed.
     botWitchActedTonightRef.current = Boolean(
       restoredWitchHeal || savedMatchSnapshot.witchPoisonTargetId
     );
+    const resumedMe =
+      savedMatchSnapshot.players.find((p) => p.id === currentUser.id) ||
+      savedMatchSnapshot.players[0];
+    const restoredSelectedTarget =
+      savedMatchSnapshot.phase !== 'night' || !resumedMe
+        ? null
+        : resumedMe.roleId === 'werewolf' || resumedMe.roleId === 'wolf_pup'
+        ? savedMatchSnapshot.tonightWolfVictimId
+        : resumedMe.roleId === 'bodyguard'
+        ? savedMatchSnapshot.guardTargetTonightId
+        : resumedMe.roleId === 'hunter'
+        ? savedMatchSnapshot.hunterTargetTonightId ?? null
+        : resumedMe.roleId === 'witch'
+        ? savedMatchSnapshot.witchPoisonTargetId ?? restoredWitchHeal
+        : resumedMe.roleId === 'doppelganger'
+        ? savedMatchSnapshot.doppelgangerTargetId
+        : resumedMe.roleId === 'cupid'
+        ? savedMatchSnapshot.cupidLovers?.[1] ?? savedMatchSnapshot.cupidLovers?.[0] ?? null
+        : null;
     const restoredStoryline = savedMatchSnapshot.preferredStoryline || preferredStoryline;
     aiBrainRef.current =
       savedMatchSnapshot.aiBrain ??
@@ -4603,6 +4631,7 @@ export default function App() {
     setRound(savedMatchSnapshot.round);
     setNightStepIndex(savedMatchSnapshot.nightStepIndex);
     setTimerSeconds(Math.max(5, savedMatchSnapshot.timerSeconds));
+    setSelectedTargetId(restoredSelectedTarget);
     setMayorId(savedMatchSnapshot.mayorId);
     setWolfPupFrenzy(savedMatchSnapshot.wolfPupFrenzy);
     setElderSealActive(Boolean(savedMatchSnapshot.elderSealActive));
@@ -4631,11 +4660,12 @@ export default function App() {
     }
     setEventBanner(savedMatchSnapshot.eventBanner || '');
     setSavedMatchSnapshot(null);
+    resumingNightRef.current = savedMatchSnapshot.phase === 'night';
     setShellState('playing');
     if (savedMatchSnapshot.phase === 'day_voting') {
       scheduleBotDayVotes(savedMatchSnapshot.mayorId, savedMatchSnapshot.knownWolfIds ?? []);
     } else if (savedMatchSnapshot.phase === 'day_discussion' && aiBrainRef.current) {
-      // Re-arm bot chat that the reload wiped out (no dawn facts to replay, so only the remaining time matters).
+      // shortcut: snapshot omits dawn deaths list, so bots resume discussion with empty killedNames.
       scheduleBotBeats(
         generateScheduledDiscussionBeats(aiBrainRef.current, {
           players: savedMatchSnapshot.players,
@@ -5116,8 +5146,17 @@ export default function App() {
     resetMatchUiState,
   ]);
 
-  // Send Chat Message (Strict Dead Ghost Isolation: Main Chat locked when dead; Ghost tab isolated to dead players only!)
+  // Send Chat Message (Strict Dead Ghost Isolation + Online Living Night Chat Lock!)
   const handleSendMessage = () => {
+    if (gameMode === 'online' && phase === 'night' && me.isAlive) {
+      setChatNotice(
+        lang === 'vi'
+          ? '🌙 Ban đêm người sống không thể gửi chat công khai.'
+          : '🌙 Living players cannot send public chat at night.'
+      );
+      setChatInput('');
+      return;
+    }
     const canSendInCurrentTab = me.isAlive ? chatTab === 'main' : chatTab === 'ghost';
     if (!canSendInCurrentTab) {
       setChatNotice(
@@ -5148,6 +5187,29 @@ export default function App() {
       triggerSmartBotRepliesToHuman(text);
     }
     setChatInput('');
+  };
+
+  const handleTriggerUserSpeech = (transcript: string) => {
+    if (gameMode === 'online' && phase === 'night' && me.isAlive) return;
+    const isGhostSpeech = !me.isAlive;
+    setActiveSpeakers((prev) => {
+      const label = isGhostSpeech ? `👻 ${me.name}` : me.name;
+      return prev.includes(label) ? prev : [label, ...prev];
+    });
+    const speechMsg: ChatMessage = {
+      id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      senderId: me.id,
+      senderName: isGhostSpeech ? `👻🎙️ ${me.name}` : `🎙️ ${me.name}`,
+      text: transcript,
+      timestamp: Date.now(),
+      isGhost: isGhostSpeech,
+    };
+    setMessages((prev) => [...prev, speechMsg]);
+    if (gameMode === 'online') {
+      realtimeClient.sendChat(roomId, speechMsg);
+    } else if (!isGhostSpeech) {
+      triggerSmartBotRepliesToHuman(transcript);
+    }
   };
 
   // Compute Mayor-Weighted Vote Counts, Campfire Abstentions & Voter Labels for 3D Nameplates and Bottom Dock
@@ -5198,7 +5260,6 @@ export default function App() {
     phase === 'night' &&
     me.isAlive &&
     !isPlayerAwakeAtNight &&
-    !showOnboardingTour &&
     !nightDeathCinematic;
 
   const isDirectLookCam = isDirectLookCameraPreset(cameraPreset);
@@ -5478,7 +5539,7 @@ export default function App() {
             <GMAssistantView
               lang={lang}
               hostId={currentUser.id}
-              initialRoomId={virtualCardRoomId || roomId}
+              initialRoomId={virtualCardRoomId || (roomId.startsWith('GM-') ? roomId : undefined)}
               initialPlayerCount={villageSize}
               initialDeckMode={gmDeckMode}
               onOpenVirtualCards={(code) => {
@@ -5546,7 +5607,7 @@ export default function App() {
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
         isUiOverlayOpen={isUiOverlayOpen}
-        isPlayerAwakeAtNight={isPlayerAwakeAtNight || showOnboardingTour}
+        isPlayerAwakeAtNight={isPlayerAwakeAtNight}
         freeLook360={freeLook360}
         moveVector={moveVector}
         thrownProps={thrownProps}
@@ -6492,27 +6553,7 @@ export default function App() {
                       onlineRoomCode={gameMode === 'online' ? roomId : null}
                       onToggleMic={handleToggleMicSafe}
                       activeSpeakers={activeSpeakers}
-                      onTriggerUserSpeech={(transcript) => {
-                        const isGhostSpeech = !me.isAlive;
-                        setActiveSpeakers((prev) => {
-                          const label = isGhostSpeech ? `👻 ${me.name}` : me.name;
-                          return prev.includes(label) ? prev : [label, ...prev];
-                        });
-                        const speechMsg: ChatMessage = {
-                          id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-                          senderId: me.id,
-                          senderName: isGhostSpeech ? `👻🎙️ ${me.name}` : `🎙️ ${me.name}`,
-                          text: transcript,
-                          timestamp: Date.now(),
-                          isGhost: isGhostSpeech,
-                        };
-                        setMessages((prev) => [...prev, speechMsg]);
-                        if (gameMode === 'online') {
-                          realtimeClient.sendChat(roomId, speechMsg);
-                        } else if (!isGhostSpeech) {
-                          triggerSmartBotRepliesToHuman(transcript);
-                        }
-                      }}
+                      onTriggerUserSpeech={handleTriggerUserSpeech}
                       lang={lang}
                       compact={true}
                       onClose={() => setActiveToolPopover('none')}
@@ -7020,27 +7061,7 @@ export default function App() {
                   onlineRoomCode={gameMode === 'online' ? roomId : null}
                   onToggleMic={handleToggleMicSafe}
                   activeSpeakers={activeSpeakers}
-                  onTriggerUserSpeech={(transcript) => {
-                    const isGhostSpeech = !me.isAlive;
-                    setActiveSpeakers((prev) => {
-                      const label = isGhostSpeech ? `👻 ${me.name}` : me.name;
-                      return prev.includes(label) ? prev : [label, ...prev];
-                    });
-                    const speechMsg: ChatMessage = {
-                      id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-                      senderId: me.id,
-                      senderName: isGhostSpeech ? `👻🎙️ ${me.name}` : `🎙️ ${me.name}`,
-                      text: transcript,
-                      timestamp: Date.now(),
-                      isGhost: isGhostSpeech,
-                    };
-                    setMessages((prev) => [...prev, speechMsg]);
-                    if (gameMode === 'online') {
-                      realtimeClient.sendChat(roomId, speechMsg);
-                    } else if (!isGhostSpeech) {
-                      triggerSmartBotRepliesToHuman(transcript);
-                    }
-                  }}
+                  onTriggerUserSpeech={handleTriggerUserSpeech}
                   lang={lang}
                   compact={false}
                 />
@@ -7142,7 +7163,9 @@ export default function App() {
                 ) : null}
 
                 {(() => {
-                  const isChatInputLocked = !me.isAlive && chatTab === 'main';
+                  const isNightChatLocked =
+                    gameMode === 'online' && phase === 'night' && me.isAlive && chatTab === 'main';
+                  const isChatInputLocked = (!me.isAlive && chatTab === 'main') || isNightChatLocked;
                   return (
                     <div className="pt-3 flex gap-2">
                       <input
@@ -7158,7 +7181,11 @@ export default function App() {
                           }
                         }}
                         placeholder={
-                          isChatInputLocked
+                          isNightChatLocked
+                            ? lang === 'vi'
+                              ? '🌙 Ban đêm tắt chat công khai...'
+                              : '🌙 Public chat locked at night...'
+                            : isChatInputLocked
                             ? t.deadChatLockedBanner
                             : !me.isAlive
                             ? t.ghostChatIsolatedBanner
@@ -7202,7 +7229,7 @@ export default function App() {
               <GMAssistantView
                 lang={lang}
                 hostId={currentUser.id}
-                initialRoomId={virtualCardRoomId || roomId}
+                initialRoomId={virtualCardRoomId || (roomId.startsWith('GM-') ? roomId : undefined)}
                 initialPlayerCount={villageSize}
                 initialDeckMode={gmDeckMode}
                 onOpenVirtualCards={(code) => {

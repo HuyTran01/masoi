@@ -1424,9 +1424,10 @@ export async function createRealtimeAppServer(
             const res = roomManager.postChat(code, {
               id: safeClientChatId(rawMsg.id, meta.userId!),
               senderId: meta.userId!,
-              senderName:
-                (rawMsg.isGhost ? '👻 ' : '') +
-                String(roomManager.getRoom(code)?.participants.find((p) => p.id === meta.userId)?.name || 'Player'),
+              senderName: String(
+                roomManager.getRoom(code)?.participants.find((p) => p.id === meta.userId)?.name ||
+                  'Player'
+              ),
               text: String(rawMsg.text || ''),
               timestamp: Date.now(),
               isGhost: Boolean(rawMsg.isGhost),

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import type { StateStore } from './stateStore.ts';
 import {
@@ -246,21 +247,40 @@ export function createApiRouter(options: ApiRouterOptions) {
     // Cross-instance lock on Netlify: load -> change -> save of one room must not interleave.
     // shortcut: spin-lock with 8s TTL on a Blob key, replace with ETag compare-and-swap if contention grows.
     const key = `locks/${code}`;
+    const token = crypto.randomUUID();
     const deadline = Date.now() + 6000;
     for (;;) {
-      const held = await store.getJSON<{ until: number }>(key);
+      const held = await store.getJSON<{ until: number; token?: string }>(key);
       if (held && held.until > Date.now()) {
-        if (Date.now() > deadline) throw new Error('Phòng đang bận, vui lòng thử lại.');
+        if (Date.now() > deadline) {
+          throw Object.assign(new Error('Phòng đang bận, vui lòng thử lại.'), {
+            code: 'ROOM_BUSY',
+          });
+        }
         await new Promise((r) => setTimeout(r, 40 + Math.random() * 60));
         continue;
       }
       if (held) await store.delete(key);
-      if (await store.setJSONIfNew(key, { until: Date.now() + 8000 })) break;
+      if (await store.setJSONIfNew(key, { until: Date.now() + 8000, token })) break;
     }
     try {
       return await fn();
     } finally {
-      await store.delete(key);
+      const cur = await store.getJSON<{ until?: number; token?: string }>(key);
+      if (cur?.token === token) {
+        await store.delete(key);
+      }
+    }
+  };
+
+  const runLockedRoute = async (lockKey: string, fn: () => Promise<Response>): Promise<Response> => {
+    try {
+      return await runWithRoomLock(lockKey, fn);
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'ROOM_BUSY') {
+        return jsonResponse({ ok: false, code: 'ROOM_BUSY', error: (err as Error).message }, 503);
+      }
+      throw err;
     }
   };
 
@@ -378,6 +398,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           .filter((s): s is NightActionShard => Boolean(s))
           .sort((a, b) => a.updatedAt - b.updatedAt);
 
+        const beforeMatchJson = JSON.stringify(mgr.getMatchState(code));
         const targetRound = match.round;
         const targetStep = match.nightStepIndex;
         for (const shard of shards) {
@@ -395,8 +416,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             ) {
               continue;
             }
-            const res = mgr.submitNightAction(code, shard.userId, pick, shard.updatedAt);
-            if (res.ok) shardsMerged = true;
+            mgr.submitNightAction(code, shard.userId, pick, shard.updatedAt);
           }
         }
 
@@ -412,14 +432,17 @@ export function createApiRouter(options: ApiRouterOptions) {
             break;
           }
           if (shard.confirmed && !liveMatch.stepConfirmedBy[shard.userId]) {
-            const res = mgr.submitNightAction(
+            mgr.submitNightAction(
               code,
               shard.userId,
               { actionType: 'confirm_done' },
               shard.updatedAt
             );
-            if (res.ok) shardsMerged = true;
           }
+        }
+
+        if (JSON.stringify(mgr.getMatchState(code)) !== beforeMatchJson) {
+          shardsMerged = true;
         }
       }
     }
@@ -1059,7 +1082,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (gmMatch) {
       const code = normalizeRoomCode(decodeURIComponent(gmMatch[1]));
       const tail = gmMatch[2];
-      return runWithRoomLock(`gm_${code}`, async () => {
+      return runLockedRoute(`gm_${code}`, async () => {
 
       if (method === 'GET' && tail === 'exists') {
         const { mgr } = await loadGMRoomManager(code);
@@ -1235,7 +1258,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const code = normalizeRoomCode(decodeURIComponent(roomMatch[1]));
       const endpoint = roomMatch[2];
 
-      return runWithRoomLock(code, async () => {
+      return runLockedRoute(code, async () => {
       if (method === 'POST' && endpoint === 'join') {
         const parsed = await parseJsonBody(req);
         if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
@@ -1624,9 +1647,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           const res = mgr.postChat(code, {
             id: safeClientChatId(rawMsg.id, userId),
             senderId: userId,
-            senderName:
-              (rawMsg.isGhost ? '👻 ' : '') +
-              String(mgr.getRoom(code)?.participants.find((p) => p.id === userId)?.name || 'Player'),
+            senderName: String(
+              mgr.getRoom(code)?.participants.find((p) => p.id === userId)?.name || 'Player'
+            ),
             text: String(rawMsg.text || ''),
             timestamp: now,
             isGhost: Boolean(rawMsg.isGhost),

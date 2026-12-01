@@ -405,8 +405,11 @@ export class RealtimeRoomManager {
     if (!room) return { ok: false, error: 'Phòng không tồn tại.' };
     const participant = room.participants.find((p) => p.id === userId);
     if (!participant) return { ok: false, error: 'Người chơi không có trong phòng.' };
-    participant.lang = lang === 'en' ? 'en' : 'vi';
-    this.touchRoom(room);
+    const nextLang: Language = lang === 'en' ? 'en' : 'vi';
+    if (participant.lang !== nextLang) {
+      participant.lang = nextLang;
+      this.touchRoom(room);
+    }
     return { ok: true, room: this.cloneRoom(room) };
   }
 
@@ -1214,15 +1217,27 @@ export class RealtimeRoomManager {
           };
         }
       } else if (sender && sender.isAlive) {
+        if (match.phase === 'night') {
+          return {
+            ok: false,
+            error: 'Ban đêm người sống không thể chat công khai.',
+          };
+        }
         // Living players cannot post to Ghost realm
         isGhost = false;
       }
     }
 
+    const baseSenderName =
+      String(msg.senderName || 'Player')
+        .replace(/^👻\s*/, '')
+        .trim() || 'Player';
+    const senderName = ((!msg.isSystem && isGhost ? '👻 ' : '') + baseSenderName).slice(0, 48);
+
     const safeMsg: RealtimeChatMessage = {
       id: String(msg.id || `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
       senderId: String(msg.senderId || 'anon').slice(0, 64),
-      senderName: String(msg.senderName || 'Player').slice(0, 48),
+      senderName,
       text: cleanText,
       timestamp: typeof msg.timestamp === 'number' ? msg.timestamp : Date.now(),
       isGhost,

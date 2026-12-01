@@ -366,6 +366,7 @@ export interface UITranslationSchema {
   ghostActorPowerSpent: string;
   ghostWatchingAction: string;
   skipNightStepBtn: string;
+  voiceHttpUnavailable: string;
 }
 
 export const UI_TEXT: Record<Language, UITranslationSchema> = {
@@ -793,6 +794,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     ghostFastForwardStep: 'Tua nhanh ⏭',
     ghostNoLivingActor: '💤 Vai này không có ai hành động đêm nay (đã tử trận hoặc hết quyền năng)',
     ghostActorAllDead: '💀 Người giữ vai này đã tử trận',
+    voiceHttpUnavailable: 'Voice chưa hỗ trợ trên máy chủ hiện tại (chế độ HTTP)',
     ghostActorPowerSpent: '💤 Vai này còn sống nhưng đã hết quyền năng hoặc đang bị phong ấn đêm nay',
     ghostWatchingAction: 'Đang chứng kiến:',
     skipNightStepBtn: '⏭ Bỏ qua',
@@ -1218,6 +1220,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     ghostNoLivingActor: '💤 No one acts for this role tonight (fallen or power spent)',
     ghostActorAllDead: '💀 All holders of this role have fallen',
     ghostActorPowerSpent: '💤 Alive, but power is already spent or sealed tonight',
+    voiceHttpUnavailable: "Voice isn't available on this server (HTTP mode)",
     ghostWatchingAction: 'Witnessing action:',
     skipNightStepBtn: '⏭ Skip',
   },

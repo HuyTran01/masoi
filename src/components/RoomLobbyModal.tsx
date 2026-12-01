@@ -207,8 +207,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const liveRoomRef = useRef<RealtimeRoomState | null>(null);
   liveRoomRef.current = liveRoom;
   const preservedCodesRef = useRef<{ online: string; gm: string }>({
-    online: generateRoomCode('ONL-'),
-    gm: generateRoomCode('GM-'),
+    online: initialMode === 'online' ? createdRoomId : generateRoomCode('ONL-'),
+    gm: initialMode === 'gm' ? createdRoomId : generateRoomCode('GM-'),
   });
   const joinTimeoutRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);

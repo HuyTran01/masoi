@@ -1610,3 +1610,95 @@ test('WS relay: living wolves share a private night voice channel; villagers hea
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('wolfPupFrenzy is hidden from living villagers and Witch rejects self-poison or heal==poison', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_700_500_000_000;
+  mgr.createOrJoinRoom('PUP-1', { id: 'u_vil', name: 'Dan', avatar: '🧑‍🌾', elo: 1500 }, { villageSize: 4 });
+  mgr.createOrJoinRoom('PUP-1', { id: 'u_wolf', name: 'Soi', avatar: '🐺', elo: 1500 });
+  mgr.createOrJoinRoom('PUP-1', { id: 'u_witch', name: 'Phu', avatar: '🧙‍♀️', elo: 1500 });
+  mgr.createOrJoinRoom('PUP-1', { id: 'u_seer', name: 'Tien', avatar: '🔮', elo: 1500 });
+
+  assert.equal(
+    mgr.startMatch('PUP-1', 'u_vil', {
+      now: t0,
+      customRoles: { u_vil: 'villager', u_wolf: 'werewolf', u_witch: 'witch', u_seer: 'seer' },
+    }).ok,
+    true
+  );
+  const match = mgr.getMatchState('PUP-1')!;
+  match.wolfPupFrenzy = true;
+
+  assert.equal(mgr.getMatchViewForUser('PUP-1', 'u_vil', t0)!.wolfPupFrenzy, false);
+  assert.equal(mgr.getMatchViewForUser('PUP-1', 'u_wolf', t0)!.wolfPupFrenzy, true);
+
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_vil' }, t0 + 100).ok,
+    true
+  );
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_wolf', { actionType: 'confirm_done' }, t0 + 200).ok,
+    true
+  );
+  assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'witch');
+
+  // Self-poison must be rejected
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_witch' }, t0 + 300).ok,
+    false
+  );
+  // Heal + poison on the same target must be rejected in both directions
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, t0 + 400).ok,
+    true
+  );
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, t0 + 500).ok,
+    false
+  );
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: null }, t0 + 600).ok,
+    true
+  );
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, t0 + 700).ok,
+    true
+  );
+  assert.equal(
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, t0 + 800).ok,
+    false
+  );
+});
+
+test('dead bot Seer inspection does not leak wolf identity into knownWolfIdsByBotSeer', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_700_600_000_000;
+  mgr.createOrJoinRoom('DSEER-1', { id: 'u_vil', name: 'Dan', avatar: '🧑‍🌾', elo: 1500 }, { villageSize: 4 });
+  mgr.createOrJoinRoom('DSEER-1', { id: 'u_wolf', name: 'Soi', avatar: '🐺', elo: 1500 });
+  mgr.createOrJoinRoom('DSEER-1', { id: 'u_vil2', name: 'Dan2', avatar: '🙂', elo: 1500 });
+  assert.equal(mgr.addBot('DSEER-1', 'u_vil').ok, true);
+  const botSeerId = mgr.getRoom('DSEER-1')!.participants.find((p) => p.isBot)!.id;
+
+  assert.equal(
+    mgr.startMatch('DSEER-1', 'u_vil', {
+      now: t0,
+      customRoles: { u_vil: 'villager', u_wolf: 'werewolf', [botSeerId]: 'seer', u_vil2: 'villager' },
+    }).ok,
+    true
+  );
+  const match = mgr.getMatchState('DSEER-1')!;
+  // Wolves kill botSeer while botSeer is forced to inspect u_wolf before dying
+  match.nightActions.wolfTargetId = botSeerId;
+  match.nightActions.seerTargetId = 'u_wolf';
+  match.seerInspectionsByPlayer[botSeerId] = {
+    playerId: 'u_wolf',
+    roleId: 'werewolf',
+    isWerewolf: true,
+    round: 1,
+  };
+  // Advance past the night deadline so dawn resolves and kills botSeer
+  mgr.tickRoom('DSEER-1', match.phaseEndsAt + 10);
+  mgr.tickRoom('DSEER-1', mgr.getMatchState('DSEER-1')!.phaseEndsAt + 10);
+  assert.equal(match.players.find((p) => p.id === botSeerId)?.isAlive, false);
+  assert.deepEqual(match.knownWolfIdsByBotSeer, []);
+});

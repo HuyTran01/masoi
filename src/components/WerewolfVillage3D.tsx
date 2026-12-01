@@ -1726,7 +1726,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    (window as unknown as Record<string, unknown>).__VILLAGE_DEBUG__ = {
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__VILLAGE_DEBUG__ = {
       getState: () => {
         const st = stateRef.current;
         const myIdx = Math.max(0, st.players.findIndex((p) => p.id === st.userPlayerId));
@@ -1814,7 +1815,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           isAlive: !deadSet.has(idx),
         }));
       },
-    };
+      };
+    }
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {

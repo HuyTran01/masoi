@@ -223,7 +223,7 @@ test('Netlify Function 2-player Online Room HTTP flow works end-to-end with zero
   assert.equal(unchanged.ok, true);
   assert.equal(unchanged.unchanged, true);
 
-  // Chat via HTTP action propagates to other player on next poll; throwing prop at Night is rejected with 403!
+  // Living players cannot chat publicly at Night (400), and throwing prop at Night is rejected with 403!
   const chatRes = await netlifyApiHandler(
     req('/api/rooms/NET-101/action', {
       headers: { 'x-room-player-secret': j1.playerSecret },
@@ -234,7 +234,7 @@ test('Netlify Function 2-player Online Room HTTP flow works end-to-end with zero
       },
     })
   );
-  assert.equal(chatRes.status, 200);
+  assert.equal(chatRes.status, 400);
 
   const nightPropRes = await netlifyApiHandler(
     req('/api/rooms/NET-101/action', {
@@ -255,7 +255,7 @@ test('Netlify Function 2-player Online Room HTTP flow works end-to-end with zero
       })
     )
   ).json();
-  assert.equal(p1Poll.room.chatMessages.some((m: { id: string }) => m.id === 'http_msg_1'), true);
+  assert.equal(p1Poll.room.chatMessages.some((m: { id: string }) => m.id === 'http_msg_1'), false);
   assert.equal(
     p1Poll.recentProps.some((e: { id: string }) => e.id === 'http_prop_night_blocked'),
     false
@@ -711,4 +711,65 @@ test('Concurrent joins on separate Netlify router instances all land in the room
     ['u0', ...ids].sort(),
     'no joining player may be lost to a lost update'
   );
+});
+
+test('GET /state with unconfirmed night shard returns unchanged on second poll (no version bump)', async () => {
+  const store = new MemoryStateStore();
+  const router = createApiRouter({ store, isNetlify: true, persistRooms: true, disableRateLimits: true });
+  const now = Date.now();
+
+  const seedMgr = new RealtimeRoomManager();
+  seedMgr.createOrJoinRoom('NET-SHARD', { id: 'u_host', name: 'Host', avatar: '🙂', elo: 1500 }, { villageSize: 4 });
+  seedMgr.createOrJoinRoom('NET-SHARD', { id: 'u_wolf', name: 'Wolf', avatar: '🐺', elo: 1500 });
+  seedMgr.createOrJoinRoom('NET-SHARD', { id: 'u_seer', name: 'Seer', avatar: '🔮', elo: 1500 });
+  seedMgr.createOrJoinRoom('NET-SHARD', { id: 'u_vil', name: 'Vil', avatar: '🧑‍🌾', elo: 1500 });
+  const hostSecret = seedMgr.getOrIssuePlayerSecret('NET-SHARD', 'u_host');
+  const wolfSecret = seedMgr.getOrIssuePlayerSecret('NET-SHARD', 'u_wolf');
+  assert.equal(
+    seedMgr.startMatch('NET-SHARD', 'u_host', {
+      now,
+      customRoles: { u_host: 'villager', u_wolf: 'werewolf', u_seer: 'seer', u_vil: 'villager' },
+    }).ok,
+    true
+  );
+  await store.setJSON('rooms/NET-SHARD/state', seedMgr.exportSnapshot('NET-SHARD'));
+
+  // Pick without confirming -> writes night shard
+  assert.equal(
+    (
+      await router.handleRequest(
+        req('/api/rooms/NET-SHARD/action', {
+          headers: { 'x-room-player-secret': wolfSecret },
+          body: { userId: 'u_wolf', action: 'night_action', actionType: 'wolf_bite', targetId: 'u_vil' },
+        }),
+        { now: now + 100 }
+      )
+    ).status,
+    200
+  );
+
+  const savedBeforePoll = await store.getJSON<{ room: { version: number } }>('rooms/NET-SHARD/state');
+
+  const poll1 = await (
+    await router.handleRequest(
+      req('/api/rooms/NET-SHARD/state?userId=u_host&sinceVersion=0&lang=vi', {
+        headers: { 'x-room-player-secret': hostSecret },
+      }),
+      { now: now + 200 }
+    )
+  ).json();
+  assert.equal(poll1.unchanged, false);
+  const v1 = poll1.room.version as number;
+
+  const poll2 = await (
+    await router.handleRequest(
+      req(`/api/rooms/NET-SHARD/state?userId=u_host&sinceVersion=${v1}&lang=vi`, {
+        headers: { 'x-room-player-secret': hostSecret },
+      }),
+      { now: now + 300 }
+    )
+  ).json();
+  assert.equal(poll2.unchanged, true);
+  const savedAfter = await store.getJSON<{ room: { version: number } }>('rooms/NET-SHARD/state');
+  assert.equal(savedAfter?.room.version, savedBeforePoll?.room.version);
 });

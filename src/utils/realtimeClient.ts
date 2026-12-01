@@ -148,7 +148,6 @@ class WerewolfRealtimeClient {
     roomCode?: string;
     authToken?: string;
   } | null = null;
-  private lastHttpPoseSentAt = 0;
   private playerSecrets = new Map<string, string>(); // `${code}:${userId}` -> secret
   private roomJoinPromise: Promise<void> | null = null;
 
@@ -1051,16 +1050,11 @@ class WerewolfRealtimeClient {
   ) {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode) return;
-    if (this.transportMode === 'ws') {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({ type: 'room:pose', code: cleanCode, pose }));
-      }
-      return;
+    // shortcut: poses only sync over WS; HTTP/Netlify cannot persist them, re-add when backend moves to an always-on server.
+    if (this.transportMode !== 'ws') return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'room:pose', code: cleanCode, pose }));
     }
-    const now = Date.now();
-    if (now - this.lastHttpPoseSentAt < 240) return;
-    this.lastHttpPoseSentAt = now;
-    void this.sendRoomActionHttp(cleanCode, 'pose', { pose });
   }
 
   identifyPresence(identity: {

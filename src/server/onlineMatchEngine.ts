@@ -999,9 +999,9 @@ function advanceNightStepOrResolveDawn(
   match.players = updatedPlayers;
   match.wolfPupFrenzy = Boolean(result.wolfPupTriggeredNextNight);
 
-  // Record known wolf ONLY when a BOT Seer performed the inspection (fair AI invariant)
+  // Record known wolf ONLY when a surviving BOT Seer performed the inspection (dead seer must not leak!)
   if (result.seerInspection?.isWerewolf) {
-    const botSeer = beforePlayers.find((p) => p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower);
+    const botSeer = match.players.find((p) => p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower);
     if (botSeer && !match.knownWolfIdsByBotSeer.includes(result.seerInspection.playerId)) {
       match.knownWolfIdsByBotSeer.push(result.seerInspection.playerId);
     }
@@ -1280,6 +1280,9 @@ export function applyOnlineNightAction(
       if (!dying.includes(targetId)) {
         return { ok: false, error: 'Người này không phải nạn nhân sắp tử vong vì Ma Sói đêm nay.' };
       }
+      if (targetId === match.nightActions.witchPoisonTargetId) {
+        return { ok: false, error: 'Không thể vừa Cứu vừa Độc cùng một người trong đêm.' };
+      }
       match.nightActions.witchHealTargetId = targetId;
       return { ok: true };
     }
@@ -1292,6 +1295,12 @@ export function applyOnlineNightAction(
         return { ok: false, error: 'Bạn đã dùng Bình Độc hoặc quyền năng đã bị phong ấn.' };
       }
       if (targetId !== null) {
+        if (targetId === userId) {
+          return { ok: false, error: 'Phù Thủy không thể tự đầu độc chính mình.' };
+        }
+        if (targetId === match.nightActions.witchHealTargetId) {
+          return { ok: false, error: 'Không thể vừa Cứu vừa Độc cùng một người trong đêm.' };
+        }
         const target = match.players.find((p) => p.id === targetId && p.isAlive);
         if (!target) return { ok: false, error: 'Mục tiêu đầu độc không hợp lệ.' };
       }
@@ -1735,7 +1744,7 @@ export function buildPlayerMatchView(
     phaseEndsAt: match.phaseEndsAt,
     mayorId: match.mayorId,
     elderSealActive: match.elderSealActive,
-    wolfPupFrenzy: match.wolfPupFrenzy,
+    wolfPupFrenzy: canSeeAll || viewerIsWolf ? match.wolfPupFrenzy : false,
     players: sanitizedPlayers,
     currentNightStep,
     nightScheduleSummary,

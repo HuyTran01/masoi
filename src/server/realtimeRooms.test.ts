@@ -544,3 +544,47 @@ test('night hides living poses (no "who is awake" leak); prop throws are rate li
     'another player is not blocked by A spam'
   );
 });
+
+test('living players cannot chat at night, cannot spoof ghost prefix, and identical setParticipantLang skips version bump', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('SEC-1', { id: 'a', name: 'A', avatar: '🙂', elo: 1500 }, { villageSize: 4 });
+  for (const id of ['b', 'c', 'd']) mgr.createOrJoinRoom('SEC-1', { id, name: id, avatar: '🙂', elo: 1500 });
+  assert.equal(
+    mgr.startMatch('SEC-1', 'a', { customRoles: { a: 'villager', b: 'werewolf', c: 'seer', d: 'villager' } }).ok,
+    true
+  );
+
+  // Night: living wolf cannot send public chat
+  const nightChat = mgr.postChat('SEC-1', {
+    id: 'c_night',
+    senderId: 'b',
+    senderName: 'B',
+    text: 'wolf chat leak',
+    timestamp: Date.now(),
+    isGhost: false,
+  });
+  assert.equal(nightChat.ok, false);
+
+  // Day: living player sending spoofed ghost prefix or isGhost: true gets stripped to living senderName
+  mgr.getMatchState('SEC-1')!.phase = 'day_discussion';
+  const spoofChat = mgr.postChat('SEC-1', {
+    id: 'c_spoof',
+    senderId: 'a',
+    senderName: '👻 A',
+    text: 'fake ghost',
+    timestamp: Date.now(),
+    isGhost: true,
+  });
+  assert.equal(spoofChat.ok, true);
+  if (spoofChat.ok) {
+    assert.equal(spoofChat.message.isGhost, false);
+    assert.equal(spoofChat.message.senderName, 'A');
+  }
+
+  // Same-lang setParticipantLang does not bump room.version
+  const firstLang = mgr.setParticipantLang('SEC-1', 'a', 'en');
+  assert.equal(firstLang.ok, true);
+  const vBefore = mgr.getRoom('SEC-1')!.version;
+  mgr.setParticipantLang('SEC-1', 'a', 'en');
+  assert.equal(mgr.getRoom('SEC-1')!.version, vBefore);
+});
