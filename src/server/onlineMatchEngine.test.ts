@@ -1455,3 +1455,66 @@ test('Server system and bot chat is delivered in each viewer language', () => {
   assert.match(find('u_en').text, /New match/);
   assert.ok(!('textEn' in find('u_en')));
 });
+
+test('WS relay: living voice blocked at night, stop-moving pose is never throttled away, ghosts hidden from the living', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-relay-'));
+  const srv = await createRealtimeAppServer({
+    port: 0,
+    host: '127.0.0.1',
+    accountsDbPath: path.join(tmpDir, 'a.json'),
+    snapshotPath: path.join(tmpDir, 's.json'),
+    enableSnapshots: false,
+    attachVite: false,
+    quiet: true,
+  });
+  try {
+    const ids = ['ra', 'rb', 'rc', 'rd'];
+    const cl = await Promise.all(ids.map(() => connectTestWs(srv.wsUrl)));
+    for (let i = 0; i < ids.length; i++) {
+      cl[i].send({ type: 'room:join', code: 'RELAY', user: { id: ids[i], name: ids[i], avatar: '🙂', elo: 1500 }, villageSize: 4, createIfMissing: i === 0 });
+      await cl[i].waitFor((m) => m.type === 'room:joined' && m.userId === ids[i]);
+    }
+    assert.equal(
+      srv.roomManager.startMatch('RELAY', 'ra', { customRoles: { ra: 'villager', rb: 'werewolf', rc: 'seer', rd: 'villager' } }).ok,
+      true
+    );
+    const match = srv.roomManager.getMatchState('RELAY')!;
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // Night: living voice signalling must not be relayed.
+    for (const c of [cl[0], cl[3]]) c.send({ type: 'room:voice_join', code: 'RELAY', channel: 'living' });
+    await pause(100);
+    cl[0].send({ type: 'room:voice_signal', code: 'RELAY', targetUserId: 'rd', signal: { sdp: 'x' } });
+    await pause(200);
+    assert.equal(cl[3].messages.some((m) => m.type === 'room:voice_signal'), false, 'no living voice at night');
+
+    // Day: a move immediately followed by a stop must arrive as the final state.
+    match.phase = 'day_discussion';
+    match.phaseEndsAt = Date.now() + 60_000;
+    const pose = (x: number, isRoaming: boolean) => ({ x, y: 0, z: 1, yaw: 0, stance: isRoaming ? 'walking' : 'standing', isRoaming, crouchBlend: 0, jumpOffset: 0, isGhost: false });
+    cl[0].send({ type: 'room:pose', code: 'RELAY', pose: pose(2, true) });
+    await pause(5);
+    cl[0].send({ type: 'room:pose', code: 'RELAY', pose: pose(2.3, false) });
+    await pause(250);
+    const last = [...cl[1].messages].reverse().find((m) => m.type === 'room:pose') as { pose: { x: number; isRoaming: boolean } } | undefined;
+    assert.deepEqual(last && { x: last.pose.x, isRoaming: last.pose.isRoaming }, { x: 2.3, isRoaming: false });
+
+    // Day voice now flows.
+    cl[0].send({ type: 'room:voice_signal', code: 'RELAY', targetUserId: 'rd', signal: { sdp: 'y' } });
+    await cl[3].waitFor((m) => m.type === 'room:voice_signal', 1500);
+
+    // A dead player's flight is never shown to the living.
+    match.players.find((p) => p.id === 'rc')!.isAlive = false;
+    cl[2].send({ type: 'room:pose', code: 'RELAY', pose: { ...pose(5, true), y: 3, isGhost: true } });
+    await pause(250);
+    assert.equal(
+      cl[1].messages.some((m) => m.type === 'room:pose' && (m.pose as { userId: string }).userId === 'rc'),
+      false,
+      'living player must not see the ghost move'
+    );
+    for (const c of cl) c.ws.close();
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
