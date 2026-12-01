@@ -930,9 +930,9 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   // Give Hunter a stale prior mark to prove 0s timeout clears it via hunterTargetId = null
   match.players.find((p) => p.id === 'u_hunter')!.hunterMarkId = 'u_host';
 
-  // Step 0: bot Bodyguard -> duration must equal 17s
+  // Step 0: bot Bodyguard -> includes +10s Night 1 match-start role-card grace
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'bodyguard');
-  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000, 'Bot step must use uniform nightActionSec');
+  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000 + 10_000, 'Night 1 step 0 must include +10s match-start grace');
 
   // Step 1: human Hunter -> duration must equal 17s; let it time out without sending hunter_mark
   clock = match.phaseEndsAt;
@@ -945,9 +945,9 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   assert.equal(mgr.tickRoom('WAVE0-ONL', clock).changed, true);
   assert.equal(match.nightActions.hunterTargetId, null, 'Timed-out human Hunter must resolve to explicit null (No Mark)');
 
-  // Step 2: human Werewolf -> let wolf bite bot Bodyguard (not Hunter) so Hunter survives into Day 1
+  // Step 2: human Werewolf -> includes +15s fixed wolf pack-discussion bonus
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'werewolf');
-  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000);
+  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000 + 15_000);
   // Make sure bot Bodyguard did not self-shield so it dies cleanly on Night 1
   match.nightActions.guardTargetId = bots[1];
   assert.equal(
@@ -985,7 +985,7 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   assert.equal(match.players.find((p) => p.id === 'u_hunter')?.hunterMarkId, undefined);
 
   // Night 2 step 0 is dead Bodyguard (gets +8s dusk announcement grace = 25s);
-  // Night 2 step 1 is dead Hunter (hasLivingActor === false) and step 2 is living Werewolf -> BOTH MUST be identical 17s!
+  // Night 2 step 1 is dead Hunter (17s) and step 2 is Werewolf (+15s fixed pack bonus = 32s).
   assert.equal(match.phase, 'night');
   assert.equal(match.round, 2);
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'bodyguard');
@@ -1002,7 +1002,8 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   assert.equal(mgr.tickRoom('WAVE0-ONL', clock).changed, true);
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'werewolf');
   assert.equal(match.nightSchedule[match.nightStepIndex]?.hasLivingActor, true);
-  assert.equal(match.phaseEndsAt - match.phaseStartedAt, deadStepMs, 'Living and dead night steps must share exact duration');
+  // Werewolf step always includes +15s pack bonus regardless of actors
+  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000 + 15_000, 'Werewolf step includes fixed +15s pack bonus');
 });
 
 test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics + extra 5000ms Dawn grace on deaths', () => {
@@ -1512,6 +1513,97 @@ test('WS relay: living voice blocked at night, stop-moving pose is never throttl
       false,
       'living player must not see the ghost move'
     );
+    for (const c of cl) c.ws.close();
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('WS relay: living wolves share a private night voice channel; villagers hear nothing', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-wolf-voice-'));
+  const srv = await createRealtimeAppServer({
+    port: 0,
+    host: '127.0.0.1',
+    accountsDbPath: path.join(tmpDir, 'a.json'),
+    snapshotPath: path.join(tmpDir, 's.json'),
+    enableSnapshots: false,
+    attachVite: false,
+    quiet: true,
+  });
+  try {
+    const ids = ['wa', 'wb', 'va', 'vb'];
+    const cl = await Promise.all(ids.map(() => connectTestWs(srv.wsUrl)));
+    for (let i = 0; i < ids.length; i++) {
+      cl[i].send({
+        type: 'room:join',
+        code: 'WOLFVOX',
+        user: { id: ids[i], name: ids[i], avatar: '🐺', elo: 1500 },
+        villageSize: 4,
+        createIfMissing: i === 0,
+      });
+      await cl[i].waitFor((m) => m.type === 'room:joined' && m.userId === ids[i]);
+    }
+    assert.equal(
+      srv.roomManager.startMatch('WOLFVOX', 'wa', {
+        customRoles: { wa: 'werewolf', wb: 'werewolf', va: 'villager', vb: 'seer' },
+      }).ok,
+      true
+    );
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // Night: wa, wb, and va join voice; wolves land in 'wolf', villager in 'living'.
+    for (const c of [cl[0], cl[1], cl[2]]) {
+      c.send({ type: 'room:voice_join', code: 'WOLFVOX', channel: 'living' });
+    }
+    await pause(120);
+
+    // Villager must never receive a room:voice_peers event for the 'wolf' channel.
+    assert.equal(
+      cl[2].messages.some((m) => m.type === 'room:voice_peers' && m.channel === 'wolf'),
+      false,
+      'villager must never receive wolf voice_peers'
+    );
+
+    // Wolf wa -> Wolf wb arrives with channel: 'wolf'.
+    cl[0].send({
+      type: 'room:voice_signal',
+      code: 'WOLFVOX',
+      targetUserId: 'wb',
+      signal: { kind: 'offer', sdp: 'w2w' },
+    });
+    const relayed = (await cl[1].waitFor((m) => m.type === 'room:voice_signal', 1500)) as {
+      channel?: string;
+      fromUserId?: string;
+    };
+    assert.equal(relayed.channel, 'wolf');
+    assert.equal(relayed.fromUserId, 'wa');
+
+    // Cross-channel signals between living wolf (wa) and sleeping villager (va) must NOT be relayed.
+    cl[0].send({
+      type: 'room:voice_signal',
+      code: 'WOLFVOX',
+      targetUserId: 'va',
+      signal: { kind: 'offer', sdp: 'w2v' },
+    });
+    cl[2].send({
+      type: 'room:voice_signal',
+      code: 'WOLFVOX',
+      targetUserId: 'wa',
+      signal: { kind: 'offer', sdp: 'v2w' },
+    });
+    await pause(200);
+    assert.equal(
+      cl[2].messages.some((m) => m.type === 'room:voice_signal'),
+      false,
+      'villager hears nothing from wolf'
+    );
+    assert.equal(
+      cl[0].messages.some((m) => m.type === 'room:voice_signal'),
+      false,
+      'sleeping villager cannot signal wolf'
+    );
+
     for (const c of cl) c.ws.close();
   } finally {
     await srv.close();

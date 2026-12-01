@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 // Two real browsers in one Online room: does what one player does in 3D reach the other's screen?
 test('Online 3D sync: guest walking and throwing a prop is seen by the host', async ({ browser }) => {
-  test.setTimeout(240_000); // a full night is 6 steps x 20s by design
+  test.setTimeout(240_000); // a full night includes +15s wolf pack step and 10s Night 1 start grace
   const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   try {
@@ -26,8 +26,11 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
       await p.getByTestId('role-card-enter-match-btn').click();
     }
 
-    // Living players sleep at night: the HUD mic button must stay disabled (cannot transmit/light up).
-    await expect(host.getByTestId('hud-mic-toggle-btn')).toBeDisabled({ timeout: 10_000 });
+    // Living non-wolf players sleep at night: the HUD mic button stays disabled; living wolves keep private Wolf Pack voice.
+    const hudMic = host.getByTestId('hud-mic-toggle-btn');
+    if ((await hudMic.getAttribute('data-voice-channel')) !== 'wolf') {
+      await expect(hudMic).toBeDisabled({ timeout: 10_000 });
+    }
 
     // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
     const guestId = await guest.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
@@ -62,8 +65,13 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     }
     test.skip(!(await isDay(guest)), 'could not reach day (guest may have died at night); rerun');
 
-    // Close any dawn modal so keyboard reaches the 3D canvas.
-    for (const p of [host, guest]) await p.keyboard.press('Escape').catch(() => {});
+    // Dismiss any late dawn modal so keyboard reaches the 3D canvas (never press blind Escape, which opens Pause).
+    for (const p of [host, guest]) {
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn']) {
+        const b = p.getByTestId(id);
+        if (await b.isVisible().catch(() => false)) await b.click().catch(() => {});
+      }
+    }
 
     // 1) Movement: guest walks forward; on the host screen the guest must move RELATIVE to a seated bot
     //    (the host camera drifts on its own, so absolute screen deltas prove nothing).

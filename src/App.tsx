@@ -1580,7 +1580,7 @@ export default function App() {
       if (alive.length === 0) return;
       const pick = alive[Math.floor(Math.random() * alive.length)];
       const speakers = [pick.name];
-      if (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)) {
+      if (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
         speakers.push(me.isAlive ? me.name : `👻 ${me.name}`);
       }
       setActiveSpeakers(speakers);
@@ -1594,14 +1594,14 @@ export default function App() {
       prevAliveForMicRef.current = true;
       return;
     }
-    if ((prevAliveForMicRef.current && !me.isAlive) || isVoiceMicLockedAtNight(me.isAlive, phase)) {
+    if ((prevAliveForMicRef.current && !me.isAlive) || isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       setIsMicOn(false);
     }
     prevAliveForMicRef.current = me.isAlive;
-  }, [shellState, me.isAlive, phase]);
+  }, [shellState, me.isAlive, phase, me.roleId]);
 
   const handleToggleMicSafe = useCallback(() => {
-    if (isVoiceMicLockedAtNight(me.isAlive, phase)) {
+    if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
     if (!me.isAlive) {
@@ -1621,7 +1621,7 @@ export default function App() {
       return;
     }
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, lang]);
+  }, [me.isAlive, phase, me.roleId, lang]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -2882,7 +2882,10 @@ export default function App() {
     }
     const isHumanLivingWolf =
       me.isAlive && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup');
-    if (!isHumanLivingWolf && (!wolfTarget || (wolfPupFrenzy && !secondTarget))) {
+    const hasLivingAiPackmate = players.some(
+      (p) => p.id !== me.id && p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
+    );
+    if ((!isHumanLivingWolf || hasLivingAiPackmate) && (!wolfTarget || (wolfPupFrenzy && !secondTarget))) {
       const act = computeAutoGMBotNightStepAction(
         'werewolf',
         players,
@@ -5941,7 +5944,7 @@ export default function App() {
             mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}
             cameraPreset={cameraPreset}
             freeLook360={freeLook360}
-            isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)}
+            isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
             onAdjustTimer={(delta) =>
@@ -5990,7 +5993,30 @@ export default function App() {
                 )}
                 isSeerInspectPending={isSeerInspectPending}
                 canAdvanceBotStep={(gameMode !== 'online' || Boolean(me.isHost)) && !isNightBlindfolded}
-                wolfPackPicks={gameMode === 'online' ? onlineMatchView?.wolfPackPicks ?? null : null}
+                wolfPackPicks={
+                  gameMode === 'online'
+                    ? onlineMatchView?.wolfPackPicks ?? null
+                    : me.isAlive &&
+                      (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') &&
+                      tonightWolfVictimId
+                    ? Object.fromEntries(
+                        players
+                          .filter(
+                            (p) =>
+                              p.id !== me.id &&
+                              p.isAlive &&
+                              (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
+                          )
+                          .map((p) => [
+                            p.id,
+                            {
+                              primary: tonightWolfVictimId,
+                              secondary: secondWolfTargetId ?? undefined,
+                            },
+                          ])
+                      )
+                    : null
+                }
                 ghostNightState={effectiveGhostNightState}
                 wakingActors={wakingActors}
                 onSkipStepFast={() => {
@@ -6462,7 +6488,7 @@ export default function App() {
                       userPlayerId={me.id}
                       phase={phase}
                       isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                      isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)}
+                      isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
                       onlineRoomCode={gameMode === 'online' ? roomId : null}
                       onToggleMic={handleToggleMicSafe}
                       activeSpeakers={activeSpeakers}
@@ -6592,7 +6618,7 @@ export default function App() {
                             ? 'bg-cyan-700 border-cyan-300 text-white'
                             : 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c]'
                           : activeToolPopover === 'voice' ||
-                            (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase))
+                            (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId))
                           ? 'bg-emerald-700 border-emerald-400 text-white'
                           : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
                       }`}
@@ -6990,7 +7016,7 @@ export default function App() {
                   userPlayerId={me.id}
                   phase={phase}
                   isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                  isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)}
+                  isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
                   onlineRoomCode={gameMode === 'online' ? roomId : null}
                   onToggleMic={handleToggleMicSafe}
                   activeSpeakers={activeSpeakers}

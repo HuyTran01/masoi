@@ -429,7 +429,10 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         </button>
 
         {(() => {
-          const isMicLockedAtNight = isVoiceMicLockedAtNight(!isDead, phase);
+          const isMicLockedAtNight = isVoiceMicLockedAtNight(!isDead, phase, myRole.id);
+          const isWolfNightVoice =
+            !isDead && phase === 'night' && (myRole.id === 'werewolf' || myRole.id === 'wolf_pup');
+          const voiceChannelAttr = isDead ? 'ghost' : isWolfNightVoice ? 'wolf' : 'living';
           const effectiveMicOn = isMicOn && !isMicLockedAtNight;
           const micLabel = isMicLockedAtNight
             ? lang === 'vi'
@@ -439,11 +442,16 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             ? lang === 'vi'
               ? '👻 Kênh Voice Hồn Ma (Riêng)'
               : '👻 Private Ghost Voice Channel'
+            : isWolfNightVoice
+            ? lang === 'vi'
+              ? '🐺 Kênh Voice Bầy Sói (Riêng)'
+              : '🐺 Private Wolf Pack voice'
             : t.toggleMic;
           return (
             <button
               type="button"
               data-testid="hud-mic-toggle-btn"
+              data-voice-channel={voiceChannelAttr}
               disabled={isMicLockedAtNight}
               onClick={(e) => {
                 e.currentTarget.blur();

@@ -1,6 +1,6 @@
 import { realtimeClient, type ServerWsEvent } from './realtimeClient';
 
-export type VoiceChannelKind = 'living' | 'ghost';
+export type VoiceChannelKind = 'living' | 'ghost' | 'wolf';
 
 export interface VoicePeerInfo {
   userId: string;

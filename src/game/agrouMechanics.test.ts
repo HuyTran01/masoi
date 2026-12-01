@@ -173,8 +173,11 @@ test('Equal 1x voting when mayorId is null counts every player vote strictly as 
   assert.equal(res.targetId, null);
 });
 
-test('Voice mic is locked for living players at night, open for ghosts and during day', () => {
+test('Voice mic is locked for living non-wolf players at night, open for wolves, ghosts, and day', () => {
   assert.equal(isVoiceMicLockedAtNight(true, 'night'), true);
+  assert.equal(isVoiceMicLockedAtNight(true, 'night', 'seer'), true);
+  assert.equal(isVoiceMicLockedAtNight(true, 'night', 'werewolf'), false);
+  assert.equal(isVoiceMicLockedAtNight(true, 'night', 'wolf_pup'), false);
   assert.equal(isVoiceMicLockedAtNight(false, 'night'), false);
   assert.equal(isVoiceMicLockedAtNight(true, 'day_discussion'), false);
   assert.equal(isVoiceMicLockedAtNight(true, 'day_voting'), false);

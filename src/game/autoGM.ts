@@ -49,6 +49,8 @@ export const DEFAULT_TIMER_CONFIG: CustomTimerConfig = {
   dayVoteSec: 25,
 };
 
+export const WOLF_PACK_BONUS_SEC = 15;
+
 export interface AutoGMNightStep {
   key: NightStepKey;
   roleId: RoleId;
@@ -259,6 +261,8 @@ export function buildAutoGMNightSchedule(
     const meta = STEP_TRANSLATIONS[key];
     const hasLivingActor = players.some((p) => isPlayerAwakeForNightStep(p, key, round));
     const isHumanTurn = isPlayerAwakeForNightStep(humanPlayer, key, round);
+    // Wolves need time to agree (and talk); the step always exists so this leaks nothing.
+    const stepSec = key === 'werewolf' ? uniformNightStepSec + WOLF_PACK_BONUS_SEC : uniformNightStepSec;
     return {
       key,
       roleId: meta.roleId,
@@ -267,8 +271,8 @@ export function buildAutoGMNightSchedule(
       title: meta.title,
       gmNarration: meta.gmNarration,
       playerInstruction: meta.playerInstruction,
-      humanDurationSec: uniformNightStepSec,
-      botDurationSec: uniformNightStepSec,
+      humanDurationSec: stepSec,
+      botDurationSec: stepSec,
       hasLivingActor,
       isHumanTurn,
     };

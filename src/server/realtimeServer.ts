@@ -27,12 +27,14 @@ import { createApiRouter } from './apiRouter.ts';
 import { isValidSocialUserId, PresenceTracker } from './socialStore.ts';
 import type { EloUpdateEntry, OnlineNightActionType } from './onlineMatchEngine.ts';
 
+type VoiceChannel = 'living' | 'ghost' | 'wolf';
+
 interface SocketMeta {
   roomCode: string | null;
   userId: string | null;
   authUserId: string | null;
   presenceUserId: string | null;
-  voiceChannel: 'living' | 'ghost' | null;
+  voiceChannel: VoiceChannel | null;
   lastPoseAt: number;
   lastInviteAt?: number;
   clientIp: string;
@@ -318,6 +320,18 @@ export async function createRealtimeAppServer(
     return Boolean(player && player.isAlive);
   }
 
+  function allowedVoiceChannel(code: string, userId: string): VoiceChannel {
+    const match = roomManager.getMatchState(code);
+    if (!match || match.phase === 'game_over') return 'living';
+    const player = match.players.find((p) => p.id === userId);
+    if (!player) return 'living';
+    if (!player.isAlive) return 'ghost';
+    if (match.phase === 'night' && (player.roleId === 'werewolf' || player.roleId === 'wolf_pup')) {
+      return 'wolf';
+    }
+    return 'living';
+  }
+
   function filterPosesForViewer(
     code: string,
     viewerId: string | null,
@@ -354,7 +368,7 @@ export async function createRealtimeAppServer(
     }
   }
 
-  function broadcastVoicePeers(code: string, channel: 'living' | 'ghost') {
+  function broadcastVoicePeers(code: string, channel: VoiceChannel) {
     const members = roomSockets.get(code);
     if (!members) return;
     const room = roomManager.getRoom(code);
@@ -412,24 +426,20 @@ export async function createRealtimeAppServer(
   function syncVoiceChannelsWithMatchState(code: string) {
     const members = roomSockets.get(code);
     if (!members) return;
-    let livingChanged = false;
-    let ghostChanged = false;
+    const dirtyChannels = new Set<VoiceChannel>();
     for (const sock of members) {
       const m = socketMeta.get(sock);
       if (!m || !m.userId || !m.voiceChannel) continue;
-      const desiredChannel: 'living' | 'ghost' = isPlayerDeadInActiveMatch(code, m.userId)
-        ? 'ghost'
-        : 'living';
+      const desiredChannel = allowedVoiceChannel(code, m.userId);
       if (m.voiceChannel !== desiredChannel) {
-        if (m.voiceChannel === 'living') livingChanged = true;
-        else ghostChanged = true;
+        dirtyChannels.add(m.voiceChannel);
         m.voiceChannel = desiredChannel;
-        if (desiredChannel === 'living') livingChanged = true;
-        else ghostChanged = true;
+        dirtyChannels.add(desiredChannel);
       }
     }
-    if (livingChanged) broadcastVoicePeers(code, 'living');
-    if (ghostChanged) broadcastVoicePeers(code, 'ghost');
+    for (const ch of dirtyChannels) {
+      broadcastVoicePeers(code, ch);
+    }
   }
 
   function broadcastRoomClosed(code: string, reason: string) {
@@ -562,7 +572,7 @@ export async function createRealtimeAppServer(
   function detachKickedUserSockets(code: string, kickedId: string) {
     const set = roomSockets.get(code);
     if (!set) return;
-    const affectedVoiceChannels = new Set<'living' | 'ghost'>();
+    const affectedVoiceChannels = new Set<VoiceChannel>();
     for (const sock of Array.from(set)) {
       const m = socketMeta.get(sock);
       if (m && m.userId === kickedId) {
@@ -899,9 +909,8 @@ export async function createRealtimeAppServer(
         const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
         const meta = socketMeta.get(ws);
         if (!meta || !meta.userId || meta.roomCode !== code) return;
-        const deadInMatch = isPlayerDeadInActiveMatch(code, meta.userId);
-        // Server enforces channel isolation: dead players can ONLY join 'ghost', living ONLY 'living'
-        const allowedChannel: 'living' | 'ghost' = deadInMatch ? 'ghost' : 'living';
+        // Server enforces channel isolation: 'ghost' for dead players, 'wolf' for living wolves at night, else 'living'.
+        const allowedChannel = allowedVoiceChannel(code, meta.userId);
         const prevChannel = meta.voiceChannel;
         meta.voiceChannel = allowedChannel;
         if (prevChannel && prevChannel !== allowedChannel) {
@@ -927,8 +936,8 @@ export async function createRealtimeAppServer(
         if (!meta || !meta.userId || meta.roomCode !== code || !meta.voiceChannel) return;
         const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
         if (!targetUserId || !msg.signal || typeof msg.signal !== 'object') return;
-        const senderChannel = isPlayerDeadInActiveMatch(code, meta.userId) ? 'ghost' : 'living';
-        // Server-side guard for the same rule: no living voice at night.
+        const senderChannel = allowedVoiceChannel(code, meta.userId);
+        // Server-side guard: living non-wolves stay muted at night; wolves talk in 'wolf' and ghosts in 'ghost'.
         if (senderChannel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return;
         if (meta.voiceChannel !== senderChannel) {
           meta.voiceChannel = senderChannel;
@@ -939,7 +948,7 @@ export async function createRealtimeAppServer(
           if (sock === ws || sock.readyState !== WebSocket.OPEN) continue;
           const targetMeta = socketMeta.get(sock);
           if (!targetMeta || targetMeta.userId !== targetUserId) continue;
-          const targetAllowed = isPlayerDeadInActiveMatch(code, targetUserId) ? 'ghost' : 'living';
+          const targetAllowed = allowedVoiceChannel(code, targetUserId);
           if (targetMeta.voiceChannel !== senderChannel || targetAllowed !== senderChannel) continue;
           sendJson(sock, {
             type: 'room:voice_signal',

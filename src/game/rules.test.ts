@@ -45,6 +45,7 @@ import {
   determineEndOfNightCinematic,
   CustomTimerConfig,
   DEFAULT_TIMER_CONFIG,
+  WOLF_PACK_BONUS_SEC,
 } from './autoGM.ts';
 
 // 1. Register each of the 22 comprehensive core game logic scenarios
@@ -206,7 +207,7 @@ test('[Auto-GM Agent] Sequential night call schedule, strict role wake rules, bo
   assert.equal(seerStep.humanDurationSec, 25);
   assert.ok(wolfStep);
   assert.equal(wolfStep.isHumanTurn, false);
-  assert.equal(wolfStep.botDurationSec, 25);
+  assert.equal(wolfStep.botDurationSec, 25 + WOLF_PACK_BONUS_SEC);
 
   // Verify findHumanNightStepIndex and getHumanRoleWakeGuidance
   const humanIdx = findHumanNightStepIndex(night1, roster[0], 1);
@@ -1608,7 +1609,8 @@ test('[Wave 0] Uniform night step duration across living human, living bot, dead
   ];
   const schedule = buildAutoGMNightSchedule(roster, 2, customCfg, 'u1');
   const humanStep = schedule.find((s) => s.key === 'seer')!;
-  const botAliveStep = schedule.find((s) => s.key === 'werewolf')!;
+  const botAliveStep = schedule.find((s) => s.key === 'witch')!;
+  const wolfStep = schedule.find((s) => s.key === 'werewolf')!;
   const deadActorStep = schedule.find((s) => s.key === 'bodyguard')!;
   assert.equal(humanStep.hasLivingActor, true);
   assert.equal(botAliveStep.hasLivingActor, true);
@@ -1619,6 +1621,9 @@ test('[Wave 0] Uniform night step duration across living human, living bot, dead
   assert.equal(getStepInitialTimerSeconds(deadActorStep, 3, 0, false), 18);
   assert.equal(getStepInitialTimerSeconds(botAliveStep, -1, 1, true), 18);
   assert.equal(getStepInitialTimerSeconds(deadActorStep, -1, 0, true), 18);
+  // Werewolf step adds fixed +WOLF_PACK_BONUS_SEC regardless of who views it
+  assert.equal(getStepInitialTimerSeconds(wolfStep, 3, 1, false), 18 + WOLF_PACK_BONUS_SEC);
+  assert.equal(getStepInitialTimerSeconds(wolfStep, -1, 1, true), 18 + WOLF_PACK_BONUS_SEC);
 });
 
 test('[Wave 1] Strict vi + en language parity across UI_TEXT, ROLES, ROLE_CALLOUT_LINES, and PROP_REACTION_META', () => {

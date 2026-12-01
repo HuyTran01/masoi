@@ -13,7 +13,7 @@ import {
 import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
-import { RoomVoiceMesh, type VoicePeerInfo } from '../utils/ghostVoiceMesh';
+import { RoomVoiceMesh, type VoiceChannelKind, type VoicePeerInfo } from '../utils/ghostVoiceMesh';
 import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 
 interface VoiceChatBarProps {
@@ -167,17 +167,21 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const vt = VOICE_I18N[lang] || VOICE_I18N.vi;
   const userPlayer = players.find((p) => p.id === userPlayerId) || players[0];
   const isUserAlive = userPlayer?.isAlive ?? true;
-  const voiceChannel: 'living' | 'ghost' = isUserAlive ? 'living' : 'ghost';
-  // Living players sleep at night: an open "living" mic would let anyone talk and reveal who is awake.
-  const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase);
+  const isWerewolf =
+    userPlayer?.roleId === 'werewolf' || userPlayer?.roleId === 'wolf_pup';
+  const voiceChannel: VoiceChannelKind = !isUserAlive
+    ? 'ghost'
+    : phase === 'night' && isWerewolf
+    ? 'wolf'
+    : 'living';
+  // Living non-wolf players sleep at night; dead Ghosts and living wolves keep private channels open.
+  const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase, userPlayer?.roleId);
   const isMicOn = !isNightMuted && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
   const handleToggleMic = () => {
     if (isNightMuted) return;
     if (onToggleMic) onToggleMic();
     else setInternalMicOn((m) => !m);
   };
-  const isWerewolf =
-    userPlayer?.roleId === 'werewolf' || userPlayer?.roleId === 'wolf_pup';
   const otherLivingWolfTeammates = players.filter(
     (p) =>
       p.isAlive &&

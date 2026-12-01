@@ -13,6 +13,7 @@ import type {
   OnlinePlayerMatchView,
 } from '../server/onlineMatchEngine';
 import type { Language } from '../types/game';
+import type { VoiceChannelKind } from './ghostVoiceMesh';
 
 export type TransportMode = 'ws' | 'http';
 
@@ -42,13 +43,13 @@ export type ServerWsEvent =
   | {
       type: 'room:voice_peers';
       code: string;
-      channel: 'living' | 'ghost';
+      channel: VoiceChannelKind;
       peers: Array<{ userId: string; name: string }>;
     }
   | {
       type: 'room:voice_signal';
       code: string;
-      channel: 'living' | 'ghost';
+      channel: VoiceChannelKind;
       fromUserId: string;
       signal: {
         kind: 'offer' | 'answer' | 'ice';
@@ -156,7 +157,7 @@ class WerewolfRealtimeClient {
   private lastRoomUpdatedAt = 0;
   private lastRoomVersion = 0;
   private lastHostChangeTsByCode = new Map<string, number>();
-  private activeVoiceChannel: { code: string; channel: 'living' | 'ghost' } | null = null;
+  private activeVoiceChannel: { code: string; channel: VoiceChannelKind } | null = null;
   private launchedMatchIds = new Map<string, number>();
   private seenChatIds = new Set<string>();
   private seenPropIds = new Set<string>();
@@ -1109,7 +1110,7 @@ class WerewolfRealtimeClient {
     });
   }
 
-  joinVoiceChannel(code: string, channel: 'living' | 'ghost') {
+  joinVoiceChannel(code: string, channel: VoiceChannelKind) {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode) return;
     this.activeVoiceChannel = { code: cleanCode, channel };
@@ -1130,7 +1131,7 @@ class WerewolfRealtimeClient {
 
   sendVoiceSignal(
     code: string,
-    channel: 'living' | 'ghost',
+    channel: VoiceChannelKind,
     targetUserId: string,
     signal: {
       kind: 'offer' | 'answer' | 'ice';

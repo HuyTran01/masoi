@@ -198,6 +198,7 @@ export interface EloUpdateEntry {
 }
 
 const ANNOUNCEMENT_GRACE_MS = 8000;
+const MATCH_START_GRACE_MS = 10_000;
 
 function toCustomTimerConfig(cfg: RealtimeTimerConfig): CustomTimerConfig {
   const nightActionSec = Math.max(
@@ -518,10 +519,9 @@ function setupCurrentNightStep(
   match.stepConfirmedBy = {};
   if (!step) return;
 
-  const timers = toCustomTimerConfig(ctx.timerConfig);
   const livingHumans = getLivingHumanActorsForStep(match, step);
   // Uniform night step duration regardless of whether role is human/bot or alive/dead (anti-leak).
-  const durationSec = timers.nightActionSec;
+  const durationSec = step.humanDurationSec;
 
   match.phaseStartedAt = now;
   match.phaseEndsAt = now + durationSec * 1000 + graceMs;
@@ -536,7 +536,7 @@ export function beginNewNight(
   ctx: MatchRoomBridge,
   round: number,
   now: number,
-  options?: { keepDuskAnnouncement?: boolean }
+  options?: { keepDuskAnnouncement?: boolean; graceMs?: number }
 ): void {
   const timers = toCustomTimerConfig(ctx.timerConfig);
   match.phase = 'night';
@@ -561,7 +561,12 @@ export function beginNewNight(
   match.deathCinematicByPlayerByLang = undefined;
   syncVotesMap(match, ctx);
 
-  setupCurrentNightStep(match, ctx, now, options?.keepDuskAnnouncement ? ANNOUNCEMENT_GRACE_MS : 0);
+  setupCurrentNightStep(
+    match,
+    ctx,
+    now,
+    options?.graceMs ?? (options?.keepDuskAnnouncement ? ANNOUNCEMENT_GRACE_MS : 0)
+  );
 }
 
 /**
@@ -633,7 +638,8 @@ export function createOnlineMatchState(
     eloApplied: false,
   };
 
-  beginNewNight(matchState, ctx, 1, now);
+  // Role card modal opens on every client at match start; grace gives Night 1 step 0 breathing room.
+  beginNewNight(matchState, ctx, 1, now, { graceMs: MATCH_START_GRACE_MS });
   return { matchState, matchRoles };
 }
 

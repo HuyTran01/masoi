@@ -22,6 +22,7 @@ import {
 } from './smartAI.ts';
 import {
   DEFAULT_TIMER_CONFIG,
+  WOLF_PACK_BONUS_SEC,
   buildAutoGMNightSchedule,
   buildNightSkillCutsceneForStep,
   computeAutoGMBotNightStepAction,
@@ -458,7 +459,8 @@ test('[SmartAI #8] Uniform Ghost Spectator timer (nightActionSec for active & in
   ]);
 
   const schedule = buildAutoGMNightSchedule(players, 2, DEFAULT_TIMER_CONFIG, 'u1');
-  const activeStep = schedule.find((s) => s.key === 'werewolf')!;
+  const activeStep = schedule.find((s) => s.key === 'witch')!;
+  const wolfStep = schedule.find((s) => s.key === 'werewolf')!;
   const inactiveStep = schedule.find((s) => s.key === 'seer')!;
 
   assert.equal(activeStep.hasLivingActor, true);
@@ -479,6 +481,11 @@ test('[SmartAI #8] Uniform Ghost Spectator timer (nightActionSec for active & in
     getStepInitialTimerSeconds(inactiveStep, -1, 0, true),
     DEFAULT_TIMER_CONFIG.nightActionSec,
     'Ghost spectator must get uniform nightActionSec for inactive steps'
+  );
+  assert.equal(
+    getStepInitialTimerSeconds(wolfStep, -1, 0, true),
+    DEFAULT_TIMER_CONFIG.nightActionSec + WOLF_PACK_BONUS_SEC,
+    'Werewolf step adds fixed +WOLF_PACK_BONUS_SEC pack timer'
   );
 
   // prepareNightStartForHuman when human is dead Ghost uses uniform nightActionSec

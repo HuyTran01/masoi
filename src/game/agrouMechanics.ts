@@ -626,9 +626,9 @@ export function formatNotebookShareSummary(
   return `📒 ${parts.join(' · ')}`;
 }
 
-/** Living players sleep at night: only Ghosts keep their private voice channel unlocked. */
-export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase): boolean {
-  return isAlive && phase === 'night';
+/** Living non-wolf players sleep at night; dead Ghosts and living wolves keep private night voice channels open. */
+export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase, roleId?: RoleId): boolean {
+  return isAlive && phase === 'night' && roleId !== 'werewolf' && roleId !== 'wolf_pup';
 }
 
 /** Updates an auto-generated guest prefix (`Người Chơi #N` <-> `Player #N`); leaves custom nicknames untouched. */
