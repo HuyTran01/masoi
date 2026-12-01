@@ -126,7 +126,9 @@ import {
   electMayorForVillage,
   formatNotebookShareSummary,
   getBotCosmetics,
+  isVoiceMicLockedAtNight,
   loadAgrouAvatarConfig,
+  localizeAutoGuestName,
   resolveNextMayorIfNeeded,
   saveAgrouAvatarConfig,
   tallyVotesWithMayor,
@@ -1013,6 +1015,29 @@ export default function App() {
       } catch {
         // ignore
       }
+      if (shellState === 'title' && currentUser.provider === 'guest') {
+        const nextGuestName = localizeAutoGuestName(currentUser.name, nextLang);
+        if (nextGuestName !== currentUser.name) {
+          setCurrentUser((prev) => ({ ...prev, name: nextGuestName }));
+          try {
+            sessionStorage.setItem('werewolf_guest_name', nextGuestName);
+            const rawSaved = localStorage.getItem('werewolf_user');
+            if (rawSaved) {
+              const parsed = JSON.parse(rawSaved);
+              if (
+                parsed &&
+                typeof parsed === 'object' &&
+                (!parsed.provider || parsed.provider === 'guest')
+              ) {
+                parsed.name = localizeAutoGuestName(String(parsed.name || ''), nextLang);
+                localStorage.setItem('werewolf_user', JSON.stringify(parsed));
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
       if (gameMode === 'online' && roomId) {
         realtimeClient.setLanguage(roomId, nextLang);
       }
@@ -1040,7 +1065,17 @@ export default function App() {
         prev.map((m) => (m.id === 'msg_0' ? { ...m, text: nextT.bottomControlHint } : m))
       );
     },
-    [me, currentNightStep, phase, round, gameMode, roomId]
+    [
+      me,
+      currentNightStep,
+      phase,
+      round,
+      gameMode,
+      roomId,
+      shellState,
+      currentUser.provider,
+      currentUser.name,
+    ]
   );
 
   // Determine whether the human player is allowed to open their eyes and roam/act right now at night
@@ -1545,25 +1580,30 @@ export default function App() {
       if (alive.length === 0) return;
       const pick = alive[Math.floor(Math.random() * alive.length)];
       const speakers = [pick.name];
-      if (isMicOn) speakers.push(me.isAlive ? me.name : `👻 ${me.name}`);
+      if (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)) {
+        speakers.push(me.isAlive ? me.name : `👻 ${me.name}`);
+      }
       setActiveSpeakers(speakers);
     }, 3000);
     return () => clearInterval(interval);
   }, [shellState, phase, players, isMicOn, me]);
 
-  // Auto-mute living mic ONCE on alive -> dead transition; dead players may then enable Private Ghost Voice Channel
+  // Auto-mute living mic on alive -> dead transition OR entering night; dead players keep Ghost Voice Channel open
   useEffect(() => {
     if (shellState !== 'playing') {
       prevAliveForMicRef.current = true;
       return;
     }
-    if (prevAliveForMicRef.current && !me.isAlive) {
+    if ((prevAliveForMicRef.current && !me.isAlive) || isVoiceMicLockedAtNight(me.isAlive, phase)) {
       setIsMicOn(false);
     }
     prevAliveForMicRef.current = me.isAlive;
-  }, [shellState, me.isAlive]);
+  }, [shellState, me.isAlive, phase]);
 
   const handleToggleMicSafe = useCallback(() => {
+    if (isVoiceMicLockedAtNight(me.isAlive, phase)) {
+      return;
+    }
     if (!me.isAlive) {
       setIsMicOn((prev) => {
         const next = !prev;
@@ -1581,7 +1621,7 @@ export default function App() {
       return;
     }
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, lang]);
+  }, [me.isAlive, phase, lang]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -5901,7 +5941,7 @@ export default function App() {
             mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}
             cameraPreset={cameraPreset}
             freeLook360={freeLook360}
-            isMicOn={isMicOn}
+            isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)}
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
             onAdjustTimer={(delta) =>
@@ -6138,8 +6178,8 @@ export default function App() {
               </div>
             )}
 
-          {/* MOBILE & OPEN-WORLD VIRTUAL D-PAD (Hidden on < lg when bottom dock is expanded so seats are never occluded) */}
-          {canUseVirtualDpad && isDockCollapsed && (() => {
+          {/* MOBILE & OPEN-WORLD VIRTUAL D-PAD (Hidden on lg desktop; raised cleanly above bottom dock when expanded) */}
+          {canUseVirtualDpad && activeToolPopover === 'none' && !showOnboardingTour && (() => {
             const holdProps = (onStart: () => void, onEnd: () => void) => ({
               onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
                 e.preventDefault();
@@ -6168,7 +6208,11 @@ export default function App() {
             return (
               <div
                 data-testid="virtual-dpad"
-                className="lg:hidden fixed bottom-16 right-2 sm:right-auto sm:bottom-20 sm:left-3 z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg"
+                className={`lg:hidden fixed ${
+                  isDockCollapsed
+                    ? 'bottom-16 right-2 sm:right-auto sm:bottom-20 sm:left-3'
+                    : 'bottom-36 right-2 sm:right-auto sm:bottom-32 sm:left-3'
+                } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg`}
               >
                 <span className="text-[10px] font-mono uppercase text-[#f2be6b] font-bold leading-tight">
                   {!me.isAlive
@@ -6376,6 +6420,7 @@ export default function App() {
             )}
             <button
               type="button"
+              data-testid="toggle-dock-collapse-btn"
               onClick={() => setIsDockCollapsed(!isDockCollapsed)}
               className="px-3 py-0.5 rounded-t-xl bg-[#261a12]/95 border-t border-x border-[#6a4a2f] text-[9px] sm:text-[10px] font-bold text-[#f2be6b] flex items-center gap-1 cursor-pointer"
             >
@@ -6417,7 +6462,7 @@ export default function App() {
                       userPlayerId={me.id}
                       phase={phase}
                       isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                      isMicOn={isMicOn}
+                      isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)}
                       onlineRoomCode={gameMode === 'online' ? roomId : null}
                       onToggleMic={handleToggleMicSafe}
                       activeSpeakers={activeSpeakers}
@@ -6546,7 +6591,8 @@ export default function App() {
                           ? activeToolPopover === 'voice' || isMicOn
                             ? 'bg-cyan-700 border-cyan-300 text-white'
                             : 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c]'
-                          : activeToolPopover === 'voice' || isMicOn
+                          : activeToolPopover === 'voice' ||
+                            (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase))
                           ? 'bg-emerald-700 border-emerald-400 text-white'
                           : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
                       }`}
@@ -6944,7 +6990,7 @@ export default function App() {
                   userPlayerId={me.id}
                   phase={phase}
                   isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                  isMicOn={isMicOn}
+                  isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase)}
                   onlineRoomCode={gameMode === 'online' ? roomId : null}
                   onToggleMic={handleToggleMicSafe}
                   activeSpeakers={activeSpeakers}

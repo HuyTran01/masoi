@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { GameMode, Language, Phase, RoleDefinition } from '../types/game';
 import { CameraViewPreset } from '../game/fpvCamera';
+import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
 
 // Keyboard-shortcut hints like "[V]" are meaningless on touch screens (accessible names keep them).
@@ -427,43 +428,49 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           <HelpCircle className="w-4 h-4" />
         </button>
 
-        <button
-          type="button"
-          data-testid="hud-mic-toggle-btn"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleMic();
-          }}
-          className={`hidden sm:flex p-2 rounded-xl border cursor-pointer ${
-            isDead
-              ? isMicOn
-                ? 'bg-cyan-500 border-cyan-200 text-slate-950'
-                : 'bg-[#0b1f2a] border-cyan-500/60 text-cyan-200 hover:bg-[#102d3d]'
-              : isMicOn
-              ? 'bg-[#9e2b25] border-[#fca5a5] text-white'
-              : 'bg-[#1c130c] border-[#6b4a2e] text-[#d6bfa2] hover:bg-[#312115]'
-          }`}
-          title={
-            isDead
-              ? lang === 'vi'
-                ? '👻 Kênh Voice Hồn Ma (Riêng)'
-                : '👻 Private Ghost Voice Channel'
-              : t.toggleMic
-          }
-          aria-label={
-            isDead
-              ? lang === 'vi'
-                ? '👻 Kênh Voice Hồn Ma (Riêng)'
-                : '👻 Private Ghost Voice Channel'
-              : t.toggleMic
-          }
-        >
-          {isMicOn ? (
-            <Mic className="w-4 h-4" />
-          ) : (
-            <MicOff className="w-4 h-4" />
-          )}
-        </button>
+        {(() => {
+          const isMicLockedAtNight = isVoiceMicLockedAtNight(!isDead, phase);
+          const effectiveMicOn = isMicOn && !isMicLockedAtNight;
+          const micLabel = isMicLockedAtNight
+            ? lang === 'vi'
+              ? '🌙 Ban đêm tắt Mic người sống'
+              : '🌙 Living mic locked at night'
+            : isDead
+            ? lang === 'vi'
+              ? '👻 Kênh Voice Hồn Ma (Riêng)'
+              : '👻 Private Ghost Voice Channel'
+            : t.toggleMic;
+          return (
+            <button
+              type="button"
+              data-testid="hud-mic-toggle-btn"
+              disabled={isMicLockedAtNight}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (!isMicLockedAtNight) onToggleMic();
+              }}
+              className={`hidden sm:flex p-2 rounded-xl border ${
+                isMicLockedAtNight
+                  ? 'bg-[#1c130c] border-[#4b3420] text-[#7a644e] opacity-50 cursor-not-allowed'
+                  : isDead
+                  ? effectiveMicOn
+                    ? 'bg-cyan-500 border-cyan-200 text-slate-950 cursor-pointer'
+                    : 'bg-[#0b1f2a] border-cyan-500/60 text-cyan-200 hover:bg-[#102d3d] cursor-pointer'
+                  : effectiveMicOn
+                  ? 'bg-[#9e2b25] border-[#fca5a5] text-white cursor-pointer'
+                  : 'bg-[#1c130c] border-[#6b4a2e] text-[#d6bfa2] hover:bg-[#312115] cursor-pointer'
+              }`}
+              title={micLabel}
+              aria-label={micLabel}
+            >
+              {effectiveMicOn ? (
+                <Mic className="w-4 h-4" />
+              ) : (
+                <MicOff className="w-4 h-4" />
+              )}
+            </button>
+          );
+        })()}
 
         <button
           type="button"

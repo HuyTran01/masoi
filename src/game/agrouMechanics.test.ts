@@ -11,6 +11,8 @@ import {
   electMayorForVillage,
   formatNotebookShareSummary,
   getBotCosmetics,
+  isVoiceMicLockedAtNight,
+  localizeAutoGuestName,
   resolveNextMayorIfNeeded,
   tallyVotesWithMayor,
   updateNotebookPlayerEntry,
@@ -169,5 +171,18 @@ test('Equal 1x voting when mayorId is null counts every player vote strictly as 
   assert.equal(res.counts.p3, 1);
   assert.equal(res.isTie, true);
   assert.equal(res.targetId, null);
+});
+
+test('Voice mic is locked for living players at night, open for ghosts and during day', () => {
+  assert.equal(isVoiceMicLockedAtNight(true, 'night'), true);
+  assert.equal(isVoiceMicLockedAtNight(false, 'night'), false);
+  assert.equal(isVoiceMicLockedAtNight(true, 'day_discussion'), false);
+  assert.equal(isVoiceMicLockedAtNight(true, 'day_voting'), false);
+});
+
+test('localizeAutoGuestName flips auto guest prefix across vi/en and preserves custom names', () => {
+  assert.equal(localizeAutoGuestName('Người Chơi #662', 'en'), 'Player #662');
+  assert.equal(localizeAutoGuestName('Player #662', 'vi'), 'Người Chơi #662');
+  assert.equal(localizeAutoGuestName('Sói Già', 'en'), 'Sói Già');
 });
 

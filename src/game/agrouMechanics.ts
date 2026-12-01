@@ -1,4 +1,4 @@
-import { Language, Player, RoleId, VoteRecord } from '../types/game';
+import { Language, Phase, Player, RoleId, VoteRecord } from '../types/game';
 
 export type AgrouMapBiome = 'forest' | 'frostpeak' | 'autumn';
 
@@ -624,4 +624,16 @@ export function formatNotebookShareSummary(
   }
 
   return `📒 ${parts.join(' · ')}`;
+}
+
+/** Living players sleep at night: only Ghosts keep their private voice channel unlocked. */
+export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase): boolean {
+  return isAlive && phase === 'night';
+}
+
+/** Updates an auto-generated guest prefix (`Người Chơi #N` <-> `Player #N`); leaves custom nicknames untouched. */
+export function localizeAutoGuestName(name: string, nextLang: Language): string {
+  const m = /^(?:Người Chơi|Player)\s+#(\d+)$/.exec((name || '').trim());
+  if (!m) return name;
+  return `${nextLang === 'en' ? 'Player' : 'Người Chơi'} #${m[1]}`;
 }

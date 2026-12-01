@@ -14,6 +14,7 @@ import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { RoomVoiceMesh, type VoicePeerInfo } from '../utils/ghostVoiceMesh';
+import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 
 interface VoiceChatBarProps {
   players: Player[];
@@ -168,9 +169,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const isUserAlive = userPlayer?.isAlive ?? true;
   const voiceChannel: 'living' | 'ghost' = isUserAlive ? 'living' : 'ghost';
   // Living players sleep at night: an open "living" mic would let anyone talk and reveal who is awake.
-  const isNightMuted = isUserAlive && phase === 'night';
+  const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase);
   const isMicOn = !isNightMuted && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
   const handleToggleMic = () => {
+    if (isNightMuted) return;
     if (onToggleMic) onToggleMic();
     else setInternalMicOn((m) => !m);
   };
@@ -389,6 +391,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   }, [filteredActiveSpeakers.join(','), isSoloWolfAtNight, players, isUserAlive, userPlayerId, phase, isWerewolf, vt, ttsEnabled, lang]);
 
   const handlePushToSpeak = () => {
+    if (isNightMuted) return;
     sound.playCardFlip();
     if (!isMicOn) {
       handleToggleMic();
@@ -486,18 +489,21 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             data-testid="voice-mic-toggle-btn"
+            disabled={isNightMuted}
             onClick={() => {
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 transition-all cursor-pointer ${
-              !isUserAlive
+            className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 transition-all ${
+              isNightMuted
+                ? 'bg-slate-800 text-slate-400 opacity-50 cursor-not-allowed'
+                : !isUserAlive
                 ? isMicOn
-                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-sm'
-                  : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100'
+                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-sm cursor-pointer'
+                  : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100 cursor-pointer'
                 : isMicOn
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm'
-                : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
+                : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm cursor-pointer'
             }`}
           >
             {isMicOn ? (
@@ -516,11 +522,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             data-testid="voice-ptt-btn"
+            disabled={isNightMuted}
             onClick={handlePushToSpeak}
-            className={`hidden sm:flex px-2 py-0.5 rounded-full border text-[10px] font-extrabold items-center gap-1 cursor-pointer ${
-              !isUserAlive
-                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200'
-                : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200'
+            className={`hidden sm:flex px-2 py-0.5 rounded-full border text-[10px] font-extrabold items-center gap-1 ${
+              isNightMuted
+                ? 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
+                : !isUserAlive
+                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 cursor-pointer'
+                : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200 cursor-pointer'
             }`}
           >
             <Waves className={`w-3 h-3 ${!isUserAlive ? 'text-cyan-300' : 'text-amber-400'}`} />
@@ -610,11 +619,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
           <button
             type="button"
+            disabled={isNightMuted}
             onClick={handlePushToSpeak}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
-              !isUserAlive
-                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200'
-                : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200'
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 ${
+              isNightMuted
+                ? 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
+                : !isUserAlive
+                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 cursor-pointer'
+                : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200 cursor-pointer'
             }`}
           >
             <Sparkles className={`w-3.5 h-3.5 ${!isUserAlive ? 'text-cyan-300' : 'text-amber-400'}`} />
@@ -624,18 +636,21 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             data-testid="drawer-voice-mic-btn"
+            disabled={isNightMuted}
             onClick={() => {
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer ${
-              !isUserAlive
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md ${
+              isNightMuted
+                ? 'bg-slate-800 text-slate-400 opacity-50 cursor-not-allowed'
+                : !isUserAlive
                 ? isMicOn
-                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
-                  : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100'
+                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 cursor-pointer'
+                  : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100 cursor-pointer'
                 : isMicOn
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                : 'bg-rose-600 hover:bg-rose-500 text-white'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
             }`}
           >
             {isMicOn ? (

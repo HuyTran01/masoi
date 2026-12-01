@@ -26,6 +26,9 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
       await p.getByTestId('role-card-enter-match-btn').click();
     }
 
+    // Living players sleep at night: the HUD mic button must stay disabled (cannot transmit/light up).
+    await expect(host.getByTestId('hud-mic-toggle-btn')).toBeDisabled({ timeout: 10_000 });
+
     // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
     const guestId = await guest.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
     expect(guestId).toBeTruthy();
@@ -82,6 +85,28 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     const after = await rel();
     const moved = Math.hypot(after.x - before.x, after.y - before.y);
     expect(moved, `host saw guest move ${moved.toFixed(1)}px relative to a seated bot`).toBeGreaterThan(10);
+
+    // 1b) Mobile D-pad (390x844): virtual-dpad must appear without collapsing HUD first, stay above bottom dock, and move player.
+    await guest.setViewportSize({ width: 390, height: 844 });
+    const dpad = guest.getByTestId('virtual-dpad');
+    await expect(dpad).toBeVisible({ timeout: 5_000 });
+    const [dpadBox, dockBox] = await Promise.all([
+      dpad.boundingBox(),
+      guest.locator('[data-tour-id="bottom-dock"]').boundingBox(),
+    ]);
+    expect(dpadBox && dockBox).toBeTruthy();
+    expect(dpadBox!.y + dpadBox!.height).toBeLessThanOrEqual(dockBox!.y + 4);
+    const upBtn = guest.getByTestId('dpad-up-btn');
+    const upCenter = (await upBtn.boundingBox())!;
+    await guest.mouse.move(upCenter.x + upCenter.width / 2, upCenter.y + upCenter.height / 2);
+    await guest.mouse.down();
+    await guest.waitForTimeout(1100);
+    await guest.mouse.up();
+    await host.waitForTimeout(900);
+    const afterDpad = await rel();
+    const dpadMoved = Math.hypot(afterDpad.x - after.x, afterDpad.y - after.y);
+    expect(dpadMoved, `host saw mobile D-pad move ${dpadMoved.toFixed(1)}px`).toBeGreaterThan(6);
+    await guest.setViewportSize({ width: 1280, height: 800 });
 
     // 2) Prop: guest arms a tomato and throws it at the host; host must see a reaction badge.
     await guest.getByTestId('toggle-props-popover-btn').click();
