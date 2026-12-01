@@ -204,6 +204,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const autoCreatedCodeRef = useRef<string | null>(null);
   const actionTabRef = useRef<'create' | 'join'>(actionTab);
   actionTabRef.current = actionTab;
+  // Effects run before setModeTab re-renders; this ref lets the auto-create effect see the mode the modal is opening in.
+  const modeTabRef = useRef<'online' | 'gm'>(modeTab);
+  modeTabRef.current = modeTab;
   const liveRoomRef = useRef<RealtimeRoomState | null>(null);
   liveRoomRef.current = liveRoom;
   const preservedCodesRef = useRef<{ online: string; gm: string }>({
@@ -267,6 +270,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     const cleanJoin = initialJoinCode?.trim().toUpperCase() || '';
     if (cleanJoin) {
       setModeTab('online');
+      modeTabRef.current = 'online';
       setActionTab('join');
       setJoinCodeInput(cleanJoin);
       setJoinError('');
@@ -287,6 +291,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       });
     } else {
       setModeTab(initialMode);
+      modeTabRef.current = initialMode;
       if (initialMode === 'gm' || !liveRoomRef.current) {
         setActionTab('create');
         const nextCode =
@@ -372,7 +377,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         if (evt.room.hostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
           preservedCodesRef.current.online = evt.room.code;
-          setCreatedRoomId(evt.room.code);
+          if (modeTabRef.current === 'online') {
+            setCreatedRoomId(evt.room.code);
+          }
         }
         if (pendingJoinCodeRef.current && evt.room.code === pendingJoinCodeRef.current) {
           pendingJoinCodeRef.current = null;
@@ -480,7 +487,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   // Automatically create the Host's own online room ONLY when on Create tab and NOT already in that room
   useEffect(() => {
-    if (!isOpen || modeTab !== 'online' || actionTab !== 'create') return;
+    if (!isOpen || modeTabRef.current !== 'online' || actionTab !== 'create') return;
     if (isJoinedGuestRoomRef.current || pendingJoinCodeRef.current) return;
     if (liveRoomRef.current && liveRoomRef.current.hostId !== currentUser.id) return;
     if (!createdRoomId.startsWith('ONL-')) return;

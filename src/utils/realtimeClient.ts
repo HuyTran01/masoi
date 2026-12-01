@@ -92,7 +92,8 @@ type ActiveGmSub =
 
 const ROOM_POLL_MS = 1000;
 const GM_POLL_MS = 1500;
-const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 3000;
+// shortcut: HTTP fallback is permanent for the session; 8s tolerates slow/CPU-busy first loads. Add periodic WS re-probe if users still get stuck on HTTP.
+const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 8000;
 
 function normalizeClientCode(raw: string): string {
   return String(raw || '')
