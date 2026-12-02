@@ -1,0 +1,485 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MemoryStateStore } from './stateStore.ts';
+import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
+
+function makeMockSocket() {
+  const sent: Array<Record<string, unknown>> = [];
+  const sock: CoreSocket = {
+    readyState: WS_OPEN,
+    send(raw: string) {
+      sent.push(JSON.parse(raw) as Record<string, unknown>);
+    },
+    close() {
+      sock.readyState = 3;
+    },
+  };
+  return { sock, sent };
+}
+
+async function waitForMessage(
+  sent: Array<Record<string, unknown>>,
+  predicate: (m: Record<string, unknown>) => boolean
+): Promise<Record<string, unknown>> {
+  for (let i = 0; i < 50; i++) {
+    const found = sent.find(predicate);
+    if (found) return found;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`Timed out waiting for message. Received: ${JSON.stringify(sent)}`);
+}
+
+test('room:voice_ice rejects unbound sockets, strips :53 while preserving :5349, caches TURN creds, and falls back on error', async () => {
+  const origFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  let fetchMode: 'ok' | 'fail' | 'http500' = 'ok';
+  let holdFetchResolve: (() => void) | null = null;
+
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    fetchCalls += 1;
+    assert.equal(init?.method, 'POST');
+    assert.equal(
+      (init?.headers as Record<string, string>)?.Authorization,
+      'Bearer secret_turn_token_never_leak'
+    );
+    if (holdFetchResolve) {
+      await new Promise<void>((resolve) => {
+        const done = holdFetchResolve;
+        holdFetchResolve = null;
+        setTimeout(() => {
+          done?.();
+          resolve();
+        }, 25);
+      });
+    }
+    if (fetchMode === 'fail') {
+      throw new Error('Network error');
+    }
+    if (fetchMode === 'http500') {
+      return new Response('err', { status: 500 });
+    }
+    return new Response(
+      JSON.stringify({
+        iceServers: [
+          {
+            urls: [
+              'stun:stun.cloudflare.com:53',
+              'turn:turn.cloudflare.com:53?transport=udp',
+              'turn:turn.cloudflare.com:53/relay',
+              'turn:turn.cloudflare.com:3478?transport=udp',
+              'turns:turn.cloudflare.com:5349?transport=tcp',
+              '',
+            ],
+            username: 'cf_user',
+            credential: 'cf_cred',
+          },
+          { urls: 'turn:only-53.example.com:53?transport=tcp', username: 'x', credential: 'y' },
+          { urls: [] },
+          { urls: '   ' },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      turn: { keyId: 'turn_key_1', apiToken: 'secret_turn_token_never_leak' },
+    });
+    await core.ready;
+
+    // 1. Unbound socket is rejected without calling TURN API
+    const unbound = makeMockSocket();
+    const hUnbound = core.onConnection(unbound.sock, '127.0.0.1');
+    hUnbound.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
+    assert.equal(unbound.sent[0]?.type, 'error');
+    assert.equal(fetchCalls, 0);
+
+    // Join room TURN1 with two users
+    const c1 = makeMockSocket();
+    const h1 = core.onConnection(c1.sock, '127.0.0.1');
+    h1.onMessage(
+      JSON.stringify({
+        type: 'room:join',
+        code: 'TURN1',
+        user: { id: 'u_turn_1', name: 'Alice' },
+      })
+    );
+    await waitForMessage(c1.sent, (m) => m.type === 'room:joined');
+
+    const c2 = makeMockSocket();
+    const h2 = core.onConnection(c2.sock, '127.0.0.2');
+    h2.onMessage(
+      JSON.stringify({
+        type: 'room:join',
+        code: 'TURN1',
+        user: { id: 'u_turn_2', name: 'Bob' },
+      })
+    );
+    await waitForMessage(c2.sent, (m) => m.type === 'room:joined');
+
+    // Socket bound to TURN1 requesting ice for wrong room TURN2 is rejected
+    h1.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN2' }));
+    assert.equal(c1.sent.at(-1)?.type, 'error');
+    assert.equal(fetchCalls, 0);
+
+    // 2. Concurrent requests coalesce into 1 TURN fetch, strip :53, keep :5349, never leak apiToken
+    holdFetchResolve = () => {};
+    h1.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
+    h2.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
+
+    const ice1 = await waitForMessage(c1.sent, (m) => m.type === 'room:voice_ice');
+    const ice2 = await waitForMessage(c2.sent, (m) => m.type === 'room:voice_ice');
+    assert.equal(fetchCalls, 1);
+    assert.equal(ice1.mode, 'mesh');
+    assert.equal(JSON.stringify(ice1).includes('secret_turn_token_never_leak'), false);
+
+    const servers = ice1.iceServers as Array<{ urls: string | string[]; username?: string }>;
+    assert.equal(servers[0].urls, 'stun:stun.cloudflare.com:3478');
+    assert.equal(servers[1].urls, 'stun:stun.l.google.com:19302');
+    assert.equal(servers[2].urls, 'stun:stun1.l.google.com:19302');
+    assert.equal(servers.length, 4);
+    assert.deepEqual(servers[3].urls, [
+      'turn:turn.cloudflare.com:3478?transport=udp',
+      'turns:turn.cloudflare.com:5349?transport=tcp',
+    ]);
+    assert.deepEqual(ice2.iceServers, ice1.iceServers);
+
+    // 3. Subsequent request hits in-memory cache (still fetchCalls === 1)
+    c1.sent.length = 0;
+    h1.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
+    const iceCached = await waitForMessage(c1.sent, (m) => m.type === 'room:voice_ice');
+    assert.equal(fetchCalls, 1);
+    assert.deepEqual(iceCached.iceServers, ice1.iceServers);
+
+    // 4. Refresh triggers when < 1h (3_600_000ms) remains, and closed socket skips send
+    const origNow = Date.now;
+    const baseNow = origNow();
+    Date.now = () => baseNow + 11_000_000; // >3h elapsed of 4h TTL -> <1h remaining
+    try {
+      c1.sent.length = 0;
+      h1.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
+      await waitForMessage(c1.sent, (m) => m.type === 'room:voice_ice');
+      assert.equal(fetchCalls, 2);
+
+      // Socket closes mid-flight -> must not send
+      Date.now = () => baseNow + 25_000_000;
+      c2.sent.length = 0;
+      holdFetchResolve = () => {};
+      h2.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
+      c2.sock.close();
+      await new Promise((r) => setTimeout(r, 45));
+      assert.equal(c2.sent.length, 0);
+      assert.equal(fetchCalls, 3);
+    } finally {
+      Date.now = origNow;
+    }
+
+    core.closeAll();
+
+    // 5. Separate core with failing fetch falls back cleanly to base STUN servers only
+    fetchMode = 'fail';
+    const failCore = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      turn: { keyId: 'turn_key_1', apiToken: 'secret_turn_token_never_leak' },
+      sfu: { appId: 'app_1', appSecret: 'sec_1' },
+    });
+    await failCore.ready;
+    const cFail = makeMockSocket();
+    const hFail = failCore.onConnection(cFail.sock, '127.0.0.1');
+    hFail.onMessage(
+      JSON.stringify({
+        type: 'room:join',
+        code: 'FAIL1',
+        user: { id: 'u_fail_1', name: 'FailTester' },
+      })
+    );
+    await waitForMessage(cFail.sent, (m) => m.type === 'room:joined');
+    hFail.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'FAIL1' }));
+    const iceFail = await waitForMessage(cFail.sent, (m) => m.type === 'room:voice_ice');
+    assert.equal(iceFail.mode, 'sfu');
+    assert.deepEqual(iceFail.iceServers, [
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ]);
+    failCore.closeAll();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('room:sfu isolates channels, ignores spoofed sessionId, maps pulled tracks, and drops sessions on switch/disconnect', async () => {
+  const origFetch = globalThis.fetch;
+  let sessionSeq = 0;
+  const sfuCalls: Array<{ url: string; method: string; body: unknown }> = [];
+
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method || 'GET').toUpperCase();
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    assert.equal((init?.headers as Record<string, string>)?.Authorization, 'Bearer sfu_secret_never_leak');
+    sfuCalls.push({ url, method, body });
+
+    if (url.endsWith('/sessions/new')) {
+      sessionSeq += 1;
+      return new Response(JSON.stringify({ sessionId: `cf_sess_${sessionSeq}` }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    if (url.endsWith('/tracks/new')) {
+      const tracksReq = (body?.tracks || []) as Array<{
+        location: string;
+        mid?: string;
+        trackName?: string;
+        sessionId?: string;
+      }>;
+      if (tracksReq[0]?.location === 'local') {
+        return new Response(
+          JSON.stringify({
+            sessionDescription: { type: 'answer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' },
+            tracks: tracksReq.map((t) => ({ trackName: t.trackName })),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          requiresImmediateRenegotiation: true,
+          sessionDescription: { type: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' },
+          tracks: tracksReq.map((t, idx) => ({
+            mid: `remote_mid_${idx + 1}`,
+            sessionId: t.sessionId,
+            trackName: t.trackName,
+          })),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (url.endsWith('/renegotiate')) {
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
+    if (url.endsWith('/tracks/close')) {
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      sfu: { appId: 'sfu_app_1', appSecret: 'sfu_secret_never_leak' },
+    });
+    await core.ready;
+
+    // 4-player room (2 wolves, 1 seer, 1 villager) so we can start match in Night phase
+    const specs = [
+      { id: 'w1', name: 'Wolf1' },
+      { id: 'w2', name: 'Wolf2' },
+      { id: 'v1', name: 'Villager1' },
+      { id: 'g1', name: 'Ghost1' },
+    ];
+    const clients = specs.map((u) => {
+      const m = makeMockSocket();
+      const h = core.onConnection(m.sock, '127.0.0.1');
+      return { ...u, ...m, h };
+    });
+
+    for (const c of clients) {
+      c.h.onMessage(
+        JSON.stringify({
+          type: 'room:join',
+          code: 'SFU1',
+          user: { id: c.id, name: c.name },
+          villageSize: 6,
+        })
+      );
+      await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+    }
+
+    // Start match in Night phase with explicit customRoles (w1/w2 wolves, v1/g1 villagers) and kill g1 so g1 -> ghost
+    const started = core.roomManager.startMatch('SFU1', 'w1', {
+      now: Date.now(),
+      customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'seer', g1: 'villager' },
+    });
+    assert.equal(started.ok, true);
+    const match = core.roomManager.getMatchState('SFU1')!;
+    assert.equal(match.phase, 'night');
+    const ghostPlayer = match.players.find((p) => p.id === 'g1')!;
+    ghostPlayer.isAlive = false;
+
+    // All players join voice (server assigns w1/w2 -> 'wolf', g1 -> 'ghost', v1 -> 'living')
+    for (const c of clients) {
+      c.h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'SFU1' }));
+    }
+
+    // Living villager v1 at night MUST be rejected by night silence guard on room:sfu
+    clients[2].sent.length = 0;
+    clients[2].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 'v1_night',
+        op: 'session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    const v1NightRes = await waitForMessage(clients[2].sent, (m) => m.reqId === 'v1_night');
+    assert.equal(v1NightRes.ok, false);
+    assert.equal(sfuCalls.length, 0);
+
+    // 1. Spoofed client sessionId is ignored on op:'session' for w1, w2, and g1
+    clients[0].sent.length = 0;
+    clients[0].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 's_w1',
+        op: 'session',
+        sessionId: 'evil_spoofed_session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    const w1Sess = await waitForMessage(clients[0].sent, (m) => m.reqId === 's_w1');
+    assert.equal(w1Sess.ok, true);
+    assert.equal(sfuCalls.some((c) => c.url.includes('evil_spoofed_session')), false);
+    assert.equal(sfuCalls.some((c) => c.url.includes('/sessions/cf_sess_1/tracks/new')), true);
+    assert.equal(JSON.stringify(w1Sess).includes('sfu_secret_never_leak'), false);
+
+    clients[1].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 's_w2',
+        op: 'session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    await waitForMessage(clients[1].sent, (m) => m.reqId === 's_w2');
+
+    clients[3].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 's_g1',
+        op: 'session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    await waitForMessage(clients[3].sent, (m) => m.reqId === 's_g1');
+
+    // 2. Ghost g1 trying to pull night wolf w1 MUST be filtered (tracks: [], 0 upstream pull calls)
+    const callsBeforeBlockedPull = sfuCalls.length;
+    clients[3].sent.length = 0;
+    clients[3].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 'g_pull_wolf',
+        op: 'pull',
+        userIds: ['w1', 'w2'],
+      })
+    );
+    const ghostPullRes = await waitForMessage(clients[3].sent, (m) => m.reqId === 'g_pull_wolf');
+    assert.equal(ghostPullRes.ok, true);
+    assert.deepEqual(ghostPullRes.tracks, []);
+    assert.equal(sfuCalls.length, callsBeforeBlockedPull);
+
+    // 3. Valid same-channel pull: wolf w1 pulls w2 (plus tries unauthorized g1 -> g1 stripped, w2 mapped!)
+    clients[0].sent.length = 0;
+    clients[0].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 'w1_pull',
+        op: 'pull',
+        userIds: ['w2', 'g1'],
+      })
+    );
+    const w1PullRes = await waitForMessage(clients[0].sent, (m) => m.reqId === 'w1_pull');
+    assert.equal(w1PullRes.ok, true);
+    assert.equal(w1PullRes.requiresImmediateRenegotiation, true);
+    assert.deepEqual(w1PullRes.tracks, [{ userId: 'w2', mid: 'remote_mid_1' }]);
+
+    // Renegotiate succeeds cleanly
+    clients[0].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 'w1_reneg',
+        op: 'renegotiate',
+        sdp: { type: 'answer', sdp: 'v=0\r\n' },
+      })
+    );
+    const renegRes = await waitForMessage(clients[0].sent, (m) => m.reqId === 'w1_reneg');
+    assert.equal(renegRes.ok, true);
+
+    // Switch to Day: v1 can create recv-only session (no sdp/mid); wolves switch wolf->living dropping old wolf SFU session!
+    match.phase = 'day_discussion';
+    clients[0].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'SFU1' })); // w1 wolf -> living
+    clients[2].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'SFU1' })); // v1 living
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(
+      sfuCalls.some(
+        (c) =>
+          c.url.includes('/sessions/cf_sess_1/tracks/close') &&
+          c.method === 'PUT' &&
+          (c.body as { force?: boolean })?.force === true
+      ),
+      true
+    );
+
+    // Living v1 creates recvonly SFU session (no sdp/mid) and cannot pull disconnected/old-channel w2
+    clients[2].sent.length = 0;
+    clients[2].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 'v1_recv',
+        op: 'session',
+      })
+    );
+    const v1RecvRes = await waitForMessage(clients[2].sent, (m) => m.reqId === 'v1_recv');
+    assert.equal(v1RecvRes.ok, true);
+    assert.equal(v1RecvRes.sdp, undefined);
+
+    // 4. Disconnect w2 drops cf_sess_2 via tracks/close
+    const closeCallsBefore = sfuCalls.filter((c) => c.url.endsWith('/tracks/close')).length;
+    clients[1].h.onClose();
+    await new Promise((r) => setTimeout(r, 20));
+    const closeCallsAfter = sfuCalls.filter((c) => c.url.endsWith('/tracks/close')).length;
+    assert.equal(closeCallsAfter > closeCallsBefore, true);
+
+    // Living v1 pulling ghost g1 in Day is ALSO blocked
+    clients[2].sent.length = 0;
+    clients[2].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFU1',
+        reqId: 'v1_pull_g1',
+        op: 'pull',
+        userIds: ['g1', 'w2'],
+      })
+    );
+    const v1PullRes = await waitForMessage(clients[2].sent, (m) => m.reqId === 'v1_pull_g1');
+    assert.equal(v1PullRes.ok, true);
+    assert.deepEqual(v1PullRes.tracks, []);
+
+    core.closeAll();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

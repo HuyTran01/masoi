@@ -1,4 +1,4 @@
-import { realtimeClient, type ServerWsEvent } from './realtimeClient';
+import { normalizeClientCode, realtimeClient, type ServerWsEvent } from './realtimeClient';
 
 export type VoiceChannelKind = 'living' | 'ghost' | 'wolf';
 
@@ -10,10 +10,63 @@ export interface VoicePeerInfo {
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
 };
+
+export async function fetchVoiceIceConfig(
+  roomCode: string,
+  timeoutMs = 2000,
+  onCancel?: (cancel: () => void) => void
+): Promise<{ mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }> {
+  const defaultIce = RTC_CONFIG.iceServers ?? [];
+  const normalizedRoom = normalizeClientCode(roomCode);
+  if (
+    !normalizedRoom ||
+    realtimeClient.getTransportMode() !== 'ws' ||
+    realtimeClient.getStatus() !== 'connected'
+  ) {
+    return { mode: 'mesh', iceServers: defaultIce };
+  }
+
+  let unsubIce: (() => void) | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    let settled = false;
+    let finish!: (res: { mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }) => void;
+    const icePromise = new Promise<{ mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }>(
+      (resolve) => {
+        finish = (res) => {
+          if (settled) return;
+          settled = true;
+          resolve(res);
+        };
+      }
+    );
+    onCancel?.(() => finish({ mode: 'mesh', iceServers: defaultIce }));
+    unsubIce = realtimeClient.subscribe((evt) => {
+      if (evt.type === 'room:voice_ice' && normalizeClientCode(evt.code) === normalizedRoom) {
+        const mode: 'sfu' | 'mesh' = evt.mode === 'sfu' ? 'sfu' : 'mesh';
+        const iceServers =
+          Array.isArray(evt.iceServers) && evt.iceServers.length > 0
+            ? evt.iceServers
+            : defaultIce;
+        finish({ mode, iceServers });
+      }
+    });
+    if (!realtimeClient.requestVoiceIce(roomCode)) {
+      finish({ mode: 'mesh', iceServers: defaultIce });
+    } else if (!settled) {
+      timeoutId = setTimeout(() => finish({ mode: 'mesh', iceServers: defaultIce }), timeoutMs);
+    }
+    return await icePromise;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    if (unsubIce) unsubIce();
+  }
+}
 
 /**
  * Lightweight WebRTC P2P voice mesh scoped strictly to a server-verified voice channel
@@ -30,6 +83,9 @@ export class RoomVoiceMesh {
   private unsubscribeWs: (() => void) | null = null;
   private onPeersChange?: (peers: VoicePeerInfo[]) => void;
   private activePeers = new Map<string, VoicePeerInfo>();
+  private rtcConfig: RTCConfiguration = RTC_CONFIG;
+  private hasInitialIceServers = false;
+  private abortIceWait: (() => void) | null = null;
   private closed = false;
 
   constructor(options: {
@@ -37,16 +93,31 @@ export class RoomVoiceMesh {
     localUserId: string;
     channel: VoiceChannelKind;
     onPeersChange?: (peers: VoicePeerInfo[]) => void;
+    initialIceServers?: RTCIceServer[];
   }) {
     this.roomCode = options.roomCode;
     this.localUserId = options.localUserId;
     this.channel = options.channel;
     this.onPeersChange = options.onPeersChange;
+    if (Array.isArray(options.initialIceServers) && options.initialIceServers.length > 0) {
+      this.rtcConfig = { iceServers: options.initialIceServers };
+      this.hasInitialIceServers = true;
+    }
   }
 
   async start(stream: MediaStream | null): Promise<void> {
     if (this.closed) return;
     this.localStream = stream;
+    if (!this.hasInitialIceServers) {
+      const { iceServers } = await fetchVoiceIceConfig(this.roomCode, 2000, (cancel) => {
+        this.abortIceWait = cancel;
+      });
+      this.abortIceWait = null;
+      if (!this.closed && iceServers.length > 0) {
+        this.rtcConfig = { iceServers };
+      }
+    }
+    if (this.closed) return;
     this.unsubscribeWs = realtimeClient.subscribe((evt) => this.handleWsEvent(evt));
     realtimeClient.joinVoiceChannel(this.roomCode, this.channel);
   }
@@ -111,7 +182,7 @@ export class RoomVoiceMesh {
     const existing = this.peers.get(remoteUserId);
     if (existing) return existing;
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection(this.rtcConfig);
     this.peers.set(remoteUserId, pc);
 
     if (this.localStream) {
@@ -219,6 +290,7 @@ export class RoomVoiceMesh {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    this.abortIceWait?.();
     realtimeClient.leaveVoiceChannel(this.roomCode);
     if (this.unsubscribeWs) {
       this.unsubscribeWs();
