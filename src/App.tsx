@@ -4085,6 +4085,14 @@ export default function App() {
           }
         } else if (me.roleId === 'witch' && currentNightStep?.key === 'witch') {
           if (targetId === me.id) return;
+          if (targetId === witchHealTargetTonightId) {
+            showActionWarning(
+              lang === 'vi'
+                ? '🧪 Không thể vừa cứu vừa đầu độc cùng một người!'
+                : '🧪 You cannot heal and poison the same player!'
+            );
+            return;
+          }
           if (!me.hasUsedPoison) {
             sound.playWitchCauldron();
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
@@ -4176,6 +4184,7 @@ export default function App() {
       hasInspectedTonight,
       wolfPupFrenzy,
       tonightWolfVictimId,
+      witchHealTargetTonightId,
       witchPoisonTargetId,
       cupidLovers,
       round,
@@ -5983,7 +5992,7 @@ export default function App() {
 
       {/* 3. PLAYING HUD (Streamlined Perimeter + Single-Focus Action Console + Unified Bottom Dock) */}
       {shellState !== 'title' && (
-        <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-1.5 sm:p-3">
+        <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-1.5 pb-[72px] sm:p-3">
           {/* TOP PERIMETER BAR */}
           <GameTopHud
             lang={lang}
@@ -6085,6 +6094,14 @@ export default function App() {
                   handleAdvanceNightStep();
                 }}
                 onSelectWitchHealTarget={(victimId) => {
+                  if (victimId && victimId === witchPoisonTargetId) {
+                    showActionWarning(
+                      lang === 'vi'
+                        ? '🧪 Không thể vừa cứu vừa đầu độc cùng một người!'
+                        : '🧪 You cannot heal and poison the same player!'
+                    );
+                    return;
+                  }
                   sound.playWitchCauldron();
                   setWitchHealTargetTonightId(victimId);
                   if (gameMode === 'online') {
@@ -6297,8 +6314,8 @@ export default function App() {
                 data-testid="virtual-dpad"
                 className={`lg:hidden fixed ${
                   isDockCollapsed
-                    ? 'bottom-16 right-2 sm:right-auto sm:bottom-20 sm:left-3'
-                    : 'bottom-36 right-2 sm:right-auto sm:bottom-32 sm:left-3'
+                    ? 'bottom-[136px] right-2 sm:right-auto sm:bottom-20 sm:left-3'
+                    : 'bottom-[216px] right-2 sm:right-auto sm:bottom-32 sm:left-3'
                 } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg`}
               >
                 <span className="text-[10px] font-mono uppercase text-[#f2be6b] font-bold leading-tight">

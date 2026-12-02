@@ -231,8 +231,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const currentHatMeta = AGROU_HATS.find((h) => h.id === avatarConfig.hat);
   const currentTitleMeta = AGROU_TITLES.find((ti) => ti.id === avatarConfig.titleId);
 
+  // shortcut: Netlify free-tier badge (~64px, bottom-right) can't be hidden; reserve space on phones. Remove if plan upgraded or host moved.
   return (
-    <div className="fixed inset-0 z-[45] pointer-events-none flex flex-col justify-between p-2 sm:p-4">
+    <div className="fixed inset-0 z-[45] pointer-events-none flex flex-col justify-between p-2 pb-[72px] sm:p-4">
       {/* Top Bar: Carved-Wood Profile + Quick Utilities */}
       <div className="flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
