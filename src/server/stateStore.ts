@@ -5,7 +5,7 @@ import type { DatabaseAccountRecord } from './auth.ts';
 import { readAccountsDb, writeAccountsDb } from './auth.ts';
 
 export interface StateStore {
-  readonly kind: 'memory' | 'local-node' | 'netlify-blobs';
+  readonly kind: 'memory' | 'local-node' | 'netlify-blobs' | 'durable-object';
   getJSON<T>(key: string): Promise<T | null>;
   setJSON<T>(key: string, value: T): Promise<void>;
   setJSONIfNew<T>(key: string, value: T): Promise<boolean>;

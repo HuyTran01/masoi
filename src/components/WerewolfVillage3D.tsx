@@ -3436,7 +3436,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           const dtPose = nowMs - st.lastPoseSentAt;
           const needsKeepalive = nextPose.isRoaming && dtPose >= 2000;
 
-          if (stateFlipped || (movedSignificantly && dtPose >= 80) || needsKeepalive) {
+          if (stateFlipped || (movedSignificantly && dtPose >= 150) || needsKeepalive) {
             st.lastPoseSentAt = nowMs;
             st.lastSentPose = nextPose;
             st.onLocalPlayerPose(nextPose);

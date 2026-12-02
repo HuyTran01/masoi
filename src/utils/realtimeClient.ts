@@ -70,7 +70,7 @@ export type ServerWsEvent =
   | { type: 'gm:host_state'; room: GMRoomHostState }
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; code?: string };
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: 'connecting' | 'connected' | 'disconnected') => void;
@@ -92,6 +92,11 @@ type ActiveGmSub =
 
 const ROOM_POLL_MS = 1000;
 const GM_POLL_MS = 1500;
+const WS_PING_INTERVAL_MS = 25_000;
+const SERVER_FULL_RECONNECT_MS = 60_000;
+const HTTP_QUOTA_BACKOFF_MS = 30_000;
+const SERVER_FULL_DEFAULT_MESSAGE = 'Máy chủ đầy (tối đa 60 người), thử lại sau ít phút.';
+const QUOTA_EXCEEDED_MESSAGE = 'Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.';
 // shortcut: HTTP fallback is permanent for the session; 8s tolerates slow/CPU-busy first loads. Add periodic WS re-probe if users still get stuck on HTTP.
 const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 8000;
 
@@ -134,6 +139,7 @@ class WerewolfRealtimeClient {
   private pendingQueue: Array<Record<string, unknown>> = [];
   private reconnectTimer: number | null = null;
   private wsOpenTimer: number | null = null;
+  private wsPingTimer: number | null = null;
   private reconnectAttempt = 0;
   private hasConnectedOnce = false;
 
@@ -165,6 +171,8 @@ class WerewolfRealtimeClient {
 
   private gmPollTimer: number | null = null;
   private gmPollInFlight = false;
+  private httpBackoffActive = false;
+  private quotaErrorEmitted = false;
   private visibilityBound = false;
 
   getStatus() {
@@ -208,8 +216,28 @@ class WerewolfRealtimeClient {
     }
   }
 
+  private clearWsPingTimer() {
+    if (this.wsPingTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.wsPingTimer);
+      this.wsPingTimer = null;
+    }
+  }
+
+  private startWsPingTimer(socket: WebSocket) {
+    this.clearWsPingTimer();
+    if (typeof window === 'undefined') return;
+    this.wsPingTimer = window.setInterval(() => {
+      if (this.ws === socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'ping' }));
+      } else {
+        this.clearWsPingTimer();
+      }
+    }, WS_PING_INTERVAL_MS);
+  }
+
   private switchToHttpTransport() {
     this.clearWsOpenTimer();
+    this.clearWsPingTimer();
     if (this.reconnectTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -269,6 +297,9 @@ class WerewolfRealtimeClient {
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
     ) {
+      if (this.ws.readyState === WebSocket.OPEN && this.wsPingTimer === null) {
+        this.startWsPingTimer(this.ws);
+      }
       return;
     }
 
@@ -279,12 +310,17 @@ class WerewolfRealtimeClient {
     try {
       const socket = new WebSocket(url);
       this.ws = socket;
+      let serverFullNotified = false;
 
       if (!this.hasConnectedOnce) {
         this.clearWsOpenTimer();
         this.wsOpenTimer = window.setTimeout(() => {
           this.wsOpenTimer = null;
-          if (!this.hasConnectedOnce && socket.readyState !== WebSocket.OPEN) {
+          if (
+            !this.hasConnectedOnce &&
+            !serverFullNotified &&
+            socket.readyState !== WebSocket.OPEN
+          ) {
             this.switchToHttpTransport();
           }
         }, WS_INITIAL_HANDSHAKE_TIMEOUT_MS);
@@ -297,6 +333,7 @@ class WerewolfRealtimeClient {
         this.reconnectAttempt = 0;
         this.setTransportMode('ws');
         this.setStatus('connected');
+        this.startWsPingTimer(socket);
         if (this.activePresenceIdentity && socket.readyState === WebSocket.OPEN) {
           socket.send(
             JSON.stringify({
@@ -379,6 +416,8 @@ class WerewolfRealtimeClient {
               this.stopRoomHttpPolling();
             }
             this.launchedMatchIds.delete(normalizeClientCode(data.code));
+          } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
+            serverFullNotified = true;
           }
           this.emit(data);
         } catch {
@@ -386,10 +425,25 @@ class WerewolfRealtimeClient {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (closeEvt) => {
         this.clearWsOpenTimer();
         if (this.ws === socket) {
           this.ws = null;
+          this.clearWsPingTimer();
+        }
+        if (closeEvt.code === 4001 || serverFullNotified) {
+          if (!serverFullNotified) {
+            this.emit({
+              type: 'error',
+              code: 'SERVER_FULL',
+              message: SERVER_FULL_DEFAULT_MESSAGE,
+            });
+          }
+          this.setStatus('disconnected');
+          if (this.listeners.size > 0) {
+            this.scheduleReconnect(SERVER_FULL_RECONNECT_MS);
+          }
+          return;
         }
         // On platforms without WebSocket upgrade (e.g., Netlify), switch to HTTP immediately with zero spam
         if (!this.hasConnectedOnce) {
@@ -403,11 +457,12 @@ class WerewolfRealtimeClient {
       };
 
       socket.onerror = () => {
-        if (!this.hasConnectedOnce) {
+        if (!this.hasConnectedOnce && !serverFullNotified) {
           this.switchToHttpTransport();
         }
       };
     } catch {
+      this.clearWsPingTimer();
       if (!this.hasConnectedOnce) {
         this.switchToHttpTransport();
       } else {
@@ -417,10 +472,13 @@ class WerewolfRealtimeClient {
     }
   }
 
-  private scheduleReconnect() {
+  private scheduleReconnect(delayOverrideMs?: number) {
     if (typeof window === 'undefined' || this.reconnectTimer !== null) return;
     if (this.transportMode === 'http') return;
-    const delay = Math.min(8000, 600 * Math.pow(1.6, this.reconnectAttempt));
+    const delay =
+      typeof delayOverrideMs === 'number'
+        ? delayOverrideMs
+        : Math.min(8000, 600 * Math.pow(1.6, this.reconnectAttempt));
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -446,6 +504,7 @@ class WerewolfRealtimeClient {
       this.reconnectTimer = null;
     }
     this.clearWsOpenTimer();
+    this.clearWsPingTimer();
     this.reconnectAttempt = 0;
     if (this.ws) {
       try {
@@ -468,6 +527,7 @@ class WerewolfRealtimeClient {
       if (this.listeners.size === 0) {
         this.stopRoomHttpPolling();
         this.stopGmHttpPolling();
+        this.clearWsPingTimer();
       }
     };
   }
@@ -503,6 +563,35 @@ class WerewolfRealtimeClient {
     saveCachedPlayerSecret(code, userId, secret);
   }
 
+  private handleHttpQuotaResponse(status: number): boolean {
+    if (status === 429 || status === 503) {
+      const wasBackedOff = this.httpBackoffActive;
+      this.httpBackoffActive = true;
+      if (!wasBackedOff) {
+        if (this.roomPollTimer !== null) this.startRoomHttpPolling();
+        if (this.gmPollTimer !== null) this.startGmHttpPolling(false);
+      }
+      if (!this.quotaErrorEmitted) {
+        this.quotaErrorEmitted = true;
+        this.emit({
+          type: 'error',
+          code: 'QUOTA_EXCEEDED',
+          message: QUOTA_EXCEEDED_MESSAGE,
+        });
+      }
+      return true;
+    }
+    if (status === 200) {
+      this.quotaErrorEmitted = false;
+      if (this.httpBackoffActive) {
+        this.httpBackoffActive = false;
+        if (this.roomPollTimer !== null) this.startRoomHttpPolling();
+        if (this.gmPollTimer !== null) this.startGmHttpPolling(false);
+      }
+    }
+    return false;
+  }
+
   private stopRoomHttpPolling() {
     if (this.roomPollTimer !== null && typeof window !== 'undefined') {
       window.clearInterval(this.roomPollTimer);
@@ -513,10 +602,11 @@ class WerewolfRealtimeClient {
   private startRoomHttpPolling() {
     if (typeof window === 'undefined') return;
     this.stopRoomHttpPolling();
+    const intervalMs = this.httpBackoffActive ? HTTP_QUOTA_BACKOFF_MS : ROOM_POLL_MS;
     this.roomPollTimer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void this.pollOnlineRoomOnce();
-    }, ROOM_POLL_MS);
+    }, intervalMs);
   }
 
   private applyHttpRoomPayload(data: {
@@ -613,6 +703,7 @@ class WerewolfRealtimeClient {
           headers,
           body: JSON.stringify(params),
         });
+        if (this.handleHttpQuotaResponse(res.status)) return;
         const data = await res.json();
         if (!data?.ok) {
           this.emit({ type: 'error', message: data?.error || 'Không thể tham gia phòng.' });
@@ -657,6 +748,7 @@ class WerewolfRealtimeClient {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/state?${qs.toString()}`, {
         headers: { 'x-room-player-secret': secret },
       });
+      if (this.handleHttpQuotaResponse(res.status)) return;
       const data = await res.json();
       if (data?.kicked) {
         this.stopRoomHttpPolling();
@@ -719,6 +811,7 @@ class WerewolfRealtimeClient {
         },
         body: JSON.stringify({ userId, action, ...extra }),
       });
+      if (this.handleHttpQuotaResponse(res.status)) return;
       const data = await res.json();
       if (!data?.ok) {
         if (res.status === 404 || data?.roomClosed) {
@@ -754,6 +847,7 @@ class WerewolfRealtimeClient {
   private async requestRoomListHttp(): Promise<void> {
     try {
       const res = await fetch('/api/rooms');
+      if (this.handleHttpQuotaResponse(res.status)) return;
       const data = await res.json();
       if (data?.ok && Array.isArray(data.rooms)) {
         this.emit({ type: 'room:list', rooms: data.rooms });
@@ -770,14 +864,15 @@ class WerewolfRealtimeClient {
     }
   }
 
-  private startGmHttpPolling() {
+  private startGmHttpPolling(immediate = true) {
     if (typeof window === 'undefined') return;
     this.stopGmHttpPolling();
-    void this.pollGMRoomOnce();
+    if (immediate) void this.pollGMRoomOnce();
+    const intervalMs = this.httpBackoffActive ? HTTP_QUOTA_BACKOFF_MS : GM_POLL_MS;
     this.gmPollTimer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void this.pollGMRoomOnce();
-    }, GM_POLL_MS);
+    }, intervalMs);
   }
 
   private async pollGMRoomOnce(): Promise<void> {
@@ -789,6 +884,7 @@ class WerewolfRealtimeClient {
         const headers: Record<string, string> = {};
         if (sub.hostSecret) headers['x-gm-host-secret'] = sub.hostSecret;
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(sub.code)}/host`, { headers });
+        if (this.handleHttpQuotaResponse(res.status)) return;
         const data = await res.json();
         if (data?.ok && data.room) {
           this.emit({ type: 'gm:host_state', room: data.room });
@@ -800,6 +896,7 @@ class WerewolfRealtimeClient {
           `/api/gm-rooms/${encodeURIComponent(sub.code)}/player/${encodeURIComponent(sub.userId)}`,
           { headers }
         );
+        if (this.handleHttpQuotaResponse(res.status)) return;
         const data = await res.json();
         if (data?.ok && data.view) {
           this.emit({ type: 'gm:player_state', view: data.view });

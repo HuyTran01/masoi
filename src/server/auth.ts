@@ -199,7 +199,7 @@ export function normalizeAccountRecord(acc: DatabaseAccountRecord): DatabaseAcco
 
 const SCRYPT_KEYLEN = 64;
 const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
-const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+let ephemeralFallbackSecret: string | null = null;
 
 function readAuthEnv(key: string): string | undefined {
   const netlifyEnv = (
@@ -218,7 +218,8 @@ function getSessionSecret(overrideSecret?: string): string {
   if (envSecret && envSecret.length >= 16) {
     return envSecret;
   }
-  return EPHEMERAL_FALLBACK_SECRET;
+  ephemeralFallbackSecret ??= crypto.randomBytes(32).toString('hex');
+  return ephemeralFallbackSecret;
 }
 
 const clusterSecretCache = new WeakMap<StateStore, string>();

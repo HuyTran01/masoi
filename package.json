@@ -9,8 +9,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/rules.test.ts src/game/fpvCamera.test.ts src/game/agrouMechanics.test.ts src/game/smartAI.test.ts src/utils/sound.test.ts src/server/auth.test.ts src/server/gmRooms.test.ts src/server/realtimeRooms.test.ts src/server/onlineMatchEngine.test.ts src/server/netlifyApi.test.ts src/server/playtestSim.test.ts"
+    "lint": "tsc --noEmit && tsc --noEmit -p worker",
+    "cf:dev": "vite build && wrangler dev --port 3101",
+    "cf:deploy": "vite build && wrangler deploy",
+    "test": "tsx --test src/game/rules.test.ts src/game/fpvCamera.test.ts src/game/agrouMechanics.test.ts src/game/smartAI.test.ts src/utils/sound.test.ts src/server/auth.test.ts src/server/gmRooms.test.ts src/server/realtimeRooms.test.ts src/server/onlineMatchEngine.test.ts src/server/netlifyApi.test.ts src/server/playtestSim.test.ts src/server/doStateStore.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -43,6 +45,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.170.0"
   }
 }

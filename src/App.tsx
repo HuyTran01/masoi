@@ -1671,6 +1671,13 @@ export default function App() {
     return () => window.clearTimeout(tid);
   }, [roomStatusNotice]);
 
+  const showServerLimitNotice = useCallback((message: string) => {
+    const text = `⚠️ ${message}`;
+    setRoomStatusNotice((prev) =>
+      prev?.tone === 'closed' && prev.text === text ? prev : { tone: 'closed', text }
+    );
+  }, []);
+
   // Identify live presence to server via WS + periodic HTTP heartbeat fallback
   useEffect(() => {
     if (!currentUser.id) return;
@@ -1702,7 +1709,11 @@ export default function App() {
     realtimeClient.identifyPresence(identity);
     void refreshFriendsOverview();
 
+    const isWsConnected = () =>
+      realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected';
+
     const sendHttpHeartbeat = async () => {
+      if (isWsConnected()) return;
       try {
         await fetch('/api/presence/heartbeat', {
           method: 'POST',
@@ -1723,10 +1734,17 @@ export default function App() {
     };
     void sendHttpHeartbeat();
 
+    let tick = 0;
     const interval = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      void sendHttpHeartbeat();
-      void refreshFriendsOverview();
+      tick += 1;
+      const wsConnected = isWsConnected();
+      if (!wsConnected) {
+        void sendHttpHeartbeat();
+      }
+      if (!wsConnected || tick % 4 === 0) {
+        void refreshFriendsOverview();
+      }
     }, 25_000);
 
     return () => window.clearInterval(interval);
@@ -1767,6 +1785,11 @@ export default function App() {
           roomCode: evt.roomCode,
           sentAt: evt.sentAt,
         });
+      } else if (
+        evt.type === 'error' &&
+        (evt.code === 'SERVER_FULL' || evt.code === 'QUOTA_EXCEEDED')
+      ) {
+        showServerLimitNotice(evt.message);
       }
     });
 
@@ -1774,7 +1797,7 @@ export default function App() {
       if (refreshDebounce !== null) window.clearTimeout(refreshDebounce);
       unsub();
     };
-  }, [refreshFriendsOverview]);
+  }, [refreshFriendsOverview, showServerLimitNotice]);
 
   // Throw a Tomato / Rotten Egg / Rose / Water Prop in 3D (Purely visual & audio fun teasing — NO chat message spam)
   const handleThrowProp = useCallback(
@@ -5138,8 +5161,16 @@ export default function App() {
               ? 'Chủ phòng đã mời bạn ra khỏi phòng.'
               : 'You were removed from the room by the host.'),
         });
-      } else if (evt.type === 'error' && isOnlineSessionActive) {
-        setEventBanner(`⚠️ ${evt.message}`);
+      } else if (
+        evt.type === 'error' &&
+        (isOnlineSessionActive || evt.code === 'SERVER_FULL' || evt.code === 'QUOTA_EXCEEDED')
+      ) {
+        if (evt.code === 'SERVER_FULL' || evt.code === 'QUOTA_EXCEEDED') {
+          showServerLimitNotice(evt.message);
+        }
+        if (isOnlineSessionActive) {
+          setEventBanner(`⚠️ ${evt.message}`);
+        }
       }
     });
   }, [
@@ -5153,6 +5184,7 @@ export default function App() {
     mergeOnlineChatMessages,
     handleThrowProp,
     resetMatchUiState,
+    showServerLimitNotice,
   ]);
 
   // Send Chat Message (Strict Dead Ghost Isolation + Online Living Night Chat Lock!)

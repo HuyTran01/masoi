@@ -306,6 +306,9 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     realtimeClient.subscribeGMPlayer(roomCode, playerUid, activeToken || undefined);
 
     const pollInterval = window.setInterval(async () => {
+      if (realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected') {
+        return;
+      }
       try {
         const token =
           playerTokenRef.current || activeToken || loadStoredGMPlayerToken(roomCode, playerUid);
