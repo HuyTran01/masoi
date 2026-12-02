@@ -46,6 +46,7 @@ export type ServerWsEvent =
       channel: VoiceChannelKind;
       peers: Array<{ userId: string; name: string }>;
     }
+  | { type: 'room:voice_ice'; code: string; mode?: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }
   | {
       type: 'room:voice_signal';
       code: string;
@@ -1219,6 +1220,18 @@ class WerewolfRealtimeClient {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'room:voice_leave', code: cleanCode }));
     }
+  }
+
+  requestVoiceIce(code: string): boolean {
+    const cleanCode = normalizeClientCode(code);
+    if (!cleanCode || this.transportMode !== 'ws' || this.status !== 'connected') {
+      return false;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'room:voice_ice', code: cleanCode }));
+      return true;
+    }
+    return false;
   }
 
   sendVoiceSignal(

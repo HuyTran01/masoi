@@ -10,6 +10,7 @@ export interface VoicePeerInfo {
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
@@ -30,6 +31,8 @@ export class RoomVoiceMesh {
   private unsubscribeWs: (() => void) | null = null;
   private onPeersChange?: (peers: VoicePeerInfo[]) => void;
   private activePeers = new Map<string, VoicePeerInfo>();
+  private rtcConfig: RTCConfiguration = RTC_CONFIG;
+  private abortIceWait: (() => void) | null = null;
   private closed = false;
 
   constructor(options: {
@@ -47,6 +50,51 @@ export class RoomVoiceMesh {
   async start(stream: MediaStream | null): Promise<void> {
     if (this.closed) return;
     this.localStream = stream;
+    if (
+      realtimeClient.getTransportMode() === 'ws' &&
+      realtimeClient.getStatus() === 'connected'
+    ) {
+      const normalizeCode = (c: string) =>
+        c.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 16);
+      const normalizedRoom = normalizeCode(this.roomCode);
+      let unsubIce: (() => void) | null = null;
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      try {
+        let settled = false;
+        let finish!: (servers: RTCIceServer[] | null) => void;
+        const icePromise = new Promise<RTCIceServer[] | null>((resolve) => {
+          finish = (servers) => {
+            if (settled) return;
+            settled = true;
+            resolve(servers);
+          };
+        });
+        this.abortIceWait = () => finish(null);
+        unsubIce = realtimeClient.subscribe((evt) => {
+          if (evt.type === 'room:voice_ice' && normalizeCode(evt.code) === normalizedRoom) {
+            finish(
+              Array.isArray(evt.iceServers) && evt.iceServers.length > 0
+                ? evt.iceServers
+                : null
+            );
+          }
+        });
+        if (!realtimeClient.requestVoiceIce(this.roomCode)) {
+          finish(null);
+        } else if (!settled) {
+          timeoutId = setTimeout(() => finish(null), 2000);
+        }
+        const iceServers = await icePromise;
+        if (!this.closed && iceServers && iceServers.length > 0) {
+          this.rtcConfig = { iceServers };
+        }
+      } finally {
+        this.abortIceWait = null;
+        if (timeoutId !== null) clearTimeout(timeoutId);
+        if (unsubIce) unsubIce();
+      }
+    }
+    if (this.closed) return;
     this.unsubscribeWs = realtimeClient.subscribe((evt) => this.handleWsEvent(evt));
     realtimeClient.joinVoiceChannel(this.roomCode, this.channel);
   }
@@ -111,7 +159,7 @@ export class RoomVoiceMesh {
     const existing = this.peers.get(remoteUserId);
     if (existing) return existing;
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection(this.rtcConfig);
     this.peers.set(remoteUserId, pc);
 
     if (this.localStream) {
@@ -219,6 +267,7 @@ export class RoomVoiceMesh {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    this.abortIceWait?.();
     realtimeClient.leaveVoiceChannel(this.roomCode);
     if (this.unsubscribeWs) {
       this.unsubscribeWs();

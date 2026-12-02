@@ -108,9 +108,109 @@ const WS_CHAT_LIMIT = 15;
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 const textEncoder = new TextEncoder();
 
+export interface VoiceIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+const BASE_STUN_SERVERS: ReadonlyArray<VoiceIceServer> = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+const TURN_TTL_SEC = 14_400;
+const TURN_REFRESH_WINDOW_MS = 3_600_000;
+const PORT_53_REGEX = /:53(?:\/|\?|$)/;
+
+function sanitizeTurnIceServers(raw: unknown): VoiceIceServer[] {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : [];
+  const out: VoiceIceServer[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    let cleanUrls: string | string[] | null = null;
+    if (typeof obj.urls === 'string') {
+      const trimmed = obj.urls.trim();
+      if (trimmed && !PORT_53_REGEX.test(trimmed)) {
+        cleanUrls = trimmed;
+      }
+    } else if (Array.isArray(obj.urls)) {
+      const kept = obj.urls
+        .filter((u): u is string => typeof u === 'string')
+        .map((u) => u.trim())
+        .filter((u) => u.length > 0 && !PORT_53_REGEX.test(u));
+      if (kept.length > 0) {
+        cleanUrls = kept;
+      }
+    }
+    if (!cleanUrls) continue;
+    const entry: VoiceIceServer = { urls: cleanUrls };
+    if (typeof obj.username === 'string' && obj.username) {
+      entry.username = obj.username;
+    }
+    if (typeof obj.credential === 'string' && obj.credential) {
+      entry.credential = obj.credential;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
 export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandle {
   const maxConnections = opts.maxConnections ?? 60;
   const maxConnectionsPerIp = opts.maxConnectionsPerIp ?? 20;
+
+  // shortcut: shared TURN credential cached per hub instance, refresh <1h left; upgrade to per-user TURN credentials if revocation per user is needed
+  let cachedTurnServers: VoiceIceServer[] | null = null;
+  let cachedTurnExpiresAt = 0;
+  let inFlightTurnFetch: Promise<VoiceIceServer[]> | null = null;
+
+  async function getTurnIceServers(): Promise<VoiceIceServer[]> {
+    const turn = opts.turn;
+    if (!turn?.keyId || !turn?.apiToken) return [];
+    const now = Date.now();
+    if (cachedTurnServers && cachedTurnExpiresAt - now >= TURN_REFRESH_WINDOW_MS) {
+      return cachedTurnServers;
+    }
+    if (inFlightTurnFetch) {
+      return inFlightTurnFetch;
+    }
+
+    inFlightTurnFetch = (async () => {
+      try {
+        const res = await fetch(
+          `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(turn.keyId)}/credentials/generate-ice-servers`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${turn.apiToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ ttl: TURN_TTL_SEC }),
+            signal: AbortSignal.timeout(4000),
+          }
+        );
+        if (!res.ok) return [];
+        const data = (await res.json()) as { iceServers?: unknown };
+        const cleaned = sanitizeTurnIceServers(data?.iceServers);
+        cachedTurnServers = cleaned;
+        cachedTurnExpiresAt = Date.now() + TURN_TTL_SEC * 1000;
+        return cleaned;
+      } catch {
+        return [];
+      } finally {
+        inFlightTurnFetch = null;
+      }
+    })();
+
+    return inFlightTurnFetch;
+  }
+
+  async function resolveVoiceIceServers(): Promise<VoiceIceServer[]> {
+    const turnServers = await getTurnIceServers();
+    return [...BASE_STUN_SERVERS, ...turnServers];
+  }
 
   const roomManager = new RealtimeRoomManager({
     hostDisconnectGraceMs: opts.roomOptions?.hostDisconnectGraceMs,
@@ -938,6 +1038,24 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             signal: msg.signal,
           });
         }
+        return;
+      }
+
+      if (type === 'room:voice_ice') {
+        const code = normalizeRoomCode(String(msg.code || ''));
+        const meta = requireBoundSocket(ws, code);
+        if (!meta) return;
+        const mode = opts.sfu?.appId && opts.sfu?.appSecret ? 'sfu' : 'mesh';
+        void (async () => {
+          const iceServers = await resolveVoiceIceServers();
+          if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
+          sendJson(ws, {
+            type: 'room:voice_ice',
+            code,
+            mode,
+            iceServers,
+          });
+        })();
         return;
       }
 
