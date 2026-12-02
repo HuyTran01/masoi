@@ -14,7 +14,13 @@ import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
-import { RoomVoiceMesh, type VoiceChannelKind, type VoicePeerInfo } from '../utils/ghostVoiceMesh';
+import {
+  fetchVoiceIceConfig,
+  RoomVoiceMesh,
+  type VoiceChannelKind,
+  type VoicePeerInfo,
+} from '../utils/ghostVoiceMesh';
+import { SfuVoice } from '../utils/sfuVoice';
 import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 
 interface VoiceChatBarProps {
@@ -204,7 +210,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const [quickLineIdx, setQuickLineIdx] = useState<number>(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
-  const voiceMeshRef = useRef<RoomVoiceMesh | null>(null);
+  const voiceMeshRef = useRef<RoomVoiceMesh | SfuVoice | null>(null);
   const rafRef = useRef<number | null>(null);
 
   // Determine current voice channel label & theme
@@ -256,22 +262,26 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     let fallbackInterval: ReturnType<typeof setInterval> | null = null;
     let isCancelled = false;
 
-    const startMeshIfOnline = (stream: MediaStream | null) => {
+    const startMeshIfOnline = async (stream: MediaStream | null) => {
       if (isCancelled || !onlineRoomCode || !userPlayerId) return;
       if (voiceMeshRef.current) {
         voiceMeshRef.current.stop();
         voiceMeshRef.current = null;
       }
-      const mesh = new RoomVoiceMesh({
+      const { mode, iceServers } = await fetchVoiceIceConfig(onlineRoomCode);
+      if (isCancelled) return;
+      const commonOptions = {
         roomCode: onlineRoomCode,
         localUserId: userPlayerId,
         channel: voiceChannel,
-        onPeersChange: (peers) => {
+        initialIceServers: iceServers,
+        onPeersChange: (peers: VoicePeerInfo[]) => {
           if (!isCancelled) setVoicePeers(peers);
         },
-      });
+      };
+      const mesh = mode === 'sfu' ? new SfuVoice(commonOptions) : new RoomVoiceMesh(commonOptions);
       voiceMeshRef.current = mesh;
-      mesh.start(stream);
+      void mesh.start(stream);
     };
 
     const startRealOrSimulatedMic = async () => {

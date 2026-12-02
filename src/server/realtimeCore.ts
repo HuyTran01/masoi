@@ -313,12 +313,49 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return entry.count <= limit;
   }
 
+  interface SfuSessionEntry {
+    sessionId: string;
+    trackName: string | null;
+    mid: string | null;
+    channel: VoiceChannel;
+  }
+
   const socketMeta = new Map<CoreSocket, SocketMeta>();
   const ipConnectionCounts = new Map<string, number>();
   const roomSockets = new Map<string, Set<CoreSocket>>();
   const userSockets = new Map<string, Set<CoreSocket>>();
   const gmHostSockets = new Map<string, Set<CoreSocket>>();
   const gmPlayerSockets = new Map<string, Map<CoreSocket, string>>();
+  const sfuSessions = new Map<string, Map<string, SfuSessionEntry>>();
+
+  function sfuFetch(path: string, method: 'POST' | 'PUT', body?: unknown): Promise<Response> {
+    const sfu = opts.sfu!;
+    const url = `https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(sfu.appId)}${path}`;
+    return fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${sfu.appSecret}`,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(5000),
+    });
+  }
+
+  function dropSfuSession(code: string, userId: string, bestEffortClose = true) {
+    const roomMap = sfuSessions.get(code);
+    if (!roomMap) return;
+    const entry = roomMap.get(userId);
+    if (!entry) return;
+    roomMap.delete(userId);
+    if (roomMap.size === 0) sfuSessions.delete(code);
+    if (bestEffortClose && entry.mid && opts.sfu?.appId && opts.sfu?.appSecret) {
+      void sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/close`, 'PUT', {
+        tracks: [{ mid: entry.mid }],
+        force: true,
+      }).catch(() => {});
+    }
+  }
 
   function sendJson(ws: CoreSocket, payload: Record<string, unknown>) {
     if (ws.readyState === WS_OPEN) {
@@ -526,6 +563,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function syncVoiceChannelsWithMatchState(code: string) {
     const members = roomSockets.get(code);
+    const matchPhase = roomManager.getMatchState(code)?.phase;
+    const roomSfu = sfuSessions.get(code);
+    if (roomSfu) {
+      for (const [uid, entry] of Array.from(roomSfu.entries())) {
+        const desired = allowedVoiceChannel(code, uid);
+        if (entry.channel !== desired || (desired === 'living' && matchPhase === 'night')) {
+          dropSfuSession(code, uid, true);
+        }
+      }
+    }
     if (!members) return;
     const dirtyChannels = new Set<VoiceChannel>();
     for (const sock of members) {
@@ -536,6 +583,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         dirtyChannels.add(m.voiceChannel);
         m.voiceChannel = desiredChannel;
         dirtyChannels.add(desiredChannel);
+        dropSfuSession(code, m.userId, true);
       }
     }
     for (const ch of dirtyChannels) {
@@ -544,6 +592,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function broadcastRoomClosed(code: string, reason: string) {
+    const roomSfu = sfuSessions.get(code);
+    if (roomSfu) {
+      for (const uid of Array.from(roomSfu.keys())) {
+        dropSfuSession(code, uid, true);
+      }
+      sfuSessions.delete(code);
+    }
     const set = roomSockets.get(code);
     if (!set) return;
     const payload = JSON.stringify({ type: 'room:closed', code, reason });
@@ -671,6 +726,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function detachKickedUserSockets(code: string, kickedId: string) {
+    dropSfuSession(code, kickedId, true);
     const set = roomSockets.get(code);
     if (!set) return;
     const affectedVoiceChannels = new Set<VoiceChannel>();
@@ -719,6 +775,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
 
     if (prevUserId) {
+      const stillConnectedNow = Array.from(roomSockets.get(prevCode) || []).some(
+        (s) => socketMeta.get(s)?.userId === prevUserId
+      );
+      if (!stillConnectedNow) {
+        dropSfuSession(prevCode, prevUserId, true);
+      }
       if (!detachOptions?.isDisconnect) {
         const updatedPresence = presenceTracker.updateUserStatus(prevUserId, {
           status: 'online',
@@ -993,6 +1055,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const allowedChannel = allowedVoiceChannel(code, meta.userId);
         const prevChannel = meta.voiceChannel;
         meta.voiceChannel = allowedChannel;
+        const prevSfu = sfuSessions.get(code)?.get(meta.userId);
+        if ((prevChannel && prevChannel !== allowedChannel) || (prevSfu && prevSfu.channel !== allowedChannel)) {
+          dropSfuSession(code, meta.userId, true);
+        }
         if (prevChannel && prevChannel !== allowedChannel) {
           broadcastVoicePeers(code, prevChannel);
         }
@@ -1003,6 +1069,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (type === 'room:voice_leave') {
         const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
         const meta = socketMeta.get(ws);
+        if (meta?.userId && code) {
+          dropSfuSession(code, meta.userId, true);
+        }
         if (!meta || !meta.voiceChannel) return;
         const prevChannel = meta.voiceChannel;
         meta.voiceChannel = null;
@@ -1055,6 +1124,246 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             mode,
             iceServers,
           });
+        })();
+        return;
+      }
+
+      if (type === 'room:sfu') {
+        const code = normalizeRoomCode(String(msg.code || ''));
+        const meta = requireBoundSocket(ws, code);
+        if (!meta) return;
+        const userId = meta.userId!;
+        const reqId = String(msg.reqId || '').slice(0, 64);
+        const op = String(msg.op || '');
+        const sendSfuResult = (payload: Record<string, unknown>) => {
+          if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
+          sendJson(ws, { type: 'room:sfu_result', code, reqId, ...payload });
+        };
+
+        if (!opts.sfu?.appId || !opts.sfu?.appSecret) {
+          sendSfuResult({ ok: false, error: 'SFU chưa được cấu hình.' });
+          return;
+        }
+
+        if (op === 'close') {
+          dropSfuSession(code, userId, true);
+          sendSfuResult({ ok: true });
+          return;
+        }
+
+        const channel = allowedVoiceChannel(code, userId);
+        if (channel === 'living' && roomManager.getMatchState(code)?.phase === 'night') {
+          sendSfuResult({ ok: false, error: 'Ban đêm dân làng không thể dùng voice.' });
+          return;
+        }
+        if (op !== 'session' && !meta.voiceChannel) {
+          sendSfuResult({ ok: false, error: 'Chưa tham gia kênh voice.' });
+          return;
+        }
+        if (meta.voiceChannel && meta.voiceChannel !== channel) {
+          meta.voiceChannel = channel;
+        }
+
+        void (async () => {
+          try {
+            if (op === 'session') {
+              dropSfuSession(code, userId, true);
+              const newRes = await sfuFetch('/sessions/new', 'POST');
+              if (!newRes.ok) {
+                sendSfuResult({ ok: false, error: 'Không thể khởi tạo phiên SFU.' });
+                return;
+              }
+              const newJson = (await newRes.json()) as { sessionId?: unknown };
+              const sessionId = typeof newJson?.sessionId === 'string' ? newJson.sessionId : '';
+              if (!sessionId) {
+                sendSfuResult({ ok: false, error: 'Phiên SFU không hợp lệ.' });
+                return;
+              }
+              const latestMeta = socketMeta.get(ws);
+              if (!latestMeta || latestMeta.roomCode !== code || latestMeta.userId !== userId || ws.readyState !== WS_OPEN) {
+                return;
+              }
+
+              const sdpObj = msg.sdp as { type?: unknown; sdp?: unknown } | undefined;
+              const hasOffer =
+                Boolean(sdpObj) &&
+                sdpObj?.type === 'offer' &&
+                typeof sdpObj.sdp === 'string' &&
+                sdpObj.sdp.length > 0 &&
+                typeof msg.mid === 'string' &&
+                msg.mid.length > 0 &&
+                msg.mid.length <= 32;
+
+              if (hasOffer) {
+                const mid = String(msg.mid);
+                const trackRes = await sfuFetch(`/sessions/${encodeURIComponent(sessionId)}/tracks/new`, 'POST', {
+                  sessionDescription: { type: 'offer', sdp: sdpObj!.sdp },
+                  tracks: [{ location: 'local', mid, trackName: userId }],
+                });
+                if (!trackRes.ok) {
+                  sendSfuResult({ ok: false, error: 'Không thể đăng ký track SFU.' });
+                  return;
+                }
+                const trackJson = (await trackRes.json()) as {
+                  sessionDescription?: { type?: string; sdp?: string };
+                  tracks?: Array<{ errorCode?: string }>;
+                };
+                const afterTrackMeta = socketMeta.get(ws);
+                if (
+                  !afterTrackMeta ||
+                  afterTrackMeta.roomCode !== code ||
+                  afterTrackMeta.userId !== userId ||
+                  ws.readyState !== WS_OPEN
+                ) {
+                  void sfuFetch(`/sessions/${encodeURIComponent(sessionId)}/tracks/close`, 'PUT', {
+                    tracks: [{ mid }],
+                    force: true,
+                  }).catch(() => {});
+                  return;
+                }
+                if (trackJson.tracks?.some((t) => Boolean(t.errorCode)) || !trackJson.sessionDescription?.sdp) {
+                  sendSfuResult({ ok: false, error: 'SFU từ chối track local.' });
+                  return;
+                }
+                let roomMap = sfuSessions.get(code);
+                if (!roomMap) {
+                  roomMap = new Map<string, SfuSessionEntry>();
+                  sfuSessions.set(code, roomMap);
+                }
+                roomMap.set(userId, { sessionId, trackName: userId, mid, channel });
+                sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
+                return;
+              }
+
+              let roomMap = sfuSessions.get(code);
+              if (!roomMap) {
+                roomMap = new Map<string, SfuSessionEntry>();
+                sfuSessions.set(code, roomMap);
+              }
+              roomMap.set(userId, { sessionId, trackName: null, mid: null, channel });
+              sendSfuResult({ ok: true });
+              return;
+            }
+
+            const entry = sfuSessions.get(code)?.get(userId);
+            if (!entry || entry.channel !== channel) {
+              sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+              return;
+            }
+
+            if (op === 'pull') {
+              const rawIds = Array.isArray(msg.userIds) ? msg.userIds : [];
+              const uniqueIds: string[] = [];
+              const seenIds = new Set<string>();
+              for (const rawId of rawIds) {
+                if (typeof rawId !== 'string') continue;
+                const cleanId = rawId.trim().slice(0, 80);
+                if (!cleanId || seenIds.has(cleanId)) continue;
+                seenIds.add(cleanId);
+                uniqueIds.push(cleanId);
+                if (uniqueIds.length >= 25) break;
+              }
+
+              const roomSfu = sfuSessions.get(code);
+              const members = roomSockets.get(code);
+              const validTargets: Array<{ userId: string; sessionId: string; trackName: string }> = [];
+              if (roomSfu && members) {
+                for (const uid of uniqueIds) {
+                  if (uid === userId) continue;
+                  const target = roomSfu.get(uid);
+                  if (!target || !target.sessionId || !target.trackName) continue;
+                  if (target.channel !== channel) continue;
+                  if (allowedVoiceChannel(code, uid) !== channel) continue;
+                  const hasActiveSocketInChannel = Array.from(members).some((s) => {
+                    if (s.readyState !== WS_OPEN) return false;
+                    const tm = socketMeta.get(s);
+                    return tm?.userId === uid && tm.voiceChannel === channel;
+                  });
+                  if (!hasActiveSocketInChannel) continue;
+                  validTargets.push({
+                    userId: uid,
+                    sessionId: target.sessionId,
+                    trackName: target.trackName,
+                  });
+                }
+              }
+
+              if (validTargets.length === 0) {
+                sendSfuResult({ ok: true, tracks: [] });
+                return;
+              }
+
+              const pullRes = await sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/new`, 'POST', {
+                tracks: validTargets.map((t) => ({
+                  location: 'remote',
+                  sessionId: t.sessionId,
+                  trackName: t.trackName,
+                })),
+              });
+              if (!pullRes.ok) {
+                sendSfuResult({ ok: false, error: 'Không thể kéo luồng SFU.' });
+                return;
+              }
+              const pullJson = (await pullRes.json()) as {
+                requiresImmediateRenegotiation?: boolean;
+                sessionDescription?: { type?: string; sdp?: string };
+                tracks?: Array<{ mid?: string; sessionId?: string; trackName?: string; errorCode?: string }>;
+              };
+              const afterPullMeta = socketMeta.get(ws);
+              if (
+                !afterPullMeta ||
+                afterPullMeta.roomCode !== code ||
+                afterPullMeta.userId !== userId ||
+                afterPullMeta.voiceChannel !== channel ||
+                ws.readyState !== WS_OPEN
+              ) {
+                return;
+              }
+              const targetByKey = new Map<string, string>();
+              for (const t of validTargets) {
+                targetByKey.set(`${t.sessionId}:${t.trackName}`, t.userId);
+              }
+              const mappedTracks: Array<{ userId: string; mid: string }> = [];
+              for (const tr of pullJson.tracks || []) {
+                if (tr.errorCode || typeof tr.mid !== 'string' || !tr.mid) continue;
+                const matchedUserId =
+                  typeof tr.sessionId === 'string' && typeof tr.trackName === 'string'
+                    ? targetByKey.get(`${tr.sessionId}:${tr.trackName}`)
+                    : undefined;
+                if (matchedUserId) {
+                  mappedTracks.push({ userId: matchedUserId, mid: tr.mid });
+                }
+              }
+              sendSfuResult({
+                ok: true,
+                ...(pullJson.sessionDescription ? { sdp: pullJson.sessionDescription } : {}),
+                requiresImmediateRenegotiation: Boolean(pullJson.requiresImmediateRenegotiation),
+                tracks: mappedTracks,
+              });
+              return;
+            }
+
+            if (op === 'renegotiate') {
+              const sdpObj = msg.sdp as { type?: unknown; sdp?: unknown } | undefined;
+              if (!sdpObj || sdpObj.type !== 'answer' || typeof sdpObj.sdp !== 'string' || !sdpObj.sdp) {
+                sendSfuResult({ ok: false, error: 'SDP answer không hợp lệ.' });
+                return;
+              }
+              const renegRes = await sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/renegotiate`, 'PUT', {
+                sessionDescription: { type: 'answer', sdp: sdpObj.sdp },
+              });
+              if (!renegRes.ok) {
+                sendSfuResult({ ok: false, error: 'Renegotiate SFU thất bại.' });
+                return;
+              }
+              sendSfuResult({ ok: true });
+              return;
+            }
+
+            sendSfuResult({ ok: false, error: 'Lệnh SFU không hợp lệ.' });
+          } catch {
+            sendSfuResult({ ok: false, error: 'Lỗi kết nối SFU.' });
+          }
         })();
         return;
       }
@@ -1733,6 +2042,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
     wsRoomCreateRateMap.clear();
     wsChatRateMap.clear();
+    sfuSessions.clear();
   }
 
   return {

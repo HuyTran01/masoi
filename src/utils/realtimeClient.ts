@@ -48,6 +48,16 @@ export type ServerWsEvent =
     }
   | { type: 'room:voice_ice'; code: string; mode?: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }
   | {
+      type: 'room:sfu_result';
+      code: string;
+      reqId: string;
+      ok: boolean;
+      error?: string;
+      sdp?: RTCSessionDescriptionInit;
+      requiresImmediateRenegotiation?: boolean;
+      tracks?: Array<{ userId: string; mid: string }>;
+    }
+  | {
       type: 'room:voice_signal';
       code: string;
       channel: VoiceChannelKind;
@@ -101,7 +111,7 @@ const QUOTA_EXCEEDED_MESSAGE = 'Máy chủ miễn phí đã hết lượt hôm n
 // shortcut: HTTP fallback is permanent for the session; 8s tolerates slow/CPU-busy first loads. Add periodic WS re-probe if users still get stuck on HTTP.
 const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 8000;
 
-function normalizeClientCode(raw: string): string {
+export function normalizeClientCode(raw: string): string {
   return String(raw || '')
     .toUpperCase()
     .replace(/[^A-Z0-9-]/g, '')
@@ -1222,16 +1232,36 @@ class WerewolfRealtimeClient {
     }
   }
 
-  requestVoiceIce(code: string): boolean {
-    const cleanCode = normalizeClientCode(code);
-    if (!cleanCode || this.transportMode !== 'ws' || this.status !== 'connected') {
+  private sendWsIfConnected(payload: Record<string, unknown>): boolean {
+    if (this.transportMode !== 'ws' || this.status !== 'connected') {
       return false;
     }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'room:voice_ice', code: cleanCode }));
+      this.ws.send(JSON.stringify(payload));
       return true;
     }
     return false;
+  }
+
+  requestVoiceIce(code: string): boolean {
+    const cleanCode = normalizeClientCode(code);
+    if (!cleanCode) return false;
+    return this.sendWsIfConnected({ type: 'room:voice_ice', code: cleanCode });
+  }
+
+  sendSfuOp(
+    code: string,
+    payload: {
+      reqId: string;
+      op: 'session' | 'pull' | 'renegotiate' | 'close';
+      sdp?: RTCSessionDescriptionInit;
+      mid?: string;
+      userIds?: string[];
+    }
+  ): boolean {
+    const cleanCode = normalizeClientCode(code);
+    if (!cleanCode) return false;
+    return this.sendWsIfConnected({ type: 'room:sfu', code: cleanCode, ...payload });
   }
 
   sendVoiceSignal(
