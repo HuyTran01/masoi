@@ -30,10 +30,16 @@ export interface FpvPoseResult {
 
 export interface VerticalPhysicsState {
   yOffset: number;
+  worldY: number;
   vy: number;
   isGrounded: boolean;
+  isSwimming: boolean;
+  isWading: boolean;
+  waterDepth: number;
+  speedMultiplier: number;
   crouchBlend: number;
   landedThisFrame: boolean;
+  splashedThisFrame: boolean;
 }
 
 export interface ContextualInteractionPrompt {
@@ -103,7 +109,9 @@ export function clampFpvPitch(pitch: number, minPitch = -0.68, maxPitch = 0.68):
 }
 
 /**
- * Pure vertical movement kinematics for jumping (Space), gravity, landing, and crouching (Ctrl).
+ * Pure 3D vertical movement kinematics for jumping (Space), gravity, ledge falling,
+ * step-up onto obstacles, crouching (Ctrl), shallow wading, and deep-water swimming buoyancy!
+ * Backward compatible when `worldY` / `supportY` / `waterSurfaceY` are omitted.
  */
 export function stepCharacterVerticalPhysics(params: {
   yOffset: number;
@@ -114,49 +122,162 @@ export function stepCharacterVerticalPhysics(params: {
   isCrouching: boolean;
   canJump: boolean;
   dt: number;
+  /** Current world-space foot Y (if omitted, defaults to supportY + yOffset). */
+  worldY?: number;
+  /** Highest solid ground or obstacle top directly beneath the player (default 0). */
+  supportY?: number;
+  /** World-space water surface Y at player's XZ, or null if dry land. */
+  waterSurfaceY?: number | null;
+  /** True while player holds Space in water to tread up / vault onto ledges/piers. */
+  swimUpInput?: boolean;
+  /** True while player was swimming on previous tick (for hysteresis). */
+  wasSwimming?: boolean;
 }): VerticalPhysicsState {
   const {
     jumpRequested,
     isCrouching,
     canJump,
     dt,
+    supportY = 0,
+    waterSurfaceY = null,
+    swimUpInput = false,
+    wasSwimming = false,
   } = params;
   const clampedDt = Math.max(0, Math.min(0.1, dt));
-  let { yOffset, vy, isGrounded, crouchBlend } = params;
+  let { vy, isGrounded, crouchBlend } = params;
+  let worldY = params.worldY ?? supportY + params.yOffset;
   let landedThisFrame = false;
+  let splashedThisFrame = false;
 
   const GRAVITY = -19.5;
-  const JUMP_VELOCITY = 6.7;
+  const JUMP_VELOCITY = 7.45; // ~1.42m jump peak — clears/lands on crates, planters, curbs & boulders
+  const STEP_UP_MAX = 0.45;
+  const SWIM_DEPTH_ENTER = 0.86;
+  const SWIM_DEPTH_EXIT = 0.68;
+  const WADE_DEPTH_MIN = 0.22;
+  const SWIM_FLOAT_OFFSET = 1.06; // Chest & head cleanly above water surface while swimming
 
-  if (jumpRequested && isGrounded && canJump) {
-    vy = JUMP_VELOCITY;
-    isGrounded = false;
-  }
+  const waterDepth =
+    waterSurfaceY !== null && Number.isFinite(waterSurfaceY)
+      ? Math.max(0, waterSurfaceY - supportY)
+      : 0;
 
-  if (!isGrounded || yOffset > 0 || vy > 0) {
-    vy += GRAVITY * clampedDt;
-    yOffset += vy * clampedDt;
-    if (yOffset <= 0) {
-      yOffset = 0;
-      if (vy < -1.5) landedThisFrame = true;
-      vy = 0;
-      isGrounded = true;
+  // Determine whether character is currently buoyant/swimming in deep water
+  const submersion =
+    waterSurfaceY !== null && Number.isFinite(waterSurfaceY)
+      ? waterSurfaceY - worldY
+      : -10;
+
+  let isSwimming = false;
+  if (waterSurfaceY !== null && Number.isFinite(waterSurfaceY)) {
+    if (wasSwimming) {
+      isSwimming = waterDepth >= SWIM_DEPTH_EXIT && submersion > 0.34;
+    } else {
+      isSwimming = waterDepth >= SWIM_DEPTH_ENTER && submersion >= 0.78;
     }
   }
 
-  const targetCrouch = isCrouching && isGrounded ? 1 : 0;
+  if (isSwimming && !wasSwimming) {
+    splashedThisFrame = true;
+    // Dampen plunge velocity when hitting deep water
+    vy *= 0.35;
+  }
+
+  if (isSwimming && waterSurfaceY !== null) {
+    isGrounded = false;
+    const floatFeetY = waterSurfaceY - SWIM_FLOAT_OFFSET;
+    // Buoyancy spring smoothly holds chest & head at water surface
+    const depthBelowFloat = floatFeetY - worldY;
+    const buoyancyAccel = depthBelowFloat * 16.0 - vy * 5.2;
+    vy += buoyancyAccel * clampedDt;
+
+    // Pressing Space while swimming gives a strong upward kick / vault to climb onto piers or banks!
+    if ((jumpRequested || swimUpInput) && canJump) {
+      if (jumpRequested) {
+        vy = Math.max(vy, 5.85);
+      } else {
+        vy = Math.min(4.2, vy + 14.0 * clampedDt);
+      }
+    }
+
+    worldY += vy * clampedDt;
+    // Never sink beneath the seabed/riverbed
+    if (worldY < supportY) {
+      worldY = supportY;
+      if (vy < 0) vy = 0;
+    }
+    // If the player vaulted high enough above water surface, exit swim cleanly into jump arc
+    if (waterSurfaceY - worldY < 0.32 && vy > 2.0) {
+      isSwimming = false;
+    }
+  } else {
+    // Dry land, obstacles, or shallow wading
+    if (isGrounded) {
+      const diff = supportY - worldY;
+      if (diff > 0 && diff <= STEP_UP_MAX) {
+        // Smooth step-up onto curbs, low steps, pier ramps, or low rocks
+        worldY = supportY;
+        vy = 0;
+      } else if (diff < -0.14) {
+        // Stepped off a ledge, pier edge, crate, or bridge — fall naturally under gravity!
+        isGrounded = false;
+      } else if (Math.abs(diff) <= 0.14) {
+        worldY = supportY;
+      }
+    }
+
+    if (jumpRequested && isGrounded && canJump) {
+      vy = JUMP_VELOCITY;
+      isGrounded = false;
+    }
+
+    if (!isGrounded || worldY > supportY + 0.001 || vy > 0) {
+      const prevY = worldY;
+      vy += GRAVITY * clampedDt;
+      worldY += vy * clampedDt;
+
+      // Splash VFX when plunging into deep water from a jump/pier
+      if (
+        waterSurfaceY !== null &&
+        prevY > waterSurfaceY - 0.15 &&
+        worldY <= waterSurfaceY - 0.15 &&
+        vy < -2.2
+      ) {
+        splashedThisFrame = true;
+      }
+
+      if (worldY <= supportY) {
+        worldY = supportY;
+        if (vy < -1.5) landedThisFrame = true;
+        vy = 0;
+        isGrounded = true;
+      }
+    }
+  }
+
+  const isWading = !isSwimming && waterSurfaceY !== null && waterDepth >= WADE_DEPTH_MIN && worldY <= waterSurfaceY;
+  const targetCrouch = isCrouching && isGrounded && !isSwimming ? (isWading ? 0.22 : 1) : 0;
   const crouchLerp = 1 - Math.exp(-12 * clampedDt);
   crouchBlend += (targetCrouch - crouchBlend) * crouchLerp;
   if (Math.abs(crouchBlend - targetCrouch) < 0.002) {
     crouchBlend = targetCrouch;
   }
 
+  const speedMultiplier = isSwimming ? 0.72 : isWading ? 0.68 : 1.0;
+  const yOffset = Math.max(0, worldY - supportY);
+
   return {
     yOffset,
+    worldY,
     vy,
     isGrounded,
+    isSwimming,
+    isWading,
+    waterDepth,
+    speedMultiplier,
     crouchBlend,
     landedThisFrame,
+    splashedThisFrame,
   };
 }
 
@@ -1103,32 +1224,97 @@ export function shouldApplyCameraLook(params: {
 }
 
 export type EnvObstacle =
-  | { kind: 'circle'; x: number; z: number; r: number }
-  | { kind: 'obb'; x: number; z: number; hx: number; hz: number; rotY: number };
+  | {
+      kind: 'circle';
+      x: number;
+      z: number;
+      r: number;
+      /** Bottom elevation of solid obstacle in meters (default -10). */
+      baseY?: number;
+      /** Top elevation of solid obstacle in meters (default 100 = tall/impassable). */
+      topY?: number;
+    }
+  | {
+      kind: 'obb';
+      x: number;
+      z: number;
+      hx: number;
+      hz: number;
+      rotY: number;
+      /** Bottom elevation of solid obstacle in meters (default -10). */
+      baseY?: number;
+      /** Top elevation of solid obstacle in meters (default 100 = tall/impassable). */
+      topY?: number;
+    };
 
 /**
- * Resolves 2D circle-vs-circle and circle-vs-OBB environment/stool collisions using
- * 2-iteration penetration push-out for smooth tangential sliding without corner jitter.
+ * Checks whether a horizontal point `(px, pz)` with radius `rPad` overlaps an obstacle's XZ footprint.
  */
-export function resolveObstaclesCollision(
-  x: number,
-  z: number,
-  playerRadius: number,
-  obstacles: readonly EnvObstacle[]
-): { x: number; z: number } {
-  let px = x;
-  let pz = z;
-  const rPad = Math.max(0.05, playerRadius);
+function overlapsObstacleXZ(px: number, pz: number, rPad: number, ob: EnvObstacle): boolean {
+  if (ob.kind === 'circle') {
+    const dx = px - ob.x;
+    const dz = pz - ob.z;
+    const minDist = ob.r + rPad;
+    return dx * dx + dz * dz < minDist * minDist;
+  }
+  const dx = px - ob.x;
+  const dz = pz - ob.z;
+  const cosR = Math.cos(ob.rotY);
+  const sinR = Math.sin(ob.rotY);
+  const lx = dx * cosR - dz * sinR;
+  const lz = dx * sinR + dz * cosR;
+  const clx = Math.max(-ob.hx, Math.min(ob.hx, lx));
+  const clz = Math.max(-ob.hz, Math.min(ob.hz, lz));
+  const rx = lx - clx;
+  const rz = lz - clz;
+  return rx * rx + rz * rz < rPad * rPad;
+}
+
+/**
+ * Resolves 3D height-aware circle-vs-circle and circle-vs-OBB collisions:
+ * - Solidly blocks walking through walls, buildings, trees, and rocks when feet are below `topY - stepHeight`.
+ * - Allows jumping OVER low/medium obstacles (planters, curbs, logs, boulders, crates, boats)
+ *   and landing/standing ON TOP of them by returning `supportY`!
+ */
+export function resolveObstacles3D(params: {
+  x: number;
+  z: number;
+  feetY: number;
+  playerRadius: number;
+  playerHeight?: number;
+  stepHeight?: number;
+  obstacles: readonly EnvObstacle[];
+}): { x: number; z: number; collided: boolean; supportY: number | null } {
+  const { feetY, obstacles } = params;
+  const rPad = Math.max(0.05, params.playerRadius);
+  const playerHeight = params.playerHeight ?? 1.72;
+  const stepHeight = params.stepHeight ?? 0.44;
+  let px = params.x;
+  let pz = params.z;
+  let collided = false;
 
   for (let iter = 0; iter < 2; iter++) {
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
+      const baseY = ob.baseY ?? -10;
+      const topY = ob.topY ?? 100;
+
+      // Player is cleanly above or able to step onto the top of this obstacle -> no horizontal block!
+      if (topY < 50 && feetY >= topY - stepHeight) {
+        continue;
+      }
+      // Player passes cleanly underneath an elevated arch/lintel
+      if (feetY + playerHeight <= baseY + 0.05) {
+        continue;
+      }
+
       if (ob.kind === 'circle') {
         const dx = px - ob.x;
         const dz = pz - ob.z;
         const minDist = ob.r + rPad;
         const distSq = dx * dx + dz * dz;
         if (distSq < minDist * minDist) {
+          collided = true;
           if (distSq < 1e-8) {
             px = ob.x + minDist;
           } else {
@@ -1139,7 +1325,6 @@ export function resolveObstaclesCollision(
           }
         }
       } else {
-        // Transform player center into OBB local frame via Ry(-rotY)
         const dx = px - ob.x;
         const dz = pz - ob.z;
         const cosR = Math.cos(ob.rotY);
@@ -1154,6 +1339,7 @@ export function resolveObstaclesCollision(
         const distSq = rx * rx + rz * rz;
 
         if (distSq < rPad * rPad) {
+          collided = true;
           let pushLx = 0;
           let pushLz = 0;
           if (distSq > 1e-10) {
@@ -1162,7 +1348,6 @@ export function resolveObstaclesCollision(
             pushLx = (rx / dist) * push;
             pushLz = (rz / dist) * push;
           } else {
-            // Center is inside OBB: eject along shallowest axis
             const penX = ob.hx - Math.abs(lx);
             const penZ = ob.hz - Math.abs(lz);
             if (penX <= penZ) {
@@ -1171,7 +1356,6 @@ export function resolveObstaclesCollision(
               pushLz = (lz >= 0 ? 1 : -1) * (ob.hz + rPad) - lz;
             }
           }
-          // Rotate local push back to world via Ry(+rotY)
           px += pushLx * cosR + pushLz * sinR;
           pz += -pushLx * sinR + pushLz * cosR;
         }
@@ -1179,13 +1363,47 @@ export function resolveObstaclesCollision(
     }
   }
 
-  return { x: px, z: pz };
+  // Compute walkable top support surface directly beneath resolved (px, pz)
+  let supportY: number | null = null;
+  const footPad = rPad * 0.68;
+  for (let i = 0; i < obstacles.length; i++) {
+    const ob = obstacles[i];
+    const topY = ob.topY ?? 100;
+    if (topY >= 50) continue; // Infinite wall cannot be stood on
+    if (feetY < topY - stepHeight) continue; // Only land/stand if feet are at or above step-up threshold
+    if (overlapsObstacleXZ(px, pz, footPad, ob)) {
+      supportY = supportY === null ? topY : Math.max(supportY, topY);
+    }
+  }
+
+  return { x: px, z: pz, collided, supportY };
 }
 
 /**
- * Clamps a Third-Person camera ray from `(pivotX, pivotZ)` to `(camX, camZ)` against static
- * environment obstacles, returning a fraction `t` in `[minFraction, 1]` so the camera smoothly
- * pulls forward instead of clipping inside tents or boulders.
+ * Legacy 2D circle-vs-circle and circle-vs-OBB environment/stool collision resolver
+ * (treats all obstacles as infinite height for backward compatibility).
+ */
+export function resolveObstaclesCollision(
+  x: number,
+  z: number,
+  playerRadius: number,
+  obstacles: readonly EnvObstacle[]
+): { x: number; z: number } {
+  const res = resolveObstacles3D({
+    x,
+    z,
+    feetY: -5,
+    playerRadius,
+    stepHeight: 0,
+    obstacles,
+  });
+  return { x: res.x, z: res.z };
+}
+
+/**
+ * Clamps a Third-Person camera ray from `(pivotX, pivotZ)` to `(camX, camZ)` against tall static
+ * environment obstacles (`topY > 1.35m`), returning a fraction `t` in `[minFraction, 1]` so the camera
+ * smoothly pulls forward instead of clipping inside walls or tents while looking cleanly over low curbs/crates.
  */
 export function clampCameraRayAgainstObstacles(
   pivotX: number,
@@ -1204,6 +1422,9 @@ export function clampCameraRayAgainstObstacles(
   let bestT = 1;
   for (let i = 0; i < obstacles.length; i++) {
     const ob = obstacles[i];
+    // Ignore low jumpable props (curbs, planters, benches, rocks < 1.35m) so TPV camera glides cleanly over them
+    if ((ob.topY ?? 100) < 1.35) continue;
+
     if (ob.kind === 'circle') {
       const fx = pivotX - ob.x;
       const fz = pivotZ - ob.z;
@@ -1264,15 +1485,20 @@ export function clampCameraRayAgainstObstacles(
 }
 
 /**
- * Pure helper computing river wading physics in the Riverside Meadow ('autumn') stream:
- * applies 0.62x drag and limits crouch depth so the adventurer never ducks underwater.
+ * Pure helper computing river/bay wading & swimming drag across all water-bearing biomes.
  */
 export function computeRiverWadingState(
-  biome: 'forest' | 'frostpeak' | 'autumn',
+  biome: 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an',
   groundY: number
 ): { isWading: boolean; speedMultiplier: number; maxCrouchBlend: number } {
-  if (biome === 'autumn' && groundY < -0.26) {
+  if ((biome === 'autumn' || biome === 'son_doong') && groundY < -0.26) {
     return { isWading: true, speedMultiplier: 0.62, maxCrouchBlend: 0.22 };
+  }
+  if (biome === 'ha_long' && groundY < -0.72) {
+    return { isWading: true, speedMultiplier: 0.68, maxCrouchBlend: 0.15 };
+  }
+  if (biome === 'hoi_an' && groundY < -0.6) {
+    return { isWading: true, speedMultiplier: 0.68, maxCrouchBlend: 0.15 };
   }
   return { isWading: false, speedMultiplier: 1.0, maxCrouchBlend: 1.0 };
 }

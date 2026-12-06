@@ -150,7 +150,12 @@ test('Agrou Deduction Notebook records role tags, timeline events, and chat shar
 });
 
 test('Agrou biome palettes, hats, cloak colors, and emotes catalogs are complete', () => {
-  assert.equal(Object.keys(AGROU_BIOMES).length, 3);
+  assert.equal(Object.keys(AGROU_BIOMES).length, 7);
+  for (const vnBiome of ['cau_vang', 'ha_long', 'son_doong', 'hoi_an'] as const) {
+    assert.ok(AGROU_BIOMES[vnBiome], `Missing biome ${vnBiome}`);
+    assert.ok(AGROU_BIOMES[vnBiome].name.vi.length > 0);
+    assert.ok(AGROU_BIOMES[vnBiome].name.en.length > 0);
+  }
   assert.ok(AGROU_HATS.length >= 6);
   assert.ok(AGROU_CLOAK_COLORS.length >= 8);
   assert.equal(AGROU_EMOTES.length, 6);

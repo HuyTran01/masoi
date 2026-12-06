@@ -38,6 +38,38 @@ const BIOME_PREVIEW_THEMES: Record<
     rimColor: 0xfacc15,
     pedestalColor: 0x638f3d,
   },
+  cau_vang: {
+    bgCss: 'radial-gradient(circle at 50% 35%, #4a82a6 0%, #264a5e 60%, #13242e 100%)',
+    hemiSky: 0xe2f2ff,
+    hemiGround: 0x446338,
+    keyColor: 0xfff1c9,
+    rimColor: 0xf5b82e,
+    pedestalColor: 0x8f8a80,
+  },
+  ha_long: {
+    bgCss: 'radial-gradient(circle at 50% 35%, #1d7a72 0%, #124a4a 60%, #0a2429 100%)',
+    hemiSky: 0xdcf4f5,
+    hemiGround: 0x24635c,
+    keyColor: 0xffecc0,
+    rimColor: 0x5eead4,
+    pedestalColor: 0xb39f7e,
+  },
+  son_doong: {
+    bgCss: 'radial-gradient(circle at 50% 25%, #395948 0%, #242d28 60%, #121412 100%)',
+    hemiSky: 0xa6ccb8,
+    hemiGround: 0x4b4032,
+    keyColor: 0xfff3c4,
+    rimColor: 0x6ee7b7,
+    pedestalColor: 0x6e5f4e,
+  },
+  hoi_an: {
+    bgCss: 'radial-gradient(circle at 50% 32%, #7d4a30 0%, #3d2420 60%, #1a1118 100%)',
+    hemiSky: 0xffd7a3,
+    hemiGround: 0x5d442b,
+    keyColor: 0xffcc7a,
+    rimColor: 0xf97316,
+    pedestalColor: 0x99856c,
+  },
 };
 
 function buildPreviewHat(hat: AgrouHatId): THREE.Group {

@@ -1,0 +1,380 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CAU_VANG_BRIDGE,
+  HA_LONG_ANCHORED_CRUISES,
+  HA_LONG_JUNK_ROUTES,
+  HA_LONG_WATER_Y,
+  HOI_AN_CANAL,
+  SON_DOONG_STEPPING_STONES,
+  buildCauVangObstacles,
+  buildHoiAnObstacles,
+  buildHaLongObstacles,
+  buildSonDoongObstacles,
+  getBiomeMaxWalkRadius,
+  getCauVangBridgePoint,
+  getSonDoongStreamZ,
+  queryCauVangBridgeSurface,
+  queryHaLongPierSurface,
+  queryHoiAnBridgeSurface,
+  sampleCauVangWalkHeight,
+  sampleHaLongBaseTerrain,
+  sampleHaLongWalkHeight,
+  sampleHoiAnWalkHeight,
+  sampleSonDoongTerrain,
+  sampleVietnameseWalkHeight,
+  sampleWaterSurfaceY,
+} from './vietnamMapsMath';
+import {
+  resolveObstacles3D,
+  resolveObstaclesCollision,
+  stepCharacterVerticalPhysics,
+} from '../../game/fpvCamera';
+import type { AgrouMapBiome } from '../../game/agrouMechanics';
+
+const VN_BIOMES = ['cau_vang', 'ha_long', 'son_doong', 'hoi_an'] as const;
+const ALL_BIOMES: readonly AgrouMapBiome[] = [
+  'forest',
+  'frostpeak',
+  'autumn',
+  'cau_vang',
+  'ha_long',
+  'son_doong',
+  'hoi_an',
+];
+
+test('All 7 maps have expanded walkable exploration radius (>= 35m)', () => {
+  for (const biome of ALL_BIOMES) {
+    const maxR = getBiomeMaxWalkRadius(biome);
+    assert.ok(maxR >= 35.0, `${biome}: expected expanded walk radius >= 35m, got ${maxR}`);
+  }
+});
+
+test('All four Vietnamese maps keep central campfire gathering clearing flat and obstacle-free', () => {
+  const obstacleMap = {
+    cau_vang: buildCauVangObstacles(),
+    ha_long: buildHaLongObstacles(),
+    son_doong: buildSonDoongObstacles(),
+    hoi_an: buildHoiAnObstacles(),
+  };
+
+  for (const biome of VN_BIOMES) {
+    const obstacles = obstacleMap[biome];
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      for (const r of [5.5, 9.2]) {
+        const x = Math.cos(ang) * r;
+        const z = Math.sin(ang) * r;
+        const y = sampleVietnameseWalkHeight(x, z, biome);
+        assert.ok(
+          Math.abs(y) < 0.05,
+          `${biome}: expected flat campfire clearing at (${x.toFixed(1)}, ${z.toFixed(1)}), got y=${y}`
+        );
+        const resolved = resolveObstaclesCollision(x, z, 0.36, obstacles);
+        const shift = Math.hypot(resolved.x - x, resolved.z - z);
+        assert.ok(
+          shift < 0.01,
+          `${biome}: clearing point (${x.toFixed(1)}, ${z.toFixed(1)}) was pushed by obstacle (${shift.toFixed(2)}m)`
+        );
+      }
+    }
+  }
+});
+
+test('3D Obstacles: solid props block walking at ground level, allow jumping OVER and standing ON TOP', () => {
+  const obstacles = [
+    { kind: 'circle' as const, x: 5, z: 0, r: 1.0, baseY: 0, topY: 0.9 },
+    { kind: 'obb' as const, x: -5, z: 0, hx: 1.2, hz: 0.4, rotY: 0, baseY: 0, topY: 0.45 },
+    { kind: 'obb' as const, x: 0, z: -8, hx: 2.0, hz: 0.5, rotY: 0, baseY: 0, topY: 8.0 },
+  ];
+
+  // Walking straight into low boulder (feetY = 0 < 0.9 - 0.44) must block & push out!
+  const blocked = resolveObstacles3D({
+    x: 4.5,
+    z: 0,
+    feetY: 0,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(blocked.collided, true);
+  assert.ok(blocked.x <= 3.65, `Expected push outside boulder radius, got x=${blocked.x}`);
+  assert.equal(blocked.supportY, null);
+
+  // Jumping over/onto the same boulder (feetY = 1.0 >= 0.9 - 0.44) passes cleanly and provides supportY = 0.9!
+  const onTop = resolveObstacles3D({
+    x: 5.0,
+    z: 0,
+    feetY: 1.0,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(onTop.collided, false);
+  assert.equal(onTop.x, 5.0);
+  assert.equal(onTop.supportY, 0.9);
+
+  // Tall wall (topY = 8.0) blocks even when jumping at feetY = 1.3m
+  const hitWall = resolveObstacles3D({
+    x: 0,
+    z: -7.5,
+    feetY: 1.3,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(hitWall.collided, true);
+  assert.ok(hitWall.z > -7.2);
+});
+
+test('Deep-water swimming physics: buoyant floating, Space climb-out impulse, and ledge fall gravity', () => {
+  // 1. Plunging into Ha Long Bay deep water (waterY = -0.68, seabed = -2.55 -> depth = 1.87m)
+  let state = stepCharacterVerticalPhysics({
+    yOffset: 0,
+    worldY: -1.8,
+    supportY: -2.55,
+    waterSurfaceY: HA_LONG_WATER_Y,
+    vy: -2.0,
+    isGrounded: false,
+    crouchBlend: 0,
+    jumpRequested: false,
+    isCrouching: false,
+    canJump: true,
+    dt: 0.05,
+  });
+  assert.equal(state.isSwimming, true, 'Deep bay water should trigger swimming');
+  assert.equal(state.splashedThisFrame, true, 'First entry into deep water should trigger splash');
+
+  // Simulate 1.2s of floating without input -> character floats buoyantly near waterSurfaceY - 1.06
+  for (let k = 0; k < 24; k++) {
+    state = stepCharacterVerticalPhysics({
+      yOffset: state.yOffset,
+      worldY: state.worldY,
+      supportY: -2.55,
+      waterSurfaceY: HA_LONG_WATER_Y,
+      vy: state.vy,
+      isGrounded: state.isGrounded,
+      wasSwimming: state.isSwimming,
+      crouchBlend: state.crouchBlend,
+      jumpRequested: false,
+      isCrouching: false,
+      canJump: true,
+      dt: 0.05,
+    });
+  }
+  const targetFloatY = HA_LONG_WATER_Y - 1.06;
+  assert.ok(
+    Math.abs(state.worldY - targetFloatY) < 0.18,
+    `Expected buoyant float near ${targetFloatY.toFixed(2)}, got ${state.worldY.toFixed(2)}`
+  );
+
+  // 2. Pressing Space while swimming gives strong upward climb-out velocity
+  const kick = stepCharacterVerticalPhysics({
+    yOffset: state.yOffset,
+    worldY: state.worldY,
+    supportY: -2.55,
+    waterSurfaceY: HA_LONG_WATER_Y,
+    vy: state.vy,
+    isGrounded: false,
+    wasSwimming: true,
+    crouchBlend: 0,
+    jumpRequested: true,
+    swimUpInput: true,
+    isCrouching: false,
+    canJump: true,
+    dt: 0.05,
+  });
+  assert.ok(kick.vy > 4.5, `Expected strong swim-up/vault kick, got vy=${kick.vy}`);
+
+  // 3. Stepping off an elevated obstacle (worldY = 1.0, supportY drops to 0.0) detaches and falls smoothly under gravity
+  const ledgeStep = stepCharacterVerticalPhysics({
+    yOffset: 0,
+    worldY: 1.0,
+    supportY: 0.0,
+    waterSurfaceY: null,
+    vy: 0,
+    isGrounded: true,
+    crouchBlend: 0,
+    jumpRequested: false,
+    isCrouching: false,
+    canJump: true,
+    dt: 0.05,
+  });
+  assert.equal(ledgeStep.isGrounded, false, 'Walking off a 1m ledge must detach and fall');
+  assert.ok(ledgeStep.worldY > 0.85 && ledgeStep.worldY < 1.0, 'Should fall smoothly, not teleport instantaneously');
+});
+
+test('Cầu Vàng: monumental curved golden bridge is continuously walkable with solid railings and jumpable planters', () => {
+  const obstacles = buildCauVangObstacles();
+  let prevY = 0;
+  let maxSlope = 0;
+
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    const pt = getCauVangBridgePoint(t);
+    const surf = queryCauVangBridgeSurface(pt.x, pt.z);
+    assert.equal(surf.onBridge, true, `Expected bridge surface at t=${t}`);
+    const walkY = sampleCauVangWalkHeight(pt.x, pt.z);
+    assert.ok(Math.abs(walkY - pt.y) < 0.02);
+
+    const res = resolveObstacles3D({
+      x: pt.x,
+      z: pt.z,
+      feetY: walkY,
+      playerRadius: 0.36,
+      obstacles,
+    });
+    const shift = Math.hypot(res.x - pt.x, res.z - pt.z);
+    assert.ok(shift < 0.05, `Bridge centerline blocked at t=${t.toFixed(2)} (shift=${shift.toFixed(2)})`);
+
+    if (i > 0) {
+      const prevPt = getCauVangBridgePoint((i - 1) / 32);
+      const stepDist = Math.hypot(pt.x - prevPt.x, pt.z - prevPt.z);
+      const slope = Math.abs(walkY - prevY) / Math.max(0.01, stepDist);
+      maxSlope = Math.max(maxSlope, slope);
+    }
+    prevY = walkY;
+  }
+
+  const apex = getCauVangBridgePoint(0.5);
+  assert.ok(apex.y > 2.5, `Expected grand bridge apex > 2.5m, got ${apex.y}`);
+  assert.ok(maxSlope < 0.35, `Expected gentle walkable bridge slope < 0.35, got ${maxSlope}`);
+
+  // Outer bridge railing at apex must push player back even while jumping
+  const outsideRailZ = CAU_VANG_BRIDGE.centerZ - (CAU_VANG_BRIDGE.radius + CAU_VANG_BRIDGE.halfWidth + 0.25);
+  const blocked = resolveObstacles3D({
+    x: 0,
+    z: outsideRailZ,
+    feetY: apex.y + 0.5,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(blocked.collided, true);
+});
+
+test('Vịnh Hạ Long: walkable piers, open swimmable emerald bay, and solid karsts/floating houses', () => {
+  const obstacles = buildHaLongObstacles();
+
+  const poiWaypoints: Array<[string, number, number]> = [
+    ['West Pier', -13.0, -12.0],
+    ['North Cross-Dock', 0.0, -17.6],
+    ['East Pier', 13.0, -12.0],
+    ['Pearl Farm Dock', 21.0, -17.5],
+    ['SE Limestone Lookout', 18.0, 8.2],
+    ['SW Sandy Cove', -15.2, 10.2],
+  ];
+
+  for (const [label, x, z] of poiWaypoints) {
+    const y = sampleHaLongWalkHeight(x, z);
+    assert.ok(y >= -0.05, `${label} should be dry & above water, got y=${y}`);
+    const res = resolveObstacles3D({ x, z, feetY: y, playerRadius: 0.36, obstacles });
+    const shift = Math.hypot(res.x - x, res.z - z);
+    assert.ok(shift < 0.05, `${label} waypoint (${x},${z}) blocked (shift=${shift.toFixed(2)})`);
+  }
+
+  // Open bay water between piers & karsts must be freely enterable & deep enough to swim!
+  const waterY = sampleWaterSurfaceY(0, -25.0, 'ha_long');
+  const bedY = sampleHaLongBaseTerrain(0, -25.0);
+  assert.equal(waterY, HA_LONG_WATER_Y);
+  assert.ok(waterY! - bedY > 1.5, 'Ha Long Bay water should be deep enough to swim');
+
+  // Floating house must solidly block swimming/walking through it
+  const hitHouse = resolveObstacles3D({
+    x: -7.5,
+    z: -22.2,
+    feetY: -1.5,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(hitHouse.collided, true);
+
+  // Moving wooden junks must NEVER sail through each other, anchored white cruises, or karsts/islands!
+  const solidIslands: Array<[string, number, number, number]> = [
+    ['Hòn Trống', -5.5, -34.5, 4.5],
+    ['Hòn Mái', 1.2, -34.5, 4.5],
+    ['NE Inner Karst', 27.5, -30.5, 6.2],
+    ['West Inner Karst', -32.0, -8.0, 6.0],
+    ['East Inner Karst', 33.5, 4.5, 6.0],
+    ['Đảo Ti Tốp Peak', -28.0, 34.0, 14.0],
+    ['South Sandbar', 0.0, 28.0, 7.5],
+  ];
+  for (let t = 0; t <= 360; t += 2) {
+    const positions = HA_LONG_JUNK_ROUTES.map((r) => {
+      const a = r.phase + t * r.speed;
+      return { x: r.cx + Math.cos(a) * r.rx, z: r.cz + Math.sin(a) * r.rz };
+    });
+    for (let i = 0; i < positions.length; i++) {
+      // Junk vs Junk clearance (>= 18m)
+      for (let j = i + 1; j < positions.length; j++) {
+        const d = Math.hypot(positions[i].x - positions[j].x, positions[i].z - positions[j].z);
+        assert.ok(d >= 18.0, `Junk #${i} and #${j} collided at t=${t}s (dist=${d.toFixed(1)}m)`);
+      }
+      // Junk vs Anchored White Cruise clearance (>= 14m)
+      for (let c = 0; c < HA_LONG_ANCHORED_CRUISES.length; c++) {
+        const cr = HA_LONG_ANCHORED_CRUISES[c];
+        const d = Math.hypot(positions[i].x - cr.x, positions[i].z - cr.z);
+        assert.ok(d >= 14.0, `Junk #${i} clipped Cruise #${c} at t=${t}s (dist=${d.toFixed(1)}m)`);
+      }
+      // Junk vs Karsts / Islands clearance
+      for (const [label, kx, kz, kr] of solidIslands) {
+        const d = Math.hypot(positions[i].x - kx, positions[i].z - kz);
+        assert.ok(d >= kr + 5.5, `Junk #${i} rammed ${label} at t=${t}s (dist=${d.toFixed(1)}m)`);
+      }
+    }
+  }
+});
+
+test('Hang Sơn Đoòng: colossal 35m cavern with stepping stones, swimmable underground river & sunlit jungle mound', () => {
+  const obstacles = buildSonDoongObstacles();
+
+  for (const stone of SON_DOONG_STEPPING_STONES) {
+    const y = sampleSonDoongTerrain(stone.x, stone.z);
+    assert.ok(y >= 0.0, `Stepping stone at (${stone.x},${stone.z}) should be dry, got y=${y}`);
+    const res = resolveObstacles3D({ x: stone.x, z: stone.z, feetY: y, playerRadius: 0.36, obstacles });
+    assert.ok(Math.hypot(res.x - stone.x, res.z - stone.z) < 0.05);
+  }
+
+  // Deep turquoise underground river away from stones is swimmable!
+  const midStreamZ = getSonDoongStreamZ(0);
+  const streamBedY = sampleSonDoongTerrain(0, midStreamZ);
+  const streamWaterY = sampleWaterSurfaceY(0, midStreamZ, 'son_doong');
+  assert.ok(streamWaterY !== null);
+  assert.ok(streamWaterY! - streamBedY >= 1.0, `Expected swimmable underground river depth >= 1.0m, got ${streamWaterY! - streamBedY}`);
+
+  // Expanded cave wall at r = 35m stops player cleanly
+  const wallRes = resolveObstacles3D({ x: 34.4, z: 0, feetY: 0, playerRadius: 0.36, obstacles });
+  assert.equal(wallRes.collided, true);
+  assert.ok(wallRes.x < 33.8);
+});
+
+test('Phố Cổ Hội An: Chùa Cầu, East Bridge, jumpable low canal curbs & swimmable Hoài River', () => {
+  const obstacles = buildHoiAnObstacles();
+
+  // Walk cleanly through Chùa Cầu (x = 0, z = -12.2 -> -23.0)
+  for (let z = -12.2; z >= -23.0; z -= 1.2) {
+    const bridge = queryHoiAnBridgeSurface(0, z);
+    assert.equal(bridge.onBridge, true);
+    assert.equal(bridge.isChuaCau, true);
+    const y = sampleHoiAnWalkHeight(0, z);
+    assert.ok(y >= 0);
+    const res = resolveObstacles3D({ x: 0, z, feetY: y, playerRadius: 0.36, obstacles });
+    assert.ok(Math.hypot(res.x, res.z - z) < 0.05, `Chùa Cầu blocked at z=${z}`);
+  }
+
+  // East wooden footbridge at x = 18.0
+  const eastBridgeMid = sampleHoiAnWalkHeight(18.0, HOI_AN_CANAL.centerZ);
+  assert.ok(eastBridgeMid > 0.85);
+
+  // Hoài River canal is deep enough to swim!
+  const canalWaterY = sampleWaterSurfaceY(-8.0, HOI_AN_CANAL.centerZ, 'hoi_an');
+  const canalBedY = sampleHoiAnWalkHeight(-8.0, HOI_AN_CANAL.centerZ);
+  assert.equal(canalWaterY, HOI_AN_CANAL.waterY);
+  assert.ok(canalWaterY! - canalBedY >= 1.1, 'Hoài River should be deep enough to swim');
+
+  // Canal stone curb is low (0.44m) so you can step/jump over it into the Hoài River!
+  const jumpOverCurb = resolveObstacles3D({
+    x: -8.0,
+    z: -13.8,
+    feetY: 0.55,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(jumpOverCurb.collided, false, 'Jumping over low canal curb should let player dive into Hoài River');
+});

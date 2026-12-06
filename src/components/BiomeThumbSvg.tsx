@@ -15,12 +15,150 @@ export const BIOME_DESCRIPTIONS: Record<AgrouMapBiome, Record<Language, string>>
     vi: 'Đồi cỏ xanh mướt, suối trong, đại thụ cổ & đom đóm bay lấp lánh',
     en: 'Rolling emerald meadow, sparkling blue river, ancient oaks & fireflies',
   },
+  cau_vang: {
+    vi: 'Đôi bàn tay đá khổng lồ nâng Cầu Vàng uốn lượn giữa rừng núi & biển mây Bà Nà',
+    en: 'Monumental stone hands cradling the curved Golden Bridge above Ba Na Hills clouds',
+  },
+  ha_long: {
+    vi: 'Đảo đá vôi sừng sững trên mặt vịnh ngọc bích, làng chài nổi, cầu gỗ & thuyền buồm',
+    en: 'Limestone karst islands on emerald water, floating village piers & junk sailboats',
+  },
+  son_doong: {
+    vi: 'Vòm hang khổng lồ, giếng trời rọi nắng, rừng nguyên sinh & sông ngầm xanh ngọc',
+    en: 'Colossal cave chamber, doline sunbeam, underground jungle & turquoise cave stream',
+  },
+  hoi_an: {
+    vi: 'Nhà cổ tường vàng ngói đỏ, Chùa Cầu bắc qua sông Hoài, đèn lồng lụa & thuyền hoa đăng',
+    en: 'Ochre shophouses, Japanese Covered Bridge, silk lanterns & canal boats',
+  },
 };
 
 export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string }> = ({
   biome,
   className = 'w-11 h-7 rounded-md shrink-0 border border-white/15',
 }) => {
+  if (biome === 'cau_vang') {
+    return (
+      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+        <defs>
+          <linearGradient id="bt-cauvang-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#4c88b8" />
+            <stop offset="60%" stopColor="#9ed0e8" />
+            <stop offset="100%" stopColor="#eaf5fc" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="40" fill="url(#bt-cauvang-sky)" />
+        {/* Layered Ba Na mountain ridges */}
+        <polygon points="0,36 16,16 34,36" fill="#2d5f47" />
+        <polygon points="28,36 48,14 64,34 64,40 28,40" fill="#234d39" />
+        {/* Cloud sea */}
+        <ellipse cx="14" cy="31" rx="14" ry="4" fill="#ffffff" opacity="0.72" />
+        <ellipse cx="48" cy="32" rx="16" ry="4.5" fill="#ffffff" opacity="0.78" />
+        {/* Curved Golden Bridge */}
+        <path d="M 3 23 Q 32 14 61 23" stroke="#eab308" strokeWidth="4.2" fill="none" strokeLinecap="round" />
+        <path d="M 3 21.5 Q 32 12.5 61 21.5" stroke="#fef08a" strokeWidth="1.2" fill="none" />
+        {/* Giant weathered stone hands supporting the bridge */}
+        <path d="M 19 37 L 23 22 L 28 21 L 25 37 Z" fill="#9ca3af" />
+        <path d="M 39 37 L 36 21 L 41 22 L 45 37 Z" fill="#8b929c" />
+        <rect x="21" y="19" width="2.2" height="5" rx="1" fill="#d1d5db" />
+        <rect x="40.5" y="19" width="2.2" height="5" rx="1" fill="#d1d5db" />
+        {/* Campfire terrace foreground */}
+        <rect y="33" width="64" height="7" fill="#3f6b2e" />
+        <circle cx="32" cy="36" r="3" fill="#f97316" />
+        <circle cx="32" cy="35.3" r="1.4" fill="#fde047" />
+      </svg>
+    );
+  }
+  if (biome === 'ha_long') {
+    return (
+      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+        <defs>
+          <linearGradient id="bt-halong-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#5aa4b5" />
+            <stop offset="65%" stopColor="#a7dce0" />
+            <stop offset="100%" stopColor="#ddf4f2" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="40" fill="url(#bt-halong-sky)" />
+        {/* Distant karst silhouette */}
+        <polygon points="2,27 8,12 16,14 21,27" fill="#4f7c73" />
+        <polygon points="44,27 50,9 58,13 62,27" fill="#3e6b62" />
+        {/* Twin limestone karst islands with green caps */}
+        <polygon points="22,28 27,13 33,15 35,28" fill="#7c857e" />
+        <ellipse cx="29" cy="14" rx="5" ry="3.2" fill="#256338" />
+        <polygon points="36,28 40,16 44,17 45,28" fill="#8b918a" />
+        <ellipse cx="41" cy="16.5" rx="3.5" ry="2.2" fill="#2e7340" />
+        {/* Emerald bay water */}
+        <rect y="26" width="64" height="14" fill="#0f766e" />
+        <path d="M 6 31 Q 18 29 30 31 T 56 31" stroke="#5eead4" strokeWidth="1" fill="none" opacity="0.65" />
+        {/* Junk sailboat & floating pier */}
+        <polygon points="10,27 16,27 15,30 11,30" fill="#6b3e22" />
+        <polygon points="13,18 17,26 12,26" fill="#c25932" />
+        <rect x="24" y="32" width="18" height="4" fill="#92633b" />
+        <circle cx="33" cy="34" r="2.8" fill="#f97316" />
+        <circle cx="33" cy="33.4" r="1.3" fill="#fef08a" />
+      </svg>
+    );
+  }
+  if (biome === 'son_doong') {
+    return (
+      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+        <rect width="64" height="40" fill="#1e2220" />
+        {/* Cave arch ceiling & doline skylight opening */}
+        <path d="M 0 0 L 64 0 L 64 40 L 0 40 Z" fill="#292420" />
+        <ellipse cx="33" cy="4" rx="13" ry="6" fill="#bce8d8" />
+        {/* Dramatic angled sunlight shaft */}
+        <polygon points="22,4 44,4 50,34 15,34" fill="#d9f99d" opacity="0.24" />
+        <polygon points="27,4 39,4 42,32 23,32" fill="#fef9c3" opacity="0.28" />
+        {/* Cave rock walls & stalagmites */}
+        <polygon points="0,40 0,8 14,15 10,40" fill="#473e35" />
+        <polygon points="64,40 64,7 50,14 54,40" fill="#3e362e" />
+        {/* Underground jungle mound & turquoise cave pool */}
+        <ellipse cx="34" cy="31" rx="15" ry="6" fill="#2f6f36" />
+        <ellipse cx="32" cy="28" rx="8" ry="4" fill="#4d9a44" />
+        <ellipse cx="18" cy="35" rx="11" ry="3.2" fill="#14b8a6" />
+        <rect y="35" width="64" height="5" fill="#54473a" />
+        <circle cx="44" cy="35" r="2.9" fill="#f97316" />
+        <circle cx="44" cy="34.4" r="1.4" fill="#fde047" />
+      </svg>
+    );
+  }
+  if (biome === 'hoi_an') {
+    return (
+      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+        <defs>
+          <linearGradient id="bt-hoian-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#43386b" />
+            <stop offset="55%" stopColor="#c47852" />
+            <stop offset="100%" stopColor="#f5c686" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="40" fill="url(#bt-hoian-sky)" />
+        {/* Yellow ochre shophouses */}
+        <rect x="2" y="15" width="18" height="16" fill="#e5b449" />
+        <polygon points="0,15 11,9 22,15" fill="#9a3e28" />
+        <rect x="6" y="19" width="4" height="5" fill="#59321b" />
+        <rect x="13" y="19" width="4" height="5" fill="#59321b" />
+        <rect x="44" y="14" width="18" height="17" fill="#dfa93d" />
+        <polygon points="42,14 53,8 64,14" fill="#a8442a" />
+        <rect x="48" y="18" width="4" height="5" fill="#59321b" />
+        {/* Canal & Japanese Covered Bridge (Chùa Cầu) */}
+        <rect y="28" width="64" height="12" fill="#2c6b66" />
+        <path d="M 19 29 Q 32 23 45 29 L 45 32 L 19 32 Z" fill="#8f3827" />
+        <path d="M 17 24 Q 32 16 47 24" stroke="#b5442b" strokeWidth="4.2" fill="none" />
+        <rect x="27" y="16" width="10" height="4" rx="1" fill="#7c2d12" />
+        {/* Silk lanterns string */}
+        <path d="M 18 14 Q 32 19 46 14" stroke="#3b2214" strokeWidth="0.8" fill="none" />
+        <circle cx="24" cy="16.5" r="2.1" fill="#ef4444" />
+        <circle cx="32" cy="17.5" r="2.2" fill="#facc15" />
+        <circle cx="40" cy="16.5" r="2.1" fill="#ec4899" />
+        {/* River lantern & campfire */}
+        <circle cx="14" cy="34" r="1.4" fill="#fef08a" />
+        <circle cx="50" cy="35" r="1.4" fill="#fdba74" />
+        <circle cx="32" cy="36" r="2.6" fill="#f97316" />
+      </svg>
+    );
+  }
   if (biome === 'frostpeak') {
     return (
       <svg viewBox="0 0 64 40" className={className} aria-hidden="true">

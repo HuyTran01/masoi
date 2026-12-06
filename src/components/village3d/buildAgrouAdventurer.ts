@@ -82,6 +82,11 @@ export interface AgrouSeatVisual {
   yOffset: number;
   vy: number;
   isGrounded: boolean;
+  isSwimming: boolean;
+  swimBlend: number;
+  swimPhase: number;
+  waterDepth: number;
+  lastSwimRippleTime: number;
   crouchBlend: number;
   headLookYaw: number;
   headLookPitch: number;
@@ -116,21 +121,25 @@ export function applyAdventurerBodyPose(
     jumpHeight: number;
     landingCompress?: number; // 0..1 landing squash spring
     koProgress?: number;
+    swimBlend?: number; // 0 = land/air, 1 = deep-water swimming
+    swimPhase?: number;
   }
 ) {
   const sf = Math.max(0, Math.min(1, params.standFactor));
-  const cb = Math.max(0, Math.min(1, params.crouchBlend)) * sf;
-  const lc = Math.max(0, Math.min(1, params.landingCompress ?? 0)) * sf;
+  const sw = Math.max(0, Math.min(1, params.swimBlend ?? 0)) * sf;
+  const cb = Math.max(0, Math.min(1, params.crouchBlend)) * sf * (1 - sw);
+  const lc = Math.max(0, Math.min(1, params.landingCompress ?? 0)) * sf * (1 - sw);
   const speedRatio = Math.max(0, Math.min(1.6, params.moveSpeedRatio)) * sf;
-  const airborne = params.jumpHeight > 0.04 ? Math.min(1, params.jumpHeight / 0.45) * sf : 0;
+  const airborne = sw < 0.15 && params.jumpHeight > 0.04 ? Math.min(1, params.jumpHeight / 0.45) * sf : 0;
 
-  // Vertical hip height: seated on stool (0.48) -> standing grounded (0.74) -> crouched (0.50)
+  // Vertical hip height: seated on stool (0.48) -> standing grounded (0.74) -> crouched (0.50) -> swimming buoyant bob
   const uprightY = THREE.MathUtils.lerp(0.48, 0.74, sf);
   const crouchedY = uprightY - cb * 0.24 - lc * 0.14;
-  const strideBounce = speedRatio > 0.05 && airborne < 0.1
+  const strideBounce = speedRatio > 0.05 && airborne < 0.1 && sw < 0.2
     ? Math.abs(Math.sin(params.walkPhase)) * (0.045 * Math.min(1.3, speedRatio))
     : 0;
-  seat.bodyGroup.position.y = crouchedY + strideBounce + params.jumpHeight;
+  const swimBob = sw > 0.01 ? Math.sin((params.swimPhase ?? 0) * 0.85) * 0.045 * sw : 0;
+  seat.bodyGroup.position.y = crouchedY + strideBounce + swimBob + params.jumpHeight;
 
   // Base leg angles from seated -> standing -> crouched + landing knee squash
   const seatedHipX = -1.48;
@@ -148,26 +157,47 @@ export function applyAdventurerBodyPose(
   }
 
   // Alternating walk/sprint stride cycle
-  const strideAmp = speedRatio > 0.04 && airborne < 0.25 ? Math.min(0.88, 0.56 * speedRatio) : 0;
+  const strideAmp = speedRatio > 0.04 && airborne < 0.25 && sw < 0.3 ? Math.min(0.88, 0.56 * speedRatio) : 0;
   const leftSwing = Math.sin(params.walkPhase) * strideAmp;
   const rightSwing = -leftSwing;
 
   const leftWalkKnee = strideAmp > 0.01 ? Math.max(0, -Math.sin(params.walkPhase - 0.5)) * (0.72 * Math.min(1.2, speedRatio)) : 0;
   const rightWalkKnee = strideAmp > 0.01 ? Math.max(0, Math.sin(params.walkPhase - 0.5)) * (0.72 * Math.min(1.2, speedRatio)) : 0;
 
-  seat.leftHipPivot.rotation.x = baseHipX + leftSwing;
-  seat.rightHipPivot.rotation.x = baseHipX + rightSwing;
-  seat.leftKneePivot.rotation.x = Math.max(0, baseKneeX + leftWalkKnee);
-  seat.rightKneePivot.rotation.x = Math.max(0, baseKneeX + rightWalkKnee);
+  let leftHipX = baseHipX + leftSwing;
+  let rightHipX = baseHipX + rightSwing;
+  let leftKneeX = Math.max(0, baseKneeX + leftWalkKnee);
+  let rightKneeX = Math.max(0, baseKneeX + rightWalkKnee);
+
+  // Rhythmic swimming flutter-kick (legs trail behind & kick smoothly in deep water!)
+  if (sw > 0.01) {
+    const sp = params.swimPhase ?? 0;
+    const kickAmp = 0.28 + Math.min(0.45, speedRatio * 0.32);
+    const swimLeftHip = 0.78 + Math.sin(sp * 2.1) * kickAmp;
+    const swimRightHip = 0.78 - Math.sin(sp * 2.1) * kickAmp;
+    const swimLeftKnee = 0.32 + Math.max(0, -Math.sin(sp * 2.1)) * 0.42;
+    const swimRightKnee = 0.32 + Math.max(0, Math.sin(sp * 2.1)) * 0.42;
+    leftHipX = THREE.MathUtils.lerp(leftHipX, swimLeftHip, sw);
+    rightHipX = THREE.MathUtils.lerp(rightHipX, swimRightHip, sw);
+    leftKneeX = THREE.MathUtils.lerp(leftKneeX, swimLeftKnee, sw);
+    rightKneeX = THREE.MathUtils.lerp(rightKneeX, swimRightKnee, sw);
+  }
+
+  seat.leftHipPivot.rotation.x = leftHipX;
+  seat.rightHipPivot.rotation.x = rightHipX;
+  seat.leftKneePivot.rotation.x = Math.max(0, leftKneeX);
+  seat.rightKneePivot.rotation.x = Math.max(0, rightKneeX);
 
   // Subtle outward splay only when seated
   const seatedSplay = (1 - sf) * 0.12;
   seat.leftHipPivot.rotation.y = -seatedSplay;
   seat.rightHipPivot.rotation.y = seatedSplay;
 
-  // Forward stealth lean when crouching, sprinting, or absorbing a jump landing
+  // Forward stealth lean when crouching/sprinting, or horizontal breaststroke pitch when swimming!
   const sprintLean = speedRatio > 1.1 ? (speedRatio - 1.0) * 0.22 : 0;
-  seat.torsoGroup.rotation.x = cb * 0.28 + sprintLean + lc * 0.14;
+  const landTorsoX = cb * 0.28 + sprintLean + lc * 0.14;
+  const swimTorsoX = 0.62 + Math.min(0.32, speedRatio * 0.26);
+  seat.torsoGroup.rotation.x = THREE.MathUtils.lerp(landTorsoX, swimTorsoX, sw);
 }
 
 const SKIN_TONES = [0xe8b08a, 0xd89b72, 0xf1c29b, 0xc6865e, 0xe0a67e, 0xa86f4c];
@@ -1443,6 +1473,11 @@ export function buildAgrouAdventurerPool(
       yOffset: 0,
       vy: 0,
       isGrounded: true,
+      isSwimming: false,
+      swimBlend: 0,
+      swimPhase: 0,
+      waterDepth: 0,
+      lastSwimRippleTime: 0,
       crouchBlend: 0,
       headLookYaw: 0,
       headLookPitch: 0,

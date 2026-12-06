@@ -408,7 +408,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       {/* Bottom-Docked Agrou Carved-Wood Command Panel (Leaves 75%+ 3D Campfire Scene Open) */}
       <div
         data-testid="title-command-dock"
-        className="mt-auto mx-auto w-full max-w-2xl pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
+        className="mt-auto mx-auto w-full max-w-3xl pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
       >
         {/* Header Row */}
         <div className="flex items-center justify-between gap-2">
@@ -511,8 +511,18 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   {BIOME_DESCRIPTIONS[avatarConfig.mapBiome][lang]}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                {(['forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]).map((bId) => {
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {(
+                  [
+                    'cau_vang',
+                    'ha_long',
+                    'son_doong',
+                    'hoi_an',
+                    'forest',
+                    'frostpeak',
+                    'autumn',
+                  ] as AgrouMapBiome[]
+                ).map((bId) => {
                   const biome = AGROU_BIOMES[bId];
                   const active = avatarConfig.mapBiome === bId;
                   return (
@@ -525,19 +535,16 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         sound.playCardFlip();
                         onChangeBiome(bId);
                       }}
-                      className={`p-1.5 rounded-xl border text-left flex items-center gap-2 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
+                      className={`px-1.5 py-1.5 rounded-xl border text-left flex items-center gap-1.5 cursor-pointer transition-colors min-w-0 ${
                         active
                           ? 'bg-[#e86f24]/25 text-[#fff8ed] border-[#fbc266]'
                           : 'bg-[#2a1c12] text-[#e6d5b8] border-[#6b4a2e] hover:border-[#d9973b]'
                       }`}
                     >
-                      <BiomeThumbSvg biome={bId} className="w-9 h-6 rounded border border-white/15 shrink-0" />
+                      <BiomeThumbSvg biome={bId} className="w-7 h-5 rounded border border-white/15 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-extrabold leading-snug whitespace-normal">
+                        <div className="text-[10px] sm:text-[11px] font-extrabold leading-tight truncate">
                           {biome.icon} {biome.name[lang]}
-                        </div>
-                        <div className="text-[9px] text-[#d6bfa2] truncate sm:hidden md:block">
-                          {BIOME_DESCRIPTIONS[bId][lang]}
                         </div>
                       </div>
                     </button>

@@ -2,14 +2,44 @@ import * as THREE from 'three';
 import { AGROU_BIOMES, AgrouMapBiome } from '../../game/agrouMechanics';
 import type { EnvObstacle } from '../../game/fpvCamera';
 import {
+  createAnimatedWaterShaderMaterial,
+  createBroadleafClusterTexture,
+  createCraggyMountainTexture,
+  createHoiAnPlasterTexture,
+  createHopeaPlankTexture,
+  createLimestoneStrataTexture,
+  createPalmFrondTexture,
+  createPhotorealSkyShaderMaterial,
+  createPineBoughTexture,
   createSoftSmokeTexture,
+  createSoftSunbeamTexture,
   createStoneTexture,
   createStylizedFlameTexture,
   createTerrainBumpTexture,
   createTerrainDetailTexture,
   createWaterRippleTexture,
+  createWeatheredHandStoneTexture,
   createWoodGrainTexture,
+  createYinYangRoofTexture,
 } from './stylizedAssets';
+import { createRealisticFoliageLibrary } from './buildRealisticFoliage';
+import { buildScenicBackdrops } from './buildScenicBackdrop';
+import { buildCauVangMap } from './buildCauVangMap';
+import { buildHaLongMap } from './buildHaLongMap';
+import { buildSonDoongMap } from './buildSonDoongMap';
+import { buildHoiAnMap } from './buildHoiAnMap';
+import {
+  HOI_AN_CANAL,
+  buildCauVangObstacles,
+  buildHaLongObstacles,
+  buildHoiAnObstacles,
+  buildSonDoongObstacles,
+  getSonDoongStreamZ,
+  isVietnameseMapBiome,
+  queryCauVangBridgeSurface,
+  sampleVietnameseBaseTerrain,
+  sampleVietnameseWalkHeight,
+} from './vietnamMapsMath';
 
 export type { EnvObstacle };
 
@@ -46,6 +76,10 @@ export function getRiverCenterZ(x: number): number {
 
 // Procedural sculpted low-poly terrain height function
 export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome): number {
+  if (isVietnameseMapBiome(biome)) {
+    return sampleVietnameseWalkHeight(x, z, biome);
+  }
+
   const r = Math.hypot(x, z);
   const angle = Math.atan2(z, x);
 
@@ -86,25 +120,25 @@ export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome):
       h += THREE.MathUtils.smoothstep(Math.abs(x), 20, 46) * 2.0;
     }
 
-    // Carve smooth river channel
-    if (distRiver < 3.6) {
-      const bankT = 1 - THREE.MathUtils.smoothstep(distRiver, 1.45, 3.6);
-      h = THREE.MathUtils.lerp(h, -0.78, bankT);
+    // Carve smooth swimmable river channel (-1.28m bed vs -0.22m water surface -> 1.06m deep!)
+    if (distRiver < 3.7) {
+      const bankT = 1 - THREE.MathUtils.smoothstep(distRiver, 1.35, 3.7);
+      h = THREE.MathUtils.lerp(h, -1.28, bankT);
     }
 
     return h;
   }
 
   if (biome === 'frostpeak') {
-    // FROSTPEAK NORDIC CITADEL ('frostpeak'): flat clearing + sunken frozen tarn + stepped jagged glacial peaks
+    // FROSTPEAK NORDIC CITADEL ('frostpeak'): flat clearing + sunken swimmable glacial tarn + stepped jagged peaks
     const frostRing = THREE.MathUtils.smoothstep(r, 11.8, 23.0);
     let h = frostRing * (0.65 + Math.cos(x * 0.16) * 0.22 + Math.sin(z * 0.15) * 0.22);
 
-    // Sunken frozen glacial tarn basin on the right-back flank (x ~ 14.5, z ~ -11.5)
+    // Sunken swimmable glacial tarn basin on the right-back flank (x ~ 14.5, z ~ -11.5, -1.36m deep!)
     const distTarn = Math.hypot(x - 14.5, z + 11.5);
     if (distTarn < 6.4) {
-      const tarnT = 1 - THREE.MathUtils.smoothstep(distTarn, 2.4, 6.4);
-      h = THREE.MathUtils.lerp(h, -0.58, tarnT);
+      const tarnT = 1 - THREE.MathUtils.smoothstep(distTarn, 2.2, 6.4);
+      h = THREE.MathUtils.lerp(h, -1.36, tarnT);
     }
 
     // Stepped jagged alpine mountain ridges ringing the polar summit
@@ -633,112 +667,123 @@ export function buildAgrouEnvironment(
   const waterRippleTex = trackTex(createWaterRippleTexture());
   const softSmokeTex = trackTex(createSoftSmokeTexture());
   const stylizedFlameTex = trackTex(createStylizedFlameTexture());
+  const yinYangRoofTex = trackTex(createYinYangRoofTexture());
+  const hoiAnPlasterTex = trackTex(createHoiAnPlasterTexture());
+  const limestoneStrataTex = trackTex(createLimestoneStrataTexture());
+  const weatheredHandStoneTex = trackTex(createWeatheredHandStoneTexture());
+  const hopeaPlankTex = trackTex(createHopeaPlankTexture());
+  const softSunbeamTex = trackTex(createSoftSunbeamTexture());
+  const pineBoughTex = trackTex(createPineBoughTexture());
+  const broadleafClusterTex = trackTex(createBroadleafClusterTexture());
+  const palmFrondTex = trackTex(createPalmFrondTexture());
+  const craggyMountainTex = trackTex(createCraggyMountainTexture());
+
+  const foliageLib = createRealisticFoliageLibrary({
+    pineBoughTex,
+    broadleafClusterTex,
+    palmFrondTex,
+    woodTex: woodGrainTex,
+    trackGeo,
+    trackMat,
+  });
 
   // =========================================================================
-  // 1. GOLDEN-HOUR STORYBOOK SKY DOME + STARS + SOFT CLOUDS
+  // 1. PHOTOREALISTIC 360m ATMOSPHERIC SKY DOME (RAYLEIGH/MIE + VOLUMETRIC CLOUDS + STARS)
   // =========================================================================
-  const skyGeo = trackGeo(new THREE.SphereGeometry(96, 28, 18));
-  const skyPos = skyGeo.attributes.position;
-  const skyColors = new Float32Array(skyPos.count * 3);
-  skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
-  const skyMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      side: THREE.BackSide,
-      fog: false,
-      depthWrite: false,
-    })
-  );
+  const skyGeo = trackGeo(new THREE.SphereGeometry(360, 40, 24));
+  const skyMat = trackMat(createPhotorealSkyShaderMaterial());
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.renderOrder = -10;
   scene.add(skyDome);
 
-  const cTop = new THREE.Color();
-  const cMid = new THREE.Color();
-  const cHorizon = new THREE.Color();
-  const cTmp = new THREE.Color();
-
   const updateSkyDomeColors = (biome: AgrouMapBiome, isDay: boolean, isBlind: boolean) => {
+    const u = skyMat.uniforms;
     if (isBlind) {
-      cTop.setHex(0x03050a);
-      cMid.setHex(0x060a14);
-      cHorizon.setHex(0x0c1322);
-    } else if (biome === 'autumn') {
-      // Riverside Meadow: warm golden-hour sunlit meadow mist horizon (Matches reference!)
-      cTop.setHex(isDay ? 0x89b3c4 : 0x0a1326);
-      cMid.setHex(isDay ? 0xd5d2b0 : 0x162642);
-      cHorizon.setHex(isDay ? 0xf2e6be : 0x263c5c);
-    } else if (biome === 'frostpeak') {
-      cTop.setHex(isDay ? 0x5c90c2 : 0x091224);
-      cMid.setHex(isDay ? 0x9ec4e0 : 0x162945);
-      cHorizon.setHex(isDay ? 0xe5f0f7 : 0x2a4060);
-    } else {
-      // Redwood Forest Camp: warm dappled golden forest mist sky
-      cTop.setHex(isDay ? 0x587478 : 0x080d17);
-      cMid.setHex(isDay ? 0x98ab96 : 0x121c2c);
-      cHorizon.setHex(isDay ? 0xd9d7b6 : 0x1e2c3e);
+      u.uZenithColor.value.setHex(0x020408);
+      u.uMidSkyColor.value.setHex(0x04070e);
+      u.uHorizonColor.value.setHex(0x080d18);
+      u.uSunColor.value.setHex(0x111822);
+      u.uNightFactor.value = 1.0;
+      u.uCloudCoverage.value = 0.0;
+      return;
     }
 
-    const colAttr = skyGeo.attributes.color as THREE.BufferAttribute;
-    for (let i = 0; i < skyPos.count; i++) {
-      const yNorm = THREE.MathUtils.clamp(skyPos.getY(i) / 96, 0, 1);
-      if (yNorm > 0.35) {
-        cTmp.lerpColors(cMid, cTop, (yNorm - 0.35) / 0.65);
-      } else {
-        cTmp.lerpColors(cHorizon, cMid, yNorm / 0.35);
-      }
-      colAttr.setXYZ(i, cTmp.r, cTmp.g, cTmp.b);
+    u.uNightFactor.value = isDay ? 0.0 : 1.0;
+    if (biome === 'cau_vang') {
+      // Bà Nà Hills: crisp highland azure sky, glowing golden sun over Trường Sơn peaks & billowing alpine clouds
+      u.uZenithColor.value.setHex(isDay ? 0x1a5db5 : 0x050b1c);
+      u.uMidSkyColor.value.setHex(isDay ? 0x62aee8 : 0x0f1f3d);
+      u.uHorizonColor.value.setHex(isDay ? 0xf5e9d4 : 0x1e3558);
+      u.uSunColor.value.setHex(isDay ? 0xfff0be : 0x90b8e8);
+      u.uCloudLitColor.value.setHex(isDay ? 0xfffaf0 : 0x384d6b);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x8fb0cf : 0x16243d);
+      u.uSunDir.value.set(0.32, 0.28, -0.9).normalize();
+      u.uCloudCoverage.value = 0.56;
+    } else if (biome === 'ha_long') {
+      // Vịnh Hạ Long: radiant tropical azure sky, warm coastal sun glittering across the emerald bay
+      u.uZenithColor.value.setHex(isDay ? 0x1762b0 : 0x040d1b);
+      u.uMidSkyColor.value.setHex(isDay ? 0x5ab8e0 : 0x0d2238);
+      u.uHorizonColor.value.setHex(isDay ? 0xe8f3e4 : 0x19384e);
+      u.uSunColor.value.setHex(isDay ? 0xfff1bf : 0x8cc2eb);
+      u.uCloudLitColor.value.setHex(isDay ? 0xfffbf2 : 0x324b66);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x8cb5c9 : 0x12263a);
+      u.uSunDir.value.set(0.28, 0.27, -0.92).normalize();
+      u.uCloudCoverage.value = 0.54;
+    } else if (biome === 'hoi_an') {
+      // Phố Cổ Hội An: romantic golden-hour amber-peach sunset by day, starlit indigo night sky
+      u.uZenithColor.value.setHex(isDay ? 0x2c65a6 : 0x060a1c);
+      u.uMidSkyColor.value.setHex(isDay ? 0x9eb4c4 : 0x141936);
+      u.uHorizonColor.value.setHex(isDay ? 0xfacfa0 : 0x2d243b);
+      u.uSunColor.value.setHex(isDay ? 0xffd082 : 0xa5b4d6);
+      u.uCloudLitColor.value.setHex(isDay ? 0xffe4bc : 0x3b3552);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x9e8b94 : 0x1a1c34);
+      u.uSunDir.value.set(-0.24, 0.2, -0.95).normalize();
+      u.uCloudCoverage.value = 0.48;
+    } else if (biome === 'son_doong') {
+      // Hang Sơn Đoòng: vivid sunlit cerulean sky & bright tropical clouds visible overhead through Doline skylight!
+      u.uZenithColor.value.setHex(isDay ? 0x2278d4 : 0x050c18);
+      u.uMidSkyColor.value.setHex(isDay ? 0x76c5f2 : 0x0c1b2c);
+      u.uHorizonColor.value.setHex(isDay ? 0xd8f0f6 : 0x11202c);
+      u.uSunColor.value.setHex(isDay ? 0xfff4cf : 0x7caad6);
+      u.uCloudLitColor.value.setHex(isDay ? 0xffffff : 0x2a4054);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x9ec4de : 0x122230);
+      u.uSunDir.value.set(0.18, 0.72, -0.66).normalize();
+      u.uCloudCoverage.value = 0.52;
+    } else if (biome === 'frostpeak') {
+      // Frostpeak Alpine Citadel: crisp glacial sapphire sky & sunlit polar mountain clouds
+      u.uZenithColor.value.setHex(isDay ? 0x1a539c : 0x050b1c);
+      u.uMidSkyColor.value.setHex(isDay ? 0x6ea8dc : 0x102240);
+      u.uHorizonColor.value.setHex(isDay ? 0xe6f2fa : 0x223a5c);
+      u.uSunColor.value.setHex(isDay ? 0xfff3d4 : 0x9ec8f2);
+      u.uCloudLitColor.value.setHex(isDay ? 0xffffff : 0x385070);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x95b4d1 : 0x162842);
+      u.uSunDir.value.set(0.36, 0.26, -0.89).normalize();
+      u.uCloudCoverage.value = 0.46;
+    } else if (biome === 'autumn') {
+      // Autumn Riverside Meadow: warm amber golden-hour sunlight & glowing cumulus clouds
+      u.uZenithColor.value.setHex(isDay ? 0x2867a8 : 0x060d1f);
+      u.uMidSkyColor.value.setHex(isDay ? 0x8eb8cc : 0x13223e);
+      u.uHorizonColor.value.setHex(isDay ? 0xf7dfb4 : 0x243854);
+      u.uSunColor.value.setHex(isDay ? 0xffdc92 : 0x8fb8e0);
+      u.uCloudLitColor.value.setHex(isDay ? 0xfff0d0 : 0x384862);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x9ca4b4 : 0x18253b);
+      u.uSunDir.value.set(0.3, 0.24, -0.92).normalize();
+      u.uCloudCoverage.value = 0.5;
+    } else {
+      // Redwood Forest Camp: sunlit Pacific Northwest cerulean sky & golden mountain mist
+      u.uZenithColor.value.setHex(isDay ? 0x1f60a8 : 0x050b18);
+      u.uMidSkyColor.value.setHex(isDay ? 0x6ca8cc : 0x101d32);
+      u.uHorizonColor.value.setHex(isDay ? 0xe6e4c8 : 0x1d3048);
+      u.uSunColor.value.setHex(isDay ? 0xfff0c2 : 0x8cb4db);
+      u.uCloudLitColor.value.setHex(isDay ? 0xfff8e8 : 0x31455c);
+      u.uCloudShadowColor.value.setHex(isDay ? 0x8da6b8 : 0x162436);
+      u.uSunDir.value.set(0.34, 0.3, -0.89).normalize();
+      u.uCloudCoverage.value = 0.48;
     }
-    colAttr.needsUpdate = true;
   };
 
-  // Night Starfield
-  const STAR_COUNT = 130;
-  const starGeo = trackGeo(new THREE.OctahedronGeometry(0.14, 0));
-  const starMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xe6f0ff, transparent: true, opacity: 0.85, fog: false })
-  );
-  const starInst = new THREE.InstancedMesh(starGeo, starMat, STAR_COUNT);
+  // Dummy scratch helper preserved for instanced meshes below
   const dummy = new THREE.Object3D();
-  for (let i = 0; i < STAR_COUNT; i++) {
-    const theta = hash2(i, 1.3) * Math.PI * 2;
-    const phi = 0.22 + hash2(i, 7.1) * 0.95;
-    const r = 72;
-    dummy.position.set(
-      Math.cos(theta) * Math.cos(phi) * r,
-      Math.sin(phi) * r + 8,
-      Math.sin(theta) * Math.cos(phi) * r
-    );
-    dummy.scale.setScalar(0.5 + hash2(i, 3.7) * 1.1);
-    dummy.updateMatrix();
-    starInst.setMatrixAt(i, dummy.matrix);
-  }
-  starInst.instanceMatrix.needsUpdate = true;
-  scene.add(starInst);
-
-  // Soft Warm Sunlit Horizon Clouds
-  const cloudGroup = new THREE.Group();
-  const cloudMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xf7f1dd, transparent: true, opacity: 0.44, fog: false })
-  );
-  const cloudClusters: Array<{ mesh: THREE.Group; baseAngle: number; radius: number; height: number; speed: number }> = [];
-  for (let c = 0; c < 8; c++) {
-    const cl = new THREE.Group();
-    const baseAngle = (c / 8) * Math.PI * 2 + 0.35;
-    const radius = 56 + (c % 3) * 8;
-    const height = 22 + (c % 4) * 3.5;
-    for (let p = 0; p < 4; p++) {
-      const puff = new THREE.Mesh(
-        trackGeo(new THREE.IcosahedronGeometry(2.6 + (p % 2) * 1.4, 1)),
-        cloudMat
-      );
-      puff.position.set((p - 1.5) * 2.5, (p % 2) * 0.6, (p % 3 - 1) * 0.8);
-      puff.scale.set(1.6, 0.38, 0.9);
-      cl.add(puff);
-    }
-    cloudGroup.add(cl);
-    cloudClusters.push({ mesh: cl, baseAngle, radius, height, speed: 0.008 + (c % 3) * 0.003 });
-  }
-  scene.add(cloudGroup);
 
   // =========================================================================
   // 2. SMOOTH HAND-PAINTED TEXTURED & VERTEX-COLORED STORYBOOK TERRAIN
@@ -781,6 +826,7 @@ export function buildAgrouEnvironment(
   const cCliff = new THREE.Color();
   const cBank = new THREE.Color();
   const cVert = new THREE.Color();
+  const cTmp = new THREE.Color();
 
   const rebuildTerrainGeometry = (biome: AgrouMapBiome, isDay: boolean) => {
     const pal = AGROU_BIOMES[biome];
@@ -794,10 +840,14 @@ export function buildAgrouEnvironment(
     cBank.setHex(isDay ? 0x7a6544 : 0x3c3426);
 
     const colAttr = terrainGeo.attributes.color as THREE.BufferAttribute;
+    const isViet = isVietnameseMapBiome(biome);
+    const sampleBaseY = (sx: number, sz: number) =>
+      isViet ? sampleVietnameseBaseTerrain(sx, sz, biome) : sampleTerrainHeight(sx, sz, biome);
+
     for (let i = 0; i < tPos.count; i++) {
       const vx = tPos.getX(i);
       const vz = tPos.getZ(i);
-      const vy = sampleTerrainHeight(vx, vz, biome);
+      const vy = sampleBaseY(vx, vz);
       tPos.setY(i, vy);
 
       const r = Math.hypot(vx, vz);
@@ -805,7 +855,7 @@ export function buildAgrouEnvironment(
       const edgeRadius = 11.1 + Math.sin(ang * 5) * 0.72 + Math.cos(ang * 9) * 0.38;
       const sandToGrass = THREE.MathUtils.smoothstep(r, edgeRadius - 1.9, edgeRadius + 1.85);
 
-      // Rich organic earth mottling inside the campfire clearing
+      // Rich organic earth / stone mottling inside the campfire clearing
       const dirtMottle =
         0.5 +
         0.32 * Math.sin(vx * 0.38 + vz * 0.29) +
@@ -816,33 +866,88 @@ export function buildAgrouEnvironment(
         cVert.lerp(cSandWarm, (1 - r / 4.5) * 0.28);
       }
 
-      // Smooth lush blend into meadow grass with golden sunlit hill crests & deep shaded hollows
-      if (sandToGrass > 0.001) {
-        const grassShade = 0.5 + 0.5 * Math.sin(vx * 0.13 + vz * 0.11);
-        const hillSun = THREE.MathUtils.clamp((vy - 0.6) / 3.8, 0, 1);
-        cTmp.lerpColors(cGrassDeep, cGrass, grassShade);
-        if (isDay && biome !== 'frostpeak') {
-          cTmp.lerp(cGrassSun, hillSun * 0.65);
+      if (biome === 'cau_vang') {
+        // Stone plaza in clearing transitioning to lush Bà Nà highland greens and dramatic grey gorge rock
+        if (sandToGrass > 0.001) {
+          const grassShade = 0.5 + 0.5 * Math.sin(vx * 0.14 + vz * 0.11);
+          cTmp.lerpColors(cGrassDeep, cGrass, grassShade);
+          if (isDay) cTmp.lerp(cGrassSun, THREE.MathUtils.clamp((vy - 0.5) / 5.0, 0, 0.6));
+          cVert.lerp(cTmp, sandToGrass);
         }
-        cVert.lerp(cTmp, sandToGrass);
+        if (vy < -0.9) {
+          const gorgeT = THREE.MathUtils.clamp((-vy - 0.9) / 6.5, 0, 0.85);
+          cTmp.setHex(isDay ? 0x5d6763 : 0x20282c);
+          cVert.lerp(cTmp, gorgeT);
+        }
+      } else if (biome === 'ha_long') {
+        // Sandy limestone islet -> wet coastal rock -> deep emerald sea floor -> lush SE limestone outcrop
+        if (vy < -0.35) {
+          const seaT = THREE.MathUtils.clamp((-vy - 0.35) / 1.8, 0, 1);
+          cTmp.setHex(isDay ? 0x0d5c5c : 0x07262d);
+          cVert.lerp(cTmp, seaT * 0.92);
+        } else if (vx > 10.5 && vz > 8.5) {
+          const lookoutT = THREE.MathUtils.clamp((vy - 0.1) / 1.4, 0, 0.85);
+          cTmp.setHex(isDay ? 0x4b7843 : 0x1d3826);
+          cVert.lerp(cTmp, lookoutT * 0.6);
+        }
+      } else if (biome === 'son_doong') {
+        // Travertine cavern floor -> dark wet limestone river channel -> vivid emerald underground jungle mound
+        const distStream = Math.abs(vz - getSonDoongStreamZ(vx));
+        if (r > 11.4) {
+          cTmp.setHex(isDay ? 0x454e52 : 0x1d242a);
+          cVert.lerp(cTmp, THREE.MathUtils.clamp((r - 11.4) / 10.0, 0, 0.72));
+        }
+        if (distStream < 3.8) {
+          cTmp.setHex(isDay ? 0x1c454d : 0x0d242b);
+          cVert.lerp(cTmp, (1 - distStream / 3.8) * 0.85);
+        }
+        const distJungle = Math.hypot(vx - 2.0, vz + 23.5);
+        if (distJungle < 11.5) {
+          const jungleT = 1 - THREE.MathUtils.smoothstep(distJungle, 2.4, 11.5);
+          cTmp.setHex(isDay ? 0x3b8c3e : 0x173a22);
+          cVert.lerp(cTmp, jungleT * 0.92);
+        }
+      } else if (biome === 'hoi_an') {
+        // Heritage ochre-grey flagstone street & courtyard + dark Hoài river canal bed
+        const tileCheck = (Math.floor(vx * 0.9) + Math.floor(vz * 0.9)) % 2 === 0 ? 0.04 : -0.03;
+        cVert.offsetHSL(0, 0, tileCheck);
+        if (r > 11.4) {
+          cTmp.setHex(isDay ? 0xb49c79 : 0x4a3d2e);
+          cVert.lerp(cTmp, THREE.MathUtils.clamp((r - 11.4) / 8.0, 0, 0.55));
+        }
+        const distCanal = Math.abs(vz - HOI_AN_CANAL.centerZ);
+        if (distCanal < HOI_AN_CANAL.halfWidth + 0.7) {
+          cTmp.setHex(isDay ? 0x1d3f44 : 0x0c1e24);
+          cVert.lerp(cTmp, (1 - distCanal / (HOI_AN_CANAL.halfWidth + 0.7)) * 0.92);
+        }
+      } else {
+        // Smooth lush blend into meadow grass with golden sunlit hill crests & deep shaded hollows
+        if (sandToGrass > 0.001) {
+          const grassShade = 0.5 + 0.5 * Math.sin(vx * 0.13 + vz * 0.11);
+          const hillSun = THREE.MathUtils.clamp((vy - 0.6) / 3.8, 0, 1);
+          cTmp.lerpColors(cGrassDeep, cGrass, grassShade);
+          if (isDay && biome !== 'frostpeak') {
+            cTmp.lerp(cGrassSun, hillSun * 0.65);
+          }
+          cVert.lerp(cTmp, sandToGrass);
+        }
+
+        if (biome === 'autumn') {
+          const distRiver = Math.abs(vz - getRiverCenterZ(vx));
+          if (distRiver < 3.1) {
+            cVert.lerp(cBank, (1 - distRiver / 3.1) * 0.55);
+          }
+        } else if (biome === 'frostpeak') {
+          const distTarn = Math.hypot(vx - 14.5, vz + 11.5);
+          if (distTarn < 5.6) {
+            cTmp.setHex(isDay ? 0x62b6d8 : 0x1e4d6b);
+            cVert.lerp(cTmp, (1 - distTarn / 5.6) * 0.7);
+          }
+        }
       }
 
-      if (biome === 'autumn') {
-        const distRiver = Math.abs(vz - getRiverCenterZ(vx));
-        if (distRiver < 3.1) {
-          cVert.lerp(cBank, (1 - distRiver / 3.1) * 0.55);
-        }
-      } else if (biome === 'frostpeak') {
-        const distTarn = Math.hypot(vx - 14.5, vz + 11.5);
-        if (distTarn < 5.6) {
-          cTmp.setHex(isDay ? 0x62b6d8 : 0x1e4d6b);
-          cVert.lerp(cTmp, (1 - distTarn / 5.6) * 0.7);
-        }
-      }
       if (vy > 3.8 && r > 18) {
-        const slopeApprox = Math.abs(
-          sampleTerrainHeight(vx + 0.8, vz, biome) - sampleTerrainHeight(vx - 0.8, vz, biome)
-        );
+        const slopeApprox = Math.abs(sampleBaseY(vx + 0.8, vz) - sampleBaseY(vx - 0.8, vz));
         if (slopeApprox > 0.75) {
           cVert.lerp(cCliff, THREE.MathUtils.clamp((slopeApprox - 0.75) * 0.75, 0, 0.75));
         }
@@ -953,9 +1058,9 @@ export function buildAgrouEnvironment(
       // Dense foreground & clearing-edge grass rim framing the campfire soil
       r = edgeR - 0.65 + hash2(i, 6.2) * 2.2;
     } else if (i < 520) {
-      r = edgeR + 1.1 + hash2(i, 5.1) * 7.0;
+      r = edgeR + 1.1 + hash2(i, 5.1) * 9.0;
     } else {
-      r = edgeR + 6.0 + Math.pow(hash2(i, 7.7), 1.15) * 17.5;
+      r = edgeR + 8.0 + Math.pow(hash2(i, 7.7), 1.1) * 24.0;
     }
     grassPlacements.push({
       x: Math.cos(a) * r,
@@ -998,6 +1103,8 @@ export function buildAgrouEnvironment(
   scene.add(flowerInst);
 
   const repositionGrassForBiome = (biome: AgrouMapBiome, isDay: boolean) => {
+    const hideAllMeadowGrass =
+      biome === 'frostpeak' || biome === 'ha_long' || biome === 'son_doong' || biome === 'hoi_an';
     const cG1 = new THREE.Color(
       biome === 'frostpeak' ? (isDay ? 0x9cb5c7 : 0x506880) : isDay ? 0x3b631e : 0x1c3318
     );
@@ -1007,13 +1114,19 @@ export function buildAgrouEnvironment(
 
     for (let i = 0; i < GRASS_COUNT; i++) {
       const g = grassPlacements[i];
-      const inRiver = biome === 'autumn' && Math.abs(g.z - getRiverCenterZ(g.x)) < 2.25;
-      if (inRiver) {
+      const baseTerrainY = isVietnameseMapBiome(biome)
+        ? sampleVietnameseBaseTerrain(g.x, g.z, biome)
+        : sampleTerrainHeight(g.x, g.z, biome);
+      const hideGrass =
+        hideAllMeadowGrass ||
+        (biome === 'autumn' && Math.abs(g.z - getRiverCenterZ(g.x)) < 2.25) ||
+        (biome === 'cau_vang' &&
+          (baseTerrainY < -0.55 || queryCauVangBridgeSurface(g.x, g.z).onBridge));
+      if (hideGrass) {
         dummy.position.set(0, -20, 0);
         dummy.scale.setScalar(0.001);
       } else {
-        const y = sampleTerrainHeight(g.x, g.z, biome);
-        dummy.position.set(g.x, y - 0.04, g.z);
+        dummy.position.set(g.x, baseTerrainY - 0.04, g.z);
         dummy.rotation.set(0, g.rotY, 0);
         dummy.scale.setScalar(g.scale);
       }
@@ -1027,15 +1140,19 @@ export function buildAgrouEnvironment(
 
     for (let i = 0; i < FLOWER_COUNT; i++) {
       const fl = flowerPlacements[i];
+      const baseTerrainY = isVietnameseMapBiome(biome)
+        ? sampleVietnameseBaseTerrain(fl.x, fl.z, biome)
+        : sampleTerrainHeight(fl.x, fl.z, biome);
       const hideFlower =
-        biome === 'frostpeak' ||
-        (biome === 'autumn' && Math.abs(fl.z - getRiverCenterZ(fl.x)) < 2.5);
+        hideAllMeadowGrass ||
+        (biome === 'autumn' && Math.abs(fl.z - getRiverCenterZ(fl.x)) < 2.5) ||
+        (biome === 'cau_vang' &&
+          (baseTerrainY < -0.4 || queryCauVangBridgeSurface(fl.x, fl.z).onBridge));
       if (hideFlower) {
         dummy.position.set(0, -20, 0);
         dummy.scale.setScalar(0.001);
       } else {
-        const y = sampleTerrainHeight(fl.x, fl.z, biome);
-        dummy.position.set(fl.x, y + 0.11 + (i % 3) * 0.04, fl.z);
+        dummy.position.set(fl.x, baseTerrainY + 0.11 + (i % 3) * 0.04, fl.z);
         dummy.rotation.set(0.2, i * 1.1, 0.15);
         dummy.scale.set(fl.scale * 1.05, fl.scale * 0.45, fl.scale * 1.05);
       }
@@ -1048,7 +1165,7 @@ export function buildAgrouEnvironment(
     flowerInst.instanceMatrix.needsUpdate = true;
     if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
 
-    leafInst.visible = biome !== 'frostpeak';
+    leafInst.visible = biome === 'forest' || biome === 'autumn';
   };
 
   // =========================================================================
@@ -1362,14 +1479,8 @@ export function buildAgrouEnvironment(
   );
 
   const REDWOOD_COUNT = 40;
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.58, 1.12, 34, 12));
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, redwoodBarkMat, REDWOOD_COUNT);
-  trunkInst.castShadow = !isSoftwareGl;
-  trunkInst.receiveShadow = true;
-
-  // Slender, graceful conifer spire tiers framing the distant forest horizon without ever obstructing panoramic/overhead camera views
-  const canopyConeGeo = trackGeo(new THREE.ConeGeometry(3.05, 4.6, 10));
-  const canopyInst = new THREE.InstancedMesh(canopyConeGeo, redwoodCanopyMat, REDWOOD_COUNT * 3);
+  const redwoodObstacles: EnvObstacle[] = [];
+  const meadowObstacles: EnvObstacle[] = [];
 
   for (let i = 0; i < REDWOOD_COUNT; i++) {
     const isInner = i < 18;
@@ -1387,33 +1498,37 @@ export function buildAgrouEnvironment(
     const radiusScale = (isInner ? 0.82 : 0.94) + hash2(i, 5.5) * 0.32;
     const heightScale = 0.88 + hash2(i, 7.2) * 0.32;
 
-    dummy.position.set(tx, ty + 14.5 * heightScale - 0.8, tz);
-    dummy.rotation.set(
-      (hash2(i, 2.2) - 0.5) * 0.035,
-      hash2(i, 4.4) * Math.PI * 2,
-      (hash2(i, 8.8) - 0.5) * 0.035
-    );
-    dummy.scale.set(radiusScale, heightScale, radiusScale);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(i, dummy.matrix);
-
-    for (let tier = 0; tier < 3; tier++) {
-      dummy.position.set(tx, ty + 8.8 + tier * 2.6 + hash2(i, tier + 2) * 0.85, tz);
-      dummy.rotation.set(0, hash2(i, tier + 5) * Math.PI, 0);
-      const cs = radiusScale * (1.06 - tier * 0.18);
-      dummy.scale.set(cs, 0.95, cs);
-      dummy.updateMatrix();
-      canopyInst.setMatrixAt(i * 3 + tier, dummy.matrix);
+    if (r < 46.5) {
+      redwoodObstacles.push({
+        kind: 'circle',
+        x: tx,
+        z: tz,
+        r: 1.05 * radiusScale,
+        baseY: ty - 1.0,
+        topY: ty + 28.0,
+      });
     }
+
+    const pine =
+      i % 5 === 0
+        ? foliageLib.createBroadleafTree({
+            height: 15.5 * heightScale,
+            canopyRadius: 4.8 * radiusScale,
+            palette: 'tropical',
+            seed: i + 19.3,
+          })
+        : foliageLib.createMontanePine({
+            height: 21.5 * heightScale,
+            radius: 4.5 * radiusScale,
+            snowy: false,
+            seed: i + 3.1,
+          });
+    pine.position.set(tx, ty - 0.5, tz);
+    pine.rotation.y = hash2(i, 4.4) * Math.PI * 2;
+    redwoodCampGroup.add(pine);
   }
-  trunkInst.instanceMatrix.needsUpdate = true;
-  canopyInst.instanceMatrix.needsUpdate = true;
-  redwoodCampGroup.add(trunkInst);
-  redwoodCampGroup.add(canopyInst);
 
   // 5b. 6 Pitched Canvas A-Frame Expedition Tents encircling the expanded clearing
-  const redwoodObstacles: EnvObstacle[] = [];
-  const meadowObstacles: EnvObstacle[] = [];
   const tentFlaps: Array<{ mesh: THREE.Mesh; baseRotY: number; phase: number }> = [];
   const tentSpecs: Array<{ x: number; z: number; rotY: number; variant: 'light' | 'dark' }> = [
     { x: -13.6, z: 10.6, rotY: 0.72, variant: 'dark' },
@@ -1440,6 +1555,8 @@ export function buildAgrouEnvironment(
       hx: ts.variant === 'light' ? 1.32 : 1.5,
       hz: ts.variant === 'light' ? 1.85 : 2.05,
       rotY: ts.rotY,
+      baseY: ty - 0.5,
+      topY: ty + 2.85,
     });
   });
 
@@ -1470,7 +1587,7 @@ export function buildAgrouEnvironment(
   timberPile.position.set(-3.4, 0, 14.4);
   timberPile.rotation.y = 0.72;
   redwoodCampGroup.add(timberPile);
-  redwoodObstacles.push({ kind: 'obb', x: -3.4, z: 14.4, hx: 0.96, hz: 2.38, rotY: 0.72 });
+  redwoodObstacles.push({ kind: 'obb', x: -3.4, z: 14.4, hx: 0.96, hz: 2.38, rotY: 0.72, baseY: -0.2, topY: 1.32 });
 
   // 5d. Expedition Camp Props: Supply Barrels, Banded Chest, Camp Table with Bottles, Hide Drying Rack!
   const barrelWoodMat = trackMat(
@@ -1490,9 +1607,10 @@ export function buildAgrouEnvironment(
       hoop.position.y = ry;
       bg.add(hoop);
     }
-    bg.position.set(x, sampleTerrainHeight(x, z, 'forest'), z);
+    const by = sampleTerrainHeight(x, z, 'forest');
+    bg.position.set(x, by, z);
     redwoodCampGroup.add(bg);
-    redwoodObstacles.push({ kind: 'circle', x, z, r: 0.5 });
+    redwoodObstacles.push({ kind: 'circle', x, z, r: 0.5, baseY: by - 0.2, topY: by + 0.96 });
   };
   createBarrel(14.2, -2.6);
   createBarrel(13.4, -3.5);
@@ -1515,10 +1633,11 @@ export function buildAgrouEnvironment(
   const mug = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.14, 6)), timberEndMat);
   mug.position.set(0.28, 0.88, -0.1);
   campTable.add(mug);
-  campTable.position.set(14.6, sampleTerrainHeight(14.6, 2.2, 'forest'), 2.2);
+  const tableY = sampleTerrainHeight(14.6, 2.2, 'forest');
+  campTable.position.set(14.6, tableY, 2.2);
   campTable.rotation.y = -1.2;
   redwoodCampGroup.add(campTable);
-  redwoodObstacles.push({ kind: 'obb', x: 14.6, z: 2.2, hx: 0.9, hz: 0.52, rotY: -1.2 });
+  redwoodObstacles.push({ kind: 'obb', x: 14.6, z: 2.2, hx: 0.9, hz: 0.52, rotY: -1.2, baseY: tableY - 0.2, topY: tableY + 0.82 });
 
   const supplyChest = new THREE.Group();
   const chestBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.25, 0.82, 0.82)), darkIronMat);
@@ -1527,10 +1646,11 @@ export function buildAgrouEnvironment(
   const chestTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.12, 0.86)), barrelWoodMat);
   chestTrim.position.y = 0.65;
   supplyChest.add(chestTrim);
-  supplyChest.position.set(15.8, sampleTerrainHeight(15.8, 3.2, 'forest'), 3.2);
+  const chestY = sampleTerrainHeight(15.8, 3.2, 'forest');
+  supplyChest.position.set(15.8, chestY, 3.2);
   supplyChest.rotation.y = -0.35;
   redwoodCampGroup.add(supplyChest);
-  redwoodObstacles.push({ kind: 'obb', x: 15.8, z: 3.2, hx: 0.68, hz: 0.46, rotY: -0.35 });
+  redwoodObstacles.push({ kind: 'obb', x: 15.8, z: 3.2, hx: 0.68, hz: 0.46, rotY: -0.35, baseY: chestY - 0.2, topY: chestY + 0.84 });
 
   // Wooden Hide-Drying Rack with stretched pelt (Exact prop from left of Image 2!)
   const dryingRack = new THREE.Group();
@@ -1551,10 +1671,11 @@ export function buildAgrouEnvironment(
   pelt.position.set(0, 0.98, 0.06);
   pelt.rotation.x = -0.12;
   dryingRack.add(pelt);
-  dryingRack.position.set(-11.6, sampleTerrainHeight(-11.6, 3.8, 'forest'), 3.8);
+  const rackY = sampleTerrainHeight(-11.6, 3.8, 'forest');
+  dryingRack.position.set(-11.6, rackY, 3.8);
   dryingRack.rotation.y = 0.95;
   redwoodCampGroup.add(dryingRack);
-  redwoodObstacles.push({ kind: 'obb', x: -11.6, z: 3.8, hx: 0.82, hz: 0.3, rotY: 0.95 });
+  redwoodObstacles.push({ kind: 'obb', x: -11.6, z: 3.8, hx: 0.82, hz: 0.3, rotY: 0.95, baseY: rackY - 0.2, topY: rackY + 1.85 });
 
   // 5e. Smooth Weathered Mossy Rock Ledges & Foreground Boulders framing the glade
   const mossyRockMat = trackMat(
@@ -1602,9 +1723,17 @@ export function buildAgrouEnvironment(
       lg.add(mossTop);
     }
 
-    lg.position.set(rl.x, sampleTerrainHeight(rl.x, rl.z, 'forest') - 0.35, rl.z);
+    const ledgeY = sampleTerrainHeight(rl.x, rl.z, 'forest');
+    lg.position.set(rl.x, ledgeY - 0.35, rl.z);
     redwoodCampGroup.add(lg);
-    redwoodObstacles.push({ kind: 'circle', x: rl.x, z: rl.z, r: Math.max(rl.sx, rl.sz) * 0.82 });
+    redwoodObstacles.push({
+      kind: 'circle',
+      x: rl.x,
+      z: rl.z,
+      r: Math.max(rl.sx, rl.sz) * 0.82,
+      baseY: ledgeY - 0.5,
+      topY: ledgeY + (isLargeLedge ? rl.sy * 1.18 : rl.sy * 0.92),
+    });
   }
 
   // Dramatic angled fallen redwood trunk resting against the back mossy cliff (Exact detail from center-back of Image 2!)
@@ -1615,7 +1744,7 @@ export function buildAgrouEnvironment(
   fallenTrunk.position.set(2.8, 2.4, -19.8);
   fallenTrunk.rotation.set(0.32, 0.48, 0.98);
   redwoodCampGroup.add(fallenTrunk);
-  redwoodObstacles.push({ kind: 'obb', x: 2.8, z: -19.8, hx: 4.6, hz: 0.92, rotY: 0.48 });
+  redwoodObstacles.push({ kind: 'obb', x: 2.8, z: -19.8, hx: 4.6, hz: 0.92, rotY: 0.48, baseY: -0.5, topY: 3.2 });
 
   const fallenTrunk2 = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.48, 0.72, 9.5, 7)),
@@ -1624,7 +1753,7 @@ export function buildAgrouEnvironment(
   fallenTrunk2.position.set(-18.2, 0.9, -12.5);
   fallenTrunk2.rotation.set(0.05, 0.4, Math.PI / 2 - 0.08);
   redwoodCampGroup.add(fallenTrunk2);
-  redwoodObstacles.push({ kind: 'obb', x: -18.2, z: -12.5, hx: 4.6, hz: 0.78, rotY: 0.4 });
+  redwoodObstacles.push({ kind: 'obb', x: -18.2, z: -12.5, hx: 4.6, hz: 0.78, rotY: 0.4, baseY: -0.5, topY: 1.32 });
 
   // 5f. Instanced Lush Oversized Forest Ferns (~80 clusters around tents, logs, and rocks!)
   const FERN_COUNT = isSoftwareGl ? 56 : 82;
@@ -1738,10 +1867,11 @@ export function buildAgrouEnvironment(
   }
   const cabinX = -13.6;
   const cabinZ = -13.8;
-  rangerCabin.position.set(cabinX, sampleTerrainHeight(cabinX, cabinZ, 'forest') - 0.12, cabinZ);
+  const cabinY = sampleTerrainHeight(cabinX, cabinZ, 'forest');
+  rangerCabin.position.set(cabinX, cabinY - 0.12, cabinZ);
   rangerCabin.rotation.y = 0.74;
   redwoodCampGroup.add(rangerCabin);
-  redwoodObstacles.push({ kind: 'obb', x: cabinX, z: cabinZ, hx: 2.95, hz: 2.35, rotY: 0.74 });
+  redwoodObstacles.push({ kind: 'obb', x: cabinX, z: cabinZ, hx: 2.95, hz: 2.35, rotY: 0.74, baseY: cabinY - 0.5, topY: cabinY + 5.2 });
 
   // Carved Forest Owl Totem Pole (back-right vista)
   const owlTotem = new THREE.Group();
@@ -1762,10 +1892,11 @@ export function buildAgrouEnvironment(
   owlTotem.add(totemCap);
   const totemX = 11.4;
   const totemZ = -12.2;
-  owlTotem.position.set(totemX, sampleTerrainHeight(totemX, totemZ, 'forest') - 0.05, totemZ);
+  const totemY = sampleTerrainHeight(totemX, totemZ, 'forest');
+  owlTotem.position.set(totemX, totemY - 0.05, totemZ);
   owlTotem.rotation.y = -0.72;
   redwoodCampGroup.add(owlTotem);
-  redwoodObstacles.push({ kind: 'circle', x: totemX, z: totemZ, r: 0.75 });
+  redwoodObstacles.push({ kind: 'circle', x: totemX, z: totemZ, r: 0.75, baseY: totemY - 0.5, topY: totemY + 5.2 });
 
   // Cozy Campfire Perimeter Lantern Posts (warm golden lantern dots framing the redwood clearing!)
   const lanternPostCoords = [
@@ -1786,10 +1917,11 @@ export function buildAgrouEnvironment(
     const bulb = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.15, 0)), warmWindowMat);
     bulb.position.set(0.45, 2.34, 0);
     postGroup.add(bulb);
-    postGroup.position.set(lx, sampleTerrainHeight(lx, lz, 'forest') - 0.04, lz);
+    const py = sampleTerrainHeight(lx, lz, 'forest');
+    postGroup.position.set(lx, py - 0.04, lz);
     postGroup.rotation.y = Math.atan2(-lx, -lz) - Math.PI / 2;
     redwoodCampGroup.add(postGroup);
-    redwoodObstacles.push({ kind: 'circle', x: lx, z: lz, r: 0.28 });
+    redwoodObstacles.push({ kind: 'circle', x: lx, z: lz, r: 0.28, baseY: py - 0.3, topY: py + 2.85 });
   }
 
   // =========================================================================
@@ -1887,10 +2019,11 @@ export function buildAgrouEnvironment(
   }
   const lhX = -12.8;
   const lhZ = -14.2;
-  vikingLonghouse.position.set(lhX, sampleTerrainHeight(lhX, lhZ, 'frostpeak') - 0.1, lhZ);
+  const lhY = sampleTerrainHeight(lhX, lhZ, 'frostpeak');
+  vikingLonghouse.position.set(lhX, lhY - 0.1, lhZ);
   vikingLonghouse.rotation.y = 0.68;
   frostpeakCampGroup.add(vikingLonghouse);
-  frostpeakObstacles.push({ kind: 'obb', x: lhX, z: lhZ, hx: 3.6, hz: 2.35, rotY: 0.68 });
+  frostpeakObstacles.push({ kind: 'obb', x: lhX, z: lhZ, hx: 3.6, hz: 2.35, rotY: 0.68, baseY: lhY - 0.5, topY: lhY + 5.4 });
 
   // 5B-b. Two Packed-Ice Domed Igloos with warm doorway glow (completely different from canvas tents!)
   const iglooSpecs = [
@@ -1925,11 +2058,12 @@ export function buildAgrouEnvironment(
     const doorGlow = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.68, 8)), warmWindowMat);
     doorGlow.position.set(0, 0.58, 2.18);
     igloo.add(doorGlow);
+    const igY = sampleTerrainHeight(ig.x, ig.z, 'frostpeak');
     igloo.scale.setScalar(ig.scale);
-    igloo.position.set(ig.x, sampleTerrainHeight(ig.x, ig.z, 'frostpeak') - 0.08, ig.z);
+    igloo.position.set(ig.x, igY - 0.08, ig.z);
     igloo.rotation.y = ig.rotY;
     frostpeakCampGroup.add(igloo);
-    frostpeakObstacles.push({ kind: 'circle', x: ig.x, z: ig.z, r: 2.45 * ig.scale });
+    frostpeakObstacles.push({ kind: 'circle', x: ig.x, z: ig.z, r: 2.45 * ig.scale, baseY: igY - 0.5, topY: igY + 2.5 * ig.scale });
   }
 
   // 5B-c. 4 Towering Faceted Runic Ice Monoliths / Glacier Spires ringing the frostpeak camp!
@@ -1957,25 +2091,27 @@ export function buildAgrouEnvironment(
     runeBand.rotation.x = Math.PI / 2;
     runeBand.position.y = ms.h * 0.36;
     mg.add(runeBand);
-    mg.position.set(ms.x, sampleTerrainHeight(ms.x, ms.z, 'frostpeak') - 0.15, ms.z);
+    const msY = sampleTerrainHeight(ms.x, ms.z, 'frostpeak');
+    mg.position.set(ms.x, msY - 0.15, ms.z);
     mg.rotation.y = ms.rotY;
     frostpeakCampGroup.add(mg);
-    frostpeakObstacles.push({ kind: 'circle', x: ms.x, z: ms.z, r: ms.r * 1.35 });
+    frostpeakObstacles.push({ kind: 'circle', x: ms.x, z: ms.z, r: ms.r * 1.35, baseY: msY - 0.5, topY: msY + ms.h });
   }
 
-  // 5B-d. Sunken Frozen Glacial Tarn (Sparkling Turquoise Ice Pond at x=14.5, z=-11.5)
+  // 5B-d. Sunken Swimmable Glacial Tarn (Sparkling Animated Turquoise Pond at x=14.5, z=-11.5)
   const frozenTarnMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x5ec8e8,
-      emissive: 0x0c4a6e,
-      emissiveIntensity: 0.32,
-      roughness: 0.12,
-      metalness: 0.25,
-      transparent: true,
+    createAnimatedWaterShaderMaterial({
+      shallowColor: 0x5cc8ea,
+      deepColor: 0x0d4b6e,
+      skyReflectColor: 0xd0efff,
+      sunColor: 0xe6f8ff,
       opacity: 0.9,
+      waveScale: 0.75,
+      waveSpeed: 0.85,
+      waveHeight: 0.025,
     })
   );
-  const frozenTarn = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(4.5, 18)), frozenTarnMat);
+  const frozenTarn = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(4.65, 24)), frozenTarnMat);
   frozenTarn.rotation.x = -Math.PI / 2;
   frozenTarn.position.set(14.5, -0.34, -11.5);
   frostpeakCampGroup.add(frozenTarn);
@@ -1983,53 +2119,46 @@ export function buildAgrouEnvironment(
     const a = (i / 6) * Math.PI * 2 + 0.3;
     const rx = 14.5 + Math.cos(a) * 4.55;
     const rz = -11.5 + Math.sin(a) * 4.55;
-    const iceBoulder = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(0.75 + (i % 3) * 0.25, 0)), frostRockMat);
+    const br = 0.75 + (i % 3) * 0.25;
+    const ry = sampleTerrainHeight(rx, rz, 'frostpeak');
+    const iceBoulder = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(br, 0)), frostRockMat);
     iceBoulder.scale.set(1.2, 0.75, 1.0);
-    iceBoulder.position.set(rx, sampleTerrainHeight(rx, rz, 'frostpeak') + 0.18, rz);
+    iceBoulder.position.set(rx, ry + 0.18, rz);
     frostpeakCampGroup.add(iceBoulder);
+    frostpeakObstacles.push({ kind: 'circle', x: rx, z: rz, r: br * 1.05, baseY: ry - 0.4, topY: ry + br * 0.88 });
   }
 
-  // 5B-e. Snow-Mantled Conical Alpine Spruces (36 crisp tiered snow-covered pines — totally different from Redwoods!)
-  const SPRUCE_COUNT = 36;
-  const spruceTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.32, 3.2, 6));
-  const spruceTierGeo = trackGeo(new THREE.ConeGeometry(2.1, 3.2, 6));
-  const spruceSnowCapGeo = trackGeo(new THREE.ConeGeometry(1.72, 1.55, 6));
-  const spruceTrunkInst = new THREE.InstancedMesh(spruceTrunkGeo, darkNordicTimberMat, SPRUCE_COUNT);
-  const spruceFoliageInst = new THREE.InstancedMesh(spruceTierGeo, alpineSpruceMat, SPRUCE_COUNT * 3);
-  const spruceSnowInst = new THREE.InstancedMesh(spruceSnowCapGeo, snowMat, SPRUCE_COUNT * 3);
+  // 5B-e. Realistic Snow-Mantled Alpine Pines (with wide northern vista opening to Himalayan peaks!)
+  const SPRUCE_COUNT = 34;
   for (let i = 0; i < SPRUCE_COUNT; i++) {
     const ang = (i / SPRUCE_COUNT) * Math.PI * 2 + (hash2(i, 4.1) - 0.5) * 0.14;
-    const r = i < 16 ? 19.8 + hash2(i, 7.3) * 4.8 : 26.5 + hash2(i, 2.9) * 11.0;
+    const r = i < 15 ? 21.5 + hash2(i, 7.3) * 5.2 : 28.5 + hash2(i, 2.9) * 11.5;
     const sx = Math.cos(ang) * r;
     const sz = Math.sin(ang) * r;
+    // Keep northern Himalayan peak vista dramatically visible right above the polar camp!
+    if (sz < -14 && Math.abs(sx) < 15.5) continue;
     const sy = sampleTerrainHeight(sx, sz, 'frostpeak');
     const sc = 0.85 + hash2(i, 5.7) * 0.52;
-    dummy.position.set(sx, sy + 1.4 * sc, sz);
-    dummy.rotation.set(0, hash2(i, 8.1) * Math.PI * 2, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    spruceTrunkInst.setMatrixAt(i, dummy.matrix);
-    for (let t = 0; t < 3; t++) {
-      const ty = sy + (2.3 + t * 1.95) * sc;
-      const ts = sc * (1.12 - t * 0.24);
-      dummy.position.set(sx, ty, sz);
-      dummy.rotation.set(0, hash2(i, t + 3) * Math.PI, 0);
-      dummy.scale.set(ts, ts, ts);
-      dummy.updateMatrix();
-      spruceFoliageInst.setMatrixAt(i * 3 + t, dummy.matrix);
-
-      dummy.position.set(sx, ty + 0.72 * ts, sz);
-      dummy.scale.set(ts * 0.94, ts * 0.85, ts * 0.94);
-      dummy.updateMatrix();
-      spruceSnowInst.setMatrixAt(i * 3 + t, dummy.matrix);
-    }
+    frostpeakObstacles.push({
+      kind: 'circle',
+      x: sx,
+      z: sz,
+      r: 0.75 * sc,
+      baseY: sy - 0.5,
+      topY: sy + 9.0 * sc,
+    });
+    const pine = foliageLib.createMontanePine({
+      height: 11.2 * sc,
+      radius: 3.1 * sc,
+      snowy: true,
+      seed: i + 52.3,
+    });
+    pine.position.set(sx, sy - 0.35, sz);
+    pine.rotation.y = hash2(i, 8.1) * Math.PI * 2;
+    frostpeakCampGroup.add(pine);
   }
-  spruceTrunkInst.instanceMatrix.needsUpdate = true;
-  spruceFoliageInst.instanceMatrix.needsUpdate = true;
-  spruceSnowInst.instanceMatrix.needsUpdate = true;
-  frostpeakCampGroup.add(spruceTrunkInst, spruceFoliageInst, spruceSnowInst);
 
-  // 5B-f. Wooden Polar Expedition Sled + Crossed Skis near foreground edge
+  // 5B-f. Wooden Polar Expedition Sled + Crossed Skis near foreground edge (jumpable!)
   const polarSled = new THREE.Group();
   for (const rz of [-0.45, 0.45]) {
     const runner = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 0.08, 0.1)), darkNordicTimberMat);
@@ -2042,10 +2171,11 @@ export function buildAgrouEnvironment(
   const sledCrate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.62, 0.78)), barrelWoodMat);
   sledCrate.position.set(-0.25, 0.7, 0);
   polarSled.add(sledCrate);
-  polarSled.position.set(4.6, sampleTerrainHeight(4.6, 12.8, 'frostpeak'), 12.8);
+  const sledY = sampleTerrainHeight(4.6, 12.8, 'frostpeak');
+  polarSled.position.set(4.6, sledY, 12.8);
   polarSled.rotation.y = -0.58;
   frostpeakCampGroup.add(polarSled);
-  frostpeakObstacles.push({ kind: 'obb', x: 4.6, z: 12.8, hx: 1.25, hz: 0.62, rotY: -0.58 });
+  frostpeakObstacles.push({ kind: 'obb', x: 4.6, z: 12.8, hx: 1.25, hz: 0.62, rotY: -0.58, baseY: sledY - 0.2, topY: sledY + 0.96 });
 
   // 5B-g. Curved Shimmering Aurora Borealis Sky Ribbons (signature Frostpeak sky magic!)
   const auroraGroup = new THREE.Group();
@@ -2097,16 +2227,15 @@ export function buildAgrouEnvironment(
   riverGeo.computeVertexNormals();
 
   const riverMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x8fd0f2,
-      map: waterRippleTex,
-      emissive: 0x265c85,
-      emissiveIntensity: 0.38,
-      roughness: 0.12,
-      metalness: 0.22,
-      transparent: true,
+    createAnimatedWaterShaderMaterial({
+      shallowColor: 0x4dbde8,
+      deepColor: 0x16547c,
+      skyReflectColor: 0xc2e6f5,
+      sunColor: 0xfff5d4,
       opacity: 0.9,
-      depthWrite: false,
+      waveScale: 0.36,
+      waveSpeed: 1.15,
+      waveHeight: 0.036,
     })
   );
   const riverMesh = new THREE.Mesh(riverGeo, riverMat);
@@ -2167,7 +2296,7 @@ export function buildAgrouEnvironment(
     rockGroup.position.set(rb.x, by + rb.s * 0.14, rb.z);
     rockGroup.rotation.y = rb.x * 0.7;
     meadowCampGroup.add(rockGroup);
-    meadowObstacles.push({ kind: 'circle', x: rb.x, z: rb.z, r: rb.s * 1.1 });
+    meadowObstacles.push({ kind: 'circle', x: rb.x, z: rb.z, r: rb.s * 1.1, baseY: by - 0.5, topY: by + rb.s * 0.84 });
   }
 
   // Flowering Storybook Shrubs around clearing rim & beneath the right oak tree (Matches reference floral bushes!)
@@ -2207,9 +2336,11 @@ export function buildAgrouEnvironment(
       bloom.position.set(Math.cos(fa) * 0.56, 0.44 + (fl % 3) * 0.14, Math.sin(fa) * 0.56);
       sg.add(bloom);
     }
-    sg.position.set(sp.x, sampleTerrainHeight(sp.x, sp.z, 'autumn') - 0.04, sp.z);
+    const sy = sampleTerrainHeight(sp.x, sp.z, 'autumn');
+    sg.position.set(sp.x, sy - 0.04, sp.z);
     sg.scale.setScalar(sp.s);
     meadowCampGroup.add(sg);
+    meadowObstacles.push({ kind: 'circle', x: sp.x, z: sp.z, r: sp.s * 0.76, baseY: sy - 0.2, topY: sy + sp.s * 0.72 });
   }
 
   // Instanced Cattail Reeds along riverbanks
@@ -2262,13 +2393,56 @@ export function buildAgrouEnvironment(
     oak.position.set(os.x, oy - 0.35, os.z);
     oak.rotation.y = os.rotY;
     meadowCampGroup.add(oak);
-    if (Math.hypot(os.x, os.z) < 22) {
-      meadowObstacles.push({ kind: 'circle', x: os.x, z: os.z, r: 1.35 * os.scale });
+    if (Math.hypot(os.x, os.z) < 46) {
+      meadowObstacles.push({ kind: 'circle', x: os.x, z: os.z, r: 1.35 * os.scale, baseY: oy - 0.6, topY: oy + 12.0 });
     }
   }
 
   // =========================================================================
-  // 7. AMBIENT PARTICLES (Fireflies in Meadow, Embers in Redwood, Snow in Frostpeak!)
+  // 6B. FOUR WALKABLE 3D VIETNAMESE LANDMARK MAPS (Cầu Vàng, Hạ Long, Sơn Đoòng, Hội An)
+  // =========================================================================
+  const vietnamShared = {
+    stoneTex,
+    woodGrainTex,
+    waterRippleTex,
+    softSmokeTex,
+    yinYangRoofTex,
+    hoiAnPlasterTex,
+    limestoneStrataTex,
+    weatheredHandStoneTex,
+    hopeaPlankTex,
+    softSunbeamTex,
+    foliage: foliageLib,
+    trackGeo,
+    trackMat,
+    trackTex,
+    isSoftwareGl,
+  };
+  const cauVangMap = buildCauVangMap(vietnamShared);
+  const haLongMap = buildHaLongMap(vietnamShared);
+  const sonDoongMap = buildSonDoongMap(vietnamShared);
+  const hoiAnMap = buildHoiAnMap(vietnamShared);
+  scene.add(cauVangMap.group, haLongMap.group, sonDoongMap.group, hoiAnMap.group);
+
+  // Majestic 360-degree distant ridged mountain ranges, Ha Long archipelago, Hoi An roofscapes & Son Doong doline jungle rim
+  const scenicBackdrops = buildScenicBackdrops({
+    craggyMountainTex,
+    limestoneStrataTex,
+    yinYangRoofTex,
+    hoiAnPlasterTex,
+    foliage: foliageLib,
+    trackGeo,
+    trackMat,
+  });
+  scene.add(scenicBackdrops.group);
+
+  const cauVangObstacles = buildCauVangObstacles();
+  const haLongObstacles = buildHaLongObstacles();
+  const sonDoongObstacles = buildSonDoongObstacles();
+  const hoiAnObstacles = buildHoiAnObstacles();
+
+  // =========================================================================
+  // 7. AMBIENT PARTICLES (Fireflies in Meadow, Embers in Redwood, Snow in Frostpeak, & Vietnamese Map Motes!)
   // =========================================================================
   const PARTICLE_COUNT = 78;
   const particleGeo = trackGeo(new THREE.OctahedronGeometry(0.065, 0));
@@ -2332,10 +2506,14 @@ export function buildAgrouEnvironment(
       repositionGrassForBiome(biomeKey, isDay);
       updateSkyDomeColors(biomeKey, isDay, isNightBlindfolded);
 
-      // Each of the 3 biomes now has its own dedicated architectural camp group & central hearth props!
+      // Each of the 7 biomes has its own dedicated architectural camp/landmark group!
       redwoodCampGroup.visible = biomeKey === 'forest';
       frostpeakCampGroup.visible = biomeKey === 'frostpeak';
       meadowCampGroup.visible = biomeKey === 'autumn';
+      cauVangMap.group.visible = biomeKey === 'cau_vang';
+      haLongMap.group.visible = biomeKey === 'ha_long';
+      sonDoongMap.group.visible = biomeKey === 'son_doong';
+      hoiAnMap.group.visible = biomeKey === 'hoi_an';
       forestHearthGroup.visible = biomeKey === 'forest';
       frostpeakHearthGroup.visible = biomeKey === 'frostpeak';
 
@@ -2349,29 +2527,23 @@ export function buildAgrouEnvironment(
       glacierCrystalMat.emissiveIntensity = isDay ? 0.52 : 1.05;
       warmWindowMat.emissiveIntensity = isDay ? 1.15 : 2.15;
 
-      riverMat.color.setHex(isDay ? 0x8fd0f2 : 0x26527d);
+      riverMat.uniforms.uShallowColor.value.setHex(isDay ? 0x4dbde8 : 0x1b4566);
+      riverMat.uniforms.uDeepColor.value.setHex(isDay ? 0x16547c : 0x0a1c30);
+      riverMat.uniforms.uSkyColor.value.setHex(isDay ? 0xc2e6f5 : 0x1a2d4c);
+      riverMat.uniforms.uFogColor.value.setHex(isDay ? 0xd9e6cc : 0x121e33);
+      frozenTarnMat.uniforms.uShallowColor.value.setHex(isDay ? 0x5cc8ea : 0x184c6b);
+      frozenTarnMat.uniforms.uDeepColor.value.setHex(isDay ? 0x0d4b6e : 0x061b2e);
+      frozenTarnMat.uniforms.uSkyColor.value.setHex(isDay ? 0xd0efff : 0x182b47);
+      frozenTarnMat.uniforms.uFogColor.value.setHex(isDay ? 0xd6e6f2 : 0x0f1a2d);
       particleMat.color.setHex(AGROU_BIOMES[biomeKey].ambientParticleColor);
     }
 
-    // Stars & wispy clouds
-    starInst.visible = !isDay && !isNightBlindfolded;
-    starMat.opacity = !isDay ? 0.75 + Math.sin(elapsed * 2.6) * 0.2 : 0;
+    // Animate Photorealistic Sky Dome (drifting volumetric clouds & twinkling stars)
+    skyMat.uniforms.uTime.value = elapsed;
 
-    cloudGroup.visible = isDay && biomeKey !== 'forest';
-    if (cloudGroup.visible) {
-      for (const cl of cloudClusters) {
-        const a = cl.baseAngle + elapsed * cl.speed;
-        cl.mesh.position.set(
-          Math.cos(a) * cl.radius,
-          cl.height + Math.sin(elapsed * 0.5 + cl.baseAngle) * 0.3,
-          Math.sin(a) * cl.radius
-        );
-        cl.mesh.lookAt(0, cl.height, 0);
-      }
-    }
-
-    // Animate Aurora Borealis sky ribbons in Frostpeak
+    // Animate Aurora Borealis sky ribbons & glacial tarn ripples in Frostpeak
     if (frostpeakCampGroup.visible) {
+      frozenTarnMat.uniforms.uTime.value = elapsed;
       for (const au of auroraMeshes) {
         au.mesh.rotation.y = Math.sin(elapsed * 0.16 + au.phase) * 0.12;
         au.mesh.position.y = au.baseY + Math.sin(elapsed * 0.45 + au.phase) * 0.65;
@@ -2380,9 +2552,9 @@ export function buildAgrouEnvironment(
       }
     }
 
-    // Smooth animated river flow & shimmer drift in Riverside Meadow
+    // Smooth animated GLSL river waves & shimmer drift in Riverside Meadow
     if (meadowCampGroup.visible) {
-      waterRippleTex.offset.x = (elapsed * 0.085) % 1;
+      riverMat.uniforms.uTime.value = elapsed;
       for (let s = 0; s < shimmerStrips.length; s++) {
         const st = shimmerStrips[s];
         const sx = ((st.position.x + simDt * 0.8 + 28) % 56) - 28;
@@ -2396,6 +2568,11 @@ export function buildAgrouEnvironment(
       redwoodCampGroup.visible = false;
       frostpeakCampGroup.visible = false;
       meadowCampGroup.visible = false;
+      cauVangMap.group.visible = false;
+      haLongMap.group.visible = false;
+      sonDoongMap.group.visible = false;
+      hoiAnMap.group.visible = false;
+      scenicBackdrops.group.visible = false;
       grassInst.visible = false;
       flowerInst.visible = false;
       pebbleInst.visible = false;
@@ -2404,11 +2581,24 @@ export function buildAgrouEnvironment(
       redwoodCampGroup.visible = biomeKey === 'forest';
       frostpeakCampGroup.visible = biomeKey === 'frostpeak';
       meadowCampGroup.visible = biomeKey === 'autumn';
-      grassInst.visible = biomeKey !== 'frostpeak';
-      flowerInst.visible = biomeKey !== 'frostpeak';
-      pebbleInst.visible = true;
-      leafInst.visible = biomeKey !== 'frostpeak';
+      cauVangMap.group.visible = biomeKey === 'cau_vang';
+      haLongMap.group.visible = biomeKey === 'ha_long';
+      sonDoongMap.group.visible = biomeKey === 'son_doong';
+      hoiAnMap.group.visible = biomeKey === 'hoi_an';
+      scenicBackdrops.group.visible = true;
+      scenicBackdrops.update({ biomeKey, isDay, elapsed });
+      const showGrass = biomeKey === 'forest' || biomeKey === 'autumn';
+      grassInst.visible = showGrass;
+      flowerInst.visible = showGrass || biomeKey === 'cau_vang';
+      pebbleInst.visible = biomeKey !== 'hoi_an' && biomeKey !== 'cau_vang' && biomeKey !== 'ha_long';
+      leafInst.visible = biomeKey === 'forest' || biomeKey === 'autumn';
     }
+
+    // Update active Vietnamese landmark map animations (clouds, cable cars, boats, sunbeam, lanterns)
+    if (cauVangMap.group.visible) cauVangMap.update({ isDay, elapsed, simDt });
+    else if (haLongMap.group.visible) haLongMap.update({ isDay, elapsed, simDt });
+    else if (sonDoongMap.group.visible) sonDoongMap.update({ isDay, elapsed, simDt });
+    else if (hoiAnMap.group.visible) hoiAnMap.update({ isDay, elapsed, simDt });
 
     // Shared Coherent Wind Vector driving flames, smoke drift, tent flaps & alpine snowfall slant
     const windStrength =
@@ -2532,7 +2722,9 @@ export function buildAgrouEnvironment(
     // - Frostpeak ('frostpeak'): Soft falling alpine snow slanted by coherent wind
     // - Redwood ('forest'): Warm glowing embers + forest firefly motes
     const isSnow = biomeKey === 'frostpeak';
-    const isMeadow = biomeKey === 'autumn';
+    const isMeadowLike = biomeKey === 'autumn' || biomeKey === 'hoi_an' || biomeKey === 'ha_long';
+    const isCaveMist = biomeKey === 'son_doong';
+    const isCloudMist = biomeKey === 'cau_vang';
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const p = particleData[i];
       if (isSnow) {
@@ -2552,8 +2744,28 @@ export function buildAgrouEnvironment(
           p.z + Math.cos(elapsed * 1.1 + p.phase) * 0.4
         );
         dummy.scale.setScalar(1.0);
-      } else if (isMeadow) {
-        // Floating golden fireflies hovering over grass & distant hills
+      } else if (isCaveMist) {
+        // Sunlit moisture & cave dust motes drifting slowly through the Son Doong doline beam
+        const cy = 1.0 + ((p.y + elapsed * 0.22) % 9.5);
+        const pulse = 0.55 + Math.sin(elapsed * 2.4 + p.phase) * 0.35;
+        dummy.position.set(
+          p.x * 0.52 + 1.2 + Math.sin(elapsed * 0.45 + p.phase) * 0.9,
+          cy,
+          p.z * 0.65 - 10.0 + Math.cos(elapsed * 0.4 + p.phase) * 0.8
+        );
+        dummy.scale.setScalar(pulse * 0.95);
+      } else if (isCloudMist) {
+        // Gentle drifting mountain mist & golden sunlit pollen around Cầu Vàng
+        const my = 1.2 + (i % 8) * 0.72 + Math.sin(elapsed * 1.1 + p.phase) * 0.5;
+        const pulse = 0.55 + Math.sin(elapsed * 2.8 + p.phase) * 0.35;
+        dummy.position.set(
+          ((p.x + elapsed * 0.55 + 16) % 32) - 16,
+          my,
+          p.z - 2.5 + Math.cos(elapsed * 0.5 + p.phase) * 0.7
+        );
+        dummy.scale.setScalar(pulse * 1.0);
+      } else if (isMeadowLike) {
+        // Floating golden fireflies / Hoi An lantern embers / Ha Long coastal shimmer motes
         const fy = 0.75 + (i % 7) * 0.65 + Math.sin(elapsed * 1.8 + p.phase) * 0.45;
         const pulse = 0.55 + Math.sin(elapsed * 4.5 + p.phase) * 0.45;
         dummy.position.set(
@@ -2561,7 +2773,7 @@ export function buildAgrouEnvironment(
           fy,
           p.z + Math.cos(elapsed * 0.6 + p.phase) * 1.1
         );
-        dummy.scale.setScalar(pulse * 1.05);
+        dummy.scale.setScalar(pulse * (biomeKey === 'hoi_an' ? 1.15 : 0.95));
       } else {
         // Redwood embers rising gently around camp
         p.y += p.vy * 0.55 * simDt;
@@ -2596,12 +2808,24 @@ export function buildAgrouEnvironment(
     isSoftwareGl,
   });
 
-  const getObstacles = (biome: AgrouMapBiome): readonly EnvObstacle[] =>
-    biome === 'autumn'
-      ? meadowObstacles
-      : biome === 'frostpeak'
-      ? frostpeakObstacles
-      : redwoodObstacles;
+  const getObstacles = (biome: AgrouMapBiome): readonly EnvObstacle[] => {
+    switch (biome) {
+      case 'autumn':
+        return meadowObstacles;
+      case 'frostpeak':
+        return frostpeakObstacles;
+      case 'cau_vang':
+        return cauVangObstacles;
+      case 'ha_long':
+        return haLongObstacles;
+      case 'son_doong':
+        return sonDoongObstacles;
+      case 'hoi_an':
+        return hoiAnObstacles;
+      default:
+        return redwoodObstacles;
+    }
+  };
 
   const dispose = () => {
     for (const g of disposableGeos) g.dispose();

@@ -1057,7 +1057,15 @@ export function createApiRouter(options: ApiRouterOptions) {
         ownerId: actor.userId,
         roomCode: typeof body.roomCode === 'string' ? normalizeRoomCode(body.roomCode) : undefined,
         mode: body.mode === 'online' || body.mode === 'gm' ? body.mode : 'ai_practice',
-        biome: body.biome === 'frostpeak' || body.biome === 'autumn' ? body.biome : 'forest',
+        biome:
+          body.biome === 'frostpeak' ||
+          body.biome === 'autumn' ||
+          body.biome === 'cau_vang' ||
+          body.biome === 'ha_long' ||
+          body.biome === 'son_doong' ||
+          body.biome === 'hoi_an'
+            ? body.biome
+            : 'forest',
         roleId: String(body.roleId || 'villager'),
         faction:
           body.faction === 'werewolves' || body.faction === 'third_party'

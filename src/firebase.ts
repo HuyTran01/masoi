@@ -104,7 +104,14 @@ export async function syncAuthenticatedPlayerAccountToFirestore(account: {
   wins: number;
   bio?: string;
   presenceStatus?: 'online' | 'in_lobby' | 'in_match' | 'offline';
-  mapBiome?: 'forest' | 'frostpeak' | 'autumn';
+  mapBiome?:
+    | 'forest'
+    | 'frostpeak'
+    | 'autumn'
+    | 'cau_vang'
+    | 'ha_long'
+    | 'son_doong'
+    | 'hoi_an';
   avatarHat?: 'none' | 'witch' | 'crown' | 'knight' | 'straw' | 'antlers' | 'pirate';
   cloakColor?: number;
 }) {

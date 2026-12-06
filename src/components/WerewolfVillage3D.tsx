@@ -44,11 +44,16 @@ import {
   computeBotGhostWanderStep,
   computeDragEdgePanRate,
   shouldApplyCameraLook,
-  resolveObstaclesCollision,
+  resolveObstacles3D,
   clampCameraRayAgainstObstacles,
   computeRiverWadingState,
 } from '../game/fpvCamera';
-import { buildAgrouEnvironment, sampleTerrainHeight } from './village3d/buildAgrouEnvironment';
+import {
+  buildAgrouEnvironment,
+  getRiverCenterZ,
+  sampleTerrainHeight,
+} from './village3d/buildAgrouEnvironment';
+import { getBiomeMaxWalkRadius, sampleWaterSurfaceY } from './village3d/vietnamMapsMath';
 import { buildAgrouAdventurerPool, applyAdventurerBodyPose } from './village3d/buildAgrouAdventurer';
 import { createNightActionDirector } from './village3d/nightActionDirector';
 import type { RealtimePlayerPose } from '../server/realtimeRooms';
@@ -61,9 +66,12 @@ function getFootstepSurface(
   z: number,
   groundY: number
 ): FootstepSurface {
-  if (biome === 'autumn' && groundY < -0.26) return 'water';
+  const waterY = sampleWaterSurfaceY(x, z, biome, biome === 'autumn' ? getRiverCenterZ(x) : undefined);
+  if (waterY !== null && groundY < waterY - 0.08) return 'water';
   const r = Math.hypot(x, z);
   if (biome === 'frostpeak' && r >= 11.4) return 'snow';
+  if (biome === 'hoi_an' || biome === 'son_doong' || biome === 'ha_long') return 'dirt';
+  if (biome === 'cau_vang') return r >= 12.2 && groundY > 0.25 && groundY < 1.25 ? 'grass' : 'dirt';
   if (biome !== 'frostpeak' && r >= 11.4) return 'grass';
   return 'dirt';
 }
@@ -169,10 +177,21 @@ const _earPos = new THREE.Vector3();
 const _earFwd = new THREE.Vector3();
 const _earUp = new THREE.Vector3();
 const _activeObstacles: EnvObstacle[] = [];
-const _stoolObstaclePool: Array<{ kind: 'circle'; x: number; z: number; r: number }> = Array.from(
-  { length: MAX_SEATS },
-  () => ({ kind: 'circle', x: 0, z: 0, r: 0.52 })
-);
+const _stoolObstaclePool: Array<{
+  kind: 'circle';
+  x: number;
+  z: number;
+  r: number;
+  baseY: number;
+  topY: number;
+}> = Array.from({ length: MAX_SEATS }, () => ({
+  kind: 'circle',
+  x: 0,
+  z: 0,
+  r: 0.52,
+  baseY: -0.2,
+  topY: 0.54,
+}));
 const _vfxColor = new THREE.Color();
 
 const PROP_STYLE_MAP: Record<PropType, { icon: string; bg: string }> = {
@@ -612,7 +631,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.92;
+    renderer.toneMappingExposure = 1.1;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -635,9 +654,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const initialBiome = stateRef.current.mapBiome || 'forest';
     const initialSky = AGROU_BIOMES[initialBiome].daySky;
     scene.background = new THREE.Color(initialSky);
-    scene.fog = new THREE.FogExp2(initialSky, initialBiome === 'forest' ? 0.0165 : 0.0072);
+    scene.fog = new THREE.FogExp2(initialSky, initialBiome === 'forest' ? 0.0042 : 0.003);
 
-    const camera = new THREE.PerspectiveCamera(46, width / height, 0.12, 240);
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.12, 520);
     camera.position.set(0, 6.4, 15.2);
     camera.lookAt(0, 1.25, -1.2);
     scene.add(camera);
@@ -878,15 +897,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       return { mesh, mat, active: false, age: 0, maxAge: 0.85 };
     });
     let rippleCursor = 0;
-    const spawnWaterRipple = (x: number, z: number) => {
+    const spawnWaterRipple = (x: number, z: number, waterY = -0.22) => {
       const r = waterRipples[rippleCursor % RIPPLE_COUNT];
       rippleCursor = (rippleCursor + 1) % RIPPLE_COUNT;
       r.active = true;
       r.age = 0;
-      r.mesh.position.set(x, -0.22, z);
+      r.mesh.position.set(x, waterY + 0.03, z);
       r.mesh.scale.setScalar(1);
       r.mesh.visible = true;
-      r.mat.opacity = 0.65;
+      r.mat.opacity = 0.68;
     };
 
     // 6B. Night Death Cinematic 3D VFX Rig (Werewolf Claw Slash, Witch Poison Mist, Cupid Shattered Heart, Spotlight)
@@ -1759,6 +1778,19 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           isPointerLocked: st.isPointerLocked,
           isDraggingOrbit: st.isDraggingOrbit,
           standFactor: mySeat ? Number(mySeat.standFactor.toFixed(3)) : 0,
+          isSwimming: mySeat ? mySeat.isSwimming : false,
+          swimBlend: mySeat ? Number(mySeat.swimBlend.toFixed(3)) : 0,
+          waterDepth: mySeat ? Number(mySeat.waterDepth.toFixed(3)) : 0,
+          isGrounded: mySeat ? mySeat.isGrounded : true,
+          yOffset: mySeat ? Number(mySeat.yOffset.toFixed(3)) : 0,
+          pos: mySeat
+            ? {
+                x: Number(mySeat.currentPos.x.toFixed(3)),
+                y: Number(mySeat.currentPos.y.toFixed(3)),
+                z: Number(mySeat.currentPos.z.toFixed(3)),
+              }
+            : null,
+          activeBiome: st.mapBiome || 'forest',
           bodyVisible: mySeat ? mySeat.bodyGroup.visible : false,
           myGhostVisible: mySeat ? mySeat.ghostGroup.visible : false,
           myGhostPos: mySeat
@@ -1814,6 +1846,45 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           ...p,
           isAlive: !deadSet.has(idx),
         }));
+      },
+      setDebugPose: (opts: {
+        x: number;
+        z: number;
+        y?: number;
+        yaw?: number;
+        pitch?: number;
+        preset?: CameraViewPreset;
+        jump?: boolean;
+      }) => {
+        const st = stateRef.current;
+        const myIdx = Math.max(0, st.players.findIndex((p) => p.id === st.userPlayerId));
+        const mySeat = seats[myIdx];
+        if (!mySeat) return;
+        st.isUserRoaming = true;
+        st.dashTargetPos = null;
+        mySeat.standFactor = 1;
+        const biomeNow = st.mapBiome || 'forest';
+        const groundY = sampleTerrainHeight(opts.x, opts.z, biomeNow);
+        const startY = typeof opts.y === 'number' ? opts.y : groundY;
+        mySeat.currentPos.set(opts.x, startY, opts.z);
+        mySeat.vy = 0;
+        mySeat.yOffset = Math.max(0, startY - groundY);
+        mySeat.isGrounded = startY <= groundY + 0.05;
+        mySeat.isSwimming = false;
+        if (opts.jump) {
+          st.jumpQueued = true;
+        }
+        if (typeof opts.yaw === 'number') {
+          st.fpvYaw = opts.yaw;
+          st.azimuthAngle = opts.yaw;
+        }
+        if (typeof opts.pitch === 'number') {
+          st.fpvPitch = opts.pitch;
+        }
+        if (opts.preset) {
+          st.cameraPreset = opts.preset;
+        }
+        st.snapCameraImmediate = true;
       },
       };
     }
@@ -1918,13 +1989,25 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           ? 0.085
           : isDay
           ? activeBiomeKey === 'forest'
-            ? 0.0155
+            ? 0.0042
             : activeBiomeKey === 'frostpeak'
-            ? 0.0115
-            : 0.0068
+            ? 0.0034
+            : activeBiomeKey === 'son_doong'
+            ? 0.0048
+            : activeBiomeKey === 'hoi_an'
+            ? 0.0032
+            : activeBiomeKey === 'cau_vang'
+            ? 0.0026
+            : activeBiomeKey === 'ha_long'
+            ? 0.0028
+            : 0.0034
           : activeBiomeKey === 'forest'
-          ? 0.0205
-          : 0.0155;
+          ? 0.012
+          : activeBiomeKey === 'son_doong'
+          ? 0.011
+          : activeBiomeKey === 'hoi_an'
+          ? 0.0085
+          : 0.0095;
         scene.fog.color.copy(scene.background as THREE.Color);
         scene.fog.density = isSoftwareGl
           ? targetFogDensity
@@ -1935,26 +2018,36 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       hemiLight.groundColor.setHex(isDay ? biome.dayHemiGround : biome.nightHemiGround);
       const targetHemi = isDay
         ? activeBiomeKey === 'frostpeak'
-          ? 0.74
+          ? 0.86
+          : activeBiomeKey === 'son_doong'
+          ? 0.85
           : activeBiomeKey === 'forest'
-          ? 0.88
-          : 0.96
+          ? 0.94
+          : activeBiomeKey === 'hoi_an'
+          ? 0.96
+          : 1.05
         : isNightBlindfolded
         ? 0.015
         : activeDeathCinematic
         ? 0.14
-        : 0.4;
+        : activeBiomeKey === 'hoi_an'
+        ? 0.5
+        : 0.44;
       const targetDir = isDay
         ? activeBiomeKey === 'frostpeak'
-          ? 1.12
+          ? 1.48
+          : activeBiomeKey === 'son_doong'
+          ? 1.35
+          : activeBiomeKey === 'hoi_an'
+          ? 1.58
           : activeBiomeKey === 'forest'
-          ? 1.38
-          : 1.48
+          ? 1.56
+          : 1.75
         : isNightBlindfolded
         ? 0.0
         : activeDeathCinematic
         ? 0.18
-        : 0.54;
+        : 0.58;
       hemiLight.intensity = isSoftwareGl
         ? targetHemi
         : THREE.MathUtils.damp(hemiLight.intensity, targetHemi, 5.5, dt);
@@ -2394,39 +2487,37 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           remotePoseRaw && Date.now() - remotePoseRaw.updatedAt < 65_000 ? remotePoseRaw : null;
         let isRemoteRoaming = false;
 
+        let localSupportY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+        let localWaterY: number | null = null;
+        let splashedThisFrame = false;
+
         if (isMe && canUserRoamAlive) {
-          const curGroundY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
-          const wading = computeRiverWadingState(activeBiomeKey, curGroundY);
+          const prevFeetY = seat.currentPos.y;
+          const prevWaterY = sampleWaterSurfaceY(
+            seat.currentPos.x,
+            seat.currentPos.z,
+            activeBiomeKey,
+            activeBiomeKey === 'autumn' ? getRiverCenterZ(seat.currentPos.x) : undefined
+          );
+          const wading = computeRiverWadingState(activeBiomeKey, prevFeetY);
+          const swimOrWadeSpeedMult = seat.isSwimming
+            ? isSprinting
+              ? 0.96
+              : 0.72
+            : wading.speedMultiplier;
 
-          // Step jump & crouch vertical physics
-          const vPhys = stepCharacterVerticalPhysics({
-            yOffset: seat.yOffset,
-            vy: seat.vy,
-            isGrounded: seat.isGrounded,
-            crouchBlend: seat.crouchBlend,
-            jumpRequested: st.jumpQueued,
-            isCrouching,
-            canJump: true,
-            dt: simDt,
-          });
-          st.jumpQueued = false;
-          seat.yOffset = vPhys.yOffset;
-          seat.vy = vPhys.vy;
-          seat.isGrounded = vPhys.isGrounded;
-          seat.crouchBlend = Math.min(vPhys.crouchBlend, wading.maxCrouchBlend);
-          if (vPhys.landedThisFrame) {
-            landedThisFrame = true;
-            seat.landingCompress = 1.0;
-            st.trauma = Math.min(0.4, st.trauma + 0.14);
-          }
-
+          // 1. Horizontal locomotion with 3D height-aware obstacle collision (blocks low/tall props, lets you jump OVER & land ON TOP!)
+          let obstacleSupportY: number | null = null;
           if (hasMoveInput) {
             st.isUserRoaming = true;
             st.dashTargetPos = null;
-            const speedMult = (isCrouching ? 0.56 : isSprinting ? 1.62 : 1.0) * wading.speedMultiplier;
+            const speedMult =
+              (isCrouching && !seat.isSwimming ? 0.56 : isSprinting ? 1.62 : 1.0) *
+              swimOrWadeSpeedMult;
             const moveSpeed = 5.4 * speedMult;
             moveSpeedRatio = speedMult;
 
+            const biomeMaxRadius = getBiomeMaxWalkRadius(activeBiomeKey);
             if (isDirectLook) {
               const step = computeFpvMovementStep({
                 yaw: st.fpvYaw,
@@ -2436,11 +2527,18 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
                 dt: simDt,
                 currentX: seat.currentPos.x,
                 currentZ: seat.currentPos.z,
-                maxRadius: 23.5,
+                maxRadius: biomeMaxRadius,
               });
-              const resolved = resolveObstaclesCollision(step.nextX, step.nextZ, 0.36, _activeObstacles);
+              const resolved = resolveObstacles3D({
+                x: step.nextX,
+                z: step.nextZ,
+                feetY: prevFeetY,
+                playerRadius: 0.36,
+                obstacles: _activeObstacles,
+              });
               seat.currentPos.x = resolved.x;
               seat.currentPos.z = resolved.z;
+              obstacleSupportY = resolved.supportY;
               const targetBodyYaw = Math.atan2(step.moveWorldX, step.moveWorldZ) - seat.group.rotation.y;
               const diff = Math.atan2(
                 Math.sin(targetBodyYaw - seat.bodyGroup.rotation.y),
@@ -2462,11 +2560,18 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
                 moveWorldZ: nz,
                 stepDist: moveSpeed * simDt,
                 minRadius: 1.9,
-                maxRadius: 23.5,
+                maxRadius: biomeMaxRadius,
               });
-              const resolved = resolveObstaclesCollision(nextX, nextZ, 0.36, _activeObstacles);
+              const resolved = resolveObstacles3D({
+                x: nextX,
+                z: nextZ,
+                feetY: prevFeetY,
+                playerRadius: 0.36,
+                obstacles: _activeObstacles,
+              });
               seat.currentPos.x = resolved.x;
               seat.currentPos.z = resolved.z;
+              obstacleSupportY = resolved.supportY;
               const targetBodyYaw = Math.atan2(nx, nz) - seat.group.rotation.y;
               const diff = Math.atan2(
                 Math.sin(targetBodyYaw - seat.bodyGroup.rotation.y),
@@ -2479,16 +2584,22 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             const dz = st.dashTargetPos.z - seat.currentPos.z;
             const dDist = Math.hypot(dx, dz);
             if (dDist > 0.14) {
-              moveSpeedRatio = 1.25 * wading.speedMultiplier;
-              const stepAmt = Math.min(dDist, 7.2 * wading.speedMultiplier * simDt);
+              moveSpeedRatio = 1.25 * swimOrWadeSpeedMult;
+              const stepAmt = Math.min(dDist, 7.2 * swimOrWadeSpeedMult * simDt);
               const rawX = seat.currentPos.x + (dx / dDist) * stepAmt;
               const rawZ = seat.currentPos.z + (dz / dDist) * stepAmt;
-              const resolved = resolveObstaclesCollision(rawX, rawZ, 0.36, _activeObstacles);
+              const resolved = resolveObstacles3D({
+                x: rawX,
+                z: rawZ,
+                feetY: prevFeetY,
+                playerRadius: 0.36,
+                obstacles: _activeObstacles,
+              });
               const moved = Math.hypot(resolved.x - seat.currentPos.x, resolved.z - seat.currentPos.z);
               seat.currentPos.x = resolved.x;
               seat.currentPos.z = resolved.z;
+              obstacleSupportY = resolved.supportY;
               if (moved < stepAmt * 0.18 && dDist < 1.35) {
-                // Target is inside an obstacle; stop cleanly at the perimeter
                 st.dashTargetPos = null;
               } else {
                 const targetBodyYaw = Math.atan2(dx, dz) - seat.group.rotation.y;
@@ -2521,6 +2632,16 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             }
             seat.currentPos.lerp(seat.homePos, 1 - Math.exp(-6.5 * simDt));
           } else {
+            // Stationary roaming: still check support beneath feet so standing on a boulder/crate holds steady!
+            const resolvedIdle = resolveObstacles3D({
+              x: seat.currentPos.x,
+              z: seat.currentPos.z,
+              feetY: prevFeetY,
+              playerRadius: 0.36,
+              obstacles: _activeObstacles,
+            });
+            obstacleSupportY = resolvedIdle.supportY;
+
             // Stool Stand-Up Step-In: clear wooden stool top (0.48m inward) when standing up in place!
             const distFromHome = Math.hypot(
               seat.currentPos.x - seat.homePos.x,
@@ -2534,7 +2655,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               seat.currentPos.z += (stepInZ - seat.currentPos.z) * stepLerp;
             }
             if (isThirdPerson) {
-              // While standing idle in behind-the-back view, smoothly align character facing with aim yaw
               const targetBodyYaw = st.fpvYaw - seat.group.rotation.y;
               const diff = Math.atan2(
                 Math.sin(targetBodyYaw - seat.bodyGroup.rotation.y),
@@ -2542,6 +2662,49 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               );
               seat.bodyGroup.rotation.y += diff * (1 - Math.exp(-9 * dt));
             }
+          }
+
+          // 2. Vertical 3D physics: jump, ledge gravity, step-up onto obstacles, wading & deep-water swimming!
+          const curTerrainY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+          localSupportY =
+            obstacleSupportY !== null ? Math.max(curTerrainY, obstacleSupportY) : curTerrainY;
+          localWaterY =
+            sampleWaterSurfaceY(
+              seat.currentPos.x,
+              seat.currentPos.z,
+              activeBiomeKey,
+              activeBiomeKey === 'autumn' ? getRiverCenterZ(seat.currentPos.x) : undefined
+            ) ?? prevWaterY;
+
+          const vPhys = stepCharacterVerticalPhysics({
+            yOffset: seat.yOffset,
+            worldY: seat.currentPos.y,
+            supportY: localSupportY,
+            waterSurfaceY: localWaterY,
+            vy: seat.vy,
+            isGrounded: seat.isGrounded,
+            wasSwimming: seat.isSwimming,
+            swimUpInput: st.keysPressed.has('Space') && !st.isUiOverlayOpen,
+            crouchBlend: seat.crouchBlend,
+            jumpRequested: st.jumpQueued,
+            isCrouching,
+            canJump: true,
+            dt: simDt,
+          });
+          st.jumpQueued = false;
+          seat.currentPos.y = vPhys.worldY;
+          seat.yOffset = vPhys.yOffset;
+          seat.vy = vPhys.vy;
+          seat.isGrounded = vPhys.isGrounded;
+          seat.isSwimming = vPhys.isSwimming;
+          seat.waterDepth = vPhys.waterDepth;
+          seat.crouchBlend = vPhys.crouchBlend;
+          splashedThisFrame = vPhys.splashedThisFrame;
+
+          if (vPhys.landedThisFrame) {
+            landedThisFrame = true;
+            seat.landingCompress = 1.0;
+            st.trauma = Math.min(0.4, st.trauma + 0.14);
           }
 
           if (isCrouching && !st.isUserRoaming) {
@@ -2595,6 +2758,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           } else {
             seat.yOffset = THREE.MathUtils.damp(seat.yOffset, 0, 12, dt);
             seat.isGrounded = true;
+            seat.isSwimming = false;
             seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, 0, 10, dt);
             seat.currentPos.lerp(seat.homePos, 1 - Math.exp(-8 * simDt));
             if (seat.reactionTimer <= 0) {
@@ -2605,6 +2769,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.yOffset = 0;
           seat.vy = 0;
           seat.isGrounded = true;
+          seat.isSwimming = false;
+          seat.waterDepth = 0;
           seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, 0, 8, dt);
           if (!seat.nightCutsceneOverride) {
             seat.currentPos.lerp(seat.homePos, 1 - Math.exp(-6 * simDt));
@@ -2614,9 +2780,22 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           }
         }
 
-        // Sample terrain height cleanly at character's current XZ position
-        const groundY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
-        seat.currentPos.y = groundY;
+        // Smooth swimming animation blend & rhythmic stroke clock
+        seat.swimBlend = THREE.MathUtils.damp(seat.swimBlend, seat.isSwimming ? 1 : 0, 8.5, dt);
+        if (seat.isSwimming) {
+          seat.swimPhase += simDt * (2.6 + Math.min(2.8, moveSpeedRatio * 2.4));
+        }
+
+        // Position character group cleanly: when local player is roaming, use exact 3D support/swim elevation!
+        const groundY =
+          isMe && canUserRoamAlive
+            ? seat.isSwimming
+              ? seat.currentPos.y
+              : localSupportY
+            : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+        if (!(isMe && canUserRoamAlive)) {
+          seat.currentPos.y = groundY;
+        }
         seat.group.position.set(seat.currentPos.x, groundY, seat.currentPos.z);
         seat.group.rotation.y = -angle - Math.PI / 2;
 
@@ -2672,22 +2851,71 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
         if (isMe && canUserRoamAlive) {
           const surface = getFootstepSurface(activeBiomeKey, seat.currentPos.x, seat.currentPos.z, groundY);
+          const waterSurfY = localWaterY ?? -0.22;
           const steppedHalfStride =
             seat.isGrounded &&
+            !seat.isSwimming &&
             actualHorizDist > 0.002 &&
             Math.floor(prevWalkPhase / Math.PI) !== Math.floor(seat.walkPhase / Math.PI);
           const facingYaw = seat.group.rotation.y + seat.bodyGroup.rotation.y;
 
+          // Swimming continuous water ripples & splash feedback!
+          if (seat.isSwimming) {
+            const rippleInterval = actualHorizDist > 0.004 ? 0.36 : 0.88;
+            if (elapsedTotal - seat.lastSwimRippleTime >= rippleInterval) {
+              seat.lastSwimRippleTime = elapsedTotal;
+              spawnWaterRipple(seat.currentPos.x, seat.currentPos.z, waterSurfY);
+              if (actualHorizDist > 0.004) {
+                sound.playFootstep('water', isLivingSprinting, false);
+                for (let d = 0; d < 2; d++) {
+                  const a = Math.random() * Math.PI * 2;
+                  spawnSurfaceVfx(
+                    'splash',
+                    seat.currentPos.x + Math.cos(a) * 0.25,
+                    waterSurfY + 0.05,
+                    seat.currentPos.z + Math.sin(a) * 0.25,
+                    Math.cos(a) * 1.15,
+                    1.35 + Math.random() * 0.7,
+                    Math.sin(a) * 1.15,
+                    a,
+                    0.45,
+                    0.72
+                  );
+                }
+              }
+            }
+          }
+
+          if (splashedThisFrame) {
+            sound.playFootstep('water', true, true);
+            spawnWaterRipple(seat.currentPos.x, seat.currentPos.z, waterSurfY);
+            for (let d = 0; d < 6; d++) {
+              const a = (d / 6) * Math.PI * 2 + Math.random() * 0.3;
+              spawnSurfaceVfx(
+                'splash',
+                seat.currentPos.x,
+                waterSurfY + 0.06,
+                seat.currentPos.z,
+                Math.cos(a) * 1.9,
+                2.4 + Math.random() * 0.9,
+                Math.sin(a) * 1.9,
+                a,
+                0.55,
+                0.95
+              );
+            }
+          }
+
           if (steppedHalfStride) {
             sound.playFootstep(surface, isLivingSprinting, false);
             if (surface === 'water') {
-              spawnWaterRipple(seat.currentPos.x, seat.currentPos.z);
+              spawnWaterRipple(seat.currentPos.x, seat.currentPos.z, waterSurfY);
               for (let d = 0; d < 2; d++) {
                 const a = Math.random() * Math.PI * 2;
                 spawnSurfaceVfx(
                   'splash',
                   seat.currentPos.x,
-                  -0.18,
+                  waterSurfY + 0.04,
                   seat.currentPos.z,
                   Math.cos(a) * 1.1,
                   1.5 + Math.random() * 0.8,
@@ -2732,13 +2960,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           if (landedThisFrame) {
             sound.playFootstep(surface, isLivingSprinting, true);
             if (surface === 'water') {
-              spawnWaterRipple(seat.currentPos.x, seat.currentPos.z);
+              spawnWaterRipple(seat.currentPos.x, seat.currentPos.z, waterSurfY);
               for (let d = 0; d < 4; d++) {
                 const a = (d / 4) * Math.PI * 2 + Math.random() * 0.5;
                 spawnSurfaceVfx(
                   'splash',
                   seat.currentPos.x,
-                  -0.18,
+                  waterSurfY + 0.05,
                   seat.currentPos.z,
                   Math.cos(a) * 1.6,
                   2.1 + Math.random() * 0.7,
@@ -2771,15 +2999,17 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         // Decay jump landing squash spring cleanly
         seat.landingCompress = THREE.MathUtils.damp(seat.landingCompress, 0, 12, dt);
 
-        const standingHeadOffset = THREE.MathUtils.lerp(1.72, 2.02, seat.standFactor) - seat.crouchBlend * 0.25 + seat.yOffset;
+        const standingHeadOffset =
+          THREE.MathUtils.lerp(1.72, 2.02, seat.standFactor) -
+          seat.crouchBlend * 0.25 +
+          (seat.isSwimming ? 0 : seat.yOffset);
         seat.worldPos.set(seat.currentPos.x, groundY + standingHeadOffset, seat.currentPos.z);
 
-        // Hide 3D adventurer body, wooden stool, shadow disc & hip lantern once dead (after any death cinematic finishes)
-        // so ONLY the sculpted mossy tombstone stands at the seat while their spirit floats above!
+        // Hide 3D adventurer body, wooden stool, shadow disc & hip lantern once dead (and hide ground shadow while swimming!)
         const showLivingOrDyingBody = p.isAlive || isDeathVictim;
         seat.bodyGroup.visible = showLivingOrDyingBody && !(isMe && isFirstPerson);
         seat.stoolGroup.visible = showLivingOrDyingBody;
-        seat.shadowDisc.visible = showLivingOrDyingBody;
+        seat.shadowDisc.visible = showLivingOrDyingBody && !seat.isSwimming;
         seat.hipLantern.visible = p.isAlive;
 
         // Sync Custom Agrou Hat, Cloak Color (with wet water sheen) & Floating Golden Mayor Crown
@@ -2789,6 +3019,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.hatVariants[hk].visible = hk === activeHat;
         });
         seat.cloakMat.color.setHex(p.cloakColor ?? fallbackCosm.cloakColor);
+        if (seat.isSwimming && p.isAlive) {
+          seat.wetTimer = Math.max(seat.wetTimer, 4.0);
+        }
         if (seat.wetTimer > 0 && p.isAlive) {
           seat.wetTimer = Math.max(0, seat.wetTimer - simDt);
           const wetFactor = Math.min(1, seat.wetTimer / 1.0); // glossy for 3.5s, dries smoothly over final 1.0s
@@ -2806,7 +3039,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.mayorCrownGroup.position.y = 1.62 + Math.sin(elapsedTotal * 3.5) * 0.04;
         }
 
-        // Apply articulated leg & body pose (Seated on stool <-> Standing <-> Walk/Sprint <-> Crouch <-> Jump + Landing Squash!)
+        // Apply articulated leg & body pose (Seated <-> Standing <-> Walk/Sprint <-> Crouch <-> Jump <-> Deep-Water Swimming!)
         const targetKo = p.isAlive && !isDeathVictim ? 0 : isDeathVictim && st.deathCinematicElapsed < 0.9 ? 0 : 1;
         seat.koProgress = THREE.MathUtils.damp(seat.koProgress, targetKo, 6, dt);
         applyAdventurerBodyPose(seat, {
@@ -2814,9 +3047,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           walkPhase: seat.walkPhase,
           moveSpeedRatio,
           crouchBlend: seat.crouchBlend,
-          jumpHeight: seat.yOffset,
+          jumpHeight: seat.isSwimming ? 0 : seat.yOffset,
           landingCompress: seat.landingCompress,
           koProgress: seat.koProgress,
+          swimBlend: seat.swimBlend,
+          swimPhase: seat.swimPhase,
         });
         seat.bodyGroup.rotation.x = -seat.koProgress * 1.15;
         if (seat.koProgress > 0.01) {
@@ -3129,6 +3364,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.rightArm.rotation.y = 0;
           seat.leftArm.rotation.z = 0.28;
           seat.rightArm.rotation.z = -0.28;
+        } else if (seat.swimBlend > 0.22) {
+          // Authentic breaststroke / freestyle swimming arm strokes in deep water!
+          const sp = seat.swimPhase;
+          const strokeAmp = moveSpeedRatio > 0.12 ? 1.15 : 0.45;
+          seat.leftArm.rotation.x = -1.65 + Math.sin(sp) * strokeAmp;
+          seat.rightArm.rotation.x = -1.65 + Math.sin(sp + (moveSpeedRatio > 0.12 ? Math.PI : 0.4)) * strokeAmp;
+          seat.rightArm.rotation.y = THREE.MathUtils.damp(seat.rightArm.rotation.y, 0, 8, dt);
+          seat.leftArm.rotation.z = 0.55 + Math.cos(sp) * 0.42;
+          seat.rightArm.rotation.z = -0.55 - Math.cos(sp + (moveSpeedRatio > 0.12 ? Math.PI : 0.4)) * 0.42;
         } else if (isWalking) {
           const swingAmp = Math.min(0.85, 0.55 * Math.max(0.7, moveSpeedRatio));
           seat.leftArm.rotation.x = -Math.sin(seat.walkPhase) * swingAmp;
@@ -3297,7 +3541,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               elapsedSec: elapsedTotal,
               seatPhaseOffset: i * 1.15,
               dt: simDt,
-              maxRadius: 23.5,
+              maxRadius: getBiomeMaxWalkRadius(activeBiomeKey),
             });
             seat.ghostPos.set(gRes.nextPos.x, gRes.nextPos.y, gRes.nextPos.z);
             seat.ghostVelocity.x = gRes.nextVelocity.x;
@@ -3461,8 +3705,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         const isHovered =
           st.hoveredPlayerId === p.id || (isDirectLook && st.aimedPlayerId === p.id);
 
-        seat.haloRing.visible = p.isAlive && !isNightBlindfolded;
-        if (!p.isAlive || isNightBlindfolded) {
+        seat.haloRing.visible = p.isAlive && !isNightBlindfolded && !seat.isSwimming;
+        if (!p.isAlive || isNightBlindfolded || seat.isSwimming) {
           seat.haloMat.opacity = 0.0;
         } else if (isSelected) {
           seat.haloMat.color.setHex(isVotingPhase ? 0xffe478 : 0xff9b35);
@@ -3766,12 +4010,33 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             ? 'crouching'
             : 'standing';
 
+        const myGroundBaseY = mySeat.isSwimming
+          ? mySeat.currentPos.y
+          : mySeat.currentPos.y - mySeat.yOffset;
+        const myCamJumpHeight = mySeat.isSwimming ? 0 : mySeat.yOffset;
+        const myWaterY = sampleWaterSurfaceY(
+          mySeat.currentPos.x,
+          mySeat.currentPos.z,
+          activeBiomeKey,
+          activeBiomeKey === 'autumn' ? getRiverCenterZ(mySeat.currentPos.x) : undefined
+        );
+
         let directPose;
         if (isThirdPerson) {
           const tpvAnchor = isUserGhost ? mySeat.ghostPos : mySeat.currentPos;
           const approxBackX = tpvAnchor.x - Math.sin(st.fpvYaw) * 3.15;
           const approxBackZ = tpvAnchor.z - Math.cos(st.fpvYaw) * 3.15;
           const camTerrainY = sampleTerrainHeight(approxBackX, approxBackZ, activeBiomeKey);
+          const camWaterY = sampleWaterSurfaceY(
+            approxBackX,
+            approxBackZ,
+            activeBiomeKey,
+            activeBiomeKey === 'autumn' ? getRiverCenterZ(approxBackX) : undefined
+          );
+          const minCamSafeY = Math.max(
+            camTerrainY + 0.55,
+            camWaterY !== null ? camWaterY + 0.42 : -99
+          );
           directPose = computeThirdPersonCameraPose({
             charPos: tpvAnchor,
             isGhost: isUserGhost,
@@ -3781,13 +4046,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             isMoving: hasMoveInput,
             stance: fpvStance,
             isSprinting: isLivingSprinting && !isCrouching,
-            jumpHeight: mySeat.yOffset,
+            jumpHeight: myCamJumpHeight,
             crouchBlend: mySeat.crouchBlend,
-            groundY: mySeat.currentPos.y,
+            groundY: myGroundBaseY,
             strafeInput: inputX,
-            minCameraY: camTerrainY + 0.55,
+            minCameraY: minCamSafeY,
           });
-          // Clamp TPV camera distance cleanly against static tents, rocks & boulders
+          // Clamp TPV camera distance cleanly against tall static tents, walls & boulders
           if (!isUserGhost) {
             const camFrac = clampCameraRayAgainstObstacles(
               tpvAnchor.x,
@@ -3801,7 +4066,17 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               directPose.eyePos.x = THREE.MathUtils.lerp(tpvAnchor.x, directPose.eyePos.x, camFrac);
               directPose.eyePos.z = THREE.MathUtils.lerp(tpvAnchor.z, directPose.eyePos.z, camFrac);
               const clampedGroundY = sampleTerrainHeight(directPose.eyePos.x, directPose.eyePos.z, activeBiomeKey);
-              directPose.eyePos.y = Math.max(clampedGroundY + 0.55, directPose.eyePos.y);
+              const clampedWaterY = sampleWaterSurfaceY(
+                directPose.eyePos.x,
+                directPose.eyePos.z,
+                activeBiomeKey,
+                activeBiomeKey === 'autumn' ? getRiverCenterZ(directPose.eyePos.x) : undefined
+              );
+              directPose.eyePos.y = Math.max(
+                clampedGroundY + 0.55,
+                clampedWaterY !== null ? clampedWaterY + 0.42 : -99,
+                directPose.eyePos.y
+              );
             }
           }
           fpvRigGroup.visible = false;
@@ -3815,11 +4090,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             isMoving: hasMoveInput,
             stance: fpvStance,
             isSprinting: isLivingSprinting && !isCrouching,
-            jumpHeight: mySeat.yOffset,
+            jumpHeight: myCamJumpHeight,
             crouchBlend: mySeat.crouchBlend,
-            groundY: mySeat.currentPos.y,
+            groundY: myGroundBaseY,
             strafeInput: inputX,
           });
+          if (!isUserGhost && myWaterY !== null) {
+            directPose.eyePos.y = Math.max(myWaterY + 0.34, directPose.eyePos.y);
+          }
           fpvRigGroup.visible = !isNightBlindfolded;
           const handBobFreq = !hasMoveInput ? 2.2 : isLivingSprinting ? 13.8 : 10.4;
           const handBobAmp = !hasMoveInput ? 0.006 : isLivingSprinting ? 0.032 : 0.019;

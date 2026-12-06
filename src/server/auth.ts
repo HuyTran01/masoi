@@ -2,11 +2,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
 
+export type ServerMapBiome =
+  | 'forest'
+  | 'frostpeak'
+  | 'autumn'
+  | 'cau_vang'
+  | 'ha_long'
+  | 'son_doong'
+  | 'hoi_an';
+
 export interface AccountAvatarConfig {
   hat: string;
   cloakColor: number;
   titleId: string;
-  mapBiome: 'forest' | 'frostpeak' | 'autumn';
+  mapBiome: ServerMapBiome;
 }
 
 export interface AccountStats {
@@ -76,7 +85,15 @@ export interface SessionTokenPayload {
 }
 
 export const ACCOUNT_SCHEMA_VERSION = 2;
-const ALLOWED_BIOMES = new Set(['forest', 'frostpeak', 'autumn']);
+const ALLOWED_BIOMES = new Set<string>([
+  'forest',
+  'frostpeak',
+  'autumn',
+  'cau_vang',
+  'ha_long',
+  'son_doong',
+  'hoi_an',
+]);
 const ALLOWED_HATS = new Set(['none', 'witch', 'crown', 'knight', 'straw', 'antlers', 'pirate']);
 const ALLOWED_CAMERAS = new Set(['campfire', 'first_person', 'third_person']);
 
@@ -107,9 +124,9 @@ export function sanitizeAvatarConfig(raw: unknown): AccountAvatarConfig | undefi
     typeof obj.titleId === 'string' && /^[a-z0-9_-]{1,40}$/i.test(obj.titleId)
       ? obj.titleId
       : 'campfire_sleuth';
-  const mapBiome =
+  const mapBiome: ServerMapBiome =
     typeof obj.mapBiome === 'string' && ALLOWED_BIOMES.has(obj.mapBiome)
-      ? (obj.mapBiome as 'forest' | 'frostpeak' | 'autumn')
+      ? (obj.mapBiome as ServerMapBiome)
       : 'forest';
   return { hat, cloakColor, titleId, mapBiome };
 }

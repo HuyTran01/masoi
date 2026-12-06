@@ -44,7 +44,7 @@ export interface MatchHistoryRecord {
   ownerId: string;
   roomCode?: string;
   mode: 'ai_practice' | 'online' | 'gm';
-  biome: 'forest' | 'frostpeak' | 'autumn';
+  biome: 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an';
   roleId: string;
   faction: 'villagers' | 'werewolves' | 'third_party';
   won: boolean;
@@ -699,7 +699,14 @@ export async function recordMatchHistory(
     roomCode: record.roomCode ? record.roomCode.slice(0, 16) : undefined,
     mode: record.mode === 'online' || record.mode === 'gm' ? record.mode : 'ai_practice',
     biome:
-      record.biome === 'frostpeak' || record.biome === 'autumn' ? record.biome : 'forest',
+      record.biome === 'frostpeak' ||
+      record.biome === 'autumn' ||
+      record.biome === 'cau_vang' ||
+      record.biome === 'ha_long' ||
+      record.biome === 'son_doong' ||
+      record.biome === 'hoi_an'
+        ? record.biome
+        : 'forest',
     roleId: String(record.roleId || 'villager').slice(0, 32),
     faction:
       record.faction === 'werewolves' || record.faction === 'third_party'

@@ -1,6 +1,27 @@
 import { Language, Phase, Player, RoleId, VoteRecord } from '../types/game';
 
-export type AgrouMapBiome = 'forest' | 'frostpeak' | 'autumn';
+export type AgrouMapBiome =
+  | 'forest'
+  | 'frostpeak'
+  | 'autumn'
+  | 'cau_vang'
+  | 'ha_long'
+  | 'son_doong'
+  | 'hoi_an';
+
+export const ALL_MAP_BIOMES: readonly AgrouMapBiome[] = [
+  'forest',
+  'frostpeak',
+  'autumn',
+  'cau_vang',
+  'ha_long',
+  'son_doong',
+  'hoi_an',
+] as const;
+
+export function isValidMapBiome(value: unknown): value is AgrouMapBiome {
+  return typeof value === 'string' && (ALL_MAP_BIOMES as readonly string[]).includes(value);
+}
 
 export type AgrouHatId =
   | 'none'
@@ -162,6 +183,138 @@ export const AGROU_BIOMES: Record<AgrouMapBiome, AgrouBiomePalette> = {
     roofColor: 0xdfd2b4,
     wallColor: 0x624e3b,
     ambientParticleColor: 0xffe885,
+  },
+  cau_vang: {
+    id: 'cau_vang',
+    icon: '🌉',
+    name: {
+      vi: 'Cầu Vàng Bà Nà',
+      en: 'Golden Bridge',
+    },
+    subtitle: {
+      vi: 'Đôi bàn tay đá khổng lồ nâng cầu vàng uốn lượn giữa rừng núi & biển mây Đà Nẵng',
+      en: 'Monumental stone hands cradling the curved Golden Bridge above Ba Na Hills clouds',
+    },
+    daySky: 0xb5d6e6,
+    nightSky: 0x101d32,
+    blindNightSky: 0x050912,
+    dayHemiSky: 0xe2f2ff,
+    dayHemiGround: 0x446338,
+    nightHemiSky: 0x6488b8,
+    nightHemiGround: 0x1a2a24,
+    daySunColor: 0xfff0c8,
+    nightMoonLight: 0xb5d5f8,
+    groundDay: 0x467330,
+    groundNight: 0x1f3a20,
+    clearingDirt: 0x9b9282,
+    foliagePrimary: 0x24562a,
+    foliageSecondary: 0x3d7c38,
+    foliageAccent: 0x6ba644,
+    rockColor: 0x7d807c,
+    mountainColor: 0x3a644b,
+    mountainSnowCap: 0xd9e8f0,
+    roofColor: 0xd9a432,
+    wallColor: 0x8d8980,
+    ambientParticleColor: 0xf4f8fc,
+  },
+  ha_long: {
+    id: 'ha_long',
+    icon: '⛵',
+    name: {
+      vi: 'Vịnh Hạ Long',
+      en: 'Ha Long Bay',
+    },
+    subtitle: {
+      vi: 'Đảo đá vôi sừng sững trên mặt biển ngọc bích, làng chài nổi, cầu gỗ & thuyền buồm',
+      en: 'Limestone karst islands on emerald water, floating fishing village, piers & junk boats',
+    },
+    daySky: 0xaed9df,
+    nightSky: 0x0c1b2c,
+    blindNightSky: 0x040912,
+    dayHemiSky: 0xdcf4f5,
+    dayHemiGround: 0x2a6962,
+    nightHemiSky: 0x5288a8,
+    nightHemiGround: 0x112b2f,
+    daySunColor: 0xffecc0,
+    nightMoonLight: 0x9fd8f0,
+    groundDay: 0x4d7936,
+    groundNight: 0x1e3824,
+    clearingDirt: 0xc2b08d,
+    foliagePrimary: 0x20572c,
+    foliageSecondary: 0x387838,
+    foliageAccent: 0x5d9c44,
+    rockColor: 0x898c86,
+    mountainColor: 0x46635a,
+    mountainSnowCap: 0x7fa37d,
+    roofColor: 0xa95335,
+    wallColor: 0x7a654a,
+    ambientParticleColor: 0xd9f7f2,
+  },
+  son_doong: {
+    id: 'son_doong',
+    icon: '🕳️',
+    name: {
+      vi: 'Hang Sơn Đoòng',
+      en: 'Son Doong Cave',
+    },
+    subtitle: {
+      vi: 'Vòm hang đá vôi khổng lồ, giếng trời rọi nắng, rừng nguyên sinh & sông ngầm xanh ngọc',
+      en: 'Colossal limestone cavern, sunlit doline skylight, underground jungle & turquoise river',
+    },
+    daySky: 0x3b4844,
+    nightSky: 0x121820,
+    blindNightSky: 0x04060a,
+    dayHemiSky: 0xa6ccb8,
+    dayHemiGround: 0x4b4032,
+    nightHemiSky: 0x446672,
+    nightHemiGround: 0x1d1a16,
+    daySunColor: 0xfff2c6,
+    nightMoonLight: 0x7fc4d6,
+    groundDay: 0x5a5042,
+    groundNight: 0x2b2722,
+    clearingDirt: 0x7c6a54,
+    foliagePrimary: 0x245c2c,
+    foliageSecondary: 0x3e8238,
+    foliageAccent: 0x6ab346,
+    rockColor: 0x62574b,
+    mountainColor: 0x453d36,
+    mountainSnowCap: 0x6b6054,
+    roofColor: 0x52483f,
+    wallColor: 0x4a4038,
+    ambientParticleColor: 0xd9f5d0,
+  },
+  hoi_an: {
+    id: 'hoi_an',
+    icon: '🏮',
+    name: {
+      vi: 'Phố Cổ Hội An',
+      en: 'Hoi An Ancient Town',
+    },
+    subtitle: {
+      vi: 'Nhà cổ tường vàng ngói đỏ, Chùa Cầu bắc qua sông Hoài, đèn lồng lụa & thuyền hoa đăng',
+      en: 'Ochre shophouses, Japanese Covered Bridge, silk lanterns & glowing river canal',
+    },
+    daySky: 0xe3b888,
+    nightSky: 0x14192e,
+    blindNightSky: 0x060812,
+    dayHemiSky: 0xffd7a3,
+    dayHemiGround: 0x5d442b,
+    nightHemiSky: 0x5a689c,
+    nightHemiGround: 0x2b1f1a,
+    daySunColor: 0xffcc7a,
+    nightMoonLight: 0x9bb8e8,
+    groundDay: 0x8b7b66,
+    groundNight: 0x3c342e,
+    clearingDirt: 0x9c8b73,
+    foliagePrimary: 0x2c612d,
+    foliageSecondary: 0x477d38,
+    foliageAccent: 0xc93b7b,
+    rockColor: 0x7f7668,
+    mountainColor: 0x6e553d,
+    mountainSnowCap: 0xb65d38,
+    roofColor: 0xb55336,
+    wallColor: 0xe0b24c,
+    ambientParticleColor: 0xffcb66,
   },
 };
 
@@ -332,6 +485,15 @@ export function migrateAgrouAvatarPayload(rawParsed: unknown): AgrouAvatarConfig
     autumn: 'autumn',
     meadow: 'autumn',
     river: 'autumn',
+    cau_vang: 'cau_vang',
+    golden_bridge: 'cau_vang',
+    bana: 'cau_vang',
+    ha_long: 'ha_long',
+    halong: 'ha_long',
+    son_doong: 'son_doong',
+    sondoong: 'son_doong',
+    hoi_an: 'hoi_an',
+    hoian: 'hoi_an',
   };
   const biomeKey = typeof parsed.mapBiome === 'string' ? parsed.mapBiome.toLowerCase() : '';
   const validBiome: AgrouMapBiome = legacyBiomeMap[biomeKey] || DEFAULT_AGROU_AVATAR.mapBiome;

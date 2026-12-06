@@ -61,6 +61,42 @@ const BIOME_2D_THEMES: Record<
     treeSecondary: '#588c38',
     accentColor: '#fde047',
   },
+  cau_vang: {
+    dayBg: 'linear-gradient(180deg, #4c88b8 0%, #9ed0e8 48%, #346042 100%)',
+    nightBg: 'linear-gradient(180deg, #0e192c 0%, #1c314c 48%, #162922 100%)',
+    groundDay: '#467330',
+    groundNight: '#1d3421',
+    treePrimary: '#24562a',
+    treeSecondary: '#3d7c38',
+    accentColor: '#eab308',
+  },
+  ha_long: {
+    dayBg: 'linear-gradient(180deg, #5aa4b5 0%, #a7dce0 45%, #0f766e 100%)',
+    nightBg: 'linear-gradient(180deg, #091726 0%, #123142 45%, #0c3336 100%)',
+    groundDay: '#b8a582',
+    groundNight: '#324242',
+    treePrimary: '#20572c',
+    treeSecondary: '#387838',
+    accentColor: '#5eead4',
+  },
+  son_doong: {
+    dayBg: 'linear-gradient(180deg, #212926 0%, #374a40 48%, #4d4338 100%)',
+    nightBg: 'linear-gradient(180deg, #0b0e12 0%, #162124 48%, #211d19 100%)',
+    groundDay: '#665a4b',
+    groundNight: '#29241f',
+    treePrimary: '#245c2c',
+    treeSecondary: '#3e8238',
+    accentColor: '#a7f3d0',
+  },
+  hoi_an: {
+    dayBg: 'linear-gradient(180deg, #55426b 0%, #c98157 48%, #8f7b62 100%)',
+    nightBg: 'linear-gradient(180deg, #0e1224 0%, #1d223c 48%, #2d2520 100%)',
+    groundDay: '#94836c',
+    groundNight: '#352e29',
+    treePrimary: '#2c612d',
+    treeSecondary: '#c93b7b',
+    accentColor: '#fbbf24',
+  },
 };
 
 export const Village2DFallback: React.FC<Village2DFallbackProps> = ({

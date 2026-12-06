@@ -1,6 +1,13 @@
 import { Language, NightSkillCutsceneKind, PropType, RoleId } from '../types/game';
 
-export type AudioBiome = 'forest' | 'frostpeak' | 'autumn';
+export type AudioBiome =
+  | 'forest'
+  | 'frostpeak'
+  | 'autumn'
+  | 'cau_vang'
+  | 'ha_long'
+  | 'son_doong'
+  | 'hoi_an';
 export type FootstepSurface = 'dirt' | 'grass' | 'snow' | 'water';
 
 export interface SpatialVec3 {
@@ -1212,6 +1219,27 @@ class SoundEngine {
       targets['stream-loop'] = mode === 'day' ? 0.68 : mode === 'night' ? 0.52 : 0.58;
       targets['day-birds-loop'] = mode === 'day' ? 0.42 : 0.0001;
       targets['night-forest-loop'] = mode === 'night' ? 0.24 : mode === 'lobby' ? 0.16 : 0.0001;
+    } else if (biome === 'cau_vang') {
+      // High-altitude Ba Na Hills mountain breeze + birds
+      targets['wind-howl-loop'] = mode === 'day' ? 0.22 : 0.28;
+      targets['day-birds-loop'] = mode === 'day' ? 0.36 : 0.0001;
+      targets['night-forest-loop'] = mode === 'night' ? 0.24 : mode === 'lobby' ? 0.14 : 0.0001;
+    } else if (biome === 'ha_long') {
+      // Gentle bay water & coastal breeze
+      targets['stream-loop'] = mode === 'day' ? 0.48 : 0.4;
+      targets['wind-howl-loop'] = 0.14;
+      targets['day-birds-loop'] = mode === 'day' ? 0.32 : 0.0001;
+      targets['night-forest-loop'] = mode === 'night' ? 0.18 : 0.0001;
+    } else if (biome === 'son_doong') {
+      // Underground cave river resonance + subtle forest skylight birds
+      targets['stream-loop'] = mode === 'day' ? 0.56 : 0.48;
+      targets['day-birds-loop'] = mode === 'day' ? 0.22 : 0.0001;
+      targets['night-forest-loop'] = mode === 'night' ? 0.28 : 0.16;
+    } else if (biome === 'hoi_an') {
+      // Calm Hoai river canal + evening lantern town breeze
+      targets['stream-loop'] = mode === 'day' ? 0.38 : 0.34;
+      targets['day-birds-loop'] = mode === 'day' ? 0.28 : 0.0001;
+      targets['night-forest-loop'] = mode === 'night' ? 0.22 : mode === 'lobby' ? 0.15 : 0.0001;
     } else {
       // Ancient forest: canopy-filtered day birds + deep night forest bed
       targets['day-birds-loop'] = mode === 'day' ? 0.38 : 0.0001;
