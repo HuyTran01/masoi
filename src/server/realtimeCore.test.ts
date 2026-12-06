@@ -921,3 +921,134 @@ test('C-5 SFU async TOCTOU guard aborts and closes track if phase flips to night
     globalThis.fetch = origFetch;
   }
 });
+
+test('[GM-LEAK-2] gm:subscribe_player rejects pre-subscription hijack without valid playerToken & drops revoked sockets on broadcast', async () => {
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+  });
+  await core.ready;
+
+  // Host creates GM room via apiRouter so onGMRoomMutated hooks run
+  const createRes = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/gm-rooms/GMWS1/sync', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        hostId: 'gm_host',
+        deckMode: 'virtual_deck',
+        status: 'setup',
+        seats: [
+          { id: 'p_1', name: 'Victim', roleId: 'seer', roleSource: 'auto_dealt' },
+          { id: 'p_2', name: 'Other', roleId: 'werewolf', roleSource: 'auto_dealt' },
+          { id: 'p_3', name: 'P3', roleId: 'villager', roleSource: 'auto_dealt' },
+          { id: 'p_4', name: 'P4', roleId: 'villager', roleSource: 'auto_dealt' },
+        ],
+      }),
+    })
+  );
+  assert.equal(createRes.status, 200);
+  const { hostSecret } = (await createRes.json()) as { hostSecret: string };
+
+  // Attacker attempts pre-subscription BEFORE u_victim has joined (no token exists yet)
+  const attacker = makeMockSocket();
+  const attackerH = core.onConnection(attacker.sock, '127.0.0.1');
+  attackerH.onMessage(
+    JSON.stringify({ type: 'gm:subscribe_player', code: 'GMWS1', userId: 'u_victim' })
+  );
+  await waitForMessage(attacker.sent, (m) => m.type === 'error');
+  assert.equal(
+    attacker.sent.some((m) => m.type === 'gm:player_state'),
+    false,
+    'Attacker must receive 0 gm:player_state frames on pre-subscription'
+  );
+  attacker.sent.length = 0;
+
+  // Victim now joins via HTTP API (which triggers onGMRoomMutated -> broadcastGMRoomUpdates)
+  const joinRes = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/gm-rooms/GMWS1/join', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user: { id: 'u_victim', name: 'Victim' }, seatId: 'p_1' }),
+    })
+  );
+  assert.equal(joinRes.status, 200);
+  const { playerToken } = (await joinRes.json()) as { playerToken: string };
+
+  // Victim subscribes legitimately with playerToken (still setup -> roleId masked)
+  const victim = makeMockSocket();
+  const victimH = core.onConnection(victim.sock, '127.0.0.1');
+  victimH.onMessage(
+    JSON.stringify({
+      type: 'gm:subscribe_player',
+      code: 'GMWS1',
+      userId: 'u_victim',
+      playerToken,
+    })
+  );
+  const setupPush = (await waitForMessage(victim.sent, (m) => m.type === 'gm:player_state')) as {
+    view: { mySeat: { roleId: string | null } };
+  };
+  assert.equal(setupPush.view.mySeat.roleId, null);
+
+  // Victim leaves during setup -> token is revoked; subsequent broadcast MUST drop victim's old socket
+  victim.sent.length = 0;
+  const leaveRes = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/gm-rooms/GMWS1/leave', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gm-player-token': playerToken },
+      body: JSON.stringify({ userId: 'u_victim' }),
+    })
+  );
+  assert.equal(leaveRes.status, 200);
+
+  // Rejoin as u_victim (new token) and start match -> old victim socket & attacker MUST receive ZERO gm:player_state!
+  const rejoinRes = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/gm-rooms/GMWS1/join', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user: { id: 'u_victim', name: 'Victim' }, seatId: 'p_1' }),
+    })
+  );
+  assert.equal(rejoinRes.status, 200);
+  const { playerToken: freshToken } = (await rejoinRes.json()) as { playerToken: string };
+
+  const startRes = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/gm-rooms/GMWS1/sync', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gm-host-secret': hostSecret },
+      body: JSON.stringify({ hostId: 'gm_host', status: 'in_match', phase: 'night', round: 1 }),
+    })
+  );
+  assert.equal(startRes.status, 200);
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(
+    attacker.sent.some((m) => m.type === 'gm:player_state'),
+    false,
+    'Attacker must receive 0 gm:player_state frames after victim joins and match starts'
+  );
+  assert.equal(
+    victim.sent.some((m) => m.type === 'gm:player_state'),
+    false,
+    'Revoked socket must be dropped and receive 0 gm:player_state frames'
+  );
+
+  // Fresh socket with freshToken receives revealed 'seer' role
+  const victim2 = makeMockSocket();
+  const victim2H = core.onConnection(victim2.sock, '127.0.0.1');
+  victim2H.onMessage(
+    JSON.stringify({
+      type: 'gm:subscribe_player',
+      code: 'GMWS1',
+      userId: 'u_victim',
+      playerToken: freshToken,
+    })
+  );
+  const livePush = (await waitForMessage(victim2.sent, (m) => m.type === 'gm:player_state')) as {
+    view: { mySeat: { roleId: string } };
+  };
+  assert.equal(livePush.view.mySeat.roleId, 'seer');
+
+  core.closeAll();
+});

@@ -327,7 +327,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const roomSockets = new Map<string, Set<CoreSocket>>();
   const userSockets = new Map<string, Set<CoreSocket>>();
   const gmHostSockets = new Map<string, Set<CoreSocket>>();
-  const gmPlayerSockets = new Map<string, Map<CoreSocket, string>>();
+  const gmPlayerSockets = new Map<
+    string,
+    Map<CoreSocket, { userId: string; playerToken: string }>
+  >();
   const sfuSessions = new Map<string, Map<string, SfuSessionEntry>>();
 
   function sfuFetch(path: string, method: 'POST' | 'PUT', body?: unknown): Promise<Response> {
@@ -869,13 +872,20 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
     const playersMap = gmPlayerSockets.get(code);
     if (playersMap) {
-      for (const [sock, userId] of playersMap.entries()) {
+      for (const [sock, sub] of playersMap.entries()) {
+        if (!gmRoomManager.verifyPlayerToken(code, sub.userId, sub.playerToken)) {
+          playersMap.delete(sock);
+          continue;
+        }
         if (sock.readyState === WS_OPEN) {
-          const view = gmRoomManager.getPlayerView(code, userId);
+          const view = gmRoomManager.getPlayerView(code, sub.userId);
           if (view) {
             sock.send(JSON.stringify({ type: 'gm:player_state', view }));
           }
         }
+      }
+      if (playersMap.size === 0) {
+        gmPlayerSockets.delete(code);
       }
     }
   }
@@ -2120,20 +2130,17 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const playerToken =
               typeof msg.playerToken === 'string' ? msg.playerToken.trim() : undefined;
             if (code.length < 3 || !userId) return;
-            if (
-              gmRoomManager.hasPlayerToken(code, userId) &&
-              !gmRoomManager.verifyPlayerToken(code, userId, playerToken)
-            ) {
+            if (!gmRoomManager.verifyPlayerToken(code, userId, playerToken)) {
               sendJson(ws, { type: 'error', message: 'Mã xác thực người chơi không hợp lệ.' });
               return;
             }
             detachSocketFromGMRoom(ws);
             let map = gmPlayerSockets.get(code);
             if (!map) {
-              map = new Map<CoreSocket, string>();
+              map = new Map<CoreSocket, { userId: string; playerToken: string }>();
               gmPlayerSockets.set(code, map);
             }
-            map.set(ws, userId);
+            map.set(ws, { userId, playerToken: playerToken! });
             const view = gmRoomManager.getPlayerView(code, userId);
             if (view) {
               sendJson(ws, { type: 'gm:player_state', view });

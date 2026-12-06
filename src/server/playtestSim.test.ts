@@ -743,7 +743,7 @@ test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch
       body: JSON.stringify({
         hostId: 'gm_sim_host',
         deckMode: 'virtual_deck',
-        status: 'in_progress',
+        status: 'setup',
         round: 1,
         seats: gmSeats,
       }),
@@ -758,7 +758,7 @@ test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch
     const hostSecret = syncJson.hostSecret;
     const initialMatchId = syncJson.room.matchId;
 
-    // 8 distinct players join & verify strict own-role-only privacy
+    // 8 distinct players join during setup -> role is masked until host starts match
     const gmTokens: Array<{ userId: string; token: string; seatId: string }> = [];
     for (let i = 0; i < 8; i++) {
       const uid = `gm_u_${i + 1}`;
@@ -771,15 +771,32 @@ test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch
       assert.equal(joinRes.status, 200);
       const joinData = (await joinRes.json()) as {
         playerToken: string;
-        view: { mySeat: { id: string; roleId: RoleId }; seats?: unknown };
+        view: { mySeat: { id: string; roleId: RoleId | null }; seats?: unknown };
       };
-      assert.equal(joinData.view.mySeat.roleId, gmRoles[i]);
+      assert.equal(joinData.view.mySeat.roleId, null);
       assert.equal(
         'seats' in joinData.view && Array.isArray(joinData.view.seats),
         false,
         'GM player view must never expose other players seats/roles'
       );
       gmTokens.push({ userId: uid, token: joinData.playerToken, seatId: joinData.view.mySeat.id });
+    }
+
+    // Host transitions to in_match -> each claimed player sees strictly their own role
+    const startGmRes = await fetch(`${server.baseUrl}/api/gm-rooms/${gmCode}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-gm-host-secret': hostSecret },
+      body: JSON.stringify({ hostId: 'gm_sim_host', status: 'in_match', phase: 'night', round: 1 }),
+    });
+    assert.equal(startGmRes.status, 200);
+    for (let i = 0; i < 8; i++) {
+      const pRes = await fetch(`${server.baseUrl}/api/gm-rooms/${gmCode}/player/${gmTokens[i].userId}`, {
+        headers: { 'x-gm-player-token': gmTokens[i].token },
+      });
+      assert.equal(pRes.status, 200);
+      const pData = (await pRes.json()) as { view: { mySeat: { roleId: RoleId }; seats?: unknown } };
+      assert.equal(pData.view.mySeat.roleId, gmRoles[i]);
+      assert.equal('seats' in pData.view && Array.isArray(pData.view.seats), false);
     }
 
     // Wrong host secret rejected with 403
@@ -790,7 +807,7 @@ test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch
     });
     assert.equal(hijackRes.status, 403);
 
-    // Host rematch redeal (resetMatch=true, reversed roles) -> players receive new cards
+    // Host rematch redeal (resetMatch=true -> setup masked, then in_match reveals reversed roles)
     const rematchSeats = gmSeats.map((s, idx) => ({
       ...s,
       roleId: gmRoles[gmRoles.length - 1 - idx],
@@ -807,6 +824,13 @@ test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch
     assert.equal(rematchRes.status, 200);
     const rematchJson = (await rematchRes.json()) as { room: { matchId: string } };
     assert.notEqual(rematchJson.room.matchId, initialMatchId);
+
+    const startRematchRes = await fetch(`${server.baseUrl}/api/gm-rooms/${gmCode}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-gm-host-secret': hostSecret },
+      body: JSON.stringify({ hostId: 'gm_sim_host', status: 'in_match', phase: 'night', round: 1 }),
+    });
+    assert.equal(startRematchRes.status, 200);
 
     const poll0 = await fetch(`${server.baseUrl}/api/gm-rooms/${gmCode}/player/${gmTokens[0].userId}`, {
       headers: { 'x-gm-player-token': gmTokens[0].token },

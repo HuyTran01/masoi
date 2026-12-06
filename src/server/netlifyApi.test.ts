@@ -384,6 +384,32 @@ test('Netlify Function /api/gm-rooms enforces hostSecret and playerToken 403/200
   );
   assert.equal(viewOk.status, 200);
 
+  // [GM-LEAK-2] Unjoined/unknown userId without a valid playerToken ALWAYS gets 403 (never bypasses auth)
+  assert.equal(
+    (await netlifyApiHandler(req('/api/gm-rooms/GM-NET1/player/unjoined_user'))).status,
+    403
+  );
+  assert.equal(
+    (
+      await netlifyApiHandler(
+        req('/api/gm-rooms/GM-NET1/self-role', {
+          body: { userId: 'unjoined_user', roleId: 'seer' },
+        })
+      )
+    ).status,
+    403
+  );
+  assert.equal(
+    (
+      await netlifyApiHandler(
+        req('/api/gm-rooms/GM-NET1/leave', {
+          body: { userId: 'unjoined_user' },
+        })
+      )
+    ).status,
+    403
+  );
+
   // Leave fails with bad token, succeeds with valid token
   assert.equal(
     (
@@ -407,6 +433,18 @@ test('Netlify Function /api/gm-rooms enforces hostSecret and playerToken 403/200
     ).status,
     200
   );
+
+  // [GM-LEAK-1] GET /api/gm-rooms lists setup rooms and hides in_match rooms
+  const listSetup = await (await netlifyApiHandler(req('/api/gm-rooms'))).json();
+  assert.equal(listSetup.rooms.some((r: { code: string }) => r.code === 'GM-NET1'), true);
+  await netlifyApiHandler(
+    req('/api/gm-rooms/GM-NET1/sync', {
+      headers: { 'x-gm-host-secret': syncData.hostSecret },
+      body: { hostId: 'gm_owner_1', status: 'in_match', phase: 'night', round: 1 },
+    })
+  );
+  const listLive = await (await netlifyApiHandler(req('/api/gm-rooms'))).json();
+  assert.equal(listLive.rooms.some((r: { code: string }) => r.code === 'GM-NET1'), false);
 });
 
 test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-leak ghostNightState on Netlify serverless store', async () => {

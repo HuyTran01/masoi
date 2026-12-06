@@ -769,6 +769,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     title: string;
     description: string;
     prompt: string;
+    isFakeCallout?: boolean;
   }
 
   // BUG-12: Canonical wake order: #5 Nhân Bản → #10 Cupid → #15 Bảo Vệ → #18 Thợ Săn → #20 Ma Sói & Sói Con → #30 Phù Thủy → #40 Tiên Tri
@@ -806,10 +807,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   }
 
-  if (players.some((p) => p.roleId === 'bodyguard' && p.isAlive && !p.hasUsedPower)) {
+  if (players.some((p) => p.roleId === 'bodyguard')) {
     nightSteps.push({
       id: 'bodyguard',
       roleId: 'bodyguard',
+      isFakeCallout: !players.some((p) => p.roleId === 'bodyguard' && p.isAlive && !p.hasUsedPower),
       title: lang === 'vi' ? 'Bảo Vệ Thức Dậy' : 'Bodyguard Wakes Up',
       description:
         lang === 'vi'
@@ -822,10 +824,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   }
 
-  if (players.some((p) => p.roleId === 'hunter' && p.isAlive && !p.hasUsedPower)) {
+  if (players.some((p) => p.roleId === 'hunter')) {
     nightSteps.push({
       id: 'hunter',
       roleId: 'hunter',
+      isFakeCallout: !players.some((p) => p.roleId === 'hunter' && p.isAlive && !p.hasUsedPower),
       title: lang === 'vi' ? 'Thợ Săn Thức Dậy (Ghim Đạn)' : 'Hunter Wakes Up (Night Aim)',
       description:
         lang === 'vi'
@@ -841,30 +844,33 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   nightSteps.push({
     id: 'werewolves',
     roleId: 'werewolf',
-    title: wolfPupFrenzy
-      ? lang === 'vi'
-        ? 'Đàn Ma Sói Cuồng Nộ (Cắn 2 Nạn Nhân)'
-        : 'Werewolf Pack Frenzy (Bite 2 Victims)'
-      : lang === 'vi'
-      ? 'Đàn Ma Sói & Sói Con Thức Dậy'
-      : 'Werewolves & Wolf Pup Wake Up',
+    title:
+      wolfPupFrenzy && !hideRolesForPrivacy
+        ? lang === 'vi'
+          ? 'Đàn Ma Sói Cuồng Nộ (Cắn 2 Nạn Nhân)'
+          : 'Werewolf Pack Frenzy (Bite 2 Victims)'
+        : lang === 'vi'
+        ? 'Đàn Ma Sói & Sói Con Thức Dậy'
+        : 'Werewolves & Wolf Pup Wake Up',
     description:
       lang === 'vi'
         ? 'Quản trò gọi: "Ma sói thức dậy, cùng thống nhất chọn nạn nhân (có thể tự cắn Sói để hack não)."'
         : 'GM calls: "Werewolves, wake up and agree on a victim tonight."',
-    prompt: wolfPupFrenzy
-      ? lang === 'vi'
-        ? 'Sói Con đã chết vòng trước! Chọn tới 2 nạn nhân bị cắn đêm nay:'
-        : 'The Wolf Pup fell last round! Pick up to 2 victims tonight:'
-      : lang === 'vi'
-      ? 'Chọn người bị bầy sói thống nhất cắn đêm nay:'
-      : 'Select the player bitten by the Werewolf pack tonight:',
+    prompt:
+      wolfPupFrenzy && !hideRolesForPrivacy
+        ? lang === 'vi'
+          ? "Sói Con đã chết vòng trước! Chọn tới 2 nạn nhân bị cắn đêm nay (🤫 Không đọc to 'Cuồng Nộ' cho cả làng nghe!):"
+          : "The Wolf Pup fell last round! Pick up to 2 victims tonight (🤫 Do not announce 'Frenzy' out loud to the village!):"
+        : lang === 'vi'
+        ? 'Chọn người bị bầy sói thống nhất cắn đêm nay:'
+        : 'Select the player bitten by the Werewolf pack tonight:',
   });
 
-  if (players.some((p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower)) {
+  if (players.some((p) => p.roleId === 'witch')) {
     nightSteps.push({
       id: 'witch',
       roleId: 'witch',
+      isFakeCallout: !players.some((p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower),
       title: lang === 'vi' ? 'Phù Thủy Thức Dậy' : 'Witch Wakes Up',
       description:
         lang === 'vi'
@@ -877,10 +883,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   }
 
-  if (players.some((p) => p.roleId === 'seer' && p.isAlive && !p.hasUsedPower)) {
+  if (players.some((p) => p.roleId === 'seer')) {
     nightSteps.push({
       id: 'seer',
       roleId: 'seer',
+      isFakeCallout: !players.some((p) => p.roleId === 'seer' && p.isAlive && !p.hasUsedPower),
       title: lang === 'vi' ? 'Tiên Tri Thức Dậy' : 'Seer Wakes Up',
       description:
         lang === 'vi'
@@ -1733,6 +1740,25 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     <p className="text-slate-300 mt-1">{activeNightStep.prompt}</p>
                   </div>
 
+                  {activeNightStep.isFakeCallout && (
+                    <div
+                      data-testid="gm-fake-callout-banner"
+                      className={`rounded-xl p-3 text-xs font-semibold border ${
+                        hideRolesForPrivacy
+                          ? 'bg-slate-900/80 border-slate-700 text-slate-300'
+                          : 'bg-amber-950/60 border-amber-500/60 text-amber-200'
+                      }`}
+                    >
+                      {hideRolesForPrivacy
+                        ? lang === 'vi'
+                          ? '🎭 Bước gọi đêm (chế độ chống nhìn trộm)'
+                          : '🎭 Night callout step (privacy mode)'
+                        : lang === 'vi'
+                        ? '🎭 GỌI GIẢ CHỐNG LỘ VAI: Vai này đã bị loại hoặc mất năng lực — Quản Trò vẫn hãy gọi to và đếm nhẩm 5–10 giây như bình thường để không làm lộ danh tính người chết, rồi bấm Bước Tiếp Theo!'
+                        : '🎭 FAKE CALLOUT (ANTI-LEAK): This role is eliminated or sealed — still call it aloud and pause 5–10 seconds normally so dead roles stay hidden, then press Next Step!'}
+                    </div>
+                  )}
+
                   {activeNightStep.roleId === 'cupid' && (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {players.map((p) => {
@@ -1777,27 +1803,37 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
                   {activeNightStep.roleId === 'doppelganger' && (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {players.map((p) => {
-                        const isSelected = nightActions.doppelgangerTargetId === p.id;
-                        return (
-                          <button
-                            key={p.id}
-                            onClick={() =>
-                              setNightActions({
-                                ...nightActions,
-                                doppelgangerTargetId: isSelected ? null : p.id,
-                              })
-                            }
-                            className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                              isSelected
-                                ? 'bg-purple-950 border-purple-500 text-purple-200'
-                                : 'bg-slate-900 border-slate-800 text-slate-300'
-                            }`}
-                          >
-                            {p.name}
-                          </button>
-                        );
-                      })}
+                      {players
+                        .filter((p) => p.isAlive)
+                        .map((p) => {
+                          const isSelected = nightActions.doppelgangerTargetId === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              onClick={() => {
+                                if (p.roleId === 'doppelganger') {
+                                  showToast(
+                                    lang === 'vi'
+                                      ? '🪞 Nhân Bản không thể tự chọn chính mình!'
+                                      : '🪞 Doppelganger cannot select themselves!'
+                                  );
+                                  return;
+                                }
+                                setNightActions({
+                                  ...nightActions,
+                                  doppelgangerTargetId: isSelected ? null : p.id,
+                                });
+                              }}
+                              className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                                isSelected
+                                  ? 'bg-purple-950 border-purple-500 text-purple-200'
+                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {p.name}
+                            </button>
+                          );
+                        })}
                     </div>
                   )}
 
@@ -1863,28 +1899,34 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   )}
 
                   {activeNightStep.roleId === 'witch' && (() => {
+                    const isFake = Boolean(activeNightStep.isFakeCallout);
                     const witchObj = players.find(
                       (p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower
                     );
-                    const healUsed = !witchObj || Boolean(witchObj.hasUsedHeal || witchObj.hasUsedPower);
-                    const poisonUsed = !witchObj || Boolean(witchObj.hasUsedPoison || witchObj.hasUsedPower);
+                    const healUsed = isFake || !witchObj || Boolean(witchObj.hasUsedHeal || witchObj.hasUsedPower);
+                    const poisonUsed = isFake || !witchObj || Boolean(witchObj.hasUsedPoison || witchObj.hasUsedPower);
                     const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId);
                     const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId);
+                    const handleToggleHeal = (victimId: string | null | undefined) => {
+                      if (isFake || !victimId) return;
+                      const nextHeal = nightActions.witchHealTargetId === victimId ? null : victimId;
+                      if (nextHeal && nextHeal === nightActions.witchPoisonTargetId) {
+                        showToast(
+                          lang === 'vi'
+                            ? '🧪 Không thể vừa cứu vừa đầu độc cùng một người!'
+                            : '🧪 Cannot heal and poison the same player!'
+                        );
+                        return;
+                      }
+                      setNightActions({ ...nightActions, witchHealTargetId: nextHeal });
+                    };
                     return (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             disabled={healUsed || !nightActions.wolfTargetId}
-                            onClick={() =>
-                              setNightActions({
-                                ...nightActions,
-                                witchHealTargetId:
-                                  nightActions.witchHealTargetId === nightActions.wolfTargetId
-                                    ? null
-                                    : nightActions.wolfTargetId,
-                              })
-                            }
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 ${
+                            onClick={() => handleToggleHeal(nightActions.wolfTargetId)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                               nightActions.witchHealTargetId === nightActions.wolfTargetId &&
                               nightActions.wolfTargetId
                                 ? 'bg-emerald-950 border-emerald-500 text-emerald-300'
@@ -1907,15 +1949,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
                           {wolfPupFrenzy && secondaryVictim && !healUsed && (
                             <button
-                              onClick={() =>
-                                setNightActions({
-                                  ...nightActions,
-                                  witchHealTargetId:
-                                    nightActions.witchHealTargetId === secondaryVictim.id
-                                      ? null
-                                      : secondaryVictim.id,
-                                })
-                              }
+                              onClick={() => handleToggleHeal(secondaryVictim.id)}
                               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                                 nightActions.witchHealTargetId === secondaryVictim.id
                                   ? 'bg-emerald-950 border-emerald-500 text-emerald-300'
@@ -1935,13 +1969,34 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                           <select
                             disabled={poisonUsed}
                             value={nightActions.witchPoisonTargetId || ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              if (isFake) return;
+                              const targetId = e.target.value || null;
+                              if (targetId && targetId === nightActions.witchHealTargetId) {
+                                showToast(
+                                  lang === 'vi'
+                                    ? '🧪 Không thể vừa cứu vừa đầu độc cùng một người!'
+                                    : '🧪 Cannot heal and poison the same player!'
+                                );
+                                return;
+                              }
+                              if (
+                                targetId &&
+                                players.find((p) => p.id === targetId)?.roleId === 'witch'
+                              ) {
+                                showToast(
+                                  lang === 'vi'
+                                    ? '🧪 Phù Thủy không thể tự đầu độc chính mình!'
+                                    : '🧪 Witch cannot poison themselves!'
+                                );
+                                return;
+                              }
                               setNightActions({
                                 ...nightActions,
-                                witchPoisonTargetId: e.target.value || null,
-                              })
-                            }
-                            className="bg-slate-900 border border-slate-700 text-xs rounded-lg px-3 py-1.5 text-slate-200 disabled:opacity-40"
+                                witchPoisonTargetId: targetId,
+                              });
+                            }}
+                            className="bg-slate-900 border border-slate-700 text-xs rounded-lg px-3 py-1.5 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <option value="">
                               {poisonUsed
@@ -1966,9 +2021,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   })()}
 
                   {activeNightStep.roleId === 'seer' && (() => {
-                    const activeSeer = players.find(
-                      (p) => p.roleId === 'seer' && p.isAlive && !p.hasUsedPower
-                    );
+                    const isFake = Boolean(activeNightStep.isFakeCallout);
+                    const activeSeer = !isFake
+                      ? players.find((p) => p.roleId === 'seer' && p.isAlive && !p.hasUsedPower)
+                      : undefined;
                     return (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {players
@@ -1980,13 +2036,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               <button
                                 key={p.id}
                                 disabled={!activeSeer}
-                                onClick={() =>
+                                onClick={() => {
+                                  if (!activeSeer) return;
                                   setNightActions({
                                     ...nightActions,
                                     seerTargetId: isSelected ? null : p.id,
-                                  })
-                                }
-                                className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer disabled:opacity-40 ${
+                                  });
+                                }}
+                                className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                                   isSelected
                                     ? 'bg-purple-950 border-purple-500 text-purple-200'
                                     : 'bg-slate-900 border-slate-800 text-slate-300'
@@ -2012,78 +2069,107 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     );
                   })()}
 
-                  {activeNightStep.roleId === 'bodyguard' && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {players
-                        .filter((p) => p.isAlive)
-                        .map((p) => {
-                          const isSelected = nightActions.guardTargetId === p.id;
-                          const wasGuarded = Boolean(p.protectedLastNight);
-                          return (
-                            <button
-                              key={p.id}
-                              disabled={wasGuarded}
-                              onClick={() =>
-                                setNightActions({
-                                  ...nightActions,
-                                  guardTargetId: isSelected ? null : p.id,
-                                })
-                              }
-                              className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between disabled:opacity-40 cursor-pointer ${
-                                isSelected
-                                  ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
-                                  : 'bg-slate-900 border-slate-800 text-slate-300'
-                              }`}
-                            >
-                              <span>{p.name}</span>
-                              {wasGuarded && (
-                                <span className="text-[10px] text-amber-400">
-                                  {lang === 'vi' ? 'Đêm trước' : 'Last night'}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  )}
-
-                  {activeNightStep.roleId === 'hunter' && (
-                    <div className="space-y-2">
+                  {activeNightStep.roleId === 'bodyguard' && (() => {
+                    const isFake = Boolean(activeNightStep.isFakeCallout);
+                    return (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {players
-                          .filter((p) => p.isAlive && p.roleId !== 'hunter')
+                          .filter((p) => p.isAlive)
                           .map((p) => {
-                            const isSelected = nightActions.hunterTargetId === p.id;
+                            const isSelected = nightActions.guardTargetId === p.id;
+                            const wasGuarded = Boolean(p.protectedLastNight);
                             return (
                               <button
                                 key={p.id}
-                                onClick={() =>
+                                disabled={isFake || (!hideRolesForPrivacy && wasGuarded)}
+                                onClick={() => {
+                                  if (isFake) return;
+                                  if (wasGuarded) {
+                                    showToast(
+                                      lang === 'vi'
+                                        ? `🛡️ Không thể bảo vệ ${p.name} 2 đêm liên tiếp!`
+                                        : `🛡️ Cannot protect ${p.name} two nights in a row!`
+                                    );
+                                    return;
+                                  }
                                   setNightActions({
                                     ...nightActions,
-                                    hunterTargetId: isSelected ? null : p.id,
-                                  })
-                                }
-                                className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                                    guardTargetId: isSelected ? null : p.id,
+                                  });
+                                }}
+                                className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                                   isSelected
-                                    ? 'bg-yellow-950 border-yellow-500 text-yellow-200'
+                                    ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
                                     : 'bg-slate-900 border-slate-800 text-slate-300'
                                 }`}
                               >
-                                🎯 {p.name}
+                                <span>{p.name}</span>
+                                {wasGuarded && !hideRolesForPrivacy && (
+                                  <span className="text-[10px] text-amber-400">
+                                    {lang === 'vi' ? 'Đêm trước' : 'Last night'}
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
                       </div>
-                      <button
-                        type="button"
-                        data-testid="gm-hunter-no-mark-btn"
-                        onClick={() => setNightActions({ ...nightActions, hunterTargetId: null })}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
-                      >
-                        {lang === 'vi' ? '🚫 Không ghim' : '🚫 No Mark'}
-                      </button>
-                    </div>
-                  )}
+                    );
+                  })()}
+
+                  {activeNightStep.roleId === 'hunter' && (() => {
+                    const isFake = Boolean(activeNightStep.isFakeCallout);
+                    return (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {players
+                            .filter((p) => p.isAlive)
+                            .map((p) => {
+                              const isSelected = nightActions.hunterTargetId === p.id;
+                              return (
+                                <button
+                                  key={p.id}
+                                  disabled={isFake}
+                                  onClick={() => {
+                                    if (isFake) return;
+                                    if (p.roleId === 'hunter') {
+                                      showToast(
+                                        lang === 'vi'
+                                          ? '🎯 Thợ Săn không thể tự ghim chính mình!'
+                                          : '🎯 Hunter cannot mark themselves!'
+                                      );
+                                      return;
+                                    }
+                                    setNightActions({
+                                      ...nightActions,
+                                      hunterTargetId: isSelected ? null : p.id,
+                                    });
+                                  }}
+                                  className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                    isSelected
+                                      ? 'bg-yellow-950 border-yellow-500 text-yellow-200'
+                                      : 'bg-slate-900 border-slate-800 text-slate-300'
+                                  }`}
+                                >
+                                  🎯 {p.name}
+                                </button>
+                              );
+                            })}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="gm-hunter-no-mark-btn"
+                          disabled={isFake}
+                          onClick={() => {
+                            if (isFake) return;
+                            setNightActions({ ...nightActions, hunterTargetId: null });
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {lang === 'vi' ? '🚫 Không ghim' : '🚫 No Mark'}
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                     <button

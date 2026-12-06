@@ -552,7 +552,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     const snapshots = await Promise.all(keys.map((k) => store.getJSON<StoredGMRoomSnapshot>(k)));
     const summaries: GMRoomSummary[] = [];
     for (const snap of snapshots) {
-      if (!snap || now - snap.room.updatedAt > IDLE_ROOM_TTL_MS) continue;
+      if (!snap || snap.room.status !== 'setup' || now - snap.room.updatedAt > IDLE_ROOM_TTL_MS) continue;
       summaries.push({
         code: snap.room.code,
         matchId: snap.room.matchId,
@@ -1207,7 +1207,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr } = await loadGMRoomManager(code);
-        if (mgr.hasPlayerToken(code, userId) && !mgr.verifyPlayerToken(code, userId, playerToken)) {
+        if (!mgr.verifyPlayerToken(code, userId, playerToken)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
         const result = mgr.leaveAsPlayer(code, userId);
@@ -1229,7 +1229,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr } = await loadGMRoomManager(code);
-        if (mgr.hasPlayerToken(code, userId) && !mgr.verifyPlayerToken(code, userId, playerToken)) {
+        if (!mgr.verifyPlayerToken(code, userId, playerToken)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
         const result = mgr.submitSelfRole(code, userId, body.roleId as never);
@@ -1244,7 +1244,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         const userId = decodeURIComponent(playerMatch[1]).trim().slice(0, 64);
         const playerToken = readHeader(req, 'x-gm-player-token');
         const { mgr } = await loadGMRoomManager(code);
-        if (mgr.hasPlayerToken(code, userId) && !mgr.verifyPlayerToken(code, userId, playerToken)) {
+        if (!mgr.verifyPlayerToken(code, userId, playerToken)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
         const view = mgr.getPlayerView(code, userId);

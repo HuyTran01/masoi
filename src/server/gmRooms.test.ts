@@ -20,22 +20,36 @@ test('GM room virtual_deck mode deals roles and strictly isolates player view (z
   });
   assert.equal(created.ok, true);
 
-  // Player Binh joins and claims seat matching their name
+  // Player Binh joins during setup -> role is masked to prevent seat-hopping leaks!
   const joinRes = mgr.joinAsPlayer('GM-1001', { id: 'u_binh', name: 'Binh' });
   assert.equal(joinRes.ok, true);
   if (!joinRes.ok) return;
 
   assert.equal(joinRes.view.mySeat?.name, 'Binh');
-  assert.equal(joinRes.view.mySeat?.roleId, 'seer');
+  assert.equal(joinRes.view.mySeat?.roleId, null);
+  assert.equal(joinRes.view.mySeat?.roleSource, 'unassigned');
   assert.equal(joinRes.view.canSelfInputRole, false);
 
+  // GM starts the match -> Binh now receives strictly their own dealt role ('seer')
+  const startRes = mgr.syncFromHost('GM-1001', 'host_1', {
+    deckMode: 'virtual_deck',
+    status: 'in_match',
+    phase: 'night',
+    round: 1,
+  });
+  assert.equal(startRes.ok, true);
+
+  const liveView = mgr.getPlayerView('GM-1001', 'u_binh');
+  assert.equal(liveView?.mySeat?.roleId, 'seer');
+  assert.equal(liveView?.mySeat?.roleSource, 'auto_dealt');
+
   // STRICT PRIVACY INVARIANT: player view must NEVER contain other players' roles!
-  const serialized = JSON.stringify(joinRes.view);
+  const serialized = JSON.stringify(liveView);
   assert.equal(serialized.includes('werewolf'), false);
   assert.equal(serialized.includes('witch'), false);
   assert.equal(serialized.includes('villager'), false);
-  assert.equal(joinRes.view.openSeats.length, 3);
-  assert.equal('roleId' in joinRes.view.openSeats[0], false);
+  assert.equal(liveView?.openSeats.length, 3);
+  assert.equal('roleId' in (liveView?.openSeats[0] || {}), false);
 
   // In virtual_deck mode, player cannot overwrite their dealt role
   const selfSubmit = mgr.submitSelfRole('GM-1001', 'u_binh', 'werewolf');
@@ -122,7 +136,16 @@ test('GM host can enter/override role on behalf of any player and sync preserves
   });
   assert.equal(syncRes.ok, true);
 
-  // Linh immediately sees Witch on her own view and keeps her claimed seat
+  // During setup, gm_assigned role is masked until GM starts the match (prevents setup-time leak)
+  const linhSetupView = mgr.getPlayerView('GM-3333', 'u_linh');
+  assert.equal(linhSetupView?.mySeat?.roleId, null);
+  assert.equal(linhSetupView?.mySeat?.roleSource, 'unassigned');
+
+  // Once GM transitions to in_match, Linh immediately sees Witch and keeps her claimed seat
+  assert.equal(
+    mgr.syncFromHost('GM-3333', 'host_gm', { status: 'in_match', phase: 'night', round: 1 }).ok,
+    true
+  );
   const linhView = mgr.getPlayerView('GM-3333', 'u_linh');
   assert.equal(linhView?.mySeat?.roleId, 'witch');
   assert.equal(linhView?.mySeat?.roleSource, 'gm_assigned');
@@ -216,9 +239,18 @@ test('[QA Regression] BUG-05: GM resetMatch bumps matchId and preserves claimed 
   if (!resetRes.ok) return;
   assert.notEqual(resetRes.room.matchId, initialMatchId);
 
+  const nextSetupView = mgr.getPlayerView('GM-5555', 'u_khanh');
+  assert.equal(nextSetupView?.matchId, resetRes.room.matchId);
+  assert.equal(nextSetupView?.mySeat?.name, 'Khánh Vy');
+  assert.equal(nextSetupView?.mySeat?.roleId, null);
+  assert.equal(nextSetupView?.mySeat?.isAlive, true);
+
+  // Starting the rematch reveals the newly dealt role ('witch')
+  assert.equal(
+    mgr.syncFromHost('GM-5555', 'gm_host_1', { status: 'in_match', phase: 'night', round: 1 }).ok,
+    true
+  );
   const nextView = mgr.getPlayerView('GM-5555', 'u_khanh');
-  assert.equal(nextView?.matchId, resetRes.room.matchId);
-  assert.equal(nextView?.mySeat?.name, 'Khánh Vy');
   assert.equal(nextView?.mySeat?.roleId, 'witch');
   assert.equal(nextView?.mySeat?.isAlive, true);
 });
@@ -374,15 +406,15 @@ test('[Wave 3] Real HTTP multi-client GM Room flow: host sync, player join with 
     });
     assert.equal(hijackRes.status, 403);
 
-    // 3. Player 1 joins seat p_1 -> receives token and ONLY own role
+    // 3. Player 1 joins seat p_1 during setup -> receives token; role is masked until match starts
     const p1Res = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/join`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ user: { id: 'u_alice', name: 'Alice' }, seatId: 'p_1' }),
     });
     assert.equal(p1Res.status, 200);
-    const p1Json = (await p1Res.json()) as { ok: boolean; playerToken: string; view: { mySeat: { roleId: string } } };
-    assert.equal(p1Json.view.mySeat.roleId, 'seer');
+    const p1Json = (await p1Res.json()) as { ok: boolean; playerToken: string; view: { mySeat: { roleId: string | null } } };
+    assert.equal(p1Json.view.mySeat.roleId, null);
     assert.equal(JSON.stringify(p1Json.view).includes('werewolf'), false);
 
     // 4. Player 2 trying to steal p_1 gets rejected (400)
@@ -393,7 +425,7 @@ test('[Wave 3] Real HTTP multi-client GM Room flow: host sync, player join with 
     });
     assert.equal(stealRes.status, 400);
 
-    // 5. Player 2 joins seat p_2 cleanly
+    // 5. Player 2 joins seat p_2 cleanly, then GM starts match -> Alice sees strictly 'seer'
     const p2Res = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/join`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -401,7 +433,22 @@ test('[Wave 3] Real HTTP multi-client GM Room flow: host sync, player join with 
     });
     assert.equal(p2Res.status, 200);
 
-    // 6. Rematch redeal via hostSecret updates matchId and preserves seat claim with new role
+    const startRes = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/sync`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gm-host-secret': hostSecret },
+      body: JSON.stringify({ hostId: 'gm_host', status: 'in_match', phase: 'night', round: 1 }),
+    });
+    assert.equal(startRes.status, 200);
+
+    const p1LiveRes = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/player/u_alice`, {
+      headers: { 'x-gm-player-token': p1Json.playerToken },
+    });
+    assert.equal(p1LiveRes.status, 200);
+    const p1LiveJson = (await p1LiveRes.json()) as { view: { mySeat: { roleId: string } } };
+    assert.equal(p1LiveJson.view.mySeat.roleId, 'seer');
+    assert.equal(JSON.stringify(p1LiveJson.view).includes('werewolf'), false);
+
+    // 6. Rematch redeal via hostSecret updates matchId, resets to setup (masked), then in_match reveals 'witch'
     const redealRes = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/sync`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-gm-host-secret': hostSecret },
@@ -420,6 +467,22 @@ test('[Wave 3] Real HTTP multi-client GM Room flow: host sync, player join with 
     const redealJson = (await redealRes.json()) as { room: { matchId: string } };
     assert.notEqual(redealJson.room.matchId, initialMatchId);
 
+    const pollSetupRes = await fetch(
+      `${srv.baseUrl}/api/gm-rooms/GMLIVE/player/u_alice`,
+      { headers: { 'x-gm-player-token': p1Json.playerToken } }
+    );
+    assert.equal(pollSetupRes.status, 200);
+    const pollSetupJson = (await pollSetupRes.json()) as { view: { matchId: string; mySeat: { roleId: string | null } } };
+    assert.equal(pollSetupJson.view.matchId, redealJson.room.matchId);
+    assert.equal(pollSetupJson.view.mySeat.roleId, null);
+
+    const startRematchRes = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/sync`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gm-host-secret': hostSecret },
+      body: JSON.stringify({ hostId: 'gm_host', status: 'in_match', phase: 'night', round: 1 }),
+    });
+    assert.equal(startRematchRes.status, 200);
+
     // Alice polls player state with her playerToken -> sees updated role 'witch' and new matchId
     const pollRes = await fetch(
       `${srv.baseUrl}/api/gm-rooms/GMLIVE/player/u_alice`,
@@ -433,5 +496,103 @@ test('[Wave 3] Real HTTP multi-client GM Room flow: host sync, player join with 
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('[GM-LEAK-1] setup masks virtual_deck & gm_assigned roles against seat-hopping/leave-rejoin, keeps self_input, locks in_match join/leave, hides in_match from listRooms', () => {
+  const mgr = new GMRoomManager();
+  mgr.syncFromHost('GM-LEAK1', 'host_1', {
+    deckMode: 'virtual_deck',
+    status: 'setup',
+    seats: [
+      { id: 'p_1', name: 'Seat 1', roleId: 'werewolf', roleSource: 'auto_dealt' },
+      { id: 'p_2', name: 'Seat 2', roleId: 'seer', roleSource: 'auto_dealt' },
+      { id: 'p_3', name: 'Seat 3', roleId: 'witch', roleSource: 'auto_dealt' },
+      { id: 'p_4', name: 'Seat 4', roleId: 'villager', roleSource: 'auto_dealt' },
+    ],
+  });
+
+  // Visible in listRooms() while in setup
+  assert.equal(mgr.listRooms().some((r) => r.code === 'GM-LEAK1'), true);
+
+  // Seat-hopping across p_1 -> p_2 -> leave -> rejoin p_3 yields null roleId every time in setup
+  const j1 = mgr.joinAsPlayer('GM-LEAK1', { id: 'u_hopper', name: 'Hopper' }, { seatId: 'p_1' });
+  assert.equal(j1.ok, true);
+  if (!j1.ok) return;
+  assert.equal(j1.view.mySeat?.roleId, null);
+  assert.equal(j1.view.mySeat?.roleSource, 'unassigned');
+
+  const hop2 = mgr.joinAsPlayer(
+    'GM-LEAK1',
+    { id: 'u_hopper', name: 'Hopper' },
+    { seatId: 'p_2', playerToken: j1.playerToken }
+  );
+  assert.equal(hop2.ok, true);
+  if (!hop2.ok) return;
+  assert.equal(hop2.view.mySeat?.id, 'p_2');
+  assert.equal(hop2.view.mySeat?.roleId, null);
+  assert.equal(hop2.view.mySeat?.roleSource, 'unassigned');
+
+  assert.equal(mgr.leaveAsPlayer('GM-LEAK1', 'u_hopper').ok, true);
+  const j3 = mgr.joinAsPlayer('GM-LEAK1', { id: 'u_hopper', name: 'Hopper' }, { seatId: 'p_3' });
+  assert.equal(j3.ok, true);
+  if (!j3.ok) return;
+  assert.equal(j3.view.mySeat?.roleId, null);
+
+  // Transition to in_match: listRooms() hides it, claimed player sees own role, new claims & leave are rejected!
+  assert.equal(
+    mgr.syncFromHost('GM-LEAK1', 'host_1', { status: 'in_match', phase: 'night', round: 1 }).ok,
+    true
+  );
+  assert.equal(mgr.listRooms().some((r) => r.code === 'GM-LEAK1'), false);
+
+  const reconn = mgr.joinAsPlayer(
+    'GM-LEAK1',
+    { id: 'u_hopper', name: 'Hopper' },
+    { playerToken: j3.playerToken }
+  );
+  assert.equal(reconn.ok, true);
+  if (!reconn.ok) return;
+  assert.equal(reconn.view.mySeat?.roleId, 'witch');
+
+  // New device trying to claim unclaimed seat p_1 mid-match is strictly rejected
+  const lateJoin = mgr.joinAsPlayer('GM-LEAK1', { id: 'u_snooper', name: 'Snooper' }, { seatId: 'p_1' });
+  assert.equal(lateJoin.ok, false);
+  const lateAutoJoin = mgr.joinAsPlayer('GM-LEAK1', { id: 'u_snooper2', name: 'Snooper2' });
+  assert.equal(lateAutoJoin.ok, false);
+
+  // Leaving mid-match is strictly rejected and preserves claim
+  const midLeave = mgr.leaveAsPlayer('GM-LEAK1', 'u_hopper');
+  assert.equal(midLeave.ok, false);
+  assert.equal(mgr.getPlayerView('GM-LEAK1', 'u_hopper')?.mySeat?.id, 'p_3');
+
+  // physical_cards mode: self_input stays visible during setup, gm_assigned is masked until in_match
+  mgr.syncFromHost('GM-PHYS1', 'host_2', {
+    deckMode: 'physical_cards',
+    status: 'setup',
+    seats: [
+      { id: 'p_1', name: 'Self', roleId: null, roleSource: 'unassigned' },
+      { id: 'p_2', name: 'Assigned', roleId: 'werewolf', roleSource: 'gm_assigned' },
+      { id: 'p_3', name: 'S3', roleId: null, roleSource: 'unassigned' },
+      { id: 'p_4', name: 'S4', roleId: null, roleSource: 'unassigned' },
+    ],
+  });
+  const jp1 = mgr.joinAsPlayer('GM-PHYS1', { id: 'u_self', name: 'Self' }, { seatId: 'p_1' });
+  const jp2 = mgr.joinAsPlayer('GM-PHYS1', { id: 'u_assigned', name: 'Assigned' }, { seatId: 'p_2' });
+  assert.equal(jp1.ok, true);
+  assert.equal(jp2.ok, true);
+  if (!jp2.ok) return;
+  assert.equal(jp2.view.mySeat?.roleId, null);
+  assert.equal(jp2.view.mySeat?.roleSource, 'unassigned');
+
+  const selfIn = mgr.submitSelfRole('GM-PHYS1', 'u_self', 'hunter');
+  assert.equal(selfIn.ok, true);
+  if (selfIn.ok) {
+    assert.equal(selfIn.view.mySeat?.roleId, 'hunter');
+    assert.equal(selfIn.view.mySeat?.roleSource, 'self_input');
+  }
+
+  assert.equal(mgr.syncFromHost('GM-PHYS1', 'host_2', { status: 'in_match', phase: 'night' }).ok, true);
+  assert.equal(mgr.getPlayerView('GM-PHYS1', 'u_assigned')?.mySeat?.roleId, 'werewolf');
+  assert.equal(mgr.getPlayerView('GM-PHYS1', 'u_assigned')?.mySeat?.roleSource, 'gm_assigned');
 });
 

@@ -651,8 +651,16 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               </button>
               <button
                 type="button"
+                disabled={playerView.status === 'in_match'}
                 onClick={handleLeaveRoom}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1 cursor-pointer"
+                title={
+                  playerView.status === 'in_match'
+                    ? isVi
+                      ? 'Ghế đã khóa trong suốt ván đấu để chống lộ bài'
+                      : 'Seats are locked during an active match to prevent role leaks'
+                    : undefined
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{isVi ? 'Rời phòng' : 'Leave'}</span>
@@ -780,28 +788,58 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 className="w-full max-w-sm rounded-2xl border-2 border-amber-500/45 bg-gradient-to-b from-[#0d1424] via-[#0a101e] to-[#070b15] shadow-2xl p-6 text-center min-h-[410px] flex flex-col justify-between relative overflow-hidden"
               >
                 {!myRoleDef ? (
-                  /* WAITING FOR GM TO ASSIGN ROLE */
-                  <div className="my-auto space-y-4 py-8">
-                    <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
-                      <Shield className="w-9 h-9" />
-                    </div>
-                    <h3 className="text-lg font-black text-amber-100">
-                      {isVi ? 'Đang Chờ Vai Trò Của Bạn' : 'Waiting for Your Role'}
-                    </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {isVi
-                        ? 'Quản Trò chưa nhập hoặc chia vai trò cho ghế của bạn. Hãy chờ Quản Trò cập nhật hoặc tự nhập lá bài nếu bạn có bài giấy.'
-                        : 'The Game Master has not assigned your role yet. Wait for the GM or refresh.'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleRefreshMyCard}
-                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  playerView.status === 'setup' && playerView.deckMode === 'virtual_deck' ? (
+                    /* SEAT RESERVED — DEAL LOCKED UNTIL NIGHT 1 (ANTI SEAT-HOPPING LEAK) */
+                    <div
+                      data-testid="gm-waiting-for-deal-card"
+                      className="my-auto space-y-4 py-8"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{isVi ? 'Kiểm tra cập nhật' : 'Check Updates'}</span>
-                    </button>
-                  </div>
+                      <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
+                        <Lock className="w-9 h-9" />
+                      </div>
+                      <h3 className="text-lg font-black text-amber-100">
+                        {isVi
+                          ? '🔒 Đã Giữ Chỗ — Chờ Phát Bài'
+                          : '🔒 Seat Reserved — Waiting for Deal'}
+                      </h3>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {isVi
+                          ? `Bạn đang giữ Ghế #${mySeat?.seatNumber ?? '?'}. Để chống nhảy ghế soi bài, lá bài bí mật chỉ được mở khi Quản Trò bấm "Bắt Đầu Đêm 1"!`
+                          : `You hold Seat #${mySeat?.seatNumber ?? '?'}. To prevent seat-hopping leaks, your secret card will be dealt once the Game Master starts Night 1!`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRefreshMyCard}
+                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{isVi ? 'Kiểm tra cập nhật' : 'Check Updates'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    /* WAITING FOR GM TO ASSIGN ROLE */
+                    <div className="my-auto space-y-4 py-8">
+                      <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
+                        <Shield className="w-9 h-9" />
+                      </div>
+                      <h3 className="text-lg font-black text-amber-100">
+                        {isVi ? 'Đang Chờ Vai Trò Của Bạn' : 'Waiting for Your Role'}
+                      </h3>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {isVi
+                          ? 'Quản Trò chưa nhập hoặc chia vai trò cho ghế của bạn. Hãy chờ Quản Trò cập nhật hoặc tự nhập lá bài nếu bạn có bài giấy.'
+                          : 'The Game Master has not assigned your role yet. Wait for the GM or refresh.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRefreshMyCard}
+                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{isVi ? 'Kiểm tra cập nhật' : 'Check Updates'}</span>
+                      </button>
+                    </div>
+                  )
                 ) : !isRevealed ? (
                   /* CONCEALED PRIVACY LOCK SCREEN */
                   <div className="my-auto space-y-5 py-6">

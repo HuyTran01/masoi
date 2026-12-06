@@ -191,6 +191,7 @@ export class GMRoomManager {
   listRooms(): GMRoomSummary[] {
     const list: GMRoomSummary[] = [];
     for (const room of this.rooms.values()) {
+      if (room.status !== 'setup') continue;
       list.push({
         code: room.code,
         matchId: room.matchId,
@@ -529,6 +530,11 @@ export class GMRoomManager {
       return okJoin();
     }
 
+    // Block new seat claims once the match has started (prevents mid-match seat peeking)
+    if (room.status === 'in_match') {
+      return { ok: false, error: 'Ván đấu đã bắt đầu — không thể nhận ghế mới giữa trận.' };
+    }
+
     // 2. Claim explicitly requested seat if open
     if (options?.seatId) {
       const requested = room.seats.find((s) => s.id === options.seatId);
@@ -651,6 +657,9 @@ export class GMRoomManager {
     if (!room) {
       return { ok: false, error: 'Phòng Quản Trò không tồn tại.' };
     }
+    if (room.status === 'in_match') {
+      return { ok: false, error: 'Ván đấu đang diễn ra — không thể rời ghế giữa trận.' };
+    }
     const cleanUserId = String(userId || '').trim().slice(0, 64);
     if (!cleanUserId) {
       return { ok: false, error: 'Thiếu mã người chơi.' };
@@ -690,6 +699,10 @@ export class GMRoomManager {
         name: s.name,
       }));
 
+    const shouldRevealRole =
+      room.status === 'in_match' ||
+      (room.deckMode === 'physical_cards' && mySeat?.roleSource === 'self_input');
+
     return {
       code: room.code,
       matchId: room.matchId,
@@ -706,8 +719,8 @@ export class GMRoomManager {
             seatNumber: mySeat.seatNumber,
             name: mySeat.name,
             avatar: mySeat.avatar,
-            roleId: mySeat.roleId,
-            roleSource: mySeat.roleSource,
+            roleId: shouldRevealRole ? mySeat.roleId : null,
+            roleSource: shouldRevealRole ? mySeat.roleSource : 'unassigned',
             isAlive: mySeat.isAlive,
           }
         : null,

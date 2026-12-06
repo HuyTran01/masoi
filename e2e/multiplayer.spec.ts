@@ -144,10 +144,7 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       const gmCode = (await hostPage.getByTestId('gm-host-room-code').innerText()).trim();
       expect(gmCode.length).toBeGreaterThanOrEqual(4);
 
-      // Host starts match to deal virtual cards
-      await hostPage.getByTestId('gm-start-match-btn').click();
-
-      // Both mobile guests open direct ?gm=CODE invite URL & claim seats
+      // Both mobile guests open direct ?gm=CODE invite URL & claim seats during setup (before match starts)
       const joinGmGuest = async (page: Page, name: string) => {
         await page.goto(`/?gm=${encodeURIComponent(gmCode)}`);
         await expect(page.getByTestId('gm-player-card-view')).toBeVisible();
@@ -159,7 +156,22 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       await joinGmGuest(guest1Page, 'Lan');
       await joinGmGuest(guest2Page, 'Minh');
 
-      // Guests must see their own seat name and MUST NOT see GM host controls
+      // During setup, virtual_deck roles MUST stay masked to prevent seat-hopping leaks
+      await expect(guest1Page.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+      await expect(guest2Page.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+      await expect(guest1Page.getByTestId('gm-reveal-my-card-btn')).toHaveCount(0);
+      await expect(guest2Page.getByTestId('gm-reveal-my-card-btn')).toHaveCount(0);
+
+      // Host starts match to deal virtual cards to claimed seats
+      await hostPage.getByTestId('gm-start-match-btn').click();
+
+      // Both guests automatically receive their private reveal card & MUST NOT see GM host controls
+      await expect(guest1Page.getByTestId('gm-reveal-my-card-btn')).toBeVisible({ timeout: 10000 });
+      await expect(guest2Page.getByTestId('gm-reveal-my-card-btn')).toBeVisible({ timeout: 10000 });
+      await guest1Page.getByTestId('gm-reveal-my-card-btn').click();
+      await guest2Page.getByTestId('gm-reveal-my-card-btn').click();
+      await expect(guest1Page.getByTestId('gm-revealed-role-name')).toBeVisible();
+      await expect(guest2Page.getByTestId('gm-revealed-role-name')).toBeVisible();
       await expect(guest1Page.getByTestId('gm-host-standalone-shell')).toHaveCount(0);
       await expect(guest2Page.getByTestId('gm-host-standalone-shell')).toHaveCount(0);
 
