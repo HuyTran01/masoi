@@ -20,6 +20,12 @@ interface DayActionBarProps {
   selectedTargetId: string | null;
   timerSeconds: number;
   canAdvancePhase?: boolean;
+  isOnlineMode?: boolean;
+  dayReadyCount?: number;
+  dayReadyRequired?: number;
+  isMyDayReady?: boolean;
+  onToggleDayReady?: () => void;
+  dayVotedHumanCount?: number;
   onStartDayVoting: () => void;
   onResolveDayVoting: () => void;
   onSelectPlayer?: (playerId: string) => void;
@@ -43,6 +49,12 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   selectedTargetId,
   timerSeconds,
   canAdvancePhase = true,
+  isOnlineMode = false,
+  dayReadyCount = 0,
+  dayReadyRequired = 0,
+  isMyDayReady = false,
+  onToggleDayReady,
+  dayVotedHumanCount = 0,
   onStartDayVoting,
   onResolveDayVoting,
   onSelectPlayer,
@@ -110,9 +122,34 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 <FastForward className="w-3 h-3 fill-white" />
                 <span>{t.voteAction}</span>
               </button>
+            ) : isOnlineMode && me.isAlive && onToggleDayReady ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="day-ready-vote-btn"
+                  aria-pressed={isMyDayReady}
+                  onClick={onToggleDayReady}
+                  className={`px-2.5 py-1 rounded-xl border font-extrabold text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer shrink-0 shadow ${
+                    isMyDayReady
+                      ? 'bg-[#1c3621] hover:bg-[#234329] border-[#6ee7b7] text-[#d1fae5]'
+                      : 'bg-[#b83227] hover:bg-[#cf3e32] border-[#fca5a5]/60 text-white'
+                  }`}
+                >
+                  <span>{isMyDayReady ? '✅' : '🗳️'}</span>
+                  <span>
+                    {lang === 'vi' ? 'Sẵn sàng bỏ phiếu' : 'Ready to Vote'} ({dayReadyCount}/
+                    {dayReadyRequired})
+                  </span>
+                </button>
+                <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
+                  ⏳ {Math.round(timerSeconds)}s
+                </span>
+              </div>
             ) : (
               <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
-                ⏳ {Math.round(timerSeconds)}s
+                {isOnlineMode && dayReadyRequired > 0
+                  ? `🗳️ ${dayReadyCount}/${dayReadyRequired} · ⏳ ${Math.round(timerSeconds)}s`
+                  : `⏳ ${Math.round(timerSeconds)}s`}
               </span>
             )}
           </div>
@@ -208,6 +245,15 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               >
                 <Megaphone className="w-3.5 h-3.5" />
               </button>
+            )}
+
+            {isOnlineMode && dayReadyRequired > 0 && (
+              <span
+                data-testid="day-voting-progress-badge"
+                className="px-2 py-0.5 rounded-lg bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#fde7c3]"
+              >
+                🗳️ {dayVotedHumanCount}/{dayReadyRequired}
+              </span>
             )}
 
             <span className="text-[11px] font-mono font-bold text-[#f5b82e]">

@@ -134,6 +134,8 @@ export interface OnlineMatchState {
   announcementDismissedAt?: number;
   deathCinematicByPlayer: Record<string, NightDeathCinematicState | null>;
   deathCinematicByPlayerByLang?: Partial<Record<Language, Record<string, NightDeathCinematicState | null>>>;
+  dayReadyByPlayer: Record<string, boolean>;
+  dayVotingBaseEndsAt?: number;
   dayVotes: VoteRecord[];
   dayBotVotesComputed?: boolean;
   gameResult: OnlineGameResult | null;
@@ -170,6 +172,9 @@ export interface OnlinePlayerMatchView {
   dyingWolfVictimIds: string[];
   mySeerInspection: OnlineSeerInspection | null;
   votes: VoteRecord[];
+  dayReadyUserIds: string[];
+  dayReadyRequiredCount: number;
+  dayVotedHumanCount: number;
   announcement: GMAnnouncementData | null;
   deathCinematic: NightDeathCinematicState | null;
   ghostNightState: GhostNightSpectatorView | null;
@@ -189,6 +194,7 @@ export interface MatchRoomBridge {
   votes: Record<string, string>;
   appendChat: (msg: RealtimeChatMessage) => void;
   isPlayerConnected?: (userId: string) => boolean;
+  clearLivingPoses?: () => void;
 }
 
 export interface EloUpdateEntry {
@@ -549,6 +555,8 @@ export function beginNewNight(
   match.stepConfirmedBy = {};
   match.botWitchActedTonight = false;
   match.botComputedStepKey = null;
+  match.dayReadyByPlayer = {};
+  match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
   match.dayBotVotesComputed = false;
   match.dawnAnnouncement = null;
@@ -559,6 +567,7 @@ export function beginNewNight(
   }
   match.deathCinematicByPlayer = {};
   match.deathCinematicByPlayerByLang = undefined;
+  ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
 
   setupCurrentNightStep(
@@ -632,6 +641,7 @@ export function createOnlineMatchState(
     dawnAnnouncement: null,
     duskAnnouncement: null,
     deathCinematicByPlayer: {},
+    dayReadyByPlayer: {},
     dayVotes: [],
     dayBotVotesComputed: false,
     gameResult: null,
@@ -837,8 +847,11 @@ function finalizeDawn(
   match.phase = 'day_discussion';
   match.phaseStartedAt = now;
   match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + dawnGraceMs;
+  match.dayReadyByPlayer = {};
+  match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
   match.dayBotVotesComputed = false;
+  ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
   return undefined;
 }
@@ -931,6 +944,39 @@ function finalizeDusk(
     }
     weightedBreakdown.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
     ann.voteBreakdown = weightedBreakdown;
+    const nextRound = match.round + 1;
+    let chatMsg: string;
+    if (Boolean(match.pendingDuskIsTie) || !lynchedVictim) {
+      chatMsg =
+        lang === 'vi'
+          ? `⚖️ [Hoàng Hôn Ngày ${match.round}] Biểu quyết hòa phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`
+          : `⚖️ [Day ${match.round} Dusk] Vote tied! Nobody was executed today. Preparing for Night ${nextRound}.`;
+    } else {
+      const lynchedSeat = beforePlayers.findIndex((p) => p.id === lynchedVictim.id) + 1;
+      const lynchedVotes =
+        duskTally.counts[lynchedVictim.id] ?? match.pendingDuskVoteCounts?.[lynchedVictim.id] ?? 0;
+      chatMsg =
+        lang === 'vi'
+          ? `⚖️ [Hoàng Hôn Ngày ${match.round}] ${lynchedVictim.name} (#${lynchedSeat}) nhận nhiều phiếu nhất (${lynchedVotes} phiếu) và bị treo cổ!`
+          : `⚖️ [Day ${match.round} Dusk] ${lynchedVictim.name} (#${lynchedSeat}) received the most votes (${lynchedVotes}) and was executed!`;
+    }
+    if (weightedBreakdown.some((entry) => (entry.voters && entry.voters.length > 0) || entry.votes > 0)) {
+      const voterSummaryText = weightedBreakdown
+        .map((entry) => {
+          const voterNames = (entry.voters || [])
+            .map((v) => `#${v.seatNumber} ${v.name}`)
+            .join(', ');
+          return voterNames
+            ? `${entry.name} (${entry.votes}: ${voterNames})`
+            : `${entry.name} (${entry.votes})`;
+        })
+        .join(' | ');
+      chatMsg = `${chatMsg} ${lang === 'vi' ? '🗳️ Chi tiết phiếu:' : '🗳️ Votes:'} ${voterSummaryText}.`;
+    }
+    if (ann.publicEvents.length > 0) {
+      chatMsg = `${chatMsg} ${ann.publicEvents.join(' ')}`;
+    }
+    ann.chatMessageText = chatMsg;
     ann.privateNotice = null;
     ann.isHumanDead = false;
     return ann;
@@ -1015,6 +1061,15 @@ function advanceNightStepOrResolveDawn(
   return finalizeDawn(match, ctx, now);
 }
 
+function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge): Player[] {
+  return match.players.filter(
+    (p) =>
+      p.isAlive &&
+      !p.isBot &&
+      (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)
+  );
+}
+
 function transitionToDayVoting(
   match: OnlineMatchState,
   ctx: MatchRoomBridge,
@@ -1024,6 +1079,8 @@ function transitionToDayVoting(
   match.phase = 'day_voting';
   match.phaseStartedAt = now;
   match.phaseEndsAt = now + timers.dayVoteSec * 1000;
+  match.dayVotingBaseEndsAt = match.phaseEndsAt;
+  match.dayReadyByPlayer = {};
   match.dawnAnnouncement = null;
   match.dawnAnnouncementByLang = undefined;
   match.deathCinematicByPlayer = {};
@@ -1108,6 +1165,35 @@ export function tickOnlineMatchIfDue(
     return { changed: false };
   }
 
+  if (match.phase === 'day_discussion') {
+    const readyMap = match.dayReadyByPlayer || {};
+    if (Object.keys(readyMap).length > 0) {
+      const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
+      if (
+        connectedLivingHumans.length > 0 &&
+        connectedLivingHumans.every((h) => Boolean(readyMap[h.id]))
+      ) {
+        transitionToDayVoting(match, ctx, now);
+        return { changed: true };
+      }
+    }
+  }
+
+  if (match.phase === 'day_voting' && now < match.phaseEndsAt) {
+    const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
+    const votedSet = new Set(
+      match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId)
+    );
+    if (
+      connectedLivingHumans.length > 0 &&
+      connectedLivingHumans.every((h) => votedSet.has(h.id)) &&
+      match.phaseEndsAt > now + 1500
+    ) {
+      match.phaseEndsAt = now + 1500;
+      return { changed: true };
+    }
+  }
+
   if (now < match.phaseEndsAt) {
     return { changed: false };
   }
@@ -1154,6 +1240,12 @@ export function applyOnlineNightAction(
   }
   if (!isPlayerAwakeForNightStep(actor, currentStep.key, match.round)) {
     return { ok: false, error: 'Hiện chưa đến lượt vai trò của bạn.' };
+  }
+  if (match.stepConfirmedBy[userId]) {
+    if (action.actionType === 'confirm_done') {
+      return { ok: true };
+    }
+    return { ok: false, error: 'Bạn đã xác nhận lượt đêm này rồi.' };
   }
 
   const targetId = action.targetId ?? null;
@@ -1340,15 +1432,8 @@ export function applyOnlineNightAction(
     }
 
     case 'confirm_done': {
+      // Uniform anti-timing-leak policy (2B): lock actor's step without jumping phase early; tickOnlineMatchIfDue advances at phaseEndsAt.
       match.stepConfirmedBy[userId] = true;
-      const livingHumans = getLivingHumanActorsForStep(match, currentStep).filter((h) =>
-        ctx.isPlayerConnected ? ctx.isPlayerConnected(h.id) : true
-      );
-      const allConfirmed = livingHumans.every((h) => Boolean(match.stepConfirmedBy[h.id]));
-      if (allConfirmed) {
-        const eloUpdates = advanceNightStepOrResolveDawn(match, ctx, now);
-        return { ok: true, eloUpdates };
-      }
       return { ok: true };
     }
 
@@ -1357,11 +1442,49 @@ export function applyOnlineNightAction(
   }
 }
 
+export function applyOnlineDayReady(
+  match: OnlineMatchState,
+  ctx: MatchRoomBridge,
+  userId: string,
+  ready: boolean,
+  now: number = Date.now()
+): { ok: true; transitioned: boolean } | { ok: false; error: string } {
+  if (match.phase !== 'day_discussion') {
+    return {
+      ok: false,
+      error: 'Chỉ có thể xác nhận sẵn sàng bỏ phiếu trong pha Thảo Luận ban ngày.',
+    };
+  }
+  const player = match.players.find((p) => p.id === userId);
+  if (!player || !player.isAlive || player.isBot) {
+    return {
+      ok: false,
+      error: 'Chỉ người chơi còn sống mới có thể xác nhận sẵn sàng bỏ phiếu.',
+    };
+  }
+  match.dayReadyByPlayer ??= {};
+  if (ready) {
+    match.dayReadyByPlayer[userId] = true;
+  } else {
+    delete match.dayReadyByPlayer[userId];
+  }
+  const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
+  if (
+    connectedLivingHumans.length > 0 &&
+    connectedLivingHumans.every((h) => Boolean(match.dayReadyByPlayer[h.id]))
+  ) {
+    transitionToDayVoting(match, ctx, now);
+    return { ok: true, transitioned: true };
+  }
+  return { ok: true, transitioned: false };
+}
+
 export function applyOnlineDayVote(
   match: OnlineMatchState,
   ctx: MatchRoomBridge,
   voterId: string,
-  targetId: string
+  targetId: string,
+  now: number = Date.now()
 ): { ok: true; votes: Record<string, string> } | { ok: false; error: string } {
   if (match.phase !== 'day_voting') {
     return { ok: false, error: 'Hiện chưa đến pha Bỏ Phiếu ban ngày.' };
@@ -1369,6 +1492,9 @@ export function applyOnlineDayVote(
   const voter = match.players.find((p) => p.id === voterId);
   if (!voter || !voter.isAlive) {
     return { ok: false, error: 'Chỉ người chơi còn sống mới có thể bỏ phiếu.' };
+  }
+  if (targetId && targetId === voterId) {
+    return { ok: false, error: 'Không thể tự bỏ phiếu cho chính mình.' };
   }
   if (targetId && targetId !== CAMPFIRE_ABSTAIN_ID) {
     const target = match.players.find((p) => p.id === targetId && p.isAlive);
@@ -1379,47 +1505,35 @@ export function applyOnlineDayVote(
 
   match.dayVotes = castSingleDayVote(match.dayVotes, voterId, targetId || null);
   syncVotesMap(match, ctx);
+
+  const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
+  const votedSet = new Set(
+    match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId)
+  );
+  const allConnectedVoted =
+    connectedLivingHumans.length > 0 &&
+    connectedLivingHumans.every((h) => votedSet.has(h.id));
+  const baseEndsAt = match.dayVotingBaseEndsAt ?? match.phaseEndsAt;
+  if (allConnectedVoted) {
+    match.phaseEndsAt = Math.min(baseEndsAt, now + 1500);
+  } else {
+    match.phaseEndsAt = Math.max(match.phaseEndsAt, baseEndsAt);
+  }
+
   return { ok: true, votes: { ...ctx.votes } };
 }
 
 export function applyHostAdvancePhase(
-  match: OnlineMatchState,
-  ctx: MatchRoomBridge,
-  requesterId: string,
-  now: number,
-  expectedStepIndex?: number
+  _match: OnlineMatchState,
+  _ctx: MatchRoomBridge,
+  _requesterId: string,
+  _now: number,
+  _expectedStepIndex?: number
 ): { ok: true; eloUpdates?: EloUpdateEntry[] } | { ok: false; error: string } {
-  if (ctx.hostId !== requesterId) {
-    return { ok: false, error: 'Chỉ Chủ phòng mới có thể chuyển pha sớm.' };
-  }
-  if (match.phase === 'day_discussion') {
-    transitionToDayVoting(match, ctx, now);
-    return { ok: true };
-  }
-  if (match.phase === 'day_voting') {
-    const eloUpdates = resolveDayVotingToDusk(match, ctx, now);
-    return { ok: true, eloUpdates };
-  }
-  if (match.phase === 'night') {
-    if (
-      typeof expectedStepIndex === 'number' &&
-      !Number.isNaN(expectedStepIndex) &&
-      expectedStepIndex !== match.nightStepIndex
-    ) {
-      return { ok: false, error: 'Bước đêm đã thay đổi.' };
-    }
-    const step = match.nightSchedule[match.nightStepIndex] ?? null;
-    const livingHumans = getLivingHumanActorsForStep(match, step).filter((h) =>
-      ctx.isPlayerConnected ? ctx.isPlayerConnected(h.id) : true
-    );
-    const anyUnconfirmed = livingHumans.some((h) => !match.stepConfirmedBy[h.id]);
-    if (anyUnconfirmed) {
-      return { ok: false, error: 'Đang chờ người chơi khác hoàn tất hành động đêm.' };
-    }
-    const eloUpdates = advanceNightStepOrResolveDawn(match, ctx, now);
-    return { ok: true, eloUpdates };
-  }
-  return { ok: false, error: 'Không thể chuyển pha ở trạng thái hiện tại.' };
+  return {
+    ok: false,
+    error: 'Chế độ Online không cho phép Chủ phòng bỏ qua pha của người chơi khác.',
+  };
 }
 
 function buildPersonalizedAnnouncement(
@@ -1588,7 +1702,8 @@ export function buildPlayerMatchView(
   match: OnlineMatchState,
   viewerId: string,
   serverNow: number = Date.now(),
-  viewerLang: Language = 'vi'
+  viewerLang: Language = 'vi',
+  connectedUserIds?: ReadonlySet<string>
 ): OnlinePlayerMatchView {
   const lang: Language = viewerLang === 'en' ? 'en' : 'vi';
   const viewer = match.players.find((p) => p.id === viewerId);
@@ -1627,7 +1742,7 @@ export function buildPlayerMatchView(
       elderLives: revealPrivateFlags ? p.elderLives : undefined,
       hunterMarkId: revealPrivateFlags ? p.hunterMarkId : undefined,
       protectedLastNight:
-        revealPrivateFlags || viewerIsGuard ? p.protectedLastNight : undefined,
+        canSeeAll || viewerIsGuard ? p.protectedLastNight : undefined,
       loverId: revealLover ? p.loverId : undefined,
       targetPlayerId: revealTargetPlayer ? p.targetPlayerId : undefined,
       targetRoleId: canSeeAll ? p.targetRoleId : undefined,
@@ -1736,6 +1851,19 @@ export function buildPlayerMatchView(
       ? buildGhostNightSpectatorView(match, rawStep)
       : null;
 
+  const readyMap = match.dayReadyByPlayer || {};
+  const connectedLivingHumans = match.players.filter(
+    (p) => p.isAlive && !p.isBot && (connectedUserIds ? connectedUserIds.has(p.id) : true)
+  );
+  const dayReadyUserIds = match.players
+    .filter((p) => p.isAlive && !p.isBot && Boolean(readyMap[p.id]))
+    .map((p) => p.id);
+  const dayReadyRequiredCount = connectedLivingHumans.length;
+  const votedSet = new Set(
+    match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId)
+  );
+  const dayVotedHumanCount = connectedLivingHumans.filter((h) => votedSet.has(h.id)).length;
+
   return {
     matchId: match.matchId,
     phase: match.phase,
@@ -1756,6 +1884,9 @@ export function buildPlayerMatchView(
     dyingWolfVictimIds,
     mySeerInspection,
     votes: match.dayVotes.map((v) => ({ ...v })),
+    dayReadyUserIds,
+    dayReadyRequiredCount,
+    dayVotedHumanCount,
     announcement,
     deathCinematic: deathCinematic ? { ...deathCinematic } : null,
     ghostNightState,

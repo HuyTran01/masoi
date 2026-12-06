@@ -805,3 +805,52 @@ test('Phase 3: computeRiverWadingState applies 0.62x drag & crouch clamp only in
   assert.equal(frost.speedMultiplier, 1.0);
 });
 
+test('Swim-out vault clears 0.44m Hoài River embankment curb cleanly while holding Space', () => {
+  const waterSurfaceY = -0.26;
+  const supportY = -1.65;
+  let state = {
+    yOffset: 0,
+    worldY: waterSurfaceY - 1.05,
+    vy: 0,
+    isGrounded: false,
+    isSwimming: true,
+    crouchBlend: 0,
+  };
+  let peakY = state.worldY;
+  let exitedSwim = false;
+
+  for (let frame = 0; frame < 45; frame++) {
+    const next = stepCharacterVerticalPhysics({
+      yOffset: state.yOffset,
+      worldY: state.worldY,
+      supportY,
+      waterSurfaceY,
+      vy: state.vy,
+      isGrounded: state.isGrounded,
+      wasSwimming: state.isSwimming,
+      swimUpInput: true,
+      crouchBlend: state.crouchBlend,
+      jumpRequested: frame === 0,
+      isCrouching: false,
+      canJump: true,
+      dt: 1 / 60,
+    });
+    state = {
+      yOffset: next.yOffset,
+      worldY: next.worldY,
+      vy: next.vy,
+      isGrounded: next.isGrounded,
+      isSwimming: next.isSwimming,
+      crouchBlend: next.crouchBlend,
+    };
+    if (state.worldY > peakY) peakY = state.worldY;
+    if (!state.isSwimming) exitedSwim = true;
+  }
+
+  assert.equal(exitedSwim, true, 'expected swim-out kick to exit swimming state cleanly');
+  assert.ok(
+    peakY > 0.45,
+    `expected swim-out vault peakY > 0.45m to clear 0.44m curb, got ${peakY.toFixed(3)}`
+  );
+});
+

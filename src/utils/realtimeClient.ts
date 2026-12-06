@@ -1185,6 +1185,9 @@ class WerewolfRealtimeClient {
             : {}
         );
         break;
+      case 'room:day_ready':
+        void this.sendRoomActionHttp(code, 'day_ready', { ready: Boolean(payload.ready) });
+        break;
       case 'room:set_lang':
         void this.sendRoomActionHttp(code, 'set_lang', { lang: payload.lang });
         break;
@@ -1309,6 +1312,10 @@ class WerewolfRealtimeClient {
       code,
       ...(typeof expectedStepIndex === 'number' ? { expectedStepIndex } : {}),
     });
+  }
+
+  sendDayReady(code: string, ready: boolean) {
+    this.send({ type: 'room:day_ready', code: normalizeClientCode(code), ready: Boolean(ready) });
   }
 
   setLanguage(code: string, lang: Language) {

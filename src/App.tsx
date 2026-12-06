@@ -1555,9 +1555,13 @@ export default function App() {
     }
   }, [gameMode, phase, round, nightStepIndex, shellState, matchInstanceId]);
 
-  // Simulate ambient voice speakers in the village (Night Wolf Channel strictly isolates to OTHER living wolves)
+  // Simulate ambient voice speakers in the village (AI Practice only — Online uses real WebRTC/SFU speakers)
   useEffect(() => {
     if (shellState !== 'playing') return;
+    if (gameMode === 'online') {
+      setActiveSpeakers([]);
+      return;
+    }
     const interval = setInterval(() => {
       if (phase === 'night') {
         const isWolf = me.roleId === 'werewolf' || me.roleId === 'wolf_pup';
@@ -1592,7 +1596,7 @@ export default function App() {
       setActiveSpeakers(speakers);
     }, 3000);
     return () => clearInterval(interval);
-  }, [shellState, phase, players, isMicOn, me]);
+  }, [shellState, gameMode, phase, players, isMicOn, me]);
 
   // Auto-mute living mic on alive -> dead transition OR entering night; dead players keep Ghost Voice Channel open
   useEffect(() => {
@@ -2320,6 +2324,19 @@ export default function App() {
         }
       }
 
+      if (view.phase !== 'day_discussion') {
+        setNightDeathCinematic(null);
+        setPendingDawnAfterDeath(null);
+      }
+      setGmAnnouncement((prev) => {
+        if (!prev) return null;
+        if (prev.kind === 'dawn' && view.phase !== 'day_discussion') return null;
+        if (prev.kind === 'dusk' && (view.phase === 'day_discussion' || view.phase === 'day_voting')) {
+          return null;
+        }
+        return prev;
+      });
+
       const annKey = view.announcement
         ? `${view.matchId}:${view.round}:${view.announcement.kind}:${view.announcement.headline}`
         : '';
@@ -2332,6 +2349,24 @@ export default function App() {
       if (view.announcement?.kind === 'dawn') {
         setLastDawnAnnouncement(view.announcement);
       }
+
+      const appendAnnouncementToNotebook = (ann: NonNullable<typeof view.announcement>) => {
+        setNotebook((prevNb) =>
+          appendNotebookTimelineEvent(prevNb, {
+            round: view.round,
+            phaseLabel:
+              ann.kind === 'dawn'
+                ? curLang === 'vi'
+                  ? `Bình Minh #${view.round}`
+                  : `Dawn #${view.round}`
+                : curLang === 'vi'
+                ? `Hoàng Hôn #${view.round}`
+                : `Dusk #${view.round}`,
+            text: ann.dayBarSummary || ann.headline,
+            tone: ann.victims.length > 0 ? 'death' : 'info',
+          })
+        );
+      };
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
@@ -2351,6 +2386,7 @@ export default function App() {
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
           setPendingDawnAfterDeath(view.announcement);
+          appendAnnouncementToNotebook(view.announcement);
         }
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
@@ -2361,21 +2397,7 @@ export default function App() {
           view.announcement.spokenNarration,
           curLang
         );
-        setNotebook((prevNb) =>
-          appendNotebookTimelineEvent(prevNb, {
-            round: view.round,
-            phaseLabel:
-              view.announcement!.kind === 'dawn'
-                ? curLang === 'vi'
-                  ? `Bình Minh #${view.round}`
-                  : `Dawn #${view.round}`
-                : curLang === 'vi'
-                ? `Hoàng Hôn #${view.round}`
-                : `Dusk #${view.round}`,
-            text: view.announcement!.dayBarSummary || view.announcement!.headline,
-            tone: view.announcement!.victims.length > 0 ? 'death' : 'info',
-          })
-        );
+        appendAnnouncementToNotebook(view.announcement);
       }
 
       if (
@@ -2920,11 +2942,11 @@ export default function App() {
       if (act.cupidLovers) resolvedCupidLovers = act.cupidLovers;
     }
     // Canonical #15 Bodyguard runs before #20 Werewolves & #30 Witch so Witch sees accurate dying victims
-    if (!guardTarget && me.roleId !== 'bodyguard') {
+    if (!guardTarget && !(me.isAlive && me.roleId === 'bodyguard')) {
       const act = computeAutoGMBotNightStepAction('bodyguard', players, {}, botStepOpts);
       if (act.guardTargetId) guardTarget = act.guardTargetId;
     }
-    if (hunterTarget === undefined && me.roleId !== 'hunter') {
+    if (hunterTarget === undefined && !(me.isAlive && me.roleId === 'hunter')) {
       const act = computeAutoGMBotNightStepAction('hunter', players, {}, botStepOpts);
       if (act.hunterTargetId !== undefined) hunterTarget = act.hunterTargetId;
     }
@@ -2954,7 +2976,7 @@ export default function App() {
       }
     }
     if (
-      me.roleId !== 'witch' &&
+      !(me.isAlive && me.roleId === 'witch') &&
       !botWitchActedTonightRef.current &&
       livingWitches.length > 0 &&
       !livingWitches[0].hasUsedPower &&
@@ -2975,7 +2997,7 @@ export default function App() {
       if (act.witchHealTargetId) witchHeal = act.witchHealTargetId;
       if (act.witchPoisonTargetId) witchPoison = act.witchPoisonTargetId;
     }
-    if (!resolvedSeerTarget && me.roleId !== 'seer') {
+    if (!resolvedSeerTarget && !(me.isAlive && me.roleId === 'seer')) {
       const act = computeAutoGMBotNightStepAction('seer', players, {}, botStepOpts);
       if (act.seerTargetId) resolvedSeerTarget = act.seerTargetId;
     }
@@ -3271,14 +3293,10 @@ export default function App() {
     lang,
   ]);
 
-  // Step-by-step Night Progression moderated by Quản Trò Máy (or Host-only server advance in Online mode)
+  // Step-by-step Night Progression moderated by Quản Trò Máy (Online mode is server-paced; no Host skip)
   const handleAdvanceNightStep = useCallback((overrides?: { hunterTargetId?: string | null }) => {
     if (phase !== 'night') return;
-    if (gameMode === 'online') {
-      if (!me.isHost) return;
-      realtimeClient.sendAdvancePhase(roomId, nightStepIndex);
-      return;
-    }
+    if (gameMode === 'online') return;
     const nextIdx = nightStepIndex + 1;
     if (nextIdx < nightSchedule.length) {
       const nextStep = nightSchedule[nextIdx] || null;
@@ -3366,8 +3384,8 @@ export default function App() {
       }
       setEventBanner(
         lang === 'vi'
-          ? '✓ Đã xác nhận — đang chờ người chơi khác...'
-          : '✓ Confirmed — waiting for other players...'
+          ? '✅ Đã chốt lượt — giữ kín thời gian...'
+          : '✅ Action locked — uniform timer...'
       );
       return;
     }
@@ -3575,18 +3593,7 @@ export default function App() {
   );
 
   const handleStartDayVoting = useCallback(() => {
-    if (gameMode === 'online') {
-      if (!me.isHost) {
-        setEventBanner(
-          lang === 'vi'
-            ? '⏳ Chỉ Chủ phòng mới có thể chuyển sang Bỏ Phiếu sớm!'
-            : '⏳ Only the Room Host can advance to Voting early!'
-        );
-        return;
-      }
-      realtimeClient.sendAdvancePhase(roomId);
-      return;
-    }
+    if (gameMode === 'online') return;
     sound.playGavel();
     clearScheduledBotChats();
     isResolvingVoteRef.current = false;
@@ -3668,21 +3675,10 @@ export default function App() {
     );
   }, [phase, me.isAlive, me.id, selectedTargetId, gameMode, roomId, lang]);
 
-  // Resolve Day Voting -> Show Authentic GM Dusk Verdict before entering Next Night (or Host-only server advance in Online mode)
+  // Resolve Day Voting -> Show Authentic GM Dusk Verdict before entering Next Night (Online auto-resolves on server)
   const handleResolveDayVoting = useCallback(
     (overrideVotes?: VoteRecord[]) => {
-      if (gameMode === 'online') {
-        if (!me.isHost) {
-          setEventBanner(
-            lang === 'vi'
-              ? '⏳ Chỉ Chủ phòng mới có thể chốt phiếu sớm!'
-              : '⏳ Only the Room Host can close voting early!'
-          );
-          return;
-        }
-        realtimeClient.sendAdvancePhase(roomId);
-        return;
-      }
+      if (gameMode === 'online') return;
       if (
         phaseRef.current !== 'day_voting' ||
         isResolvingVoteRef.current ||
@@ -4028,6 +4024,9 @@ export default function App() {
           setEventBanner(`🛡️ ${t.antiCheatNightBadge}`);
           return;
         }
+        if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) {
+          return;
+        }
 
         // Elder Lynch Power-Loss Rule Check
         if (
@@ -4064,14 +4063,64 @@ export default function App() {
           (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') &&
           currentNightStep?.key === 'werewolf'
         ) {
-          if (wolfPupFrenzy && tonightWolfVictimId && tonightWolfVictimId !== targetId) {
-            setSecondWolfTargetId(targetId);
-            setEventBanner(`🐺 2x: ${target.name}!`);
-            if (gameMode === 'online') {
-              realtimeClient.sendNightAction(roomId, {
-                actionType: 'wolf_second_bite',
-                targetId,
-              });
+          if (wolfPupFrenzy) {
+            if (targetId === tonightWolfVictimId) {
+              if (secondWolfTargetId) {
+                const promoted = players.find((p) => p.id === secondWolfTargetId);
+                setTonightWolfVictimId(secondWolfTargetId);
+                setSelectedTargetId(secondWolfTargetId);
+                setSecondWolfTargetId(null);
+                setEventBanner(`🐺 ${promoted?.name || ''}!`);
+                if (gameMode === 'online') {
+                  realtimeClient.sendNightAction(roomId, {
+                    actionType: 'wolf_bite',
+                    targetId: secondWolfTargetId,
+                  });
+                  realtimeClient.sendNightAction(roomId, {
+                    actionType: 'wolf_second_bite',
+                    targetId: null,
+                  });
+                }
+              } else {
+                setTonightWolfVictimId(null);
+                setSelectedTargetId(null);
+                setEventBanner(lang === 'vi' ? '🐺 Đã bỏ chọn mục tiêu.' : '🐺 Target cleared.');
+                if (gameMode === 'online') {
+                  realtimeClient.sendNightAction(roomId, {
+                    actionType: 'wolf_bite',
+                    targetId: null,
+                  });
+                }
+              }
+            } else if (targetId === secondWolfTargetId) {
+              setSecondWolfTargetId(null);
+              const primary = players.find((p) => p.id === tonightWolfVictimId);
+              setEventBanner(primary ? `🐺 ${primary.name}!` : '🐺');
+              if (gameMode === 'online') {
+                realtimeClient.sendNightAction(roomId, {
+                  actionType: 'wolf_second_bite',
+                  targetId: null,
+                });
+              }
+            } else if (!tonightWolfVictimId) {
+              setTonightWolfVictimId(targetId);
+              setSelectedTargetId(targetId);
+              setEventBanner(`🐺 ${target.name}!`);
+              if (gameMode === 'online') {
+                realtimeClient.sendNightAction(roomId, {
+                  actionType: 'wolf_bite',
+                  targetId,
+                });
+              }
+            } else {
+              setSecondWolfTargetId(targetId);
+              setEventBanner(`🐺 2x: ${target.name}!`);
+              if (gameMode === 'online') {
+                realtimeClient.sendNightAction(roomId, {
+                  actionType: 'wolf_second_bite',
+                  targetId,
+                });
+              }
             }
           } else {
             setTonightWolfVictimId(targetId);
@@ -4224,6 +4273,8 @@ export default function App() {
       hasInspectedTonight,
       wolfPupFrenzy,
       tonightWolfVictimId,
+      secondWolfTargetId,
+      onlineMatchView?.hasConfirmedNightStep,
       witchHealTargetTonightId,
       witchPoisonTargetId,
       cupidLovers,
@@ -4241,13 +4292,14 @@ export default function App() {
   // Night-Aim Hunter "Không ghim": explicit empty mark (null) so bots never fill it in and no bullet is armed
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
+    if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
     sound.playCardFlip();
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
       realtimeClient.sendNightAction(roomId, { actionType: 'hunter_mark', targetId: null });
     }
-  }, [phase, me.roleId, currentNightStep, gameMode, roomId]);
+  }, [phase, me.roleId, currentNightStep, gameMode, roomId, onlineMatchView?.hasConfirmedNightStep]);
 
   const handleConfirmSeerInspect = useCallback(() => {
     if (
@@ -4257,7 +4309,8 @@ export default function App() {
       me.hasUsedPower ||
       currentNightStep?.key !== 'seer' ||
       hasInspectedTonight ||
-      isSeerInspectPending
+      isSeerInspectPending ||
+      (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep)
     ) {
       return;
     }
@@ -4336,24 +4389,14 @@ export default function App() {
     lang,
     gameMode,
     roomId,
+    onlineMatchView?.hasConfirmedNightStep,
     triggerNightRoleCallout,
     enqueueSkillCutscenes,
   ]);
 
-  // Fast-Forward / Advance Phase Handler (Host-only server advance in Online mode; jumps to human turn in AI Practice)
+  // Fast-Forward / Advance Phase Handler (AI Practice only; Online mode is server-paced with consensus Day Ready)
   const handleAdvancePhaseFast = useCallback(() => {
-    if (gameMode === 'online') {
-      if (!me.isHost) {
-        setEventBanner(
-          lang === 'vi'
-            ? '⏳ Chỉ Chủ phòng mới có thể chuyển pha sớm trong phòng Online!'
-            : '⏳ Only the Room Host can advance phases early in Online mode!'
-        );
-        return;
-      }
-      realtimeClient.sendAdvancePhase(roomId);
-      return;
-    }
+    if (gameMode === 'online') return;
     if (phase === 'night') {
       if (myNightStepIdx !== -1 && nightStepIndex < myNightStepIdx) {
         handleJumpToMyNightTurn();
@@ -5864,23 +5907,9 @@ export default function App() {
                 </button>
               )}
               {gameMode === 'online' ? (
-                me.isHost ? (
-                  <button
-                    type="button"
-                    data-testid="blindfold-next-step-btn"
-                    onClick={() => handleAdvanceNightStep()}
-                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-white" />
-                    <span>
-                      {t.nextStep} ({Math.round(timerSeconds)}s)
-                    </span>
-                  </button>
-                ) : (
-                  <span className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-300 font-bold text-[11px]">
-                    ⏳ {`${t.waitingNightTurn} (${Math.round(timerSeconds)}s)...`}
-                  </span>
-                )
+                <span className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-300 font-bold text-[11px]">
+                  ⏳ {`${t.waitingNightTurn} (${Math.round(timerSeconds)}s)...`}
+                </span>
               ) : (
                 <>
                   <button
@@ -6112,7 +6141,7 @@ export default function App() {
                   gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep
                 )}
                 isSeerInspectPending={isSeerInspectPending}
-                canAdvanceBotStep={(gameMode !== 'online' || Boolean(me.isHost)) && !isNightBlindfolded}
+                canAdvanceBotStep={gameMode !== 'online' && !isNightBlindfolded}
                 wolfPackPicks={
                   gameMode === 'online'
                     ? onlineMatchView?.wolfPackPicks ?? null
@@ -6144,6 +6173,7 @@ export default function App() {
                   handleAdvanceNightStep();
                 }}
                 onSelectWitchHealTarget={(victimId) => {
+                  if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
                   if (victimId && victimId === witchPoisonTargetId) {
                     showActionWarning(
                       lang === 'vi'
@@ -6187,34 +6217,58 @@ export default function App() {
               </div>
             )}
 
-            {phase !== 'night' && !nightDeathCinematic && (
-              <DayActionBar
-                lang={lang}
-                phase={phase}
-                round={round}
-                eventBanner={eventBanner}
-                morningSummary={lastDawnAnnouncement?.dayBarSummary || null}
-                messages={messages}
-                players={players}
-                me={me}
-                votes={votes}
-                mayorId={mayorId}
-                hasVoted={hasVoted}
-                selectedTargetId={selectedTargetId}
-                timerSeconds={timerSeconds}
-                canAdvancePhase={gameMode !== 'online' || Boolean(me.isHost)}
-                onStartDayVoting={handleStartDayVoting}
-                onResolveDayVoting={() => handleResolveDayVoting()}
-                onVoteCampfireAbstain={handleVoteCampfireAbstain}
-                onSelectPlayer={handleSelect3DPlayer}
-                onClearVote={handleClearMyVote}
-                onReopenGMAnnouncement={
-                  lastDawnAnnouncement
-                    ? () => setGmAnnouncement(lastDawnAnnouncement)
-                    : undefined
-                }
-              />
-            )}
+            {phase !== 'night' && !nightDeathCinematic && (() => {
+              const dayReadyIds = onlineMatchView?.dayReadyUserIds ?? [];
+              const dayReadyRequired =
+                onlineMatchView?.dayReadyRequiredCount ??
+                players.filter((p) => p.isAlive && !p.isBot).length;
+              const isMyDayReady = dayReadyIds.includes(me.id);
+              const dayVotedHumanCount =
+                onlineMatchView?.dayVotedHumanCount ??
+                votes.filter((v) => {
+                  const voter = players.find((p) => p.id === v.voterId);
+                  return Boolean(voter && voter.isAlive && !voter.isBot);
+                }).length;
+
+              return (
+                <DayActionBar
+                  lang={lang}
+                  phase={phase}
+                  round={round}
+                  eventBanner={eventBanner}
+                  morningSummary={lastDawnAnnouncement?.dayBarSummary || null}
+                  messages={messages}
+                  players={players}
+                  me={me}
+                  votes={votes}
+                  mayorId={mayorId}
+                  hasVoted={hasVoted}
+                  selectedTargetId={selectedTargetId}
+                  timerSeconds={timerSeconds}
+                  canAdvancePhase={gameMode !== 'online'}
+                  isOnlineMode={gameMode === 'online'}
+                  dayReadyCount={dayReadyIds.length}
+                  dayReadyRequired={dayReadyRequired}
+                  isMyDayReady={isMyDayReady}
+                  onToggleDayReady={
+                    gameMode === 'online'
+                      ? () => realtimeClient.sendDayReady(roomId, !isMyDayReady)
+                      : undefined
+                  }
+                  dayVotedHumanCount={dayVotedHumanCount}
+                  onStartDayVoting={handleStartDayVoting}
+                  onResolveDayVoting={() => handleResolveDayVoting()}
+                  onVoteCampfireAbstain={handleVoteCampfireAbstain}
+                  onSelectPlayer={handleSelect3DPlayer}
+                  onClearVote={handleClearMyVote}
+                  onReopenGMAnnouncement={
+                    lastDawnAnnouncement
+                      ? () => setGmAnnouncement(lastDawnAnnouncement)
+                      : undefined
+                  }
+                />
+              );
+            })()}
 
             {/* Non-blocking Action Warning Toast (e.g. Bodyguard repeat target / Cupid incomplete) */}
             {actionWarningToast && !nightDeathCinematic && !gmAnnouncement && (

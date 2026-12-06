@@ -8,6 +8,12 @@ import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 
+function tickPhase(mgr: RealtimeRoomManager, code: string): number {
+  const nextNow = mgr.getMatchState(code)!.phaseEndsAt + 1;
+  mgr.tickRoom(code, nextNow);
+  return nextNow;
+}
+
 test('OnlineMatchEngine enforces strict zero-leak per-viewer projections across all roles and Ghost chat', () => {
   const mgr = new RealtimeRoomManager();
   const t0 = 1_700_000_000_000;
@@ -74,77 +80,83 @@ test('OnlineMatchEngine enforces strict zero-leak per-viewer projections across 
     mgr.submitNightAction('ZERO-01', 'u_guard', { actionType: 'confirm_done' }, t0 + 2000).ok,
     true
   );
+  // 2B: confirm_done does not jump step early; deadline tick advances cleanly to werewolf step
+  assert.equal(mgr.getMatchState('ZERO-01')?.nightStepIndex, 0);
+  let tCur = tickPhase(mgr, 'ZERO-01');
 
   // Step 1: Werewolf step -> wolves see wolfPackPicks; villager & witch see null
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_wolf1', { actionType: 'wolf_bite', targetId: 'u_seer' }, t0 + 3000).ok,
+    mgr.submitNightAction('ZERO-01', 'u_wolf1', { actionType: 'wolf_bite', targetId: 'u_seer' }, tCur + 100).ok,
     true
   );
-  const wolf2DuringHunt = mgr.getMatchViewForUser('ZERO-01', 'u_wolf2', t0 + 3000)!;
-  const vilDuringHunt = mgr.getMatchViewForUser('ZERO-01', 'u_vil', t0 + 3000)!;
+  const wolf2DuringHunt = mgr.getMatchViewForUser('ZERO-01', 'u_wolf2', tCur + 100)!;
+  const vilDuringHunt = mgr.getMatchViewForUser('ZERO-01', 'u_vil', tCur + 100)!;
   assert.equal(wolf2DuringHunt.wolfPackPicks?.u_wolf1?.primary, 'u_seer');
   assert.equal(vilDuringHunt.wolfPackPicks, null);
 
-  // Wolf 1 confirms, Wolf 2 hasn't confirmed yet -> must stay on werewolf step!
+  // Wolf 1 confirms, Wolf 2 confirms -> stays on werewolf step until timer (2B)
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_wolf1', { actionType: 'confirm_done' }, t0 + 3500).ok,
+    mgr.submitNightAction('ZERO-01', 'u_wolf1', { actionType: 'confirm_done' }, tCur + 200).ok,
     true
   );
   assert.equal(mgr.getMatchState('ZERO-01')?.nightStepIndex, 1);
 
-  // Wolf 2 bites u_vil and both confirm (wait: wolf1 already confirmed, wolf2 confirms -> advances to witch!)
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_wolf2', { actionType: 'wolf_bite', targetId: 'u_seer' }, t0 + 3600).ok,
+    mgr.submitNightAction('ZERO-01', 'u_wolf2', { actionType: 'wolf_bite', targetId: 'u_seer' }, tCur + 300).ok,
     true
   );
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_wolf2', { actionType: 'confirm_done' }, t0 + 3700).ok,
+    mgr.submitNightAction('ZERO-01', 'u_wolf2', { actionType: 'confirm_done' }, tCur + 400).ok,
     true
   );
+  assert.equal(mgr.getMatchState('ZERO-01')?.nightStepIndex, 1);
+  tCur = tickPhase(mgr, 'ZERO-01');
 
   // Step 2: Witch step — because Bodyguard shielded u_seer, dyingWolfVictimIds MUST be empty (zero meta-leak!)
-  const witchView = mgr.getMatchViewForUser('ZERO-01', 'u_witch', t0 + 4000)!;
+  const witchView = mgr.getMatchViewForUser('ZERO-01', 'u_witch', tCur + 100)!;
   assert.equal(witchView.currentNightStep?.key, 'witch');
   assert.deepEqual(witchView.dyingWolfVictimIds, []);
   // Witch cannot heal someone who isn't dying
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'witch_heal', targetId: 'u_seer' }, t0 + 4100).ok,
+    mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'witch_heal', targetId: 'u_seer' }, tCur + 200).ok,
     false
   );
   // Witch poisons u_vil and confirms
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, t0 + 4200).ok,
+    mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, tCur + 300).ok,
     true
   );
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'confirm_done' }, t0 + 4300).ok,
+    mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'confirm_done' }, tCur + 400).ok,
     true
   );
+  tCur = tickPhase(mgr, 'ZERO-01');
 
   // Step 3: Seer step -> inspects u_wolf2 (wolf_pup), gets immediate private feedback, cannot inspect a 2nd target
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf2' }, t0 + 5000).ok,
+    mgr.submitNightAction('ZERO-01', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf2' }, tCur + 100).ok,
     true
   );
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf1' }, t0 + 5100).ok,
+    mgr.submitNightAction('ZERO-01', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf1' }, tCur + 200).ok,
     false,
     'Seer cannot inspect twice in the same night'
   );
-  const seerView = mgr.getMatchViewForUser('ZERO-01', 'u_seer', t0 + 5200)!;
-  const witchDuringSeer = mgr.getMatchViewForUser('ZERO-01', 'u_witch', t0 + 5200)!;
+  const seerView = mgr.getMatchViewForUser('ZERO-01', 'u_seer', tCur + 300)!;
+  const witchDuringSeer = mgr.getMatchViewForUser('ZERO-01', 'u_witch', tCur + 300)!;
   assert.equal(seerView.mySeerInspection?.playerId, 'u_wolf2');
   assert.equal(seerView.mySeerInspection?.isWerewolf, true);
   assert.equal(witchDuringSeer.mySeerInspection, null);
 
-  // Seer confirms -> Dawn resolves! u_vil died from Witch poison, u_seer survived from Bodyguard
+  // Seer confirms + step deadline -> Dawn resolves! u_vil died from Witch poison, u_seer survived from Bodyguard
   assert.equal(
-    mgr.submitNightAction('ZERO-01', 'u_seer', { actionType: 'confirm_done' }, t0 + 6000).ok,
+    mgr.submitNightAction('ZERO-01', 'u_seer', { actionType: 'confirm_done' }, tCur + 400).ok,
     true
   );
+  tCur = tickPhase(mgr, 'ZERO-01');
 
-  const seerAtDawn = mgr.getMatchViewForUser('ZERO-01', 'u_seer', t0 + 6000)!;
-  const deadVilAtDawn = mgr.getMatchViewForUser('ZERO-01', 'u_vil', t0 + 6000)!;
+  const seerAtDawn = mgr.getMatchViewForUser('ZERO-01', 'u_seer', tCur)!;
+  const deadVilAtDawn = mgr.getMatchViewForUser('ZERO-01', 'u_vil', tCur)!;
 
   assert.equal(seerAtDawn.phase, 'day_discussion');
   assert.equal(seerAtDawn.deathCinematic, null, 'Living non-wolf villager gets zero death cinematic leak');
@@ -210,34 +222,40 @@ test('Full multi-human progression: Night (Night-Aim Hunter) -> Dawn -> Day Voti
   assert.equal(mgr.getMatchState('FULL-02')?.nightSchedule[0]?.key, 'hunter');
   assert.equal(mgr.submitNightAction('FULL-02', 'u_hunter', { actionType: 'hunter_mark', targetId: null }, t0 + 900).ok, true);
   assert.equal(mgr.submitNightAction('FULL-02', 'u_hunter', { actionType: 'confirm_done' }, t0 + 950).ok, true);
+  let tCur = tickPhase(mgr, 'FULL-02');
 
   // Werewolf bites u_hunter -> Witch sees dyingWolfVictimIds=['u_hunter'], skips -> Seer inspects u_wolf -> Dawn (no live Hunter shot phase!)
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_hunter' }, t0 + 1000).ok, true);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'confirm_done' }, t0 + 1100).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_hunter' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'confirm_done' }, tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
 
-  const witchView = mgr.getMatchViewForUser('FULL-02', 'u_witch', t0 + 1200)!;
+  const witchView = mgr.getMatchViewForUser('FULL-02', 'u_witch', tCur + 100)!;
   assert.deepEqual(witchView.dyingWolfVictimIds, ['u_hunter']);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_witch', { actionType: 'confirm_done' }, t0 + 1300).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_witch', { actionType: 'confirm_done' }, tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
 
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf' }, t0 + 1400).ok, true);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_seer', { actionType: 'confirm_done' }, t0 + 1500).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_seer', { actionType: 'confirm_done' }, tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
 
   // Dawn goes straight to day_discussion: dead Hunter had "Không ghim" so nobody else dies (4 alive: host, wolf, seer, witch)
-  const hunterView = mgr.getMatchViewForUser('FULL-02', 'u_hunter', t0 + 1600)!;
+  const hunterView = mgr.getMatchViewForUser('FULL-02', 'u_hunter', tCur + 100)!;
   assert.equal(hunterView.phase, 'day_discussion');
   assert.equal(hunterView.gameResult, null);
   assert.equal(mgr.getMatchState('FULL-02')?.players.filter((p) => p.isAlive).length, 4);
 
-  // Host advances discussion -> day_voting
-  assert.equal(mgr.advancePhase('FULL-02', 'u_host', t0 + 3000).ok, true);
+  // Consensus day_ready advances discussion -> day_voting (1A)
+  for (const uid of ['u_host', 'u_wolf', 'u_seer', 'u_witch']) {
+    assert.equal(mgr.submitDayReady('FULL-02', uid, true, tCur + 200).ok, true);
+  }
   assert.equal(mgr.getMatchState('FULL-02')?.phase, 'day_voting');
 
   // Day 1 Voting: Test Campfire Abstain majority prevents lynch (host Mayor=2 abstain + seer=1 abstain vs wolf=1 on seer)
-  assert.equal(mgr.castVote('FULL-02', 'u_host', CAMPFIRE_ABSTAIN_ID).ok, true);
-  assert.equal(mgr.castVote('FULL-02', 'u_seer', CAMPFIRE_ABSTAIN_ID).ok, true);
-  assert.equal(mgr.castVote('FULL-02', 'u_wolf', 'u_seer').ok, true);
-  assert.equal(mgr.castVote('FULL-02', 'u_witch', 'u_wolf').ok, true);
-  assert.equal(mgr.advancePhase('FULL-02', 'u_host', t0 + 4000).ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_host', CAMPFIRE_ABSTAIN_ID, tCur + 300).ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_seer', CAMPFIRE_ABSTAIN_ID, tCur + 300).ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_wolf', 'u_seer', tCur + 300).ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_witch', 'u_wolf', tCur + 300).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
 
   // Nobody lynched -> Night 2 begins with all 4 still alive!
   const night2State = mgr.getMatchState('FULL-02')!;
@@ -254,32 +272,49 @@ test('Full multi-human progression: Night (Night-Aim Hunter) -> Dawn -> Day Voti
     day1AbstainRow.voters?.map((v) => v.id),
     ['u_host', 'u_seer']
   );
+  // M-6: Dusk chat log aligns with Mayor x2 & Campfire Abstain
+  assert.ok(
+    night2State.duskAnnouncement?.chatMessageText.includes('Lửa Trại (Phiếu Trắng) (3:'),
+    `Expected Campfire Abstain (3) in vi Dusk chat, got: ${night2State.duskAnnouncement?.chatMessageText}`
+  );
+  assert.ok(
+    night2State.duskAnnouncementByLang?.en?.chatMessageText.includes('Campfire (Abstain) (3:'),
+    `Expected Campfire Abstain (3) in en Dusk chat, got: ${night2State.duskAnnouncementByLang?.en?.chatMessageText}`
+  );
 
-  // Night 2: the dead Hunter's step has no living actor, so the host fast-forwards it (like a dead Bodyguard)
+  // Night 2: dead Hunter step advances on deadline tick
   assert.equal(mgr.getMatchState('FULL-02')?.nightSchedule[0]?.key, 'hunter');
-  assert.equal(mgr.advancePhase('FULL-02', 'u_host', t0 + 4900).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
 
   // Wolf bites u_witch, Witch heals herself, Seer skips -> Peaceful Dawn!
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_witch' }, t0 + 5000).ok, true);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'confirm_done' }, t0 + 5100).ok, true);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_witch', { actionType: 'witch_heal', targetId: 'u_witch' }, t0 + 5200).ok, true);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_witch', { actionType: 'confirm_done' }, t0 + 5300).ok, true);
-  assert.equal(mgr.submitNightAction('FULL-02', 'u_seer', { actionType: 'confirm_done' }, t0 + 5400).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_witch' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_wolf', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_witch', { actionType: 'witch_heal', targetId: 'u_witch' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_witch', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
+  assert.equal(mgr.submitNightAction('FULL-02', 'u_seer', { actionType: 'confirm_done' }, tCur + 100).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
 
   assert.equal(mgr.getMatchState('FULL-02')?.phase, 'day_discussion');
-  assert.equal(mgr.advancePhase('FULL-02', 'u_host', t0 + 6000).ok, true);
+  for (const uid of ['u_host', 'u_wolf', 'u_seer', 'u_witch']) {
+    assert.equal(mgr.submitDayReady('FULL-02', uid, true, tCur + 100).ok, true);
+  }
 
   // Day 2 Voting: Mayor x2 tie-breaker breaks 1-vs-1 headcount tie cleanly!
   // u_host (Mayor, weight 2) -> u_wolf (2); u_wolf (1) -> u_seer (1); u_witch (1) -> u_host (1); u_seer unvoted -> auto-abstain (1)
-  assert.equal(mgr.castVote('FULL-02', 'u_host', 'u_wolf').ok, true);
-  assert.equal(mgr.castVote('FULL-02', 'u_wolf', 'u_seer').ok, true);
-  assert.equal(mgr.castVote('FULL-02', 'u_witch', 'u_host').ok, true);
-  const duskRes = mgr.advancePhase('FULL-02', 'u_host', t0 + 7000);
-  assert.equal(duskRes.ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_host', 'u_wolf', tCur + 200).ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_wolf', 'u_seer', tCur + 200).ok, true);
+  assert.equal(mgr.castVote('FULL-02', 'u_witch', 'u_host', tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'FULL-02');
   assert.equal(
     mgr.getMatchState('FULL-02')?.duskAnnouncement?.chatMessageText.includes('__CAMPFIRE_ABSTAIN__'),
     false,
     'Dusk announcement must never leak raw CAMPFIRE_ABSTAIN_ID token'
+  );
+  assert.ok(
+    mgr.getMatchState('FULL-02')?.duskAnnouncement?.chatMessageText.includes('Sói Chúa (2:'),
+    `M-6: Expected Mayor x2 weight (2) in Dusk chat, got: ${mgr.getMatchState('FULL-02')?.duskAnnouncement?.chatMessageText}`
   );
   // BUG-08 Online Parity: Dusk voteBreakdown counts Mayor x2 consistently & preserves auto-abstain row
   const day2Breakdown = mgr.getMatchState('FULL-02')?.duskAnnouncement?.voteBreakdown || [];
@@ -295,19 +330,19 @@ test('Full multi-human progression: Night (Night-Aim Hunter) -> Dawn -> Day Voti
   );
 
   // Last wolf lynched -> Villagers win immediately!
-  const endViewHost = mgr.getMatchViewForUser('FULL-02', 'u_host', t0 + 7000)!;
-  const endViewWolf = mgr.getMatchViewForUser('FULL-02', 'u_wolf', t0 + 7000)!;
+  const endViewHost = mgr.getMatchViewForUser('FULL-02', 'u_host', tCur)!;
+  const endViewWolf = mgr.getMatchViewForUser('FULL-02', 'u_wolf', tCur)!;
   assert.equal(endViewHost.phase, 'game_over');
   assert.equal(endViewHost.gameResult?.winner, 'villagers');
   assert.ok((endViewHost.gameResult?.myEloDelta ?? 0) > 0);
   assert.ok((endViewWolf.gameResult?.myEloDelta ?? 0) < 0);
 
   // Rematch in the same room!
-  const nonHostRestart = mgr.restartMatch('FULL-02', 'u_wolf', { now: t0 + 8000 });
+  const nonHostRestart = mgr.restartMatch('FULL-02', 'u_wolf', { now: tCur + 1000 });
   assert.equal(nonHostRestart.ok, false);
-  const rematch = mgr.restartMatch('FULL-02', 'u_host', { now: t0 + 8500 });
+  const rematch = mgr.restartMatch('FULL-02', 'u_host', { now: tCur + 1500 });
   assert.equal(rematch.ok, true);
-  const rematchView = mgr.getMatchViewForUser('FULL-02', 'u_host', t0 + 8500)!;
+  const rematchView = mgr.getMatchViewForUser('FULL-02', 'u_host', tCur + 1500)!;
   assert.equal(rematchView.matchId, 2);
   assert.equal(rematchView.round, 1);
   assert.equal(rematchView.phase, 'night');
@@ -402,29 +437,34 @@ test('Cupid/Doppelganger projection privacy, Seer Traitor stealth, and Doppelgan
   // Night 1 Step 0: Doppelganger picks u_hunter
   assert.equal(mgr.submitNightAction('EDGE-04', 'u_doppel', { actionType: 'doppelganger_pick', targetId: 'u_hunter' }, t0 + 100).ok, true);
   assert.equal(mgr.submitNightAction('EDGE-04', 'u_doppel', { actionType: 'confirm_done' }, t0 + 200).ok, true);
+  let tCur = tickPhase(mgr, 'EDGE-04');
 
   // Step 1: Cupid links u_wolf & u_traitor
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_cupid', { actionType: 'cupid_link', targetId: 'u_wolf', secondTargetId: 'u_traitor' }, t0 + 300).ok, true);
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_cupid', { actionType: 'confirm_done' }, t0 + 400).ok, true);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_cupid', { actionType: 'cupid_link', targetId: 'u_wolf', secondTargetId: 'u_traitor' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_cupid', { actionType: 'confirm_done' }, tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'EDGE-04');
 
   // Step 2: Hunter wakes (Night-Aim) and holds fire; a non-Hunter cannot send hunter_mark
   assert.equal(mgr.getMatchState('EDGE-04')?.nightSchedule[2]?.key, 'hunter');
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_wolf', { actionType: 'hunter_mark', targetId: 'u_seer' }, t0 + 420).ok, false);
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_hunter', { actionType: 'hunter_mark', targetId: null }, t0 + 440).ok, true);
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_hunter', { actionType: 'confirm_done' }, t0 + 460).ok, true);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_wolf', { actionType: 'hunter_mark', targetId: 'u_seer' }, tCur + 20).ok, false);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_hunter', { actionType: 'hunter_mark', targetId: null }, tCur + 40).ok, true);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_hunter', { actionType: 'confirm_done' }, tCur + 60).ok, true);
+  tCur = tickPhase(mgr, 'EDGE-04');
 
   // Step 3: Wolf bites u_hunter
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_hunter' }, t0 + 500).ok, true);
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_wolf', { actionType: 'confirm_done' }, t0 + 600).ok, true);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_hunter' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_wolf', { actionType: 'confirm_done' }, tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'EDGE-04');
 
   // Step 4: Seer inspects Traitor -> isWerewolf=false AND roleId masked to 'villager' (zero Traitor leak!)
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_traitor' }, t0 + 700).ok, true);
-  const seerInspectView = mgr.getMatchViewForUser('EDGE-04', 'u_seer', t0 + 750)!;
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_traitor' }, tCur + 100).ok, true);
+  const seerInspectView = mgr.getMatchViewForUser('EDGE-04', 'u_seer', tCur + 150)!;
   assert.equal(seerInspectView.mySeerInspection?.isWerewolf, false);
   assert.equal(seerInspectView.mySeerInspection?.roleId, 'villager');
 
-  // Seer confirms -> u_hunter dies, Doppelganger inherits Hunter (no stale mark), Dawn goes straight to day_discussion
-  assert.equal(mgr.submitNightAction('EDGE-04', 'u_seer', { actionType: 'confirm_done' }, t0 + 800).ok, true);
+  // Seer confirms + tick -> u_hunter dies, Doppelganger inherits Hunter (no stale mark), Dawn goes straight to day_discussion
+  assert.equal(mgr.submitNightAction('EDGE-04', 'u_seer', { actionType: 'confirm_done' }, tCur + 200).ok, true);
+  tCur = tickPhase(mgr, 'EDGE-04');
   const hunterWait = mgr.getMatchState('EDGE-04')!;
   assert.equal(hunterWait.phase, 'day_discussion');
   const inheritedDoppel = hunterWait.players.find((p) => p.id === 'u_doppel')!;
@@ -432,9 +472,9 @@ test('Cupid/Doppelganger projection privacy, Seer Traitor stealth, and Doppelgan
   assert.equal(inheritedDoppel.hunterMarkId, undefined);
 
   // Verify loverId privacy: outsider u_seer does NOT see loverId; Cupid & lovers DO!
-  const seerDuringRevenge = mgr.getMatchViewForUser('EDGE-04', 'u_seer', t0 + 900)!;
-  const cupidDuringRevenge = mgr.getMatchViewForUser('EDGE-04', 'u_cupid', t0 + 900)!;
-  const wolfDuringRevenge = mgr.getMatchViewForUser('EDGE-04', 'u_wolf', t0 + 900)!;
+  const seerDuringRevenge = mgr.getMatchViewForUser('EDGE-04', 'u_seer', tCur + 100)!;
+  const cupidDuringRevenge = mgr.getMatchViewForUser('EDGE-04', 'u_cupid', tCur + 100)!;
+  const wolfDuringRevenge = mgr.getMatchViewForUser('EDGE-04', 'u_wolf', tCur + 100)!;
   assert.equal(seerDuringRevenge.players.some((p) => Boolean(p.loverId)), false);
   assert.equal(cupidDuringRevenge.players.find((p) => p.id === 'u_wolf')?.loverId, 'u_traitor');
   assert.equal(wolfDuringRevenge.players.find((p) => p.id === 'u_wolf')?.loverId, 'u_traitor');
@@ -473,20 +513,23 @@ test('Night-Aim Hunter online: mark pierces Bodyguard shield, hunterMarkId is pr
   assert.equal(mgr.getMatchViewForUser('HUNT-MARK', 'u_hunter', t0 + 45)!.myNightSelection.targetId, 'u_vil');
   assert.equal(mgr.getMatchViewForUser('HUNT-MARK', 'u_host', t0 + 45)!.myNightSelection.targetId, undefined);
   assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_hunter', { actionType: 'confirm_done' }, t0 + 50).ok, true);
+  let tCur = tickPhase(mgr, 'HUNT-MARK');
 
   // Werewolf bites the Hunter; Seer confirms -> Dawn
-  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_hunter' }, t0 + 60).ok, true);
-  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_wolf', { actionType: 'confirm_done' }, t0 + 70).ok, true);
-  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_seer', { actionType: 'confirm_done' }, t0 + 80).ok, true);
+  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_hunter' }, tCur + 10).ok, true);
+  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_wolf', { actionType: 'confirm_done' }, tCur + 20).ok, true);
+  tCur = tickPhase(mgr, 'HUNT-MARK');
+  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_seer', { actionType: 'confirm_done' }, tCur + 20).ok, true);
+  tCur = tickPhase(mgr, 'HUNT-MARK');
 
   const dawn = mgr.getMatchState('HUNT-MARK')!;
   assert.equal(dawn.phase, 'day_discussion');
   assert.equal(dawn.players.find((p) => p.id === 'u_hunter')?.isAlive, false);
   assert.equal(dawn.players.find((p) => p.id === 'u_vil')?.isAlive, false, 'Marked target dies with the Hunter');
-  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_hunter', { actionType: 'hunter_mark', targetId: 'u_host' }, t0 + 90).ok, false);
+  assert.equal(mgr.submitNightAction('HUNT-MARK', 'u_hunter', { actionType: 'hunter_mark', targetId: 'u_host' }, tCur + 10).ok, false);
 
   // Dawn announcement stays neutral: no Hunter/shot leak in public text
-  const ann = mgr.getMatchViewForUser('HUNT-MARK', 'u_host', t0 + 100)!.announcement!;
+  const ann = mgr.getMatchViewForUser('HUNT-MARK', 'u_host', tCur + 20)!.announcement!;
   const publicText = [ann.headline, ann.gmQuote, ann.chatMessageText, ...ann.publicEvents, ...ann.victims.map((v) => v.tag || '')].join(' ');
   assert.equal(/Thợ Săn|bắn|ghim/i.test(publicText), false, publicText);
 });
@@ -505,14 +548,17 @@ test('Night-Aim Hunter online: surviving Hunter mark is visible only to the Hunt
   });
   assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_hunter', { actionType: 'hunter_mark', targetId: 'u_host' }, t0 + 10).ok, true);
   assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_hunter', { actionType: 'confirm_done' }, t0 + 20).ok, true);
+  let tCur = tickPhase(mgr, 'HUNT-PRIV');
   // Wolf bites the Seer (not the Hunter) so the Hunter survives with the mark armed
-  assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_seer' }, t0 + 30).ok, true);
-  assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_wolf', { actionType: 'confirm_done' }, t0 + 40).ok, true);
-  assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_seer', { actionType: 'confirm_done' }, t0 + 50).ok, true);
+  assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_seer' }, tCur + 10).ok, true);
+  assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_wolf', { actionType: 'confirm_done' }, tCur + 20).ok, true);
+  tCur = tickPhase(mgr, 'HUNT-PRIV');
+  assert.equal(mgr.submitNightAction('HUNT-PRIV', 'u_seer', { actionType: 'confirm_done' }, tCur + 10).ok, true);
+  tCur = tickPhase(mgr, 'HUNT-PRIV');
 
   assert.equal(mgr.getMatchState('HUNT-PRIV')!.phase, 'day_discussion');
   const markOf = (viewer: string) =>
-    mgr.getMatchViewForUser('HUNT-PRIV', viewer, t0 + 60)!.players.find((p) => p.id === 'u_hunter')?.hunterMarkId;
+    mgr.getMatchViewForUser('HUNT-PRIV', viewer, tCur + 10)!.players.find((p) => p.id === 'u_hunter')?.hunterMarkId;
   assert.equal(markOf('u_hunter'), 'u_host', 'Hunter sees their own mark');
   assert.equal(markOf('u_host'), undefined, 'Living villager must not see the mark');
   assert.equal(markOf('u_wolf'), undefined, 'Living wolf must not see the mark');
@@ -565,9 +611,10 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
   assert.deepEqual(ghostView.ghostNightState.wakingActorIds, ['u_doppel']);
   assert.equal(mgr.submitNightAction('GHOST-05', 'u_doppel', { actionType: 'doppelganger_pick', targetId: 'u_vil' }, t0 + 150).ok, true);
   assert.equal(mgr.submitNightAction('GHOST-05', 'u_doppel', { actionType: 'confirm_done' }, t0 + 200).ok, true);
+  let tCur = tickPhase(mgr, 'GHOST-05');
 
   // Step 1: Cupid
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 250)!;
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 50)!;
   assert.deepEqual(ghostView.ghostNightState?.wakingActorIds, ['u_cupid']);
   assert.equal(
     ghostView.ghostNightState?.skillCutscenes.some(
@@ -575,11 +622,12 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
     ),
     true
   );
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_cupid', { actionType: 'cupid_link', targetId: 'u_vil', secondTargetId: 'u_seer' }, t0 + 300).ok, true);
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_cupid', { actionType: 'confirm_done' }, t0 + 350).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_cupid', { actionType: 'cupid_link', targetId: 'u_vil', secondTargetId: 'u_seer' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_cupid', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'GHOST-05');
 
   // Step 2: Bodyguard shields u_seer
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 400)!;
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 50)!;
   assert.deepEqual(ghostView.ghostNightState?.wakingActorIds, ['u_guard']);
   assert.deepEqual(ghostView.ghostNightState?.liveActions.cupidLovers, ['u_vil', 'u_seer']);
   assert.equal(
@@ -588,11 +636,12 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
     ),
     true
   );
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_guard', { actionType: 'guard', targetId: 'u_seer' }, t0 + 450).ok, true);
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_guard', { actionType: 'confirm_done' }, t0 + 500).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_guard', { actionType: 'guard', targetId: 'u_seer' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_guard', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'GHOST-05');
 
   // Step 3: Werewolf bites u_vil
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 550)!;
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 50)!;
   assert.deepEqual(ghostView.ghostNightState?.wakingActorIds, ['u_wolf']);
   assert.equal(
     ghostView.ghostNightState?.skillCutscenes.some(
@@ -600,21 +649,22 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
     ),
     true
   );
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_vil' }, t0 + 600).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_vil' }, tCur + 100).ok, true);
 
   // Live mid-step check: Ghost sees wolfPackPicks & lethal dyingWolfVictimIds; living roles STILL get null!
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 620)!;
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 120)!;
   assert.equal(ghostView.ghostNightState?.wolfPackPicks.u_wolf?.targetId, 'u_vil');
   assert.deepEqual(ghostView.ghostNightState?.dyingWolfVictimIds, ['u_vil']);
-  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_vil', t0 + 620)!.ghostNightState, null);
-  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_wolf', t0 + 620)!.ghostNightState, null);
-  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_seer', t0 + 620)!.ghostNightState, null);
-  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_unknown_stranger', t0 + 620)!.ghostNightState, null);
+  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_vil', tCur + 120)!.ghostNightState, null);
+  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_wolf', tCur + 120)!.ghostNightState, null);
+  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_seer', tCur + 120)!.ghostNightState, null);
+  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_unknown_stranger', tCur + 120)!.ghostNightState, null);
 
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_wolf', { actionType: 'confirm_done' }, t0 + 650).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_wolf', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'GHOST-05');
 
   // Step 4: Witch heals u_vil AND poisons u_guard
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 700)!;
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 50)!;
   assert.deepEqual(ghostView.ghostNightState?.wakingActorIds, ['u_witch']);
   assert.equal(
     ghostView.ghostNightState?.skillCutscenes.some(
@@ -622,12 +672,13 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
     ),
     true
   );
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, t0 + 750).ok, true);
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_witch', { actionType: 'witch_poison', targetId: 'u_guard' }, t0 + 780).ok, true);
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_witch', { actionType: 'confirm_done' }, t0 + 800).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, tCur + 100).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_witch', { actionType: 'witch_poison', targetId: 'u_guard' }, tCur + 130).ok, true);
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_witch', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'GHOST-05');
 
   // Step 5: Seer inspects u_wolf -> Ghost immediately sees seerInspectionTonight & seer cutscene BEFORE confirm_done!
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 850)!;
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 50)!;
   assert.deepEqual(ghostView.ghostNightState?.wakingActorIds, ['u_seer']);
   assert.equal(
     ghostView.ghostNightState?.skillCutscenes.some(
@@ -643,8 +694,8 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
   );
   assert.equal(ghostView.ghostNightState?.seerInspectionTonight, null);
 
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf' }, t0 + 900).ok, true);
-  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 920)!;
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_seer', { actionType: 'seer_inspect', targetId: 'u_wolf' }, tCur + 100).ok, true);
+  ghostView = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur + 120)!;
   assert.deepEqual(ghostView.ghostNightState?.seerInspectionTonight, {
     seerId: 'u_seer',
     targetId: 'u_wolf',
@@ -656,21 +707,22 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
   assert.equal(seerCutscene.primaryTargetId, 'u_wolf');
   assert.equal(seerCutscene.seerIsWolf, true);
   // Living Seer still never receives ghostNightState
-  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_seer', t0 + 920)!.ghostNightState, null);
+  assert.equal(mgr.getMatchViewForUser('GHOST-05', 'u_seer', tCur + 120)!.ghostNightState, null);
 
-  // Seer confirms -> Dawn (day_discussion): ghostNightState becomes null during daytime, and Night 2 clears skillCutscenes!
-  assert.equal(mgr.submitNightAction('GHOST-05', 'u_seer', { actionType: 'confirm_done' }, t0 + 950).ok, true);
-  const dawnGhost = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', t0 + 950)!;
-  const newlyDeadGuard = mgr.getMatchViewForUser('GHOST-05', 'u_guard', t0 + 950)!;
+  // Seer confirms + tick -> Dawn (day_discussion): ghostNightState becomes null during daytime, and Night 2 clears skillCutscenes!
+  assert.equal(mgr.submitNightAction('GHOST-05', 'u_seer', { actionType: 'confirm_done' }, tCur + 150).ok, true);
+  tCur = tickPhase(mgr, 'GHOST-05');
+  const dawnGhost = mgr.getMatchViewForUser('GHOST-05', 'u_ghost', tCur)!;
+  const newlyDeadGuard = mgr.getMatchViewForUser('GHOST-05', 'u_guard', tCur)!;
   assert.equal(dawnGhost.phase, 'day_discussion');
   assert.equal(dawnGhost.ghostNightState, null);
   assert.equal(newlyDeadGuard.players.find((p) => p.id === 'u_guard')?.isAlive, false);
   assert.equal(newlyDeadGuard.ghostNightState, null);
 
-  // Advance Day 1 (discussion -> voting -> Night 2 with no lynch)
-  assert.equal(mgr.advancePhase('GHOST-05', 'u_ghost', t0 + 1500).ok, true);
-  assert.equal(mgr.advancePhase('GHOST-05', 'u_ghost', t0 + 2000).ok, true);
-  const night2GuardGhost = mgr.getMatchViewForUser('GHOST-05', 'u_guard', t0 + 2000)!;
+  // Advance Day 1 (discussion -> voting -> Night 2 with no lynch) via deadline ticks
+  tCur = tickPhase(mgr, 'GHOST-05');
+  tCur = tickPhase(mgr, 'GHOST-05');
+  const night2GuardGhost = mgr.getMatchViewForUser('GHOST-05', 'u_guard', tCur)!;
   assert.equal(night2GuardGhost.phase, 'night');
   assert.equal(night2GuardGhost.round, 2);
   assert.ok(night2GuardGhost.ghostNightState, 'Naturally killed player receives ghostNightState on Night 2');
@@ -709,20 +761,23 @@ test('Save-Preservation Invariant: werewolf skillCutscene NEVER overrides Bodygu
 
   assert.equal(mgr.submitNightAction('SAVE-BG', 'u_guard', { actionType: 'guard', targetId: 'u_vil' }, t0 + 100).ok, true);
   assert.equal(mgr.submitNightAction('SAVE-BG', 'u_guard', { actionType: 'confirm_done' }, t0 + 200).ok, true);
-  assert.equal(mgr.submitNightAction('SAVE-BG', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_vil' }, t0 + 300).ok, true);
-  assert.equal(mgr.submitNightAction('SAVE-BG', 'u_wolf', { actionType: 'confirm_done' }, t0 + 400).ok, true);
+  let tBg = tickPhase(mgr, 'SAVE-BG');
+  assert.equal(mgr.submitNightAction('SAVE-BG', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_vil' }, tBg + 100).ok, true);
+  assert.equal(mgr.submitNightAction('SAVE-BG', 'u_wolf', { actionType: 'confirm_done' }, tBg + 200).ok, true);
+  tBg = tickPhase(mgr, 'SAVE-BG');
 
   // During Witch step, Ghost sees BOTH bodyguard & werewolf cutscenes AND dyingWolfVictimIds is empty (blocked!)
-  const ghostMidBg = mgr.getMatchViewForUser('SAVE-BG', 'u_ghost', t0 + 450)!;
+  const ghostMidBg = mgr.getMatchViewForUser('SAVE-BG', 'u_ghost', tBg + 50)!;
   assert.equal(
     ghostMidBg.ghostNightState?.skillCutscenes.some((c) => c.kind === 'werewolf' && c.primaryTargetId === 'u_vil'),
     true
   );
   assert.deepEqual(ghostMidBg.ghostNightState?.dyingWolfVictimIds, []);
 
-  // Witch does nothing and confirms -> Dawn!
-  assert.equal(mgr.submitNightAction('SAVE-BG', 'u_witch', { actionType: 'confirm_done' }, t0 + 500).ok, true);
-  const vilAfterBg = mgr.getMatchViewForUser('SAVE-BG', 'u_vil', t0 + 500)!;
+  // Witch does nothing and confirms + tick -> Dawn!
+  assert.equal(mgr.submitNightAction('SAVE-BG', 'u_witch', { actionType: 'confirm_done' }, tBg + 100).ok, true);
+  tBg = tickPhase(mgr, 'SAVE-BG');
+  const vilAfterBg = mgr.getMatchViewForUser('SAVE-BG', 'u_vil', tBg)!;
   assert.equal(vilAfterBg.phase, 'day_discussion');
   assert.equal(vilAfterBg.players.find((p) => p.id === 'u_vil')?.isAlive, true);
   assert.equal(vilAfterBg.deathCinematic, null);
@@ -751,21 +806,24 @@ test('Save-Preservation Invariant: werewolf skillCutscene NEVER overrides Bodygu
 
   assert.equal(mgr.submitNightAction('SAVE-WT', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_vil' }, t0 + 100).ok, true);
   assert.equal(mgr.submitNightAction('SAVE-WT', 'u_wolf', { actionType: 'confirm_done' }, t0 + 200).ok, true);
+  let tWt = tickPhase(mgr, 'SAVE-WT');
 
   // Werewolf cutscene is recorded AND dyingWolfVictimIds shows u_vil before Witch heals
-  const ghostBeforeHeal = mgr.getMatchViewForUser('SAVE-WT', 'u_ghost', t0 + 250)!;
+  const ghostBeforeHeal = mgr.getMatchViewForUser('SAVE-WT', 'u_ghost', tWt + 50)!;
   assert.equal(
     ghostBeforeHeal.ghostNightState?.skillCutscenes.some((c) => c.kind === 'werewolf' && c.primaryTargetId === 'u_vil'),
     true
   );
   assert.deepEqual(ghostBeforeHeal.ghostNightState?.dyingWolfVictimIds, ['u_vil']);
 
-  // Witch heals u_vil and confirms; Seer confirms -> Dawn!
-  assert.equal(mgr.submitNightAction('SAVE-WT', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, t0 + 300).ok, true);
-  assert.equal(mgr.submitNightAction('SAVE-WT', 'u_witch', { actionType: 'confirm_done' }, t0 + 350).ok, true);
-  assert.equal(mgr.submitNightAction('SAVE-WT', 'u_seer', { actionType: 'confirm_done' }, t0 + 400).ok, true);
+  // Witch heals u_vil and confirms; Seer confirms -> Dawn via ticks!
+  assert.equal(mgr.submitNightAction('SAVE-WT', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, tWt + 100).ok, true);
+  assert.equal(mgr.submitNightAction('SAVE-WT', 'u_witch', { actionType: 'confirm_done' }, tWt + 150).ok, true);
+  tWt = tickPhase(mgr, 'SAVE-WT');
+  assert.equal(mgr.submitNightAction('SAVE-WT', 'u_seer', { actionType: 'confirm_done' }, tWt + 100).ok, true);
+  tWt = tickPhase(mgr, 'SAVE-WT');
 
-  const vilAfterHeal = mgr.getMatchViewForUser('SAVE-WT', 'u_vil', t0 + 400)!;
+  const vilAfterHeal = mgr.getMatchViewForUser('SAVE-WT', 'u_vil', tWt)!;
   assert.equal(vilAfterHeal.phase, 'day_discussion');
   assert.equal(vilAfterHeal.players.find((p) => p.id === 'u_vil')?.isAlive, true);
   assert.equal(vilAfterHeal.deathCinematic, null);
@@ -856,7 +914,7 @@ test('Bot night steps emit deduplicated skillCutscenes and pending Hunter cannot
   assert.equal(match.players.find((p) => p.id === bots[2])?.isAlive, false, 'Shielded mark still dies to the Hunter bullet');
 });
 
-test('Host cannot skip own unconfirmed Wolf step and stale expectedStepIndex is rejected', () => {
+test('U-2 & 2B: Host unilateral advancePhase is rejected in ALL phases and confirm_done locks action without jumping early', () => {
   const mgr = new RealtimeRoomManager();
   const t0 = 1_700_800_000_000;
   mgr.createOrJoinRoom('HOST-WOLF', { id: 'u_host', name: 'Host Sói', avatar: '🐺', elo: 1600 }, { villageSize: 4 });
@@ -876,27 +934,43 @@ test('Host cannot skip own unconfirmed Wolf step and stale expectedStepIndex is 
   const match = mgr.getMatchState('HOST-WOLF')!;
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'werewolf');
 
-  // Host tries to advance own unconfirmed Wolf turn -> rejected!
-  const skipOwn = mgr.advancePhase('HOST-WOLF', 'u_host', t0 + 100, match.nightStepIndex);
-  assert.equal(skipOwn.ok, false);
-  assert.equal(mgr.getMatchState('HOST-WOLF')!.nightStepIndex, 0);
+  // U-2: Host advancePhase rejected during night
+  assert.equal(mgr.advancePhase('HOST-WOLF', 'u_host', t0 + 100, match.nightStepIndex).ok, false);
+  assert.equal(match.nightStepIndex, 0);
 
-  // After confirming, all living humans confirmed -> auto-advances to step 1 (bot Witch)
+  // 2B: confirm_done locks player's step WITHOUT jumping to step 1 early; duplicate confirm_done is idempotent, changing pick is rejected
+  assert.equal(
+    mgr.submitNightAction('HOST-WOLF', 'u_host', { actionType: 'wolf_bite', targetId: bots[2] }, t0 + 150).ok,
+    true
+  );
   assert.equal(
     mgr.submitNightAction('HOST-WOLF', 'u_host', { actionType: 'confirm_done' }, t0 + 200).ok,
     true
   );
-  assert.equal(mgr.getMatchState('HOST-WOLF')!.nightStepIndex, 1);
+  assert.equal(match.nightStepIndex, 0, '2B: confirm_done must keep uniform timer without early jump');
+  assert.equal(
+    mgr.submitNightAction('HOST-WOLF', 'u_host', { actionType: 'confirm_done' }, t0 + 210).ok,
+    true,
+    '2B: duplicate confirm_done is idempotent'
+  );
+  assert.equal(
+    mgr.submitNightAction('HOST-WOLF', 'u_host', { actionType: 'wolf_bite', targetId: bots[1] }, t0 + 220).ok,
+    false,
+    '2B: actions after confirm_done are locked'
+  );
 
-  // Stale expectedStepIndex (0 instead of 1) -> rejected!
-  const staleAdv = mgr.advancePhase('HOST-WOLF', 'u_host', t0 + 250, 0);
-  assert.equal(staleAdv.ok, false);
-  assert.equal(mgr.getMatchState('HOST-WOLF')!.nightStepIndex, 1);
-
-  // Matching expectedStepIndex (1) advances cleanly
-  const validAdv = mgr.advancePhase('HOST-WOLF', 'u_host', t0 + 300, 1);
-  assert.equal(validAdv.ok, true);
-  assert.equal(mgr.getMatchState('HOST-WOLF')!.nightStepIndex, 2);
+  // Tick advances step 0 -> step 1 -> step 2 -> Dawn; Host advancePhase STILL rejected on bot steps, day_discussion, and day_voting
+  let tCur = tickPhase(mgr, 'HOST-WOLF');
+  assert.equal(match.nightStepIndex, 1);
+  assert.equal(mgr.advancePhase('HOST-WOLF', 'u_host', tCur + 10, 1).ok, false);
+  tCur = tickPhase(mgr, 'HOST-WOLF');
+  tCur = tickPhase(mgr, 'HOST-WOLF');
+  if (match.phase === 'day_discussion') {
+    assert.equal(mgr.advancePhase('HOST-WOLF', 'u_host', tCur + 10).ok, false);
+    assert.equal(mgr.submitDayReady('HOST-WOLF', 'u_host', true, tCur + 20).ok, true);
+    assert.equal(match.phase, 'day_voting');
+    assert.equal(mgr.advancePhase('HOST-WOLF', 'u_host', tCur + 30).ok, false);
+  }
 });
 
 test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on night death), day lynch never fires, and night steps have uniform duration', () => {
@@ -958,6 +1032,8 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
     mgr.submitNightAction('WAVE0-ONL', 'u_wolf', { actionType: 'confirm_done' }, clock + 100).ok,
     true
   );
+  clock = match.phaseEndsAt;
+  assert.equal(mgr.tickRoom('WAVE0-ONL', clock).changed, true);
 
   // Step 3: bot Seer -> uniform 17s
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'seer');
@@ -973,12 +1049,14 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   // Set a mark on u_hunter and lynch u_hunter during Day 1 -> marked target MUST survive!
   match.players.find((p) => p.id === 'u_hunter')!.hunterMarkId = 'u_wolf';
   clock += 100;
-  assert.equal(mgr.advancePhase('WAVE0-ONL', 'u_host', clock).ok, true); // -> day_voting
+  for (const uid of ['u_host', 'u_hunter', 'u_wolf']) {
+    assert.equal(mgr.submitDayReady('WAVE0-ONL', uid, true, clock).ok, true);
+  }
   assert.equal(match.phase, 'day_voting');
-  assert.equal(mgr.castVote('WAVE0-ONL', 'u_host', 'u_hunter').ok, true);
-  assert.equal(mgr.castVote('WAVE0-ONL', 'u_wolf', 'u_hunter').ok, true);
-  assert.equal(mgr.castVote('WAVE0-ONL', 'u_hunter', 'u_wolf').ok, true);
-  assert.equal(mgr.advancePhase('WAVE0-ONL', 'u_host', clock + 50).ok, true); // -> Dusk -> Night 2
+  assert.equal(mgr.castVote('WAVE0-ONL', 'u_host', 'u_hunter', clock + 20).ok, true);
+  assert.equal(mgr.castVote('WAVE0-ONL', 'u_wolf', 'u_hunter', clock + 20).ok, true);
+  assert.equal(mgr.castVote('WAVE0-ONL', 'u_hunter', 'u_wolf', clock + 20).ok, true);
+  clock = tickPhase(mgr, 'WAVE0-ONL'); // -> Dusk -> Night 2
 
   assert.equal(match.players.find((p) => p.id === 'u_hunter')?.isAlive, false);
   assert.equal(match.players.find((p) => p.id === 'u_wolf')?.isAlive, true, 'Lynching Hunter online must NOT shoot marked target');
@@ -1044,6 +1122,8 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   assert.equal(match.nightSchedule[0]?.key, 'werewolf');
   assert.equal(mgr.submitNightAction('LANG-ROOM', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_en' }, clock + 50).ok, true);
   assert.equal(mgr.submitNightAction('LANG-ROOM', 'u_wolf', { actionType: 'confirm_done' }, clock + 100).ok, true);
+  clock = match.phaseEndsAt;
+  assert.equal(mgr.tickRoom('LANG-ROOM', clock).changed, true);
 
   // Step 1: bot Seer -> tick to Dawn
   clock = match.phaseEndsAt;
@@ -1077,13 +1157,12 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   mgr.setParticipantLang('LANG-ROOM', 'u_en', 'en');
 
   // Advance to voting & tie/skip (no lynch) -> Dusk announcement localized per viewer
-  clock += 100;
-  assert.equal(mgr.advancePhase('LANG-ROOM', 'u_vi', clock).ok, true);
+  clock = tickPhase(mgr, 'LANG-ROOM');
   assert.equal(match.phase, 'day_voting');
-  assert.equal(mgr.advancePhase('LANG-ROOM', 'u_vi', clock + 100).ok, true);
+  clock = tickPhase(mgr, 'LANG-ROOM');
   assert.equal(match.phase, 'night');
-  const viDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_vi', clock + 110)!.announcement!;
-  const enDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_en', clock + 110)!.announcement!;
+  const viDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_vi', clock + 10)!.announcement!;
+  const enDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_en', clock + 10)!.announcement!;
   assert.match(viDusk.headline, /Hoàng hôn|không treo cổ|bình yên|Không ai|Hòa phiếu/i);
   assert.match(enDusk.headline, /Dusk|No Execution|Spared|Tie|Nobody|No one/i);
   assert.notEqual(viDusk.headline, enDusk.headline);
@@ -1118,8 +1197,10 @@ test('[Wave 4] Peaceful Dawn without deaths does NOT add extra +5000ms death cin
   // Bodyguard shields bots[1], Wolf bites bots[1] -> peaceful Dawn!
   assert.equal(mgr.submitNightAction('PEACE-DAWN', 'u_host', { actionType: 'guard', targetId: bots[1] }, clock + 10).ok, true);
   assert.equal(mgr.submitNightAction('PEACE-DAWN', 'u_host', { actionType: 'confirm_done' }, clock + 20).ok, true);
+  clock = tickPhase(mgr, 'PEACE-DAWN');
   assert.equal(mgr.submitNightAction('PEACE-DAWN', 'u_wolf', { actionType: 'wolf_bite', targetId: bots[1] }, clock + 30).ok, true);
   assert.equal(mgr.submitNightAction('PEACE-DAWN', 'u_wolf', { actionType: 'confirm_done' }, clock + 40).ok, true);
+  clock = tickPhase(mgr, 'PEACE-DAWN');
   clock = match.phaseEndsAt;
   assert.equal(mgr.tickRoom('PEACE-DAWN', clock).changed, true);
 
@@ -1266,7 +1347,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     );
     assert.equal(reconnView.phase, 'night');
 
-    // 5. Night 1 via WS: Wolf u2 bites u4 & confirms, Seer u3 inspects u2 & confirms -> Dawn
+    // 5. Night 1 via WS: Wolf u2 bites u4 & confirms (2B: timer tick advances), Seer u3 inspects u2 & confirms -> Dawn
     clients[1].send({
       type: 'room:night_action',
       code: 'W3LIVE',
@@ -1277,6 +1358,10 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       code: 'W3LIVE',
       action: { actionType: 'confirm_done' },
     });
+    await new Promise((r) => setTimeout(r, 80));
+    const w3Match = srv.roomManager.getMatchState('W3LIVE')!;
+    assert.equal(w3Match.nightStepIndex, 0, '2B: confirm_done must not jump night step before timer');
+    w3Match.phaseEndsAt = Date.now() - 1;
     await clients[2].waitFor(
       (m) => m.type === 'room:match_state' && (m.view as { currentNightStep?: { key: string } })?.currentNightStep?.key === 'seer'
     );
@@ -1290,6 +1375,8 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       code: 'W3LIVE',
       action: { actionType: 'confirm_done' },
     });
+    await new Promise((r) => setTimeout(r, 80));
+    w3Match.phaseEndsAt = Date.now() - 1;
     await clients[0].waitFor(
       (m) => m.type === 'room:match_state' && (m.view as { phase?: string })?.phase === 'day_discussion'
     );
@@ -1305,8 +1392,10 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     const rateLimited = await clients[0].waitFor((m) => m.type === 'error' && m.code === 'RATE_LIMITED');
     assert.equal(rateLimited.code, 'RATE_LIMITED');
 
-    // 7. Advance to day_voting -> concurrent votes lynch Wolf u2 -> Villagers win -> Rematch!
-    clients[0].send({ type: 'room:advance_phase', code: 'W3LIVE' });
+    // 7. 1A consensus room:day_ready -> day_voting -> unanimous concurrent votes shorten grace & lynch Wolf u2 -> Villagers win -> Rematch!
+    for (const c of [clients[0], clients[1], clients[2]]) {
+      c.send({ type: 'room:day_ready', code: 'W3LIVE', ready: true });
+    }
     await clients[0].waitFor(
       (m) => m.type === 'room:match_state' && (m.view as { phase?: string })?.phase === 'day_voting'
     );
@@ -1314,7 +1403,8 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     clients[2].send({ type: 'room:vote', code: 'W3LIVE', targetId: 'u2' });
     clients[1].send({ type: 'room:vote', code: 'W3LIVE', targetId: 'u1' });
     await new Promise((r) => setTimeout(r, 120));
-    clients[0].send({ type: 'room:advance_phase', code: 'W3LIVE' });
+    assert.ok(w3Match.phaseEndsAt <= Date.now() + 1600, '1A: unanimous votes must shorten phaseEndsAt to <= now + 1500ms');
+    w3Match.phaseEndsAt = Date.now() - 1;
     const overMsg = await clients[0].waitFor(
       (m) => m.type === 'room:match_state' && (m.view as { phase?: string })?.phase === 'game_over'
     );
@@ -1500,7 +1590,9 @@ test('WS relay: living voice blocked at night, stop-moving pose is never throttl
     const last = [...cl[1].messages].reverse().find((m) => m.type === 'room:pose') as { pose: { x: number; isRoaming: boolean } } | undefined;
     assert.deepEqual(last && { x: last.pose.x, isRoaming: last.pose.isRoaming }, { x: 2.3, isRoaming: false });
 
-    // Day voice now flows.
+    // Day voice now flows once living players join voice in daytime (C-1 blocked night voice_join).
+    for (const c of [cl[0], cl[3]]) c.send({ type: 'room:voice_join', code: 'RELAY', channel: 'living' });
+    await pause(100);
     cl[0].send({ type: 'room:voice_signal', code: 'RELAY', targetUserId: 'rd', signal: { sdp: 'y' } });
     await cl[3].waitFor((m) => m.type === 'room:voice_signal', 1500);
 
@@ -1640,32 +1732,33 @@ test('wolfPupFrenzy is hidden from living villagers and Witch rejects self-poiso
     mgr.submitNightAction('PUP-1', 'u_wolf', { actionType: 'confirm_done' }, t0 + 200).ok,
     true
   );
+  const tWitch = tickPhase(mgr, 'PUP-1');
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'witch');
 
   // Self-poison must be rejected
   assert.equal(
-    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_witch' }, t0 + 300).ok,
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_witch' }, tWitch + 100).ok,
     false
   );
   // Heal + poison on the same target must be rejected in both directions
   assert.equal(
-    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, t0 + 400).ok,
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, tWitch + 200).ok,
     true
   );
   assert.equal(
-    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, t0 + 500).ok,
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, tWitch + 300).ok,
     false
   );
   assert.equal(
-    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: null }, t0 + 600).ok,
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: null }, tWitch + 400).ok,
     true
   );
   assert.equal(
-    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, t0 + 700).ok,
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, tWitch + 500).ok,
     true
   );
   assert.equal(
-    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, t0 + 800).ok,
+    mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_heal', targetId: 'u_vil' }, tWitch + 600).ok,
     false
   );
 });
@@ -1701,4 +1794,81 @@ test('dead bot Seer inspection does not leak wolf identity into knownWolfIdsByBo
   mgr.tickRoom('DSEER-1', mgr.getMatchState('DSEER-1')!.phaseEndsAt + 10);
   assert.equal(match.players.find((p) => p.id === botSeerId)?.isAlive, false);
   assert.deepEqual(match.knownWolfIdsByBotSeer, []);
+});
+
+test('C-3 Bodyguard protectedLastNight hidden from self, H-9 self-vote rejected, 1A unanimous vote grace & clear-vote restore', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_702_000_000_000;
+  mgr.createOrJoinRoom(
+    'SEC-C3',
+    { id: 'u_guard', name: 'Guard', avatar: '🛡️', elo: 1500 },
+    { villageSize: 5, timerConfig: { nightActionSec: 15, dayDiscussSec: 40, dayVoteSec: 30 } }
+  );
+  mgr.createOrJoinRoom('SEC-C3', { id: 'u_wolf', name: 'Wolf', avatar: '🐺', elo: 1500 });
+  mgr.createOrJoinRoom('SEC-C3', { id: 'u_vil', name: 'ProtectedVil', avatar: '🧑‍🌾', elo: 1500 });
+  mgr.createOrJoinRoom('SEC-C3', { id: 'u_dead', name: 'Victim', avatar: '👻', elo: 1500 });
+  mgr.createOrJoinRoom('SEC-C3', { id: 'u_seer', name: 'Seer', avatar: '🔮', elo: 1500 });
+
+  assert.equal(
+    mgr.startMatch('SEC-C3', 'u_guard', {
+      now: t0,
+      customRoles: {
+        u_guard: 'bodyguard',
+        u_wolf: 'werewolf',
+        u_vil: 'villager',
+        u_dead: 'villager',
+        u_seer: 'seer',
+      },
+    }).ok,
+    true
+  );
+
+  // Night 1: Bodyguard shields u_vil; Wolf kills u_dead; Seer skips -> Dawn
+  assert.equal(mgr.submitNightAction('SEC-C3', 'u_guard', { actionType: 'guard', targetId: 'u_vil' }, t0 + 10).ok, true);
+  let tCur = tickPhase(mgr, 'SEC-C3');
+  assert.equal(mgr.submitNightAction('SEC-C3', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_dead' }, tCur + 10).ok, true);
+  tCur = tickPhase(mgr, 'SEC-C3');
+  tCur = tickPhase(mgr, 'SEC-C3');
+  assert.equal(mgr.getMatchState('SEC-C3')?.phase, 'day_discussion');
+
+  // C-3: protectedLastNight MUST be hidden from the protected player themselves (u_vil), visible to Bodyguard & dead Ghost!
+  const selfView = mgr.getMatchViewForUser('SEC-C3', 'u_vil', tCur + 10)!;
+  const guardView = mgr.getMatchViewForUser('SEC-C3', 'u_guard', tCur + 10)!;
+  const ghostView = mgr.getMatchViewForUser('SEC-C3', 'u_dead', tCur + 10)!;
+  assert.equal(selfView.players.find((p) => p.id === 'u_vil')?.protectedLastNight, undefined, 'C-3: protectedLastNight must be hidden from self');
+  assert.equal(guardView.players.find((p) => p.id === 'u_vil')?.protectedLastNight, true, 'C-3: living Bodyguard sees protectedLastNight');
+  assert.equal(ghostView.players.find((p) => p.id === 'u_vil')?.protectedLastNight, true, 'C-3: dead Ghost sees protectedLastNight');
+
+  // 1A: partial day_ready does not transition; 100% connected living humans transitions immediately
+  assert.equal(mgr.submitDayReady('SEC-C3', 'u_guard', true, tCur + 20).ok, true);
+  assert.equal(mgr.submitDayReady('SEC-C3', 'u_wolf', true, tCur + 20).ok, true);
+  assert.equal(mgr.submitDayReady('SEC-C3', 'u_vil', true, tCur + 20).ok, true);
+  assert.equal(mgr.getMatchState('SEC-C3')?.phase, 'day_discussion');
+  const midView = mgr.getMatchViewForUser('SEC-C3', 'u_guard', tCur + 25)!;
+  assert.equal(midView.dayReadyUserIds.length, 3);
+  assert.equal(midView.dayReadyRequiredCount, 4);
+  const lastReady = mgr.submitDayReady('SEC-C3', 'u_seer', true, tCur + 30);
+  assert.equal(lastReady.ok, true);
+  if (lastReady.ok) assert.equal(lastReady.transitioned, true);
+  const match = mgr.getMatchState('SEC-C3')!;
+  assert.equal(match.phase, 'day_voting');
+  const baseVotingEndsAt = match.phaseEndsAt;
+  assert.ok(baseVotingEndsAt >= tCur + 30 + 29_000);
+
+  // H-9: self-vote rejected
+  assert.equal(mgr.castVote('SEC-C3', 'u_guard', 'u_guard', tCur + 100).ok, false);
+
+  // 1A: unanimous votes shorten phaseEndsAt to now + 1500; clearing a vote restores baseVotingEndsAt!
+  assert.equal(mgr.castVote('SEC-C3', 'u_guard', 'u_wolf', tCur + 100).ok, true);
+  assert.equal(mgr.castVote('SEC-C3', 'u_vil', 'u_wolf', tCur + 100).ok, true);
+  assert.equal(mgr.castVote('SEC-C3', 'u_seer', 'u_wolf', tCur + 100).ok, true);
+  assert.equal(match.phaseEndsAt, baseVotingEndsAt, 'Not unanimous yet');
+  assert.equal(mgr.castVote('SEC-C3', 'u_wolf', 'u_guard', tCur + 200).ok, true);
+  assert.equal(match.phaseEndsAt, tCur + 200 + 1500, '1A: unanimous vote must shorten to now + 1500ms');
+  assert.equal(mgr.getMatchViewForUser('SEC-C3', 'u_guard', tCur + 210)!.dayVotedHumanCount, 4);
+
+  // Clearing u_seer's vote restores original base deadline
+  assert.equal(mgr.castVote('SEC-C3', 'u_seer', '', tCur + 300).ok, true);
+  assert.equal(match.phaseEndsAt, baseVotingEndsAt, '1A: clearing vote must restore dayVotingBaseEndsAt');
+  assert.equal(mgr.getMatchViewForUser('SEC-C3', 'u_guard', tCur + 310)!.dayVotedHumanCount, 3);
 });

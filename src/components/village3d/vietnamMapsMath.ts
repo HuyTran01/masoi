@@ -135,9 +135,13 @@ export function sampleCauVangBaseTerrain(x: number, z: number): number {
   return h;
 }
 
-export function sampleCauVangWalkHeight(x: number, z: number): number {
+export function sampleCauVangWalkHeight(x: number, z: number, currentY?: number): number {
   const bridge = queryCauVangBridgeSurface(x, z);
   if (bridge.onBridge) {
+    // Prevent players beneath the bridge gorge from snapping +20m upward onto the deck
+    if (currentY !== undefined && bridge.deckY - currentY > 2.2) {
+      return sampleCauVangBaseTerrain(x, z);
+    }
     return bridge.deckY;
   }
   return sampleCauVangBaseTerrain(x, z);
@@ -458,8 +462,13 @@ export function sampleWaterSurfaceY(
   return null;
 }
 
-export function sampleVietnameseWalkHeight(x: number, z: number, biome: AgrouMapBiome): number {
-  if (biome === 'cau_vang') return sampleCauVangWalkHeight(x, z);
+export function sampleVietnameseWalkHeight(
+  x: number,
+  z: number,
+  biome: AgrouMapBiome,
+  currentY?: number
+): number {
+  if (biome === 'cau_vang') return sampleCauVangWalkHeight(x, z, currentY);
   if (biome === 'ha_long') return sampleHaLongWalkHeight(x, z);
   if (biome === 'son_doong') return sampleSonDoongTerrain(x, z);
   if (biome === 'hoi_an') return sampleHoiAnWalkHeight(x, z);
@@ -554,6 +563,51 @@ export function buildCauVangObstacles(): EnvObstacle[] {
   obs.push({ kind: 'obb', x: -13.2, z: -12.0, hx: 3.2, hz: 0.38, rotY: 0.52, baseY: -1.0, topY: 10.0 });
   obs.push({ kind: 'obb', x: 13.2, z: -12.0, hx: 3.2, hz: 0.38, rotY: -0.52, baseY: -1.0, topY: 10.0 });
 
+  // 5b. Diagonal E/W outer cliff flank barriers closing the gap between cliff ring (r=34.5) and bridge outer rail
+  obs.push({ kind: 'obb', x: -28.2, z: -4.6, hx: 6.3, hz: 0.45, rotY: 0.194, baseY: -2.0, topY: 10.0 });
+  obs.push({ kind: 'obb', x: 28.2, z: -4.6, hx: 6.3, hz: 0.45, rotY: -0.194, baseY: -2.0, topY: 10.0 });
+  // Inner gorge lip connectors bridging wing parapets to inner bridge entrance rails (clear of deck)
+  obs.push({ kind: 'obb', x: -16.3, z: -8.75, hx: 0.32, hz: 1.85, rotY: 0.18, baseY: -1.0, topY: 10.0 });
+  obs.push({ kind: 'obb', x: 16.3, z: -8.75, hx: 0.32, hz: 1.85, rotY: -0.18, baseY: -1.0, topY: 10.0 });
+
+  // 6. Giant Stone Hands (under-deck palm/forearm stays strictly below deckY; outer fingers & inner thumb clear of bridge deck)
+  const stoneHands: Array<{ t: number; side: -1 | 1 }> = [
+    { t: 0.37, side: -1 },
+    { t: 0.63, side: 1 },
+  ];
+  for (const { t, side } of stoneHands) {
+    const pt = getCauVangBridgePoint(t);
+    const radialAng = Math.atan2(pt.radialZ, pt.radialX);
+    // Under-deck palm/wrist mass (never blocks bridge deck at pt.y)
+    obs.push({ kind: 'circle', x: pt.x, z: pt.z, r: 4.1, baseY: -22.0, topY: pt.y - 1.05 });
+    // Outer 4 colossal fingers rising outside the outer bridge railing
+    const outerR = CAU_VANG_BRIDGE.radius + 4.4;
+    obs.push({
+      kind: 'obb',
+      x: CAU_VANG_BRIDGE.centerX + pt.radialX * outerR,
+      z: CAU_VANG_BRIDGE.centerZ + pt.radialZ * outerR,
+      hx: 0.95,
+      hz: 4.2,
+      rotY: -radialAng,
+      baseY: pt.y - 2.5,
+      topY: pt.y + 9.5,
+    });
+    // Inner giant stone thumb positioned inward of inner railing (r ≈ 18m from origin, clear of seat circle & deck)
+    const thumbX = pt.x + side * 3.25 * pt.radialZ - 4.18 * pt.radialX;
+    const thumbZ = pt.z - side * 3.25 * pt.radialX - 4.18 * pt.radialZ;
+    obs.push({
+      kind: 'circle',
+      x: thumbX,
+      z: thumbZ,
+      r: 1.15,
+      baseY: pt.y - 2.5,
+      topY: pt.y + 7.2,
+    });
+  }
+
+  // 7. Ga Marseille Cable Car Station hall + stone podium on South-West terrace
+  obs.push({ kind: 'obb', x: -15.5, z: 36.5, hx: 9.8, hz: 5.6, rotY: 0.22, baseY: -6.0, topY: 13.0 });
+
   return obs;
 }
 
@@ -593,6 +647,8 @@ export function buildHaLongObstacles(): EnvObstacle[] {
   obs.push({ kind: 'circle', x: 27.5, z: -30.5, r: 4.8, baseY: -3.0, topY: 26.0 });
   obs.push({ kind: 'circle', x: -32.0, z: -8.0, r: 4.5, baseY: -3.0, topY: 24.0 });
   obs.push({ kind: 'circle', x: 33.5, z: 4.5, r: 4.4, baseY: -3.0, topY: 24.0 });
+  // Đảo Ti Tốp iconic beach karst island on South-West bay (inner edge ~26.8m, clear of campfire circle)
+  obs.push({ kind: 'circle', x: -28.0, z: 34.0, r: 17.2, baseY: -3.0, topY: 28.0 });
 
   return obs;
 }
@@ -662,16 +718,17 @@ export function buildHoiAnObstacles(): EnvObstacle[] {
   const obs: EnvObstacle[] = [];
 
   // 1. Low Carved Stone Hoài River Embankment Curbs (topY = 0.44m -> blocks casual walk into water,
-  //    but you CAN JUMP OVER IT to dive into the lantern-lit Hoài River and SWIM!)
+  //    with 2m-wide low carved stone boat-landing steps at x = -8.5 & +8.5 [topY = 0.08m] so swimmers climb out effortlessly!)
   // South bank (z = -13.8): leaves Chùa Cầu ([-2.35, +2.35]) and East Bridge ([+16.1, +19.9]) completely open!
-  obs.push({ kind: 'obb', x: -19.2, z: -13.8, hx: 16.5, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-  obs.push({ kind: 'obb', x: 9.2, z: -13.8, hx: 6.6, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-  obs.push({ kind: 'obb', x: 28.5, z: -13.8, hx: 8.3, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-
-  // North bank (z = -21.4): low stone curb you can jump over or swim up onto!
-  obs.push({ kind: 'obb', x: -19.2, z: -21.4, hx: 16.5, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-  obs.push({ kind: 'obb', x: 9.2, z: -21.4, hx: 6.6, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-  obs.push({ kind: 'obb', x: 28.5, z: -21.4, hx: 8.3, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+  for (const bankZ of [-13.8, -21.4]) {
+    obs.push({ kind: 'obb', x: -22.6, z: bankZ, hx: 13.1, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: -8.5, z: bankZ, hx: 1.0, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.08 });
+    obs.push({ kind: 'obb', x: -5.1, z: bankZ, hx: 2.4, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: 5.05, z: bankZ, hx: 2.45, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: 8.5, z: bankZ, hx: 1.0, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.08 });
+    obs.push({ kind: 'obb', x: 12.65, z: bankZ, hx: 3.15, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: 28.5, z: bankZ, hx: 8.3, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+  }
 
   // 2. Chùa Cầu (Lai Viễn Kiều) solid wooden side walls & roof pillars (walkable interior width 4.4m!)
   obs.push({ kind: 'obb', x: -2.55, z: -17.6, hx: 0.32, hz: 5.2, rotY: 0, baseY: -0.5, topY: 5.2 });

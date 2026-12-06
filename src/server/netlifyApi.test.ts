@@ -451,10 +451,16 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
     true
   );
 
-  // Kill u_ghost on Night 1 -> Dawn (day_discussion)
+  const vilSecret = seedMgr.getOrIssuePlayerSecret('NET-PROP', 'u_vil');
+
+  // Kill u_ghost on Night 1 -> Dawn (day_discussion) via deadline ticks (2B)
   assert.equal(seedMgr.submitNightAction('NET-PROP', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_ghost' }, now).ok, true);
   assert.equal(seedMgr.submitNightAction('NET-PROP', 'u_wolf', { actionType: 'confirm_done' }, now).ok, true);
-  assert.equal(seedMgr.submitNightAction('NET-PROP', 'u_seer', { actionType: 'confirm_done' }, now).ok, true);
+  let tCur = seedMgr.getMatchState('NET-PROP')!.phaseEndsAt + 1;
+  seedMgr.tickRoom('NET-PROP', tCur);
+  assert.equal(seedMgr.submitNightAction('NET-PROP', 'u_seer', { actionType: 'confirm_done' }, tCur).ok, true);
+  tCur = seedMgr.getMatchState('NET-PROP')!.phaseEndsAt + 1;
+  seedMgr.tickRoom('NET-PROP', tCur);
   assert.equal(seedMgr.getMatchState('NET-PROP')?.phase, 'day_discussion');
 
   await store.setJSON('rooms/NET-PROP/state', seedMgr.exportSnapshot('NET-PROP'));
@@ -469,7 +475,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
         event: { id: 'p_ghost_day', propType: 'tomato', targetPlayerId: 'u_wolf' },
       },
     }),
-    { now }
+    { now: tCur }
   );
   assert.equal(ghostDayProp.status, 403);
   assert.equal((await ghostDayProp.json()).ok, false);
@@ -485,7 +491,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
         event: { id: 'p_hit_dead', propType: 'rose', targetPlayerId: 'u_ghost' },
       },
     }),
-    { now }
+    { now: tCur }
   );
   assert.equal(hitDeadProp.status, 403);
 
@@ -498,7 +504,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
         event: { id: 'p_self', propType: 'egg', targetPlayerId: 'u_host' },
       },
     }),
-    { now }
+    { now: tCur }
   );
   assert.equal(selfProp.status, 403);
   assert.equal(mutatedEvents.length, 0);
@@ -513,7 +519,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
         event: { id: 'p_day_ok', propType: 'rose', targetPlayerId: 'u_seer' },
       },
     }),
-    { now }
+    { now: tCur }
   );
   assert.equal(okDayProp.status, 200);
   const okDayBody = await okDayProp.json();
@@ -521,7 +527,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
   assert.equal(okDayBody.recentProps.some((e: { id: string }) => e.id === 'p_day_ok'), true);
   assert.deepEqual(mutatedEvents, [{ code: 'NET-PROP', kind: 'prop' }]);
 
-  // 4. Advance to Day Voting: living -> living succeeds (200), dead Ghost still blocked (403)
+  // 4. Host unilateral advance_phase rejected (U-2); 100% living consensus day_ready moves to Day Voting (1A)
   assert.equal(
     (
       await router.handleRequest(
@@ -529,11 +535,40 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
           headers: { 'x-room-player-secret': hostSecret },
           body: { userId: 'u_host', action: 'advance_phase' },
         }),
-        { now: now + 100 }
+        { now: tCur + 100 }
       )
     ).status,
-    200
+    400
   );
+  for (const [uid, secret] of [
+    ['u_host', hostSecret],
+    ['u_wolf', wolfSecret],
+    ['u_seer', seerSecret],
+    ['u_vil', vilSecret],
+  ] as const) {
+    assert.equal(
+      (
+        await router.handleRequest(
+          req('/api/rooms/NET-PROP/action', {
+            headers: { 'x-room-player-secret': secret },
+            body: { userId: uid, action: 'day_ready', ready: true },
+          }),
+          { now: tCur + 120 }
+        )
+      ).status,
+      200
+    );
+  }
+  const voteStateCheck = await (
+    await router.handleRequest(
+      req('/api/rooms/NET-PROP/state?userId=u_host', {
+        headers: { 'x-room-player-secret': hostSecret },
+      }),
+      { now: tCur + 130 }
+    )
+  ).json();
+  assert.equal(voteStateCheck.matchView.phase, 'day_voting');
+
   assert.equal(
     (
       await router.handleRequest(
@@ -545,7 +580,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
             event: { id: 'p_ghost_vote', propType: 'water', targetPlayerId: 'u_wolf' },
           },
         }),
-        { now: now + 150 }
+        { now: tCur + 150 }
       )
     ).status,
     403
@@ -561,26 +596,24 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
             event: { id: 'p_vote_ok', propType: 'water', targetPlayerId: 'u_host' },
           },
         }),
-        { now: now + 200 }
+        { now: tCur + 200 }
       )
     ).status,
     200
   );
 
-  // 5. Advance to Night 2: both dead Ghost and living player blocked from props (403),
+  // 5. Advance to Night 2 via lazy voting deadline tick: both dead Ghost and living player blocked from props (403),
   // AND Netlify HTTP /state serves omniscient ghostNightState ONLY to u_ghost (null to living u_host/u_seer/u_wolf)!
-  assert.equal(
-    (
-      await router.handleRequest(
-        req('/api/rooms/NET-PROP/action', {
-          headers: { 'x-room-player-secret': hostSecret },
-          body: { userId: 'u_host', action: 'advance_phase' },
-        }),
-        { now: now + 300 }
-      )
-    ).status,
-    200
-  );
+  const tNight2 = voteStateCheck.matchView.phaseEndsAt + 10;
+  const night2State = await (
+    await router.handleRequest(
+      req('/api/rooms/NET-PROP/state?userId=u_host', {
+        headers: { 'x-room-player-secret': hostSecret },
+      }),
+      { now: tNight2 }
+    )
+  ).json();
+  assert.equal(night2State.matchView.phase, 'night');
 
   const countBeforeNightProps = mutatedEvents.length;
   assert.equal(
@@ -594,7 +627,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
             event: { id: 'p_ghost_night', propType: 'tomato', targetPlayerId: 'u_wolf' },
           },
         }),
-        { now: now + 350 }
+        { now: tNight2 + 50 }
       )
     ).status,
     403
@@ -610,14 +643,14 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
             event: { id: 'p_living_night', propType: 'tomato', targetPlayerId: 'u_seer' },
           },
         }),
-        { now: now + 360 }
+        { now: tNight2 + 60 }
       )
     ).status,
     403
   );
   assert.equal(mutatedEvents.length, countBeforeNightProps);
 
-  // Wolf picks u_vil and confirms over HTTP -> Ghost /state receives skillCutscenes, living players get null!
+  // Wolf picks u_vil and confirms over HTTP -> after step 0 timer expires, Ghost /state receives skillCutscenes, living players get null!
   assert.equal(
     (
       await router.handleRequest(
@@ -625,7 +658,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
           headers: { 'x-room-player-secret': wolfSecret },
           body: { userId: 'u_wolf', action: 'night_action', actionType: 'wolf_bite', targetId: 'u_vil' },
         }),
-        { now: now + 400 }
+        { now: tNight2 + 100 }
       )
     ).status,
     200
@@ -637,18 +670,19 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
           headers: { 'x-room-player-secret': wolfSecret },
           body: { userId: 'u_wolf', action: 'night_action', actionType: 'confirm_done' },
         }),
-        { now: now + 450 }
+        { now: tNight2 + 150 }
       )
     ).status,
     200
   );
 
+  const tAfterWolfStep = night2State.matchView.phaseEndsAt + 10;
   const ghostStateBody = await (
     await router.handleRequest(
       req('/api/rooms/NET-PROP/state?userId=u_ghost', {
         headers: { 'x-room-player-secret': ghostSecret },
       }),
-      { now: now + 500 }
+      { now: tAfterWolfStep }
     )
   ).json();
   const livingStateBody = await (
@@ -656,7 +690,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
       req('/api/rooms/NET-PROP/state?userId=u_host', {
         headers: { 'x-room-player-secret': hostSecret },
       }),
-      { now: now + 500 }
+      { now: tAfterWolfStep }
     )
   ).json();
 

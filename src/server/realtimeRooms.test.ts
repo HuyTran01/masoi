@@ -256,10 +256,15 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
   assert.equal(nightLivingProp.ok, false);
   assert.equal(mgr.getRecentProps('PROP-SEC').length, 0);
 
-  // Kill u_victim on Night 1 -> Dawn (day_discussion)
+  // Kill u_victim on Night 1 -> Dawn (day_discussion) via uniform timer tick (2B)
   assert.equal(mgr.submitNightAction('PROP-SEC', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_victim' }, t0 + 200).ok, true);
   assert.equal(mgr.submitNightAction('PROP-SEC', 'u_wolf', { actionType: 'confirm_done' }, t0 + 250).ok, true);
-  assert.equal(mgr.submitNightAction('PROP-SEC', 'u_seer', { actionType: 'confirm_done' }, t0 + 300).ok, true);
+  assert.equal(mgr.getMatchState('PROP-SEC')?.nightStepIndex, 0, '2B: confirm_done must not jump night step early');
+  let tCur = mgr.getMatchState('PROP-SEC')!.phaseEndsAt + 1;
+  mgr.tickRoom('PROP-SEC', tCur);
+  assert.equal(mgr.submitNightAction('PROP-SEC', 'u_seer', { actionType: 'confirm_done' }, tCur + 50).ok, true);
+  tCur = mgr.getMatchState('PROP-SEC')!.phaseEndsAt + 1;
+  mgr.tickRoom('PROP-SEC', tCur);
   assert.equal(mgr.getMatchState('PROP-SEC')?.phase, 'day_discussion');
 
   // Day Discussion: dead Ghost MUST NOT throw props
@@ -269,7 +274,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'tomato',
       fromPlayerId: 'u_victim',
       targetPlayerId: 'u_wolf',
-      timestamp: t0 + 400,
+      timestamp: tCur + 100,
     }).ok,
     false
   );
@@ -281,7 +286,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'rose',
       fromPlayerId: 'u_host',
       targetPlayerId: 'u_victim',
-      timestamp: t0 + 410,
+      timestamp: tCur + 110,
     }).ok,
     false
   );
@@ -291,7 +296,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'egg',
       fromPlayerId: 'u_host',
       targetPlayerId: 'u_host',
-      timestamp: t0 + 420,
+      timestamp: tCur + 120,
     }).ok,
     false
   );
@@ -303,13 +308,16 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'rose',
       fromPlayerId: 'u_host',
       targetPlayerId: 'u_seer',
-      timestamp: t0 + 430,
+      timestamp: tCur + 130,
     }).ok,
     true
   );
 
-  // Day Voting: dead Ghost rejected, living -> living succeeds
-  assert.equal(mgr.advancePhase('PROP-SEC', 'u_host', t0 + 500).ok, true);
+  // Day Voting: Host unilateral skip is rejected (U-2); 100% living consensus day_ready transitions (1A)
+  assert.equal(mgr.advancePhase('PROP-SEC', 'u_host', tCur + 200).ok, false);
+  for (const uid of ['u_host', 'u_wolf', 'u_seer', 'u_vil']) {
+    assert.equal(mgr.submitDayReady('PROP-SEC', uid, true, tCur + 200).ok, true);
+  }
   assert.equal(mgr.getMatchState('PROP-SEC')?.phase, 'day_voting');
 
   assert.equal(
@@ -318,7 +326,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'water',
       fromPlayerId: 'u_victim',
       targetPlayerId: 'u_wolf',
-      timestamp: t0 + 510,
+      timestamp: tCur + 210,
     }).ok,
     false
   );
@@ -328,13 +336,14 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'water',
       fromPlayerId: 'u_seer',
       targetPlayerId: 'u_host',
-      timestamp: t0 + 520,
+      timestamp: tCur + 220,
     }).ok,
     true
   );
 
-  // Advance to Night 2: dead Ghost and living players BOTH rejected during Night
-  assert.equal(mgr.advancePhase('PROP-SEC', 'u_host', t0 + 600).ok, true);
+  // Advance to Night 2 via voting deadline tick: dead Ghost and living players BOTH rejected during Night
+  tCur = mgr.getMatchState('PROP-SEC')!.phaseEndsAt + 1;
+  mgr.tickRoom('PROP-SEC', tCur);
   assert.equal(mgr.getMatchState('PROP-SEC')?.phase, 'night');
   assert.equal(
     mgr.recordProp('PROP-SEC', {
@@ -342,7 +351,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'tomato',
       fromPlayerId: 'u_victim',
       targetPlayerId: 'u_host',
-      timestamp: t0 + 610,
+      timestamp: tCur + 10,
     }).ok,
     false
   );
@@ -352,7 +361,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
       propType: 'tomato',
       fromPlayerId: 'u_host',
       targetPlayerId: 'u_seer',
-      timestamp: t0 + 620,
+      timestamp: tCur + 20,
     }).ok,
     false
   );
@@ -388,34 +397,39 @@ test('3D pose sync clamps coordinates, enforces authoritative isGhost, and hides
     true
   );
 
-  // Kill u_ghost1 on Night 1 -> Dawn
+  // Kill u_ghost1 on Night 1 -> Dawn via timer ticks (2B)
   mgr.submitNightAction('POSE-1', 'u_wolf', { actionType: 'wolf_bite', targetId: 'u_ghost1' }, t0 + 100);
   mgr.submitNightAction('POSE-1', 'u_wolf', { actionType: 'confirm_done' }, t0 + 120);
-  mgr.submitNightAction('POSE-1', 'u_seer', { actionType: 'confirm_done' }, t0 + 150);
+  let tCur = mgr.getMatchState('POSE-1')!.phaseEndsAt + 1;
+  mgr.tickRoom('POSE-1', tCur);
+  mgr.submitNightAction('POSE-1', 'u_seer', { actionType: 'confirm_done' }, tCur + 50);
+  tCur = mgr.getMatchState('POSE-1')!.phaseEndsAt + 1;
+  mgr.tickRoom('POSE-1', tCur);
   assert.equal(mgr.getMatchState('POSE-1')?.phase, 'day_discussion');
 
-  // Living player updates pose with out-of-bounds coordinates -> clamped safely
+  // Living player updates pose with out-of-bounds coordinates -> clamped safely to [-52, 52] (M-2)
   const livingPoseRes = mgr.updatePlayerPose(
     'POSE-1',
     'u_host',
     { x: 999, y: -50, z: -999, yaw: 1.2, stance: 'standing', isRoaming: true, isGhost: true },
-    t0 + 200
+    tCur + 200
   );
   assert.equal(livingPoseRes.ok, true);
   if (livingPoseRes.ok) {
-    assert.equal(livingPoseRes.pose.x, 30);
-    assert.equal(livingPoseRes.pose.z, -30);
+    assert.equal(livingPoseRes.pose.x, 52);
+    assert.equal(livingPoseRes.pose.z, -52);
     assert.equal(livingPoseRes.pose.y, -4);
     // Authoritative server forces isGhost=false for living player
     assert.equal(livingPoseRes.pose.isGhost, false);
   }
+  assert.equal(mgr.getPlayerPose('POSE-1', 'u_host', tCur + 210)?.x, 52);
 
   // Dead player tries to spoof isGhost=false -> server forces isGhost=true
   const ghostPoseRes = mgr.updatePlayerPose(
     'POSE-1',
     'u_ghost1',
     { x: 4.5, y: 3.2, z: -2.1, yaw: 0.5, stance: 'ghost', isGhost: false },
-    t0 + 250
+    tCur + 250
   );
   assert.equal(ghostPoseRes.ok, true);
   if (ghostPoseRes.ok) {
@@ -424,13 +438,13 @@ test('3D pose sync clamps coordinates, enforces authoritative isGhost, and hides
 
   // Living viewer MUST NOT see dead ghost poses
   assert.equal(mgr.canViewerSeeGhosts('POSE-1', 'u_seer'), false);
-  const livingViewPoses = mgr.getPlayerPosesForViewer('POSE-1', 'u_seer', t0 + 300);
+  const livingViewPoses = mgr.getPlayerPosesForViewer('POSE-1', 'u_seer', tCur + 300);
   assert.ok(livingViewPoses['u_host'], 'living viewer sees living peers');
   assert.equal(livingViewPoses['u_ghost1'], undefined, 'living viewer must NEVER receive ghost poses');
 
   // Dead ghost viewer CAN see both living players and other ghosts
   assert.equal(mgr.canViewerSeeGhosts('POSE-1', 'u_ghost1'), true);
-  const ghostViewPoses = mgr.getPlayerPosesForViewer('POSE-1', 'u_ghost1', t0 + 300);
+  const ghostViewPoses = mgr.getPlayerPosesForViewer('POSE-1', 'u_ghost1', tCur + 300);
   assert.ok(ghostViewPoses['u_host']);
   assert.ok(ghostViewPoses['u_ghost1']);
 });
@@ -587,4 +601,86 @@ test('living players cannot chat at night, cannot spoof ghost prefix, and identi
   const vBefore = mgr.getRoom('SEC-1')!.version;
   mgr.setParticipantLang('SEC-1', 'a', 'en');
   assert.equal(mgr.getRoom('SEC-1')!.version, vBefore);
+});
+
+test('C-4/H-4 mid-match mutations rejected, H-3 voluntary leave excluded from consensus, U-1 clears living poses, M-7 waiting lobby respects guest grace', () => {
+  const mgr = new RealtimeRoomManager({
+    hostDisconnectGraceMs: 10_000,
+    participantDisconnectGraceMs: 25_000,
+    emptyMatchGraceMs: 60_000,
+  });
+  const t0 = 1_701_000_000_000;
+
+  // M-7: Waiting lobby with Host + Guest both disconnected must survive past hostDisconnectGraceMs (10s) until guest grace (25s)
+  mgr.createOrJoinRoom('WAIT-M7', { id: 'h', name: 'Host', avatar: '👑', elo: 1500 }, { villageSize: 6 });
+  mgr.createOrJoinRoom('WAIT-M7', { id: 'g', name: 'Guest', avatar: '🙂', elo: 1500 });
+  mgr.leaveRoom('WAIT-M7', 'h', { isDisconnect: true, now: t0 });
+  mgr.leaveRoom('WAIT-M7', 'g', { isDisconnect: true, now: t0 + 2_000 });
+  const at11s = mgr.tickRoom('WAIT-M7', t0 + 11_000);
+  assert.equal(at11s.deleted, undefined);
+  assert.ok(mgr.getRoom('WAIT-M7'), 'waiting lobby must survive past 10s host grace while guest has 25s grace');
+  const at28s = mgr.tickRoom('WAIT-M7', t0 + 28_000);
+  assert.equal(at28s.deleted, true);
+
+  // C-4/H-4 + H-3 + U-1 + M-2 + L-1
+  mgr.createOrJoinRoom('GUARD-1', { id: 'p1', name: 'P1', avatar: '👑', elo: 1500 }, { villageSize: 6 });
+  mgr.createOrJoinRoom('GUARD-1', { id: 'p2', name: 'P2', avatar: '🐺', elo: 1500 });
+  mgr.createOrJoinRoom('GUARD-1', { id: 'p3', name: 'P3', avatar: '🔮', elo: 1500 });
+  mgr.createOrJoinRoom('GUARD-1', { id: 'p4', name: 'P4', avatar: '🧑‍🌾', elo: 1500 });
+  assert.equal(
+    mgr.startMatch('GUARD-1', 'p1', {
+      now: t0,
+      customRoles: { p1: 'villager', p2: 'werewolf', p3: 'seer', p4: 'villager' },
+    }).ok,
+    true
+  );
+
+  // C-4/H-4: mid-match mutations rejected
+  assert.equal(mgr.startMatch('GUARD-1', 'p1', { now: t0 + 10 }).ok, false);
+  assert.equal(mgr.addBot('GUARD-1', 'p1').ok, false);
+  assert.equal(mgr.fillBots('GUARD-1', 'p1').ok, false);
+  assert.equal(mgr.updateConfig('GUARD-1', 'p1', { villageSize: 8 }).ok, false);
+
+  // Advance Night 1 -> Dawn (kill p4 so p4 is Ghost)
+  mgr.submitNightAction('GUARD-1', 'p2', { actionType: 'wolf_bite', targetId: 'p4' }, t0 + 50);
+  let tCur = mgr.getMatchState('GUARD-1')!.phaseEndsAt + 1;
+  mgr.tickRoom('GUARD-1', tCur);
+  tCur = mgr.getMatchState('GUARD-1')!.phaseEndsAt + 1;
+  mgr.tickRoom('GUARD-1', tCur);
+  assert.equal(mgr.getMatchState('GUARD-1')?.phase, 'day_discussion');
+
+  // M-2 & L-1: ±52 pose accepted and fetched via O(1) getPlayerPose; ghost pose set too
+  const p1Pose = mgr.updatePlayerPose(
+    'GUARD-1',
+    'p1',
+    { x: 48.5, y: 2, z: -51.5, yaw: 0.3, stance: 'standing', isRoaming: true },
+    tCur + 10
+  );
+  assert.equal(p1Pose.ok, true);
+  assert.equal(mgr.getPlayerPose('GUARD-1', 'p1', tCur + 20)?.x, 48.5);
+  assert.equal(mgr.getPlayerPose('GUARD-1', 'p1', tCur + 20)?.z, -51.5);
+  mgr.updatePlayerPose(
+    'GUARD-1',
+    'p4',
+    { x: 5, y: 4, z: 5, yaw: 0, stance: 'ghost', isRoaming: true, isGhost: true },
+    tCur + 15
+  );
+
+  // H-3: p3 voluntarily leaves -> no longer counted in connected living humans for day_ready consensus
+  mgr.leaveRoom('GUARD-1', 'p3', { isDisconnect: false, now: tCur + 30 });
+  const viewAfterLeave = mgr.getMatchViewForUser('GUARD-1', 'p1', tCur + 40)!;
+  assert.equal(viewAfterLeave.dayReadyRequiredCount, 2, 'only p1 and p2 remain connected living humans');
+
+  assert.equal(mgr.submitDayReady('GUARD-1', 'p1', true, tCur + 50).ok, true);
+  const readyRes = mgr.submitDayReady('GUARD-1', 'p2', true, tCur + 60);
+  assert.equal(readyRes.ok, true);
+  if (readyRes.ok) assert.equal(readyRes.transitioned, true);
+  assert.equal(mgr.getMatchState('GUARD-1')?.phase, 'day_voting');
+
+  // U-1: transitioning from Day Voting -> Night 2 clears living pose (p1) while preserving Ghost pose (p4)
+  tCur = mgr.getMatchState('GUARD-1')!.phaseEndsAt + 1;
+  mgr.tickRoom('GUARD-1', tCur);
+  assert.equal(mgr.getMatchState('GUARD-1')?.phase, 'night');
+  assert.equal(mgr.getPlayerPose('GUARD-1', 'p1', tCur + 10), null, 'U-1: living pose cleared on beginNewNight');
+  assert.ok(mgr.getPlayerPose('GUARD-1', 'p4', tCur + 10), 'Ghost pose preserved across night transition');
 });

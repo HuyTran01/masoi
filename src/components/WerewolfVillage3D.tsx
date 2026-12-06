@@ -53,7 +53,11 @@ import {
   getRiverCenterZ,
   sampleTerrainHeight,
 } from './village3d/buildAgrouEnvironment';
-import { getBiomeMaxWalkRadius, sampleWaterSurfaceY } from './village3d/vietnamMapsMath';
+import {
+  getBiomeMaxWalkRadius,
+  sampleCauVangWalkHeight,
+  sampleWaterSurfaceY,
+} from './village3d/vietnamMapsMath';
 import { buildAgrouAdventurerPool, applyAdventurerBodyPose } from './village3d/buildAgrouAdventurer';
 import { createNightActionDirector } from './village3d/nightActionDirector';
 import {
@@ -1633,7 +1637,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           if (raycaster.ray.intersectPlane(groundPlane, groundHitPoint)) {
             const clampedR = Math.max(
               !me.isAlive ? 0.5 : 2.1,
-              Math.min(23.5, Math.hypot(groundHitPoint.x, groundHitPoint.z))
+              Math.min(getBiomeMaxWalkRadius(st.mapBiome || 'forest'), Math.hypot(groundHitPoint.x, groundHitPoint.z))
             );
             const ang = Math.atan2(groundHitPoint.z, groundHitPoint.x);
             st.dashTargetPos = new THREE.Vector3(
@@ -2496,9 +2500,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           remotePoseRaw && Date.now() - remotePoseRaw.updatedAt < 65_000 ? remotePoseRaw : null;
         let isRemoteRoaming = false;
 
-        let localSupportY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+        let localSupportY =
+          activeBiomeKey === 'cau_vang'
+            ? sampleCauVangWalkHeight(seat.currentPos.x, seat.currentPos.z, seat.currentPos.y)
+            : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
         let localWaterY: number | null = null;
         let splashedThisFrame = false;
+        let cinRenderPos: { x: number; y: number; z: number } | null = null;
 
         if (isMe && canUserRoamAlive) {
           const prevFeetY = seat.currentPos.y;
@@ -2674,7 +2682,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           }
 
           // 2. Vertical 3D physics: jump, ledge gravity, step-up onto obstacles, wading & deep-water swimming!
-          const curTerrainY = sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+          const curTerrainY =
+            activeBiomeKey === 'cau_vang'
+              ? sampleCauVangWalkHeight(seat.currentPos.x, seat.currentPos.z, seat.currentPos.y)
+              : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
           localSupportY =
             obstacleSupportY !== null ? Math.max(curTerrainY, obstacleSupportY) : curTerrainY;
           localWaterY =
@@ -2721,20 +2732,24 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           }
         } else if (isDeathKiller && activeDeathCinematic) {
           // Killer emerges dramatically from darkness toward the victim!
+          // Render via transient cinRenderPos WITHOUT mutating seat.currentPos (prevents leaking killer's position on pose/recovery).
           const victimIdx = activePlayers.findIndex((pl) => pl.id === activeDeathCinematic.victimId);
           const victimSeat = victimIdx !== -1 ? seats[victimIdx] : null;
+          seat.currentPos.copy(seat.homePos);
           if (victimSeat) {
             const vHome = victimSeat.homePos;
             const inwardDir = new THREE.Vector3(-vHome.x, 0, -vHome.z).normalize();
             const lungeT = Math.min(1, st.deathCinematicElapsed / 1.15);
             const distFromVictim = THREE.MathUtils.lerp(3.6, 1.25, lungeT * lungeT);
-            seat.currentPos.set(
-              vHome.x + inwardDir.x * distFromVictim,
-              sampleTerrainHeight(vHome.x + inwardDir.x * distFromVictim, vHome.z + inwardDir.z * distFromVictim, activeBiomeKey),
-              vHome.z + inwardDir.z * distFromVictim
-            );
+            const cx = vHome.x + inwardDir.x * distFromVictim;
+            const cz = vHome.z + inwardDir.z * distFromVictim;
+            cinRenderPos = {
+              x: cx,
+              y: sampleTerrainHeight(cx, cz, activeBiomeKey),
+              z: cz,
+            };
             moveSpeedRatio = lungeT < 0.95 ? 1.35 : 0;
-            const aimToVictim = Math.atan2(vHome.x - seat.currentPos.x, vHome.z - seat.currentPos.z);
+            const aimToVictim = Math.atan2(vHome.x - cx, vHome.z - cz);
             seat.bodyGroup.rotation.y = aimToVictim - (-angle - Math.PI / 2);
           }
         } else if (
@@ -2835,7 +2850,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         if (!(isMe && canUserRoamAlive) && !(!isMe && isRemoteRoaming)) {
           seat.currentPos.y = groundY;
         }
-        seat.group.position.set(seat.currentPos.x, groundY, seat.currentPos.z);
+        seat.group.position.set(
+          cinRenderPos ? cinRenderPos.x : seat.currentPos.x,
+          cinRenderPos ? cinRenderPos.y : groundY,
+          cinRenderPos ? cinRenderPos.z : seat.currentPos.z
+        );
         seat.group.rotation.y = -angle - Math.PI / 2;
 
         // Slope-aligned Contact Shadows & Halo Rings on outer hills (r > 11.4m)
@@ -3679,8 +3698,16 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         }
 
         // Throttled broadcast of local player's 3D pose (~12 Hz on change, immediate on state flips, 2s keepalive)
-        // Living players are asleep at night; the server rejects their poses (anti role-leak), so don't send.
-        if (isMe && !st.isTitleScreen && st.onLocalPlayerPose && !(st.phase === 'night' && p.isAlive)) {
+        // Never leak poses during cutscenes, night skill animations, or while living players sleep at night.
+        if (
+          isMe &&
+          !st.isTitleScreen &&
+          st.onLocalPlayerPose &&
+          !activeDeathCinematic &&
+          !seat.nightCutsceneOverride &&
+          !st.activeNightScene &&
+          !(st.phase === 'night' && p.isAlive)
+        ) {
           const nowMs = Date.now();
           const localIsGhost = !p.isAlive;
           const poseX = localIsGhost ? seat.ghostPos.x : seat.currentPos.x;
@@ -3749,7 +3776,12 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           Boolean(p.loverId) ||
           Boolean(st.cupidLovers && (st.cupidLovers[0] === p.id || st.cupidLovers[1] === p.id));
         seat.loverHeart.visible =
-          isLover && (isMe || st.revealAllRoles || st.phase === 'game_over' || me?.roleId === 'cupid');
+          isLover &&
+          (isMe ||
+            p.id === me?.loverId ||
+            st.revealAllRoles ||
+            st.phase === 'game_over' ||
+            me?.roleId === 'cupid');
         seat.loverHeart.rotation.y += simDt * 2.2;
 
         const isSelected = st.selectedTargetId === p.id || st.secondaryTargetId === p.id;
@@ -3786,7 +3818,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
       nightDirector.update({
         sceneEvent:
-          !st.isTitleScreen && !activeDeathCinematic && !isNightBlindfolded
+          st.phase === 'night' && !st.isTitleScreen && !activeDeathCinematic && !isNightBlindfolded
             ? st.activeNightScene
             : null,
         seats,
@@ -3966,8 +3998,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       }
 
       // Camera Choreography: Night Death Cinematic vs Blindfold Campfire vs Title vs FPV vs Campfire Orbit
-      const circleScaleBoost = Math.max(1.0, radius / 5.65);
-      const portraitDistMultiplier = responsiveFraming.distMultiplier * circleScaleBoost;
+      // responsiveFraming.distMultiplier already scales for portrait & circle radius; avoid double-multiplying.
+      const portraitDistMultiplier = responsiveFraming.distMultiplier;
+      const clampCaveDist = (d: number) =>
+        activeBiomeKey === 'son_doong' ? Math.min(d, 31.0) : d;
       let fpvHeadRoll = 0;
 
       if (activeDeathCinematic) {
@@ -4012,7 +4046,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         st.aimedCampfire = false;
         st.aimedOwnSeat = false;
         if (st.allowTitleOrbit && (st.isDraggingOrbit || st.hasUserDraggedTitle)) {
-          const dist = st.cameraDist * portraitDistMultiplier;
+          const dist = clampCaveDist(st.cameraDist * portraitDistMultiplier);
           const polar = st.polarAngle;
           const horizDist = Math.cos(polar) * dist;
           const camY = Math.max(2.0, Math.sin(polar) * dist);
@@ -4029,7 +4063,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             st.polarAngle = 0.36;
             st.cameraDist = 15.8;
           }
-          const titleRadius = 15.8 * portraitDistMultiplier;
+          const titleRadius = clampCaveDist(15.8 * portraitDistMultiplier);
           _targetCamPos.set(
             Math.sin(sweepAngle) * titleRadius,
             (5.65 + Math.sin(elapsedTotal * 0.35) * 0.35) * portraitDistMultiplier,
@@ -4277,7 +4311,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         st.aimedPlayerId = null;
         st.aimedCampfire = false;
         st.aimedOwnSeat = false;
-        const dist = st.cameraDist * portraitDistMultiplier;
+        const dist = clampCaveDist(st.cameraDist * portraitDistMultiplier);
         const polar = st.polarAngle;
 
         const horizDist = Math.cos(polar) * dist;

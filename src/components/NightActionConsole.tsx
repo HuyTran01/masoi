@@ -421,14 +421,22 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         </div>
       </div>
 
-      {/* Explicit Timeout Cue so player never thinks Night stalled at 0s */}
-      {timerSeconds === 0 && (
+      {/* Uniform-timer anti-leak lock cue OR explicit timeout cue */}
+      {(isOnlineWaitingConfirm || timerSeconds === 0) && (
         <div
           aria-live="polite"
           data-testid="role-console-timeout-cue"
-          className="px-2.5 py-1 rounded-lg bg-[#4a2b10] border border-[#f5b82e] text-[#fef3c7] text-[11px] font-extrabold"
+          className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold ${
+            isOnlineWaitingConfirm
+              ? 'bg-[#1c3621] border-[#6ee7b7]/70 text-[#d1fae5]'
+              : 'bg-[#4a2b10] border-[#f5b82e] text-[#fef3c7]'
+          }`}
         >
-          {isOnlineWaitingConfirm ? t.confirmedWaiting : t.timeUpConfirmCue}
+          {isOnlineWaitingConfirm
+            ? lang === 'vi'
+              ? `✅ Đã chốt lượt — giữ kín thời gian (${Math.round(timerSeconds)}s)`
+              : `✅ Action locked — uniform timer (${Math.round(timerSeconds)}s)`
+            : t.timeUpConfirmCue}
         </div>
       )}
 
@@ -515,13 +523,16 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                           : `role-console-witch-heal-btn-${victim.id}`
                       }
                       aria-pressed={isHealedTarget}
+                      disabled={isOnlineWaitingConfirm}
                       onClick={() =>
                         onSelectWitchHealTarget(isHealedTarget ? null : victim.id)
                       }
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer ${
-                        isHealedTarget
-                          ? 'bg-[#2f7d4d] text-white border-[#86efac]'
-                          : 'bg-[#1a110a] text-[#86efac] border-[#5cb85c]/60 hover:bg-[#234329]'
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border flex items-center gap-1 ${
+                        isOnlineWaitingConfirm
+                          ? 'bg-[#3a2819] border-[#785334] text-[#d6bfa2] opacity-60 cursor-default'
+                          : isHealedTarget
+                          ? 'bg-[#2f7d4d] text-white border-[#86efac] cursor-pointer'
+                          : 'bg-[#1a110a] text-[#86efac] border-[#5cb85c]/60 hover:bg-[#234329] cursor-pointer'
                       }`}
                     >
                       <FlaskConical className="w-3 h-3" />
@@ -587,11 +598,11 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           <button
             type="button"
             data-testid="role-console-seer-confirm-btn"
-            disabled={isSeerInspectPending}
+            disabled={isSeerInspectPending || isOnlineWaitingConfirm}
             onClick={onConfirmSeerInspect}
             className={`px-3 py-1 rounded-lg border text-white text-xs font-extrabold shadow ${
-              isSeerInspectPending
-                ? 'bg-[#581c87] border-[#c084fc]/50 opacity-75 cursor-wait'
+              isSeerInspectPending || isOnlineWaitingConfirm
+                ? 'bg-[#581c87] border-[#c084fc]/50 opacity-75 cursor-default'
                 : 'bg-[#9333ea] hover:bg-[#a855f7] border-[#e9d5ff]/70 cursor-pointer'
             }`}
           >

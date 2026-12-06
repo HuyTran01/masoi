@@ -186,17 +186,20 @@ export function stepCharacterVerticalPhysics(params: {
   if (isSwimming && waterSurfaceY !== null) {
     isGrounded = false;
     const floatFeetY = waterSurfaceY - SWIM_FLOAT_OFFSET;
-    // Buoyancy spring smoothly holds chest & head at water surface
-    const depthBelowFloat = floatFeetY - worldY;
-    const buoyancyAccel = depthBelowFloat * 16.0 - vy * 5.2;
-    vy += buoyancyAccel * clampedDt;
+    const isVaultingUp = canJump && (jumpRequested || (swimUpInput && vy >= 0));
+    if (!isVaultingUp) {
+      // Buoyancy spring smoothly holds chest & head at water surface
+      const depthBelowFloat = floatFeetY - worldY;
+      const buoyancyAccel = depthBelowFloat * 16.0 - vy * 5.2;
+      vy += buoyancyAccel * clampedDt;
+    }
 
     // Pressing Space while swimming gives a strong upward kick / vault to climb onto piers or banks!
     if ((jumpRequested || swimUpInput) && canJump) {
       if (jumpRequested) {
-        vy = Math.max(vy, 5.85);
+        vy = Math.max(vy, 7.2);
       } else {
-        vy = Math.min(4.2, vy + 14.0 * clampedDt);
+        vy = Math.max(vy, Math.min(6.6, vy + 18.0 * clampedDt));
       }
     }
 

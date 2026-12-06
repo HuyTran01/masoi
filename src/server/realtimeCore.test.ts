@@ -665,3 +665,259 @@ test('room:sfu supports publish-after-listen upgrade with voice_peers broadcast 
     globalThis.fetch = origFetch;
   }
 });
+
+test('C-1 Dusk->Night zero living voice_peers leak & night voice_join blocked; C-2 zero room:state/match_state to sleeping villagers on night actions', async () => {
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+  });
+  await core.ready;
+
+  const specs = [
+    { id: 'w1', name: 'Wolf1' },
+    { id: 'w2', name: 'Wolf2' },
+    { id: 'v1', name: 'Vil1' },
+    { id: 's1', name: 'Seer1' },
+    { id: 'g1', name: 'Ghost1' },
+    { id: 'v2', name: 'Vil2' },
+  ];
+  const clients = specs.map((u) => {
+    const m = makeMockSocket();
+    const h = core.onConnection(m.sock, '127.0.0.1');
+    return { ...u, ...m, h };
+  });
+
+  for (const c of clients) {
+    c.h.onMessage(
+      JSON.stringify({
+        type: 'room:join',
+        code: 'LEAK1',
+        user: { id: c.id, name: c.name },
+        villageSize: 6,
+      })
+    );
+    await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+  }
+
+  assert.equal(
+    core.roomManager.startMatch('LEAK1', 'w1', {
+      now: Date.now(),
+      customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'villager', s1: 'seer', g1: 'villager', v2: 'villager' },
+    }).ok,
+    true
+  );
+  const match = core.roomManager.getMatchState('LEAK1')!;
+  match.players.find((p) => p.id === 'g1')!.isAlive = false;
+
+  // Put everyone in day_voting first and join voice so living players + wolves share 'living'
+  match.phase = 'day_voting';
+  match.phaseEndsAt = Date.now() + 30_000;
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'LEAK1' }));
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  for (const c of clients) c.sent.length = 0;
+
+  // C-1: Expire day_voting -> Dusk -> Night 2 via tick! Living villagers MUST NOT receive any 'living' room:voice_peers!
+  match.phaseEndsAt = Date.now() - 1;
+  core.tick(Date.now());
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(match.phase, 'night');
+  assert.equal(
+    clients[2].sent.some((m) => m.type === 'room:voice_peers'),
+    false,
+    'C-1: living villager v1 must receive ZERO room:voice_peers on Dusk->Night'
+  );
+  assert.equal(
+    clients[3].sent.some((m) => m.type === 'room:voice_peers'),
+    false,
+    'C-1: living seer s1 must receive ZERO room:voice_peers on Dusk->Night'
+  );
+  // Wolves DO receive 'wolf' room:voice_peers containing only w1 & w2
+  const wolfPeersMsg = clients[0].sent.find(
+    (m) => m.type === 'room:voice_peers' && m.channel === 'wolf'
+  ) as { peers?: Array<{ userId: string }> } | undefined;
+  assert.ok(wolfPeersMsg, 'Wolves receive wolf channel voice_peers at night');
+  assert.deepEqual(
+    (wolfPeersMsg.peers || []).map((p) => p.userId).sort(),
+    ['w1', 'w2']
+  );
+
+  // C-1: Night voice_join by living villager v1 must NOT set living channel or broadcast voice_peers
+  clients[2].sent.length = 0;
+  clients[2].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'LEAK1' }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(
+    clients[2].sent.some((m) => m.type === 'room:voice_peers'),
+    false,
+    'C-1: night voice_join by living villager must not broadcast living voice_peers'
+  );
+
+  // C-2: Mid-step wolf_bite & confirm_done MUST send ZERO frames to sleeping villagers (v1, s1),
+  // while actor (w1), living wolf packmate (w2), and dead Ghost (g1) receive room:match_state (and NO room:state)!
+  for (const c of clients) c.sent.length = 0;
+  const versionBefore = core.roomManager.getRoom('LEAK1')!.version;
+  clients[0].h.onMessage(
+    JSON.stringify({
+      type: 'room:night_action',
+      code: 'LEAK1',
+      action: { actionType: 'wolf_bite', targetId: 'v1' },
+    })
+  );
+  clients[0].h.onMessage(
+    JSON.stringify({
+      type: 'room:night_action',
+      code: 'LEAK1',
+      action: { actionType: 'confirm_done' },
+    })
+  );
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(core.roomManager.getRoom('LEAK1')!.version, versionBefore, 'C-2: room.version must not bump mid-step');
+  assert.equal(clients[2].sent.length, 0, 'C-2: sleeping villager v1 must receive ZERO WS frames');
+  assert.equal(clients[3].sent.length, 0, 'C-2: sleeping seer s1 must receive ZERO WS frames');
+  assert.equal(clients[0].sent.some((m) => m.type === 'room:state'), false, 'C-2: no room:state broadcast mid-step');
+  assert.equal(clients[0].sent.some((m) => m.type === 'room:match_state'), true, 'Actor w1 receives match_state');
+  assert.equal(clients[1].sent.some((m) => m.type === 'room:match_state'), true, 'Packmate w2 receives match_state on wolf_bite');
+  assert.equal(clients[4].sent.some((m) => m.type === 'room:match_state'), true, 'Dead Ghost g1 receives match_state');
+
+  core.closeAll();
+});
+
+test('C-5 SFU async TOCTOU guard aborts and closes track if phase flips to night or player dies mid-flight', async () => {
+  const origFetch = globalThis.fetch;
+  let sessionSeq = 0;
+  const closeCalls: string[] = [];
+  let onMidFlightHook: (() => void) | null = null;
+
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (url.endsWith('/tracks/close')) {
+      closeCalls.push(url);
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.endsWith('/sessions/new')) {
+      sessionSeq += 1;
+      return new Response(JSON.stringify({ sessionId: `toctou_sess_${sessionSeq}` }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.endsWith('/tracks/new')) {
+      // Trigger mid-flight phase/death flip while upstream Cloudflare SFU fetch is pending!
+      if (onMidFlightHook) {
+        const hook = onMidFlightHook;
+        onMidFlightHook = null;
+        await new Promise((r) => setTimeout(r, 15));
+        hook();
+      }
+      const tracksReq = (body?.tracks || []) as Array<{ location: string; trackName?: string; sessionId?: string }>;
+      if (tracksReq[0]?.location === 'local') {
+        return new Response(
+          JSON.stringify({
+            sessionDescription: { type: 'answer', sdp: 'v=0\r\n' },
+            tracks: tracksReq.map((t) => ({ trackName: t.trackName })),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          requiresImmediateRenegotiation: true,
+          sessionDescription: { type: 'offer', sdp: 'v=0\r\n' },
+          tracks: tracksReq.map((t, i) => ({ mid: `m_${i}`, sessionId: t.sessionId, trackName: t.trackName })),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      sfu: { appId: 'sfu_c5', appSecret: 'sec_c5' },
+    });
+    await core.ready;
+
+    const specs = [
+      { id: 'v1', name: 'Vil1' },
+      { id: 'v2', name: 'Vil2' },
+      { id: 'w1', name: 'Wolf1' },
+      { id: 's1', name: 'Seer1' },
+    ];
+    const clients = specs.map((u) => {
+      const m = makeMockSocket();
+      const h = core.onConnection(m.sock, '127.0.0.1');
+      return { ...u, ...m, h };
+    });
+    for (const c of clients) {
+      c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'C5ROOM', user: { id: c.id, name: c.name }, villageSize: 4 }));
+      await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+    }
+    assert.equal(
+      core.roomManager.startMatch('C5ROOM', 'v1', {
+        now: Date.now(),
+        customRoles: { v1: 'villager', v2: 'villager', w1: 'werewolf', s1: 'seer' },
+      }).ok,
+      true
+    );
+    const match = core.roomManager.getMatchState('C5ROOM')!;
+    match.phase = 'day_discussion';
+
+    // Case 1: Phase flips from day_discussion -> night while v1's op:'session' (with offer) is in-flight
+    clients[0].sent.length = 0;
+    clients[1].sent.length = 0;
+    onMidFlightHook = () => {
+      match.phase = 'night';
+    };
+    clients[0].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'C5ROOM',
+        reqId: 'c5_sess_night',
+        op: 'session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    const sessNightRes = await waitForMessage(clients[0].sent, (m) => m.reqId === 'c5_sess_night');
+    assert.equal(sessNightRes.ok, false, 'C-5: op:session must abort when phase flips to night mid-flight');
+    assert.equal(closeCalls.length >= 1, true, 'C-5: newly published track must be force-closed on TOCTOU');
+    assert.equal(
+      clients[1].sent.some((m) => m.type === 'room:voice_peers'),
+      false,
+      'C-5: must not broadcast voice_peers on aborted session'
+    );
+
+    // Case 2: Player v2 dies mid-flight during op:'publish' (living -> ghost)
+    match.phase = 'day_discussion';
+    clients[1].h.onMessage(JSON.stringify({ type: 'room:sfu', code: 'C5ROOM', reqId: 'v2_lis', op: 'session' }));
+    await waitForMessage(clients[1].sent, (m) => m.reqId === 'v2_lis');
+    clients[1].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'C5ROOM' }));
+    clients[1].sent.length = 0;
+    const closesBeforePub = closeCalls.length;
+    onMidFlightHook = () => {
+      match.players.find((p) => p.id === 'v2')!.isAlive = false;
+    };
+    clients[1].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'C5ROOM',
+        reqId: 'c5_pub_die',
+        op: 'publish',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    const pubDieRes = await waitForMessage(clients[1].sent, (m) => m.reqId === 'c5_pub_die');
+    assert.equal(pubDieRes.ok, false, 'C-5: op:publish must abort when player dies mid-flight');
+    assert.equal(closeCalls.length > closesBeforePub, true, 'C-5: mid-flight published track must be closed');
+
+    core.closeAll();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

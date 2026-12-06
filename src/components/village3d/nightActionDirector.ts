@@ -252,6 +252,9 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
       if (seats[i].nightCutsceneOverride) {
         seats[i].nightCutsceneOverride = false;
         seats[i].torsoGroup.scale.set(1, 1, 1);
+        seats[i].currentPos.copy(seats[i].homePos);
+        seats[i].group.position.copy(seats[i].homePos);
+        seats[i].bodyGroup.rotation.set(0, 0, 0);
       }
     }
   };

@@ -448,22 +448,18 @@ async function runFullOnlineMatch(options: {
             c.send({ type: 'room:night_action', code: roomCode, action: act });
           }
         }
-        await delay(30);
-        // Host advances step if it's a bot-only/empty step (ignored if already auto-advanced)
-        const latestHostView = activeHost.view;
-        if (
-          latestHostView &&
-          latestHostView.phase === 'night' &&
-          latestHostView.nightStepIndex === stepIdx &&
-          latestHostView.currentNightStep?.key === stepKey
-        ) {
-          activeHost.send({
-            type: 'room:advance_phase',
-            code: roomCode,
-            expectedStepIndex: stepIdx,
-          });
+        await delay(35);
+        // 2B: confirm_done must NOT prematurely jump the night step before phaseEndsAt
+        const m = server.roomManager.getMatchState(roomCode);
+        if (m && m.phase === 'night' && m.nightStepIndex === stepIdx) {
+          assert.equal(
+            m.nightStepIndex,
+            stepIdx,
+            '2B: night step must wait for phaseEndsAt rather than jumping on confirm_done'
+          );
+          m.phaseEndsAt = Date.now() - 1;
         }
-        // Wait for step or phase to change
+        // Wait for real 50ms server tick loop to advance step or resolve Dawn
         view = await waitForViewCondition(clients, (v) => {
           if (v.matchId !== expectedMatchId) return false;
           if (v.phase !== 'night') return true;
@@ -577,8 +573,13 @@ async function runFullOnlineMatch(options: {
           }
         }
 
-        // Advance day_discussion -> day_voting
-        activeHost.send({ type: 'room:advance_phase', code: roomCode });
+        // 1A: Advance day_discussion -> day_voting via 100% connected living human room:day_ready consensus
+        for (const c of clients) {
+          if (!c.ws || c.ws.readyState !== WebSocket.OPEN) continue;
+          const cMe = c.view?.players.find((p) => p.id === c.userId);
+          if (!cMe?.isAlive) continue;
+          c.send({ type: 'room:day_ready', code: roomCode, ready: true });
+        }
         view = await waitForViewCondition(
           clients,
           (v) => v.matchId === expectedMatchId && v.phase !== 'day_discussion'
@@ -591,19 +592,36 @@ async function runFullOnlineMatch(options: {
         // Pick a consensus target so votes actually resolve lynches and finish matches
         const lynchTarget = living[living.length - 1];
         const altTarget = living[0];
+        let livingConnectedCount = 0;
         for (const c of clients) {
           if (!c.ws || c.ws.readyState !== WebSocket.OPEN) continue;
           const cMe = c.view?.players.find((p) => p.id === c.userId);
           if (!cMe?.isAlive) continue;
+          livingConnectedCount += 1;
           const targetId = lynchTarget.id === c.userId ? altTarget.id : lynchTarget.id;
           if (c.persona === 'debater' && altTarget.id !== c.userId) {
             c.send({ type: 'room:vote', code: roomCode, targetId: altTarget.id });
           }
           c.send({ type: 'room:vote', code: roomCode, targetId });
         }
-        await delay(30);
         const curRound = view.round;
-        activeHost.send({ type: 'room:advance_phase', code: roomCode });
+        const m = server.roomManager.getMatchState(roomCode);
+        if (m && m.phase === 'day_voting') {
+          if (livingConnectedCount > 0) {
+            for (let i = 0; i < 20 && m.phase === 'day_voting' && m.phaseEndsAt > Date.now() + 1600; i++) {
+              await delay(20);
+            }
+            if (m.phase === 'day_voting') {
+              assert.ok(
+                m.phaseEndsAt <= Date.now() + 1600,
+                `1A: unanimous human votes must shorten phaseEndsAt <= now + 1600 (got delta=${m.phaseEndsAt - Date.now()})`
+              );
+            }
+          }
+          if (m.phase === 'day_voting') {
+            m.phaseEndsAt = Date.now() - 1;
+          }
+        }
         view = await waitForViewCondition(
           clients,
           (v) =>

@@ -1686,7 +1686,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           hookExtra = { propEvent };
         } else if (action === 'vote') {
           const targetId = String(body.targetId ?? '').trim().slice(0, 64);
-          const res = mgr.castVote(code, userId, targetId);
+          const res = mgr.castVote(code, userId, targetId, now);
           if (!res.ok) return jsonResponse(res, 400);
           if (persistRooms && beforeMatch && beforeMatch.phase === 'day_voting') {
             await store.setJSON<VoteShard>(roomVoteShardKey(code, userId), {
@@ -1699,6 +1699,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           }
           hookKind = 'votes';
           hookExtra = { votes: res.votes };
+        } else if (action === 'day_ready') {
+          const ready = body.ready !== false;
+          const res = mgr.submitDayReady(code, userId, ready, now);
+          if (!res.ok) return jsonResponse(res, 400);
         } else if (action === 'night_action') {
           const actionType = String(body.actionType || '') as OnlineNightActionType;
           if (!VALID_NIGHT_ACTIONS.has(actionType)) {
@@ -1789,7 +1793,14 @@ export function createApiRouter(options: ApiRouterOptions) {
           clearNightShards,
           eloUpdates: eloUpdates ?? tickRes.eloUpdates,
         });
-        hooks?.onRoomMutated?.(code, hookKind, hookExtra);
+        const isSilentMidStepNightAction =
+          action === 'night_action' &&
+          beforePhase === 'night' &&
+          afterMatch?.phase === 'night' &&
+          afterMatch.nightStepIndex === beforeStep;
+        if (!isSilentMidStepNightAction) {
+          hooks?.onRoomMutated?.(code, hookKind, hookExtra);
+        }
 
         return jsonResponse({
           ok: true,

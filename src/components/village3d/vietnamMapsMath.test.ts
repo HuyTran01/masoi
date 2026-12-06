@@ -370,11 +370,63 @@ test('Phố Cổ Hội An: Chùa Cầu, East Bridge, jumpable low canal curbs & 
 
   // Canal stone curb is low (0.44m) so you can step/jump over it into the Hoài River!
   const jumpOverCurb = resolveObstacles3D({
-    x: -8.0,
+    x: -5.0,
     z: -13.8,
     feetY: 0.55,
     playerRadius: 0.36,
     obstacles,
   });
   assert.equal(jumpOverCurb.collided, false, 'Jumping over low canal curb should let player dive into Hoài River');
+
+  // Carved stone boat-landing steps at x = ±8.5 are low (0.08m) so swimmers step out onto either bank easily
+  for (const bx of [-8.5, 8.5]) {
+    for (const bz of [-13.8, -21.4]) {
+      const stepOut = resolveObstacles3D({ x: bx, z: bz, feetY: 0.12, playerRadius: 0.36, obstacles });
+      assert.equal(stepOut.collided, false, `Expected boat-landing step at (${bx},${bz}) to allow step-out`);
+    }
+  }
+});
+
+test('Cầu Vàng: E/W cliff flank barriers, Giant Stone Hands, Ga Marseille & anti-underside-teleport', () => {
+  const obstacles = buildCauVangObstacles();
+
+  // E/W outer flank cliff barriers stop players from slipping off the cliff between r=34.5 ring and bridge entrance
+  const westFlank = resolveObstacles3D({ x: -28.2, z: -4.6, feetY: 0, playerRadius: 0.36, obstacles });
+  assert.equal(westFlank.collided, true, 'West cliff flank barrier must block cliff fall');
+  const eastFlank = resolveObstacles3D({ x: 28.2, z: -4.6, feetY: 0, playerRadius: 0.36, obstacles });
+  assert.equal(eastFlank.collided, true, 'East cliff flank barrier must block cliff fall');
+
+  // Ga Marseille station hall & podium is solid
+  const stationHit = resolveObstacles3D({ x: -15.5, z: 36.5, feetY: 0, playerRadius: 0.36, obstacles });
+  assert.equal(stationHit.collided, true, 'Ga Marseille station must have solid collider');
+
+  // Giant Stone Hands: under-deck palm blocks players underneath the bridge, while deck centerline stays clear
+  const handPt = getCauVangBridgePoint(0.37);
+  const underPalmHit = resolveObstacles3D({
+    x: handPt.x,
+    z: handPt.z,
+    feetY: handPt.y - 3.0,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(underPalmHit.collided, true, 'Giant Stone Hand palm must be solid below deck');
+  const onDeckClear = resolveObstacles3D({
+    x: handPt.x,
+    z: handPt.z,
+    feetY: handPt.y,
+    playerRadius: 0.36,
+    obstacles,
+  });
+  assert.equal(onDeckClear.collided, false, 'Giant Stone Hand must not block walking on bridge deck');
+
+  // Anti-underside-teleport: player below bridge in gorge (y = -10) must NOT snap up to deckY
+  const belowY = sampleCauVangWalkHeight(handPt.x, handPt.z, -10.0);
+  assert.ok(belowY < handPt.y - 4.0, `Expected base terrain below bridge, got ${belowY} vs deck ${handPt.y}`);
+  const onBridgeY = sampleCauVangWalkHeight(handPt.x, handPt.z, handPt.y);
+  assert.ok(Math.abs(onBridgeY - handPt.y) < 0.01, 'Player on bridge deck should stay on deck');
+
+  // Hạ Long Đảo Ti Tốp island has a solid collider matching visual mesh
+  const haLongObs = buildHaLongObstacles();
+  const tiTopHit = resolveObstacles3D({ x: -28.0, z: 34.0, feetY: 0, playerRadius: 0.36, obstacles: haLongObs });
+  assert.equal(tiTopHit.collided, true, 'Đảo Ti Tốp must have solid collider');
 });

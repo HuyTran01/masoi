@@ -472,6 +472,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return 'living';
   }
 
+  function isVoiceChannelPermittedNow(code: string, userId: string, channel: VoiceChannel): boolean {
+    if (allowedVoiceChannel(code, userId) !== channel) return false;
+    if (channel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return false;
+    return true;
+  }
+
   function filterPosesForViewer(
     code: string,
     viewerId: string | null,
@@ -588,6 +594,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       const m = socketMeta.get(sock);
       if (!m || !m.userId || !m.voiceChannel) continue;
       const desiredChannel = allowedVoiceChannel(code, m.userId);
+      if (desiredChannel === 'living' && matchPhase === 'night') {
+        const prevChannel = m.voiceChannel;
+        m.voiceChannel = null;
+        dropSfuSession(code, m.userId, true);
+        if (prevChannel !== 'living') {
+          dirtyChannels.add(prevChannel);
+        }
+        continue;
+      }
       if (m.voiceChannel !== desiredChannel) {
         dirtyChannels.add(m.voiceChannel);
         m.voiceChannel = desiredChannel;
@@ -596,6 +611,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
     }
     for (const ch of dirtyChannels) {
+      if (ch === 'living' && matchPhase === 'night') continue;
       broadcastVoicePeers(code, ch);
     }
   }
@@ -1032,7 +1048,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           unknown
         >;
         // Throttle plain movement only; a roaming/stance/ghost flip is the final word and must go through.
-        const prevPose = roomManager.getPlayerPoses(code, nowPose)[meta.userId];
+        const prevPose = roomManager.getPlayerPose(code, meta.userId, nowPose);
         const isStateFlip =
           !prevPose ||
           prevPose.isRoaming !== Boolean(poseObj.isRoaming) ||
@@ -1062,7 +1078,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (!meta || !meta.userId || meta.roomCode !== code) return;
         // Server enforces channel isolation: 'ghost' for dead players, 'wolf' for living wolves at night, else 'living'.
         const allowedChannel = allowedVoiceChannel(code, meta.userId);
+        const matchPhase = roomManager.getMatchState(code)?.phase;
         const prevChannel = meta.voiceChannel;
+        if (allowedChannel === 'living' && matchPhase === 'night') {
+          meta.voiceChannel = null;
+          dropSfuSession(code, meta.userId, true);
+          if (prevChannel && prevChannel !== 'living') {
+            broadcastVoicePeers(code, prevChannel);
+          }
+          return;
+        }
         meta.voiceChannel = allowedChannel;
         const prevSfu = sfuSessions.get(code)?.get(meta.userId);
         if ((prevChannel && prevChannel !== allowedChannel) || (prevSfu && prevSfu.channel !== allowedChannel)) {
@@ -1193,6 +1218,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               if (!latestMeta || latestMeta.roomCode !== code || latestMeta.userId !== userId || ws.readyState !== WS_OPEN) {
                 return;
               }
+              if (!isVoiceChannelPermittedNow(code, userId, channel)) {
+                dropSfuSession(code, userId, true);
+                sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
+                return;
+              }
 
               const sdpObj = msg.sdp as { type?: unknown; sdp?: unknown } | undefined;
               const hasOffer =
@@ -1220,16 +1250,22 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   tracks?: Array<{ errorCode?: string }>;
                 };
                 const afterTrackMeta = socketMeta.get(ws);
+                const stillPermitted = isVoiceChannelPermittedNow(code, userId, channel);
                 if (
                   !afterTrackMeta ||
                   afterTrackMeta.roomCode !== code ||
                   afterTrackMeta.userId !== userId ||
-                  ws.readyState !== WS_OPEN
+                  ws.readyState !== WS_OPEN ||
+                  !stillPermitted
                 ) {
                   void sfuFetch(`/sessions/${encodeURIComponent(sessionId)}/tracks/close`, 'PUT', {
                     tracks: [{ mid }],
                     force: true,
                   }).catch(() => {});
+                  if (!stillPermitted) {
+                    dropSfuSession(code, userId, true);
+                    sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
+                  }
                   return;
                 }
                 if (trackJson.tracks?.some((t) => Boolean(t.errorCode)) || !trackJson.sessionDescription?.sdp) {
@@ -1294,18 +1330,24 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 tracks?: Array<{ errorCode?: string }>;
               };
               const afterPublishMeta = socketMeta.get(ws);
+              const publishStillPermitted = isVoiceChannelPermittedNow(code, userId, channel);
               if (
                 !afterPublishMeta ||
                 afterPublishMeta.roomCode !== code ||
                 afterPublishMeta.userId !== userId ||
                 afterPublishMeta.voiceChannel !== channel ||
                 ws.readyState !== WS_OPEN ||
-                sfuSessions.get(code)?.get(userId) !== entry
+                sfuSessions.get(code)?.get(userId) !== entry ||
+                !publishStillPermitted
               ) {
                 void sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/close`, 'PUT', {
                   tracks: [{ mid }],
                   force: true,
                 }).catch(() => {});
+                if (!publishStillPermitted) {
+                  dropSfuSession(code, userId, true);
+                  sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
+                }
                 return;
               }
               if (trackJson.tracks?.some((t) => Boolean(t.errorCode)) || !trackJson.sessionDescription?.sdp) {
@@ -1380,13 +1422,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 tracks?: Array<{ mid?: string; sessionId?: string; trackName?: string; errorCode?: string }>;
               };
               const afterPullMeta = socketMeta.get(ws);
+              const pullStillPermitted = isVoiceChannelPermittedNow(code, userId, channel);
               if (
                 !afterPullMeta ||
                 afterPullMeta.roomCode !== code ||
                 afterPullMeta.userId !== userId ||
                 afterPullMeta.voiceChannel !== channel ||
-                ws.readyState !== WS_OPEN
+                ws.readyState !== WS_OPEN ||
+                !pullStillPermitted
               ) {
+                if (!pullStillPermitted) {
+                  dropSfuSession(code, userId, true);
+                  sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
+                }
                 return;
               }
               const targetByKey = new Map<string, string>();
@@ -1846,6 +1894,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               sendJson(ws, { type: 'error', message: 'Loại hành động đêm không hợp lệ.' });
               return;
             }
+            const beforeMatch = roomManager.getMatchState(code);
+            const prevPhase = beforeMatch?.phase;
+            const prevStep = beforeMatch?.nightStepIndex;
             const res = roomManager.submitNightAction(code, meta.userId!, {
               actionType,
               targetId:
@@ -1862,7 +1913,61 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             applyEloIfNeeded(code, res.eloUpdates);
-            broadcastRoomState(code, 'room:state');
+            const afterMatch = roomManager.getMatchState(code);
+            if (
+              prevPhase === 'night' &&
+              afterMatch?.phase === 'night' &&
+              afterMatch.nightStepIndex === prevStep
+            ) {
+              // C-2 anti-leak: mid-step night picks/confirm_done MUST NOT broadcast room:state to sleeping villagers
+              const members = roomSockets.get(code);
+              if (members) {
+                const now = Date.now();
+                const isWolfPick =
+                  actionType === 'wolf_bite' || actionType === 'wolf_second_bite';
+                for (const sock of members) {
+                  if (sock.readyState !== WS_OPEN) continue;
+                  const uid = socketMeta.get(sock)?.userId ?? null;
+                  if (!uid) continue;
+                  const viewer = afterMatch.players.find((p) => p.id === uid);
+                  const isActor = uid === meta.userId;
+                  const isLivingWolfPackmate =
+                    isWolfPick &&
+                    Boolean(
+                      viewer &&
+                        viewer.isAlive &&
+                        (viewer.roleId === 'werewolf' || viewer.roleId === 'wolf_pup')
+                    );
+                  const isDeadGhost = Boolean(viewer && !viewer.isAlive);
+                  if (!isActor && !isLivingWolfPackmate && !isDeadGhost) continue;
+                  const view = roomManager.getMatchViewForUser(code, uid, now);
+                  if (view) {
+                    sendJson(sock, { type: 'room:match_state', code, view, serverNow: now });
+                  }
+                }
+              }
+            } else {
+              broadcastRoomState(code, 'room:state');
+            }
+            scheduleSnapshotSave();
+            return;
+          }
+
+          if (type === 'room:day_ready') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta) return;
+            const ready = msg.ready !== false;
+            const res = roomManager.submitDayReady(code, meta.userId!, ready, Date.now());
+            if (!res.ok) {
+              sendJson(ws, { type: 'error', message: res.error });
+              return;
+            }
+            if (res.transitioned) {
+              broadcastRoomState(code, 'room:state');
+            } else {
+              broadcastMatchStateOnly(code);
+            }
             scheduleSnapshotSave();
             return;
           }
