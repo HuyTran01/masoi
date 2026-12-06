@@ -77,6 +77,7 @@ import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOver
 import { RoleRevealRoster } from './components/RoleRevealRoster';
 import { FriendsModal } from './components/FriendsModal';
 import { realtimeClient } from './utils/realtimeClient';
+import { useOnlineVoice } from './utils/useOnlineVoice';
 import type {
   RealtimeChatMessage,
   RealtimePlayerPose,
@@ -1605,7 +1606,23 @@ export default function App() {
     prevAliveForMicRef.current = me.isAlive;
   }, [shellState, me.isAlive, phase, me.roleId]);
 
+  const onlineVoiceChannel = !me.isAlive
+    ? 'ghost'
+    : phase === 'night' && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup')
+    ? 'wolf'
+    : 'living';
+  const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
+  const onlineVoice = useOnlineVoice({
+    enabled: shellState === 'playing',
+    onlineRoomCode: gameMode === 'online' ? roomId : null,
+    userPlayerId: me.id,
+    channel: onlineVoiceChannel,
+    isMicOn,
+    isNightMuted: onlineVoiceNightMuted,
+  });
+
   const handleToggleMicSafe = useCallback(() => {
+    onlineVoice.unlockAudio();
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
@@ -1626,7 +1643,7 @@ export default function App() {
       return;
     }
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, lang]);
+  }, [me.isAlive, phase, me.roleId, lang, onlineVoice.unlockAudio]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -5073,14 +5090,15 @@ export default function App() {
         }
       } else if (evt.type === 'room:pose' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive && evt.pose.userId !== currentUserRef.current.id) {
-          remotePlayerPosesRef.current[evt.pose.userId] = evt.pose;
+          remotePlayerPosesRef.current[evt.pose.userId] = { ...evt.pose, updatedAt: Date.now() };
         }
       } else if (evt.type === 'room:poses' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive) {
+          const now = Date.now();
           const nextPoses: Record<string, RealtimePlayerPose> = {};
           for (const [uid, pose] of Object.entries(evt.poses)) {
             if (uid !== currentUserRef.current.id) {
-              nextPoses[uid] = pose;
+              nextPoses[uid] = { ...pose, updatedAt: now };
             }
           }
           remotePlayerPosesRef.current = nextPoses;
@@ -6209,6 +6227,17 @@ export default function App() {
               </div>
             )}
 
+            {shellState === 'playing' && onlineVoice.audioBlocked && (
+              <button
+                type="button"
+                data-testid="voice-unlock-audio-btn"
+                onClick={onlineVoice.unlockAudio}
+                className="pointer-events-auto px-3 py-1 rounded-full bg-amber-500 hover:bg-amber-400 border border-amber-200 text-slate-950 text-[11px] font-extrabold shadow-xl cursor-pointer"
+              >
+                {lang === 'vi' ? '🔊 Chạm để nghe' : '🔊 Tap to hear'}
+              </button>
+            )}
+
             {/* Non-blocking Floating Armed Prop Pill (BUG-01) */}
             {activePropTool &&
               me.isAlive &&
@@ -6600,6 +6629,10 @@ export default function App() {
                       isPlayerAwakeAtNight={isPlayerAwakeAtNight}
                       isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
                       onlineRoomCode={gameMode === 'online' ? roomId : null}
+                      voicePeers={onlineVoice.voicePeers}
+                      micLevel={onlineVoice.micLevel}
+                      audioBlocked={onlineVoice.audioBlocked}
+                      onUnlockAudio={onlineVoice.unlockAudio}
                       onToggleMic={handleToggleMicSafe}
                       activeSpeakers={activeSpeakers}
                       onTriggerUserSpeech={handleTriggerUserSpeech}
@@ -7108,6 +7141,10 @@ export default function App() {
                   isPlayerAwakeAtNight={isPlayerAwakeAtNight}
                   isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
                   onlineRoomCode={gameMode === 'online' ? roomId : null}
+                  voicePeers={onlineVoice.voicePeers}
+                  micLevel={onlineVoice.micLevel}
+                  audioBlocked={onlineVoice.audioBlocked}
+                  onUnlockAudio={onlineVoice.unlockAudio}
                   onToggleMic={handleToggleMicSafe}
                   activeSpeakers={activeSpeakers}
                   onTriggerUserSpeech={handleTriggerUserSpeech}

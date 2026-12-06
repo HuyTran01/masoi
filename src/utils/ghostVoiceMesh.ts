@@ -6,6 +6,8 @@ export interface VoicePeerInfo {
   userId: string;
   name: string;
   speaking?: boolean;
+  hasAudio?: boolean;
+  publishId?: string;
 }
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -68,6 +70,153 @@ export async function fetchVoiceIceConfig(
   }
 }
 
+const UNLOCK_GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+
+export class RemoteAudioPlayback {
+  private elements = new Map<string, HTMLAudioElement>();
+  private blocked = false;
+  private gestureBound = false;
+  private disposed = false;
+  private onAudioBlockedChange?: (blocked: boolean) => void;
+
+  constructor(onAudioBlockedChange?: (blocked: boolean) => void) {
+    this.onAudioBlockedChange = onAudioBlockedChange;
+  }
+
+  private handleGesture = () => {
+    this.unlock();
+  };
+
+  private bindGestureListeners() {
+    if (
+      this.gestureBound ||
+      typeof window === 'undefined' ||
+      typeof window.addEventListener !== 'function'
+    ) {
+      return;
+    }
+    this.gestureBound = true;
+    for (const evt of UNLOCK_GESTURE_EVENTS) {
+      window.addEventListener(evt, this.handleGesture, { passive: true });
+    }
+  }
+
+  private unbindGestureListeners() {
+    if (
+      !this.gestureBound ||
+      typeof window === 'undefined' ||
+      typeof window.removeEventListener !== 'function'
+    ) {
+      return;
+    }
+    this.gestureBound = false;
+    for (const evt of UNLOCK_GESTURE_EVENTS) {
+      window.removeEventListener(evt, this.handleGesture);
+    }
+  }
+
+  private setBlocked(next: boolean) {
+    if (next) this.bindGestureListeners();
+    else this.unbindGestureListeners();
+    if (this.blocked === next) return;
+    this.blocked = next;
+    this.onAudioBlockedChange?.(next);
+  }
+
+  play(key: string, stream: MediaStream): void {
+    if (this.disposed || typeof document === 'undefined') return;
+    let audio = this.elements.get(key);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.setAttribute('playsinline', 'true');
+      if (audio.style) audio.style.display = 'none';
+      if (document.body && typeof document.body.appendChild === 'function') {
+        document.body.appendChild(audio);
+      }
+      this.elements.set(key, audio);
+    }
+    audio.srcObject = stream;
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(
+        () => {
+          if (!this.disposed && this.blocked) {
+            this.unlock();
+          }
+        },
+        () => {
+          if (!this.disposed) {
+            this.setBlocked(true);
+          }
+        }
+      );
+    }
+  }
+
+  unlock(): void {
+    if (this.disposed) return;
+    const list = Array.from(this.elements.values());
+    if (list.length === 0) {
+      this.setBlocked(false);
+      return;
+    }
+    let anyFailed = false;
+    let remaining = list.length;
+    const done = () => {
+      remaining -= 1;
+      if (remaining === 0 && !this.disposed) {
+        this.setBlocked(anyFailed);
+      }
+    };
+    for (const audio of list) {
+      try {
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(done, () => {
+            anyFailed = true;
+            done();
+          });
+        } else {
+          done();
+        }
+      } catch {
+        anyFailed = true;
+        done();
+      }
+    }
+  }
+
+  remove(key: string): void {
+    const audio = this.elements.get(key);
+    if (!audio) return;
+    try {
+      audio.pause?.();
+    } catch {
+      // ignore
+    }
+    audio.srcObject = null;
+    try {
+      audio.remove?.();
+    } catch {
+      // ignore
+    }
+    this.elements.delete(key);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.unbindGestureListeners();
+    for (const key of Array.from(this.elements.keys())) {
+      this.remove(key);
+    }
+    if (this.blocked) {
+      this.blocked = false;
+      this.onAudioBlockedChange?.(false);
+    }
+  }
+}
+
 /**
  * Lightweight WebRTC P2P voice mesh scoped strictly to a server-verified voice channel
  * ('ghost' or 'living'). Signaling travels over the existing /ws connection and the server
@@ -79,7 +228,8 @@ export class RoomVoiceMesh {
   private channel: VoiceChannelKind;
   private localStream: MediaStream | null = null;
   private peers = new Map<string, RTCPeerConnection>();
-  private audioElements = new Map<string, HTMLAudioElement>();
+  private audioSenders = new Map<string, RTCRtpSender>();
+  private audioPlayback: RemoteAudioPlayback;
   private unsubscribeWs: (() => void) | null = null;
   private onPeersChange?: (peers: VoicePeerInfo[]) => void;
   private activePeers = new Map<string, VoicePeerInfo>();
@@ -93,16 +243,22 @@ export class RoomVoiceMesh {
     localUserId: string;
     channel: VoiceChannelKind;
     onPeersChange?: (peers: VoicePeerInfo[]) => void;
+    onAudioBlockedChange?: (blocked: boolean) => void;
     initialIceServers?: RTCIceServer[];
   }) {
     this.roomCode = options.roomCode;
     this.localUserId = options.localUserId;
     this.channel = options.channel;
     this.onPeersChange = options.onPeersChange;
+    this.audioPlayback = new RemoteAudioPlayback(options.onAudioBlockedChange);
     if (Array.isArray(options.initialIceServers) && options.initialIceServers.length > 0) {
       this.rtcConfig = { iceServers: options.initialIceServers };
       this.hasInitialIceServers = true;
     }
+  }
+
+  unlockAudio(): void {
+    this.audioPlayback.unlock();
   }
 
   async start(stream: MediaStream | null): Promise<void> {
@@ -124,16 +280,32 @@ export class RoomVoiceMesh {
 
   setStream(stream: MediaStream | null): void {
     this.localStream = stream;
-    if (!stream) return;
-    const audioTrack = stream.getAudioTracks()[0];
-    if (!audioTrack) return;
-    for (const pc of this.peers.values()) {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+    if (stream) {
+      this.unlockAudio();
+    }
+    if (this.closed) return;
+    const audioTrack = stream?.getAudioTracks()[0] ?? null;
+    for (const [peerId, pc] of this.peers.entries()) {
+      const sender =
+        this.audioSenders.get(peerId) ??
+        pc.getSenders().find((s) => s.track?.kind === 'audio') ??
+        null;
+      if (!audioTrack) {
+        if (sender) {
+          void sender.replaceTrack(null).catch(() => {});
+        }
+        continue;
+      }
       if (sender) {
+        this.audioSenders.set(peerId, sender);
         void sender.replaceTrack(audioTrack).catch(() => {});
-      } else {
+      } else if (stream) {
         try {
-          pc.addTrack(audioTrack, stream);
+          const added = pc.addTrack(audioTrack, stream);
+          this.audioSenders.set(peerId, added);
+          if (pc.signalingState === 'stable') {
+            void this.initiateOffer(peerId);
+          }
         } catch {
           // ignore track add error on closed peer
         }
@@ -188,7 +360,8 @@ export class RoomVoiceMesh {
     if (this.localStream) {
       for (const track of this.localStream.getAudioTracks()) {
         try {
-          pc.addTrack(track, this.localStream);
+          const sender = pc.addTrack(track, this.localStream);
+          this.audioSenders.set(remoteUserId, sender);
         } catch {
           // ignore
         }
@@ -206,19 +379,10 @@ export class RoomVoiceMesh {
 
     pc.ontrack = (e) => {
       if (this.closed) return;
-      const stream = e.streams[0];
+      const stream =
+        e.streams[0] ?? (typeof MediaStream !== 'undefined' ? new MediaStream([e.track]) : null);
       if (!stream) return;
-      let audio = this.audioElements.get(remoteUserId);
-      if (!audio) {
-        audio = document.createElement('audio');
-        audio.autoplay = true;
-        audio.setAttribute('playsinline', 'true');
-        this.audioElements.set(remoteUserId, audio);
-      }
-      audio.srcObject = stream;
-      void audio.play().catch(() => {
-        // autoplay may require prior gesture
-      });
+      this.audioPlayback.play(remoteUserId, stream);
     };
 
     pc.onconnectionstatechange = () => {
@@ -280,11 +444,8 @@ export class RoomVoiceMesh {
       }
       this.peers.delete(remoteUserId);
     }
-    const audio = this.audioElements.get(remoteUserId);
-    if (audio) {
-      audio.srcObject = null;
-      this.audioElements.delete(remoteUserId);
-    }
+    this.audioSenders.delete(remoteUserId);
+    this.audioPlayback.remove(remoteUserId);
   }
 
   stop(): void {
@@ -299,6 +460,7 @@ export class RoomVoiceMesh {
     for (const peerId of Array.from(this.peers.keys())) {
       this.closePeer(peerId);
     }
+    this.audioPlayback.dispose();
     this.activePeers.clear();
   }
 }

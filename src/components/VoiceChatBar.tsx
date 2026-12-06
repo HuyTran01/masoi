@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Mic,
   MicOff,
@@ -14,13 +14,7 @@ import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
-import {
-  fetchVoiceIceConfig,
-  RoomVoiceMesh,
-  type VoiceChannelKind,
-  type VoicePeerInfo,
-} from '../utils/ghostVoiceMesh';
-import { SfuVoice } from '../utils/sfuVoice';
+import type { VoiceChannelKind, VoicePeerInfo } from '../utils/ghostVoiceMesh';
 import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 
 interface VoiceChatBarProps {
@@ -33,6 +27,10 @@ interface VoiceChatBarProps {
   activeSpeakers?: string[];
   onTriggerUserSpeech?: (transcript: string) => void;
   onlineRoomCode?: string | null;
+  voicePeers?: VoicePeerInfo[];
+  micLevel?: number;
+  audioBlocked?: boolean;
+  onUnlockAudio?: () => void;
   lang: Language;
   compact?: boolean;
   onClose?: () => void;
@@ -164,12 +162,15 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   activeSpeakers = [],
   onTriggerUserSpeech,
   onlineRoomCode = null,
+  voicePeers = [],
+  micLevel = 0,
+  audioBlocked = false,
+  onUnlockAudio,
   lang,
   compact = false,
   onClose,
 }) => {
   const [internalMicOn, setInternalMicOn] = useState<boolean>(false);
-  const [voicePeers, setVoicePeers] = useState<VoicePeerInfo[]>([]);
   const [transportMode, setTransportMode] = useState<TransportMode>(() =>
     realtimeClient.getTransportMode()
   );
@@ -204,14 +205,9 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const isSoloWolfAtNight =
     isUserAlive && phase === 'night' && isWerewolf && otherLivingWolfTeammates.length === 0;
 
-  const [micLevel, setMicLevel] = useState<number>(0);
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(false);
   const [quickLineIdx, setQuickLineIdx] = useState<number>(0);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const voiceMeshRef = useRef<RoomVoiceMesh | SfuVoice | null>(null);
-  const rafRef = useRef<number | null>(null);
 
   // Determine current voice channel label & theme
   const channelInfo = !isUserAlive
@@ -237,118 +233,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         borderClass: 'border-amber-500/50 bg-[#090d18]/95',
         badgeClass: 'bg-amber-950 text-amber-300 border-amber-500/40',
       };
-
-  // Real Web Audio API Microphone Level Analyzer + Online Isolated WebRTC Mesh (Living vs Ghost)
-  useEffect(() => {
-    if (!isMicOn) {
-      setMicLevel(0);
-      setVoicePeers([]);
-      if (voiceMeshRef.current) {
-        voiceMeshRef.current.stop();
-        voiceMeshRef.current = null;
-      }
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
-        mediaStreamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-        audioContextRef.current = null;
-      }
-      return;
-    }
-
-    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
-    let isCancelled = false;
-
-    const startMeshIfOnline = async (stream: MediaStream | null) => {
-      if (isCancelled || !onlineRoomCode || !userPlayerId) return;
-      if (voiceMeshRef.current) {
-        voiceMeshRef.current.stop();
-        voiceMeshRef.current = null;
-      }
-      const { mode, iceServers } = await fetchVoiceIceConfig(onlineRoomCode);
-      if (isCancelled) return;
-      const commonOptions = {
-        roomCode: onlineRoomCode,
-        localUserId: userPlayerId,
-        channel: voiceChannel,
-        initialIceServers: iceServers,
-        onPeersChange: (peers: VoicePeerInfo[]) => {
-          if (!isCancelled) setVoicePeers(peers);
-        },
-      };
-      const mesh = mode === 'sfu' ? new SfuVoice(commonOptions) : new RoomVoiceMesh(commonOptions);
-      voiceMeshRef.current = mesh;
-      void mesh.start(stream);
-    };
-
-    const startRealOrSimulatedMic = async () => {
-      try {
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          if (isCancelled) {
-            stream.getTracks().forEach((tr) => tr.stop());
-            return;
-          }
-          mediaStreamRef.current = stream;
-          startMeshIfOnline(stream);
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          const ctx = new AudioCtx();
-          audioContextRef.current = ctx;
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 64;
-          source.connect(analyser);
-          const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-          const updateMeter = () => {
-            if (isCancelled) return;
-            analyser.getByteFrequencyData(dataArray);
-            let sum = 0;
-            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-            const avg = sum / dataArray.length;
-            const normalized = Math.min(100, Math.max(18, Math.round((avg / 128) * 100)));
-            setMicLevel(normalized);
-            rafRef.current = requestAnimationFrame(updateMeter);
-          };
-          updateMeter();
-          return;
-        }
-      } catch {
-        // Fallback to simulated mic meter when in sandboxed iframe or no hardware mic
-      }
-
-      startMeshIfOnline(null);
-      fallbackInterval = setInterval(() => {
-        setMicLevel(Math.floor(35 + Math.random() * 60));
-      }, 180);
-    };
-
-    startRealOrSimulatedMic();
-
-    return () => {
-      isCancelled = true;
-      if (voiceMeshRef.current) {
-        voiceMeshRef.current.stop();
-        voiceMeshRef.current = null;
-      }
-      setVoicePeers([]);
-      if (fallbackInterval) clearInterval(fallbackInterval);
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
-        mediaStreamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-        audioContextRef.current = null;
-      }
-    };
-  }, [isMicOn, onlineRoomCode, userPlayerId, voiceChannel]);
 
   // Filter activeSpeakers strictly so:
   // - Dead Ghost users NEVER see living players paired with Ghost quotes (anti-leak!)
@@ -421,7 +305,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     const line = pool[quickLineIdx % pool.length];
     setQuickLineIdx((i) => i + 1);
     setLiveTranscript(`${!isUserAlive ? '👻 ' : ''}${userPlayer.name}: "${line}"`);
-    setMicLevel(92);
     if (onTriggerUserSpeech) {
       onTriggerUserSpeech(line);
     }
@@ -431,11 +314,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     .map((key) => players.find((p) => p.id === key || p.name === key)?.name || key)
     .filter(Boolean) as string[];
   const peerCountLabel =
-    onlineRoomCode && isMicOn && voicePeers.length > 0
+    onlineRoomCode && voicePeers.length > 0
       ? lang === 'vi'
         ? `· ${voicePeers.length} trong kênh`
         : `· ${voicePeers.length} in channel`
       : '';
+  const unlockAudioLabel = lang === 'vi' ? '🔊 Chạm để nghe' : '🔊 Tap to hear';
 
   if (compact) {
     return (
@@ -516,6 +400,16 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
         {/* Right: Mic Toggle + Quick Push-to-Speak (Unlocked for Living & Private Ghost Channel!) */}
         <div className="flex items-center gap-1 shrink-0">
+          {audioBlocked && onUnlockAudio && (
+            <button
+              type="button"
+              data-testid="voice-bar-unlock-audio-btn"
+              onClick={onUnlockAudio}
+              className="px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap cursor-pointer shadow-sm"
+            >
+              {unlockAudioLabel}
+            </button>
+          )}
           <button
             type="button"
             data-testid="voice-mic-toggle-btn"
@@ -635,6 +529,16 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {audioBlocked && onUnlockAudio && (
+            <button
+              type="button"
+              data-testid="drawer-voice-unlock-audio-btn"
+              onClick={onUnlockAudio}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer shadow-md"
+            >
+              {unlockAudioLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTtsEnabled(!ttsEnabled)}

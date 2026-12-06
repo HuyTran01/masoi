@@ -56,6 +56,11 @@ import {
 import { getBiomeMaxWalkRadius, sampleWaterSurfaceY } from './village3d/vietnamMapsMath';
 import { buildAgrouAdventurerPool, applyAdventurerBodyPose } from './village3d/buildAgrouAdventurer';
 import { createNightActionDirector } from './village3d/nightActionDirector';
+import {
+  createRemotePoseSmootherState,
+  resetRemotePoseSmootherState,
+  stepRemotePoseSmoothing,
+} from '../game/remotePoseSmoothing';
 import type { RealtimePlayerPose } from '../server/realtimeRooms';
 
 type FootstepSurface = 'dirt' | 'grass' | 'snow' | 'water';
@@ -794,6 +799,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const envHandle = buildAgrouEnvironment(scene, clickables, initialBiome, isSoftwareGl);
     const adventurerPool = buildAgrouAdventurerPool(scene, clickables, MAX_SEATS, isSoftwareGl);
     const seats = adventurerPool.seats;
+    const remoteSmoothers = Array.from({ length: MAX_SEATS }, () => ({
+      living: createRemotePoseSmootherState(),
+      ghost: createRemotePoseSmootherState(),
+    }));
     const nightDirector = createNightActionDirector(scene);
 
     // 6. Pooled Surface VFX (28 slots: dirt dust puffs, 8s snow footprints, frost breath & river splashes)
@@ -2741,21 +2750,48 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           st.jumpQueued = false;
         } else if (!isMe && p.isAlive && remotePose && !remotePose.isGhost) {
           // Real-time multiplayer remote human movement synchronization!
-          const posAlpha = 1 - Math.exp(-12 * simDt);
+          const smoother = remoteSmoothers[i];
           if (remotePose.isRoaming) {
             isRemoteRoaming = true;
-            seat.currentPos.x += (remotePose.x - seat.currentPos.x) * posAlpha;
-            seat.currentPos.z += (remotePose.z - seat.currentPos.z) * posAlpha;
+            const terrainY = sampleTerrainHeight(remotePose.x, remotePose.z, activeBiomeKey);
+            const rawBaseY = Number.isFinite(remotePose.y)
+              ? remotePose.y - (remotePose.jumpOffset || 0)
+              : terrainY;
+            const targetBaseY = Math.abs(rawBaseY - terrainY) <= 12 ? rawBaseY : terrainY;
+            const targetBodyYaw = remotePose.yaw - (-angle - Math.PI / 2);
+            const smoothed = stepRemotePoseSmoothing({
+              state: smoother.living,
+              currentX: seat.currentPos.x,
+              currentY: seat.currentPos.y,
+              currentZ: seat.currentPos.z,
+              currentYaw: seat.bodyGroup.rotation.y,
+              sample: {
+                x: remotePose.x,
+                y: targetBaseY,
+                z: remotePose.z,
+                yaw: targetBodyYaw,
+                stance: remotePose.stance,
+                updatedAt: remotePose.updatedAt,
+              },
+              nowMs: Date.now(),
+              dt: simDt,
+            });
+            seat.currentPos.set(smoothed.x, smoothed.y, smoothed.z);
+            seat.bodyGroup.rotation.y = smoothed.yaw;
             seat.yOffset = THREE.MathUtils.damp(seat.yOffset, remotePose.jumpOffset, 14, dt);
             seat.isGrounded = seat.yOffset < 0.04;
             seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, remotePose.crouchBlend, 12, dt);
-            const targetBodyYaw = remotePose.yaw - (-angle - Math.PI / 2);
-            const diff = Math.atan2(
-              Math.sin(targetBodyYaw - seat.bodyGroup.rotation.y),
-              Math.cos(targetBodyYaw - seat.bodyGroup.rotation.y)
+            const remoteWaterY = sampleWaterSurfaceY(
+              seat.currentPos.x,
+              seat.currentPos.z,
+              activeBiomeKey,
+              activeBiomeKey === 'autumn' ? getRiverCenterZ(seat.currentPos.x) : undefined
             );
-            seat.bodyGroup.rotation.y += diff * (1 - Math.exp(-12 * dt));
+            seat.isSwimming = Boolean(
+              remoteWaterY !== null && remoteWaterY - seat.currentPos.y >= 0.72
+            );
           } else {
+            resetRemotePoseSmootherState(smoother.living);
             seat.yOffset = THREE.MathUtils.damp(seat.yOffset, 0, 12, dt);
             seat.isGrounded = true;
             seat.isSwimming = false;
@@ -2766,6 +2802,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             }
           }
         } else {
+          resetRemotePoseSmootherState(remoteSmoothers[i].living);
           seat.yOffset = 0;
           seat.vy = 0;
           seat.isGrounded = true;
@@ -2786,14 +2823,16 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.swimPhase += simDt * (2.6 + Math.min(2.8, moveSpeedRatio * 2.4));
         }
 
-        // Position character group cleanly: when local player is roaming, use exact 3D support/swim elevation!
+        // Position character group cleanly: when local/remote player is roaming, keep exact 3D support/swim elevation!
         const groundY =
           isMe && canUserRoamAlive
             ? seat.isSwimming
               ? seat.currentPos.y
               : localSupportY
+            : !isMe && isRemoteRoaming
+            ? seat.currentPos.y
             : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
-        if (!(isMe && canUserRoamAlive)) {
+        if (!(isMe && canUserRoamAlive) && !(!isMe && isRemoteRoaming)) {
           seat.currentPos.y = groundY;
         }
         seat.group.position.set(seat.currentPos.x, groundY, seat.currentPos.z);
@@ -3553,16 +3592,27 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             }
           } else if (remotePose && remotePose.isGhost) {
             // Sync remote human ghost flight position smoothly
-            const ghostAlpha = 1 - Math.exp(-10 * simDt);
-            seat.ghostPos.x += (remotePose.x - seat.ghostPos.x) * ghostAlpha;
-            seat.ghostPos.y += (remotePose.y - seat.ghostPos.y) * ghostAlpha;
-            seat.ghostPos.z += (remotePose.z - seat.ghostPos.z) * ghostAlpha;
-            const gDiff = Math.atan2(
-              Math.sin(remotePose.yaw - seat.ghostFacingYaw),
-              Math.cos(remotePose.yaw - seat.ghostFacingYaw)
-            );
-            seat.ghostFacingYaw += gDiff * (1 - Math.exp(-10 * dt));
+            const smoothedGhost = stepRemotePoseSmoothing({
+              state: remoteSmoothers[i].ghost,
+              currentX: seat.ghostPos.x,
+              currentY: seat.ghostPos.y,
+              currentZ: seat.ghostPos.z,
+              currentYaw: seat.ghostFacingYaw,
+              sample: {
+                x: remotePose.x,
+                y: remotePose.y,
+                z: remotePose.z,
+                yaw: remotePose.yaw,
+                stance: remotePose.stance,
+                updatedAt: remotePose.updatedAt,
+              },
+              nowMs: Date.now(),
+              dt: simDt,
+            });
+            seat.ghostPos.set(smoothedGhost.x, smoothedGhost.y, smoothedGhost.z);
+            seat.ghostFacingYaw = smoothedGhost.yaw;
           } else {
+            resetRemotePoseSmootherState(remoteSmoothers[i].ghost);
             // Dead AI/other ghosts drift gently across the village rather than snapping in a robotic circle
             const gGround = sampleTerrainHeight(seat.ghostPos.x, seat.ghostPos.z, activeBiomeKey);
             const botRes = computeBotGhostWanderStep({
@@ -3624,6 +3674,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             seat.ghostInitialized = false;
             seat.ghostVelocity.x = 0;
             seat.ghostVelocity.z = 0;
+            resetRemotePoseSmootherState(remoteSmoothers[i].ghost);
           }
         }
 
@@ -3680,7 +3731,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           const dtPose = nowMs - st.lastPoseSentAt;
           const needsKeepalive = nextPose.isRoaming && dtPose >= 2000;
 
-          if (stateFlipped || (movedSignificantly && dtPose >= 150) || needsKeepalive) {
+          if (stateFlipped || (movedSignificantly && dtPose >= 80) || needsKeepalive) {
             st.lastPoseSentAt = nowMs;
             st.lastSentPose = nextPose;
             st.onLocalPlayerPose(nextPose);

@@ -1,0 +1,349 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 16; i++) await Promise.resolve();
+};
+
+test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish local -> mute keeps remote audio', async () => {
+  const prevGlobals = {
+    WebSocket: (globalThis as Record<string, unknown>).WebSocket,
+    RTCPeerConnection: (globalThis as Record<string, unknown>).RTCPeerConnection,
+    MediaStream: (globalThis as Record<string, unknown>).MediaStream,
+    document: (globalThis as Record<string, unknown>).document,
+    window: (globalThis as Record<string, unknown>).window,
+  };
+
+  let nextTimerId = 1;
+  const sockets: FakeWS[] = [];
+  const domAudioElements: FakeAudioElement[] = [];
+  const windowListeners = new Map<string, Set<() => void>>();
+  let blockNextPlay = true;
+
+  interface FakeAudioElement {
+    autoplay: boolean;
+    style: { display: string };
+    attrs: Record<string, string>;
+    srcObject: unknown;
+    inDom: boolean;
+    paused: boolean;
+    playCalls: number;
+    setAttribute(k: string, v: string): void;
+    play(): Promise<void>;
+    pause(): void;
+    remove(): void;
+  }
+
+  class FakeWS {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    readyState = 0;
+    sent: string[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((evt: { data: string }) => void) | null = null;
+    onclose: ((evt: { code: number }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(_url: string) {
+      sockets.push(this);
+    }
+    send(msg: string) {
+      this.sent.push(msg);
+    }
+    close() {
+      this.readyState = 3;
+    }
+  }
+
+  class FakeMediaStream {
+    tracks: Array<{ kind: string; id: string }>;
+    constructor(tracks: Array<{ kind: string; id: string }>) {
+      this.tracks = tracks;
+    }
+    getTracks() {
+      return this.tracks;
+    }
+    getAudioTracks() {
+      return this.tracks;
+    }
+  }
+
+  const pcInstances: FakeRTCPeerConnection[] = [];
+  class FakeRTCPeerConnection {
+    iceGatheringState = 'complete';
+    localDescription: RTCSessionDescriptionInit | null = null;
+    ontrack: ((evt: unknown) => void) | null = null;
+    closed = false;
+    nextTransceiverMid = '2';
+    replacedTracks: Array<unknown> = [];
+    remoteTracksToFire: Array<{ mid: string; track: { kind: string; id: string } }> = [];
+
+    constructor(public cfg: RTCConfiguration) {
+      pcInstances.push(this);
+    }
+
+    addTransceiver(track: { kind: string; id: string }, init?: { direction?: string }) {
+      const sender = {
+        track,
+        replaceTrack: async (nextTrack: unknown) => {
+          this.replacedTracks.push(nextTrack);
+          sender.track = nextTrack as { kind: string; id: string };
+        },
+      };
+      return { mid: this.nextTransceiverMid, sender, direction: init?.direction };
+    }
+
+    getSenders() {
+      return [];
+    }
+    addEventListener() {}
+    removeEventListener() {}
+
+    async createOffer() {
+      return {
+        type: 'offer' as const,
+        sdp: 'v=0\r\na=mid:0\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=mid:2\r\n',
+      };
+    }
+
+    async createAnswer() {
+      return {
+        type: 'answer' as const,
+        sdp: 'v=0\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n',
+      };
+    }
+
+    async setLocalDescription(desc: RTCSessionDescriptionInit) {
+      this.localDescription = desc;
+    }
+
+    async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+      if (desc.type === 'offer' && this.ontrack) {
+        for (const item of this.remoteTracksToFire.splice(0)) {
+          this.ontrack({
+            track: item.track,
+            transceiver: { mid: item.mid },
+            streams: [],
+          });
+        }
+      }
+    }
+
+    close() {
+      this.closed = true;
+    }
+  }
+
+  const createAudio = (): FakeAudioElement => {
+    const el: FakeAudioElement = {
+      autoplay: false,
+      style: { display: '' },
+      attrs: {},
+      srcObject: null,
+      inDom: false,
+      paused: false,
+      playCalls: 0,
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+      play() {
+        this.playCalls += 1;
+        if (blockNextPlay) return Promise.reject(new Error('NotAllowedError'));
+        return Promise.resolve();
+      },
+      pause() {
+        this.paused = true;
+      },
+      remove() {
+        this.inDom = false;
+      },
+    };
+    domAudioElements.push(el);
+    return el;
+  };
+
+  Object.assign(globalThis, {
+    WebSocket: FakeWS,
+    RTCPeerConnection: FakeRTCPeerConnection,
+    MediaStream: FakeMediaStream,
+    document: {
+      hidden: false,
+      addEventListener() {},
+      body: {
+        appendChild(el: FakeAudioElement) {
+          el.inDom = true;
+        },
+      },
+      createElement(tag: string) {
+        assert.equal(tag, 'audio');
+        return createAudio();
+      },
+    },
+    window: {
+      location: { protocol: 'http:', host: 'localhost:3000' },
+      setInterval: () => nextTimerId++,
+      clearInterval: () => {},
+      setTimeout: () => nextTimerId++,
+      clearTimeout: () => {},
+      addEventListener(evt: string, fn: () => void) {
+        let set = windowListeners.get(evt);
+        if (!set) {
+          set = new Set();
+          windowListeners.set(evt, set);
+        }
+        set.add(fn);
+      },
+      removeEventListener(evt: string, fn: () => void) {
+        windowListeners.get(evt)?.delete(fn);
+      },
+    },
+  });
+
+  try {
+    const { realtimeClient } = await import('./realtimeClient');
+    const { SfuVoice, enableOpusDtx } = await import('./sfuVoice');
+
+    assert.equal(
+      enableOpusDtx('a=fmtp:111 minptime=10;useinbandfec=1'),
+      'a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1'
+    );
+
+    const keepAlive = realtimeClient.subscribe(() => {});
+    const ws = sockets[sockets.length - 1];
+    ws.readyState = 1;
+    ws.onopen?.();
+
+    const blockedStates: boolean[] = [];
+    const sfu = new SfuVoice({
+      roomCode: 'RM01',
+      localUserId: 'me',
+      channel: 'living',
+      initialIceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],
+      onAudioBlockedChange: (b) => blockedStates.push(b),
+    });
+
+    // 1. Listen-only start (stream = null)
+    const startP = sfu.start(null);
+    await flushMicrotasks();
+    const sessionMsg = JSON.parse(ws.sent[ws.sent.length - 1]);
+    assert.equal(sessionMsg.type, 'room:sfu');
+    assert.equal(sessionMsg.op, 'session');
+    assert.equal(sessionMsg.sdp, undefined);
+    ws.onmessage?.({
+      data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: sessionMsg.reqId, ok: true }),
+    });
+    await startP;
+    assert.ok(ws.sent.some((s) => JSON.parse(s).type === 'room:voice_join'));
+
+    // 2. Peer joins with hasAudio: false -> must NOT pull
+    ws.sent.length = 0;
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: 'room:voice_peers',
+        code: 'RM01',
+        channel: 'living',
+        peers: [
+          { userId: 'me', name: 'Me', hasAudio: false },
+          { userId: 'bob', name: 'Bob', hasAudio: false },
+        ],
+      }),
+    });
+    await flushMicrotasks();
+    assert.equal(ws.sent.filter((s) => JSON.parse(s).op === 'pull').length, 0);
+
+    // 3. Peer updates to hasAudio: true, publishId: 'pub_1' -> client pulls
+    const pc = pcInstances[0];
+    // Fire both mapped mid AND an unmapped fallback mid to ensure ontrack never drops tracks
+    pc.remoteTracksToFire.push(
+      { mid: 'mid_bob', track: { kind: 'audio', id: 'trk_bob' } },
+      { mid: 'unmapped_mid_9', track: { kind: 'audio', id: 'trk_extra' } }
+    );
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: 'room:voice_peers',
+        code: 'RM01',
+        channel: 'living',
+        peers: [
+          { userId: 'me', name: 'Me', hasAudio: false },
+          { userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'pub_1' },
+        ],
+      }),
+    });
+    await flushMicrotasks();
+    const pullMsg = ws.sent.map((s) => JSON.parse(s)).find((m) => m.op === 'pull');
+    assert.ok(pullMsg);
+    assert.deepEqual(pullMsg.userIds, ['bob']);
+
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: 'room:sfu_result',
+        code: 'RM01',
+        reqId: pullMsg.reqId,
+        ok: true,
+        requiresImmediateRenegotiation: true,
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        tracks: [{ userId: 'bob', mid: 'mid_bob' }],
+      }),
+    });
+    await flushMicrotasks();
+
+    // Both audio elements attached to DOM with display:none, autoplay blocked triggers gesture listener
+    assert.equal(domAudioElements.length, 2);
+    assert.ok(domAudioElements.every((a) => a.inDom && a.style.display === 'none' && a.autoplay));
+    assert.deepEqual(blockedStates, [true]);
+    assert.equal(windowListeners.get('pointerdown')?.size, 1);
+
+    const renegMsg = ws.sent.map((s) => JSON.parse(s)).find((m) => m.op === 'renegotiate');
+    assert.ok(renegMsg);
+    assert.ok(renegMsg.sdp.sdp.includes('usedtx=1'));
+    ws.onmessage?.({
+      data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: renegMsg.reqId, ok: true }),
+    });
+    await flushMicrotasks();
+
+    // 4. setStream(realStream) unlocks audio & upgrades listen-only via op:'publish' using tr.mid ('2', NOT first SDP mid '0')
+    blockNextPlay = false;
+    ws.sent.length = 0;
+    const localTrack = { kind: 'audio', id: 'local_mic_1' };
+    sfu.setStream(new FakeMediaStream([localTrack]) as unknown as MediaStream);
+    await flushMicrotasks();
+    assert.deepEqual(blockedStates, [true, false]);
+    assert.equal(windowListeners.get('pointerdown')?.size, 0);
+
+    const pubMsg = ws.sent.map((s) => JSON.parse(s)).find((m) => m.op === 'publish');
+    assert.ok(pubMsg, 'sent op:publish to upgrade listen-only session');
+    assert.equal(pubMsg.mid, '2', 'used tr.mid instead of extractFirstMid');
+    assert.ok(pubMsg.sdp.sdp.includes('usedtx=1'));
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: 'room:sfu_result',
+        code: 'RM01',
+        reqId: pubMsg.reqId,
+        ok: true,
+        sdp: { type: 'answer', sdp: 'v=0\r\n' },
+      }),
+    });
+    await flushMicrotasks();
+
+    // 5. setStream(null) mutes via replaceTrack(null) with 0 renegotiation while remote audio stays attached
+    ws.sent.length = 0;
+    sfu.setStream(null);
+    await flushMicrotasks();
+    assert.deepEqual(pc.replacedTracks, [null]);
+    assert.equal(ws.sent.length, 0, 'no SFU renegotiation on mute');
+    assert.equal(domAudioElements[0].inDom, true, 'remote audio stays alive when local mic muted');
+    assert.equal(domAudioElements[0].paused, false);
+
+    // 6. stop() removes DOM audio elements & closes pc
+    sfu.stop();
+    assert.equal(pc.closed, true);
+    assert.ok(domAudioElements.every((a) => !a.inDom && a.paused && a.srcObject === null));
+    keepAlive();
+  } finally {
+    for (const [k, v] of Object.entries(prevGlobals)) {
+      if (v === undefined) delete (globalThis as Record<string, unknown>)[k];
+      else (globalThis as Record<string, unknown>)[k] = v;
+    }
+  }
+});

@@ -483,3 +483,185 @@ test('room:sfu isolates channels, ignores spoofed sessionId, maps pulled tracks,
     globalThis.fetch = origFetch;
   }
 });
+
+test('room:sfu supports publish-after-listen upgrade with voice_peers broadcast and pull fallback matching without sessionId', async () => {
+  const origFetch = globalThis.fetch;
+  let sessionSeq = 0;
+
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+
+    if (url.endsWith('/sessions/new')) {
+      sessionSeq += 1;
+      return new Response(JSON.stringify({ sessionId: `up_sess_${sessionSeq}` }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    if (url.endsWith('/tracks/new')) {
+      const tracksReq = (body?.tracks || []) as Array<{
+        location: string;
+        mid?: string;
+        trackName?: string;
+        sessionId?: string;
+      }>;
+      if (tracksReq[0]?.location === 'local') {
+        return new Response(
+          JSON.stringify({
+            sessionDescription: { type: 'answer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' },
+            tracks: tracksReq.map((t) => ({ trackName: t.trackName })),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      // Deliberately omit sessionId on track 0 (trackName fallback) and omit both sessionId & trackName on track 1 (positional fallback)
+      return new Response(
+        JSON.stringify({
+          requiresImmediateRenegotiation: true,
+          sessionDescription: { type: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' },
+          tracks: tracksReq.map((t, idx) =>
+            idx === 0
+              ? { mid: 'mid_by_trackname', trackName: t.trackName }
+              : { mid: `mid_by_pos_${idx}` }
+          ),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  try {
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      sfu: { appId: 'sfu_app_up', appSecret: 'sfu_secret_up' },
+    });
+    await core.ready;
+
+    const users = [
+      { id: 'u_lis', name: 'Listener' },
+      { id: 'u_spk1', name: 'Speaker1' },
+      { id: 'u_spk2', name: 'Speaker2' },
+    ];
+    const clients = users.map((u) => {
+      const m = makeMockSocket();
+      const h = core.onConnection(m.sock, '127.0.0.1');
+      return { ...u, ...m, h };
+    });
+
+    for (const c of clients) {
+      c.h.onMessage(
+        JSON.stringify({
+          type: 'room:join',
+          code: 'SFUUP',
+          user: { id: c.id, name: c.name },
+        })
+      );
+      await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+    }
+
+    // u_lis creates listen-only SFU session (no sdp/mid) and joins voice
+    clients[0].sent.length = 0;
+    clients[0].h.onMessage(
+      JSON.stringify({ type: 'room:sfu', code: 'SFUUP', reqId: 'lis_sess', op: 'session' })
+    );
+    const lisSess = await waitForMessage(clients[0].sent, (m) => m.reqId === 'lis_sess');
+    assert.equal(lisSess.ok, true);
+    assert.equal(lisSess.sdp, undefined);
+
+    clients[0].sent.length = 0;
+    clients[0].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'SFUUP' }));
+    const initialPeersMsg = await waitForMessage(clients[0].sent, (m) => m.type === 'room:voice_peers');
+    const initialPeers = initialPeersMsg.peers as Array<{
+      userId: string;
+      hasAudio?: boolean;
+      publishId?: string;
+    }>;
+    const lisInitial = initialPeers.find((p) => p.userId === 'u_lis')!;
+    assert.equal(lisInitial.hasAudio, false);
+    assert.equal(lisInitial.publishId, undefined);
+
+    // u_spk1 & u_spk2 join voice too (u_spk1 observes u_lis upgrading via op:'publish')
+    clients[1].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFUUP',
+        reqId: 'spk1_sess',
+        op: 'session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    await waitForMessage(clients[1].sent, (m) => m.reqId === 'spk1_sess');
+    clients[1].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'SFUUP' }));
+
+    clients[2].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFUUP',
+        reqId: 'spk2_sess',
+        op: 'session',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    await waitForMessage(clients[2].sent, (m) => m.reqId === 'spk2_sess');
+    clients[2].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'SFUUP' }));
+
+    // u_lis unmutes -> upgrades existing session via op:'publish'
+    clients[0].sent.length = 0;
+    clients[1].sent.length = 0;
+    clients[0].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFUUP',
+        reqId: 'lis_pub',
+        op: 'publish',
+        sdp: { type: 'offer', sdp: 'v=0\r\n' },
+        mid: '0',
+      })
+    );
+    const pubRes = await waitForMessage(clients[0].sent, (m) => m.reqId === 'lis_pub');
+    assert.equal(pubRes.ok, true);
+    assert.equal((pubRes.sdp as { type?: string })?.type, 'answer');
+
+    const peersAfterPub = await waitForMessage(clients[1].sent, (m) => m.type === 'room:voice_peers');
+    const peersArr = peersAfterPub.peers as Array<{
+      userId: string;
+      hasAudio?: boolean;
+      publishId?: string;
+    }>;
+    const lisUpgraded = peersArr.find((p) => p.userId === 'u_lis')!;
+    assert.equal(lisUpgraded.hasAudio, true);
+    assert.match(String(lisUpgraded.publishId || ''), /^pub_\d+$/);
+
+    // u_lis pulls u_spk1 and u_spk2 where CF response omits sessionId (trackName fallback) and both sessionId+trackName (positional fallback)
+    clients[0].sent.length = 0;
+    clients[0].h.onMessage(
+      JSON.stringify({
+        type: 'room:sfu',
+        code: 'SFUUP',
+        reqId: 'lis_pull_fallback',
+        op: 'pull',
+        userIds: ['u_spk1', 'u_spk2'],
+      })
+    );
+    const pullFallbackRes = await waitForMessage(
+      clients[0].sent,
+      (m) => m.reqId === 'lis_pull_fallback'
+    );
+    assert.equal(pullFallbackRes.ok, true);
+    assert.deepEqual(pullFallbackRes.tracks, [
+      { userId: 'u_spk1', mid: 'mid_by_trackname' },
+      { userId: 'u_spk2', mid: 'mid_by_pos_1' },
+    ]);
+
+    core.closeAll();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

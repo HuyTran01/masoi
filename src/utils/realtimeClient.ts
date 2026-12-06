@@ -44,7 +44,7 @@ export type ServerWsEvent =
       type: 'room:voice_peers';
       code: string;
       channel: VoiceChannelKind;
-      peers: Array<{ userId: string; name: string }>;
+      peers: Array<{ userId: string; name: string; hasAudio?: boolean; publishId?: string }>;
     }
   | { type: 'room:voice_ice'; code: string; mode?: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }
   | {
@@ -108,8 +108,10 @@ const SERVER_FULL_RECONNECT_MS = 60_000;
 const HTTP_QUOTA_BACKOFF_MS = 30_000;
 const SERVER_FULL_DEFAULT_MESSAGE = 'Máy chủ đầy (tối đa 60 người), thử lại sau ít phút.';
 const QUOTA_EXCEEDED_MESSAGE = 'Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.';
-// shortcut: HTTP fallback is permanent for the session; 8s tolerates slow/CPU-busy first loads. Add periodic WS re-probe if users still get stuck on HTTP.
-const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 8000;
+const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
+const WS_INITIAL_RETRY_MS = 1500;
+const WS_UPGRADE_DELAYS_MS = [5000, 15_000, 30_000] as const;
+const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;
 
 export function normalizeClientCode(raw: string): string {
   return String(raw || '')
@@ -151,6 +153,11 @@ class WerewolfRealtimeClient {
   private reconnectTimer: number | null = null;
   private wsOpenTimer: number | null = null;
   private wsPingTimer: number | null = null;
+  private wsUpgradeTimer: number | null = null;
+  private wsUpgradeProbeTimer: number | null = null;
+  private wsUpgradeAttempts = 0;
+  private wsUpgradeProbe: WebSocket | null = null;
+  private initialWsFailures = 0;
   private reconnectAttempt = 0;
   private hasConnectedOnce = false;
 
@@ -246,9 +253,287 @@ class WerewolfRealtimeClient {
     }, WS_PING_INTERVAL_MS);
   }
 
+  private getWsUrl(): string {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}/ws`;
+  }
+
+  private clearWsUpgradeProbe() {
+    if (this.wsUpgradeTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.wsUpgradeTimer);
+      this.wsUpgradeTimer = null;
+    }
+    if (this.wsUpgradeProbeTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.wsUpgradeProbeTimer);
+      this.wsUpgradeProbeTimer = null;
+    }
+    if (this.wsUpgradeProbe) {
+      try {
+        this.wsUpgradeProbe.onopen = null;
+        this.wsUpgradeProbe.onmessage = null;
+        this.wsUpgradeProbe.onclose = null;
+        this.wsUpgradeProbe.onerror = null;
+        this.wsUpgradeProbe.close();
+      } catch {
+        // ignore
+      }
+      this.wsUpgradeProbe = null;
+    }
+  }
+
+  private handleInitialWsFailure() {
+    this.initialWsFailures += 1;
+    if (this.initialWsFailures >= 2) {
+      this.switchToHttpTransport();
+      return;
+    }
+    this.setStatus('disconnected');
+    if (this.listeners.size > 0) {
+      this.scheduleReconnect(WS_INITIAL_RETRY_MS);
+    }
+  }
+
+  private sendPresenceAndReplay(socket: WebSocket, replayActiveSubs: boolean) {
+    if (this.activePresenceIdentity && socket.readyState === WebSocket.OPEN) {
+      socket.send(
+        JSON.stringify({
+          type: 'presence:identify',
+          user: {
+            userId: this.activePresenceIdentity.userId,
+            username: this.activePresenceIdentity.username,
+            displayName: this.activePresenceIdentity.displayName,
+            avatar: this.activePresenceIdentity.avatar,
+            elo: this.activePresenceIdentity.elo,
+            status: this.activePresenceIdentity.status,
+            roomCode: this.activePresenceIdentity.roomCode,
+          },
+          ...(this.activePresenceIdentity.authToken
+            ? { authToken: this.activePresenceIdentity.authToken }
+            : {}),
+        })
+      );
+    }
+    if (replayActiveSubs) {
+      if (this.activeRoomJoin && socket.readyState === WebSocket.OPEN) {
+        const secret = this.getPlayerSecret(
+          this.activeRoomJoin.code,
+          this.activeRoomJoin.user.id
+        );
+        // Always reconnect with createIfMissing: false & isReconnect: true so a cancelled room returns room:closed!
+        socket.send(
+          JSON.stringify({
+            type: 'room:join',
+            ...this.activeRoomJoin,
+            createIfMissing: false,
+            isReconnect: true,
+            ...(secret ? { playerSecret: secret } : {}),
+          })
+        );
+      }
+      if (this.activeGmSub && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify(this.toGmWsPayload(this.activeGmSub)));
+      }
+      if (this.activeVoiceChannel && socket.readyState === WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({
+            type: 'room:voice_join',
+            code: this.activeVoiceChannel.code,
+            channel: this.activeVoiceChannel.channel,
+          })
+        );
+      }
+    }
+    while (this.pendingQueue.length > 0 && socket.readyState === WebSocket.OPEN) {
+      const item = this.pendingQueue.shift();
+      if (item) socket.send(JSON.stringify(item));
+    }
+  }
+
+  private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
+    socket.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(String(evt.data)) as ServerWsEvent;
+        if (data.type === 'room:joined') {
+          const uid = data.userId || this.activeRoomJoin?.user.id;
+          if (uid && data.playerSecret) {
+            this.setPlayerSecret(data.code, uid, data.playerSecret);
+          }
+        } else if (data.type === 'room:state') {
+          if (typeof data.room.version === 'number') {
+            this.lastRoomVersion = Math.max(this.lastRoomVersion, data.room.version);
+          }
+          if (data.room.lastHostChange) {
+            this.lastHostChangeTsByCode.set(data.room.code, data.room.lastHostChange.timestamp);
+          }
+        } else if (data.type === 'room:host_changed') {
+          this.lastHostChangeTsByCode.set(data.code, data.timestamp);
+        } else if (data.type === 'room:closed') {
+          if (
+            this.activeRoomJoin &&
+            normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(data.code)
+          ) {
+            this.activeRoomJoin = null;
+            this.activeVoiceChannel = null;
+            this.stopRoomHttpPolling();
+          }
+          this.launchedMatchIds.delete(normalizeClientCode(data.code));
+        } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
+          flags.serverFullNotified = true;
+        }
+        this.emit(data);
+      } catch {
+        // ignore malformed frames
+      }
+    };
+
+    socket.onclose = (closeEvt) => {
+      this.clearWsOpenTimer();
+      if (this.ws === socket) {
+        this.ws = null;
+        this.clearWsPingTimer();
+      }
+      if (closeEvt.code === 4001 || flags.serverFullNotified) {
+        if (!flags.serverFullNotified) {
+          this.emit({
+            type: 'error',
+            code: 'SERVER_FULL',
+            message: SERVER_FULL_DEFAULT_MESSAGE,
+          });
+        }
+        this.setStatus('disconnected');
+        if (this.listeners.size > 0) {
+          this.scheduleReconnect(SERVER_FULL_RECONNECT_MS);
+        }
+        return;
+      }
+      // Allow 1 quick WS retry before falling back to HTTP on platforms without WS upgrade
+      if (!this.hasConnectedOnce) {
+        this.handleInitialWsFailure();
+        return;
+      }
+      this.setStatus('disconnected');
+      if (this.listeners.size > 0) {
+        this.scheduleReconnect();
+      }
+    };
+
+    socket.onerror = () => {
+      // Wait for socket.onclose so transient initial failure gets 1 quick retry before HTTP fallback
+    };
+  }
+
+  private scheduleWsUpgradeProbe() {
+    if (
+      typeof window === 'undefined' ||
+      typeof WebSocket === 'undefined' ||
+      this.transportMode !== 'http' ||
+      this.listeners.size === 0 ||
+      this.wsUpgradeProbe !== null ||
+      this.wsUpgradeTimer !== null ||
+      this.wsUpgradeAttempts >= WS_UPGRADE_DELAYS_MS.length
+    ) {
+      return;
+    }
+
+    const delay = WS_UPGRADE_DELAYS_MS[this.wsUpgradeAttempts];
+    this.wsUpgradeAttempts += 1;
+    this.wsUpgradeTimer = window.setTimeout(() => {
+      this.wsUpgradeTimer = null;
+      if (this.transportMode !== 'http' || this.listeners.size === 0) return;
+
+      let probe: WebSocket;
+      try {
+        probe = new WebSocket(this.getWsUrl());
+      } catch {
+        this.scheduleWsUpgradeProbe();
+        return;
+      }
+      this.wsUpgradeProbe = probe;
+
+      const failProbeAndRetry = () => {
+        if (this.wsUpgradeProbeTimer !== null) {
+          window.clearTimeout(this.wsUpgradeProbeTimer);
+          this.wsUpgradeProbeTimer = null;
+        }
+        if (this.wsUpgradeProbe === probe) {
+          this.wsUpgradeProbe = null;
+        }
+        try {
+          probe.onopen = null;
+          probe.onmessage = null;
+          probe.onclose = null;
+          probe.onerror = null;
+          probe.close();
+        } catch {
+          // ignore
+        }
+        if (this.transportMode === 'http' && this.listeners.size > 0) {
+          this.scheduleWsUpgradeProbe();
+        }
+      };
+
+      this.wsUpgradeProbeTimer = window.setTimeout(() => {
+        this.wsUpgradeProbeTimer = null;
+        if (probe.readyState !== WebSocket.OPEN) {
+          failProbeAndRetry();
+        }
+      }, WS_UPGRADE_PROBE_TIMEOUT_MS);
+
+      probe.onopen = () => {
+        if (this.wsUpgradeProbeTimer !== null) {
+          window.clearTimeout(this.wsUpgradeProbeTimer);
+          this.wsUpgradeProbeTimer = null;
+        }
+        if (this.wsUpgradeProbe === probe) {
+          this.wsUpgradeProbe = null;
+        }
+        if (this.transportMode !== 'http' || this.listeners.size === 0) {
+          try {
+            probe.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        this.stopRoomHttpPolling();
+        this.stopGmHttpPolling();
+        this.ws = probe;
+        this.initialWsFailures = 0;
+        this.hasConnectedOnce = true;
+        this.reconnectAttempt = 0;
+        this.wsUpgradeAttempts = 0;
+        this.attachSocketHandlers(probe, { serverFullNotified: false });
+        this.startWsPingTimer(probe);
+        // Replay room/presence bindings before notifying transport subscribers (e.g. voice ICE)
+        this.sendPresenceAndReplay(probe, true);
+        this.setTransportMode('ws');
+        this.setStatus('connected');
+      };
+
+      probe.onclose = (closeEvt) => {
+        if (closeEvt.code === 4001) {
+          if (this.wsUpgradeProbeTimer !== null) {
+            window.clearTimeout(this.wsUpgradeProbeTimer);
+            this.wsUpgradeProbeTimer = null;
+          }
+          if (this.wsUpgradeProbe === probe) {
+            this.wsUpgradeProbe = null;
+          }
+          return;
+        }
+        failProbeAndRetry();
+      };
+
+      probe.onerror = () => {
+        // Wait for probe.onclose
+      };
+    }, delay);
+  }
+
   private switchToHttpTransport() {
     this.clearWsOpenTimer();
     this.clearWsPingTimer();
+    this.clearWsUpgradeProbe();
     if (this.reconnectTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -288,6 +573,9 @@ class WerewolfRealtimeClient {
     if (!replayedGm && this.activeGmSub) {
       this.startGmHttpPolling();
     }
+
+    this.wsUpgradeAttempts = 0;
+    this.scheduleWsUpgradeProbe();
   }
 
   connect(): void {
@@ -314,14 +602,13 @@ class WerewolfRealtimeClient {
       return;
     }
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${protocol}//${window.location.host}/ws`;
+    const url = this.getWsUrl();
     this.setStatus('connecting');
 
     try {
       const socket = new WebSocket(url);
       this.ws = socket;
-      let serverFullNotified = false;
+      const flags = { serverFullNotified: false };
 
       if (!this.hasConnectedOnce) {
         this.clearWsOpenTimer();
@@ -329,7 +616,7 @@ class WerewolfRealtimeClient {
           this.wsOpenTimer = null;
           if (
             !this.hasConnectedOnce &&
-            !serverFullNotified &&
+            !flags.serverFullNotified &&
             socket.readyState !== WebSocket.OPEN
           ) {
             this.switchToHttpTransport();
@@ -339,143 +626,23 @@ class WerewolfRealtimeClient {
 
       socket.onopen = () => {
         this.clearWsOpenTimer();
+        this.clearWsUpgradeProbe();
         const isReconnect = this.hasConnectedOnce;
         this.hasConnectedOnce = true;
+        this.initialWsFailures = 0;
         this.reconnectAttempt = 0;
+        this.wsUpgradeAttempts = 0;
         this.setTransportMode('ws');
         this.setStatus('connected');
         this.startWsPingTimer(socket);
-        if (this.activePresenceIdentity && socket.readyState === WebSocket.OPEN) {
-          socket.send(
-            JSON.stringify({
-              type: 'presence:identify',
-              user: {
-                userId: this.activePresenceIdentity.userId,
-                username: this.activePresenceIdentity.username,
-                displayName: this.activePresenceIdentity.displayName,
-                avatar: this.activePresenceIdentity.avatar,
-                elo: this.activePresenceIdentity.elo,
-                status: this.activePresenceIdentity.status,
-                roomCode: this.activePresenceIdentity.roomCode,
-              },
-              ...(this.activePresenceIdentity.authToken
-                ? { authToken: this.activePresenceIdentity.authToken }
-                : {}),
-            })
-          );
-        }
-        if (isReconnect) {
-          if (this.activeRoomJoin && socket.readyState === WebSocket.OPEN) {
-            const secret = this.getPlayerSecret(
-              this.activeRoomJoin.code,
-              this.activeRoomJoin.user.id
-            );
-            // Always reconnect with createIfMissing: false & isReconnect: true so a cancelled room returns room:closed!
-            socket.send(
-              JSON.stringify({
-                type: 'room:join',
-                ...this.activeRoomJoin,
-                createIfMissing: false,
-                isReconnect: true,
-                ...(secret ? { playerSecret: secret } : {}),
-              })
-            );
-          }
-          if (this.activeGmSub && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify(this.toGmWsPayload(this.activeGmSub)));
-          }
-          if (this.activeVoiceChannel && socket.readyState === WebSocket.OPEN) {
-            socket.send(
-              JSON.stringify({
-                type: 'room:voice_join',
-                code: this.activeVoiceChannel.code,
-                channel: this.activeVoiceChannel.channel,
-              })
-            );
-          }
-        }
-        while (this.pendingQueue.length > 0 && socket.readyState === WebSocket.OPEN) {
-          const item = this.pendingQueue.shift();
-          if (item) socket.send(JSON.stringify(item));
-        }
+        this.sendPresenceAndReplay(socket, isReconnect);
       };
 
-      socket.onmessage = (evt) => {
-        try {
-          const data = JSON.parse(String(evt.data)) as ServerWsEvent;
-          if (data.type === 'room:joined') {
-            const uid = data.userId || this.activeRoomJoin?.user.id;
-            if (uid && data.playerSecret) {
-              this.setPlayerSecret(data.code, uid, data.playerSecret);
-            }
-          } else if (data.type === 'room:state') {
-            if (typeof data.room.version === 'number') {
-              this.lastRoomVersion = Math.max(this.lastRoomVersion, data.room.version);
-            }
-            if (data.room.lastHostChange) {
-              this.lastHostChangeTsByCode.set(data.room.code, data.room.lastHostChange.timestamp);
-            }
-          } else if (data.type === 'room:host_changed') {
-            this.lastHostChangeTsByCode.set(data.code, data.timestamp);
-          } else if (data.type === 'room:closed') {
-            if (
-              this.activeRoomJoin &&
-              normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(data.code)
-            ) {
-              this.activeRoomJoin = null;
-              this.activeVoiceChannel = null;
-              this.stopRoomHttpPolling();
-            }
-            this.launchedMatchIds.delete(normalizeClientCode(data.code));
-          } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
-            serverFullNotified = true;
-          }
-          this.emit(data);
-        } catch {
-          // ignore malformed frames
-        }
-      };
-
-      socket.onclose = (closeEvt) => {
-        this.clearWsOpenTimer();
-        if (this.ws === socket) {
-          this.ws = null;
-          this.clearWsPingTimer();
-        }
-        if (closeEvt.code === 4001 || serverFullNotified) {
-          if (!serverFullNotified) {
-            this.emit({
-              type: 'error',
-              code: 'SERVER_FULL',
-              message: SERVER_FULL_DEFAULT_MESSAGE,
-            });
-          }
-          this.setStatus('disconnected');
-          if (this.listeners.size > 0) {
-            this.scheduleReconnect(SERVER_FULL_RECONNECT_MS);
-          }
-          return;
-        }
-        // On platforms without WebSocket upgrade (e.g., Netlify), switch to HTTP immediately with zero spam
-        if (!this.hasConnectedOnce) {
-          this.switchToHttpTransport();
-          return;
-        }
-        this.setStatus('disconnected');
-        if (this.listeners.size > 0) {
-          this.scheduleReconnect();
-        }
-      };
-
-      socket.onerror = () => {
-        if (!this.hasConnectedOnce && !serverFullNotified) {
-          this.switchToHttpTransport();
-        }
-      };
+      this.attachSocketHandlers(socket, flags);
     } catch {
       this.clearWsPingTimer();
       if (!this.hasConnectedOnce) {
-        this.switchToHttpTransport();
+        this.handleInitialWsFailure();
       } else {
         this.setStatus('disconnected');
         this.scheduleReconnect();
@@ -508,6 +675,10 @@ class WerewolfRealtimeClient {
       if (this.activeGmSub) {
         void this.pollGMRoomOnce();
       }
+      if (!this.wsUpgradeProbe && this.wsUpgradeTimer === null) {
+        this.wsUpgradeAttempts = Math.min(this.wsUpgradeAttempts, 2);
+        this.scheduleWsUpgradeProbe();
+      }
       return;
     }
     if (this.reconnectTimer !== null && typeof window !== 'undefined') {
@@ -516,6 +687,7 @@ class WerewolfRealtimeClient {
     }
     this.clearWsOpenTimer();
     this.clearWsPingTimer();
+    this.clearWsUpgradeProbe();
     this.reconnectAttempt = 0;
     if (this.ws) {
       try {
@@ -539,6 +711,7 @@ class WerewolfRealtimeClient {
         this.stopRoomHttpPolling();
         this.stopGmHttpPolling();
         this.clearWsPingTimer();
+        this.clearWsUpgradeProbe();
       }
     };
   }
@@ -1056,6 +1229,14 @@ class WerewolfRealtimeClient {
     this.lastVotesJson = '';
     const secret = this.getPlayerSecret(params.code, params.user.id);
     this.send({ type: 'room:join', ...params, ...(secret ? { playerSecret: secret } : {}) });
+    if (
+      this.transportMode === 'http' &&
+      !this.wsUpgradeProbe &&
+      this.wsUpgradeTimer === null
+    ) {
+      this.wsUpgradeAttempts = Math.min(this.wsUpgradeAttempts, 2);
+      this.scheduleWsUpgradeProbe();
+    }
   }
 
   leaveRoom(code: string, userId: string) {
@@ -1253,7 +1434,7 @@ class WerewolfRealtimeClient {
     code: string,
     payload: {
       reqId: string;
-      op: 'session' | 'pull' | 'renegotiate' | 'close';
+      op: 'session' | 'publish' | 'pull' | 'renegotiate' | 'close';
       sdp?: RTCSessionDescriptionInit;
       mid?: string;
       userIds?: string[];

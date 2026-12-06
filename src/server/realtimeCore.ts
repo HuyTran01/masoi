@@ -318,8 +318,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     trackName: string | null;
     mid: string | null;
     channel: VoiceChannel;
+    publishId: string | null;
   }
 
+  let sfuPublishSeq = 0;
   const socketMeta = new Map<CoreSocket, SocketMeta>();
   const ipConnectionCounts = new Map<string, number>();
   const roomSockets = new Map<string, Set<CoreSocket>>();
@@ -510,12 +512,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const members = roomSockets.get(code);
     if (!members) return;
     const room = roomManager.getRoom(code);
-    const peers: Array<{ userId: string; name: string }> = [];
+    const roomSfu = sfuSessions.get(code);
+    const peers: Array<{ userId: string; name: string; hasAudio: boolean; publishId?: string }> = [];
     for (const sock of members) {
       const m = socketMeta.get(sock);
       if (sock.readyState === WS_OPEN && m?.userId && m.voiceChannel === channel) {
         const participant = room?.participants.find((p) => p.id === m.userId);
-        peers.push({ userId: m.userId, name: participant?.name || 'Player' });
+        const sfuEntry = roomSfu?.get(m.userId);
+        peers.push({
+          userId: m.userId,
+          name: participant?.name || 'Player',
+          hasAudio: Boolean(sfuEntry?.trackName),
+          ...(sfuEntry?.publishId ? { publishId: sfuEntry.publishId } : {}),
+        });
       }
     }
     const serialized = JSON.stringify({ type: 'room:voice_peers', code, channel, peers });
@@ -1170,6 +1179,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               dropSfuSession(code, userId, true);
               const newRes = await sfuFetch('/sessions/new', 'POST');
               if (!newRes.ok) {
+                console.warn(`[sfu] session failed status=${newRes.status}`);
                 sendSfuResult({ ok: false, error: 'Không thể khởi tạo phiên SFU.' });
                 return;
               }
@@ -1201,6 +1211,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   tracks: [{ location: 'local', mid, trackName: userId }],
                 });
                 if (!trackRes.ok) {
+                  console.warn(`[sfu] session failed status=${trackRes.status}`);
                   sendSfuResult({ ok: false, error: 'Không thể đăng ký track SFU.' });
                   return;
                 }
@@ -1230,8 +1241,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   roomMap = new Map<string, SfuSessionEntry>();
                   sfuSessions.set(code, roomMap);
                 }
-                roomMap.set(userId, { sessionId, trackName: userId, mid, channel });
+                const publishId = `pub_${++sfuPublishSeq}`;
+                roomMap.set(userId, { sessionId, trackName: userId, mid, channel, publishId });
                 sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
+                if (afterTrackMeta.voiceChannel === channel) {
+                  broadcastVoicePeers(code, channel);
+                }
                 return;
               }
 
@@ -1240,7 +1255,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 roomMap = new Map<string, SfuSessionEntry>();
                 sfuSessions.set(code, roomMap);
               }
-              roomMap.set(userId, { sessionId, trackName: null, mid: null, channel });
+              roomMap.set(userId, { sessionId, trackName: null, mid: null, channel, publishId: null });
               sendSfuResult({ ok: true });
               return;
             }
@@ -1248,6 +1263,60 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const entry = sfuSessions.get(code)?.get(userId);
             if (!entry || entry.channel !== channel) {
               sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+              return;
+            }
+
+            if (op === 'publish') {
+              const sdpObj = msg.sdp as { type?: unknown; sdp?: unknown } | undefined;
+              const mid = typeof msg.mid === 'string' ? msg.mid : '';
+              if (
+                !sdpObj ||
+                sdpObj.type !== 'offer' ||
+                typeof sdpObj.sdp !== 'string' ||
+                sdpObj.sdp.length === 0 ||
+                mid.length === 0 ||
+                mid.length > 32
+              ) {
+                sendSfuResult({ ok: false, error: 'Offer SFU không hợp lệ.' });
+                return;
+              }
+              const trackRes = await sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/new`, 'POST', {
+                sessionDescription: { type: 'offer', sdp: sdpObj.sdp },
+                tracks: [{ location: 'local', mid, trackName: userId }],
+              });
+              if (!trackRes.ok) {
+                console.warn(`[sfu] publish failed status=${trackRes.status}`);
+                sendSfuResult({ ok: false, error: 'Không thể đăng ký track SFU.' });
+                return;
+              }
+              const trackJson = (await trackRes.json()) as {
+                sessionDescription?: { type?: string; sdp?: string };
+                tracks?: Array<{ errorCode?: string }>;
+              };
+              const afterPublishMeta = socketMeta.get(ws);
+              if (
+                !afterPublishMeta ||
+                afterPublishMeta.roomCode !== code ||
+                afterPublishMeta.userId !== userId ||
+                afterPublishMeta.voiceChannel !== channel ||
+                ws.readyState !== WS_OPEN ||
+                sfuSessions.get(code)?.get(userId) !== entry
+              ) {
+                void sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/close`, 'PUT', {
+                  tracks: [{ mid }],
+                  force: true,
+                }).catch(() => {});
+                return;
+              }
+              if (trackJson.tracks?.some((t) => Boolean(t.errorCode)) || !trackJson.sessionDescription?.sdp) {
+                sendSfuResult({ ok: false, error: 'SFU từ chối track local.' });
+                return;
+              }
+              entry.trackName = userId;
+              entry.mid = mid;
+              entry.publishId = `pub_${++sfuPublishSeq}`;
+              sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
+              broadcastVoicePeers(code, channel);
               return;
             }
 
@@ -1301,6 +1370,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 })),
               });
               if (!pullRes.ok) {
+                console.warn(`[sfu] pull failed status=${pullRes.status}`);
                 sendSfuResult({ ok: false, error: 'Không thể kéo luồng SFU.' });
                 return;
               }
@@ -1320,16 +1390,22 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 return;
               }
               const targetByKey = new Map<string, string>();
+              const targetByTrackName = new Map<string, string>();
               for (const t of validTargets) {
                 targetByKey.set(`${t.sessionId}:${t.trackName}`, t.userId);
+                targetByTrackName.set(t.trackName, t.userId);
               }
               const mappedTracks: Array<{ userId: string; mid: string }> = [];
-              for (const tr of pullJson.tracks || []) {
-                if (tr.errorCode || typeof tr.mid !== 'string' || !tr.mid) continue;
+              const responseTracks = pullJson.tracks || [];
+              for (let idx = 0; idx < responseTracks.length; idx++) {
+                const tr = responseTracks[idx];
+                if (!tr || tr.errorCode || typeof tr.mid !== 'string' || !tr.mid) continue;
                 const matchedUserId =
-                  typeof tr.sessionId === 'string' && typeof tr.trackName === 'string'
+                  (typeof tr.sessionId === 'string' && typeof tr.trackName === 'string'
                     ? targetByKey.get(`${tr.sessionId}:${tr.trackName}`)
-                    : undefined;
+                    : undefined) ??
+                  (typeof tr.trackName === 'string' ? targetByTrackName.get(tr.trackName) : undefined) ??
+                  validTargets[idx]?.userId;
                 if (matchedUserId) {
                   mappedTracks.push({ userId: matchedUserId, mid: tr.mid });
                 }
@@ -1353,6 +1429,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sessionDescription: { type: 'answer', sdp: sdpObj.sdp },
               });
               if (!renegRes.ok) {
+                console.warn(`[sfu] renegotiate failed status=${renegRes.status}`);
                 sendSfuResult({ ok: false, error: 'Renegotiate SFU thất bại.' });
                 return;
               }

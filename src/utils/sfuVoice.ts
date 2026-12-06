@@ -1,6 +1,7 @@
 import { normalizeClientCode, realtimeClient, type ServerWsEvent } from './realtimeClient';
 import {
   fetchVoiceIceConfig,
+  RemoteAudioPlayback,
   type VoiceChannelKind,
   type VoicePeerInfo,
 } from './ghostVoiceMesh';
@@ -24,7 +25,8 @@ function extractFirstMid(sdp?: string): string | undefined {
 /**
  * Cloudflare Realtime SFU voice client matching RoomVoiceMesh's public API.
  * Uses a single RTCPeerConnection per user, enables Opus DTX, serializes all
- * SDP negotiations, and relies strictly on server-verified channel isolation.
+ * SDP negotiations, supports listen-only -> publisher upgrade via op:'publish',
+ * and relies strictly on server-verified channel isolation.
  */
 export class SfuVoice {
   private roomCode: string;
@@ -35,13 +37,15 @@ export class SfuVoice {
   private initialIceServers: RTCIceServer[] | null = null;
   private pc: RTCPeerConnection | null = null;
   private sendTransceiver: RTCRtpTransceiver | null = null;
+  private sessionReady = false;
   private unsubscribeWs: (() => void) | null = null;
   private onPeersChange?: (peers: VoicePeerInfo[]) => void;
+  private audioPlayback: RemoteAudioPlayback;
 
   private activePeers = new Map<string, VoicePeerInfo>();
   private midToUserId = new Map<string, string>();
-  private pulledUsers = new Set<string>();
-  private audioElements = new Map<string, HTMLAudioElement>();
+  private pulledPublishKeys = new Map<string, string>();
+  private pullingUsers = new Set<string>();
   private pendingRequests = new Map<
     string,
     {
@@ -60,6 +64,7 @@ export class SfuVoice {
     localUserId: string;
     channel: VoiceChannelKind;
     onPeersChange?: (peers: VoicePeerInfo[]) => void;
+    onAudioBlockedChange?: (blocked: boolean) => void;
     initialIceServers?: RTCIceServer[];
   }) {
     this.roomCode = options.roomCode;
@@ -67,9 +72,14 @@ export class SfuVoice {
     this.localUserId = options.localUserId;
     this.channel = options.channel;
     this.onPeersChange = options.onPeersChange;
+    this.audioPlayback = new RemoteAudioPlayback(options.onAudioBlockedChange);
     if (Array.isArray(options.initialIceServers) && options.initialIceServers.length > 0) {
       this.initialIceServers = options.initialIceServers;
     }
+  }
+
+  unlockAudio(): void {
+    this.audioPlayback.unlock();
   }
 
   private enqueueOp(fn: () => Promise<void>): Promise<void> {
@@ -81,7 +91,10 @@ export class SfuVoice {
     return next;
   }
 
-  private waitForIceGathering(pc: RTCPeerConnection, maxMs = ICE_GATHERING_TIMEOUT_MS): Promise<void> {
+  private waitForIceGathering(
+    pc: RTCPeerConnection,
+    maxMs = ICE_GATHERING_TIMEOUT_MS
+  ): Promise<void> {
     if (
       this.closed ||
       !pc.iceGatheringState ||
@@ -119,7 +132,7 @@ export class SfuVoice {
   }
 
   private sendSfuRequest(payload: {
-    op: 'session' | 'pull' | 'renegotiate' | 'close';
+    op: 'session' | 'publish' | 'pull' | 'renegotiate' | 'close';
     sdp?: RTCSessionDescriptionInit;
     mid?: string;
     userIds?: string[];
@@ -167,20 +180,11 @@ export class SfuVoice {
     pc.ontrack = (event) => {
       if (this.closed) return;
       const mid = event.transceiver?.mid;
-      const userId = mid ? this.midToUserId.get(mid) : undefined;
-      if (!userId) return;
+      const key = (mid && this.midToUserId.get(mid)) || mid || event.track.id;
       const remoteStream =
         typeof MediaStream !== 'undefined' ? new MediaStream([event.track]) : event.streams?.[0];
       if (!remoteStream) return;
-      let audio = this.audioElements.get(userId);
-      if (!audio) {
-        audio = document.createElement('audio');
-        audio.autoplay = true;
-        audio.setAttribute('playsinline', 'true');
-        this.audioElements.set(userId, audio);
-      }
-      audio.srcObject = remoteStream;
-      void audio.play().catch(() => {});
+      this.audioPlayback.play(key, remoteStream);
     };
 
     try {
@@ -210,6 +214,7 @@ export class SfuVoice {
           await this.sendSfuRequest({ op: 'session' });
         }
         if (this.closed || this.pc !== pc) return;
+        this.sessionReady = true;
         realtimeClient.joinVoiceChannel(this.roomCode, this.channel);
       });
     } catch {
@@ -217,54 +222,90 @@ export class SfuVoice {
     }
   }
 
+  private async publishLocalTrack(audioTrack: MediaStreamTrack): Promise<void> {
+    const pc = this.pc;
+    if (this.closed || !pc || !this.sessionReady || this.sendTransceiver) return;
+    let tr: RTCRtpTransceiver | null = null;
+    try {
+      tr = pc.addTransceiver(audioTrack, { direction: 'sendonly' });
+      this.sendTransceiver = tr;
+      const offer = await pc.createOffer();
+      const dtxSdp = offer.sdp ? enableOpusDtx(offer.sdp) : offer.sdp;
+      await pc.setLocalDescription({ type: offer.type, sdp: dtxSdp });
+      await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
+      if (this.closed || this.pc !== pc) return;
+      const mid = tr.mid;
+      if (!mid) {
+        throw new Error('Missing transceiver mid for SFU publish');
+      }
+      const localDesc = pc.localDescription ?? { type: offer.type, sdp: dtxSdp };
+      const res = await this.sendSfuRequest({
+        op: 'publish',
+        sdp: localDesc,
+        mid,
+      });
+      if (this.closed || this.pc !== pc) return;
+      if (res.sdp) {
+        await pc.setRemoteDescription(res.sdp);
+      }
+    } catch {
+      if (this.sendTransceiver === tr) {
+        this.sendTransceiver = null;
+      }
+    }
+  }
+
   setStream(stream: MediaStream | null): void {
     this.localStream = stream;
-    if (this.closed || !this.pc) return;
+    if (stream) {
+      this.unlockAudio();
+    }
+    if (this.closed) return;
     const audioTrack = stream?.getAudioTracks()[0] ?? null;
-    const sender =
-      this.sendTransceiver?.sender ??
-      this.pc.getSenders().find((s) => s.track?.kind === 'audio') ??
-      null;
-    if (!sender) return;
     void this.enqueueOp(async () => {
-      if (this.closed) return;
-      await sender.replaceTrack(audioTrack).catch(() => {});
+      if (this.closed || !this.pc) return;
+      if (this.sendTransceiver) {
+        await this.sendTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
+        return;
+      }
+      if (audioTrack && this.sessionReady) {
+        await this.publishLocalTrack(audioTrack);
+      }
     });
   }
 
   private removePeerAudio(userId: string) {
-    const audio = this.audioElements.get(userId);
-    if (audio) {
-      try {
-        audio.pause?.();
-      } catch {
-        // ignore
-      }
-      audio.srcObject = null;
-      this.audioElements.delete(userId);
-    }
+    this.audioPlayback.remove(userId);
     for (const [mid, mappedUserId] of this.midToUserId.entries()) {
       if (mappedUserId === userId) {
+        this.audioPlayback.remove(mid);
         this.midToUserId.delete(mid);
       }
     }
   }
 
-  private async pullNewPeers(userIds: string[]): Promise<void> {
+  private async pullNewPeers(entries: Array<{ userId: string; pubKey: string }>): Promise<void> {
     const pc = this.pc;
-    if (this.closed || !pc) return;
-    const activeBatch = userIds.filter((uid) => this.activePeers.has(uid));
-    if (activeBatch.length === 0) return;
-
+    for (const e of entries) this.pullingUsers.add(e.userId);
     try {
-      const res = await this.sendSfuRequest({ op: 'pull', userIds: activeBatch });
+      if (this.closed || !pc) return;
+      const activeBatch = entries.filter((e) => this.activePeers.has(e.userId));
+      if (activeBatch.length === 0) return;
+
+      const res = await this.sendSfuRequest({
+        op: 'pull',
+        userIds: activeBatch.map((e) => e.userId),
+      });
       if (this.closed || this.pc !== pc) return;
 
+      const pubKeyByUser = new Map(activeBatch.map((e) => [e.userId, e.pubKey]));
       // Map mids before setRemoteDescription so synchronous ontrack handlers can resolve userId
       if (Array.isArray(res.tracks)) {
         for (const tr of res.tracks) {
           if (tr.mid && tr.userId) {
             this.midToUserId.set(tr.mid, tr.userId);
+            const pk = pubKeyByUser.get(tr.userId);
+            if (pk) this.pulledPublishKeys.set(tr.userId, pk);
           }
         }
       }
@@ -281,8 +322,10 @@ export class SfuVoice {
         await this.sendSfuRequest({ op: 'renegotiate', sdp: localAns });
       }
     } catch {
-      for (const uid of activeBatch) {
-        this.pulledUsers.delete(uid);
+      // ignore transient pull errors; peer remains un-pulled for next voice_peers event
+    } finally {
+      for (const e of entries) {
+        this.pullingUsers.delete(e.userId);
       }
     }
   }
@@ -312,20 +355,26 @@ export class SfuVoice {
         return;
       }
       const incomingIds = new Set<string>();
-      const toPull: string[] = [];
+      const toPull: Array<{ userId: string; pubKey: string }> = [];
       for (const peer of event.peers) {
         if (peer.userId === this.localUserId) continue;
         incomingIds.add(peer.userId);
         this.activePeers.set(peer.userId, peer);
-        if (!this.pulledUsers.has(peer.userId)) {
-          this.pulledUsers.add(peer.userId);
-          toPull.push(peer.userId);
+        if (peer.hasAudio === false) continue;
+        const pubKey = peer.publishId || 'legacy';
+        if (
+          this.pulledPublishKeys.get(peer.userId) !== pubKey &&
+          !this.pullingUsers.has(peer.userId)
+        ) {
+          this.pullingUsers.add(peer.userId);
+          toPull.push({ userId: peer.userId, pubKey });
         }
       }
       for (const existingId of Array.from(this.activePeers.keys())) {
         if (!incomingIds.has(existingId)) {
           this.activePeers.delete(existingId);
-          this.pulledUsers.delete(existingId);
+          this.pulledPublishKeys.delete(existingId);
+          this.pullingUsers.delete(existingId);
           this.removePeerAudio(existingId);
         }
       }
@@ -339,6 +388,7 @@ export class SfuVoice {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    this.sessionReady = false;
 
     for (const cleanup of Array.from(this.pendingWaitCleanups)) {
       cleanup();
@@ -362,9 +412,7 @@ export class SfuVoice {
       this.unsubscribeWs = null;
     }
 
-    for (const peerId of Array.from(this.audioElements.keys())) {
-      this.removePeerAudio(peerId);
-    }
+    this.audioPlayback.dispose();
 
     if (this.pc) {
       try {
@@ -376,7 +424,8 @@ export class SfuVoice {
     }
     this.sendTransceiver = null;
     this.activePeers.clear();
-    this.pulledUsers.clear();
+    this.pulledPublishKeys.clear();
+    this.pullingUsers.clear();
     this.midToUserId.clear();
   }
 }

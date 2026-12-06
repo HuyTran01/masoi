@@ -2418,11 +2418,32 @@ export function buildAgrouEnvironment(
     trackTex,
     isSoftwareGl,
   };
-  const cauVangMap = buildCauVangMap(vietnamShared);
-  const haLongMap = buildHaLongMap(vietnamShared);
-  const sonDoongMap = buildSonDoongMap(vietnamShared);
-  const hoiAnMap = buildHoiAnMap(vietnamShared);
-  scene.add(cauVangMap.group, haLongMap.group, sonDoongMap.group, hoiAnMap.group);
+  type VietnamBiomeKey = 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an';
+  type VietnamMapHandle = ReturnType<typeof buildCauVangMap>;
+  const vietnamMaps: Partial<Record<VietnamBiomeKey, VietnamMapHandle>> = {};
+  const ensureVietnamMap = (biomeKey: AgrouMapBiome): VietnamMapHandle | null => {
+    if (
+      biomeKey !== 'cau_vang' &&
+      biomeKey !== 'ha_long' &&
+      biomeKey !== 'son_doong' &&
+      biomeKey !== 'hoi_an'
+    ) {
+      return null;
+    }
+    const existing = vietnamMaps[biomeKey];
+    if (existing) return existing;
+    const built =
+      biomeKey === 'cau_vang'
+        ? buildCauVangMap(vietnamShared)
+        : biomeKey === 'ha_long'
+        ? buildHaLongMap(vietnamShared)
+        : biomeKey === 'son_doong'
+        ? buildSonDoongMap(vietnamShared)
+        : buildHoiAnMap(vietnamShared);
+    vietnamMaps[biomeKey] = built;
+    scene.add(built.group);
+    return built;
+  };
 
   // Majestic 360-degree distant ridged mountain ranges, Ha Long archipelago, Hoi An roofscapes & Son Doong doline jungle rim
   const scenicBackdrops = buildScenicBackdrops({
@@ -2507,13 +2528,14 @@ export function buildAgrouEnvironment(
       updateSkyDomeColors(biomeKey, isDay, isNightBlindfolded);
 
       // Each of the 7 biomes has its own dedicated architectural camp/landmark group!
+      ensureVietnamMap(biomeKey);
       redwoodCampGroup.visible = biomeKey === 'forest';
       frostpeakCampGroup.visible = biomeKey === 'frostpeak';
       meadowCampGroup.visible = biomeKey === 'autumn';
-      cauVangMap.group.visible = biomeKey === 'cau_vang';
-      haLongMap.group.visible = biomeKey === 'ha_long';
-      sonDoongMap.group.visible = biomeKey === 'son_doong';
-      hoiAnMap.group.visible = biomeKey === 'hoi_an';
+      if (vietnamMaps.cau_vang) vietnamMaps.cau_vang.group.visible = biomeKey === 'cau_vang';
+      if (vietnamMaps.ha_long) vietnamMaps.ha_long.group.visible = biomeKey === 'ha_long';
+      if (vietnamMaps.son_doong) vietnamMaps.son_doong.group.visible = biomeKey === 'son_doong';
+      if (vietnamMaps.hoi_an) vietnamMaps.hoi_an.group.visible = biomeKey === 'hoi_an';
       forestHearthGroup.visible = biomeKey === 'forest';
       frostpeakHearthGroup.visible = biomeKey === 'frostpeak';
 
@@ -2568,23 +2590,24 @@ export function buildAgrouEnvironment(
       redwoodCampGroup.visible = false;
       frostpeakCampGroup.visible = false;
       meadowCampGroup.visible = false;
-      cauVangMap.group.visible = false;
-      haLongMap.group.visible = false;
-      sonDoongMap.group.visible = false;
-      hoiAnMap.group.visible = false;
+      if (vietnamMaps.cau_vang) vietnamMaps.cau_vang.group.visible = false;
+      if (vietnamMaps.ha_long) vietnamMaps.ha_long.group.visible = false;
+      if (vietnamMaps.son_doong) vietnamMaps.son_doong.group.visible = false;
+      if (vietnamMaps.hoi_an) vietnamMaps.hoi_an.group.visible = false;
       scenicBackdrops.group.visible = false;
       grassInst.visible = false;
       flowerInst.visible = false;
       pebbleInst.visible = false;
       leafInst.visible = false;
     } else {
+      ensureVietnamMap(biomeKey);
       redwoodCampGroup.visible = biomeKey === 'forest';
       frostpeakCampGroup.visible = biomeKey === 'frostpeak';
       meadowCampGroup.visible = biomeKey === 'autumn';
-      cauVangMap.group.visible = biomeKey === 'cau_vang';
-      haLongMap.group.visible = biomeKey === 'ha_long';
-      sonDoongMap.group.visible = biomeKey === 'son_doong';
-      hoiAnMap.group.visible = biomeKey === 'hoi_an';
+      if (vietnamMaps.cau_vang) vietnamMaps.cau_vang.group.visible = biomeKey === 'cau_vang';
+      if (vietnamMaps.ha_long) vietnamMaps.ha_long.group.visible = biomeKey === 'ha_long';
+      if (vietnamMaps.son_doong) vietnamMaps.son_doong.group.visible = biomeKey === 'son_doong';
+      if (vietnamMaps.hoi_an) vietnamMaps.hoi_an.group.visible = biomeKey === 'hoi_an';
       scenicBackdrops.group.visible = true;
       scenicBackdrops.update({ biomeKey, isDay, elapsed });
       const showGrass = biomeKey === 'forest' || biomeKey === 'autumn';
@@ -2595,10 +2618,10 @@ export function buildAgrouEnvironment(
     }
 
     // Update active Vietnamese landmark map animations (clouds, cable cars, boats, sunbeam, lanterns)
-    if (cauVangMap.group.visible) cauVangMap.update({ isDay, elapsed, simDt });
-    else if (haLongMap.group.visible) haLongMap.update({ isDay, elapsed, simDt });
-    else if (sonDoongMap.group.visible) sonDoongMap.update({ isDay, elapsed, simDt });
-    else if (hoiAnMap.group.visible) hoiAnMap.update({ isDay, elapsed, simDt });
+    if (vietnamMaps.cau_vang?.group.visible) vietnamMaps.cau_vang.update({ isDay, elapsed, simDt });
+    else if (vietnamMaps.ha_long?.group.visible) vietnamMaps.ha_long.update({ isDay, elapsed, simDt });
+    else if (vietnamMaps.son_doong?.group.visible) vietnamMaps.son_doong.update({ isDay, elapsed, simDt });
+    else if (vietnamMaps.hoi_an?.group.visible) vietnamMaps.hoi_an.update({ isDay, elapsed, simDt });
 
     // Shared Coherent Wind Vector driving flames, smoke drift, tent flaps & alpine snowfall slant
     const windStrength =
