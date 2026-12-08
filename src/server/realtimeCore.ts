@@ -159,7 +159,8 @@ function sanitizeTurnIceServers(raw: unknown): VoiceIceServer[] {
 
 export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandle {
   const maxConnections = opts.maxConnections ?? 60;
-  const maxConnectionsPerIp = opts.maxConnectionsPerIp ?? 20;
+  // 40: a 20-player room behind one NAT (home/cafe wifi) plus extra tabs/mic sessions; lower if abused.
+  const maxConnectionsPerIp = opts.maxConnectionsPerIp ?? 40;
 
   // shortcut: shared TURN credential cached per hub instance, refresh <1h left; upgrade to per-user TURN credentials if revocation per user is needed
   let cachedTurnServers: VoiceIceServer[] | null = null;
