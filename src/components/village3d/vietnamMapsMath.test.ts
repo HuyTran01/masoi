@@ -4,6 +4,7 @@ import {
   CAU_VANG_BRIDGE,
   HA_LONG_ANCHORED_CRUISES,
   HA_LONG_JUNK_ROUTES,
+  HA_LONG_PIER_Y,
   HA_LONG_WATER_Y,
   HOI_AN_CANAL,
   SON_DOONG_STEPPING_STONES,
@@ -429,4 +430,81 @@ test('Cầu Vàng: E/W cliff flank barriers, Giant Stone Hands, Ga Marseille & a
   const haLongObs = buildHaLongObstacles();
   const tiTopHit = resolveObstacles3D({ x: -28.0, z: 34.0, feetY: 0, playerRadius: 0.36, obstacles: haLongObs });
   assert.equal(tiTopHit.collided, true, 'Đảo Ti Tốp must have solid collider');
+});
+
+test('Live QA regressions: Sơn Đoòng stalagmites, Hội An sampans + under-bridge swim + Lai Viễn Kiều SW corner', () => {
+  // 1. Sơn Đoòng Wedding Cake & Hand of Dog enlarged bases + Garden of Edam trees block clipping behind sinkhole mound
+  const sdObs = buildSonDoongObstacles();
+  const weddingCakeHit = resolveObstacles3D({ x: 8.8 + 3.0, z: -26.5, feetY: 1.5, playerRadius: 0.36, obstacles: sdObs });
+  assert.equal(weddingCakeHit.collided, true, 'Wedding Cake outer travertine tier must block player');
+  const handOfDogHit = resolveObstacles3D({ x: -16.5 + 3.1, z: -18.2, feetY: 0.5, playerRadius: 0.36, obstacles: sdObs });
+  assert.equal(handOfDogHit.collided, true, 'Hand of Dog wide base must block player');
+
+  // 2. Hội An sampans block swimmers (feetY = -1.6) and keep TPV camera out of canopy (topY >= 1.35)
+  const haObs = buildHoiAnObstacles();
+  for (const [bx, bz] of [
+    [-10.2, -16.6],
+    [-19.5, -18.5],
+    [8.8, -17.2],
+    [25.2, -18.0],
+  ] as const) {
+    const boatHit = resolveObstacles3D({ x: bx, z: bz, feetY: -1.6, playerRadius: 0.36, obstacles: haObs });
+    assert.equal(boatHit.collided, true, `Sampan at (${bx},${bz}) must block swimmers`);
+  }
+
+  // 3. Swimming straight through Chùa Cầu's centre arch (x = -4 -> +4) is NOT blocked by overhead bridge side railings,
+  //    while walkers on the deck (feetY = 1.48) STILL collide against the railings!
+  for (let x = -4.0; x <= 4.0; x += 0.5) {
+    const swimRes = resolveObstacles3D({
+      x,
+      z: HOI_AN_CANAL.centerZ,
+      feetY: -1.6,
+      playerRadius: 0.36,
+      obstacles: haObs,
+    });
+    assert.equal(swimRes.collided, false, `Swimmer under Chùa Cầu arch should not hit railing at x=${x}`);
+  }
+  const deckRailHit = resolveObstacles3D({
+    x: -2.4,
+    z: HOI_AN_CANAL.centerZ,
+    feetY: 1.48,
+    playerRadius: 0.36,
+    obstacles: haObs,
+  });
+  assert.equal(deckRailHit.collided, true, 'Walker on Chùa Cầu deck must still collide with bridge side wall');
+
+  const underBridgeY = sampleHoiAnWalkHeight(0, HOI_AN_CANAL.centerZ, -1.55);
+  assert.ok(
+    underBridgeY < -1.0,
+    `Swimmer under Chùa Cầu should sample riverbed (< -1.0), got ${underBridgeY}`
+  );
+  const onBridgeY = sampleHoiAnWalkHeight(0, HOI_AN_CANAL.centerZ, 1.48);
+  assert.ok(onBridgeY > 1.3, `Walker on Chùa Cầu deck should stay on deck, got ${onBridgeY}`);
+
+  // 3b. Hạ Long floating-house gangplank aprons bridge all 4 pier-to-house gaps at walkable pier height
+  for (const [ax, az] of [
+    [-7.5, -19.8],
+    [7.2, -19.8],
+    [-16.0, -12.8],
+    [22.8, -19.5],
+  ] as const) {
+    const apronY = sampleHaLongWalkHeight(ax, az);
+    assert.ok(
+      apronY >= HA_LONG_PIER_Y - 0.05,
+      `Expected walkable gangplank apron at Hạ Long (${ax},${az}), got y=${apronY}`
+    );
+  }
+
+  // 4. Lai Viễn Kiều SW corner between red pillar (-2.55, -12.4) & Guardian Dog pedestal (-4.25, -11.6) is cleanly passable
+  let px = -3.35;
+  let pz = -12.6;
+  for (let step = 0; step < 12; step++) {
+    const res = resolveObstacles3D({ x: px, z: pz + 0.18, feetY: 0, playerRadius: 0.36, obstacles: haObs });
+    px = res.x;
+    pz = res.z;
+  }
+  assert.ok(
+    pz > -10.8,
+    `Player must slide cleanly out of Lai Viễn Kiều SW corner without getting trapped, got (${px.toFixed(2)}, ${pz.toFixed(2)})`
+  );
 });

@@ -20,11 +20,20 @@ import {
   computeBotGhostWanderStep,
   computeDragEdgePanRate,
   shouldApplyCameraLook,
+  resolveObstacles3D,
   resolveObstaclesCollision,
   clampCameraRayAgainstObstacles,
+  pushCameraOutsideObstacles,
   computeRiverWadingState,
   EnvObstacle,
 } from './fpvCamera';
+import {
+  HOI_AN_CANAL,
+  buildHaLongObstacles,
+  buildHoiAnObstacles,
+  sampleHoiAnWalkHeight,
+  sampleWaterSurfaceY,
+} from '../components/village3d/vietnamMapsMath';
 
 test('computeCampfireCircleRadius expands smoothly for larger player counts without crowding', () => {
   const r6 = computeCampfireCircleRadius(6);
@@ -851,6 +860,86 @@ test('Swim-out vault clears 0.44m Hoài River embankment curb cleanly while hold
   assert.ok(
     peakY > 0.45,
     `expected swim-out vault peakY > 0.45m to clear 0.44m curb, got ${peakY.toFixed(3)}`
+  );
+});
+
+test('Hoài River mid-bank swim-out: holding Space + moving toward South bank climbs onto dry quay', () => {
+  const obstacles = buildHoiAnObstacles();
+  // Start swimming at mid-bank x = -12 (away from bridges & boat steps), z = -15.2 facing South (+Z)
+  let x = -12.0;
+  let z = -15.2;
+  let worldY = HOI_AN_CANAL.waterY - 1.06;
+  let yOffset = 0;
+  let vy = 0;
+  let isGrounded = false;
+  let isSwimming = true;
+  let crouchBlend = 0;
+  const dt = 1 / 60;
+
+  for (let frame = 0; frame < 90; frame++) {
+    const moveSpeed = isSwimming ? 5.2 * 0.72 : 5.2;
+    const resolved = resolveObstacles3D({
+      x,
+      z: z + moveSpeed * dt,
+      feetY: worldY,
+      playerRadius: 0.36,
+      obstacles,
+    });
+    x = resolved.x;
+    z = resolved.z;
+
+    const terrainY = sampleHoiAnWalkHeight(x, z, worldY);
+    const supportY = resolved.supportY !== null ? Math.max(terrainY, resolved.supportY) : terrainY;
+    const waterSurfaceY = sampleWaterSurfaceY(x, z, 'hoi_an');
+
+    const vPhys = stepCharacterVerticalPhysics({
+      yOffset,
+      worldY,
+      supportY,
+      waterSurfaceY,
+      vy,
+      isGrounded,
+      wasSwimming: isSwimming,
+      swimUpInput: true,
+      crouchBlend,
+      jumpRequested: frame === 0,
+      isCrouching: false,
+      canJump: true,
+      dt,
+    });
+    worldY = vPhys.worldY;
+    yOffset = vPhys.yOffset;
+    vy = vPhys.vy;
+    isGrounded = vPhys.isGrounded;
+    isSwimming = vPhys.isSwimming;
+    crouchBlend = vPhys.crouchBlend;
+  }
+
+  assert.equal(isSwimming, false, 'swimmer should exit water onto dry bank');
+  assert.ok(z > -13.4, `expected swimmer to climb over z=-13.8 embankment onto dry South bank, got z=${z.toFixed(3)}`);
+  assert.ok(worldY >= -0.05, `expected swimmer standing on dry bank (y >= 0), got y=${worldY.toFixed(3)}`);
+});
+
+test('Penetrating resolveObstaclesCollision & TPV camera push-out keep player and camera outside obstacles', () => {
+  // Obstacle with baseY = -0.5 (previously skipped by legacy feetY = -5 in resolveObstaclesCollision!)
+  const obs: EnvObstacle[] = [
+    { kind: 'obb', x: 0, z: 0, hx: 2.0, hz: 2.0, rotY: 0, baseY: -0.5, topY: 4.5 },
+  ];
+  const pushedPlayer = resolveObstaclesCollision(0.4, 0.2, 0.36, obs);
+  assert.ok(
+    Math.abs(pushedPlayer.x) >= 2.36 - 1e-4 || Math.abs(pushedPlayer.z) >= 2.36 - 1e-4,
+    `expected penetrating player pushed outside OBB, got (${pushedPlayer.x.toFixed(2)}, ${pushedPlayer.z.toFixed(2)})`
+  );
+
+  // Hạ Long floating house at (-7.5, -22.2): player standing near pier wall -> TPV camera stays on pier side & >= minFraction 0.30!
+  const haLongObs = buildHaLongObstacles();
+  const camFrac = clampCameraRayAgainstObstacles(-7.5, -19.8, -7.5, -23.0, haLongObs, 0.38);
+  assert.ok(camFrac >= 0.3 && camFrac <= 0.35, `expected TPV ray clamped to sane minFraction ~0.30, got frac=${camFrac}`);
+  const camPush = pushCameraOutsideObstacles(-7.5, 1.8, -22.5, haLongObs, 0.34, -7.5, -19.4);
+  assert.equal(camPush.pushed, true, 'expected camera inside floating house to be pushed outside');
+  assert.ok(
+    camPush.z > -20.1,
+    `expected anchor-aware push to eject camera to the player's South pier side (z > -20.1), got z=${camPush.z.toFixed(2)}`
   );
 });
 

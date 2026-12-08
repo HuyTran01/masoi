@@ -202,8 +202,14 @@ export function queryHaLongPierSurface(x: number, z: number): { onPier: boolean;
   const onPearlDock = x >= 15.0 && x <= 25.5 && z >= -19.2 && z <= -15.8;
   // South-west wooden fishing jetty extending into the emerald lagoon
   const onSwJetty = x >= -17.5 && x <= -10.2 && z >= 4.2 && z <= 7.8;
+  // Walkable wooden gangplank aprons bridging the narrow gaps between piers & the 4 Cửa Vạn floating house decks
+  const onHouseApron =
+    (x >= -10.8 && x <= -4.2 && z >= -21.0 && z <= -19.4) ||
+    (x >= 3.9 && x <= 10.5 && z >= -21.0 && z <= -19.4) ||
+    (x >= -17.0 && x <= -15.0 && z >= -15.6 && z <= -10.0) ||
+    (x >= 19.9 && x <= 25.5 && z >= -20.5 && z <= -19.1);
 
-  if (onWestPier || onEastPier || onNorthBoardwalk || onPearlDock || onSwJetty) {
+  if (onWestPier || onEastPier || onNorthBoardwalk || onPearlDock || onSwJetty || onHouseApron) {
     const r = Math.hypot(x, z);
     const ramp = smoothstep(r, 10.4, 12.2);
     return { onPier: true, deckY: lerp(0.0, HA_LONG_PIER_Y, ramp) };
@@ -391,9 +397,13 @@ export function sampleHoiAnBaseTerrain(x: number, z: number): number {
   return 0.0;
 }
 
-export function sampleHoiAnWalkHeight(x: number, z: number): number {
+export function sampleHoiAnWalkHeight(x: number, z: number, currentY?: number): number {
   const bridge = queryHoiAnBridgeSurface(x, z);
   if (bridge.onBridge) {
+    // Keep swimmers underneath Chùa Cầu / East Bridge in the river instead of snapping onto the deck
+    if (currentY !== undefined && bridge.deckY - currentY > 0.75) {
+      return sampleHoiAnBaseTerrain(x, z);
+    }
     return bridge.deckY;
   }
   return sampleHoiAnBaseTerrain(x, z);
@@ -471,7 +481,7 @@ export function sampleVietnameseWalkHeight(
   if (biome === 'cau_vang') return sampleCauVangWalkHeight(x, z, currentY);
   if (biome === 'ha_long') return sampleHaLongWalkHeight(x, z);
   if (biome === 'son_doong') return sampleSonDoongTerrain(x, z);
-  if (biome === 'hoi_an') return sampleHoiAnWalkHeight(x, z);
+  if (biome === 'hoi_an') return sampleHoiAnWalkHeight(x, z, currentY);
   return 0;
 }
 
@@ -656,9 +666,9 @@ export function buildHaLongObstacles(): EnvObstacle[] {
 export function buildSonDoongObstacles(): EnvObstacle[] {
   const obs: EnvObstacle[] = [];
 
-  // 1. Towering "Hand of Dog" iconic stalagmite & giant calcite columns (tall impassable)
+  // 1. Towering "Hand of Dog" & "Wedding Cake" iconic stalagmites & giant calcite columns (tall impassable)
   const tallFormations: Array<[number, number, number]> = [
-    [-16.5, -18.2, 2.8], // Monumental "Hand of Dog" stalagmite!
+    [-16.5, -18.2, 3.45], // Monumental "Hand of Dog" stalagmite (matches 3.4m terraced base)
     [-20.5, -5.5, 2.2],
     [-22.0, 4.2, 2.3],
     [-16.8, 16.5, 2.0],
@@ -669,9 +679,13 @@ export function buildSonDoongObstacles(): EnvObstacle[] {
     [22.0, -5.2, 2.2],
     [18.5, -19.5, 2.4],
     [-3.6, -26.8, 1.85],
-    [8.8, -26.5, 1.9],
-    // Giant "Garden of Edam" jungle tree trunk near doline edge
+    [8.8, -26.5, 3.6], // Iconic tiered "Wedding Cake" stalagmite (matches 3.4m sculpted base)
+    // Giant "Garden of Edam" jungle tree trunks across the sunlit doline mound
     [2.2, -25.2, 1.25],
+    [-4.2, -24.5, 0.72],
+    [8.2, -24.0, 0.72],
+    [-1.5, -28.8, 0.72],
+    [5.8, -28.4, 0.72],
   ];
   for (const [rx, rz, rr] of tallFormations) {
     obs.push({ kind: 'circle', x: rx, z: rz, r: rr, baseY: -2.0, topY: 25.0 });
@@ -695,16 +709,16 @@ export function buildSonDoongObstacles(): EnvObstacle[] {
   obs.push({ kind: 'obb', x: -16.8, z: 9.2, hx: 1.55, hz: 1.95, rotY: 0.62, baseY: -0.5, topY: 2.2 });
   obs.push({ kind: 'obb', x: -19.8, z: 12.6, hx: 1.45, hz: 1.75, rotY: 0.92, baseY: -0.5, topY: 2.1 });
 
-  // 4. 360-degree continuous colossal limestone cathedral cave wall ring at r = 35.0m!
+  // 4. 360-degree continuous colossal limestone cathedral cave wall ring (center r=35.4, inner face r=33.4 matches buttresses)
   const wallCount = 32;
   for (let i = 0; i < wallCount; i++) {
     const ang = (i / wallCount) * Math.PI * 2;
     obs.push({
       kind: 'obb',
-      x: Math.cos(ang) * 35.0,
-      z: Math.sin(ang) * 35.0,
-      hx: 1.1,
-      hz: 3.8,
+      x: Math.cos(ang) * 35.4,
+      z: Math.sin(ang) * 35.4,
+      hx: 2.0,
+      hz: 4.0,
       rotY: -ang,
       baseY: -3.0,
       topY: 45.0,
@@ -717,26 +731,46 @@ export function buildSonDoongObstacles(): EnvObstacle[] {
 export function buildHoiAnObstacles(): EnvObstacle[] {
   const obs: EnvObstacle[] = [];
 
-  // 1. Low Carved Stone Hoài River Embankment Curbs (topY = 0.44m -> blocks casual walk into water,
-  //    with 2m-wide low carved stone boat-landing steps at x = -8.5 & +8.5 [topY = 0.08m] so swimmers climb out effortlessly!)
+  // 1. Low Carved Stone Hoài River Embankment Curbs (topY = 0.22m so swimmers can climb out anywhere along both banks,
+  //    plus 2m-wide low carved stone boat-landing steps at x = -8.5 & +8.5 [topY = 0.08m]!)
   // South bank (z = -13.8): leaves Chùa Cầu ([-2.35, +2.35]) and East Bridge ([+16.1, +19.9]) completely open!
   for (const bankZ of [-13.8, -21.4]) {
-    obs.push({ kind: 'obb', x: -22.6, z: bankZ, hx: 13.1, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: -22.6, z: bankZ, hx: 13.1, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.22 });
     obs.push({ kind: 'obb', x: -8.5, z: bankZ, hx: 1.0, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.08 });
-    obs.push({ kind: 'obb', x: -5.1, z: bankZ, hx: 2.4, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-    obs.push({ kind: 'obb', x: 5.05, z: bankZ, hx: 2.45, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: -5.1, z: bankZ, hx: 2.4, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.22 });
+    obs.push({ kind: 'obb', x: 5.05, z: bankZ, hx: 2.45, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.22 });
     obs.push({ kind: 'obb', x: 8.5, z: bankZ, hx: 1.0, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.08 });
-    obs.push({ kind: 'obb', x: 12.65, z: bankZ, hx: 3.15, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
-    obs.push({ kind: 'obb', x: 28.5, z: bankZ, hx: 8.3, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.44 });
+    obs.push({ kind: 'obb', x: 12.65, z: bankZ, hx: 3.15, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.22 });
+    obs.push({ kind: 'obb', x: 28.5, z: bankZ, hx: 8.3, hz: 0.36, rotY: 0, baseY: -1.5, topY: 0.22 });
   }
 
-  // 2. Chùa Cầu (Lai Viễn Kiều) solid wooden side walls & roof pillars (walkable interior width 4.4m!)
-  obs.push({ kind: 'obb', x: -2.55, z: -17.6, hx: 0.32, hz: 5.2, rotY: 0, baseY: -0.5, topY: 5.2 });
-  obs.push({ kind: 'obb', x: 2.55, z: -17.6, hx: 0.32, hz: 5.2, rotY: 0, baseY: -0.5, topY: 5.2 });
+  // 2. Chùa Cầu (Lai Viễn Kiều) solid wooden side walls & roof pillars (walkable interior width 4.4m;
+  //    baseY = 0.35 blocks bridge walkers at feetY >= 0 while letting river swimmers at feetY = -1.6 swim straight under the arch!)
+  obs.push({ kind: 'obb', x: -2.55, z: -17.6, hx: 0.32, hz: 5.2, rotY: 0, baseY: 0.35, topY: 5.2 });
+  obs.push({ kind: 'obb', x: 2.55, z: -17.6, hx: 0.32, hz: 5.2, rotY: 0, baseY: 0.35, topY: 5.2 });
 
-  // 3. East Timber Footbridge side railings (topY = 1.85m, solid)
-  obs.push({ kind: 'obb', x: 15.9, z: -17.6, hx: 0.24, hz: 4.5, rotY: 0, baseY: -0.5, topY: 2.2 });
-  obs.push({ kind: 'obb', x: 20.1, z: -17.6, hx: 0.24, hz: 4.5, rotY: 0, baseY: -0.5, topY: 2.2 });
+  // 3. East Timber Footbridge side railings (baseY = 0.35 keeps river channel underneath swimmable!)
+  obs.push({ kind: 'obb', x: 15.9, z: -17.6, hx: 0.24, hz: 4.5, rotY: 0, baseY: 0.35, topY: 2.2 });
+  obs.push({ kind: 'obb', x: 20.1, z: -17.6, hx: 0.24, hz: 4.5, rotY: 0, baseY: 0.35, topY: 2.2 });
+
+  // 3b. Moored Hoài River Wooden Sampan Boats (exact match to buildHoiAnMap sampanSpecs; topY = 1.4 keeps camera out of canopy)
+  for (const [bx, bz, brot] of [
+    [-10.2, -16.6, 1.48],
+    [-19.5, -18.5, 1.62],
+    [8.8, -17.2, -1.52],
+    [25.2, -18.0, 1.58],
+  ] as const) {
+    obs.push({
+      kind: 'obb',
+      x: bx,
+      z: bz,
+      hx: 0.82,
+      hz: 2.95,
+      rotY: brot,
+      baseY: -1.8,
+      topY: 1.4,
+    });
+  }
 
   // 4. Expanded Historic Mustard-Yellow Tube Shophouses (Nhà Ống) enclosing wide walkable streets!
   // West street shophouse row (pushed out to x = -25.5 so wide lantern boulevard is walkable!)
@@ -761,8 +795,9 @@ export function buildHoiAnObstacles(): EnvObstacle[] {
   obs.push({ kind: 'obb', x: 19.2, z: -6.2, hx: 1.5, hz: 0.95, rotY: 0, baseY: -0.2, topY: 0.92 });
   obs.push({ kind: 'circle', x: -12.6, z: -10.2, r: 0.75, baseY: -0.2, topY: 0.78 });
   obs.push({ kind: 'circle', x: 10.4, z: -10.2, r: 0.75, baseY: -0.2, topY: 0.78 });
-  obs.push({ kind: 'circle', x: -3.2, z: -11.4, r: 0.62, baseY: -0.2, topY: 1.05 }); // Guardian Dog pedestal
-  obs.push({ kind: 'circle', x: 3.2, z: -11.4, r: 0.62, baseY: -0.2, topY: 1.05 }); // Guardian Monkey pedestal
+  // Spaced cleanly outside Chùa Cầu SW/SE corners (0.98m walkway clear of pillar wall)
+  obs.push({ kind: 'circle', x: -4.25, z: -11.6, r: 0.62, baseY: -0.2, topY: 1.05 }); // Guardian Dog pedestal
+  obs.push({ kind: 'circle', x: 4.25, z: -11.6, r: 0.62, baseY: -0.2, topY: 1.05 }); // Guardian Monkey pedestal
 
   return obs;
 }

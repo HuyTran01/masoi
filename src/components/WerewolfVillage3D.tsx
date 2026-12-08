@@ -46,6 +46,7 @@ import {
   shouldApplyCameraLook,
   resolveObstacles3D,
   clampCameraRayAgainstObstacles,
+  pushCameraOutsideObstacles,
   computeRiverWadingState,
 } from '../game/fpvCamera';
 import {
@@ -55,7 +56,10 @@ import {
 } from './village3d/buildAgrouEnvironment';
 import {
   getBiomeMaxWalkRadius,
-  sampleCauVangWalkHeight,
+  isVietnameseMapBiome,
+  queryHoiAnBridgeSurface,
+  sampleVietnameseBaseTerrain,
+  sampleVietnameseWalkHeight,
   sampleWaterSurfaceY,
 } from './village3d/vietnamMapsMath';
 import { buildAgrouAdventurerPool, applyAdventurerBodyPose } from './village3d/buildAgrouAdventurer';
@@ -2500,10 +2504,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           remotePoseRaw && Date.now() - remotePoseRaw.updatedAt < 65_000 ? remotePoseRaw : null;
         let isRemoteRoaming = false;
 
-        let localSupportY =
-          activeBiomeKey === 'cau_vang'
-            ? sampleCauVangWalkHeight(seat.currentPos.x, seat.currentPos.z, seat.currentPos.y)
-            : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+        let localSupportY = isVietnameseMapBiome(activeBiomeKey)
+          ? sampleVietnameseWalkHeight(
+              seat.currentPos.x,
+              seat.currentPos.z,
+              activeBiomeKey,
+              seat.currentPos.y
+            )
+          : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
         let localWaterY: number | null = null;
         let splashedThisFrame = false;
         let cinRenderPos: { x: number; y: number; z: number } | null = null;
@@ -2649,7 +2657,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             }
             seat.currentPos.lerp(seat.homePos, 1 - Math.exp(-6.5 * simDt));
           } else {
-            // Stationary roaming: still check support beneath feet so standing on a boulder/crate holds steady!
+            // Stationary roaming: push out cleanly if somehow penetrating an obstacle and keep support beneath feet!
             const resolvedIdle = resolveObstacles3D({
               x: seat.currentPos.x,
               z: seat.currentPos.z,
@@ -2657,6 +2665,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               playerRadius: 0.36,
               obstacles: _activeObstacles,
             });
+            if (resolvedIdle.collided) {
+              seat.currentPos.x = resolvedIdle.x;
+              seat.currentPos.z = resolvedIdle.z;
+            }
             obstacleSupportY = resolvedIdle.supportY;
 
             // Stool Stand-Up Step-In: clear wooden stool top (0.48m inward) when standing up in place!
@@ -2682,10 +2694,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           }
 
           // 2. Vertical 3D physics: jump, ledge gravity, step-up onto obstacles, wading & deep-water swimming!
-          const curTerrainY =
-            activeBiomeKey === 'cau_vang'
-              ? sampleCauVangWalkHeight(seat.currentPos.x, seat.currentPos.z, seat.currentPos.y)
-              : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
+          const curTerrainY = isVietnameseMapBiome(activeBiomeKey)
+            ? sampleVietnameseWalkHeight(
+                seat.currentPos.x,
+                seat.currentPos.z,
+                activeBiomeKey,
+                seat.currentPos.y
+              )
+            : sampleTerrainHeight(seat.currentPos.x, seat.currentPos.z, activeBiomeKey);
           localSupportY =
             obstacleSupportY !== null ? Math.max(curTerrainY, obstacleSupportY) : curTerrainY;
           localWaterY =
@@ -3094,7 +3110,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         seat.mayorCrownGroup.visible = isMayor;
         if (isMayor) {
           seat.mayorCrownGroup.rotation.y += simDt * 1.9;
-          seat.mayorCrownGroup.position.y = 1.62 + Math.sin(elapsedTotal * 3.5) * 0.04;
+          seat.mayorCrownGroup.position.y = 0.38 + Math.sin(elapsedTotal * 3.5) * 0.025;
         }
 
         // Apply articulated leg & body pose (Seated <-> Standing <-> Walk/Sprint <-> Crouch <-> Jump <-> Deep-Water Swimming!)
@@ -3503,7 +3519,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.headLookYaw = THREE.MathUtils.damp(seat.headLookYaw, desiredHeadYaw, 11, dt);
           seat.headLookPitch = THREE.MathUtils.damp(seat.headLookPitch, desiredHeadPitch, 11, dt);
           seat.headGroup.rotation.y = seat.headLookYaw;
-          seat.headGroup.rotation.x = seat.headLookPitch;
+          // Counter-pitch head upward while swimming so head, hat & crown stay level above the waterline
+          seat.headGroup.rotation.x = seat.headLookPitch - seat.swimBlend * 0.48;
         }
 
         // Role Visibility, Wolf Ears, Shield Ring, Lover Heart & Selection Halo
@@ -4111,7 +4128,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           const tpvAnchor = isUserGhost ? mySeat.ghostPos : mySeat.currentPos;
           const approxBackX = tpvAnchor.x - Math.sin(st.fpvYaw) * 3.15;
           const approxBackZ = tpvAnchor.z - Math.cos(st.fpvYaw) * 3.15;
-          const camTerrainY = sampleTerrainHeight(approxBackX, approxBackZ, activeBiomeKey);
+          const sampleCamFloorY = (cx: number, cz: number) =>
+            mySeat.isSwimming && isVietnameseMapBiome(activeBiomeKey)
+              ? sampleVietnameseBaseTerrain(cx, cz, activeBiomeKey)
+              : sampleTerrainHeight(cx, cz, activeBiomeKey);
+          const camTerrainY = sampleCamFloorY(approxBackX, approxBackZ);
           const camWaterY = sampleWaterSurfaceY(
             approxBackX,
             approxBackZ,
@@ -4137,7 +4158,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             strafeInput: inputX,
             minCameraY: minCamSafeY,
           });
-          // Clamp TPV camera distance cleanly against tall static tents, walls & boulders
+          // Clamp TPV camera distance & final point cleanly outside walls, rocks, floating houses & sampans
           if (!isUserGhost) {
             const camFrac = clampCameraRayAgainstObstacles(
               tpvAnchor.x,
@@ -4145,12 +4166,53 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               directPose.eyePos.x,
               directPose.eyePos.z,
               staticEnvObstacles,
-              0.38
+              0.38,
+              0.3
             );
             if (camFrac < 0.999) {
               directPose.eyePos.x = THREE.MathUtils.lerp(tpvAnchor.x, directPose.eyePos.x, camFrac);
               directPose.eyePos.z = THREE.MathUtils.lerp(tpvAnchor.z, directPose.eyePos.z, camFrac);
-              const clampedGroundY = sampleTerrainHeight(directPose.eyePos.x, directPose.eyePos.z, activeBiomeKey);
+            }
+            const pushedCam = pushCameraOutsideObstacles(
+              directPose.eyePos.x,
+              directPose.eyePos.y,
+              directPose.eyePos.z,
+              staticEnvObstacles,
+              0.34,
+              tpvAnchor.x,
+              tpvAnchor.z
+            );
+            if (pushedCam.pushed) {
+              directPose.eyePos.x = pushedCam.x;
+              directPose.eyePos.z = pushedCam.z;
+            }
+            // Keep player cleanly framed when squeezed between a wall/railing and camera (min ~1.2m clearance or high over-shoulder view)
+            const camDx = directPose.eyePos.x - tpvAnchor.x;
+            const camDz = directPose.eyePos.z - tpvAnchor.z;
+            const camHorizDist = Math.hypot(camDx, camDz);
+            if ((camFrac < 0.999 || pushedCam.pushed) && camHorizDist < 1.2) {
+              const squeeze = 1 - camHorizDist / 1.2;
+              directPose.eyePos.y += squeeze * 0.65;
+              // Offset laterally along the wall tangent so the character remains visible instead of occluding the lens
+              const sideDirX = -Math.cos(st.fpvYaw);
+              const sideDirZ = Math.sin(st.fpvYaw);
+              const sideShift = squeeze * 0.75;
+              const candX = directPose.eyePos.x + sideDirX * sideShift;
+              const candZ = directPose.eyePos.z + sideDirZ * sideShift;
+              const sideCheck = pushCameraOutsideObstacles(
+                candX,
+                directPose.eyePos.y,
+                candZ,
+                staticEnvObstacles,
+                0.3,
+                tpvAnchor.x,
+                tpvAnchor.z
+              );
+              directPose.eyePos.x = sideCheck.x;
+              directPose.eyePos.z = sideCheck.z;
+            }
+            if (camFrac < 0.999 || pushedCam.pushed) {
+              const clampedGroundY = sampleCamFloorY(directPose.eyePos.x, directPose.eyePos.z);
               const clampedWaterY = sampleWaterSurfaceY(
                 directPose.eyePos.x,
                 directPose.eyePos.z,
@@ -4162,6 +4224,33 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
                 clampedWaterY !== null ? clampedWaterY + 0.42 : -99,
                 directPose.eyePos.y
               );
+            }
+
+            // Swimming under a Hội An arched bridge (Chùa Cầu / East Bridge): keep camera beneath the deck & above bank terrain!
+            if (mySeat.isSwimming && activeBiomeKey === 'hoi_an') {
+              const anchorBridge = queryHoiAnBridgeSurface(tpvAnchor.x, tpvAnchor.z);
+              const preCamBridge = queryHoiAnBridgeSurface(directPose.eyePos.x, directPose.eyePos.z);
+              if (anchorBridge.onBridge || preCamBridge.onBridge) {
+                const distToCam = Math.hypot(
+                  directPose.eyePos.x - tpvAnchor.x,
+                  directPose.eyePos.z - tpvAnchor.z
+                );
+                if (distToCam > 1.8) {
+                  const pullT = 1.45 / distToCam;
+                  directPose.eyePos.x = THREE.MathUtils.lerp(tpvAnchor.x, directPose.eyePos.x, pullT);
+                  directPose.eyePos.z = THREE.MathUtils.lerp(tpvAnchor.z, directPose.eyePos.z, pullT);
+                }
+                const postCamBridge = queryHoiAnBridgeSurface(directPose.eyePos.x, directPose.eyePos.z);
+                const deckCap = Math.min(
+                  anchorBridge.onBridge ? anchorBridge.deckY : 99,
+                  postCamBridge.onBridge ? postCamBridge.deckY : 99
+                );
+                const safeFloor = Math.max(
+                  (myWaterY ?? -0.54) + 0.24,
+                  sampleVietnameseBaseTerrain(directPose.eyePos.x, directPose.eyePos.z, 'hoi_an') + 0.25
+                );
+                directPose.eyePos.y = Math.max(safeFloor, Math.min(directPose.eyePos.y, deckCap - 0.32));
+              }
             }
           }
           fpvRigGroup.visible = false;

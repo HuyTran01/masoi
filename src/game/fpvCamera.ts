@@ -197,9 +197,9 @@ export function stepCharacterVerticalPhysics(params: {
     // Pressing Space while swimming gives a strong upward kick / vault to climb onto piers or banks!
     if ((jumpRequested || swimUpInput) && canJump) {
       if (jumpRequested) {
-        vy = Math.max(vy, 7.2);
+        vy = Math.max(vy, 7.8);
       } else {
-        vy = Math.max(vy, Math.min(6.6, vy + 18.0 * clampedDt));
+        vy = Math.max(vy, Math.min(7.4, vy + 22.0 * clampedDt));
       }
     }
 
@@ -1286,9 +1286,10 @@ export function resolveObstacles3D(params: {
   playerRadius: number;
   playerHeight?: number;
   stepHeight?: number;
+  ignoreVertical?: boolean;
   obstacles: readonly EnvObstacle[];
 }): { x: number; z: number; collided: boolean; supportY: number | null } {
-  const { feetY, obstacles } = params;
+  const { feetY, obstacles, ignoreVertical = false } = params;
   const rPad = Math.max(0.05, params.playerRadius);
   const playerHeight = params.playerHeight ?? 1.72;
   const stepHeight = params.stepHeight ?? 0.44;
@@ -1296,19 +1297,21 @@ export function resolveObstacles3D(params: {
   let pz = params.z;
   let collided = false;
 
-  for (let iter = 0; iter < 2; iter++) {
+  for (let iter = 0; iter < 4; iter++) {
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
       const baseY = ob.baseY ?? -10;
       const topY = ob.topY ?? 100;
 
-      // Player is cleanly above or able to step onto the top of this obstacle -> no horizontal block!
-      if (topY < 50 && feetY >= topY - stepHeight) {
-        continue;
-      }
-      // Player passes cleanly underneath an elevated arch/lintel
-      if (feetY + playerHeight <= baseY + 0.05) {
-        continue;
+      if (!ignoreVertical) {
+        // Player is cleanly above or able to step onto the top of this obstacle -> no horizontal block!
+        if (topY < 50 && feetY >= topY - stepHeight) {
+          continue;
+        }
+        // Player passes cleanly underneath an elevated arch/lintel
+        if (feetY + playerHeight <= baseY + 0.05) {
+          continue;
+        }
       }
 
       if (ob.kind === 'circle') {
@@ -1395,9 +1398,10 @@ export function resolveObstaclesCollision(
   const res = resolveObstacles3D({
     x,
     z,
-    feetY: -5,
+    feetY: 0,
     playerRadius,
     stepHeight: 0,
+    ignoreVertical: true,
     obstacles,
   });
   return { x: res.x, z: res.z };
@@ -1415,7 +1419,7 @@ export function clampCameraRayAgainstObstacles(
   camZ: number,
   obstacles: readonly EnvObstacle[],
   margin = 0.35,
-  minFraction = 0.22
+  minFraction = 0.3
 ): number {
   const rdx = camX - pivotX;
   const rdz = camZ - pivotZ;
@@ -1436,8 +1440,15 @@ export function clampCameraRayAgainstObstacles(
       const c = fx * fx + fz * fz - rr * rr;
       const disc = b * b - 4 * segLenSq * c;
       if (disc < 0) continue;
-      const tHit = (-b - Math.sqrt(disc)) / (2 * segLenSq);
-      if (tHit >= 0.02 && tHit < bestT) bestT = tHit;
+      const sqrtDisc = Math.sqrt(disc);
+      const tHit = (-b - sqrtDisc) / (2 * segLenSq);
+      const tExit = (-b + sqrtDisc) / (2 * segLenSq);
+      if (tHit >= 0.02 && tHit < bestT) {
+        bestT = tHit;
+      } else if (c < 0 && tExit > 0.02 && b < 0) {
+        // Ray starts inside expanded margin and points deeper toward obstacle center
+        bestT = Math.min(bestT, minFraction);
+      }
     } else {
       const cosR = Math.cos(ob.rotY);
       const sinR = Math.sin(ob.rotY);
@@ -1480,11 +1491,109 @@ export function clampCameraRayAgainstObstacles(
         tMax = Math.min(tMax, t2);
         if (tMin > tMax) continue;
       }
-      if (tMin >= 0.02 && tMin < bestT) bestT = tMin;
+      if (tMin >= 0.02 && tMin < bestT) {
+        bestT = tMin;
+      } else if (tMin < 0.02 && tMax > 0.05) {
+        // Pivot sits right beside an OBB wall and camera ray extends into it — pull in cleanly
+        const midX = lx0 + dlx * 0.5;
+        const midZ = lz0 + dlz * 0.5;
+        if (Math.abs(midX) < ex && Math.abs(midZ) < ez) {
+          bestT = Math.min(bestT, minFraction);
+        }
+      }
     }
   }
 
   return Math.max(minFraction, Math.min(1, bestT));
+}
+
+/**
+ * Guarantees a camera point `(camX, camY, camZ)` never ends up inside any solid obstacle
+ * whose vertical extent overlaps `camY`, pushing it cleanly toward the player's side when
+ * `anchorX/anchorZ` are supplied so a wall never hides the character.
+ */
+export function pushCameraOutsideObstacles(
+  camX: number,
+  camY: number,
+  camZ: number,
+  obstacles: readonly EnvObstacle[],
+  margin = 0.34,
+  anchorX?: number,
+  anchorZ?: number
+): { x: number; z: number; pushed: boolean } {
+  let px = camX;
+  let pz = camZ;
+  let pushed = false;
+
+  for (let iter = 0; iter < 3; iter++) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const ob = obstacles[i];
+      const baseY = ob.baseY ?? -10;
+      const topY = ob.topY ?? 100;
+      if (topY < 1.15) continue;
+      if (camY < baseY - 0.1 || camY > topY + 0.25) continue;
+
+      if (ob.kind === 'circle') {
+        const dx = px - ob.x;
+        const dz = pz - ob.z;
+        const minDist = ob.r + margin;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < minDist * minDist) {
+          pushed = true;
+          // Prefer pushing toward the player anchor side if camera penetrated deep inside circle
+          const dirX = anchorX !== undefined && distSq < (ob.r * 0.6) ** 2 ? anchorX - ob.x : dx;
+          const dirZ = anchorZ !== undefined && distSq < (ob.r * 0.6) ** 2 ? anchorZ - ob.z : dz;
+          const dirLen = Math.hypot(dirX, dirZ);
+          if (dirLen < 1e-4) {
+            px = ob.x + minDist;
+          } else {
+            px = ob.x + (dirX / dirLen) * minDist;
+            pz = ob.z + (dirZ / dirLen) * minDist;
+          }
+        }
+      } else {
+        const dx = px - ob.x;
+        const dz = pz - ob.z;
+        const cosR = Math.cos(ob.rotY);
+        const sinR = Math.sin(ob.rotY);
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+        const ex = ob.hx + margin;
+        const ez = ob.hz + margin;
+        if (Math.abs(lx) < ex && Math.abs(lz) < ez) {
+          pushed = true;
+          let pushLx = 0;
+          let pushLz = 0;
+          if (anchorX !== undefined && anchorZ !== undefined) {
+            // Always eject to the face facing the player so camera stays between wall and player
+            const adx = anchorX - ob.x;
+            const adz = anchorZ - ob.z;
+            const alx = adx * cosR - adz * sinR;
+            const alz = adx * sinR + adz * cosR;
+            const normX = Math.abs(alx) / Math.max(0.01, ob.hx);
+            const normZ = Math.abs(alz) / Math.max(0.01, ob.hz);
+            if (normX >= normZ) {
+              pushLx = (alx >= 0 ? 1 : -1) * ex - lx;
+            } else {
+              pushLz = (alz >= 0 ? 1 : -1) * ez - lz;
+            }
+          } else {
+            const penX = ex - Math.abs(lx);
+            const penZ = ez - Math.abs(lz);
+            if (penX <= penZ) {
+              pushLx = (lx >= 0 ? 1 : -1) * ex - lx;
+            } else {
+              pushLz = (lz >= 0 ? 1 : -1) * ez - lz;
+            }
+          }
+          px += pushLx * cosR + pushLz * sinR;
+          pz += -pushLx * sinR + pushLz * cosR;
+        }
+      }
+    }
+  }
+
+  return { x: px, z: pz, pushed };
 }
 
 /**

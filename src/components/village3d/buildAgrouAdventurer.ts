@@ -800,21 +800,23 @@ export function buildAgrouAdventurerPool(
       crown: new THREE.Group(),
     };
 
-    const witchMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4b2a74, roughness: 0.78 }));
+    const witchMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x4b2a74, roughness: 0.78, side: THREE.DoubleSide })
+    );
     const strawMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe3ba5f, roughness: 0.88 }));
     const antlerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x734d2c, roughness: 0.86 }));
     const pirateMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.82 }));
     const plumeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd13939, roughness: 0.76 }));
 
     const populateStylizedHats = (target: Record<AgrouHatId, THREE.Group>) => {
-      // Witch Hat (rich violet + bright golden band)
+      // Witch Hat (rich violet + bright golden band; cone seated solidly inside brim so it never detaches visually)
       const witchBrim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.44, 0.048, 16)), witchMat);
       witchBrim.position.y = 0.2;
-      const witchCone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.24, 0.56, 14)), witchMat);
-      witchCone.position.set(0, 0.46, -0.02);
-      witchCone.rotation.x = -0.18;
-      const witchBand = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.23, 0.255, 0.068, 14)), goldAccentMat);
-      witchBand.position.y = 0.245;
+      const witchCone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.245, 0.54, 14)), witchMat);
+      witchCone.position.set(0, 0.42, -0.01);
+      witchCone.rotation.x = -0.12;
+      const witchBand = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.235, 0.26, 0.068, 14)), goldAccentMat);
+      witchBand.position.y = 0.24;
       target.witch.add(witchBrim, witchCone, witchBand);
 
       // Knight Helm
@@ -859,12 +861,15 @@ export function buildAgrouAdventurerPool(
     populateStylizedHats(hatVariants);
     (Object.keys(hatVariants) as AgrouHatId[]).forEach((hk) => {
       hatVariants[hk].visible = false;
+      hatVariants[hk].traverse((obj) => {
+        obj.frustumCulled = false;
+      });
       headGroup.add(hatVariants[hk]);
     });
 
-    // 12. Floating Golden Mayor Crown
+    // 12. Floating Golden Mayor Crown (attached to headGroup so it follows head pitch when seated, standing & swimming!)
     const mayorCrownGroup = new THREE.Group();
-    mayorCrownGroup.position.y = 1.62;
+    mayorCrownGroup.position.y = 0.38;
     mayorCrownGroup.visible = false;
     const mBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.2, 0.17, 0.12, 6)), goldAccentMat);
     mayorCrownGroup.add(mBase);
@@ -874,7 +879,10 @@ export function buildAgrouAdventurerPool(
       tip.position.set(Math.cos(a) * 0.17, 0.11, Math.sin(a) * 0.17);
       mayorCrownGroup.add(tip);
     }
-    bodyGroup.add(mayorCrownGroup);
+    mayorCrownGroup.traverse((obj) => {
+      obj.frustumCulled = false;
+    });
+    headGroup.add(mayorCrownGroup);
 
     // 13. Werewolf Ears & Snout (shown only to Werewolves / Revealed!)
     const wolfEarsGroup = new THREE.Group();
@@ -904,9 +912,9 @@ export function buildAgrouAdventurerPool(
       trackGeo(new THREE.OctahedronGeometry(0.14, 0)),
       trackMat(new THREE.MeshBasicMaterial({ color: 0xf43f5e }))
     );
-    loverHeart.position.set(0, 1.56, 0);
+    loverHeart.position.set(0, 0.56, 0);
     loverHeart.visible = false;
-    bodyGroup.add(loverHeart);
+    headGroup.add(loverHeart);
 
     const angerAuraGroup = new THREE.Group();
     angerAuraGroup.position.y = 1.48;

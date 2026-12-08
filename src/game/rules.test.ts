@@ -228,6 +228,25 @@ test('[Auto-GM Agent] Sequential night call schedule, strict role wake rules, bo
     ['bodyguard', 'werewolf', 'witch', 'seer']
   );
 
+  // Night narrator 'goes to sleep' prefix must name the previous ACTIVE step's role only (no ghost Witch!)
+  const noWitchRoster = roster.filter((p) => p.roleId !== 'witch');
+  const noWitchNight2 = buildAutoGMNightSchedule(noWitchRoster, 2);
+  assert.deepEqual(
+    noWitchNight2.map((s) => s.key),
+    ['bodyguard', 'werewolf', 'seer']
+  );
+  const noWitchSeerStep = noWitchNight2.find((s) => s.key === 'seer')!;
+  assert.ok(
+    noWitchSeerStep.gmNarration.vi.includes('Ma Sói đi ngủ') &&
+      !noWitchSeerStep.gmNarration.vi.includes('Phù Thủy đi ngủ'),
+    `Seer narration without Witch must name Werewolves sleeping, got: ${noWitchSeerStep.gmNarration.vi}`
+  );
+  assert.ok(
+    noWitchSeerStep.gmNarration.en.includes('Werewolves sleep.') &&
+      !noWitchSeerStep.gmNarration.en.includes('Witch sleeps'),
+    `EN Seer narration without Witch must not mention Witch, got: ${noWitchSeerStep.gmNarration.en}`
+  );
+
   // Seer only opens eyes during 'seer' step, NOT during 'werewolf' or 'witch'
   assert.equal(isPlayerAwakeForNightStep(roster[0], 'werewolf', 1), false);
   assert.equal(isPlayerAwakeForNightStep(roster[0], 'seer', 1), true);

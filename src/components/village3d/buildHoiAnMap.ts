@@ -380,13 +380,13 @@ function buildChuaCauBridge(
     seg.position.set(0, py + 4.66, z);
     bridge.add(seg);
   }
-  for (const ez of [-23.3, -11.9]) {
+  for (const ez of [-23.38, -11.82]) {
     const ey = queryHoiAnBridgeSurface(0, Math.max(-23.0, Math.min(-12.2, ez))).deckY;
     for (const side of [-1, 1]) {
-      // Upturned ceramic dragon-tail eave ornament seated flush on the curved corner roof edge
-      const horn = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.16, 0.52, 5)), ceramicTrimMat);
-      horn.position.set(side * 3.55, ey + 3.16, ez);
-      horn.rotation.z = -side * 0.42;
+      // Upturned ceramic dragon-tail eave ornament seated flush atop the curved corner roof edge (no underside poke-through)
+      const horn = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.1, 0.3, 5)), ceramicTrimMat);
+      horn.position.set(side * 3.68, ey + 3.24, ez);
+      horn.rotation.z = -side * 0.35;
       bridge.add(horn);
     }
   }
@@ -444,13 +444,14 @@ function buildChuaCauBridge(
     bridge.add(lantern);
   }
 
-  // 6. Iconic Guardian Dog (West (-3.2, -11.4)) & Guardian Monkey (East (+3.2, -11.4)) Statues!
+  // 6. Iconic Guardian Dog (West (-4.25, -11.6)) & Guardian Monkey (East (+4.25, -11.6)) Statues!
+  // Spaced cleanly outside Chùa Cầu SW/SE corners (0.98m walkable passage) so players never wedge against the pillars.
   for (const [gx, isMonkey] of [
-    [-3.2, false],
-    [3.2, true],
+    [-4.25, false],
+    [4.25, true],
   ] as const) {
     const statGroup = new THREE.Group();
-    statGroup.position.set(gx, 0, -11.4);
+    statGroup.position.set(gx, 0, -11.6);
     const pedestal = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 0.92, 1.12)), stoneMat);
     pedestal.position.y = 0.46;
     pedestal.castShadow = true;
@@ -941,7 +942,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     group.add(palm);
   }
 
-  // Low jumpable carved stone canal embankment curbs (exact match to buildHoiAnObstacles topY = 0.44m!)
+  // Low climbable carved stone canal embankment curbs (exact match to buildHoiAnObstacles topY = 0.22m!)
   const curbSegments: Array<[number, number, number]> = [
     [-19.2, -13.8, 33.0],
     [9.2, -13.8, 13.2],
@@ -951,8 +952,8 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     [28.5, -21.4, 16.6],
   ];
   for (const [cx, cz, len] of curbSegments) {
-    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(len, 0.96, 0.72)), stoneCurbMat);
-    curb.position.set(cx, -0.04, cz);
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(len, 0.74, 0.72)), stoneCurbMat);
+    curb.position.set(cx, -0.15, cz);
     curb.receiveShadow = true;
     curb.castShadow = true;
     group.add(curb);
@@ -1210,13 +1211,13 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
   group.add(streetWarmLightR);
 
   const lanternGarlands: Array<{ a: THREE.Vector3; b: THREE.Vector3; count: number }> = [
-    { a: new THREE.Vector3(-23, 5.9, -9.5), b: new THREE.Vector3(24, 5.9, -9.5), count: 14 },
+    { a: new THREE.Vector3(-23, 6.45, -8.8), b: new THREE.Vector3(24, 6.45, -8.8), count: 14 },
     { a: new THREE.Vector3(-23, 6.2, 1.5), b: new THREE.Vector3(24, 6.2, 1.5), count: 14 },
     { a: new THREE.Vector3(-23, 6.1, 13.5), b: new THREE.Vector3(24, 6.1, 13.5), count: 14 },
     { a: new THREE.Vector3(-23, 6.0, 22.5), b: new THREE.Vector3(24, 6.0, 22.5), count: 12 },
-    { a: new THREE.Vector3(-22, 5.8, -25.5), b: new THREE.Vector3(23, 5.8, -25.5), count: 13 },
-    { a: new THREE.Vector3(-22, 5.9, -12.5), b: new THREE.Vector3(-6, 5.9, 23.0), count: 11 },
-    { a: new THREE.Vector3(23, 5.9, -12.5), b: new THREE.Vector3(6, 5.9, 23.0), count: 11 },
+    { a: new THREE.Vector3(-22, 6.35, -25.8), b: new THREE.Vector3(23, 6.35, -25.8), count: 13 },
+    { a: new THREE.Vector3(-22, 6.15, -12.5), b: new THREE.Vector3(-6, 6.15, 23.0), count: 11 },
+    { a: new THREE.Vector3(23, 6.15, -12.5), b: new THREE.Vector3(6, 6.15, 23.0), count: 11 },
   ];
 
   const swayingLanterns: Array<{ group: THREE.Group; phase: number }> = [];

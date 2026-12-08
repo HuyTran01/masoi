@@ -270,6 +270,15 @@ function buildWhiteLuxuryCruiseShip(
   sundeck.position.set(0, 5.26, 1.6);
   const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.3, 0.1, 4.4)), whiteHullMat);
   canopy.position.set(0, 6.75, 2.2);
+  // Four teak stanchion posts anchoring the upper sundeck sun-sail canopy cleanly onto the deck
+  const canopyPostGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.07, 1.48, 6));
+  for (const px of [-1.52, 1.52]) {
+    for (const pz of [0.18, 4.22]) {
+      const post = new THREE.Mesh(canopyPostGeo, teakMat);
+      post.position.set(px, 6.0, pz);
+      ship.add(post);
+    }
+  }
   ship.add(bridge, bridgeGlass, sundeck, canopy);
 
   return ship;
@@ -623,6 +632,11 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
   addPierSection(-15.2, 15.2, -19.5, -15.8); // North Cửa Vạn boardwalk
   addPierSection(15.0, 25.5, -19.2, -15.8); // Extended NE Pearl Farm floating dock!
   addPierSection(-17.5, -10.2, 4.2, 7.8); // SW wooden fishing jetty
+  // Walkable gangplank aprons closing water gaps between piers & Cửa Vạn floating house decks
+  addPierSection(-10.8, -4.2, -21.0, -19.4);
+  addPierSection(3.9, 10.5, -21.0, -19.4);
+  addPierSection(-17.0, -15.0, -15.6, -10.0);
+  addPierSection(19.9, 25.5, -20.5, -19.1);
 
   // Jumpable dock mooring bollards, rope coils & wooden fish crates matching buildHaLongObstacles()!
   const dockPropCoords: Array<[number, number, boolean]> = [

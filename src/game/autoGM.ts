@@ -156,8 +156,8 @@ const STEP_TRANSLATIONS: Record<
       en: 'Witch’s Potions',
     },
     gmNarration: {
-      vi: '🤖 Quản Trò Máy: "Ma Sói đi ngủ. Phù Thủy thức dậy! Bạn có dùng Bình Cứu hay Bình Độc đêm nay không?"',
-      en: '🤖 Auto-GM: "Werewolves sleep. Witch, wake up! Will you use your Heal or Poison potion tonight?"',
+      vi: '🤖 Quản Trò Máy: "Phù Thủy thức dậy! Bạn có dùng Bình Cứu hay Bình Độc đêm nay không?"',
+      en: '🤖 Auto-GM: "Witch, wake up! Will you use your Heal or Poison potion tonight?"',
     },
     playerInstruction: {
       vi: 'Xem nạn nhân bị Sói cắn để bấm nút dùng Bình Cứu (1 lần/ván), hoặc chạm vào 1 người để quăng Bình Độc (1 lần/ván).',
@@ -171,14 +171,24 @@ const STEP_TRANSLATIONS: Record<
       en: 'Seer Divination',
     },
     gmNarration: {
-      vi: '🤖 Quản Trò Máy: "Phù Thủy đi ngủ. Tiên Tri thức dậy! Hãy chỉ định 1 người chơi để soi phe phái."',
-      en: '🤖 Auto-GM: "Witch sleeps. Seer, wake up! Point to 1 player to reveal their alignment."',
+      vi: '🤖 Quản Trò Máy: "Tiên Tri thức dậy! Hãy chỉ định 1 người chơi để soi phe phái."',
+      en: '🤖 Auto-GM: "Seer, wake up! Point to 1 player to reveal their alignment."',
     },
     playerInstruction: {
       vi: 'Chọn 1 người chơi còn sống rồi bấm Xác Nhận Soi để xem phe phái (👍 Dân Làng hoặc 👎 Ma Sói).',
       en: 'Select 1 living player and click Confirm Inspect to reveal their alignment (👍 Villager or 👎 Werewolf).',
     },
   },
+};
+
+const STEP_SLEEP_LINE: Record<NightStepKey, Record<Language, string>> = {
+  doppelganger: { vi: 'Nhân Bản đi ngủ.', en: 'Doppelgänger sleeps.' },
+  cupid: { vi: 'Cupid đi ngủ.', en: 'Cupid sleeps.' },
+  bodyguard: { vi: 'Bảo Vệ đi ngủ.', en: 'Bodyguard sleeps.' },
+  hunter: { vi: 'Thợ Săn đi ngủ.', en: 'Hunter sleeps.' },
+  werewolf: { vi: 'Ma Sói đi ngủ.', en: 'Werewolves sleep.' },
+  witch: { vi: 'Phù Thủy đi ngủ.', en: 'Witch sleeps.' },
+  seer: { vi: 'Tiên Tri đi ngủ.', en: 'Seer sleeps.' },
 };
 
 /**
@@ -259,6 +269,13 @@ export function buildAutoGMNightSchedule(
 
   return keys.map((key, idx) => {
     const meta = STEP_TRANSLATIONS[key];
+    const prevKey = idx > 0 ? keys[idx - 1] : null;
+    const gmNarration: Record<Language, string> = prevKey
+      ? {
+          vi: meta.gmNarration.vi.replace('"', `"${STEP_SLEEP_LINE[prevKey].vi} `),
+          en: meta.gmNarration.en.replace('"', `"${STEP_SLEEP_LINE[prevKey].en} `),
+        }
+      : meta.gmNarration;
     const hasLivingActor = players.some((p) => isPlayerAwakeForNightStep(p, key, round));
     const isHumanTurn = isPlayerAwakeForNightStep(humanPlayer, key, round);
     // Wolves need time to agree (and talk); the step always exists so this leaks nothing.
@@ -269,7 +286,7 @@ export function buildAutoGMNightSchedule(
       stepIndex: idx,
       totalSteps: keys.length,
       title: meta.title,
-      gmNarration: meta.gmNarration,
+      gmNarration,
       playerInstruction: meta.playerInstruction,
       humanDurationSec: stepSec,
       botDurationSec: stepSec,

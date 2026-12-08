@@ -313,14 +313,15 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   const wallButtressGeo = trackGeo(new THREE.DodecahedronGeometry(8.5, 1));
   for (let i = 0; i < WALL_SEGS; i++) {
     const ang = (i / WALL_SEGS) * Math.PI * 2;
-    const dist = 37.8 + (hash2(i, 1.3) - 0.5) * 3.2;
+    // Keep inner face of slanted cavern rock buttresses aligned outside the r=34.4m wall collider
+    const dist = 42.6 + (hash2(i, 1.3) - 0.5) * 2.4;
     const wx = Math.cos(ang) * dist;
     const wz = Math.sin(ang) * dist;
     // Lower jagged cavern rock flank + upper inward-curving cathedral vault ribs!
     const lowerWall = new THREE.Mesh(wallButtressGeo, caveWallMat);
     lowerWall.position.set(wx, 7.5 + (i % 3) * 1.4, wz);
     lowerWall.rotation.set(0.12, ang + hash2(i, 2.7) * 0.8, 0.08);
-    lowerWall.scale.set(1.18 + hash2(i, 3.1) * 0.35, 1.65, 0.92 + hash2(i, 4.2) * 0.35);
+    lowerWall.scale.set(1.12 + hash2(i, 3.1) * 0.24, 1.65, 0.9 + hash2(i, 4.2) * 0.24);
     lowerWall.receiveShadow = true;
     group.add(lowerWall);
 
