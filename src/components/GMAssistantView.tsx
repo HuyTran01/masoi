@@ -1844,7 +1844,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         .map((p) => {
                           const isPrimary = nightActions.wolfTargetId === p.id;
                           const isSecondary = nightActions.secondWolfTargetId === p.id;
-                          const isWolfAlly = p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
                           return (
                             <button
                               key={p.id}
@@ -1887,11 +1886,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 <Skull className="w-3.5 h-3.5 text-red-400" />
                                 <span>{p.name}</span>
                               </span>
-                              {isWolfAlly && !hideRolesForPrivacy && (
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-700/50">
-                                  {lang === 'vi' ? 'Sói' : 'Wolf'}
-                                </span>
-                              )}
                             </button>
                           );
                         })}
@@ -1900,11 +1894,13 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
                   {activeNightStep.roleId === 'witch' && (() => {
                     const isFake = Boolean(activeNightStep.isFakeCallout);
+                    // Privacy shield: a fake step must look like a live one; clicks are still ignored below.
+                    const maskFake = isFake && hideRolesForPrivacy;
                     const witchObj = players.find(
                       (p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower
                     );
-                    const healUsed = isFake || !witchObj || Boolean(witchObj.hasUsedHeal || witchObj.hasUsedPower);
-                    const poisonUsed = isFake || !witchObj || Boolean(witchObj.hasUsedPoison || witchObj.hasUsedPower);
+                    const healUsed = !maskFake && (isFake || !witchObj || Boolean(witchObj.hasUsedHeal || witchObj.hasUsedPower));
+                    const poisonUsed = !maskFake && (isFake || !witchObj || Boolean(witchObj.hasUsedPoison || witchObj.hasUsedPower));
                     const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId);
                     const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId);
                     const handleToggleHeal = (victimId: string | null | undefined) => {
@@ -2035,7 +2031,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             return (
                               <button
                                 key={p.id}
-                                disabled={!activeSeer}
+                                disabled={!activeSeer && !(isFake && hideRolesForPrivacy)}
                                 onClick={() => {
                                   if (!activeSeer) return;
                                   setNightActions({
@@ -2081,7 +2077,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             return (
                               <button
                                 key={p.id}
-                                disabled={isFake || (!hideRolesForPrivacy && wasGuarded)}
+                                disabled={!hideRolesForPrivacy && (isFake || wasGuarded)}
                                 onClick={() => {
                                   if (isFake) return;
                                   if (wasGuarded) {
@@ -2128,7 +2124,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               return (
                                 <button
                                   key={p.id}
-                                  disabled={isFake}
+                                  disabled={isFake && !hideRolesForPrivacy}
                                   onClick={() => {
                                     if (isFake) return;
                                     if (p.roleId === 'hunter') {
@@ -2158,7 +2154,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         <button
                           type="button"
                           data-testid="gm-hunter-no-mark-btn"
-                          disabled={isFake}
+                          disabled={isFake && !hideRolesForPrivacy}
                           onClick={() => {
                             if (isFake) return;
                             setNightActions({ ...nightActions, hunterTargetId: null });

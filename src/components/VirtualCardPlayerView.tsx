@@ -605,7 +605,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-lg">
-                {mySeat?.avatar || '🐺'}
+                {/* neutral icon: a wolf avatar here made players think they were dealt Werewolf */}
+                🎴
               </div>
               <div>
                 <div className="flex items-center gap-2">

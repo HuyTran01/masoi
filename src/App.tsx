@@ -1738,7 +1738,11 @@ export default function App() {
       try {
         await fetch('/api/presence/heartbeat', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          // acc_ ids must prove ownership, otherwise the server answers 401
+          headers: {
+            'content-type': 'application/json',
+            ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+          },
           body: JSON.stringify({
             userId: identity.userId,
             username: identity.username,
