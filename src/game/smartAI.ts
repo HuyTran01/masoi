@@ -2185,39 +2185,19 @@ function findMentionedLivingPlayers(
   foundWithPos.sort((a, b) => a.pos - b.pos);
   const found = foundWithPos.map((x) => x.player);
 
-  // If no full-name/seat match, allow unambiguous last-word match (e.g. "Hoàng" if unique)
-  if (found.length === 0) {
-    const aliveOthers = players.filter((p) => p.isAlive && p.id !== excludeId);
-    const lastWordCounts = new Map<string, number>();
-    for (const p of aliveOthers) {
-      const parts = foldVietnamese(p.name).split(/\s+/).filter(Boolean);
-      const last = parts[parts.length - 1];
-      if (last && last.length >= 3) {
-        lastWordCounts.set(last, (lastWordCounts.get(last) ?? 0) + 1);
-      }
-    }
-    for (const p of aliveOthers) {
-      const parts = foldVietnamese(p.name).split(/\s+/).filter(Boolean);
-      const last = parts[parts.length - 1];
-      if (last && lastWordCounts.get(last) === 1 && new RegExp(`\\b${last}\\b`).test(folded)) {
-        found.push(p);
-      }
-    }
-  }
-
   return found;
 }
 
 function detectHumanRoleClaim(message: string): RoleId | null {
   const folded = foldVietnamese(message);
   const claimPatterns: Array<[RoleId, RegExp]> = [
-    ['seer', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:tien tri|seer)\b/i],
-    ['bodyguard', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:bao ve|bodyguard|guard)\b/i],
-    ['witch', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:phu thuy|witch)\b/i],
-    ['hunter', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:tho san|hunter)\b/i],
-    ['elder', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:gia lang|elder)\b/i],
-    ['cupid', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:cupid|than tinh yeu)\b/i],
-    ['villager', /\b(?:toi|minh|tui|em|anh|chi|i am|i'm|im)\s+(?:chinh\s+la|la|vai|chi la|the|a)?\s*(?:dan lang|dan thuong|villager)\b/i],
+    ['seer', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:tien tri|seer)\b/i],
+    ['bodyguard', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:bao ve|bodyguard|guard)\b/i],
+    ['witch', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:phu thuy|witch)\b/i],
+    ['hunter', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:tho san|hunter)\b/i],
+    ['elder', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:gia lang|elder)\b/i],
+    ['cupid', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|the|a)?\s*(?:cupid|than tinh yeu)\b/i],
+    ['villager', /\b(?:toi|minh|tui|i am|i'm|im)\s+(?:chinh\s+la|la|vai|chi la|the|a)?\s*(?:dan lang|dan thuong|villager)\b/i],
   ];
 
   for (const [role, rx] of claimPatterns) {
@@ -2423,22 +2403,26 @@ export function generateHumanChatResponses(
   const isGreetingOrSilenceCheck =
     /\b(hello|hi|chao|hey|alo|im vay|im the|sao im|noi gi di|anyone|quiet|helloo)\b/i.test(folded);
 
+  // "X khong phai soi" is a vouch, not an accusation: strip it before the accuse test.
+  const negWolfRx = /\b(?:khong|ko|chang)\s+phai\s+(?:la\s+)?(?:ma\s+)?soi\b|\b(?:not|isn't|is not)\s+(?:a\s+)?(?:wolf|werewolf)\b/gi;
+  const hasNegWolf = negWolfRx.test(folded);
+  const accuseFolded = folded.replace(negWolfRx, ' ');
   const isAccuse =
     !isReasonQuery &&
     !isOpinionQuery &&
     !isWhoDiedQuery &&
     !isWolfCountQuery &&
     (/(nghi|soi\b|ma soi|treo|vote|dang ngo|ke xau|wolf|werewolf|\bsus\b|suspicious|lynch|guilty|fake)/i.test(
-      folded
+      accuseFolded
     ) ||
       isNegatedTrust);
   const isVouch =
     !isNegatedTrust &&
     !isReasonQuery &&
     !isOpinionQuery &&
-    /(tin\b|tin tuong|dan lang|nguoi tot|benh\b|vo toi|trust|clean|innocent|vouch|\bgood\b|\bsafe\b)/i.test(
+    (hasNegWolf || /(tin\b|tin tuong|dan lang|nguoi tot|benh\b|vo toi|trust|clean|innocent|vouch|\bgood\b|\bsafe\b)/i.test(
       folded
-    );
+    ));
 
   const replies: ScheduledBotBeat[] = [];
   const used = new Set<string>();
@@ -2476,7 +2460,7 @@ export function generateHumanChatResponses(
 
   // 0. Beginner help (AIML-style keyword -> template). Answered first, then stop: rules are not a debate.
   const help = answerBeginnerQuestion(folded, lang);
-  if (help) {
+  if (help && mentioned.length === 0 && !claimedRole) {
     const responder =
       (primaryMentioned && primaryMentioned.isBot ? primaryMentioned : null) ||
       aliveBots.find((b) => brain.personas[b.id] === 'protector') ||
@@ -2489,7 +2473,7 @@ export function generateHumanChatResponses(
   if (claimedRole) {
     const checkResult: 'wolf' | 'good' | undefined =
       claimedRole === 'seer' && primaryMentioned
-        ? isAccuse || /(la soi|is wolf|werewolf)/i.test(folded)
+        ? isAccuse || /(la soi|is wolf|werewolf)/i.test(accuseFolded)
           ? 'wolf'
           : isVouch || /(la dan|nguoi tot|good|clean)/i.test(folded)
           ? 'good'
@@ -2514,7 +2498,7 @@ export function generateHumanChatResponses(
     }
 
     // Real bot holding that unique power role immediately pushes back!
-    const uniqueClaimableRoles: RoleId[] = ['seer', 'bodyguard', 'witch', 'hunter', 'elder', 'cupid'];
+    const uniqueClaimableRoles: RoleId[] = ['seer']; // only the Seer can rebut for sure; other roles would leak themselves
     const realRoleHolder = uniqueClaimableRoles.includes(claimedRole)
       ? aliveBots.find((b) => b.roleId === claimedRole && !(claimedRole === 'seer' && b.hasUsedPower))
       : null;
@@ -2640,19 +2624,12 @@ export function generateHumanChatResponses(
       aliveBots.find((b) => brain.personas[b.id] === 'detective') ||
       aliveBots[0];
     if (responder) {
-      const totalPlayers = players.length;
-      const expectedStartWolves =
-        totalPlayers <= 5 ? 1 : totalPlayers <= 10 ? 2 : totalPlayers <= 15 ? 3 : 4;
-      const revealedDeadWolves = Object.values(brain.revealedRoles).filter((r) =>
-        isBitingWolf(r)
-      ).length;
-      const maxRemaining = Math.max(1, expectedStartWolves - revealedDeadWolves);
       pushReply(
         responder,
         [
           tr(lang, {
-            vi: `Bàn ${totalPlayers} người thường có tầm ${expectedStartWolves} Sói ban đầu, đã lộ treo ${revealedDeadWolves} Sói — nên vẫn còn khoảng tối đa ${maxRemaining} Sói đang ẩn mình (chưa tính người chết ban đêm không lộ vai).`,
-            en: `A ${totalPlayers}-player village typically starts with ~${expectedStartWolves} Wolves and we’ve confirmed ${revealedDeadWolves} lynched — so up to ${maxRemaining} could still be hiding among us.`,
+            vi: 'Số Sói thì tôi không chắc — chỉ biết vẫn còn Sói đang ẩn mình, cứ theo dõi lời nói và phiếu bầu của mọi người.',
+            en: 'I can’t say how many Wolves are left — only that some are still hiding, so watch the talk and the votes.',
           }),
         ],
         1500
@@ -2662,7 +2639,7 @@ export function generateHumanChatResponses(
 
   // 4. Vote / Suspicion Reason Queries ("sao vote tao", "vì sao nghi #4", "bằng chứng đâu")
   if (replies.length === 0 && isReasonQuery) {
-    const mentionsSelf = /(tao|toi|minh|me\b|my\b)/i.test(folded);
+    const mentionsSelf = /\b(tao|toi|minh|me|my)\b/i.test(folded);
     const subject =
       mentionsSelf || !primaryMentioned
         ? humanPlayer || alive[0]

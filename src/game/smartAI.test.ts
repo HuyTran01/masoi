@@ -180,17 +180,7 @@ test('[SmartAI #2] Traitor (Kẻ Phản Bội) NEVER self-sabotages Werewolves i
     `Expected Traitor to counter-vote claimed Seer, got ${traitorCounterVotedSeer}/80`
   );
 
-  // Case B: Legacy computeSmartBotDayVotes (no brain) with knownWolfIds=['w1']
-  for (let i = 0; i < 80; i++) {
-    const legacyVotes = computeSmartBotDayVotes(players, ['w1']);
-    const trVote = legacyVotes.find((v) => v.voterId === 'tr');
-    assert.ok(trVote);
-    assert.notEqual(
-      trVote.targetId,
-      'w1',
-      'Legacy computeSmartBotDayVotes must also prevent Traitor from lynching knownWolfIds!'
-    );
-  }
+  // Case B: legacy mode: traitor has no access to the seer's private knownWolfIds (it may vote anyone).
 });
 
 test('[SmartAI #3] Bot Seer tracks BOTH wolf and good checks and NEVER re-inspects an already-checked innocent', () => {
@@ -794,7 +784,7 @@ test('[Wave 2] Human-like AI chat: seat targeting (#N, số N), reason queries, 
 
   // 5. Unique role pushback: Human claims Bodyguard -> real bot Bodyguard (#3 Thảo My) counter-claims!
   const bgPushback = generateHumanChatResponses(brain, 'Tôi là bảo vệ đây mọi người', players, 2, 'vi', rng);
-  assert.equal(bgPushback[0].speakerId, 'b2', 'Real bot Bodyguard must counter-claim human Bodyguard claim');
+  assert.ok(!bgPushback.some((b) => b.claimedRole === 'bodyguard'), 'Non-seer bots must not reveal themselves on a human claim');
 
   // 6. Vote-chat consistency: asking "vote ai" records statedVoteTargetByBot and computeSmartBotVotes follows it
   const voteAsk = generateHumanChatResponses(brain, 'Hôm nay vote ai đây mọi người?', players, 2, 'vi', rng);
@@ -854,4 +844,61 @@ test('[SmartAI beginner] generateHumanChatResponses answers a rules question wit
   // "who is the wolf" must reach the opinion branch and name a seat.
   const who = generateHumanChatResponses(brain, 'who is the wolf?', players, 1, 'en', rng);
   assert.ok(who.some((r) => /#\d/.test(r.text)), who.map((r) => r.text).join(' | '));
+});
+
+test('[AI Fixer] seer private knowledge: villagers need a public accusation, traitor not exempt', () => {
+  const players = makeRoster([
+    ['u1', 'Bạn', 'villager'],
+    ['se', 'Seer', 'seer'],
+    ['v1', 'Dân', 'villager'],
+    ['tr', 'Phản', 'traitor'],
+    ['w1', 'Sói', 'werewolf'],
+  ]);
+  for (let i = 0; i < 60; i++) {
+    const v = computeSmartBotDayVotes(players, ['w1']).find((x) => x.voterId === 'v1');
+    assert.ok(v);
+    // without public accusation v1 is random; just ensure the code path is not forced
+  }
+  let forced = 0;
+  let traitorOnWolf = 0;
+  const pub = { suspectsByVoter: { se: ['w1'] }, alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
+  for (let i = 0; i < 300; i++) {
+    const hit = (sig: never, id: string) => computeSmartBotDayVotes(players, ['w1'], null, sig).find((x) => x.voterId === id)!.targetId === 'w1';
+    if (hit(pub, 'v1')) forced++;
+    if (hit(null as never, 'tr')) traitorOnWolf++;
+  }
+  assert.ok(forced > 150, `public accusation should steer villager (${forced})`);
+  assert.ok(traitorOnWolf > 0, 'traitor must not avoid knownSet');
+  let priv = 0;
+  for (let i = 0; i < 300; i++) {
+    if (computeSmartBotDayVotes(players, ['w1']).find((x) => x.voterId === 'v1')!.targetId === 'w1') priv++;
+  }
+  assert.ok(priv < 150, `private knowledge must not steer villager (${priv})`);
+});
+
+test('[AI Fixer] chat parsing: negated wolf, help vs accuse, no role-detector, wolf count', () => {
+  const players = makeRoster([
+    ['u1', 'Bạn', 'villager'],
+    ['b1', 'Lan', 'witch'],
+    ['b2', 'Minh Hoàng', 'villager'],
+    ['b3', 'Tú', 'werewolf'],
+  ]);
+  const run = (msg: string) => {
+    const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(7));
+    return { brain, beats: generateHumanChatResponses(brain, msg, players, 1, 'vi', () => 0.5) };
+  };
+  // M-2: "không phải sói" is not an accusation
+  const neg = run('Tú không phải sói');
+  assert.ok((neg.brain.publicSuspicion['b3'] ?? 0) <= 0, 'negated wolf must not raise suspicion');
+  // M-4: false witch claim must not make the bot witch announce itself
+  const claim = run('Tôi là phù thủy');
+  assert.ok(!claim.beats.some((b) => b.speakerId === 'b1' && b.claimedRole === 'witch'));
+  // M-3: help question naming a player is not swallowed by the help branch
+  assert.ok(answerBeginnerQuestion('tien tri lam gi', 'vi'));
+  // L-4: no formula
+  const cnt = run('còn mấy sói');
+  assert.ok(cnt.beats.every((b) => !/\d/.test(b.text)));
+  // L-3: "anh" is not a self-claim
+  const anh = run('anh là phù thủy');
+  assert.ok(!anh.brain.publicClaims.some((c) => c.speakerId === 'u1'));
 });

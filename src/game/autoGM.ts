@@ -804,9 +804,13 @@ export function extractChatVoteSignals(
       suspectsSilent.add(msg.senderId);
     }
 
-    for (const target of alivePlayers) {
-      if (target.id === msg.senderId) continue;
-      if (!target.name || !mentionsPlayer(text, target.name)) continue;
+    const named = alivePlayers.filter(
+      (t) => t.id !== msg.senderId && t.name && mentionsPlayer(text, t.name)
+    );
+    // Ambiguous: defends and accuses in one sentence about several players -> can't tell who is who.
+    if (isDefend && isAccuse && named.length >= 2) continue;
+
+    for (const target of named) {
 
       if (isDefend && !isAccuse && !isSilentAccuse) {
         if (!alliesByVoter[msg.senderId]) alliesByVoter[msg.senderId] = new Set();
@@ -871,6 +875,9 @@ export function computeSmartBotDayVotes(
   const knownSet = new Set(knownWolfIds);
   const silentSet = new Set(chatSignals?.silentPlayerIds || []);
   const silentVotersSet = new Set(chatSignals?.suspectsSilentVoters || []);
+  const seerPublicSuspects = new Set(
+    alive.filter((p) => p.roleId === 'seer').flatMap((p) => chatSignals?.suspectsByVoter[p.id] || [])
+  );
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter(
@@ -917,8 +924,7 @@ export function computeSmartBotDayVotes(
     } else if (isBotTraitor) {
       // Traitor is Werewolf-aligned without night omniscience:
       // NEVER self-sabotage publicly suspected/known wolves; counter-vote outside knownSet!
-      const nonKnownPool = preferredPool.filter((p) => !knownSet.has(p.id));
-      const traitorPool = nonKnownPool.length > 0 ? nonKnownPool : preferredPool;
+      const traitorPool = preferredPool;
       const accusedOutside = traitorPool.filter((p) => mySuspects.has(p.id));
       if (accusedOutside.length > 0) {
         return { voterId: bot.id, targetId: accusedOutside[0].id };
@@ -927,7 +933,10 @@ export function computeSmartBotDayVotes(
       return { voterId: bot.id, targetId: pick.id };
     } else {
       // 1. Confirmed known wolf takes top priority for Seer & villagers
-      const knownWolvesAlive = preferredPool.filter((p) => knownSet.has(p.id));
+      // Private seer results are usable only by the seer, or once the seer accused that player publicly.
+      const knownWolvesAlive = preferredPool.filter(
+        (p) => knownSet.has(p.id) && (bot.roleId === 'seer' || seerPublicSuspects.has(p.id))
+      );
       if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || Math.random() < 0.72)) {
         return { voterId: bot.id, targetId: knownWolvesAlive[0].id };
       }
