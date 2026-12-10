@@ -31,6 +31,8 @@ interface VoiceChatBarProps {
   micLevel?: number;
   audioBlocked?: boolean;
   onUnlockAudio?: () => void;
+  mutedPeerIds?: Record<string, boolean>;
+  onTogglePeerMute?: (userId: string) => void;
   lang: Language;
   compact?: boolean;
   onClose?: () => void;
@@ -166,6 +168,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   micLevel = 0,
   audioBlocked = false,
   onUnlockAudio,
+  mutedPeerIds = {},
+  onTogglePeerMute,
   lang,
   compact = false,
   onClose,
@@ -320,6 +324,35 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         : `· ${voicePeers.length} in channel`
       : '';
   const unlockAudioLabel = lang === 'vi' ? '🔊 Chạm để nghe' : '🔊 Tap to hear';
+  // Local-only mute chips: nothing is sent to the server.
+  const peerMuteChips =
+    onTogglePeerMute && onlineRoomCode && voicePeers.some((p) => p.userId !== userPlayerId) ? (
+      <div data-testid="voice-peer-mute-list" className="flex flex-wrap items-center gap-1 pointer-events-auto">
+        {voicePeers
+          .filter((p) => p.userId !== userPlayerId)
+          .map((p) => {
+            const muted = Boolean(mutedPeerIds[p.userId]);
+            return (
+              <button
+                key={p.userId}
+                type="button"
+                data-testid={`voice-mute-peer-${p.userId}`}
+                aria-pressed={muted}
+                aria-label={`${muted ? (lang === 'vi' ? 'Bật tiếng' : 'Unmute') : lang === 'vi' ? 'Tắt tiếng' : 'Mute'} ${p.name}`}
+                onClick={() => onTogglePeerMute(p.userId)}
+                className={`px-2 py-0.5 rounded-full border text-[10px] font-bold flex items-center gap-1 cursor-pointer max-w-[120px] ${
+                  muted
+                    ? 'bg-slate-800 border-slate-600 text-slate-400 line-through'
+                    : 'bg-slate-900/80 border-emerald-500/40 text-emerald-200'
+                }`}
+              >
+                {muted ? <VolumeX className="w-3 h-3 shrink-0" /> : <Volume2 className="w-3 h-3 shrink-0" />}
+                <span className="truncate">{p.name}</span>
+              </button>
+            );
+          })}
+      </div>
+    ) : null;
 
   if (compact) {
     return (
@@ -332,6 +365,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             {t.voiceHttpUnavailable}
           </div>
         )}
+        {peerMuteChips}
         <div
           data-testid="live-voice-chat-bar"
           data-voice-channel={voiceChannel}
@@ -602,6 +636,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </button>
         </div>
       </div>
+      {peerMuteChips && <div className="mt-2">{peerMuteChips}</div>}
       {isVoiceHttpUnavailable && (
         <div
           data-testid="voice-http-notice"

@@ -30,6 +30,8 @@ import { sound } from '../utils/sound';
 import { AccountModalTab, UserProfileData } from './SocialLoginModal';
 import { BIOME_DESCRIPTIONS, BiomeThumbSvg } from './BiomeThumbSvg';
 
+export type GraphicsQuality = 'auto' | 'low' | 'high';
+
 interface TitleScreenOverlayProps {
   lang: Language;
   isMuted: boolean;
@@ -45,6 +47,8 @@ interface TitleScreenOverlayProps {
   onOpenAvatarLocker: () => void;
   onToggleMinimize: () => void;
   onToggleMute: () => void;
+  graphicsQuality?: GraphicsQuality;
+  onChangeGraphicsQuality?: (q: GraphicsQuality) => void;
   onChangeLanguage: (lang: Language) => void;
   onChangeVillageSize: (size: number) => void;
   onChangePreferredRole: (role: RoleId | 'random') => void;
@@ -156,6 +160,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onOpenAvatarLocker,
   onToggleMinimize,
   onToggleMute,
+  graphicsQuality = 'auto',
+  onChangeGraphicsQuality,
   onChangeLanguage,
   onChangeVillageSize,
   onChangePreferredRole,
@@ -245,7 +251,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
             }}
-            className="flex items-center gap-1.5 sm:gap-2 agrou-wood-panel hover:border-[#f5b82e] rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 cursor-pointer transition-colors shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 agrou-wood-panel hover:border-[#f5b82e] rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 cursor-pointer transition-colors min-w-0"
           >
             <span className="text-base sm:text-lg leading-none shrink-0">
               {currentHatMeta?.icon || currentUser.avatar}
@@ -292,7 +298,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 onOpenFriendsModal();
               }}
-              className="relative flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl agrou-wood-panel hover:border-[#6ee7b7] text-[#e6f9ef] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
+              className="relative flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl agrou-wood-panel hover:border-[#6ee7b7] text-[#e6f9ef] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
@@ -300,11 +306,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 {lang === 'vi' ? 'Bạn bè' : 'Friends'}
               </span>
               <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
-                {onlineFriendCount > 0
-                  ? `${onlineFriendCount} ${lang === 'vi' ? 'online' : 'on'}`
-                  : totalOnlineCount > 0
-                  ? `${totalOnlineCount} ${lang === 'vi' ? 'online' : 'on'}`
-                  : '0'}
+                {onlineFriendCount > 0 ? onlineFriendCount : totalOnlineCount > 0 ? totalOnlineCount : 0}
+                <span className="hidden min-[430px]:inline">{` ${lang === 'vi' ? 'online' : 'on'}`}</span>
               </span>
               {pendingFriendRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-black leading-tight">
@@ -387,6 +390,40 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     {t.playTutorialDesc}
                   </div>
                 </button>
+                {onChangeGraphicsQuality && (
+                  <div
+                    data-testid="graphics-quality-group"
+                    role="group"
+                    aria-label={lang === 'vi' ? 'Đồ họa 3D' : '3D graphics'}
+                    className="px-1 pt-1"
+                  >
+                    <div className="text-[11px] font-extrabold text-[#fde7c3] mb-1">
+                      🎮 {lang === 'vi' ? 'Đồ họa 3D' : '3D graphics'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['auto', 'low', 'high'] as const).map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          data-testid={`graphics-quality-${q}`}
+                          aria-pressed={graphicsQuality === q}
+                          onClick={() => onChangeGraphicsQuality(q)}
+                          className={`px-1 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
+                            graphicsQuality === q
+                              ? 'bg-[#e89c3e] text-[#2a1c12] border-[#fbc266]'
+                              : 'bg-[#2a1c12] text-[#fde7c3] border-[#785334] hover:bg-[#3d2818]'
+                          }`}
+                        >
+                          {q === 'auto'
+                            ? lang === 'vi' ? 'Tự động' : 'Auto'
+                            : q === 'low'
+                            ? lang === 'vi' ? 'Nhẹ' : 'Low'
+                            : lang === 'vi' ? 'Cao' : 'High'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

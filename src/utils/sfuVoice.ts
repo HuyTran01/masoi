@@ -80,6 +80,11 @@ export class SfuVoice {
     }
   }
 
+  /** Playback elements are keyed by userId once the pulled mid is mapped (see ontrack). */
+  setPeerMuted(userId: string, muted: boolean): void {
+    this.audioPlayback.setMuted(userId, muted);
+  }
+
   unlockAudio(): void {
     this.audioPlayback.unlock();
   }

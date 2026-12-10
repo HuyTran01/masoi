@@ -335,9 +335,47 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
     assert.equal(domAudioElements[0].inDom, true, 'remote audio stays alive when local mic muted');
     assert.equal(domAudioElements[0].paused, false);
 
+    // 5b. Local-only per-peer mute: element keyed by userId (mid mapped to bob) and survives nothing server-side
+    ws.sent.length = 0;
+    sfu.setPeerMuted('bob', true);
+    assert.equal((domAudioElements[0] as unknown as { muted: boolean }).muted, true);
+    sfu.setPeerMuted('bob', false);
+    assert.equal((domAudioElements[0] as unknown as { muted: boolean }).muted, false);
+    assert.equal(ws.sent.length, 0, 'muting never touches the server');
+
+    // 5c. Server lost our session (DO restart): the client rebuilds the peer connection + session once
+    const pcsBefore = pcInstances.length;
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: 'room:voice_peers',
+        code: 'RM01',
+        channel: 'living',
+        peers: [
+          { userId: 'me', name: 'Me', hasAudio: false },
+          { userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'pub_1' },
+          { userId: 'carl', name: 'Carl', hasAudio: true, publishId: 'pub_2' },
+        ],
+      }),
+    });
+    await flushMicrotasks();
+    const pull2 = ws.sent.map((m) => JSON.parse(m)).find((m) => m.op === 'pull');
+    assert.ok(pull2);
+    ws.onmessage?.({
+      data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: pull2.reqId, ok: false, error: 'Chưa có phiên SFU hợp lệ.' }),
+    });
+    await flushMicrotasks();
+    assert.equal(pcInstances.length, pcsBefore + 1, 'new RTCPeerConnection created');
+    assert.equal(pcInstances[pcsBefore - 1].closed, true, 'old connection closed');
+    const sessMsg = ws.sent.map((m) => JSON.parse(m)).filter((m) => m.op === 'session').at(-1);
+    assert.ok(sessMsg, 'session re-created');
+    ws.onmessage?.({
+      data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: sessMsg.reqId, ok: true }),
+    });
+    await flushMicrotasks();
+
     // 6. stop() removes DOM audio elements & closes pc
     sfu.stop();
-    assert.equal(pc.closed, true);
+    assert.equal(pcInstances.at(-1)!.closed, true);
     assert.ok(domAudioElements.every((a) => !a.inDom && a.paused && a.srcObject === null));
     keepAlive();
   } finally {

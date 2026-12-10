@@ -249,12 +249,64 @@ class WerewolfRealtimeClient {
   private bindVisibilityListener() {
     if (this.visibilityBound || typeof document === 'undefined') return;
     this.visibilityBound = true;
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && this.transportMode === 'http') {
+    const resume = () => {
+      if (document.hidden) return;
+      if (this.transportMode === 'http') {
         if (this.activeRoomJoin) void this.pollOnlineRoomOnce();
         if (this.activeGmSub) void this.pollGMRoomOnce();
+      } else {
+        this.probeWsHealth();
       }
-    });
+    };
+    document.addEventListener('visibilitychange', resume);
+    // Mobile browsers freeze sockets in the background; do not wait ~50s of ping misses to notice.
+    if (typeof window !== 'undefined') window.addEventListener('online', resume);
+  }
+
+  /** On tab focus / network back: reconnect dead sockets now, ping stale ones and reconnect if no reply. */
+  private probeWsHealth() {
+    if (this.listeners.size === 0 || this.transportMode !== 'ws') return;
+    const STALE_MS = 10_000;
+    const PROBE_REPLY_MS = 2500;
+
+    const hub = this.ws;
+    if (!hub || hub.readyState === WebSocket.CLOSED || hub.readyState === WebSocket.CLOSING) {
+      this.forceReconnect();
+      return;
+    }
+    if (hub.readyState === WebSocket.OPEN && Date.now() - this.lastInboundAt > STALE_MS) {
+      const before = this.lastInboundAt;
+      try {
+        hub.send(JSON.stringify({ type: 'ping' }));
+      } catch {
+        // ignore; the timer below handles it
+      }
+      window.setTimeout(() => {
+        if (this.ws === hub && this.lastInboundAt === before) this.forceReconnect();
+      }, PROBE_REPLY_MS);
+    }
+
+    if (!this.activeRoomJoin) return;
+    const code = this.activeRoomJoin.code;
+    const room = this.roomWs;
+    if (!room || room.readyState === WebSocket.CLOSED || room.readyState === WebSocket.CLOSING) {
+      this.ensureRoomSocket(code, true);
+      return;
+    }
+    if (room.readyState === WebSocket.OPEN && Date.now() - this.roomLastInboundAt > STALE_MS) {
+      const before = this.roomLastInboundAt;
+      try {
+        room.send(JSON.stringify({ type: 'ping' }));
+      } catch {
+        // ignore
+      }
+      window.setTimeout(() => {
+        if (this.roomWs === room && this.roomLastInboundAt === before) {
+          this.closeRoomSocket(false);
+          this.ensureRoomSocket(code, true);
+        }
+      }, PROBE_REPLY_MS);
+    }
   }
 
   private clearWsOpenTimer() {

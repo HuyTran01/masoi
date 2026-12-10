@@ -43,7 +43,22 @@ import {
   Crown,
   Lock,
 } from 'lucide-react';
-import { WerewolfVillage3D } from './components/WerewolfVillage3D';
+import type { GraphicsQuality } from './components/TitleScreenOverlay';
+
+// Landing/lobby/GM screens must not download Three.js (~640 kB) before a match scene is needed.
+const WerewolfVillage3D = React.lazy(() =>
+  import('./components/WerewolfVillage3D').then((m) => ({ default: m.WerewolfVillage3D }))
+);
+
+const GRAPHICS_QUALITY_KEY = 'werewolf_graphics_quality';
+function readGraphicsQuality(): GraphicsQuality {
+  try {
+    const v = localStorage.getItem(GRAPHICS_QUALITY_KEY);
+    return v === 'low' || v === 'high' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 import {
   CameraViewPreset,
   getContextualInteractionPrompt,
@@ -70,7 +85,9 @@ import { GameTopHud } from './components/GameTopHud';
 import { NightActionConsole } from './components/NightActionConsole';
 import { DayActionBar } from './components/DayActionBar';
 import { GMAnnouncementModal } from './components/GMAnnouncementModal';
-import { AgrouAvatarLockerModal } from './components/AgrouAvatarLockerModal';
+const AgrouAvatarLockerModal = React.lazy(() =>
+  import('./components/AgrouAvatarLockerModal').then((m) => ({ default: m.AgrouAvatarLockerModal }))
+);
 import { AgrouNotebookDrawer } from './components/AgrouNotebookDrawer';
 import { AgrouEmoteWheel } from './components/AgrouEmoteWheel';
 import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOverlay';
@@ -440,6 +457,15 @@ export default function App() {
   const [activeDrawer, setActiveDrawer] = useState<DrawerTool>('none');
   const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(false);
   const [isTitleMenuMinimized, setIsTitleMenuMinimized] = useState<boolean>(false);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(readGraphicsQuality);
+  const handleChangeGraphicsQuality = useCallback((q: GraphicsQuality) => {
+    setGraphicsQuality(q);
+    try {
+      localStorage.setItem(GRAPHICS_QUALITY_KEY, q);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
   const [cameraPreset, setCameraPreset] = useState<CameraViewPreset>('campfire');
   const [freeLook360, setFreeLook360] = useState<boolean>(false);
   const [aimedPlayerId, setAimedPlayerId] = useState<string | null>(null);
@@ -5700,7 +5726,10 @@ export default function App() {
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#15100c] text-[#f6ebd8]">
       {/* 1. FULL-VIEWPORT INTERACTIVE AGROU LOW-POLY 3D VILLAGE SCENE */}
+      <React.Suspense fallback={<div className="fixed inset-0 bg-[#15100c]" />}>
       <WerewolfVillage3D
+        key={graphicsQuality}
+        graphicsQuality={graphicsQuality}
         players={scenePlayers}
         userPlayerId={me.id}
         phase={phase}
@@ -5759,6 +5788,7 @@ export default function App() {
         onSelectCampfire={handleVoteCampfireAbstain}
         onVoteCampfireAbstain={handleVoteCampfireAbstain}
       />
+      </React.Suspense>
 
       {/* DIRECT-LOOK (FIRST-PERSON & BEHIND-THE-BACK) CENTER CROSSHAIR & CONTEXTUAL INTERACTION PROMPT */}
       {shellState === 'playing' &&
@@ -5954,6 +5984,8 @@ export default function App() {
       {shellState === 'title' && (
         <TitleScreenOverlay
           lang={lang}
+          graphicsQuality={graphicsQuality}
+          onChangeGraphicsQuality={handleChangeGraphicsQuality}
           isMuted={isMuted}
           currentUser={currentUser}
           villageSize={villageSize}
@@ -6686,6 +6718,8 @@ export default function App() {
                       micLevel={onlineVoice.micLevel}
                       audioBlocked={onlineVoice.audioBlocked}
                       onUnlockAudio={onlineVoice.unlockAudio}
+                      mutedPeerIds={onlineVoice.mutedPeerIds}
+                      onTogglePeerMute={onlineVoice.togglePeerMute}
                       onToggleMic={handleToggleMicSafe}
                       activeSpeakers={activeSpeakers}
                       onTriggerUserSpeech={handleTriggerUserSpeech}
@@ -7198,6 +7232,8 @@ export default function App() {
                   micLevel={onlineVoice.micLevel}
                   audioBlocked={onlineVoice.audioBlocked}
                   onUnlockAudio={onlineVoice.unlockAudio}
+                  mutedPeerIds={onlineVoice.mutedPeerIds}
+                  onTogglePeerMute={onlineVoice.togglePeerMute}
                   onToggleMic={handleToggleMicSafe}
                   activeSpeakers={activeSpeakers}
                   onTriggerUserSpeech={handleTriggerUserSpeech}
@@ -8039,14 +8075,18 @@ export default function App() {
       )}
 
       {/* 11. AGROU AVATAR LOCKER & MAP BIOME CUSTOMIZER */}
-      <AgrouAvatarLockerModal
-        isOpen={showAvatarLocker}
-        lang={lang}
-        config={avatarConfig}
-        playerName={currentUser.name}
-        onChange={handleUpdateAvatarConfig}
-        onClose={() => setShowAvatarLocker(false)}
-      />
+      {showAvatarLocker && (
+        <React.Suspense fallback={null}>
+          <AgrouAvatarLockerModal
+            isOpen={showAvatarLocker}
+            lang={lang}
+            config={avatarConfig}
+            playerName={currentUser.name}
+            onChange={handleUpdateAvatarConfig}
+            onClose={() => setShowAvatarLocker(false)}
+          />
+        </React.Suspense>
+      )}
 
       {/* 12. AGROU PARCHMENT DEDUCTION NOTEBOOK DRAWER */}
       <AgrouNotebookDrawer

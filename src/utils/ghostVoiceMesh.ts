@@ -74,6 +74,8 @@ const UNLOCK_GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
 
 export class RemoteAudioPlayback {
   private elements = new Map<string, HTMLAudioElement>();
+  // Local-only mute per speaker (keyed like `elements`); survives re-pulls of the same peer.
+  private mutedKeys = new Set<string>();
   private blocked = false;
   private gestureBound = false;
   private disposed = false;
@@ -136,6 +138,7 @@ export class RemoteAudioPlayback {
       }
       this.elements.set(key, audio);
     }
+    audio.muted = this.mutedKeys.has(key);
     audio.srcObject = stream;
     const p = audio.play();
     if (p && typeof p.then === 'function') {
@@ -152,6 +155,17 @@ export class RemoteAudioPlayback {
         }
       );
     }
+  }
+
+  setMuted(key: string, muted: boolean): void {
+    if (muted) this.mutedKeys.add(key);
+    else this.mutedKeys.delete(key);
+    const audio = this.elements.get(key);
+    if (audio) audio.muted = muted;
+  }
+
+  isMuted(key: string): boolean {
+    return this.mutedKeys.has(key);
   }
 
   unlock(): void {
@@ -255,6 +269,10 @@ export class RoomVoiceMesh {
       this.rtcConfig = { iceServers: options.initialIceServers };
       this.hasInitialIceServers = true;
     }
+  }
+
+  setPeerMuted(userId: string, muted: boolean): void {
+    this.audioPlayback.setMuted(userId, muted);
   }
 
   unlockAudio(): void {

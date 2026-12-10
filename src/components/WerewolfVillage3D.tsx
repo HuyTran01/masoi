@@ -111,6 +111,8 @@ interface WerewolfVillage3DProps {
   activePropTool?: PropType | null;
   fpvLookTurnRate?: number;
   mapBiome?: AgrouMapBiome;
+  /** Read once when the WebGL renderer is created; the parent remounts the scene (key) to apply a change. */
+  graphicsQuality?: 'auto' | 'low' | 'high';
   mayorId?: string | null;
   emoteEvents?: AgrouEmoteEvent[];
   deathCinematic?: NightDeathCinematicState | null;
@@ -247,6 +249,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   activePropTool = null,
   fpvLookTurnRate = 0,
   mapBiome = 'forest',
+  graphicsQuality = 'auto',
   mayorId = null,
   emoteEvents = [],
   deathCinematic = null,
@@ -647,8 +650,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    const isLowQuality =
+      graphicsQuality === 'low' ||
+      (graphicsQuality === 'auto' && (window.innerWidth < 768 || (navigator.hardwareConcurrency || 8) <= 4));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isLowQuality ? 1.25 : 2));
+    renderer.shadowMap.enabled = !isSoftwareGl && !isLowQuality;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const width = container.clientWidth || window.innerWidth;
@@ -3786,9 +3792,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             Math.abs(nextPose.jumpOffset - prevPose.jumpOffset) > 0.04 ||
             Math.abs(nextPose.crouchBlend - prevPose.crouchBlend) > 0.08;
           const dtPose = nowMs - st.lastPoseSentAt;
-          const needsKeepalive = nextPose.isRoaming && dtPose >= 2000;
-
-          if (stateFlipped || (movedSignificantly && dtPose >= 80) || needsKeepalive) {
+          // No keepalive while standing still: the Hub auto-pong keeps the socket alive for free and the server holds the last pose 5 min.
+          if (stateFlipped || (movedSignificantly && dtPose >= 100)) {
             st.lastPoseSentAt = nowMs;
             st.lastSentPose = nextPose;
             st.onLocalPlayerPose(nextPose);

@@ -22,6 +22,8 @@ export interface UseOnlineVoiceResult {
   micLevel: number;
   audioBlocked: boolean;
   unlockAudio: () => void;
+  mutedPeerIds: Record<string, boolean>;
+  togglePeerMute: (userId: string) => void;
 }
 
 export function useOnlineVoice({
@@ -42,6 +44,8 @@ export function useOnlineVoice({
   const [micLevel, setMicLevel] = useState<number>(0);
   const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
 
+  const [mutedPeerIds, setMutedPeerIds] = useState<Record<string, boolean>>({});
+  const mutedPeerIdsRef = useRef<Record<string, boolean>>({});
   const voiceMeshRef = useRef<RoomVoiceMesh | SfuVoice | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -89,6 +93,9 @@ export function useOnlineVoice({
       const transport =
         mode === 'sfu' ? new SfuVoice(commonOptions) : new RoomVoiceMesh(commonOptions);
       voiceMeshRef.current = transport;
+      for (const [uid, muted] of Object.entries(mutedPeerIdsRef.current)) {
+        if (muted) transport.setPeerMuted(uid, true);
+      }
       void transport.start(mediaStreamRef.current);
     })();
 
@@ -203,5 +210,12 @@ export function useOnlineVoice({
     voiceMeshRef.current?.unlockAudio();
   }, []);
 
-  return { voicePeers, micLevel, audioBlocked, unlockAudio };
+  const togglePeerMute = useCallback((userId: string) => {
+    const next = { ...mutedPeerIdsRef.current, [userId]: !mutedPeerIdsRef.current[userId] };
+    mutedPeerIdsRef.current = next;
+    setMutedPeerIds(next);
+    voiceMeshRef.current?.setPeerMuted(userId, next[userId]);
+  }, []);
+
+  return { voicePeers, micLevel, audioBlocked, unlockAudio, mutedPeerIds, togglePeerMute };
 }

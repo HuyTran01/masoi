@@ -1193,7 +1193,8 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   m.phase = 'day_voting';
   m.phaseEndsAt = Date.now() - 1;
   m.dayVotes = [];
-  for (const p of m.players) p.isAlive = p.id === 'u1' || p.roleId === 'villager' || p.roleId === 'seer';
+  // All wolves dead => villagers always win, whatever role u1 drew.
+  for (const p of m.players) p.isAlive = p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup';
   await roomCore.tick(Date.now());
   assert.equal(eloKeys.length, 1);
   assert.match(eloKeys[0], /^PIN1:\d+:1$/);

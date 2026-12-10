@@ -34,7 +34,6 @@ export default defineConfig(() => {
               { name: 'three-vendor', test: /node_modules[\\/]three[\\/]/ },
               { name: 'react-vendor', test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ },
               { name: 'icons-vendor', test: /node_modules[\\/]lucide-react[\\/]/ },
-              { name: 'village-3d', test: /src[\\/]components[\\/]WerewolfVillage3D/ },
             ],
           },
         },
