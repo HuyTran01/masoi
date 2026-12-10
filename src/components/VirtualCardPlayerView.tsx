@@ -78,6 +78,15 @@ function clearStoredGMPlayerToken(code: string, userId: string): void {
   }
 }
 
+const GM_ERR_EN: Record<string, string> = {
+  ROOM_NOT_FOUND: 'GM room not found. Check the code with your Game Master.',
+  MATCH_STARTED: 'The match already started — no new seats mid-match.',
+  MATCH_IN_PROGRESS: 'The match is in progress — you cannot leave your seat yet.',
+  SEAT_TAKEN: 'That seat is already taken.',
+  SEAT_IN_USE: 'This seat is in use by another session.',
+  ROOM_FULL: 'The room is full.',
+};
+
 export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   initialRoomId,
   currentUser,
@@ -114,6 +123,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const lastMatchIdRef = useRef<string | null>(null);
 
   const isVi = lang === 'vi';
+  const errText = (d: { error?: string; code?: string } | null, fb: string) =>
+    isVi ? d?.error || fb : GM_ERR_EN[d?.code || ''] || fb;
 
   const applyIncomingPlayerView = useCallback(
     (nextView: GMRoomPlayerView) => {
@@ -227,10 +238,12 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         const data = await res.json();
         if (!res.ok || !data?.ok) {
           setErrorMsg(
-            data?.error ||
-              (isVi
+            errText(
+              data,
+              isVi
                 ? `Không tìm thấy phòng "${code}". Hãy kiểm tra lại mã từ Quản Trò.`
-                : `GM room "${code}" not found. Check the code with your Game Master.`)
+                : `GM room "${code}" not found. Check the code with your Game Master.`
+            )
           );
           setIsLoading(false);
           return;
@@ -360,10 +373,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
       );
       const data = await res.json();
       if (!res.ok || !data?.ok) {
-        setErrorMsg(
-          data?.error ||
-            (isVi ? 'Không thể lưu lá bài của bạn.' : 'Could not save your card.')
-        );
+        setErrorMsg(errText(data, isVi ? 'Không thể lưu lá bài của bạn.' : 'Could not save your card.'));
         return;
       }
       sound.playCardFlip();
@@ -652,10 +662,10 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               </button>
               <button
                 type="button"
-                disabled={playerView.status === 'in_match'}
+                disabled={playerView.status === 'in_match' && !playerView.result}
                 onClick={handleLeaveRoom}
                 title={
-                  playerView.status === 'in_match'
+                  playerView.status === 'in_match' && !playerView.result
                     ? isVi
                       ? 'Ghế đã khóa trong suốt ván đấu để chống lộ bài'
                       : 'Seats are locked during an active match to prevent role leaks'
@@ -668,6 +678,23 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               </button>
             </div>
           </div>
+
+          {playerView.result && (
+            <div
+              data-testid="gm-player-result-banner"
+              role="status"
+              className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/50 text-sm text-amber-200 font-black text-center"
+            >
+              🏆 {isVi ? 'Ván kết thúc: ' : 'Game over: '}
+              {{
+                villagers: isVi ? 'Dân Làng thắng' : 'Villagers win',
+                werewolves: isVi ? 'Ma Sói thắng' : 'Werewolves win',
+                lovers: isVi ? 'Tình Nhân thắng' : 'Lovers win',
+                tanner: isVi ? 'Chán Đời thắng' : 'Tanner wins',
+                draw: isVi ? 'Hòa' : 'Draw',
+              }[playerView.result]}
+            </div>
+          )}
 
           {statusNotice && (
             <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-xs text-emerald-200 font-semibold flex items-center gap-2">
