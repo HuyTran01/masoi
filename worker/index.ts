@@ -48,6 +48,7 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** Rollback to the legacy KV social blobs when set to 'kv'. */
   SOCIAL_BACKEND?: string;
+  SESSION_SECRET?: string;
   RL_AUTH?: RateLimit;
   RL_API?: RateLimit;
 }
@@ -57,6 +58,10 @@ const ROOM_CODE_META_KEY = 'meta:room_code';
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
 const AUTH_RATE_RE = /^\/api\/accounts\/(?:register|login|update)$/;
 const textDecoder = new TextDecoder();
+// A configured secret wins everywhere; no cross-DO RPC or stored copy needed.
+function envSessionSecret(env: Env): string | null {
+  return typeof env.SESSION_SECRET === 'string' && env.SESSION_SECRET.length >= 16 ? env.SESSION_SECRET : null;
+}
 const QUOTA_ERR_RE = /exceeded|quota|limit|overload/i;
 
 // A cross-site page must not be able to burn our free-tier quota through a browser's WebSocket.
@@ -431,6 +436,7 @@ export class GameHub extends RealtimeDurableObject {
           maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           rejectDirectRoomJoin: useRoomDo,
+          sessionSecretProvider: () => this.getSessionSecret(),
         };
       });
     });
@@ -438,7 +444,7 @@ export class GameHub extends RealtimeDurableObject {
 
   async getSessionSecret(): Promise<string> {
     await this.core.ready;
-    return resolveClusterSessionSecret(this.doStore);
+    return envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore);
   }
 
   async upsertOpenRoom(summary: OpenRoomSummary): Promise<void> {
@@ -513,6 +519,8 @@ export class GameRoom extends RealtimeDurableObject {
           poseMinIntervalMs: 75,
           pinnedRoomCode: () => this.pinnedRoomCode,
           sessionSecretProvider: async () => {
+            const envSecret = envSessionSecret(this.env);
+            if (envSecret) return envSecret;
             if (!this.cachedSessionSecret) {
               const stored = await this.ctx.storage.get<string>('meta:session_secret');
               if (stored) {
