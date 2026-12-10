@@ -663,6 +663,8 @@ export default function App() {
   const lastSeenAnnouncementKeyRef = useRef<string>('');
   const lastSeenCinematicKeyRef = useRef<string>('');
   const lastSeenGameOverMatchIdRef = useRef<number>(0);
+  // night pick just clicked: ignore stale room:match_state selections until it lands (ms timestamp)
+  const pendingNightPickUntilRef = useRef(0);
   const lastNotebookSeerKeyRef = useRef<string>('');
   const avatarConfigRef = useRef<AgrouAvatarConfig>(avatarConfig);
   const currentUserRef = useRef<UserProfileData>(currentUser);
@@ -1208,7 +1210,7 @@ export default function App() {
     if (shellState !== 'playing' || (phase !== 'day_discussion' && phase !== 'day_voting')) {
       clearScheduledBotChats();
     }
-    if (shellState !== 'playing' || phase !== 'night') {
+    if ((shellState !== 'playing' && shellState !== 'paused') || phase !== 'night') {
       clearSkillCutscenes();
       setOnlineGhostNightState(null);
     }
@@ -2144,7 +2146,9 @@ export default function App() {
       }
 
       const sel = view.myNightSelection || {};
-      if (view.phase === 'night') {
+      if (view.phase === 'night' && !stepChanged && Date.now() < pendingNightPickUntilRef.current) {
+        // keep the local pick; a stale view must not overwrite it
+      } else if (view.phase === 'night') {
         if (viewer?.roleId === 'werewolf' || viewer?.roleId === 'wolf_pup') {
           setTonightWolfVictimId(sel.targetId ?? null);
           setSecondWolfTargetId(sel.secondTargetId ?? null);
@@ -2368,6 +2372,15 @@ export default function App() {
         lastSeenGameOverMatchIdRef.current !== view.matchId
       ) {
         lastSeenGameOverMatchIdRef.current = view.matchId;
+        // once per matchId+room, persisted so a reload on game-over cannot re-apply ELO/history
+        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}`;
+        let alreadyApplied = false;
+        try {
+          alreadyApplied = localStorage.getItem(appliedKey) === '1';
+          localStorage.setItem(appliedKey, '1');
+        } catch {
+          // ignore
+        }
         sound.playVictory();
         confetti({ particleCount: 100, spread: 75 });
 
@@ -2376,17 +2389,16 @@ export default function App() {
         const nextElo = Math.max(1000, userNow.elo + eloDelta);
         const nextMatches = (userNow.matchesPlayed || 0) + 1;
         const nextWins = (userNow.wins || 0) + (eloDelta > 0 ? 1 : 0);
-        const updatedUser: UserProfileData = {
-          ...userNow,
-          elo: nextElo,
-          matchesPlayed: nextMatches,
-          wins: nextWins,
-        };
-        setCurrentUser(updatedUser);
-        try {
-          localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
-        } catch {
-          // ignore
+        const updatedUser: UserProfileData = alreadyApplied
+          ? userNow
+          : { ...userNow, elo: nextElo, matchesPlayed: nextMatches, wins: nextWins };
+        if (!alreadyApplied) {
+          setCurrentUser(updatedUser);
+          try {
+            localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+          } catch {
+            // ignore
+          }
         }
 
         // Server already applied authoritative ELO updates — do not double-POST /api/accounts/update
@@ -2403,7 +2415,7 @@ export default function App() {
         setEventBanner(view.gameResult.reason);
         setShellState('gameover');
 
-        addMatchHistory({
+        if (!alreadyApplied) addMatchHistory({
           id: `match_onl_${view.matchId}_${Date.now()}`,
           roomId: activeOnlineRoomCodeRef.current || roomId,
           date: new Date().toLocaleString(),
@@ -2735,7 +2747,7 @@ export default function App() {
       const introMsg: ChatMessage = {
         id: `gm_start_${Date.now()}`,
         senderId: 'sys',
-        senderName: '🤖 Quản Trò Máy',
+        senderName: tr(lang, { vi: '🤖 Quản Trò Máy', en: '🤖 Auto-GM' }),
         text: tr(lang, {
           vi: `🤖 Quản Trò Máy: Ván đấu ${count} người bắt đầu! Vai trò bí mật của bạn là ${assignedDef.name.vi}.`,
           en: `🤖 Auto-GM: ${count}-player match started! Your secret role is ${assignedDef.name.en}.`,
@@ -3551,7 +3563,7 @@ export default function App() {
         }
       }, 900);
     },
-    [round, lang, scheduleBotBeats]
+    [round, lang, scheduleBotBeats, me.id]
   );
 
   const handleStartDayVoting = useCallback(() => {
@@ -3982,6 +3994,7 @@ export default function App() {
       }
 
       if (phase === 'night' && me.isAlive) {
+        pendingNightPickUntilRef.current = Date.now() + 1500;
         if (!isPlayerAwakeAtNight) {
           setEventBanner(`🛡️ ${t.antiCheatNightBadge}`);
           return;

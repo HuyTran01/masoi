@@ -1,56 +1,33 @@
-import { initializeApp, FirebaseApp } from 'firebase/app';
-import {
-  getAuth,
-  Auth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
-import {
-  getFirestore,
-  Firestore,
-  doc,
-  getDoc,
-  getDocFromServer,
-  setDoc,
-  serverTimestamp,
-} from 'firebase/firestore';
+import type { Auth } from 'firebase/auth';
+import type { Firestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-let appInstance: FirebaseApp | null = null;
-let dbInstance: Firestore | null = null;
 let authInstance: Auth | null = null;
+let fbPromise: Promise<{ db: Firestore | null; auth: Auth | null }> | null = null;
 
-try {
-  appInstance = initializeApp(firebaseConfig);
-  dbInstance = getFirestore(appInstance, firebaseConfig.firestoreDatabaseId);
-} catch (err) {
-  console.warn('Firebase Firestore initialization skipped in restricted context:', err);
-}
-
-try {
-  if (appInstance) {
-    authInstance = getAuth(appInstance);
-  }
-} catch (err) {
-  console.warn('Firebase Auth initialization skipped in restricted iframe context:', err);
-}
-
-export const db = dbInstance as Firestore;
-export const auth = authInstance as Auth;
-
-async function testConnection() {
-  if (!dbInstance) return;
-  try {
-    await getDocFromServer(doc(dbInstance, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+// Lazy: SDK is only fetched/initialised on first use (also called to prefetch when the login modal opens).
+export function loadFirebase() {
+  fbPromise ??= (async () => {
+    const [{ initializeApp }, { getAuth }, { getFirestore }] = await Promise.all([
+      import('firebase/app'),
+      import('firebase/auth'),
+      import('firebase/firestore'),
+    ]);
+    let db: Firestore | null = null;
+    try {
+      const app = initializeApp(firebaseConfig);
+      db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      try {
+        authInstance = getAuth(app);
+      } catch (err) {
+        console.warn('Firebase Auth initialization skipped in restricted iframe context:', err);
+      }
+    } catch (err) {
+      console.warn('Firebase Firestore initialization skipped in restricted context:', err);
     }
-  }
-}
-if (typeof window !== 'undefined') {
-  void testConnection();
+    return { db, auth: authInstance };
+  })();
+  return fbPromise;
 }
 
 export enum OperationType {
@@ -115,9 +92,11 @@ export async function syncAuthenticatedPlayerAccountToFirestore(account: {
   avatarHat?: 'none' | 'witch' | 'crown' | 'knight' | 'straw' | 'antlers' | 'pirate';
   cloakColor?: number;
 }) {
+  const { db: dbInstance, auth: authInstance } = await loadFirebase();
   if (!dbInstance || !authInstance?.currentUser?.uid || !authInstance?.currentUser?.emailVerified) {
     return;
   }
+  const { doc, getDoc, setDoc, serverTimestamp } = await import('firebase/firestore');
   const uid = authInstance.currentUser.uid;
   const sanitizedUsername = account.username
     .replace(/[^a-zA-Z0-9_-]/g, '_')
@@ -189,9 +168,14 @@ export async function signInWithGoogleFirebase(): Promise<{
   matchesPlayed: number;
   wins: number;
 }> {
+  const { db: dbInstance, auth: authInstance } = await loadFirebase();
   if (!authInstance) {
     throw new Error('Firebase Auth không khả dụng trong môi trường hiện tại.');
   }
+  const [{ GoogleAuthProvider, signInWithPopup }, { doc, getDoc }] = await Promise.all([
+    import('firebase/auth'),
+    import('firebase/firestore'),
+  ]);
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(authInstance, provider);
@@ -247,8 +231,10 @@ export async function signInWithGoogleFirebase(): Promise<{
 }
 
 export async function signOutFirebase(): Promise<void> {
-  if (!authInstance) return;
   try {
+    const { auth: authInstance } = await loadFirebase();
+    if (!authInstance) return;
+    const { signOut } = await import('firebase/auth');
     await signOut(authInstance);
   } catch {
     // ignore sign-out error
