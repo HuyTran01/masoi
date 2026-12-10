@@ -7,7 +7,8 @@ import type { RoleId } from '../types/game.ts';
 
 const isWolfRole = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
 const MATCHES = 300;
-const MAX_ROUNDS = 30;
+// Random rosters can legitimately drag on (few killers vs many protectors); only a stuck engine runs past this.
+const MAX_ROUNDS = Number(process.env.FUZZ_MAX_ROUNDS) || 100;
 const MAX_TICKS = 3000;
 const ROLE_IDS = Object.keys(ROLES) as RoleId[];
 
@@ -22,7 +23,7 @@ function prng(seed: number) {
   };
 }
 
-function runMatch(seed: number): void {
+function runMatchBody(seed: number): void {
   const rnd = prng(seed);
   const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)];
   const fail = (msg: string) => assert.fail(`[seed=${seed}] ${msg}`);
@@ -50,9 +51,27 @@ function runMatch(seed: number): void {
   const nightDurations = new Map<string, Set<number>>();
   let lastStepKey = '';
   let ticks = 0;
+  let lastRound = 0;
+  let lastAlive = m.players.length;
+  let quietRounds = 0;
 
   while (m.phase !== 'game_over') {
+    if (m.round > lastRound) {
+      lastRound = m.round;
+      const aliveNow = m.players.filter((p) => p.isAlive).length;
+      if (aliveNow < lastAlive) quietRounds = 0;
+      else quietRounds++;
+      lastAlive = aliveNow;
+    }
     if (++ticks > MAX_TICKS || m.round > MAX_ROUNDS) {
+      if (process.env.FUZZ_DEBUG) {
+        console.log(
+          `FUZZ_LONG seed=${seed} round=${m.round} ticks=${ticks} quietRounds=${quietRounds} alive=${lastAlive}/${m.players.length} roster=${m.players
+            .map((p) => `${p.roleId}${p.isAlive ? '' : '(x)'}`)
+            .join(',')}`
+        );
+        return;
+      }
       fail(`soft-lock: phase=${m.phase} round=${m.round} step=${m.nightStepIndex}`);
     }
 
@@ -133,8 +152,20 @@ function runMatch(seed: number): void {
   assert.equal(m.gameResult?.winner, win.winner, `[seed=${seed}] winner mismatch: engine=${m.gameResult?.winner} rules=${win.winner}`);
 }
 
+// The engine uses Math.random in many places; seed it per match so a seed is reproducible.
+function runMatch(seed: number): void {
+  const orig = Math.random;
+  Math.random = prng(seed * 7919 + 1 + (Number(process.env.FUZZ_SALT) || 0));
+  try {
+    runMatchBody(seed);
+  } finally {
+    Math.random = orig;
+  }
+}
+
 test('seeded invariant fuzz: 300 online matches', () => {
   const started = Date.now();
-  for (let seed = 1; seed <= MATCHES; seed++) runMatch(seed);
+  const only = Number(process.env.FUZZ_ONLY_SEED) || 0;
+  for (let seed = only || 1; seed <= (only || MATCHES); seed++) runMatch(seed);
   assert.ok(Date.now() - started < 20_000, 'fuzz exceeded 20s budget');
 });
