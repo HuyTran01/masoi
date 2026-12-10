@@ -11,7 +11,7 @@ import {
   type EloAccountUpdateEntry,
 } from './auth.ts';
 import type { DiskSnapshotPayload } from './realtimeCore.ts';
-import type { StoredOnlineRoomSnapshot } from './realtimeRooms.ts';
+import type { OpenRoomSummary, StoredOnlineRoomSnapshot } from './realtimeRooms.ts';
 import type { StoredGMRoomSnapshot } from './gmRooms.ts';
 
 export interface DurableObjectStorageLike {
@@ -414,7 +414,7 @@ export class DoSqliteAccountsStore implements AccountsStore {
     });
   }
 
-  async applyEloUpdates(updates: EloAccountUpdateEntry[], now: number) {
+  applyEloUpdatesSync(updates: EloAccountUpdateEntry[], now: number): void {
     const byId = new Map(updates.map((u) => [u.userId, u]));
     const ids = [...byId.keys()];
     this.tx(() => {
@@ -428,6 +428,96 @@ export class DoSqliteAccountsStore implements AccountsStore {
           this.updateRow(applyEloDeltaToAccount(acc, byId.get(acc.id)!, now));
         }
       }
+    });
+  }
+
+  async applyEloUpdates(updates: EloAccountUpdateEntry[], now: number) {
+    this.applyEloUpdatesSync(updates, now);
+  }
+}
+
+interface OpenRoomRow extends Record<string, SqlValue> {
+  code: string;
+  updated_at: number;
+  json: string;
+}
+
+/**
+ * GlobalHub SQLite directory: caches open room summaries pushed by GameRoom DOs
+ * and enforces match-level idempotency (`elo_applied`) for ELO updates.
+ */
+export class DoHubDirectoryStore {
+  private readonly storage: DurableObjectStorageLike;
+  private readonly sql: SqlStorageLike;
+
+  constructor(storage: DurableObjectStorageLike) {
+    this.storage = storage;
+    this.sql = storage.sql!;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS open_rooms (
+      code TEXT PRIMARY KEY,
+      updated_at INTEGER NOT NULL,
+      json TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_open_rooms_updated ON open_rooms(updated_at DESC)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS elo_applied (
+      match_key TEXT PRIMARY KEY,
+      applied_at INTEGER NOT NULL
+    )`);
+  }
+
+  private tx<T>(fn: () => T): T {
+    return this.storage.transactionSync ? this.storage.transactionSync(fn) : fn();
+  }
+
+  upsertOpenRoom(summary: OpenRoomSummary): void {
+    this.sql.exec(
+      'INSERT OR REPLACE INTO open_rooms (code, updated_at, json) VALUES (?, ?, ?)',
+      summary.code,
+      summary.updatedAt,
+      JSON.stringify(summary)
+    );
+  }
+
+  removeOpenRoom(code: string): void {
+    this.sql.exec('DELETE FROM open_rooms WHERE code=?', code);
+  }
+
+  listOpenRooms(now = Date.now(), ttlMs = 2 * 60 * 60 * 1000): OpenRoomSummary[] {
+    this.sql.exec('DELETE FROM open_rooms WHERE updated_at < ?', now - ttlMs);
+    const rows = this.sql
+      .exec<OpenRoomRow>('SELECT code, updated_at, json FROM open_rooms ORDER BY updated_at DESC LIMIT 24')
+      .toArray();
+    const out: OpenRoomSummary[] = [];
+    for (const r of rows) {
+      try {
+        out.push(JSON.parse(r.json) as OpenRoomSummary);
+      } catch {
+        // ignore malformed entry
+      }
+    }
+    return out;
+  }
+
+  tryMarkEloApplied(matchKey: string, now = Date.now()): boolean {
+    return this.tx(() => {
+      const existing = this.sql
+        .exec<{ match_key: string }>('SELECT match_key FROM elo_applied WHERE match_key=? LIMIT 1', matchKey)
+        .toArray();
+      if (existing.length > 0) return false;
+      this.sql.exec('INSERT INTO elo_applied (match_key, applied_at) VALUES (?, ?)', matchKey, now);
+      return true;
+    });
+  }
+
+  applyEloIdempotent(matchKey: string, applyFn: () => void, now = Date.now()): boolean {
+    return this.tx(() => {
+      const existing = this.sql
+        .exec<{ match_key: string }>('SELECT match_key FROM elo_applied WHERE match_key=? LIMIT 1', matchKey)
+        .toArray();
+      if (existing.length > 0) return false;
+      this.sql.exec('INSERT INTO elo_applied (match_key, applied_at) VALUES (?, ?)', matchKey, now);
+      applyFn();
+      return true;
     });
   }
 }

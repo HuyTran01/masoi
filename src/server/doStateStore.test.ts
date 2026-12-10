@@ -397,3 +397,30 @@ test("DoStateStore accountsBackend 'kv' keeps legacy accounts/list array", async
   assert.equal(reg.status, 200);
   assert.equal((backing.get('store:accounts/list') as unknown[]).length, 1);
 });
+
+import { DoHubDirectoryStore } from './doStateStore.ts';
+
+test('DoHubDirectoryStore tracks open rooms, prunes TTL, and deduplicates ELO by matchKey', async () => {
+  const { storage, store } = await (async () => {
+    const { store: s, storage: st } = await makeSqliteStore();
+    return { store: s, storage: st };
+  })();
+  const dir = new DoHubDirectoryStore(storage);
+  const now = Date.now();
+  dir.upsertOpenRoom({ code: 'RM1', hostName: 'A', playerCount: 2, humanCount: 1, connectedHumanCount: 1, villageSize: 8, status: 'waiting', updatedAt: now });
+  dir.upsertOpenRoom({ code: 'OLD', hostName: 'B', playerCount: 1, humanCount: 1, connectedHumanCount: 1, villageSize: 8, status: 'waiting', updatedAt: now - 3 * 60 * 60 * 1000 });
+  assert.deepEqual(dir.listOpenRooms(now).map((r) => r.code), ['RM1']);
+  dir.removeOpenRoom('RM1');
+  assert.deepEqual(dir.listOpenRooms(now), []);
+
+  await store.accounts!.create({
+    id: 'acc_elo1', username: 'elo1', passwordHash: 'x', displayName: 'Elo 1', avatar: '🐺', region: 'VN',
+    elo: 1600, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+  });
+  const sqlite = store.accounts as import('./doStateStore.ts').DoSqliteAccountsStore;
+  const first = dir.applyEloIdempotent('RM1:100:1', () => sqlite.applyEloUpdatesSync([{ userId: 'acc_elo1', delta: 25, won: true }], now), now);
+  const dup = dir.applyEloIdempotent('RM1:100:1', () => sqlite.applyEloUpdatesSync([{ userId: 'acc_elo1', delta: 25, won: true }], now), now);
+  const rematch = dir.applyEloIdempotent('RM1:100:2', () => sqlite.applyEloUpdatesSync([{ userId: 'acc_elo1', delta: -10, won: false }], now), now);
+  assert.deepEqual([first, dup, rematch], [true, false, true]);
+  assert.equal((await store.accounts!.getById('acc_elo1'))!.elo, 1615);
+});

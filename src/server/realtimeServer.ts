@@ -35,7 +35,7 @@ export interface RealtimeAppServerHandle {
   roomManager: RealtimeRoomManager;
   gmRoomManager: GMRoomManager;
   presenceTracker: PresenceTracker;
-  flushSnapshotsNow: () => Promise<void>;
+  flushSnapshotsNow: () => Promise<boolean>;
   close: () => Promise<void>;
 }
 

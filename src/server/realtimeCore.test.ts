@@ -1138,3 +1138,67 @@ test('Step 3 hibernation: getNextTickAt, preservePhaseClocks/disconnectedAt, and
   assert.deepEqual(new GMRoomManager().pruneIdleRooms(), []);
   core2.closeAll();
 });
+
+test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory RPC, idempotent ELO key, friend:invite forward', async () => {
+  // 1. GlobalHub rejects direct room:join when rejectDirectRoomJoin=true and merges extraOpenRoomsProvider
+  const hubCore = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    rejectDirectRoomJoin: true,
+    extraOpenRoomsProvider: () => [
+      { code: 'EXT1', hostName: 'Ext', playerCount: 1, humanCount: 1, connectedHumanCount: 1, villageSize: 8, status: 'waiting', updatedAt: Date.now() },
+    ],
+  });
+  await hubCore.ready;
+  const hubSock = makeMockSocket();
+  const hubH = hubCore.onConnection(hubSock.sock, '127.0.0.1');
+  await hubH.onMessage(JSON.stringify({ type: 'room:join', code: 'EXT1', user: { id: 'u1', name: 'A' } }));
+  assert.equal(hubSock.sent.at(-1)?.code, 'RELOAD_REQUIRED');
+  await hubH.onMessage(JSON.stringify({ type: 'room:list' }));
+  assert.equal((hubSock.sent.at(-1)?.rooms as Array<{ code: string }>).some((r) => r.code === 'EXT1'), true);
+  const listRes = await (await hubCore.apiRouter.handleRequest(new Request('http://x/api/rooms'))).json() as { rooms: Array<{ code: string }> };
+  assert.equal(listRes.rooms.some((r) => r.code === 'EXT1'), true);
+  hubCore.closeAll();
+
+  // 2. GameRoom pins code, emits directory upserts/removals, forwards invites, and sends stable matchKey for ELO
+  const dirEvents: Array<{ code: string; summary: unknown }> = [];
+  const forwarded: Array<{ to: string; payload: Record<string, unknown> }> = [];
+  const eloKeys: string[] = [];
+  const roomCore = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    pinnedRoomCode: () => 'PIN1',
+    sessionSecretProvider: async () => 'shared_cluster_secret_123456',
+    onRoomDirectoryChange: (code, summary) => dirEvents.push({ code, summary }),
+    onForwardUserEvent: (targetUserId, payload) => forwarded.push({ to: targetUserId, payload }),
+    applyElo: async (_code, matchKey) => { eloKeys.push(matchKey); },
+  });
+  await roomCore.ready;
+  const rSock = makeMockSocket();
+  const rH = roomCore.onConnection(rSock.sock, '127.0.0.1');
+  await rH.onMessage(JSON.stringify({ type: 'room:join', code: 'WRONG', user: { id: 'u1', name: 'A' } }));
+  assert.equal(rSock.sent.at(-1)?.type, 'error');
+
+  await rH.onMessage(JSON.stringify({ type: 'room:join', code: 'PIN1', user: { id: 'u1', name: 'Host' } }));
+  assert.ok(dirEvents.some((e) => e.code === 'PIN1' && e.summary !== null));
+
+  await rH.onMessage(JSON.stringify({ type: 'friend:invite', targetUserId: 'u_friend', roomCode: 'PIN1' }));
+  assert.equal(forwarded.length, 1);
+  assert.equal(forwarded[0].to, 'u_friend');
+
+  roomCore.roomManager.fillBots('PIN1', 'u1');
+  roomCore.roomManager.startMatch('PIN1', 'u1');
+  const m = roomCore.roomManager.getMatchState('PIN1')!;
+  m.phase = 'day_voting';
+  m.phaseEndsAt = Date.now() - 1;
+  m.dayVotes = [];
+  for (const p of m.players) p.isAlive = p.id === 'u1' || p.roleId === 'villager' || p.roleId === 'seer';
+  await roomCore.tick(Date.now());
+  assert.equal(eloKeys.length, 1);
+  assert.match(eloKeys[0], /^PIN1:\d+:1$/);
+
+  await rH.onClose();
+  await roomCore.tick(Date.now() + 120_000);
+  assert.equal(dirEvents.at(-1)?.summary, null);
+  roomCore.closeAll();
+});

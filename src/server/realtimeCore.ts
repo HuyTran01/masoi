@@ -6,6 +6,8 @@ import {
 import {
   type HostChangeInfo,
   localizeChatMessage,
+  mergeOpenRoomSummaries,
+  type OpenRoomSummary,
   safeClientChatId,
   normalizeRoomCode,
   type RealtimeChatMessage,
@@ -94,6 +96,14 @@ export interface RealtimeCoreOptions {
   maxConnectionsPerIp?: number;
   turn?: { keyId: string; apiToken: string };
   sfu?: { appId: string; appSecret: string };
+  /** Step 4 per-room DO integration hooks. */
+  sessionSecretProvider?: () => Promise<string>;
+  applyElo?: (roomCode: string, matchKey: string, entries: EloUpdateEntry[]) => Promise<void>;
+  onRoomDirectoryChange?: (code: string, summary: OpenRoomSummary | null) => void;
+  onForwardUserEvent?: (targetUserId: string, payload: Record<string, unknown>) => void;
+  extraOpenRoomsProvider?: () => OpenRoomSummary[];
+  pinnedRoomCode?: () => string | null;
+  rejectDirectRoomJoin?: boolean;
 }
 
 export interface CoreConnectionHandlers {
@@ -112,7 +122,9 @@ export interface RealtimeCoreHandle {
   tick(now?: number): Promise<void>;
   getNextAlarmAt(now?: number): number | null;
   heartbeat(): void;
-  flushSnapshotsNow(onlyIfDirty?: boolean): Promise<void>;
+  flushSnapshotsNow(onlyIfDirty?: boolean): Promise<boolean>;
+  broadcastOpenRooms(changedCode?: string): void;
+  deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): void;
   closeAll(): void;
   ready: Promise<void>;
 }
@@ -266,7 +278,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   let sessionSecret: string | null = null;
-  const sessionSecretReady = resolveClusterSessionSecret(opts.store).then((secret) => {
+  const sessionSecretReady = (
+    opts.sessionSecretProvider ? opts.sessionSecretProvider() : resolveClusterSessionSecret(opts.store)
+  ).then((secret) => {
     sessionSecret = secret;
     return secret;
   });
@@ -296,14 +310,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   let snapshotDirty = false;
   // Sync callers (Express fs write, tests) finish before this returns; async savers (DO storage) are awaited via the promise.
-  function flushSnapshotsNow(onlyIfDirty = false): Promise<void> {
-    if (onlyIfDirty && !snapshotDirty) return Promise.resolve();
+  function flushSnapshotsNow(onlyIfDirty = false): Promise<boolean> {
+    if (onlyIfDirty && !snapshotDirty) return Promise.resolve(false);
     if (snapshotTimer) {
       clearTimeout(snapshotTimer);
       snapshotTimer = null;
     }
     snapshotDirty = false;
-    if (!opts.saveSnapshot) return Promise.resolve();
+    if (!opts.saveSnapshot) return Promise.resolve(false);
     try {
       const res = opts.saveSnapshot({
         version: 1,
@@ -311,12 +325,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         onlineRooms: roomManager.exportAllSnapshots(),
         gmRooms: gmRoomManager.exportAllSnapshots(),
       });
-      return Promise.resolve(res).catch((err) => {
-        console.error('snapshot save failed', err);
-      });
+      return Promise.resolve(res).then(
+        () => true,
+        (err) => {
+          console.error('snapshot save failed', err);
+          return true;
+        }
+      );
     } catch (err) {
       console.error('snapshot save failed', err);
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
   }
 
@@ -782,8 +800,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function applyEloIfNeeded(code: string, eloUpdates?: EloUpdateEntry[]) {
+    const room = roomManager.getRoom(code);
     const match = roomManager.getMatchState(code);
-    if (!match || match.phase !== 'game_over' || match.eloApplied) return;
+    if (!room || !match || match.phase !== 'game_over' || match.eloApplied) return;
     match.eloApplied = true;
     const entries =
       eloUpdates ??
@@ -795,8 +814,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           won: (match.eloDeltasByPlayer?.[p.id] ?? 0) > 0,
         }));
     if (entries.length > 0) {
-      void applyOnlineMatchEloUpdates(opts.store, entries).catch(() => {
-        // ignore local ELO write errors
+      const matchKey = `${code}:${room.createdAt}:${match.matchId}`;
+      const p = opts.applyElo
+        ? opts.applyElo(code, matchKey, entries)
+        : applyOnlineMatchEloUpdates(opts.store, entries);
+      void p.catch((err) => {
+        console.error('ELO update failed', err);
       });
     }
   }
@@ -819,8 +842,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  function broadcastOpenRooms() {
-    broadcastToAll({ type: 'room:list', rooms: roomManager.listOpenRooms() });
+  function listAllOpenRooms(): OpenRoomSummary[] {
+    return mergeOpenRoomSummaries(
+      roomManager.listOpenRooms(),
+      opts.extraOpenRoomsProvider?.() ?? []
+    );
+  }
+
+  function broadcastOpenRooms(changedCode?: string) {
+    if (changedCode && opts.onRoomDirectoryChange) {
+      opts.onRoomDirectoryChange(changedCode, roomManager.getOpenRoomSummary(changedCode));
+    }
+    broadcastToAll({ type: 'room:list', rooms: listAllOpenRooms() });
   }
 
   function broadcastOpenGMRooms() {
@@ -914,7 +947,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
             broadcastRoomState(prevCode, 'room:state', Boolean(left.hostChanged));
           }
-          broadcastOpenRooms();
+          broadcastOpenRooms(prevCode);
           scheduleSnapshotSave();
         }
       });
@@ -1007,6 +1040,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     presenceTracker,
     withRoomLock,
     disableRateLimits: opts.disableRateLimits,
+    resolveSessionSecret: opts.sessionSecretProvider,
+    applyElo: opts.applyElo,
+    listExternalOpenRooms: opts.extraOpenRoomsProvider,
     hooks: {
       onRoomMutated(code, kind, extra) {
         scheduleSnapshotSave();
@@ -1015,7 +1051,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             code,
             extra?.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
           );
-          broadcastOpenRooms();
+          broadcastOpenRooms(code);
           return;
         }
         if (extra?.hostChanged) {
@@ -1030,7 +1066,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           });
           detachKickedUserSockets(code, extra.kickedId);
           broadcastRoomState(code, 'room:state');
-          broadcastOpenRooms();
+          broadcastOpenRooms(code);
           return;
         }
         if (kind === 'chat' && extra?.message) {
@@ -1049,11 +1085,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (kind === 'match_started') {
           broadcastRoomPresenceStatus(code, 'in_match');
           broadcastRoomState(code, 'room:match_started');
-          broadcastOpenRooms();
+          broadcastOpenRooms(code);
           return;
         }
         broadcastRoomState(code, 'room:state');
-        broadcastOpenRooms();
+        broadcastOpenRooms(code);
       },
       onRoomPose(code, pose) {
         broadcastPoseToRoom(code, pose);
@@ -1747,14 +1783,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (now - (meta.lastInviteAt ?? 0) < 1500) return;
         meta.lastInviteAt = now;
         const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;
-        sendToUser(targetUserId, {
+        const invitePayload = {
           type: 'friend:invite',
           fromUserId,
           fromName: String(sender.name || 'Player').slice(0, 40),
           fromAvatar: String(sender.avatar || '🐺').slice(0, 16),
           roomCode,
           sentAt: now,
-        });
+        };
+        if (opts.onForwardUserEvent) {
+          opts.onForwardUserEvent(targetUserId, invitePayload);
+        } else {
+          sendToUser(targetUserId, invitePayload);
+        }
         return;
       }
 
@@ -1763,12 +1804,25 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       const handleRoomBoundMessage = async () => {
         try {
           if (type === 'room:list') {
-            sendJson(ws, { type: 'room:list', rooms: roomManager.listOpenRooms() });
+            sendJson(ws, { type: 'room:list', rooms: listAllOpenRooms() });
             return;
           }
 
           if (type === 'room:join') {
+            if (opts.rejectDirectRoomJoin) {
+              sendJson(ws, {
+                type: 'error',
+                code: 'RELOAD_REQUIRED',
+                message: 'Máy chủ vừa cập nhật — vui lòng tải lại trang (F5) để vào phòng.',
+              });
+              return;
+            }
             const code = normalizeRoomCode(String(msg.code || ''));
+            const pinned = opts.pinnedRoomCode?.();
+            if (pinned && code !== pinned) {
+              sendJson(ws, { type: 'error', message: 'Sai mã phòng kết nối.' });
+              return;
+            }
             const user = (msg.user || {}) as {
               id?: string;
               name?: string;
@@ -1955,7 +2009,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               roomCode: result.room.code,
             });
             broadcastRoomState(result.room.code, 'room:state');
-            broadcastOpenRooms();
+            broadcastOpenRooms(result.room.code);
             scheduleSnapshotSave();
             return;
           }
@@ -1987,7 +2041,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             });
             detachKickedUserSockets(code, res.kickedId);
             broadcastRoomState(code, 'room:state', false);
-            broadcastOpenRooms();
+            broadcastOpenRooms(code);
             scheduleSnapshotSave();
             return;
           }
@@ -2002,7 +2056,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             broadcastRoomState(code, 'room:state', false);
-            broadcastOpenRooms();
+            broadcastOpenRooms(code);
             scheduleSnapshotSave();
             return;
           }
@@ -2017,7 +2071,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             broadcastRoomState(code, 'room:state', false);
-            broadcastOpenRooms();
+            broadcastOpenRooms(code);
             scheduleSnapshotSave();
             return;
           }
@@ -2036,7 +2090,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             broadcastRoomState(code, 'room:state', false);
-            broadcastOpenRooms();
+            broadcastOpenRooms(code);
             scheduleSnapshotSave();
             return;
           }
@@ -2052,7 +2106,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
             broadcastRoomPresenceStatus(code, 'in_match');
             broadcastRoomState(code, 'room:match_started');
-            broadcastOpenRooms();
+            broadcastOpenRooms(code);
             scheduleSnapshotSave();
             return;
           }
@@ -2068,7 +2122,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
             broadcastRoomPresenceStatus(code, 'in_match');
             broadcastRoomState(code, 'room:match_started');
-            broadcastOpenRooms();
+            broadcastOpenRooms(code);
             scheduleSnapshotSave();
             return;
           }
@@ -2369,7 +2423,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             code,
             res.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
           );
-          broadcastOpenRooms();
+          broadcastOpenRooms(code);
           scheduleSnapshotSave();
           return;
         }
@@ -2378,7 +2432,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         }
         applyEloIfNeeded(code, res.eloUpdates);
         broadcastRoomState(code, 'room:state');
-        broadcastOpenRooms();
+        broadcastOpenRooms(code);
         scheduleSnapshotSave();
       })
     );
@@ -2450,6 +2504,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     getNextAlarmAt,
     heartbeat,
     flushSnapshotsNow,
+    broadcastOpenRooms,
+    deliverUserEvent: sendToUser,
     closeAll,
     ready: sessionSecretReady.then(() => undefined),
   };

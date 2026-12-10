@@ -1,5 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  applyOnlineMatchEloUpdates,
+  resolveClusterSessionSecret,
+} from '../src/server/auth.ts';
+import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
+import {
+  normalizeRoomCode,
+  type OpenRoomSummary,
+} from '../src/server/realtimeRooms.ts';
+import {
   createRealtimeCore,
   WS_OPEN,
   type CoreConnectionHandlers,
@@ -8,11 +17,17 @@ import {
   type RealtimeCoreHandle,
   type RealtimeCoreOptions,
 } from '../src/server/realtimeCore.ts';
-import { DoRoomSnapshotStore, DoStateStore } from '../src/server/doStateStore.ts';
+import {
+  DoHubDirectoryStore,
+  DoRoomSnapshotStore,
+  DoSqliteAccountsStore,
+  DoStateStore,
+} from '../src/server/doStateStore.ts';
 
 export interface Env {
   ASSETS?: Fetcher;
-  HUB?: DurableObjectNamespace;
+  HUB?: DurableObjectNamespace<GameHub>;
+  ROOM?: DurableObjectNamespace<GameRoom>;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
   REALTIME_APP_ID?: string;
@@ -21,9 +36,13 @@ export interface Env {
   ACCOUNTS_BACKEND?: string;
   /** Rollback to legacy non-hibernating accept() + setInterval when set to '0'. */
   HIBERNATION?: string;
+  /** Rollback to single GlobalHub routing when set to '0'. */
+  ROOM_DO?: string;
 }
 
 const MAX_API_BODY_BYTES = 100_000;
+const ROOM_CODE_META_KEY = 'meta:room_code';
+const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
 const textDecoder = new TextDecoder();
 
 function decodeWsData(data: string | ArrayBuffer | ArrayBufferView): string | null {
@@ -32,12 +51,13 @@ function decodeWsData(data: string | ArrayBuffer | ArrayBufferView): string | nu
   return null;
 }
 
-export class GameHub extends DurableObject<Env> {
-  private core!: RealtimeCoreHandle;
-  private snapshotStore!: DoRoomSnapshotStore;
-  private intervalsStarted = false;
-  private readonly useHibernation: boolean;
-  private readonly wsMap = new WeakMap<
+abstract class RealtimeDurableObject extends DurableObject<Env> {
+  protected core!: RealtimeCoreHandle;
+  protected snapshotStore!: DoRoomSnapshotStore;
+  protected intervalsStarted = false;
+  protected alarmDirty = false;
+  protected readonly useHibernation: boolean;
+  protected readonly wsMap = new WeakMap<
     WebSocket,
     { coreSocket: CoreSocket; handlers: CoreConnectionHandlers }
   >();
@@ -52,70 +72,63 @@ export class GameHub extends DurableObject<Env> {
         new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}')
       );
     }
-
-    void this.ctx.blockConcurrencyWhile(async () => {
-      // SNAPSHOT_FORMAT=blob is the rollback to the single legacy `rooms/snapshot` key.
-      this.snapshotStore = new DoRoomSnapshotStore(this.ctx.storage, {
-        mode: this.env.SNAPSHOT_FORMAT === 'blob' ? 'blob' : 'per-room',
-      });
-      const initialSnapshot = await this.snapshotStore.loadInitialSnapshot();
-      // ACCOUNTS_BACKEND=kv is the rollback to the legacy `accounts/list` array.
-      const doStore = new DoStateStore(this.ctx.storage, {
-        accountsBackend: this.env.ACCOUNTS_BACKEND === 'kv' ? 'kv' : 'sqlite',
-      });
-      await doStore.ready;
-
-      const liveSockets = this.useHibernation ? this.ctx.getWebSockets() : [];
-
-      const coreOpts: RealtimeCoreOptions = {
-        store: doStore,
-        initialSnapshot,
-        snapshotDebounceMs: 250,
-        preservePhaseClocks: liveSockets.length > 0,
-        noSnapshotTimer: this.useHibernation,
-        onScheduleAlarm: () => {
-          if (this.useHibernation) {
-            this.ctx.waitUntil(this.syncAlarm(false));
-          }
-        },
-        saveSnapshot: (p) => {
-          const write = this.snapshotStore.save(p);
-          this.ctx.waitUntil(write);
-          return write;
-        },
-        turn:
-          this.env.TURN_KEY_ID && this.env.TURN_KEY_API_TOKEN
-            ? { keyId: this.env.TURN_KEY_ID, apiToken: this.env.TURN_KEY_API_TOKEN }
-            : undefined,
-        sfu:
-          this.env.REALTIME_APP_ID && this.env.REALTIME_APP_SECRET
-            ? { appId: this.env.REALTIME_APP_ID, appSecret: this.env.REALTIME_APP_SECRET }
-            : undefined,
-      };
-      this.core = createRealtimeCore(coreOpts);
-      await this.core.ready;
-
-      if (this.useHibernation) {
-        for (const ws of liveSockets) {
-          const att = (ws.deserializeAttachment() as PersistedSocketAttachment | null) ?? {
-            clientIp: 'unknown',
-          };
-          const coreSocket = this.makeHibernatedCoreSocket(ws);
-          const handlers = this.core.rehydrateSocket(coreSocket, att);
-          this.wsMap.set(ws, { coreSocket, handlers });
-        }
-        await this.syncAlarm(true);
-      } else {
-        try {
-          this.ensureIntervals();
-        } catch {
-          this.intervalsStarted = false;
-        }
-      }
-    });
   }
 
-  private makeHibernatedCoreSocket(ws: WebSocket): CoreSocket {
+  protected async initCore(
+    buildOptions: (liveCount: number) => Promise<RealtimeCoreOptions>
+  ): Promise<void> {
+    this.snapshotStore = new DoRoomSnapshotStore(this.ctx.storage, {
+      mode: this.env.SNAPSHOT_FORMAT === 'blob' ? 'blob' : 'per-room',
+    });
+    const initialSnapshot = await this.snapshotStore.loadInitialSnapshot();
+    const liveSockets = this.useHibernation ? this.ctx.getWebSockets() : [];
+    const customOpts = await buildOptions(liveSockets.length);
+
+    this.core = createRealtimeCore({
+      initialSnapshot,
+      snapshotDebounceMs: 250,
+      preservePhaseClocks: liveSockets.length > 0,
+      noSnapshotTimer: this.useHibernation,
+      onScheduleAlarm: () => {
+        this.alarmDirty = true;
+      },
+      saveSnapshot: (p) => {
+        const write = this.snapshotStore.save(p);
+        this.ctx.waitUntil(write);
+        return write;
+      },
+      turn:
+        this.env.TURN_KEY_ID && this.env.TURN_KEY_API_TOKEN
+          ? { keyId: this.env.TURN_KEY_ID, apiToken: this.env.TURN_KEY_API_TOKEN }
+          : undefined,
+      sfu:
+        this.env.REALTIME_APP_ID && this.env.REALTIME_APP_SECRET
+          ? { appId: this.env.REALTIME_APP_ID, appSecret: this.env.REALTIME_APP_SECRET }
+          : undefined,
+      ...customOpts,
+    });
+    await this.core.ready;
+
+    if (this.useHibernation) {
+      for (const ws of liveSockets) {
+        const att = (ws.deserializeAttachment() as PersistedSocketAttachment | null) ?? {
+          clientIp: 'unknown',
+        };
+        const coreSocket = this.makeHibernatedCoreSocket(ws);
+        const handlers = this.core.rehydrateSocket(coreSocket, att);
+        this.wsMap.set(ws, { coreSocket, handlers });
+      }
+      await this.syncAlarm(true);
+    } else {
+      try {
+        this.ensureIntervals();
+      } catch {
+        this.intervalsStarted = false;
+      }
+    }
+  }
+
+  protected makeHibernatedCoreSocket(ws: WebSocket): CoreSocket {
     let closed = false;
     return {
       get readyState() {
@@ -153,7 +166,7 @@ export class GameHub extends DurableObject<Env> {
     };
   }
 
-  private async syncAlarm(fromConstructor: boolean): Promise<void> {
+  protected async syncAlarm(fromConstructor: boolean): Promise<void> {
     if (!this.useHibernation) return;
     const nextAt = this.core.getNextAlarmAt();
     if (nextAt === null) {
@@ -168,7 +181,7 @@ export class GameHub extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(target);
   }
 
-  private ensureIntervals(): void {
+  protected ensureIntervals(): void {
     if (this.useHibernation || this.intervalsStarted) return;
     this.intervalsStarted = true;
     setInterval(() => {
@@ -185,8 +198,11 @@ export class GameHub extends DurableObject<Env> {
     const text = decodeWsData(message);
     if (text === null) return;
     await entry.handlers.onMessage(text);
-    await this.core.flushSnapshotsNow(true);
-    await this.syncAlarm(false);
+    const flushed = await this.core.flushSnapshotsNow(true);
+    if (flushed || this.alarmDirty) {
+      this.alarmDirty = false;
+      await this.syncAlarm(false);
+    }
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -195,6 +211,7 @@ export class GameHub extends DurableObject<Env> {
     if (entry) {
       await entry.handlers.onClose();
       await this.core.flushSnapshotsNow(true);
+      this.alarmDirty = false;
       await this.syncAlarm(false);
     }
     try {
@@ -214,6 +231,7 @@ export class GameHub extends DurableObject<Env> {
     if (entry) {
       await entry.handlers.onClose();
       await this.core.flushSnapshotsNow(true);
+      this.alarmDirty = false;
       await this.syncAlarm(false);
     }
   }
@@ -222,10 +240,11 @@ export class GameHub extends DurableObject<Env> {
     if (!this.useHibernation) return;
     await this.core.tick(Date.now());
     await this.core.flushSnapshotsNow(true);
+    this.alarmDirty = false;
     await this.syncAlarm(false);
   }
 
-  async fetch(request: Request): Promise<Response> {
+  protected async handleRealtimeFetch(request: Request): Promise<Response> {
     if (!this.useHibernation) this.ensureIntervals();
     const url = new URL(request.url);
     const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -328,6 +347,7 @@ export class GameHub extends DurableObject<Env> {
       // Mutating calls must be durable before the client sees success.
       if (method !== 'GET' && method !== 'HEAD') {
         await this.core.flushSnapshotsNow(true);
+        this.alarmDirty = false;
         await this.syncAlarm(false);
       }
       return response;
@@ -337,13 +357,174 @@ export class GameHub extends DurableObject<Env> {
   }
 }
 
+export class GameHub extends RealtimeDurableObject {
+  private doStore!: DoStateStore;
+  private directory: DoHubDirectoryStore | null = null;
+  private sqliteAccounts: DoSqliteAccountsStore | null = null;
+
+  constructor(state: DurableObjectState, env: Env) {
+    super(state, env);
+
+    void this.ctx.blockConcurrencyWhile(async () => {
+      await this.initCore(async () => {
+        // ACCOUNTS_BACKEND=kv is the rollback to the legacy `accounts/list` array.
+        this.doStore = new DoStateStore(this.ctx.storage, {
+          accountsBackend: this.env.ACCOUNTS_BACKEND === 'kv' ? 'kv' : 'sqlite',
+        });
+        await this.doStore.ready;
+        this.sqliteAccounts =
+          this.doStore.accounts instanceof DoSqliteAccountsStore ? this.doStore.accounts : null;
+        this.directory = this.ctx.storage.sql ? new DoHubDirectoryStore(this.ctx.storage) : null;
+
+        const useRoomDo = this.env.ROOM_DO !== '0' && Boolean(this.env.ROOM);
+        return {
+          store: this.doStore,
+          extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
+          rejectDirectRoomJoin: useRoomDo,
+        };
+      });
+    });
+  }
+
+  async getSessionSecret(): Promise<string> {
+    await this.core.ready;
+    return resolveClusterSessionSecret(this.doStore);
+  }
+
+  async upsertOpenRoom(summary: OpenRoomSummary): Promise<void> {
+    this.directory?.upsertOpenRoom(summary);
+    this.core.broadcastOpenRooms();
+  }
+
+  async removeOpenRoom(code: string): Promise<void> {
+    this.directory?.removeOpenRoom(normalizeRoomCode(code));
+    this.core.broadcastOpenRooms();
+  }
+
+  async applyMatchElo(matchKey: string, entries: EloUpdateEntry[]): Promise<void> {
+    const accountEntries = entries.filter((u) => u.userId.startsWith('acc_'));
+    if (accountEntries.length === 0) return;
+
+    if (this.sqliteAccounts && this.directory) {
+      this.directory.applyEloIdempotent(matchKey, () => {
+        this.sqliteAccounts!.applyEloUpdatesSync(accountEntries, Date.now());
+      });
+      return;
+    }
+    if (this.directory && !this.directory.tryMarkEloApplied(matchKey)) return;
+    await applyOnlineMatchEloUpdates(this.doStore, accountEntries);
+  }
+
+  async deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void> {
+    this.core.deliverUserEvent(targetUserId, payload);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    return this.handleRealtimeFetch(request);
+  }
+}
+
+export class GameRoom extends RealtimeDurableObject {
+  private pinnedRoomCode: string | null = null;
+  private cachedSessionSecret: string | null = null;
+
+  constructor(state: DurableObjectState, env: Env) {
+    super(state, env);
+
+    void this.ctx.blockConcurrencyWhile(async () => {
+      this.pinnedRoomCode = (await this.ctx.storage.get<string>(ROOM_CODE_META_KEY)) ?? null;
+      await this.initCore(async () => {
+        // Per-room DOs hold no account rows; session verification & ELO go through GlobalHub RPC.
+        const store = new DoStateStore(this.ctx.storage, { accountsBackend: 'kv' });
+        await store.ready;
+        const hubStub = () => {
+          if (!this.env.HUB) throw new Error('Missing HUB binding');
+          return this.env.HUB.get(this.env.HUB.idFromName('global'), { locationHint: 'apac' });
+        };
+
+        return {
+          store,
+          pinnedRoomCode: () => this.pinnedRoomCode,
+          sessionSecretProvider: async () => {
+            if (!this.cachedSessionSecret) {
+              const stored = await this.ctx.storage.get<string>('meta:session_secret');
+              if (stored) {
+                this.cachedSessionSecret = stored;
+              } else {
+                const secret = await hubStub().getSessionSecret();
+                this.cachedSessionSecret = secret;
+                await this.ctx.storage.put('meta:session_secret', secret);
+              }
+            }
+            return this.cachedSessionSecret;
+          },
+          applyElo: async (_code, matchKey, entries) => {
+            const rpc = hubStub().applyMatchElo(matchKey, entries);
+            this.ctx.waitUntil(rpc);
+            await rpc;
+          },
+          onRoomDirectoryChange: (code, summary) => {
+            const rpc = summary ? hubStub().upsertOpenRoom(summary) : hubStub().removeOpenRoom(code);
+            this.ctx.waitUntil(
+              rpc.catch((err) => console.error('room directory sync failed', code, err))
+            );
+          },
+          onForwardUserEvent: (targetUserId, payload) => {
+            this.ctx.waitUntil(
+              hubStub()
+                .deliverUserEvent(targetUserId, payload)
+                .catch((err) => console.error('user event forward failed', err))
+            );
+          },
+        };
+      });
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const rawCode =
+      url.searchParams.get('room') ?? ROOM_API_RE.exec(url.pathname.replace(/\/+$/, ''))?.[1] ?? '';
+    const code = normalizeRoomCode(decodeURIComponent(rawCode));
+    if (code.length >= 3) {
+      if (!this.pinnedRoomCode) {
+        this.pinnedRoomCode = code;
+        await this.ctx.storage.put(ROOM_CODE_META_KEY, code);
+      } else if (this.pinnedRoomCode !== code) {
+        return Response.json({ ok: false, error: 'Sai mã phòng.' }, { status: 400 });
+      }
+    }
+    return this.handleRealtimeFetch(request);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
     const isWsUpgrade =
-      url.pathname === '/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket';
+      pathname === '/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket';
+    const isApi = pathname === '/api' || pathname.startsWith('/api/');
 
-    if (isWsUpgrade || url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    if (isWsUpgrade || isApi) {
+      const useRoomDo = env.ROOM_DO !== '0' && Boolean(env.ROOM);
+      if (useRoomDo) {
+        const rawCode = isWsUpgrade
+          ? url.searchParams.get('room')
+          : ROOM_API_RE.exec(pathname)?.[1];
+        if (rawCode !== undefined && rawCode !== null) {
+          const code = normalizeRoomCode(decodeURIComponent(rawCode));
+          if (code.length < 3) {
+            return Response.json(
+              { ok: false, error: 'Mã phòng không hợp lệ (tối thiểu 3 ký tự).' },
+              { status: 400 }
+            );
+          }
+          const stub = env.ROOM!.get(env.ROOM!.idFromName(code), { locationHint: 'apac' });
+          return stub.fetch(request);
+        }
+      }
+
       if (!env.HUB) {
         return new Response('Missing HUB binding', { status: 500 });
       }

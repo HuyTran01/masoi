@@ -24,6 +24,7 @@ import {
 } from './auth.ts';
 import {
   type HostChangeInfo,
+  mergeOpenRoomSummaries,
   normalizeRoomCode,
   safeClientChatId,
   type OpenRoomSummary,
@@ -89,6 +90,12 @@ export interface ApiRouterOptions {
   hooks?: ApiRouterHooks;
   withRoomLock?: <T>(code: string, fn: () => Promise<T> | T) => Promise<T>;
   disableRateLimits?: boolean;
+  /** Overrides session secret lookup (e.g., GameRoom RPC to GlobalHub). */
+  resolveSessionSecret?: () => Promise<string>;
+  /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
+  applyElo?: (roomCode: string, matchKey: string, entries: EloUpdateEntry[]) => Promise<void>;
+  /** Extra open rooms held elsewhere (e.g., GlobalHub directory for per-room DOs). */
+  listExternalOpenRooms?: () => OpenRoomSummary[];
 }
 
 interface VoteShard {
@@ -189,12 +196,14 @@ export function createApiRateState() {
 }
 
 export function createApiRouter(options: ApiRouterOptions) {
-  const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits } = options;
+  const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits, applyElo: applyEloHook, listExternalOpenRooms } = options;
   const sharedRoomManager = options.roomManager ?? new RealtimeRoomManager();
   const sharedGMManager = options.gmRoomManager ?? new GMRoomManager();
   const presenceTracker = options.presenceTracker ?? new PresenceTracker();
   const { authRateMap, roomCreateRateMap, chatRateMap, socialRateMap } =
     options.rateState ?? createApiRateState();
+  const getSessionSecret = () =>
+    options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
 
   async function verifyActorUserId(
     req: Request,
@@ -209,7 +218,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (!token) {
         return { ok: false, status: 401, error: 'Cần xác thực tài khoản để thực hiện thao tác này.' };
       }
-      const secret = await resolveClusterSessionSecret(store);
+      const secret = await getSessionSecret();
       const session = verifySessionToken(token, secret);
       if (!session || session.userId !== cleanId) {
         return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
@@ -474,7 +483,13 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (pendingElo && pendingElo.length > 0) {
-      await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
+      if (applyEloHook) {
+        const room = mgr.getRoom(code);
+        const matchKey = room && match ? `${code}:${room.createdAt}:${match.matchId}` : code;
+        await applyEloHook(code, matchKey, pendingElo);
+      } else {
+        await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
+      }
     }
   }
 
@@ -507,7 +522,12 @@ export function createApiRouter(options: ApiRouterOptions) {
   }
 
   async function listOnlineRoomSummaries(): Promise<OpenRoomSummary[]> {
-    if (!persistRooms) return sharedRoomManager.listOpenRooms();
+    if (!persistRooms) {
+      return mergeOpenRoomSummaries(
+        sharedRoomManager.listOpenRooms(),
+        listExternalOpenRooms?.() ?? []
+      );
+    }
     const keys = (await store.listKeys('rooms/')).filter((k) => k.endsWith('/state'));
     const now = Date.now();
     const snapshots = await Promise.all(
@@ -605,7 +625,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'GET' && pathname === '/api/accounts/me') {
-      const secret = await resolveClusterSessionSecret(store);
+      const secret = await getSessionSecret();
       const token = extractBearerToken(readHeader(req, 'authorization'));
       const session = token ? verifySessionToken(token, secret) : null;
       if (!session) {
@@ -713,7 +733,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const secret = await resolveClusterSessionSecret(store);
+      const secret = await getSessionSecret();
       const token = signSessionToken({ userId: created.id, username: created.username }, secret);
       return jsonResponse({ ok: true, token, account: toPublicAccount(created) });
     }
@@ -766,7 +786,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const secret = await resolveClusterSessionSecret(store);
+      const secret = await getSessionSecret();
       const token = signSessionToken(
         { userId: loginResult.id, username: loginResult.username },
         secret
@@ -777,7 +797,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (method === 'POST' && pathname === '/api/accounts/update') {
       const limited = checkAuthRateLimit(clientIp);
       if (limited) return limited;
-      const secret = await resolveClusterSessionSecret(store);
+      const secret = await getSessionSecret();
       const token = extractBearerToken(readHeader(req, 'authorization'));
       const session = token ? verifySessionToken(token, secret) : null;
       if (!session) {
@@ -1297,7 +1317,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (!rawAuthToken) {
             return jsonResponse({ ok: false, error: 'Cần đăng nhập lại.' }, 401);
           }
-          const secret = await resolveClusterSessionSecret(store);
+          const secret = await getSessionSecret();
           const session = verifySessionToken(rawAuthToken, secret);
           if (!session || session.userId !== cleanUserId) {
             return jsonResponse({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' }, 401);

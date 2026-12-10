@@ -154,6 +154,17 @@ class WerewolfRealtimeClient {
   }
 
   private ws: WebSocket | null = null;
+  private roomWs: WebSocket | null = null;
+  private roomWsCode: string | null = null;
+  private roomPendingQueue: Array<Record<string, unknown>> = [];
+  private roomReconnectTimer: number | null = null;
+  private roomOpenTimer: number | null = null;
+  private roomPingTimer: number | null = null;
+  private roomLastInboundAt = 0;
+  private roomReconnectAttempt = 0;
+  private roomReconnectFailures = 0;
+  private roomHasConnectedOnce = false;
+  private roomLeaveCloseTimer: number | null = null;
   private listeners = new Set<EventListener>();
   private statusListeners = new Set<StatusListener>();
   private transportListeners = new Set<TransportListener>();
@@ -276,9 +287,231 @@ class WerewolfRealtimeClient {
     }, WS_PING_INTERVAL_MS);
   }
 
-  private getWsUrl(): string {
+  private getActiveRoomSocket(code: string): WebSocket | null {
+    if (this.roomWs && this.roomWsCode === code) return this.roomWs;
+    // Allow isolated voice/test callers that never opened a room connection to use the base socket.
+    if (!this.roomWs && !this.activeRoomJoin) return this.ws;
+    return null;
+  }
+
+  private getWsUrl(roomCode?: string): string {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${protocol}//${window.location.host}/ws`;
+    const base = `${protocol}//${window.location.host}/ws`;
+    return roomCode ? `${base}?room=${encodeURIComponent(roomCode)}` : base;
+  }
+
+  private clearRoomTimers() {
+    if (typeof window === 'undefined') return;
+    if (this.roomOpenTimer !== null) {
+      window.clearTimeout(this.roomOpenTimer);
+      this.roomOpenTimer = null;
+    }
+    if (this.roomPingTimer !== null) {
+      window.clearInterval(this.roomPingTimer);
+      this.roomPingTimer = null;
+    }
+    if (this.roomReconnectTimer !== null) {
+      window.clearTimeout(this.roomReconnectTimer);
+      this.roomReconnectTimer = null;
+    }
+    if (this.roomLeaveCloseTimer !== null) {
+      window.clearTimeout(this.roomLeaveCloseTimer);
+      this.roomLeaveCloseTimer = null;
+    }
+  }
+
+  private closeRoomSocket(resetState = true) {
+    this.clearRoomTimers();
+    if (this.roomWs) {
+      try {
+        this.roomWs.onopen = null;
+        this.roomWs.onmessage = null;
+        this.roomWs.onclose = null;
+        this.roomWs.onerror = null;
+        this.roomWs.close();
+      } catch {
+        // ignore
+      }
+      this.roomWs = null;
+    }
+    if (resetState) {
+      this.roomWsCode = null;
+      this.roomPendingQueue = [];
+      this.roomHasConnectedOnce = false;
+      this.roomReconnectAttempt = 0;
+      this.roomReconnectFailures = 0;
+    }
+  }
+
+  private startRoomPingTimer(socket: WebSocket) {
+    if (typeof window === 'undefined') return;
+    if (this.roomPingTimer !== null) {
+      window.clearInterval(this.roomPingTimer);
+      this.roomPingTimer = null;
+    }
+    this.roomPingTimer = window.setInterval(() => {
+      if (this.roomWs === socket && socket.readyState === WebSocket.OPEN) {
+        if (Date.now() - this.roomLastInboundAt > 2 * WS_PING_INTERVAL_MS) {
+          socket.close();
+          return;
+        }
+        socket.send(JSON.stringify({ type: 'ping' }));
+      } else if (this.roomPingTimer !== null) {
+        window.clearInterval(this.roomPingTimer);
+        this.roomPingTimer = null;
+      }
+    }, WS_PING_INTERVAL_MS);
+  }
+
+  private ensureRoomSocket(rawCode: string, replayIfReconnect = false) {
+    const code = normalizeClientCode(rawCode);
+    if (!code || typeof window === 'undefined' || this.transportMode === 'http') return;
+    if (typeof WebSocket === 'undefined') {
+      this.switchToHttpTransport();
+      return;
+    }
+    if (this.roomLeaveCloseTimer !== null) {
+      window.clearTimeout(this.roomLeaveCloseTimer);
+      this.roomLeaveCloseTimer = null;
+    }
+    if (this.roomWs && this.roomWsCode === code) {
+      if (
+        this.roomWs.readyState === WebSocket.OPEN ||
+        this.roomWs.readyState === WebSocket.CONNECTING
+      ) {
+        return;
+      }
+    }
+    if (this.roomWs && this.roomWsCode !== code) {
+      this.closeRoomSocket();
+    }
+
+    this.roomWsCode = code;
+    try {
+      const socket = new WebSocket(this.getWsUrl(code));
+      this.roomWs = socket;
+      const flags = { serverFullNotified: false };
+
+      if (!this.roomHasConnectedOnce) {
+        this.roomOpenTimer = window.setTimeout(() => {
+          this.roomOpenTimer = null;
+          if (
+            this.roomWs === socket &&
+            !this.roomHasConnectedOnce &&
+            !flags.serverFullNotified &&
+            socket.readyState !== WebSocket.OPEN
+          ) {
+            this.switchToHttpTransport();
+          }
+        }, WS_INITIAL_HANDSHAKE_TIMEOUT_MS);
+      }
+
+      socket.onopen = () => {
+        if (this.roomWs !== socket) return;
+        if (this.roomOpenTimer !== null) {
+          window.clearTimeout(this.roomOpenTimer);
+          this.roomOpenTimer = null;
+        }
+        const isReconnect = this.roomHasConnectedOnce || replayIfReconnect;
+        this.roomHasConnectedOnce = true;
+        this.roomReconnectFailures = 0;
+        this.roomReconnectAttempt = 0;
+        this.roomLastInboundAt = Date.now();
+        this.startRoomPingTimer(socket);
+        if (isReconnect && this.activeRoomJoin && normalizeClientCode(this.activeRoomJoin.code) === code) {
+          this.lastRoomVersion = 0;
+          const secret = this.getPlayerSecret(code, this.activeRoomJoin.user.id);
+          socket.send(
+            JSON.stringify({
+              type: 'room:join',
+              ...this.activeRoomJoin,
+              createIfMissing: false,
+              isReconnect: true,
+              ...(secret ? { playerSecret: secret } : {}),
+            })
+          );
+          if (this.activeVoiceChannel && normalizeClientCode(this.activeVoiceChannel.code) === code) {
+            socket.send(
+              JSON.stringify({
+                type: 'room:voice_join',
+                code,
+                channel: this.activeVoiceChannel.channel,
+              })
+            );
+          }
+        }
+        while (this.roomPendingQueue.length > 0 && socket.readyState === WebSocket.OPEN) {
+          const item = this.roomPendingQueue.shift();
+          if (item) socket.send(JSON.stringify(item));
+        }
+      };
+
+      socket.onmessage = (evt) => {
+        if (this.roomWs !== socket) return;
+        this.roomLastInboundAt = Date.now();
+        this.handleInboundWsRaw(String(evt.data), flags);
+      };
+
+      socket.onclose = (closeEvt) => {
+        if (this.roomWs !== socket) return;
+        if (this.roomOpenTimer !== null) {
+          window.clearTimeout(this.roomOpenTimer);
+          this.roomOpenTimer = null;
+        }
+        this.roomWs = null;
+        if (this.roomPingTimer !== null) {
+          window.clearInterval(this.roomPingTimer);
+          this.roomPingTimer = null;
+        }
+        if (closeEvt.code === 4001 || flags.serverFullNotified) {
+          if (!flags.serverFullNotified) {
+            this.emit({ type: 'error', code: 'SERVER_FULL', message: this.msg('full') });
+          }
+          return;
+        }
+        if (!this.activeRoomJoin || normalizeClientCode(this.activeRoomJoin.code) !== code) return;
+        if (!this.roomHasConnectedOnce) {
+          this.roomReconnectFailures += 1;
+          if (this.roomReconnectFailures >= 2) {
+            this.switchToHttpTransport();
+            return;
+          }
+          if (this.listeners.size > 0 && this.roomReconnectTimer === null) {
+            this.roomReconnectTimer = window.setTimeout(() => {
+              this.roomReconnectTimer = null;
+              if (this.activeRoomJoin && this.transportMode === 'ws') {
+                this.ensureRoomSocket(code, false);
+              }
+            }, WS_INITIAL_RETRY_MS);
+          }
+          return;
+        }
+        this.roomReconnectFailures += 1;
+        if (this.roomReconnectFailures >= 5) {
+          this.switchToHttpTransport();
+          return;
+        }
+        if (this.listeners.size > 0 && this.roomReconnectTimer === null && this.transportMode === 'ws') {
+          const delay = Math.min(8000, 600 * Math.pow(1.6, this.roomReconnectAttempt)) * (0.7 + Math.random() * 0.6);
+          this.roomReconnectAttempt += 1;
+          this.roomReconnectTimer = window.setTimeout(() => {
+            this.roomReconnectTimer = null;
+            if (this.activeRoomJoin && this.transportMode === 'ws') {
+              this.ensureRoomSocket(code, true);
+            }
+          }, delay);
+        }
+      };
+
+      socket.onerror = () => {
+        // Wait for onclose
+      };
+    } catch {
+      if (this.transportMode === 'ws' && this.activeRoomJoin) {
+        this.roomReconnectFailures += 1;
+        if (this.roomReconnectFailures >= 2) this.switchToHttpTransport();
+      }
+    }
   }
 
   private clearWsUpgradeProbe() {
@@ -337,35 +570,8 @@ class WerewolfRealtimeClient {
       );
     }
     if (replayActiveSubs) {
-      if (this.activeRoomJoin && socket.readyState === WebSocket.OPEN) {
-        // A restarted server may restart room versions from a lower number; accept them again.
-        this.lastRoomVersion = 0;
-        const secret = this.getPlayerSecret(
-          this.activeRoomJoin.code,
-          this.activeRoomJoin.user.id
-        );
-        // Always reconnect with createIfMissing: false & isReconnect: true so a cancelled room returns room:closed!
-        socket.send(
-          JSON.stringify({
-            type: 'room:join',
-            ...this.activeRoomJoin,
-            createIfMissing: false,
-            isReconnect: true,
-            ...(secret ? { playerSecret: secret } : {}),
-          })
-        );
-      }
       if (this.activeGmSub && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify(this.toGmWsPayload(this.activeGmSub)));
-      }
-      if (this.activeVoiceChannel && socket.readyState === WebSocket.OPEN) {
-        socket.send(
-          JSON.stringify({
-            type: 'room:voice_join',
-            code: this.activeVoiceChannel.code,
-            channel: this.activeVoiceChannel.channel,
-          })
-        );
       }
     }
     while (this.pendingQueue.length > 0 && socket.readyState === WebSocket.OPEN) {
@@ -374,48 +580,66 @@ class WerewolfRealtimeClient {
     }
   }
 
+  private handleInboundWsRaw(raw: string, flags: { serverFullNotified: boolean }) {
+    let data: ServerWsEvent;
+    try {
+      data = JSON.parse(raw) as ServerWsEvent;
+    } catch {
+      return; // ignore malformed frames
+    }
+    if ((data as { type?: string }).type === 'pong') return;
+    try {
+      if (data.type === 'room:joined') {
+        const uid = data.userId || this.activeRoomJoin?.user.id;
+        if (uid && data.playerSecret) {
+          this.setPlayerSecret(data.code, uid, data.playerSecret);
+        }
+      } else if (data.type === 'room:state') {
+        if (typeof data.room.version === 'number') {
+          this.lastRoomVersion = Math.max(this.lastRoomVersion, data.room.version);
+        }
+        if (data.room.lastHostChange) {
+          this.lastHostChangeTsByCode.set(data.room.code, data.room.lastHostChange.timestamp);
+        }
+      } else if (data.type === 'room:host_changed') {
+        this.lastHostChangeTsByCode.set(data.code, data.timestamp);
+      } else if (data.type === 'room:kicked') {
+        if (
+          this.activeRoomJoin &&
+          normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(data.code) &&
+          data.targetId === this.activeRoomJoin.user.id
+        ) {
+          this.activeRoomJoin = null;
+          this.activeVoiceChannel = null;
+          this.stopRoomHttpPolling();
+          this.closeRoomSocket();
+          this.requestRoomList();
+        }
+      } else if (data.type === 'room:closed') {
+        if (
+          this.activeRoomJoin &&
+          normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(data.code)
+        ) {
+          this.activeRoomJoin = null;
+          this.activeVoiceChannel = null;
+          this.stopRoomHttpPolling();
+          this.closeRoomSocket();
+          this.requestRoomList();
+        }
+        this.launchedMatchIds.delete(normalizeClientCode(data.code));
+      } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
+        flags.serverFullNotified = true;
+      }
+    } catch (err) {
+      console.error('[realtimeClient] message handler error', err);
+    }
+    this.emit(data);
+  }
+
   private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
     socket.onmessage = (evt) => {
       this.lastInboundAt = Date.now();
-      let data: ServerWsEvent;
-      try {
-        data = JSON.parse(String(evt.data)) as ServerWsEvent;
-      } catch {
-        return; // ignore malformed frames
-      }
-      if ((data as { type?: string }).type === 'pong') return;
-      try {
-        if (data.type === 'room:joined') {
-          const uid = data.userId || this.activeRoomJoin?.user.id;
-          if (uid && data.playerSecret) {
-            this.setPlayerSecret(data.code, uid, data.playerSecret);
-          }
-        } else if (data.type === 'room:state') {
-          if (typeof data.room.version === 'number') {
-            this.lastRoomVersion = Math.max(this.lastRoomVersion, data.room.version);
-          }
-          if (data.room.lastHostChange) {
-            this.lastHostChangeTsByCode.set(data.room.code, data.room.lastHostChange.timestamp);
-          }
-        } else if (data.type === 'room:host_changed') {
-          this.lastHostChangeTsByCode.set(data.code, data.timestamp);
-        } else if (data.type === 'room:closed') {
-          if (
-            this.activeRoomJoin &&
-            normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(data.code)
-          ) {
-            this.activeRoomJoin = null;
-            this.activeVoiceChannel = null;
-            this.stopRoomHttpPolling();
-          }
-          this.launchedMatchIds.delete(normalizeClientCode(data.code));
-        } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
-          flags.serverFullNotified = true;
-        }
-      } catch (err) {
-        console.error('[realtimeClient] message handler error', err);
-      }
-      this.emit(data);
+      this.handleInboundWsRaw(String(evt.data), flags);
     };
 
     socket.onclose = (closeEvt) => {
@@ -546,6 +770,9 @@ class WerewolfRealtimeClient {
         this.sendPresenceAndReplay(probe, true);
         this.setTransportMode('ws');
         this.setStatus('connected');
+        if (this.activeRoomJoin) {
+          this.ensureRoomSocket(this.activeRoomJoin.code, true);
+        }
       };
 
       probe.onclose = (closeEvt) => {
@@ -576,6 +803,7 @@ class WerewolfRealtimeClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.closeRoomSocket();
     if (this.ws) {
       try {
         this.ws.onopen = null;
@@ -594,7 +822,10 @@ class WerewolfRealtimeClient {
     this.bindVisibilityListener();
 
     // Drain any queued messages over HTTP cleanly
-    const queued = this.pendingQueue.splice(0, this.pendingQueue.length);
+    const queued = [
+      ...this.pendingQueue.splice(0, this.pendingQueue.length),
+      ...this.roomPendingQueue.splice(0, this.roomPendingQueue.length),
+    ];
     let replayedJoin = false;
     let replayedGm = false;
     for (const payload of queued) {
@@ -740,6 +971,10 @@ class WerewolfRealtimeClient {
     }
     this.setStatus('disconnected');
     this.connect();
+    if (this.activeRoomJoin) {
+      this.closeRoomSocket(false);
+      this.ensureRoomSocket(this.activeRoomJoin.code, true);
+    }
   }
 
   subscribe(listener: EventListener): () => void {
@@ -752,6 +987,7 @@ class WerewolfRealtimeClient {
         this.stopGmHttpPolling();
         this.clearWsPingTimer();
         this.clearWsUpgradeProbe();
+        this.closeRoomSocket();
       }
     };
   }
@@ -1267,6 +1503,25 @@ class WerewolfRealtimeClient {
       this.dispatchHttpPayload(payload);
       return;
     }
+    const type = String(payload.type || '');
+    const isRoomTarget =
+      (type.startsWith('room:') && type !== 'room:list') || type === 'friend:invite';
+    if (isRoomTarget) {
+      const targetCode = normalizeClientCode(String(payload.code || payload.roomCode || this.activeRoomJoin?.code || this.roomWsCode || ''));
+      if (!targetCode) return;
+      if (type === 'room:join') {
+        this.ensureRoomSocket(targetCode, false);
+      } else if (!this.roomWs && this.activeRoomJoin && normalizeClientCode(this.activeRoomJoin.code) === targetCode) {
+        this.ensureRoomSocket(targetCode, true);
+      }
+      if (this.roomWs && this.roomWsCode === targetCode && this.roomWs.readyState === WebSocket.OPEN) {
+        this.roomWs.send(JSON.stringify(payload));
+      } else {
+        if (this.roomPendingQueue.length > 30) this.roomPendingQueue.shift();
+        this.roomPendingQueue.push(payload);
+      }
+      return;
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
     } else {
@@ -1311,9 +1566,19 @@ class WerewolfRealtimeClient {
       this.activeVoiceChannel = null;
       this.stopRoomHttpPolling();
     }
-    this.launchedMatchIds.delete(normalizeClientCode(code));
-    this.lastHostChangeTsByCode.delete(normalizeClientCode(code));
-    this.send({ type: 'room:leave', code, userId });
+    const cleanCode = normalizeClientCode(code);
+    this.launchedMatchIds.delete(cleanCode);
+    this.lastHostChangeTsByCode.delete(cleanCode);
+    this.send({ type: 'room:leave', code: cleanCode, userId });
+    if (this.transportMode === 'ws' && this.roomWs && this.roomWsCode === cleanCode && typeof window !== 'undefined') {
+      const leavingSock = this.roomWs;
+      this.roomLeaveCloseTimer = window.setTimeout(() => {
+        if (this.roomWs === leavingSock && (!this.activeRoomJoin || normalizeClientCode(this.activeRoomJoin.code) !== cleanCode)) {
+          this.closeRoomSocket();
+        }
+      }, 120);
+      this.requestRoomList();
+    }
   }
 
   kickParticipant(code: string, requesterId: string, targetId: string) {
@@ -1410,8 +1675,9 @@ class WerewolfRealtimeClient {
     if (!cleanCode) return;
     // shortcut: poses only sync over WS; HTTP/Netlify cannot persist them, re-add when backend moves to an always-on server.
     if (this.transportMode !== 'ws') return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'room:pose', code: cleanCode, pose }));
+    const sock = this.getActiveRoomSocket(cleanCode);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify({ type: 'room:pose', code: cleanCode, pose }));
     }
   }
 
@@ -1467,8 +1733,9 @@ class WerewolfRealtimeClient {
     if (!cleanCode) return;
     this.activeVoiceChannel = { code: cleanCode, channel };
     if (this.transportMode !== 'ws') return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'room:voice_join', code: cleanCode, channel }));
+    const sock = this.getActiveRoomSocket(cleanCode);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify({ type: 'room:voice_join', code: cleanCode, channel }));
     }
   }
 
@@ -1476,17 +1743,19 @@ class WerewolfRealtimeClient {
     const cleanCode = normalizeClientCode(code);
     this.activeVoiceChannel = null;
     if (!cleanCode || this.transportMode !== 'ws') return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'room:voice_leave', code: cleanCode }));
+    const sock = this.getActiveRoomSocket(cleanCode);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify({ type: 'room:voice_leave', code: cleanCode }));
     }
   }
 
-  private sendWsIfConnected(payload: Record<string, unknown>): boolean {
+  private sendWsIfConnected(code: string, payload: Record<string, unknown>): boolean {
     if (this.transportMode !== 'ws' || this.status !== 'connected') {
       return false;
     }
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
+    const sock = this.getActiveRoomSocket(code);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify(payload));
       return true;
     }
     return false;
@@ -1495,7 +1764,7 @@ class WerewolfRealtimeClient {
   requestVoiceIce(code: string): boolean {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode) return false;
-    return this.sendWsIfConnected({ type: 'room:voice_ice', code: cleanCode });
+    return this.sendWsIfConnected(cleanCode, { type: 'room:voice_ice', code: cleanCode });
   }
 
   sendSfuOp(
@@ -1510,7 +1779,7 @@ class WerewolfRealtimeClient {
   ): boolean {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode) return false;
-    return this.sendWsIfConnected({ type: 'room:sfu', code: cleanCode, ...payload });
+    return this.sendWsIfConnected(cleanCode, { type: 'room:sfu', code: cleanCode, ...payload });
   }
 
   sendVoiceSignal(
@@ -1525,8 +1794,9 @@ class WerewolfRealtimeClient {
   ) {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode || !targetUserId || this.transportMode !== 'ws') return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(
+    const sock = this.getActiveRoomSocket(cleanCode);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(
         JSON.stringify({
           type: 'room:voice_signal',
           code: cleanCode,

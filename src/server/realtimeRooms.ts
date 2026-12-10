@@ -658,7 +658,7 @@ export class RealtimeRoomManager {
       const s = this.getOpenRoomSummary(code);
       if (s) summaries.push(s);
     }
-    return summaries.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24);
+    return mergeOpenRoomSummaries(summaries);
   }
 
   createOrJoinRoom(
@@ -1667,4 +1667,16 @@ export class RealtimeRoomManager {
       matchRoles: room.matchRoles ? { ...room.matchRoles } : undefined,
     };
   }
+}
+
+export function mergeOpenRoomSummaries(
+  primary: OpenRoomSummary[],
+  secondary: OpenRoomSummary[] = []
+): OpenRoomSummary[] {
+  const byCode = new Map<string, OpenRoomSummary>();
+  for (const r of [...secondary, ...primary]) {
+    const prev = byCode.get(r.code);
+    if (!prev || r.updatedAt >= prev.updatedAt) byCode.set(r.code, r);
+  }
+  return Array.from(byCode.values()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24);
 }
