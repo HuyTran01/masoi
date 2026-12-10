@@ -6658,7 +6658,7 @@ export default function App() {
 
                     {/* Cupid Lover Partner Badge (for Lovers OR Cupid's linked pair) */}
                     {me.loverId ? (
-                      <span className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap">
+                      <span className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap max-w-[42vw] sm:max-w-none truncate">
                         💘 {players.find((p) => p.id === me.loverId)?.name || t.loverLabel}
                       </span>
                     ) : me.roleId === 'cupid' && cupidLovers?.[0] && cupidLovers?.[1] ? (
@@ -7216,7 +7216,9 @@ export default function App() {
                           </span>
                         </div>
                         <p className="whitespace-pre-line">
-                          {msg.isSystem ? stripMarkdownAsterisks(msg.text) : msg.text}
+                          {msg.isSystem
+                            ? stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')
+                            : msg.text}
                         </p>
                       </div>
                     ))}

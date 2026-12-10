@@ -4665,6 +4665,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       heartHalfGeo.dispose();
       brokenHeartMat.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // free the GL context now; browsers cap live contexts
+      renderer.domElement.remove();
     };
   }, []);
 

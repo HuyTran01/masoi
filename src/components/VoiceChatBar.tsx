@@ -64,9 +64,9 @@ const VOICE_I18N: Record<
   }
 > = {
   vi: {
-    dayChannel: '🎙️ Mic Local / Thoại Nhanh',
-    wolfChannel: '🐺 Mic Local / Thoại Nhanh (Đàn Sói)',
-    nightAwakeChannel: '🔮 Mic Local / Thoại Nhanh (Đêm)',
+    dayChannel: '🎙️ Mic / Thoại Nhanh',
+    wolfChannel: '🐺 Mic / Thoại Nhanh (Đàn Sói)',
+    nightAwakeChannel: '🔮 Mic / Thoại Nhanh (Đêm)',
     ghostChannel: '👻 Kênh Voice Hồn Ma (Riêng)',
     micOnBtn: 'Mic BẬT',
     micOffBtn: 'Bật Mic',

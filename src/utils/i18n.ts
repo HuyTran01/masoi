@@ -302,6 +302,7 @@ export interface UITranslationSchema {
   youVotedAbstain: string;
   yourVotePrefix: string;
   selectSuspectHint: string;
+  ghostWatchingHint: string;
   changeVoteBtn: string;
   finishBtn: string;
   holdFireBtn: string;
@@ -492,7 +493,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     rulesShort: 'Luật',
     closeEsc: 'Đóng [Esc]',
     backToTitleEsc: 'Về Sảnh Chính [Esc]',
-    drawerChatTitle: 'Kênh Trò Chuyện Làng & Khu Vực Ma (Anti-Cheat)',
+    drawerChatTitle: 'Kênh Trò Chuyện Làng & Khu Vực Ma (Chống Gian Lận)',
     drawerGMTitle: 'Trợ Lý Quản Trò Bàn Chơi Thực Tế',
     drawerCardsTitle: 'Phát Thẻ Bài Bí Mật Qua Điện Thoại',
     drawerLeaderboardTitle: 'Bảng Xếp Hạng Cao Thủ Ma Sói',
@@ -730,6 +731,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     youVotedAbstain: '🔥 Bạn chọn Phiếu Trắng (Lửa Trại)',
     yourVotePrefix: 'Bạn bầu:',
     selectSuspectHint: 'Chọn 1 nghi phạm hoặc bấm Lửa Trại để bỏ phiếu trắng!',
+    ghostWatchingHint: '👻 Hồn Ma đang theo dõi buổi biểu quyết',
     changeVoteBtn: 'Đổi phiếu',
     finishBtn: 'Kết Thúc',
     holdFireBtn: 'Giữ súng (Không bắn)',
@@ -1155,6 +1157,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     youVotedAbstain: '🔥 You voted Campfire Abstain',
     yourVotePrefix: 'Your vote:',
     selectSuspectHint: 'Select 1 suspect or click the Campfire to abstain!',
+    ghostWatchingHint: '👻 Ghost spectating the vote',
     changeVoteBtn: 'Change',
     finishBtn: 'Finish',
     holdFireBtn: 'Hold Fire (No Shot)',

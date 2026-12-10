@@ -106,8 +106,15 @@ const GM_POLL_MS = 1500;
 const WS_PING_INTERVAL_MS = 25_000;
 const SERVER_FULL_RECONNECT_MS = 60_000;
 const HTTP_QUOTA_BACKOFF_MS = 30_000;
-const SERVER_FULL_DEFAULT_MESSAGE = 'Máy chủ đầy (tối đa 60 người), thử lại sau ít phút.';
-const QUOTA_EXCEEDED_MESSAGE = 'Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.';
+const MSG = {
+  full: ['Máy chủ đầy (tối đa 60 người), thử lại sau ít phút.', 'Server is full (60 players max), try again in a few minutes.'],
+  quota: ['Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.', 'The free server quota is used up for today, try again later.'],
+  join: ['Không thể tham gia phòng.', 'Could not join the room.'],
+  conn: ['Lỗi kết nối máy chủ phòng chơi.', 'Room server connection error.'],
+  kicked: ['Chủ phòng đã mời bạn ra khỏi phòng.', 'The host removed you from the room.'],
+  closed: ['Phòng đã bị hủy vì không còn người chơi nào.', 'The room was closed because no players remain.'],
+  send: ['Không thể gửi thao tác đến máy chủ.', 'Could not send the action to the server.'],
+} as const;
 const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
 const WS_INITIAL_RETRY_MS = 1500;
 const WS_UPGRADE_DELAYS_MS = [5000, 15_000, 30_000] as const;
@@ -143,6 +150,10 @@ function saveCachedPlayerSecret(code: string, userId: string, secret: string): v
 }
 
 class WerewolfRealtimeClient {
+  private msg(k: keyof typeof MSG): string {
+    return MSG[k][this.activeRoomJoin?.lang === 'en' ? 1 : 0];
+  }
+
   private ws: WebSocket | null = null;
   private listeners = new Set<EventListener>();
   private statusListeners = new Set<StatusListener>();
@@ -315,6 +326,8 @@ class WerewolfRealtimeClient {
     }
     if (replayActiveSubs) {
       if (this.activeRoomJoin && socket.readyState === WebSocket.OPEN) {
+        // A restarted server may restart room versions from a lower number; accept them again.
+        this.lastRoomVersion = 0;
         const secret = this.getPlayerSecret(
           this.activeRoomJoin.code,
           this.activeRoomJoin.user.id
@@ -397,7 +410,7 @@ class WerewolfRealtimeClient {
           this.emit({
             type: 'error',
             code: 'SERVER_FULL',
-            message: SERVER_FULL_DEFAULT_MESSAGE,
+            message: this.msg('full'),
           });
         }
         this.setStatus('disconnected');
@@ -760,7 +773,7 @@ class WerewolfRealtimeClient {
         this.emit({
           type: 'error',
           code: 'QUOTA_EXCEEDED',
-          message: QUOTA_EXCEEDED_MESSAGE,
+          message: this.msg('quota'),
         });
       }
       return true;
@@ -802,6 +815,13 @@ class WerewolfRealtimeClient {
   }) {
     const room = data.room;
     if (!room) return;
+    // A late poll for a previous room must not poison lastRoomVersion of the current one.
+    if (
+      this.activeRoomJoin &&
+      normalizeClientCode(room.code) !== normalizeClientCode(this.activeRoomJoin.code)
+    ) {
+      return;
+    }
     if (typeof room.version === 'number' && room.version > 0 && room.version < this.lastRoomVersion) {
       return;
     }
@@ -861,6 +881,7 @@ class WerewolfRealtimeClient {
 
     for (const ev of data.recentProps || []) {
       if (!this.seenPropIds.has(ev.id)) {
+        if (this.seenPropIds.size > 500) this.seenPropIds.clear();
         this.seenPropIds.add(ev.id);
         this.emit({ type: 'room:prop', code: room.code, event: ev });
       }
@@ -890,7 +911,7 @@ class WerewolfRealtimeClient {
         if (this.handleHttpQuotaResponse(res.status)) return;
         const data = await res.json();
         if (!data?.ok) {
-          this.emit({ type: 'error', message: data?.error || 'Không thể tham gia phòng.' });
+          this.emit({ type: 'error', message: data?.error || this.msg('join') });
           return;
         }
         if (typeof data.playerSecret === 'string' && data.playerSecret) {
@@ -902,7 +923,7 @@ class WerewolfRealtimeClient {
         this.applyHttpRoomPayload(data);
         this.startRoomHttpPolling();
       } catch {
-        this.emit({ type: 'error', message: 'Lỗi kết nối máy chủ phòng chơi.' });
+        this.emit({ type: 'error', message: this.msg('conn') });
       }
     })();
 
@@ -941,7 +962,7 @@ class WerewolfRealtimeClient {
           type: 'room:kicked',
           code,
           targetId: userId,
-          reason: data.reason || 'Chủ phòng đã mời bạn ra khỏi phòng.',
+          reason: data.reason || this.msg('kicked'),
         });
         return;
       }
@@ -953,7 +974,7 @@ class WerewolfRealtimeClient {
           this.emit({
             type: 'room:closed',
             code,
-            reason: data?.error || 'Phòng đã bị hủy vì không còn người chơi nào.',
+            reason: data?.error || this.msg('closed'),
           });
         }
         return;
@@ -1005,7 +1026,7 @@ class WerewolfRealtimeClient {
           this.emit({
             type: 'room:closed',
             code,
-            reason: data?.error || 'Phòng đã bị hủy vì không còn người chơi nào.',
+            reason: data?.error || this.msg('closed'),
           });
           return;
         }
@@ -1024,7 +1045,7 @@ class WerewolfRealtimeClient {
       }
       this.applyHttpRoomPayload(data);
     } catch {
-      this.emit({ type: 'error', message: 'Không thể gửi thao tác đến máy chủ.' });
+      this.emit({ type: 'error', message: this.msg('send') });
     }
   }
 

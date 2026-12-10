@@ -199,7 +199,9 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 ? t.youVotedAbstain
                 : hasVoted && chosenName
                 ? `${t.yourVotePrefix} ${chosenName}${me.id === mayorId ? ' (👑 x2)' : ''}`
-                : t.selectSuspectHint}
+                : me.isAlive
+                ? t.selectSuspectHint
+                : t.ghostWatchingHint}
             </span>
           </div>
 

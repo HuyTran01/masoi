@@ -971,6 +971,22 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 data-testid="lobby-subtab-join"
                 onClick={() => {
                   sound.playCardFlip();
+                  // The auto-created empty room is useless once the host goes to join: drop it so it does not clutter the public list.
+                  const room = liveRoomRef.current;
+                  if (
+                    modeTab === 'online' &&
+                    room &&
+                    room.code === autoCreatedCodeRef.current &&
+                    room.hostId === currentUser.id &&
+                    room.participants.length === 1
+                  ) {
+                    leaveActiveOnlineRoomIfAny();
+                    setLiveRoom(null);
+                    liveRoomRef.current = null;
+                    const nextOnlineCode = generateRoomCode('ONL-');
+                    preservedCodesRef.current.online = nextOnlineCode;
+                    setCreatedRoomId(nextOnlineCode);
+                  }
                   setActionTab('join');
                   setJoinError('');
                   setLobbyNotice('');

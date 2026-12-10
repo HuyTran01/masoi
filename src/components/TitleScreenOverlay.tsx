@@ -245,13 +245,13 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
             }}
-            className="flex items-center gap-1.5 sm:gap-2 agrou-wood-panel hover:border-[#f5b82e] rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 cursor-pointer transition-colors min-w-0"
+            className="flex items-center gap-1.5 sm:gap-2 agrou-wood-panel hover:border-[#f5b82e] rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 cursor-pointer transition-colors shrink-0"
           >
             <span className="text-base sm:text-lg leading-none shrink-0">
               {currentHatMeta?.icon || currentUser.avatar}
             </span>
             <div className="text-left leading-tight min-w-0">
-              <div className="text-[11px] sm:text-xs font-extrabold text-[#f6ebd8] max-w-[88px] sm:max-w-none truncate">
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#f6ebd8] max-w-[64px] min-[420px]:max-w-[88px] sm:max-w-none truncate">
                 {currentUser.name}
               </div>
               <div className="text-[10px] font-mono text-[#f5b82e] whitespace-nowrap">
@@ -301,9 +301,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </span>
               <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
                 {onlineFriendCount > 0
-                  ? `${onlineFriendCount} on`
+                  ? `${onlineFriendCount} ${lang === 'vi' ? 'online' : 'on'}`
                   : totalOnlineCount > 0
-                  ? `${totalOnlineCount} on`
+                  ? `${totalOnlineCount} ${lang === 'vi' ? 'online' : 'on'}`
                   : '0'}
               </span>
               {pendingFriendRequestCount > 0 && (
