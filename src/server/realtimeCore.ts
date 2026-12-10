@@ -11,6 +11,8 @@ import {
   safeClientChatId,
   normalizeRoomCode,
   type RealtimeChatMessage,
+  type RealtimeEmoteEvent,
+  type RealtimeEmoteId,
   type RealtimePlayerPose,
   type RealtimePropEvent,
   RealtimeRoomManager,
@@ -148,6 +150,7 @@ export interface RealtimeCoreHandle {
   ready: Promise<void>;
 }
 
+const VALID_EMOTE_IDS = new Set<RealtimeEmoteId>(['wave', 'accuse', 'clap', 'laugh', 'panic', 'dance']);
 const VALID_PROP_TYPES = new Set<RealtimePropEvent['propType']>(['tomato', 'rose', 'egg', 'water']);
 const VALID_NIGHT_ACTIONS = new Set<OnlineNightActionType>([
   'wolf_bite',
@@ -1125,6 +1128,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         }
         if (kind === 'chat' && extra?.message) {
           broadcastChatToRoom(code, extra.message);
+          return;
+        }
+        if (kind === 'emote' && extra?.emoteEvent) {
+          broadcastToRoom(code, { type: 'room:emote', code, event: extra.emoteEvent });
           return;
         }
         if (kind === 'prop' && extra?.propEvent) {
@@ -2404,6 +2411,27 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
             broadcastToRoom(code, { type: 'room:prop', code, event: propEvent });
             scheduleSnapshotSave();
+            return;
+          }
+
+          if (type === 'room:emote') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta) return;
+            const ev = msg.event as RealtimeEmoteEvent | undefined;
+            if (!ev || !VALID_EMOTE_IDS.has(ev.emote)) return;
+            const res = roomManager.recordEmote(code, {
+              id: String(ev.id || `emote_${Date.now()}`).slice(0, 64),
+              playerId: meta.userId!, // never trust the client-supplied actor
+              emote: ev.emote,
+              timestamp: Date.now(),
+            });
+            if (!res.ok) {
+              sendJson(ws, { type: 'error', message: res.error });
+              return;
+            }
+            // Excludes the sender (already playing it locally); no snapshot save: nothing durable changed.
+            broadcastToRoom(code, { type: 'room:emote', code, event: res.event }, ws);
             return;
           }
 

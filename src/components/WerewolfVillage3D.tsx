@@ -2842,10 +2842,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             );
           } else {
             resetRemotePoseSmootherState(smoother.living);
-            seat.yOffset = THREE.MathUtils.damp(seat.yOffset, 0, 12, dt);
-            seat.isGrounded = true;
+            // Jump / crouch while still on the stool must be visible to everyone else too.
+            seat.yOffset = THREE.MathUtils.damp(seat.yOffset, remotePose.jumpOffset || 0, 14, dt);
+            seat.isGrounded = seat.yOffset < 0.04;
             seat.isSwimming = false;
-            seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, 0, 10, dt);
+            seat.crouchBlend = THREE.MathUtils.damp(seat.crouchBlend, remotePose.crouchBlend || 0, 12, dt);
             seat.currentPos.lerp(seat.homePos, 1 - Math.exp(-8 * simDt));
             if (seat.reactionTimer <= 0) {
               seat.bodyGroup.rotation.y = THREE.MathUtils.damp(seat.bodyGroup.rotation.y, 0, 7, dt);
@@ -3754,12 +3755,12 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             : seat.group.rotation.y + seat.bodyGroup.rotation.y;
           const poseStance: RealtimePlayerPose['stance'] = localIsGhost
             ? 'ghost'
-            : !st.isUserRoaming && distFromStool <= 0.22
-            ? 'seated'
             : seat.yOffset > 0.08
             ? 'jumping'
             : seat.crouchBlend > 0.25
             ? 'crouching'
+            : !st.isUserRoaming && distFromStool <= 0.22
+            ? 'seated'
             : moveSpeedRatio > 1.25
             ? 'sprinting'
             : moveSpeedRatio > 0.15

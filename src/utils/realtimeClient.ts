@@ -2,6 +2,7 @@ import type {
   OpenRoomSummary,
   RealtimeChatMessage,
   RealtimePlayerPose,
+  RealtimeEmoteEvent,
   RealtimePropEvent,
   RealtimeRoomState,
   RealtimeTimerConfig,
@@ -37,6 +38,7 @@ export type ServerWsEvent =
   | { type: 'room:match_state'; code: string; view: OnlinePlayerMatchView; serverNow: number }
   | { type: 'room:chat'; code: string; message: RealtimeChatMessage }
   | { type: 'room:prop'; code: string; event: RealtimePropEvent }
+  | { type: 'room:emote'; code: string; event: RealtimeEmoteEvent }
   | { type: 'room:votes'; code: string; votes: Record<string, string> }
   | { type: 'room:pose'; code: string; pose: RealtimePlayerPose }
   | { type: 'room:poses'; code: string; poses: Record<string, RealtimePlayerPose> }
@@ -209,6 +211,7 @@ class WerewolfRealtimeClient {
   private launchedMatchIds = new Map<string, number>();
   private seenChatIds = new Set<string>();
   private seenPropIds = new Set<string>();
+  private seenEmoteIds = new Set<string>();
   private lastVotesJson = '';
 
   private gmPollTimer: number | null = null;
@@ -1125,6 +1128,7 @@ class WerewolfRealtimeClient {
     room?: RealtimeRoomState | null;
     matchView?: OnlinePlayerMatchView | null;
     recentProps?: RealtimePropEvent[];
+    recentEmotes?: RealtimeEmoteEvent[];
     playerPoses?: Record<string, RealtimePlayerPose>;
     serverNow?: number;
   }) {
@@ -1202,6 +1206,15 @@ class WerewolfRealtimeClient {
         if (this.seenPropIds.size > 500) this.seenPropIds.clear();
         this.seenPropIds.add(ev.id);
         this.emit({ type: 'room:prop', code: room.code, event: ev });
+      }
+    }
+
+    for (const ev of data.recentEmotes || []) {
+      if (!this.seenEmoteIds.has(ev.id)) {
+        if (this.seenEmoteIds.size > 500) this.seenEmoteIds.clear();
+        this.seenEmoteIds.add(ev.id);
+        // Only fresh ones: replaying an old emote on every poll/join would make avatars dance again.
+        if (Date.now() - ev.timestamp < 4000) this.emit({ type: 'room:emote', code: room.code, event: ev });
       }
     }
 
@@ -1507,6 +1520,9 @@ class WerewolfRealtimeClient {
       case 'room:prop':
         void this.sendRoomActionHttp(code, 'prop', { event: payload.event });
         break;
+      case 'room:emote':
+        void this.sendRoomActionHttp(code, 'emote', { event: payload.event });
+        break;
       case 'room:vote':
         void this.sendRoomActionHttp(
           code,
@@ -1667,6 +1683,10 @@ class WerewolfRealtimeClient {
 
   sendProp(code: string, event: RealtimePropEvent) {
     this.send({ type: 'room:prop', code, event });
+  }
+
+  sendEmote(code: string, event: RealtimeEmoteEvent) {
+    this.send({ type: 'room:emote', code, event });
   }
 
   sendVote(code: string, voterId: string, targetId: string) {

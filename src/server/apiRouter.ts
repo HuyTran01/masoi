@@ -33,6 +33,7 @@ import {
   type RealtimePropEvent,
   RealtimeRoomManager,
   type StoredOnlineRoomSnapshot,
+  type RealtimeEmoteEvent,
 } from './realtimeRooms.ts';
 import {
   getSocialOverview,
@@ -61,11 +62,12 @@ import {
 export interface ApiRouterHooks {
   onRoomMutated?: (
     code: string,
-    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'votes' | 'deleted',
+    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted',
     extra?: {
       kickedId?: string;
       message?: RealtimeChatMessage;
       propEvent?: RealtimePropEvent;
+      emoteEvent?: RealtimeEmoteEvent;
       votes?: Record<string, string>;
       hostChanged?: HostChangeInfo;
       closedReason?: string;
@@ -123,6 +125,7 @@ interface NightActionShard {
   updatedAt: number;
 }
 
+const VALID_EMOTE_IDS = new Set(['wave', 'accuse', 'clap', 'laugh', 'panic', 'dance']);
 const VALID_PROP_TYPES = new Set<RealtimePropEvent['propType']>(['tomato', 'rose', 'egg', 'water']);
 const VALID_NIGHT_ACTIONS = new Set<OnlineNightActionType>([
   'wolf_bite',
@@ -1651,7 +1654,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           return jsonResponse({ ok: true, pose: res.pose, serverNow: now });
         }
 
-        let hookKind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'votes' = 'state';
+        let hookKind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' = 'state';
         let hookExtra: Parameters<NonNullable<ApiRouterHooks['onRoomMutated']>>[2];
         let eloUpdates: EloUpdateEntry[] | undefined;
 
@@ -1730,6 +1733,20 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (!res.ok) return jsonResponse(res, 403);
           hookKind = 'prop';
           hookExtra = { propEvent };
+        } else if (action === 'emote') {
+          const ev = (body.event && typeof body.event === 'object' ? body.event : {}) as Partial<RealtimeEmoteEvent>;
+          if (!ev.emote || !VALID_EMOTE_IDS.has(ev.emote)) {
+            return jsonResponse({ ok: false, error: 'Biểu cảm không hợp lệ.' }, 400);
+          }
+          const res = mgr.recordEmote(code, {
+            id: String(ev.id || `emote_${now}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 64),
+            playerId: userId,
+            emote: ev.emote,
+            timestamp: now,
+          });
+          if (!res.ok) return jsonResponse(res, 403);
+          hookKind = 'emote';
+          hookExtra = { emoteEvent: res.event };
         } else if (action === 'vote') {
           const targetId = String(body.targetId ?? '').trim().slice(0, 64);
           const res = mgr.castVote(code, userId, targetId, now);
@@ -1853,6 +1870,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           room: mgr.getSanitizedRoomForUser(code, userId),
           matchView: mgr.getMatchViewForUser(code, userId, now),
           recentProps: mgr.getRecentProps(code),
+          recentEmotes: mgr.getRecentEmotes(code),
           serverNow: now,
         });
       }

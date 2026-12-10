@@ -63,6 +63,15 @@ export interface RealtimePropEvent {
   timestamp: number;
 }
 
+export type RealtimeEmoteId = 'wave' | 'accuse' | 'clap' | 'laugh' | 'panic' | 'dance';
+
+export interface RealtimeEmoteEvent {
+  id: string;
+  playerId: string;
+  emote: RealtimeEmoteId;
+  timestamp: number;
+}
+
 export type RealtimePoseStance =
   | 'seated'
   | 'standing'
@@ -193,6 +202,8 @@ export class RealtimeRoomManager {
   private playerSecrets = new Map<string, Map<string, string>>();
   private kickedSecrets = new Map<string, Map<string, string>>();
   private recentProps = new Map<string, RealtimePropEvent[]>();
+  // Emotes are 3.6s visual-only effects like poses: RAM only, never touch the room (no version bump, no snapshot write).
+  private recentEmotes = new Map<string, RealtimeEmoteEvent[]>();
   private playerPoses = new Map<string, Map<string, RealtimePlayerPose>>();
   private pendingHostTransfers = new Map<string, { disconnectedHostId: string; transferAt: number }>();
   private hostDisconnectGraceMs: number;
@@ -293,6 +304,7 @@ export class RealtimeRoomManager {
     this.playerSecrets.delete(code);
     this.kickedSecrets.delete(code);
     this.recentProps.delete(code);
+    this.recentEmotes.delete(code);
     this.playerPoses.delete(code);
     this.pendingHostTransfers.delete(code);
   }
@@ -1550,6 +1562,38 @@ export class RealtimeRoomManager {
     }
     this.touchRoom(room);
     return { ok: true, event };
+  }
+
+  recordEmote(
+    rawCode: string,
+    event: RealtimeEmoteEvent
+  ): { ok: true; event: RealtimeEmoteEvent } | { ok: false; error: string } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Phòng không tồn tại.' };
+    if (!room.participants.some((p) => !p.isBot && p.id === event.playerId)) {
+      return { ok: false, error: 'Người chơi không có trong phòng.' };
+    }
+    const match = this.matchStates.get(code);
+    if (room.status === 'in_match' && match && match.phase !== 'game_over') {
+      // Anti-leak: living players sleep at night (an emote would reveal who is awake); ghosts never interact with the living.
+      if (match.phase === 'night') return { ok: false, error: 'Ban đêm không thể dùng biểu cảm 3D.' };
+      const sender = match.players.find((p) => p.id === event.playerId);
+      if (!sender?.isAlive) return { ok: false, error: 'Hồn Ma không thể dùng biểu cảm 3D.' };
+    }
+    const list = this.recentEmotes.get(code) ?? [];
+    const nowMs = Date.now();
+    if (list.some((e) => e.id === event.id)) return { ok: true, event };
+    const burst = list.filter((e) => e.playerId === event.playerId && nowMs - e.timestamp < PROP_WINDOW_MS).length;
+    if (burst >= PROP_BURST) return { ok: false, error: 'Bạn dùng biểu cảm quá nhanh, chờ một chút nhé.' };
+    list.push({ ...event, timestamp: nowMs });
+    this.recentEmotes.set(code, list.slice(-16));
+    return { ok: true, event };
+  }
+
+  getRecentEmotes(rawCode: string): RealtimeEmoteEvent[] {
+    const code = normalizeRoomCode(rawCode);
+    return (this.recentEmotes.get(code) || []).map((e) => ({ ...e }));
   }
 
   getRecentProps(rawCode: string): RealtimePropEvent[] {

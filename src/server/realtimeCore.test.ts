@@ -1341,3 +1341,59 @@ test('SFU upstream 404 (idle session reaped) drops the stored session and tells 
     globalThis.fetch = origFetch;
   }
 });
+
+test('room:emote reaches other players for all 6 emotes, forces the real actor, rate-limits, writes no snapshot, and obeys anti-leak rules', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const mk = async (id: string, ip: string) => {
+    const m = makeMockSocket();
+    const h = core.onConnection(m.sock, ip);
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'EMO1', user: { id, name: id } }));
+    return { ...m, h, id };
+  };
+  const a = await mk('ua', '1.1.1.1');
+  const b = await mk('ub', '1.1.1.2');
+  await core.flushSnapshotsNow();
+  const emote = (c: typeof a, name: string, id: string, playerId = c.id) =>
+    c.h.onMessage(JSON.stringify({ type: 'room:emote', code: 'EMO1', event: { id, playerId, emote: name } }));
+
+  // 6 emotes, spaced by a fresh socket-less manager window: use distinct senders to stay under the burst cap
+  for (const [i, name] of (['wave', 'accuse', 'clap', 'laugh', 'panic', 'dance'] as const).entries()) {
+    const sender = i % 2 === 0 ? a : b;
+    const receiver = i % 2 === 0 ? b : a;
+    await emote(sender, name, `e_${name}`);
+    const got = receiver.sent.find((m) => m.type === 'room:emote' && (m.event as { id: string }).id === `e_${name}`);
+    assert.ok(got, `${name} delivered`);
+    assert.equal((got!.event as { emote: string }).emote, name);
+  }
+  assert.equal(a.sent.some((m) => m.type === 'room:emote' && (m.event as { playerId: string }).playerId === 'ua'), false, 'sender is not echoed');
+
+  // actor spoofing is ignored
+  b.sent.length = 0;
+  await emote(a, 'wave', 'e_spoof', 'ub');
+  assert.equal((b.sent.find((m) => m.type === 'room:emote')!.event as { playerId: string }).playerId, 'ua');
+
+  // 4 per 3s per player
+  const before = b.sent.filter((m) => m.type === 'room:emote').length;
+  for (let i = 0; i < 6; i++) await emote(a, 'clap', `e_spam_${i}`);
+  assert.ok(b.sent.filter((m) => m.type === 'room:emote').length - before <= 3);
+  assert.equal(a.sent.at(-1)?.type, 'error');
+
+  // emotes are RAM-only: nothing to persist
+  assert.equal(await core.flushSnapshotsNow(true), false);
+
+  // anti-leak: no emotes at night, nor from ghosts
+  core.roomManager.fillBots('EMO1', 'ua');
+  core.roomManager.startMatch('EMO1', 'ua');
+  const m = core.roomManager.getMatchState('EMO1')!;
+  assert.equal(m.phase, 'night');
+  b.sent.length = 0;
+  await emote(a, 'dance', 'e_night');
+  assert.equal(b.sent.some((x) => x.type === 'room:emote'), false, 'night emote must not leak who is awake');
+  m.phase = 'day_discussion';
+  m.players.find((p) => p.id === 'ub')!.isAlive = false;
+  a.sent.length = 0;
+  await emote(b, 'dance', 'e_ghost');
+  assert.equal(a.sent.some((x) => x.type === 'room:emote'), false, 'ghost emotes never reach the living');
+  core.closeAll();
+});

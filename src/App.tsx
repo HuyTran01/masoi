@@ -1933,17 +1933,23 @@ export default function App() {
   );
 
   const handleTriggerEmote = useCallback(
-    (emote: AgrouEmoteId, actorId?: string) => {
+    (emote: AgrouEmoteId, actorId?: string, remoteEvent?: AgrouEmoteEvent) => {
       const targetActor = actorId || currentUser.id;
-      const ev: AgrouEmoteEvent = {
+      const ev: AgrouEmoteEvent = remoteEvent ?? {
         id: `emote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         playerId: targetActor,
         emote,
         timestamp: Date.now(),
       };
-      setEmoteEvents((prev) => [...prev.slice(-12), ev]);
+      const isMineOnline = !remoteEvent && gameMode === 'online' && targetActor === currentUser.id;
+      // Mirror the server's anti-leak rule: no emotes at night or as a ghost (the server would reject them anyway).
+      if (isMineOnline && shellState === 'playing' && (phase === 'night' || !me.isAlive)) return;
+      setEmoteEvents((prev) => (prev.some((e) => e.id === ev.id) ? prev : [...prev.slice(-12), ev]));
+      if (isMineOnline && roomId) {
+        realtimeClient.sendEmote(roomId, ev);
+      }
     },
-    [currentUser.id]
+    [currentUser.id, gameMode, roomId, shellState, phase, me.isAlive]
   );
 
   const handleUpdateNotebookPlayer = useCallback(
@@ -5142,6 +5148,10 @@ export default function App() {
             prev.some((m) => m.id === evt.message.id) ? prev : [...prev, evt.message]
           );
         }
+      } else if (evt.type === 'room:emote' && targetCode && evt.code === targetCode) {
+        if (isOnlineSessionActive && evt.event.playerId !== currentUserRef.current.id) {
+          handleTriggerEmote(evt.event.emote, evt.event.playerId, evt.event);
+        }
       } else if (evt.type === 'room:prop' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id) {
           handleThrowProp(
@@ -5264,6 +5274,7 @@ export default function App() {
     applyOnlineMatchView,
     mergeOnlineChatMessages,
     handleThrowProp,
+    handleTriggerEmote,
     resetMatchUiState,
     showServerLimitNotice,
   ]);
