@@ -519,7 +519,12 @@ export class RealtimeRoomManager {
    * (grace timers then prune/transfer host as usual) and running phase clocks are shifted by the
    * downtime so overdue phases do not all fire at once. `savedAt` = when the snapshot was written.
    */
-  importAllSnapshots(snapshots: StoredOnlineRoomSnapshot[], now = Date.now(), savedAt?: number): number {
+  importAllSnapshots(
+    snapshots: StoredOnlineRoomSnapshot[],
+    now = Date.now(),
+    savedAt?: number,
+    options?: { preservePhaseClocks?: boolean }
+  ): number {
     let loaded = 0;
     if (!Array.isArray(snapshots)) return 0;
     const downtime = savedAt && now > savedAt ? now - savedAt : 0;
@@ -529,20 +534,23 @@ export class RealtimeRoomManager {
       this.importSnapshot(snap);
       const code = normalizeRoomCode(snap.room.code);
       const room = this.rooms.get(code)!;
+      const hadConnectedHuman = room.participants.some((p) => !p.isBot && p.connected !== false);
       for (const p of room.participants) {
         if (p.isBot) continue;
+        // Preserve an existing disconnectedAt so hibernation wakes do not reset grace timers.
+        const wasDisconnected = p.connected === false && typeof p.disconnectedAt === 'number';
         p.connected = false;
-        p.disconnectedAt = now;
+        if (!wasDisconnected) p.disconnectedAt = now;
       }
       const host = room.participants.find((p) => p.id === room.hostId);
-      if (host && !host.isBot) {
+      if (host && !host.isBot && !options?.preservePhaseClocks) {
         this.pendingHostTransfers.set(code, {
           disconnectedHostId: host.id,
-          transferAt: now + this.hostDisconnectGraceMs,
+          transferAt: (host.disconnectedAt ?? now) + this.hostDisconnectGraceMs,
         });
       }
       const match = this.matchStates.get(code);
-      if (match && downtime > 0 && match.phase !== 'game_over') {
+      if (match && !options?.preservePhaseClocks && hadConnectedHuman && downtime > 0 && match.phase !== 'game_over') {
         match.phaseStartedAt += downtime;
         match.phaseEndsAt += downtime;
       }
@@ -551,23 +559,104 @@ export class RealtimeRoomManager {
     return loaded;
   }
 
+  /** Re-attaches a WebSocket that survived Durable Object hibernation without bumping room version. */
+  markParticipantConnected(rawCode: string, userId: string): void {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    const p = room?.participants.find((x) => !x.isBot && x.id === userId);
+    if (!room || !p) return;
+    p.connected = true;
+    delete p.disconnectedAt;
+    if (room.hostId === userId) {
+      this.pendingHostTransfers.delete(code);
+    }
+  }
+
+  getOpenRoomSummary(rawCode: string): OpenRoomSummary | null {
+    const room = this.rooms.get(normalizeRoomCode(rawCode));
+    if (!room) return null;
+    const humans = room.participants.filter((p) => !p.isBot);
+    if (humans.length === 0) return null;
+    const connectedHumanCount = humans.filter((p) => p.connected !== false).length;
+    const host = room.participants.find((p) => p.id === room.hostId) || humans[0];
+    return {
+      code: room.code,
+      hostName: host?.name || 'Host',
+      playerCount: room.participants.length,
+      humanCount: humans.length,
+      connectedHumanCount,
+      villageSize: room.villageSize,
+      status: room.status,
+      updatedAt: room.updatedAt,
+    };
+  }
+
+  /** Earliest timestamp across all rooms when tickRoom() will have work due, or null if no rooms exist. */
+  getNextTickAt(now = Date.now()): number | null {
+    let earliest: number | null = null;
+    const consider = (t: number) => {
+      if (earliest === null || t < earliest) earliest = t;
+    };
+    for (const [code, room] of this.rooms.entries()) {
+      consider(room.updatedAt + IDLE_ROOM_TTL_MS);
+      if (room.status === 'waiting') {
+        for (const p of room.participants) {
+          if (!p.isBot && p.connected === false && typeof p.disconnectedAt === 'number') {
+            consider(p.disconnectedAt + this.participantDisconnectGraceMs);
+          }
+        }
+      }
+      const pendingHost = this.pendingHostTransfers.get(code);
+      if (pendingHost) consider(pendingHost.transferAt);
+
+      const humans = room.participants.filter((p) => !p.isBot);
+      if (humans.length === 0) {
+        consider(now);
+      } else if (humans.every((p) => p.connected === false && typeof p.disconnectedAt === 'number')) {
+        const latestDisconnect = Math.max(...humans.map((p) => p.disconnectedAt!));
+        const grace =
+          room.status === 'waiting'
+            ? Math.max(this.hostDisconnectGraceMs, this.participantDisconnectGraceMs)
+            : this.emptyMatchGraceMs;
+        consider(latestDisconnect + grace);
+      }
+
+      const match = this.matchStates.get(code);
+      if (match && match.phase !== 'game_over' && match.phase !== 'lobby') {
+        const livingConnected = match.players.filter(
+          (p) => !p.isBot && p.isAlive && room.participants.find((rp) => rp.id === p.id)?.connected !== false
+        );
+        if (
+          match.phase === 'day_discussion' &&
+          Object.keys(match.dayReadyByPlayer || {}).length > 0 &&
+          livingConnected.length > 0 &&
+          livingConnected.every((h) => Boolean(match.dayReadyByPlayer?.[h.id]))
+        ) {
+          consider(now);
+        } else if (
+          match.phase === 'day_voting' &&
+          now < match.phaseEndsAt &&
+          match.phaseEndsAt > now + 1500 &&
+          livingConnected.length > 0 &&
+          (() => {
+            const voted = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
+            return livingConnected.every((h) => voted.has(h.id));
+          })()
+        ) {
+          consider(now);
+        } else {
+          consider(match.phaseEndsAt);
+        }
+      }
+    }
+    return earliest;
+  }
+
   listOpenRooms(): OpenRoomSummary[] {
     const summaries: OpenRoomSummary[] = [];
-    for (const room of this.rooms.values()) {
-      const humans = room.participants.filter((p) => !p.isBot);
-      if (humans.length === 0) continue;
-      const connectedHumanCount = humans.filter((p) => p.connected !== false).length;
-      const host = room.participants.find((p) => p.id === room.hostId) || humans[0];
-      summaries.push({
-        code: room.code,
-        hostName: host?.name || 'Host',
-        playerCount: room.participants.length,
-        humanCount: humans.length,
-        connectedHumanCount,
-        villageSize: room.villageSize,
-        status: room.status,
-        updatedAt: room.updatedAt,
-      });
+    for (const code of this.rooms.keys()) {
+      const s = this.getOpenRoomSummary(code);
+      if (s) summaries.push(s);
     }
     return summaries.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24);
   }

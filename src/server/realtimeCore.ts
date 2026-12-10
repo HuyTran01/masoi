@@ -23,12 +23,32 @@ import type { EloUpdateEntry, OnlineNightActionType } from './onlineMatchEngine.
 
 export const WS_OPEN = 1;
 
+export interface PersistedSocketAttachment {
+  clientIp: string;
+  roomCode?: string | null;
+  userId?: string | null;
+  authUserId?: string | null;
+  voiceChannel?: VoiceChannel | null;
+  presence?: {
+    userId: string;
+    username?: string;
+    displayName: string;
+    avatar: string;
+    elo?: number;
+    status?: 'online' | 'in_lobby' | 'in_match';
+    roomCode?: string;
+  } | null;
+  gmHost?: { code: string; hostSecret?: string } | null;
+  gmPlayer?: { code: string; userId: string; playerToken: string } | null;
+}
+
 export interface CoreSocket {
   readyState: number;
   send(s: string): void;
   close(code?: number, reason?: string): void;
   ping?(): void;
   terminate?(): void;
+  onAttachmentChange?(att: PersistedSocketAttachment): void;
 }
 
 type VoiceChannel = 'living' | 'ghost' | 'wolf';
@@ -43,6 +63,9 @@ interface SocketMeta {
   lastInviteAt?: number;
   clientIp: string;
   isAlive: boolean;
+  presencePayload?: PersistedSocketAttachment['presence'];
+  gmHost?: { code: string; hostSecret?: string } | null;
+  gmPlayer?: { code: string; userId: string; playerToken: string } | null;
 }
 
 export interface DiskSnapshotPayload {
@@ -63,6 +86,10 @@ export interface RealtimeCoreOptions {
   initialSnapshot?: Partial<DiskSnapshotPayload> | null;
   saveSnapshot?: (p: DiskSnapshotPayload) => void | Promise<void>;
   snapshotDebounceMs?: number;
+  /** Keep snapshot phase clocks untouched (hibernation wake) and disable background setTimeout on save. */
+  preservePhaseClocks?: boolean;
+  noSnapshotTimer?: boolean;
+  onScheduleAlarm?: () => void;
   maxConnections?: number;
   maxConnectionsPerIp?: number;
   turn?: { keyId: string; apiToken: string };
@@ -70,8 +97,8 @@ export interface RealtimeCoreOptions {
 }
 
 export interface CoreConnectionHandlers {
-  onMessage(raw: string): void;
-  onClose(): void;
+  onMessage(raw: string): Promise<void> | void;
+  onClose(): Promise<void> | void;
   onPong(): void;
 }
 
@@ -81,7 +108,9 @@ export interface RealtimeCoreHandle {
   gmRoomManager: GMRoomManager;
   presenceTracker: PresenceTracker;
   onConnection(ws: CoreSocket, clientIp: string): CoreConnectionHandlers;
-  tick(now?: number): void;
+  rehydrateSocket(ws: CoreSocket, att: PersistedSocketAttachment): CoreConnectionHandlers;
+  tick(now?: number): Promise<void>;
+  getNextAlarmAt(now?: number): number | null;
   heartbeat(): void;
   flushSnapshotsNow(onlyIfDirty?: boolean): Promise<void>;
   closeAll(): void;
@@ -227,7 +256,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       roomManager.importAllSnapshots(
         opts.initialSnapshot.onlineRooms,
         Date.now(),
-        opts.initialSnapshot.savedAt
+        opts.initialSnapshot.savedAt,
+        { preservePhaseClocks: opts.preservePhaseClocks }
       );
     }
     if (Array.isArray(opts.initialSnapshot.gmRooms)) {
@@ -291,9 +321,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function scheduleSnapshotSave() {
+    opts.onScheduleAlarm?.();
     if (!opts.saveSnapshot) return;
     snapshotDirty = true;
-    if (snapshotTimer) return;
+    if (opts.noSnapshotTimer || snapshotTimer) return;
     snapshotTimer = setTimeout(() => {
       snapshotTimer = null;
       void flushSnapshotsNow();
@@ -393,6 +424,21 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  function syncSocketAttachment(ws: CoreSocket) {
+    const meta = socketMeta.get(ws);
+    if (!meta || !ws.onAttachmentChange) return;
+    ws.onAttachmentChange({
+      clientIp: meta.clientIp,
+      roomCode: meta.roomCode,
+      userId: meta.userId,
+      authUserId: meta.authUserId,
+      voiceChannel: meta.voiceChannel,
+      presence: meta.presencePayload ?? null,
+      gmHost: meta.gmHost ?? null,
+      gmPlayer: meta.gmPlayer ?? null,
+    });
+  }
+
   function bindSocketPresence(
     ws: CoreSocket,
     user: {
@@ -412,6 +458,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
     const alreadyBoundSameUser = meta.presenceUserId === user.userId;
     meta.presenceUserId = user.userId;
+    meta.presencePayload = {
+      userId: user.userId,
+      username: user.username,
+      displayName: user.displayName,
+      avatar: user.avatar,
+      elo: user.elo,
+      status: user.status,
+      roomCode: user.roomCode,
+    };
+    syncSocketAttachment(ws);
     let set = userSockets.get(user.userId);
     if (!set) {
       set = new Set<CoreSocket>();
@@ -438,6 +494,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (!meta || !meta.presenceUserId) return;
     const prevUid = meta.presenceUserId;
     meta.presenceUserId = null;
+    meta.presencePayload = null;
+    syncSocketAttachment(ws);
     const set = userSockets.get(prevUid);
     if (set) {
       set.delete(ws);
@@ -623,6 +681,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (m.voiceChannel !== desiredChannel) {
         dirtyChannels.add(m.voiceChannel);
         m.voiceChannel = desiredChannel;
+        syncSocketAttachment(sock);
         dirtyChannels.add(desiredChannel);
         dropSfuSession(code, m.userId, true);
       }
@@ -655,6 +714,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         m.userId = null;
         m.authUserId = null;
         m.voiceChannel = null;
+        syncSocketAttachment(sock);
         if (uid) {
           const updatedPresence = presenceTracker.updateUserStatus(uid, {
             status: 'online',
@@ -781,6 +841,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         m.userId = null;
         m.authUserId = null;
         m.voiceChannel = null;
+        syncSocketAttachment(sock);
       }
     }
     for (const ch of affectedVoiceChannels) {
@@ -795,9 +856,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  function detachSocketFromRoom(ws: CoreSocket, detachOptions?: { isDisconnect?: boolean }) {
+  function detachSocketFromRoom(
+    ws: CoreSocket,
+    detachOptions?: { isDisconnect?: boolean }
+  ): Promise<void> {
     const meta = socketMeta.get(ws);
-    if (!meta || !meta.roomCode) return;
+    if (!meta || !meta.roomCode) return Promise.resolve();
     const prevCode = meta.roomCode;
     const prevUserId = meta.userId;
 
@@ -812,6 +876,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     meta.userId = null;
     meta.authUserId = null;
     meta.voiceChannel = null;
+    syncSocketAttachment(ws);
     if (prevVoiceChannel) {
       broadcastVoicePeers(prevCode, prevVoiceChannel);
     }
@@ -832,7 +897,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           broadcastToAll({ type: 'presence:update', presence: updatedPresence });
         }
       }
-      void withRoomLock(prevCode, () => {
+      return withRoomLock(prevCode, () => {
         const stillConnected = Array.from(roomSockets.get(prevCode) || []).some(
           (s) => socketMeta.get(s)?.userId === prevUserId
         );
@@ -854,9 +919,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         }
       });
     }
+    return Promise.resolve();
   }
 
   function detachSocketFromGMRoom(ws: CoreSocket) {
+    const meta = socketMeta.get(ws);
+    if (meta && (meta.gmHost || meta.gmPlayer)) {
+      meta.gmHost = null;
+      meta.gmPlayer = null;
+      syncSocketAttachment(ws);
+    }
     for (const [code, set] of gmHostSockets.entries()) {
       if (set.delete(ws) && set.size === 0) {
         gmHostSockets.delete(code);
@@ -908,18 +980,22 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  function cleanupClosedSocket(ws: CoreSocket, detachOptions?: { isDisconnect?: boolean }) {
+  function cleanupClosedSocket(
+    ws: CoreSocket,
+    detachOptions?: { isDisconnect?: boolean }
+  ): Promise<void> {
     const meta = socketMeta.get(ws);
-    if (!meta) return;
+    if (!meta) return Promise.resolve();
     const prevIp = meta.clientIp;
     const count = ipConnectionCounts.get(prevIp) ?? 0;
     if (count <= 1) ipConnectionCounts.delete(prevIp);
     else ipConnectionCounts.set(prevIp, count - 1);
 
-    detachSocketFromRoom(ws, detachOptions);
+    const p = detachSocketFromRoom(ws, detachOptions);
     detachSocketFromGMRoom(ws);
     unbindSocketPresence(ws);
     socketMeta.delete(ws);
+    return p;
   }
 
   const apiRouter = createApiRouter({
@@ -1027,16 +1103,95 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     });
     ipConnectionCounts.set(clientIp, currentIpCount + 1);
 
+    return buildSocketHandlers(ws);
+  }
+
+  function rehydrateSocket(ws: CoreSocket, att: PersistedSocketAttachment): CoreConnectionHandlers {
+    const clientIp = att.clientIp || 'unknown';
+    socketMeta.set(ws, {
+      roomCode: null,
+      userId: null,
+      authUserId: null,
+      presenceUserId: null,
+      voiceChannel: null,
+      lastPoseAt: 0,
+      clientIp,
+      isAlive: true,
+    });
+    ipConnectionCounts.set(clientIp, (ipConnectionCounts.get(clientIp) ?? 0) + 1);
+    const meta = socketMeta.get(ws)!;
+
+    if (att.roomCode && att.userId) {
+      const code = normalizeRoomCode(att.roomCode);
+      const room = roomManager.getRoom(code);
+      if (room?.participants.some((p) => !p.isBot && p.id === att.userId)) {
+        meta.roomCode = code;
+        meta.userId = att.userId;
+        meta.authUserId = att.authUserId ?? null;
+        meta.voiceChannel = att.voiceChannel ?? null;
+        roomManager.markParticipantConnected(code, att.userId);
+        let set = roomSockets.get(code);
+        if (!set) {
+          set = new Set<CoreSocket>();
+          roomSockets.set(code, set);
+        }
+        set.add(ws);
+      }
+    }
+
+    if (att.presence && isValidSocialUserId(att.presence.userId)) {
+      meta.presenceUserId = att.presence.userId;
+      meta.presencePayload = att.presence;
+      let set = userSockets.get(att.presence.userId);
+      if (!set) {
+        set = new Set<CoreSocket>();
+        userSockets.set(att.presence.userId, set);
+      }
+      set.add(ws);
+      presenceTracker.markWsConnected(att.presence);
+    }
+
+    if (att.gmHost?.code && gmRoomManager.verifyHostSecret(att.gmHost.code, att.gmHost.hostSecret)) {
+      const code = normalizeRoomCode(att.gmHost.code);
+      meta.gmHost = { code, hostSecret: att.gmHost.hostSecret };
+      let set = gmHostSockets.get(code);
+      if (!set) {
+        set = new Set<CoreSocket>();
+        gmHostSockets.set(code, set);
+      }
+      set.add(ws);
+      gmHostSecrets.set(ws, att.gmHost.hostSecret);
+    }
+
+    if (
+      att.gmPlayer?.code &&
+      att.gmPlayer.userId &&
+      gmRoomManager.verifyPlayerToken(att.gmPlayer.code, att.gmPlayer.userId, att.gmPlayer.playerToken)
+    ) {
+      const code = normalizeRoomCode(att.gmPlayer.code);
+      meta.gmPlayer = { ...att.gmPlayer, code };
+      let map = gmPlayerSockets.get(code);
+      if (!map) {
+        map = new Map<CoreSocket, { userId: string; playerToken: string }>();
+        gmPlayerSockets.set(code, map);
+      }
+      map.set(ws, { userId: att.gmPlayer.userId, playerToken: att.gmPlayer.playerToken });
+    }
+
+    return buildSocketHandlers(ws);
+  }
+
+  function buildSocketHandlers(ws: CoreSocket): CoreConnectionHandlers {
     function onPong() {
       const m = socketMeta.get(ws);
       if (m) m.isAlive = true;
     }
 
-    function onClose() {
-      cleanupClosedSocket(ws, { isDisconnect: true });
+    function onClose(): Promise<void> {
+      return cleanupClosedSocket(ws, { isDisconnect: true });
     }
 
-    function onMessage(raw: string) {
+    function onMessage(raw: string): Promise<void> | void {
       const currentMeta = socketMeta.get(ws);
       if (!currentMeta) return;
       if (textEncoder.encode(raw).length > MAX_WS_PAYLOAD_BYTES) {
@@ -1113,6 +1268,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const prevChannel = meta.voiceChannel;
         if (allowedChannel === 'living' && matchPhase === 'night') {
           meta.voiceChannel = null;
+          syncSocketAttachment(ws);
           dropSfuSession(code, meta.userId, true);
           if (prevChannel && prevChannel !== 'living') {
             broadcastVoicePeers(code, prevChannel);
@@ -1120,6 +1276,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           return;
         }
         meta.voiceChannel = allowedChannel;
+        syncSocketAttachment(ws);
         const prevSfu = sfuSessions.get(code)?.get(meta.userId);
         if ((prevChannel && prevChannel !== allowedChannel) || (prevSfu && prevSfu.channel !== allowedChannel)) {
           dropSfuSession(code, meta.userId, true);
@@ -1140,6 +1297,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (!meta || !meta.voiceChannel) return;
         const prevChannel = meta.voiceChannel;
         meta.voiceChannel = null;
+        syncSocketAttachment(ws);
         if (code) broadcastVoicePeers(code, prevChannel);
         return;
       }
@@ -1155,6 +1313,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (senderChannel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return;
         if (meta.voiceChannel !== senderChannel) {
           meta.voiceChannel = senderChannel;
+          syncSocketAttachment(ws);
         }
         const members = roomSockets.get(code);
         if (!members) return;
@@ -1760,6 +1919,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               meta.roomCode = result.room.code;
               meta.userId = cleanUserId;
               meta.authUserId = verifiedAccountUserId;
+              syncSocketAttachment(ws);
             }
             let set = roomSockets.get(result.room.code);
             if (!set) {
@@ -2139,6 +2299,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
             set.add(ws);
             gmHostSecrets.set(ws, hostSecret);
+            const meta = socketMeta.get(ws);
+            if (meta) {
+              meta.gmHost = { code, hostSecret };
+              syncSocketAttachment(ws);
+            }
             const hostState = gmRoomManager.getHostState(code);
             if (hostState) {
               sendJson(ws, { type: 'gm:host_state', room: hostState });
@@ -2163,6 +2328,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               gmPlayerSockets.set(code, map);
             }
             map.set(ws, { userId, playerToken: playerToken! });
+            const meta = socketMeta.get(ws);
+            if (meta) {
+              meta.gmPlayer = { code, userId, playerToken: playerToken! };
+              syncSocketAttachment(ws);
+            }
             const view = gmRoomManager.getPlayerView(code, userId);
             if (view) {
               sendJson(ws, { type: 'gm:player_state', view });
@@ -2180,19 +2350,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       };
 
       if (type.startsWith('room:') && lockCode) {
-        void withRoomLock(lockCode, handleRoomBoundMessage);
-      } else {
-        void handleRoomBoundMessage();
+        return withRoomLock(lockCode, handleRoomBoundMessage);
       }
+      return handleRoomBoundMessage();
     }
 
     return { onMessage, onClose, onPong };
   }
 
-  function tick(now = Date.now()) {
+  async function tick(now = Date.now()): Promise<void> {
     const allCodes = roomManager.listAllRoomCodes();
-    for (const code of allCodes) {
-      void withRoomLock(code, () => {
+    const tasks = allCodes.map((code) =>
+      withRoomLock(code, () => {
         const res = roomManager.tickRoom(code, now);
         if (!res.changed) return;
         if (res.deleted) {
@@ -2211,8 +2380,22 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         broadcastRoomState(code, 'room:state');
         broadcastOpenRooms();
         scheduleSnapshotSave();
-      });
+      })
+    );
+    const prunedGm = gmRoomManager.pruneIdleRooms(now);
+    if (prunedGm.length > 0) {
+      scheduleSnapshotSave();
+      broadcastOpenGMRooms();
     }
+    await Promise.all(tasks);
+  }
+
+  function getNextAlarmAt(now = Date.now()): number | null {
+    const roomAt = roomManager.getNextTickAt(now);
+    const gmAt = gmRoomManager.getNextIdleExpiryAt();
+    if (roomAt === null) return gmAt;
+    if (gmAt === null) return roomAt;
+    return Math.min(roomAt, gmAt);
   }
 
   function heartbeat() {
@@ -2262,7 +2445,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     gmRoomManager,
     presenceTracker,
     onConnection,
+    rehydrateSocket,
     tick,
+    getNextAlarmAt,
     heartbeat,
     flushSnapshotsNow,
     closeAll,

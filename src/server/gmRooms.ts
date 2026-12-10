@@ -264,6 +264,28 @@ export class GMRoomManager {
     return loaded;
   }
 
+  getNextIdleExpiryAt(): number | null {
+    let earliest: number | null = null;
+    for (const room of this.rooms.values()) {
+      const exp = room.updatedAt + IDLE_ROOM_TTL_MS;
+      if (earliest === null || exp < earliest) earliest = exp;
+    }
+    return earliest;
+  }
+
+  pruneIdleRooms(now = Date.now()): string[] {
+    const deleted: string[] = [];
+    for (const [code, room] of this.rooms.entries()) {
+      if (now - room.updatedAt > IDLE_ROOM_TTL_MS) {
+        this.rooms.delete(code);
+        this.hostSecrets.delete(code);
+        this.playerTokens.delete(code);
+        deleted.push(code);
+      }
+    }
+    return deleted;
+  }
+
   /**
    * Creates or synchronizes a GM room from the Game Master host console.
    * Preserves claimedByUserId and player self-input roles unless the host explicitly changed that seat's role.

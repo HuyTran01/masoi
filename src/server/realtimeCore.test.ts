@@ -1060,3 +1060,81 @@ test('client ping gets a pong reply', async () => {
   core.onConnection(c.sock, '127.0.0.1').onMessage(JSON.stringify({ type: 'ping' }));
   await waitForMessage(c.sent, (m) => m.type === 'pong');
 });
+
+test('Step 3 hibernation: getNextTickAt, preservePhaseClocks/disconnectedAt, and rehydrateSocket', async () => {
+  const { RealtimeRoomManager } = await import('./realtimeRooms.ts');
+  const { GMRoomManager } = await import('./gmRooms.ts');
+
+  // 1. getNextTickAt tracks exact deadlines and null when empty
+  const mgr = new RealtimeRoomManager({ hostDisconnectGraceMs: 5000, participantDisconnectGraceMs: 8000, emptyMatchGraceMs: 20000 });
+  assert.equal(mgr.getNextTickAt(1000), null);
+  mgr.createOrJoinRoom('DEAD1', { id: 'u1', name: 'A', avatar: '🐺', elo: 1500 });
+  mgr.createOrJoinRoom('DEAD1', { id: 'u2', name: 'B', avatar: '🐺', elo: 1500 });
+  mgr.fillBots('DEAD1', 'u1');
+  const idleAt = mgr.getNextTickAt(Date.now())!;
+  assert.ok(idleAt > Date.now() + 60_000, 'idle room alarm only at TTL');
+
+  mgr.leaveRoom('DEAD1', 'u2', { isDisconnect: true });
+  const graceAt = mgr.getNextTickAt(Date.now())!;
+  assert.ok(graceAt <= Date.now() + 8500, 'disconnect grace pulls alarm earlier');
+
+  // 2. importAllSnapshots preserves existing disconnectedAt & phase clocks when preservePhaseClocks=true
+  const snap = mgr.exportAllSnapshots();
+  const discBefore = snap[0].room.participants.find((p) => p.id === 'u2')!.disconnectedAt!;
+  const later = Date.now() + 3000;
+  const mgrPreserved = new RealtimeRoomManager();
+  mgrPreserved.importAllSnapshots(snap, later, later - 3000, { preservePhaseClocks: true });
+  const p2 = mgrPreserved.getRoom('DEAD1')!.participants.find((p) => p.id === 'u2')!;
+  assert.equal(p2.disconnectedAt, discBefore, 'existing disconnectedAt preserved');
+
+  // 3. rehydrateSocket cancels host disconnect grace, keeps match clocks intact, and resumes messaging & GM sync
+  const core1 = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core1.ready;
+  let lastAtt = null as import('./realtimeCore.ts').PersistedSocketAttachment | null;
+  const s1 = makeMockSocket();
+  s1.sock.onAttachmentChange = (att) => { lastAtt = att; };
+  const h1 = core1.onConnection(s1.sock, '127.0.0.1');
+  await h1.onMessage(JSON.stringify({ type: 'presence:identify', user: { id: 'u_reh', name: 'Host' } }));
+  await h1.onMessage(JSON.stringify({ type: 'room:join', code: 'REHY1', user: { id: 'u_reh', name: 'Host' } }));
+  core1.roomManager.fillBots('REHY1', 'u_reh');
+  core1.roomManager.startMatch('REHY1', 'u_reh');
+  const gmSync = core1.gmRoomManager.syncFromHost('GM-REH', 'gm_host', { deckMode: 'virtual_deck', playerCount: 4 });
+  assert.equal(gmSync.ok, true);
+  if (gmSync.ok) {
+    await h1.onMessage(JSON.stringify({ type: 'gm:subscribe_host', code: 'GM-REH', hostSecret: gmSync.hostSecret }));
+  }
+  assert.equal(lastAtt?.roomCode, 'REHY1');
+  assert.equal(lastAtt?.userId, 'u_reh');
+  assert.equal(lastAtt?.gmHost?.code, 'GM-REH');
+  const savedAtt = structuredClone(lastAtt!);
+
+  const phaseEndsBefore = core1.roomManager.getMatchState('REHY1')!.phaseEndsAt;
+  const savedSnap = {
+    version: 1 as const,
+    savedAt: Date.now() - 2000,
+    onlineRooms: core1.roomManager.exportAllSnapshots(),
+    gmRooms: core1.gmRoomManager.exportAllSnapshots(),
+  };
+  core1.closeAll();
+
+  // Simulated DO wake from hibernation with preservePhaseClocks=true
+  const core2 = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    initialSnapshot: savedSnap,
+    preservePhaseClocks: true,
+    noSnapshotTimer: true,
+  });
+  await core2.ready;
+  const s2 = makeMockSocket();
+  const h2 = core2.rehydrateSocket(s2.sock, savedAtt);
+  assert.equal(core2.roomManager.getRoom('REHY1')!.participants.find((p) => p.id === 'u_reh')!.connected, true);
+  assert.equal(core2.roomManager.getMatchState('REHY1')!.phaseEndsAt, phaseEndsBefore);
+  assert.ok(core2.getNextAlarmAt() !== null && core2.getNextAlarmAt()! <= phaseEndsBefore);
+
+  core2.roomManager.getMatchState('REHY1')!.phase = 'day_discussion';
+  await h2.onMessage(JSON.stringify({ type: 'room:chat', code: 'REHY1', message: { id: 'c1', text: 'back after sleep' } }));
+  assert.equal(s2.sent.some((m) => m.type === 'room:chat'), true);
+  assert.deepEqual(new GMRoomManager().pruneIdleRooms(), []);
+  core2.closeAll();
+});
