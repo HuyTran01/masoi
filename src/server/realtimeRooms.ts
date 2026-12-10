@@ -973,12 +973,16 @@ export class RealtimeRoomManager {
       return { ok: false, error: 'Ván đấu hiện tại chưa kết thúc.' };
     }
     const now = options?.now ?? Date.now();
+    const prevChat = room.chatMessages;
     room.chatMessages = [];
     const started = this.startMatch(code, requesterId, {
       now,
       customRoles: options?.customRoles,
     });
-    if (!started.ok) return started;
+    if (!started.ok) {
+      room.chatMessages = prevChat; // failed start must not wipe the lobby chat
+      return started;
+    }
     const liveRoom = this.rooms.get(code)!;
     this.createBridge(liveRoom).appendChat({
       id: `sys_rematch_${started.matchState.matchId}`,
@@ -1292,31 +1296,34 @@ export class RealtimeRoomManager {
     if (!cleanText) return { ok: false, error: 'Nội dung tin nhắn trống.' };
 
     const existing = room.chatMessages.find((m) => m.id === msg.id);
-    if (existing) {
-      return { ok: true, message: existing };
-    }
-
-    let isGhost = Boolean(msg.isGhost);
+    const isGhostIn = Boolean(msg.isGhost);
     const match = this.matchStates.get(code);
+    // Phase/ghost gates run before the dedupe replay so a re-sent id cannot bypass them.
     if (match && match.phase !== 'game_over' && !msg.isSystem) {
       const sender = match.players.find((p) => p.id === msg.senderId);
       if (sender && !sender.isAlive) {
-        if (!isGhost) {
+        if (!isGhostIn) {
           return {
             ok: false,
             error: 'Bạn đã thành Hồn Ma — không thể gửi tin nhắn vào phòng chính!',
           };
         }
-      } else if (sender && sender.isAlive) {
-        if (match.phase === 'night') {
-          return {
-            ok: false,
-            error: 'Ban đêm người sống không thể chat công khai.',
-          };
-        }
-        // Living players cannot post to Ghost realm
-        isGhost = false;
+      } else if (sender && sender.isAlive && match.phase === 'night') {
+        return {
+          ok: false,
+          error: 'Ban đêm người sống không thể chat công khai.',
+        };
       }
+    }
+    if (existing) {
+      return { ok: true, message: existing };
+    }
+
+    let isGhost = isGhostIn;
+    if (match && match.phase !== 'game_over' && !msg.isSystem) {
+      const sender = match.players.find((p) => p.id === msg.senderId);
+      // Living players cannot post to Ghost realm
+      if (sender && sender.isAlive) isGhost = false;
     }
 
     const baseSenderName =

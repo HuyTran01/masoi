@@ -606,6 +606,18 @@ test('living players cannot chat at night, cannot spoof ghost prefix, and identi
     assert.equal(spoofChat.message.senderName, 'A');
   }
 
+  // Replaying an already-accepted chat id at night must hit the same night gate (no dedupe bypass)
+  mgr.getMatchState('SEC-1')!.phase = 'night';
+  const replay = mgr.postChat('SEC-1', {
+    id: 'c_spoof',
+    senderId: 'a',
+    senderName: 'A',
+    text: 'fake ghost',
+    timestamp: Date.now(),
+    isGhost: false,
+  });
+  assert.equal(replay.ok, false);
+
   // Same-lang setParticipantLang does not bump room.version
   const firstLang = mgr.setParticipantLang('SEC-1', 'a', 'en');
   assert.equal(firstLang.ok, true);

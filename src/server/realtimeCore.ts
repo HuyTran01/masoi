@@ -328,6 +328,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const roomSockets = new Map<string, Set<CoreSocket>>();
   const userSockets = new Map<string, Set<CoreSocket>>();
   const gmHostSockets = new Map<string, Set<CoreSocket>>();
+  // Host secret each socket subscribed with, re-verified on every broadcast (room may have been recreated under the same code).
+  const gmHostSecrets = new WeakMap<CoreSocket, string | undefined>();
   const gmPlayerSockets = new Map<
     string,
     Map<CoreSocket, { userId: string; playerToken: string }>
@@ -865,6 +867,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (hosts) {
       const payload = JSON.stringify({ type: 'gm:host_state', room: hostState });
       for (const sock of hosts) {
+        if (!gmRoomManager.verifyHostSecret(code, gmHostSecrets.get(sock))) {
+          hosts.delete(sock);
+          continue;
+        }
         if (sock.readyState === WS_OPEN) {
           sock.send(payload);
         }
@@ -2118,6 +2124,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               gmHostSockets.set(code, set);
             }
             set.add(ws);
+            gmHostSecrets.set(ws, hostSecret);
             const hostState = gmRoomManager.getHostState(code);
             if (hostState) {
               sendJson(ws, { type: 'gm:host_state', room: hostState });
