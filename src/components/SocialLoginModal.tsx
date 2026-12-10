@@ -17,11 +17,7 @@ import {
 import { Language } from '../types/game';
 import { sound } from '../utils/sound';
 import { UI_TEXT } from '../utils/i18n';
-import {
-  signInWithGoogleFirebase,
-  signOutFirebase,
-  syncAuthenticatedPlayerAccountToFirestore,
-} from '../firebase';
+const firebaseModule = () => import('../firebase');
 
 export type AuthProviderId = 'account' | 'guest' | 'google' | 'facebook';
 
@@ -236,6 +232,11 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   }, [isLoggedInAccount, activeTab]);
 
   useEffect(() => {
+    // prefetch so signInWithPopup still runs inside the click gesture
+    void firebaseModule().then((m) => m.loadFirebase());
+  }, []);
+
+  useEffect(() => {
     setValidationError('');
   }, [activeTab, username, password, confirmPassword, displayName]);
 
@@ -254,7 +255,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     setIsSubmitting(true);
     setValidationError('');
     try {
-      const profile = await signInWithGoogleFirebase();
+      const profile = await (await firebaseModule()).signInWithGoogleFirebase();
       sound.playDayGong();
       onSaveProfile(
         {
@@ -460,7 +461,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         return;
       }
     } else if (currentUser.provider === 'google' && currentUser.handle) {
-      await syncAuthenticatedPlayerAccountToFirestore({
+      await (await firebaseModule()).syncAuthenticatedPlayerAccountToFirestore({
         username: currentUser.handle,
         displayName: cleanName,
         avatar: selectedAvatar,
@@ -493,7 +494,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   const handleSignOut = async () => {
     sound.playCardFlip();
     if (currentUser.provider === 'google') {
-      await signOutFirebase();
+      await (await firebaseModule()).signOutFirebase();
     }
     onSaveProfile(
       {
