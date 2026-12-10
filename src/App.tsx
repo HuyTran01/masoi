@@ -243,6 +243,20 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
 }
 
 const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
+// A GM host who reloads mid-game must land back in the SAME room (GMAssistantView restores its state by room code).
+const ACTIVE_GM_HOST_KEY = 'werewolf_active_gm_host';
+function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number } | null {
+  try {
+    if (new URLSearchParams(window.location.search).get('gm')) return null;
+    const raw = sessionStorage.getItem(ACTIVE_GM_HOST_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number };
+    if (!v.code || !/^GM-\d{3,}$/.test(v.code)) return null;
+    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8 };
+  } catch {
+    return null;
+  }
+}
 
 function readActiveOnlineRoomCode(): string | null {
   try {
@@ -372,15 +386,17 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm_player';
     if (params.get('autostart') === '1') return 'playing';
+    if (readActiveGmHost()) return 'gm_host';
     return 'title';
   });
 
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm';
+    if (readActiveGmHost()) return 'gm';
     return 'ai_practice';
   });
-  const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>('virtual_deck');
+  const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>(() => readActiveGmHost()?.deckMode ?? 'virtual_deck');
   const [lang, setLang] = useState<Language>(() => {
     try {
       const saved = localStorage.getItem('werewolf_lang');
@@ -416,7 +432,7 @@ export default function App() {
   const [activeToolPopover, setActiveToolPopover] = useState<'none' | 'props' | 'voice'>('none');
   const [virtualCardRoomId, setVirtualCardRoomId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
-    return (params.get('gm') || params.get('gmroom') || params.get('room') || '').toUpperCase();
+    return (params.get('gm') || params.get('gmroom') || params.get('room') || readActiveGmHost()?.code || '').toUpperCase();
   });
   const [savedMatchSnapshot, setSavedMatchSnapshot] = useState<SavedAIMatchSnapshot | null>(() =>
     loadSavedAIMatchSnapshot()
@@ -5589,6 +5605,11 @@ export default function App() {
               type="button"
               data-testid="gm-exit-to-title-btn"
               onClick={() => {
+                try {
+                  sessionStorage.removeItem(ACTIVE_GM_HOST_KEY);
+                } catch {
+                  // ignore
+                }
                 realtimeClient.unsubscribeGM();
                 setActiveDrawer('none');
                 setGameMode('ai_practice');
@@ -7855,6 +7876,11 @@ export default function App() {
           );
         }}
         onLaunchGMHost={(code, size, deckMode) => {
+          try {
+            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
+          } catch {
+            // storage unavailable: a reload simply lands on the title screen
+          }
           sound.stopBGM();
           setActiveOnlineRoomCode(null);
           setOnlineMatchView(null);

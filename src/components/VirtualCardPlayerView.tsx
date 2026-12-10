@@ -637,6 +637,10 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       ? isVi
                         ? 'Đang chuẩn bị trước trận'
                         : 'Pre-game setup'
+                      : playerView.result
+                      ? isVi
+                        ? `Ván đã kết thúc · Vòng ${playerView.round}`
+                        : `Match finished · Round ${playerView.round}`
                       : isVi
                       ? `Ván đang diễn ra · Vòng ${playerView.round}`
                       : `Match in progress · Round ${playerView.round}`}
