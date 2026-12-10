@@ -11,6 +11,8 @@ import {
   verifyPasswordAsync,
   needsPasswordRehash,
   getDefaultSeedAccounts,
+  loadAccountsFromStore,
+  DEMO_ACCOUNT_IDS,
   signSessionToken,
   verifySessionToken,
   extractBearerToken,
@@ -19,6 +21,7 @@ import {
   toPublicAccount,
   DatabaseAccountRecord,
 } from './auth';
+import { MemoryStateStore } from './stateStore.ts';
 
 test('hashPassword uses salted scrypt and generates unique hashes per call', () => {
   const h1 = hashPassword('strongPass123!');
@@ -155,5 +158,24 @@ test('getDefaultSeedAccounts is empty unless SEED_DEMO_ACCOUNTS=1, whatever NODE
     else process.env.NODE_ENV = prevNodeEnv;
     if (prevSeed === undefined) delete process.env.SEED_DEMO_ACCOUNTS;
     else process.env.SEED_DEMO_ACCOUNTS = prevSeed;
+  }
+});
+
+test('loadAccountsFromStore purges legacy demo accounts and persists the purge', async () => {
+  const prev = process.env.SEED_DEMO_ACCOUNTS;
+  delete process.env.SEED_DEMO_ACCOUNTS;
+  try {
+    const store = new MemoryStateStore();
+    process.env.SEED_DEMO_ACCOUNTS = '1';
+    const demo = getDefaultSeedAccounts();
+    delete process.env.SEED_DEMO_ACCOUNTS;
+    assert.ok(demo.every((a) => DEMO_ACCOUNT_IDS.includes(a.id)));
+    await store.setJSON('accounts/list', [...demo, { ...demo[0], id: 'acc_real', username: 'real' }]);
+    const loaded = await loadAccountsFromStore(store);
+    assert.deepEqual(loaded.map((a) => a.id), ['acc_real']);
+    assert.equal(((await store.getJSON<unknown[]>('accounts/list')) || []).length, 1);
+  } finally {
+    if (prev === undefined) delete process.env.SEED_DEMO_ACCOUNTS;
+    else process.env.SEED_DEMO_ACCOUNTS = prev;
   }
 });
