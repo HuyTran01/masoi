@@ -521,7 +521,8 @@ async function runFullOnlineMatch(options: {
                 },
               });
             }
-            await delay(60);
+            // poll: a fixed 60ms is flaky when the event loop is starved
+            for (let i = 0; i < 100 && griefer.rateLimitHits < 1; i++) await delay(50);
             assert.ok(
               griefer.rateLimitHits >= 1,
               `Griefer spam burst must trigger RATE_LIMITED in room ${roomCode}`
