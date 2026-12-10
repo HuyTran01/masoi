@@ -157,7 +157,7 @@ const DEFAULT_PLAYERS: string[] = [
   'Bích Ngọc',
 ];
 
-const SEAT_AVATARS = ['🐺', '🔮', '🛡️', '🧪', '🎯', '💘', '🎭', '👑', '🔥', '🧑‍🌾'];
+const SEAT_AVATARS = ['🙂', '😎', '🧑', '👩', '🧔', '👧', '👦', '🧓', '👱', '🧑‍🦰'];
 
 interface GMUndoSnapshot {
   label: string;
@@ -2553,14 +2553,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               : 'bg-slate-900 border-slate-800 text-slate-300'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span>{p.name}</span>
-                            <span className="text-[10px] text-amber-400 font-mono">
-                              {hideRolesForPrivacy
-                                ? t.gmHiddenMask
-                                : ROLES[p.roleId].name[lang] || ROLES[p.roleId].name.en}
-                            </span>
-                          </div>
+                          <span>{p.name}</span>
                         </button>
                       );
                     })}

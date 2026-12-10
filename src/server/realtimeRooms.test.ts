@@ -7,6 +7,17 @@ test('normalizeRoomCode strips invalid symbols and uppercases cleanly', () => {
   assert.equal(normalizeRoomCode('ab'), 'AB');
 });
 
+test('createOrJoinRoom refuses to re-join as a lobby bot id', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('WOLF-2002', { id: 'u1', name: 'Host', avatar: '🐺', elo: 1600 });
+  const added = mgr.addBot('WOLF-2002', 'u1');
+  assert.ok(added.ok);
+  if (!added.ok) return;
+  const bot = added.room.participants.find((p) => p.isBot)!;
+  const res = mgr.createOrJoinRoom('WOLF-2002', { id: bot.id, name: 'Eve', avatar: '🔮', elo: 1500 });
+  assert.equal(res.ok, false);
+});
+
 test('createOrJoinRoom supports multi-user join, idempotent reconnect, and rejects invalid codes', () => {
   const mgr = new RealtimeRoomManager();
 

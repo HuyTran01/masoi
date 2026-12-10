@@ -81,7 +81,7 @@ export interface StoredGMRoomSnapshot {
 }
 
 const VALID_ROLE_IDS = new Set<string>(Object.keys(ROLES));
-const SEAT_AVATARS = ['🐺', '🔮', '🛡️', '🧪', '🎯', '💘', '🎭', '👑', '🔥', '🧑‍🌾'];
+const SEAT_AVATARS = ['🙂', '😎', '🧑', '👩', '🧔', '👧', '👦', '🧓', '👱', '🧑‍🦰'];
 
 const DEFAULT_SEAT_NAMES = [
   'Bảo An',

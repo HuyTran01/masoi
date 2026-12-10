@@ -634,6 +634,10 @@ export class RealtimeRoomManager {
 
     // Idempotent reconnect/update for an already-present participant
     const alreadyIdx = existing.participants.findIndex((p) => p.id === user.id);
+    // Bot ids are public in room:state; never let a client reconnect as a bot (would leak its role).
+    if (alreadyIdx !== -1 && existing.participants[alreadyIdx].isBot) {
+      return { ok: false, error: 'Mã người chơi không hợp lệ.' };
+    }
     if (alreadyIdx !== -1) {
       existing.participants[alreadyIdx] = {
         ...existing.participants[alreadyIdx],

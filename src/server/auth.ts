@@ -442,9 +442,8 @@ export function extractBearerToken(authHeader?: string): string | null {
 }
 
 export function getDefaultSeedAccounts(): DatabaseAccountRecord[] {
-  if (readAuthEnv('NODE_ENV') === 'production' && readAuthEnv('SEED_DEMO_ACCOUNTS') !== '1') {
-    return [];
-  }
+  // Opt-in only: Workers don't set NODE_ENV, so a NODE_ENV check would seed public-password accounts in prod.
+  if (readAuthEnv('SEED_DEMO_ACCOUNTS') !== '1') return [];
   const now = Date.now();
   return [
     normalizeAccountRecord({

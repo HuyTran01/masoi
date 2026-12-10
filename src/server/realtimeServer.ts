@@ -119,7 +119,13 @@ export async function createRealtimeAppServer(
       });
 
       const webRes = await core.apiRouter.handleRequest(webReq, {
-        clientIp: req.ip || req.socket.remoteAddress || 'unknown',
+        // Behind Cloud Run req.ip is the proxy; same TRUST_PROXY rule as the WS handler.
+        clientIp:
+          (process.env.TRUST_PROXY === '1'
+            ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+            : '') ||
+          req.socket.remoteAddress ||
+          'unknown',
       });
 
       res.status(webRes.status);

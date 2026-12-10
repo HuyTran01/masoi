@@ -137,13 +137,16 @@ test('hashPasswordAsync and verifyPasswordAsync support scrypt, legacy SHA-256, 
   assert.equal(await verifyPasswordAsync('wrongLegacy', legacyHash), false);
 });
 
-test('getDefaultSeedAccounts returns empty list in production unless SEED_DEMO_ACCOUNTS=1', () => {
+test('getDefaultSeedAccounts is empty unless SEED_DEMO_ACCOUNTS=1, whatever NODE_ENV is', () => {
   const prevNodeEnv = process.env.NODE_ENV;
   const prevSeed = process.env.SEED_DEMO_ACCOUNTS;
   try {
-    process.env.NODE_ENV = 'production';
     delete process.env.SEED_DEMO_ACCOUNTS;
-    assert.deepEqual(getDefaultSeedAccounts(), []);
+    for (const env of ['production', 'development', undefined]) {
+      if (env === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = env;
+      assert.deepEqual(getDefaultSeedAccounts(), []);
+    }
 
     process.env.SEED_DEMO_ACCOUNTS = '1';
     assert.ok(getDefaultSeedAccounts().length > 0);

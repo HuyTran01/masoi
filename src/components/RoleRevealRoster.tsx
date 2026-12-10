@@ -35,7 +35,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
       avatar: p.avatar,
       roleId: p.roleId,
       isAlive: p.isAlive,
-      isHuman: meId ? p.id === meId : !p.isBot,
+      isHuman: p.id === meId,
     }));
   return (
     <div
