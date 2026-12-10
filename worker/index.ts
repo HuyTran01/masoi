@@ -436,7 +436,7 @@ export class GameHub extends RealtimeDurableObject {
           maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           rejectDirectRoomJoin: useRoomDo,
-          sessionSecretProvider: () => this.getSessionSecret(),
+          sessionSecretProvider: async () => envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore),
         };
       });
     });
