@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit && tsc --noEmit -p worker",
     "cf:dev": "vite build && wrangler dev --port 3101",
     "cf:deploy": "vite build && wrangler deploy",
-    "test": "tsx --test src/game/rules.test.ts src/game/fpvCamera.test.ts src/game/agrouMechanics.test.ts src/game/smartAI.test.ts src/game/remotePoseSmoothing.test.ts src/components/village3d/vietnamMapsMath.test.ts src/utils/sound.test.ts src/utils/sfuVoice.test.ts src/server/auth.test.ts src/server/gmRooms.test.ts src/server/realtimeRooms.test.ts src/server/onlineMatchEngine.test.ts src/server/netlifyApi.test.ts src/server/playtestSim.test.ts src/server/doStateStore.test.ts src/server/realtimeCore.test.ts"
+    "test": "tsx --test src/game/rules.test.ts src/game/fpvCamera.test.ts src/game/agrouMechanics.test.ts src/game/smartAI.test.ts src/game/remotePoseSmoothing.test.ts src/components/village3d/vietnamMapsMath.test.ts src/utils/sound.test.ts src/utils/sfuVoice.test.ts src/server/auth.test.ts src/server/gmRooms.test.ts src/server/realtimeRooms.test.ts src/server/onlineMatchEngine.test.ts src/server/netlifyApi.test.ts src/server/playtestSim.test.ts src/server/fuzzMatch.test.ts src/server/doStateStore.test.ts src/server/realtimeCore.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
