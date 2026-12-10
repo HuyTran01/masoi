@@ -5,6 +5,11 @@ import {
 } from '../src/server/auth.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import {
+  buildMatchHistoryEntry,
+  recordMatchHistory,
+  type MatchHistoryRecord,
+} from '../src/server/socialStore.ts';
+import {
   normalizeRoomCode,
   type OpenRoomSummary,
 } from '../src/server/realtimeRooms.ts';
@@ -21,6 +26,7 @@ import {
   DoHubDirectoryStore,
   DoRoomSnapshotStore,
   DoSqliteAccountsStore,
+  DoSqliteSocialStore,
   DoStateStore,
 } from '../src/server/doStateStore.ts';
 
@@ -400,6 +406,7 @@ export class GameHub extends RealtimeDurableObject {
   private doStore!: DoStateStore;
   private directory: DoHubDirectoryStore | null = null;
   private sqliteAccounts: DoSqliteAccountsStore | null = null;
+  private sqliteSocial: DoSqliteSocialStore | null = null;
 
   constructor(state: DurableObjectState, env: Env) {
     super(state, env);
@@ -409,10 +416,12 @@ export class GameHub extends RealtimeDurableObject {
         // ACCOUNTS_BACKEND=kv is the rollback to the legacy `accounts/list` array.
         this.doStore = new DoStateStore(this.ctx.storage, {
           accountsBackend: this.env.ACCOUNTS_BACKEND === 'kv' ? 'kv' : 'sqlite',
+          socialBackend: this.env.SOCIAL_BACKEND === 'kv' ? 'kv' : 'sqlite',
         });
         await this.doStore.ready;
         this.sqliteAccounts =
           this.doStore.accounts instanceof DoSqliteAccountsStore ? this.doStore.accounts : null;
+        this.sqliteSocial = this.doStore.social ?? null;
         this.directory = this.ctx.storage.sql ? new DoHubDirectoryStore(this.ctx.storage) : null;
 
         const useRoomDo = this.env.ROOM_DO !== '0' && Boolean(this.env.ROOM);
@@ -442,18 +451,32 @@ export class GameHub extends RealtimeDurableObject {
     this.core.broadcastOpenRooms();
   }
 
-  async applyMatchElo(matchKey: string, entries: EloUpdateEntry[]): Promise<void> {
+  async applyMatchElo(
+    matchKey: string,
+    entries: EloUpdateEntry[],
+    matchRecords: Array<Omit<MatchHistoryRecord, 'id'>> = []
+  ): Promise<void> {
     const accountEntries = entries.filter((u) => u.userId.startsWith('acc_'));
-    if (accountEntries.length === 0) return;
+    // History is only kept for real accounts (guests have no profile to show it on).
+    const accountRecords = matchRecords.filter((r) => r.ownerId.startsWith('acc_'));
+    if (accountEntries.length === 0 && accountRecords.length === 0) return;
 
     if (this.sqliteAccounts && this.directory) {
       this.directory.applyEloIdempotent(matchKey, () => {
-        this.sqliteAccounts!.applyEloUpdatesSync(accountEntries, Date.now());
+        if (accountEntries.length > 0) this.sqliteAccounts!.applyEloUpdatesSync(accountEntries, Date.now());
+        for (const rec of accountRecords) {
+          const entry = buildMatchHistoryEntry(rec);
+          if (this.sqliteSocial) this.sqliteSocial.addMatchSync(entry);
+        }
       });
+      if (!this.sqliteSocial) {
+        for (const rec of accountRecords) await recordMatchHistory(this.doStore, rec);
+      }
       return;
     }
     if (this.directory && !this.directory.tryMarkEloApplied(matchKey)) return;
     await applyOnlineMatchEloUpdates(this.doStore, accountEntries);
+    for (const rec of accountRecords) await recordMatchHistory(this.doStore, rec);
   }
 
   async deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void> {
@@ -476,7 +499,7 @@ export class GameRoom extends RealtimeDurableObject {
       this.pinnedRoomCode = (await this.ctx.storage.get<string>(ROOM_CODE_META_KEY)) ?? null;
       await this.initCore(async () => {
         // Per-room DOs hold no account rows; session verification & ELO go through GlobalHub RPC.
-        const store = new DoStateStore(this.ctx.storage, { accountsBackend: 'kv' });
+        const store = new DoStateStore(this.ctx.storage, { accountsBackend: 'kv', socialBackend: 'kv' });
         await store.ready;
         const hubStub = () => {
           if (!this.env.HUB) throw new Error('Missing HUB binding');
@@ -502,8 +525,8 @@ export class GameRoom extends RealtimeDurableObject {
             }
             return this.cachedSessionSecret;
           },
-          applyElo: async (_code, matchKey, entries) => {
-            const rpc = hubStub().applyMatchElo(matchKey, entries);
+          applyElo: async (_code, matchKey, entries, matchRecords) => {
+            const rpc = hubStub().applyMatchElo(matchKey, entries, matchRecords);
             this.ctx.waitUntil(rpc);
             await rpc;
           },

@@ -38,6 +38,7 @@ import {
   getSocialOverview,
   isValidSocialUserId,
   listMatchHistoryForUser,
+  type MatchHistoryRecord,
   PresenceTracker,
   recordMatchHistory,
   removeFriend,
@@ -50,10 +51,11 @@ import {
   type GMRoomSummary,
   type StoredGMRoomSnapshot,
 } from './gmRooms.ts';
-import type {
-  EloUpdateEntry,
-  OnlineNightActionPayload,
-  OnlineNightActionType,
+import {
+  buildOnlineMatchRecords,
+  type EloUpdateEntry,
+  type OnlineNightActionPayload,
+  type OnlineNightActionType,
 } from './onlineMatchEngine.ts';
 
 export interface ApiRouterHooks {
@@ -93,7 +95,12 @@ export interface ApiRouterOptions {
   /** Overrides session secret lookup (e.g., GameRoom RPC to GlobalHub). */
   resolveSessionSecret?: () => Promise<string>;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
-  applyElo?: (roomCode: string, matchKey: string, entries: EloUpdateEntry[]) => Promise<void>;
+  applyElo?: (
+    roomCode: string,
+    matchKey: string,
+    entries: EloUpdateEntry[],
+    matchRecords?: Array<Omit<MatchHistoryRecord, 'id'>>
+  ) => Promise<void>;
   /** Extra open rooms held elsewhere (e.g., GlobalHub directory for per-room DOs). */
   listExternalOpenRooms?: () => OpenRoomSummary[];
 }
@@ -486,9 +493,19 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (applyEloHook) {
         const room = mgr.getRoom(code);
         const matchKey = room && match ? `${code}:${room.createdAt}:${match.matchId}` : code;
-        await applyEloHook(code, matchKey, pendingElo);
+        await applyEloHook(
+          code,
+          matchKey,
+          pendingElo,
+          match ? buildOnlineMatchRecords(match, code, pendingElo) : undefined
+        );
       } else {
         await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
+        if (match) {
+          for (const rec of buildOnlineMatchRecords(match, code, pendingElo)) {
+            await recordMatchHistory(store, rec);
+          }
+        }
       }
     }
   }
@@ -1066,10 +1083,14 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.ownerId || body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      // Online results are written by the server when the match ends; a client must not self-report them.
+      if (body.mode === 'online') {
+        return jsonResponse({ ok: false, error: 'Lịch sử ván Online do máy chủ tự ghi khi kết thúc ván.' }, 403);
+      }
       const entry = await recordMatchHistory(store, {
         ownerId: actor.userId,
         roomCode: typeof body.roomCode === 'string' ? normalizeRoomCode(body.roomCode) : undefined,
-        mode: body.mode === 'online' || body.mode === 'gm' ? body.mode : 'ai_practice',
+        mode: body.mode === 'gm' ? 'gm' : 'ai_practice',
         biome:
           body.biome === 'frostpeak' ||
           body.biome === 'autumn' ||

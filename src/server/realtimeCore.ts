@@ -21,7 +21,8 @@ import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { isValidSocialUserId, PresenceTracker } from './socialStore.ts';
-import type { EloUpdateEntry, OnlineNightActionType } from './onlineMatchEngine.ts';
+import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
+import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
 
 export const WS_OPEN = 1;
 
@@ -111,7 +112,12 @@ export interface RealtimeCoreOptions {
   sfu?: { appId: string; appSecret: string };
   /** Step 4 per-room DO integration hooks. */
   sessionSecretProvider?: () => Promise<string>;
-  applyElo?: (roomCode: string, matchKey: string, entries: EloUpdateEntry[]) => Promise<void>;
+  applyElo?: (
+    roomCode: string,
+    matchKey: string,
+    entries: EloUpdateEntry[],
+    matchRecords?: Array<Omit<MatchHistoryRecord, 'id'>>
+  ) => Promise<void>;
   onRoomDirectoryChange?: (code: string, summary: OpenRoomSummary | null) => void;
   onForwardUserEvent?: (targetUserId: string, payload: Record<string, unknown>) => void;
   extraOpenRoomsProvider?: () => OpenRoomSummary[];
@@ -836,9 +842,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         }));
     if (entries.length > 0) {
       const matchKey = `${code}:${room.createdAt}:${match.matchId}`;
+      const records = buildOnlineMatchRecords(match, code, entries);
       const p = opts.applyElo
-        ? opts.applyElo(code, matchKey, entries)
-        : applyOnlineMatchEloUpdates(opts.store, entries);
+        ? opts.applyElo(code, matchKey, entries, records)
+        : Promise.all([
+            applyOnlineMatchEloUpdates(opts.store, entries),
+            ...records.map((r) => recordMatchHistory(opts.store, r)),
+          ]).then(() => undefined);
       void p.catch((err) => {
         console.error('ELO update failed', err);
       });

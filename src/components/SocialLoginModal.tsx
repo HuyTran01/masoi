@@ -17,7 +17,6 @@ import {
 import { Language } from '../types/game';
 import { sound } from '../utils/sound';
 import { UI_TEXT } from '../utils/i18n';
-const firebaseModule = () => import('../firebase');
 
 export type AuthProviderId = 'account' | 'guest' | 'google' | 'facebook';
 
@@ -92,7 +91,6 @@ const ACCOUNT_I18N: Record<
     avatarLabel: string;
     loginSubmitBtn: string;
     registerSubmitBtn: string;
-    googleSignInBtn: string;
     saveProfileBtn: string;
     signOutBtn: string;
     submittingText: string;
@@ -128,7 +126,6 @@ const ACCOUNT_I18N: Record<
     avatarLabel: 'Biểu tượng đại diện',
     loginSubmitBtn: 'Đăng Nhập',
     registerSubmitBtn: 'Tạo Tài Khoản',
-    googleSignInBtn: 'Đăng nhập nhanh bằng Google',
     saveProfileBtn: 'Lưu Hồ Sơ',
     signOutBtn: 'Đăng Xuất',
     submittingText: 'Đang xác thực...',
@@ -163,7 +160,6 @@ const ACCOUNT_I18N: Record<
     avatarLabel: 'Avatar Emblem',
     loginSubmitBtn: 'Sign In',
     registerSubmitBtn: 'Create Account',
-    googleSignInBtn: 'Continue with Google',
     saveProfileBtn: 'Save Profile',
     signOutBtn: 'Sign Out',
     submittingText: 'Verifying...',
@@ -232,11 +228,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   }, [isLoggedInAccount, activeTab]);
 
   useEffect(() => {
-    // prefetch so signInWithPopup still runs inside the click gesture
-    void firebaseModule().then((m) => m.loadFirebase());
-  }, []);
-
-  useEffect(() => {
     setValidationError('');
   }, [activeTab, username, password, confirmPassword, displayName]);
 
@@ -249,43 +240,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isSubmitting, onClose]);
-
-  const handleGoogleSignIn = async () => {
-    sound.playCardFlip();
-    setIsSubmitting(true);
-    setValidationError('');
-    try {
-      const profile = await (await firebaseModule()).signInWithGoogleFirebase();
-      sound.playDayGong();
-      onSaveProfile(
-        {
-          id: profile.uid,
-          name: profile.displayName,
-          avatar: profile.avatar,
-          provider: 'google',
-          handle: profile.username,
-          region: profile.region,
-          elo: profile.elo,
-          matchesPlayed: profile.matchesPlayed,
-          wins: profile.wins,
-        },
-        null
-      );
-      setIsSubmitting(false);
-      onClose();
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message.includes('popup-closed-by-user')
-          ? lang === 'vi'
-            ? 'Bạn đã đóng cửa sổ đăng nhập Google.'
-            : 'Google sign-in popup was closed.'
-          : lang === 'vi'
-          ? 'Đăng nhập Google hiện tạm thời không khả dụng trên trình duyệt này. Bạn có thể dùng Tài khoản & Mật khẩu bên dưới.'
-          : 'Google sign-in is currently unavailable in this browser. Please use Username & Password below.';
-      setValidationError(msg);
-      setIsSubmitting(false);
-    }
-  };
 
   const handleLoginSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -460,16 +414,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
-    } else if (currentUser.provider === 'google' && currentUser.handle) {
-      await (await firebaseModule()).syncAuthenticatedPlayerAccountToFirestore({
-        username: currentUser.handle,
-        displayName: cleanName,
-        avatar: selectedAvatar,
-        region,
-        elo: currentUser.elo,
-        matchesPlayed: currentUser.matchesPlayed || 0,
-        wins: currentUser.wins || 0,
-      }).catch(() => {});
     }
 
     sound.playDayGong();
@@ -493,9 +437,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
 
   const handleSignOut = async () => {
     sound.playCardFlip();
-    if (currentUser.provider === 'google') {
-      await (await firebaseModule()).signOutFirebase();
-    }
     onSaveProfile(
       {
         name: makeDefaultGuestName(UI_TEXT[lang].guestPlayerPrefix),
@@ -612,23 +553,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         {/* TAB 1: LOGIN */}
         {activeTab === 'login' && (
           <form onSubmit={handleLoginSubmit} className="space-y-3">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={handleGoogleSignIn}
-              data-testid="google-signin-btn"
-              className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <Sparkles className="w-4 h-4 text-amber-600" />
-              <span>{st.googleSignInBtn}</span>
-            </button>
-
-            <div className="flex items-center gap-2 text-[10px] text-slate-500 uppercase tracking-wider">
-              <div className="flex-1 h-px bg-slate-800" />
-              <span>{lang === 'vi' ? 'Hoặc tài khoản mật khẩu' : 'Or username & password'}</span>
-              <div className="flex-1 h-px bg-slate-800" />
-            </div>
-
             <div>
               <label className="text-[11px] font-bold text-amber-300 block mb-1">
                 {st.usernameLabel}

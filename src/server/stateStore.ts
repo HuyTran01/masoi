@@ -3,11 +3,14 @@ import path from 'node:path';
 import { getDeployStore, getStore } from '@netlify/blobs';
 import type { AccountsStore, DatabaseAccountRecord } from './auth.ts';
 import { readAccountsDb, writeAccountsDb } from './auth.ts';
+import type { SocialStore } from './socialStore.ts';
 
 export interface StateStore {
   readonly kind: 'memory' | 'local-node' | 'netlify-blobs' | 'durable-object';
   /** Optional row-level accounts backend (Durable Object SQLite); other stores keep `accounts/list`. */
   readonly accounts?: AccountsStore;
+  /** Optional row-level social backend (Durable Object SQLite); other stores keep the KV arrays. */
+  readonly social?: SocialStore;
   getJSON<T>(key: string): Promise<T | null>;
   setJSON<T>(key: string, value: T): Promise<void>;
   setJSONIfNew<T>(key: string, value: T): Promise<boolean>;

@@ -262,14 +262,108 @@ export class PresenceTracker {
   }
 }
 
-async function loadFriendships(store: StateStore): Promise<FriendshipRecord[]> {
-  const list = await store.getJSON<FriendshipRecord[]>(FRIENDSHIPS_KEY);
-  return Array.isArray(list) ? list : [];
+/** Row-level social storage. DO SQLite implements it per row; every other backend uses the KV-array adapter below. */
+export interface SocialStore {
+  friendsOf(userId: string): Promise<FriendshipRecord[]>;
+  getFriendship(pairId: string): Promise<FriendshipRecord | null>;
+  putFriendship(f: FriendshipRecord): Promise<void>;
+  deleteFriendship(pairId: string): Promise<boolean>;
+  /** Pending requests where `userId` is sender or receiver. */
+  pendingFor(userId: string): Promise<FriendRequestRecord[]>;
+  getRequest(id: string): Promise<FriendRequestRecord | null>;
+  findPending(senderId: string, receiverId: string): Promise<FriendRequestRecord | null>;
+  putRequest(r: FriendRequestRecord): Promise<void>;
+  addMatch(entry: MatchHistoryRecord): Promise<void>;
+  listMatches(ownerId: string, limit: number, offset: number): Promise<{ records: MatchHistoryRecord[]; total: number }>;
 }
 
-async function loadFriendRequests(store: StateStore): Promise<FriendRequestRecord[]> {
-  const list = await store.getJSON<FriendRequestRecord[]>(FRIEND_REQUESTS_KEY);
-  return Array.isArray(list) ? list : [];
+export const MAX_MATCH_HISTORY_PER_USER = 50;
+
+class KvSocialStore implements SocialStore {
+  constructor(private readonly store: StateStore) {}
+
+  private async friendships(): Promise<FriendshipRecord[]> {
+    const list = await this.store.getJSON<FriendshipRecord[]>(FRIENDSHIPS_KEY);
+    return Array.isArray(list) ? list : [];
+  }
+
+  private async requests(): Promise<FriendRequestRecord[]> {
+    const list = await this.store.getJSON<FriendRequestRecord[]>(FRIEND_REQUESTS_KEY);
+    return Array.isArray(list) ? list : [];
+  }
+
+  async friendsOf(userId: string) {
+    return (await this.friendships()).filter((f) => f.userIds.includes(userId));
+  }
+
+  async getFriendship(pairId: string) {
+    return (await this.friendships()).find((f) => f.id === pairId) ?? null;
+  }
+
+  async putFriendship(f: FriendshipRecord) {
+    const all = await this.friendships();
+    if (!all.some((x) => x.id === f.id)) all.push(f);
+    await this.store.setJSON(FRIENDSHIPS_KEY, all);
+  }
+
+  async deleteFriendship(pairId: string) {
+    const all = await this.friendships();
+    const next = all.filter((f) => f.id !== pairId);
+    if (next.length === all.length) return false;
+    await this.store.setJSON(FRIENDSHIPS_KEY, next);
+    return true;
+  }
+
+  async pendingFor(userId: string) {
+    return (await this.requests()).filter(
+      (r) => r.status === 'pending' && (r.senderId === userId || r.receiverId === userId)
+    );
+  }
+
+  async getRequest(id: string) {
+    return (await this.requests()).find((r) => r.id === id) ?? null;
+  }
+
+  async findPending(senderId: string, receiverId: string) {
+    return (
+      (await this.requests()).find(
+        (r) => r.status === 'pending' && r.senderId === senderId && r.receiverId === receiverId
+      ) ?? null
+    );
+  }
+
+  async putRequest(r: FriendRequestRecord) {
+    const all = await this.requests();
+    const idx = all.findIndex((x) => x.id === r.id);
+    if (idx === -1) all.push(r);
+    else all[idx] = r;
+    await this.store.setJSON(FRIEND_REQUESTS_KEY, all.slice(-MAX_STORED_REQUESTS));
+  }
+
+  async addMatch(entry: MatchHistoryRecord) {
+    await runWithKeyLock(this.store, MATCH_HISTORY_KEY, async () => {
+      const existing = (await this.store.getJSON<MatchHistoryRecord[]>(MATCH_HISTORY_KEY)) || [];
+      existing.push(entry);
+      await this.store.setJSON(MATCH_HISTORY_KEY, existing.slice(-MAX_STORED_MATCH_RECORDS));
+    });
+  }
+
+  async listMatches(ownerId: string, limit: number, offset: number) {
+    const all = (await this.store.getJSON<MatchHistoryRecord[]>(MATCH_HISTORY_KEY)) || [];
+    const mine = all.filter((m) => m.ownerId === ownerId).sort((a, b) => b.createdAt - a.createdAt);
+    return { records: mine.slice(offset, offset + limit), total: mine.length };
+  }
+}
+
+const kvAdapters = new WeakMap<StateStore, SocialStore>();
+function socialOf(store: StateStore): SocialStore {
+  if (store.social) return store.social;
+  let adapter = kvAdapters.get(store);
+  if (!adapter) {
+    adapter = new KvSocialStore(store);
+    kvAdapters.set(store, adapter);
+  }
+  return adapter;
 }
 
 export async function sendFriendRequest(
@@ -351,30 +445,25 @@ export async function sendFriendRequest(
 
   const pairId = makeFriendshipId(senderId, targetId);
 
+  const social = socialOf(store);
   return runWithKeyLock(store, FRIENDSHIPS_KEY, async () => {
     return runWithKeyLock(store, FRIEND_REQUESTS_KEY, async () => {
-      const friendships = await loadFriendships(store);
-      if (friendships.some((f) => f.id === pairId)) {
+      if (await social.getFriendship(pairId)) {
         return { ok: false as const, error: 'Hai bạn đã là bạn bè rồi.' };
       }
 
-      const senderFriendCount = friendships.filter((f) => f.userIds.includes(senderId)).length;
+      const senderFriendCount = (await social.friendsOf(senderId)).length;
       if (senderFriendCount >= MAX_FRIENDS_PER_USER) {
         return { ok: false as const, error: `Danh sách bạn bè đã đạt giới hạn tối đa (${MAX_FRIENDS_PER_USER}).` };
       }
 
-      const requests = await loadFriendRequests(store);
-      const alreadyOutgoing = requests.find(
-        (r) => r.status === 'pending' && r.senderId === senderId && r.receiverId === targetId
-      );
+      const alreadyOutgoing = await social.findPending(senderId, targetId);
       if (alreadyOutgoing) {
         return { ok: false as const, error: 'Bạn đã gửi lời mời kết bạn cho người chơi này rồi.' };
       }
 
       // If target already sent us a pending request, auto-accept both sides into a friendship!
-      const reverseIncoming = requests.find(
-        (r) => r.status === 'pending' && r.senderId === targetId && r.receiverId === senderId
-      );
+      const reverseIncoming = await social.findPending(targetId, senderId);
       if (reverseIncoming) {
         reverseIncoming.status = 'accepted';
         reverseIncoming.updatedAt = now;
@@ -393,9 +482,8 @@ export async function sendFriendRequest(
           },
           createdAt: now,
         };
-        friendships.push(friendship);
-        await store.setJSON(FRIENDSHIPS_KEY, friendships);
-        await store.setJSON(FRIEND_REQUESTS_KEY, requests.slice(-MAX_STORED_REQUESTS));
+        await social.putFriendship(friendship);
+        await social.putRequest(reverseIncoming);
         return { ok: true as const, status: 'accepted' as const, request: reverseIncoming, friendship };
       }
 
@@ -413,8 +501,7 @@ export async function sendFriendRequest(
         createdAt: now,
         updatedAt: now,
       };
-      requests.push(newReq);
-      await store.setJSON(FRIEND_REQUESTS_KEY, requests.slice(-MAX_STORED_REQUESTS));
+      await social.putRequest(newReq);
       return { ok: true as const, status: 'pending' as const, request: newReq };
     });
   });
@@ -432,10 +519,11 @@ export async function respondToFriendRequest(
   | { ok: true; request: FriendRequestRecord; friendship?: FriendshipRecord }
   | { ok: false; error: string }
 > {
+  const social = socialOf(store);
   return runWithKeyLock(store, FRIENDSHIPS_KEY, async () => {
     return runWithKeyLock(store, FRIEND_REQUESTS_KEY, async () => {
-      const requests = await loadFriendRequests(store);
-      const req = requests.find((r) => r.id === input.requestId && r.status === 'pending');
+      const found = await social.getRequest(input.requestId);
+      const req = found && found.status === 'pending' ? found : null;
       if (!req) {
         return { ok: false as const, error: 'Lời mời kết bạn không tồn tại hoặc đã được xử lý.' };
       }
@@ -446,7 +534,7 @@ export async function respondToFriendRequest(
         }
         req.status = 'declined';
         req.updatedAt = now;
-        await store.setJSON(FRIEND_REQUESTS_KEY, requests);
+        await social.putRequest(req);
         return { ok: true as const, request: req };
       }
 
@@ -457,16 +545,15 @@ export async function respondToFriendRequest(
       if (input.decision === 'decline') {
         req.status = 'declined';
         req.updatedAt = now;
-        await store.setJSON(FRIEND_REQUESTS_KEY, requests);
+        await social.putRequest(req);
         return { ok: true as const, request: req };
       }
 
       // Accept
       req.status = 'accepted';
       req.updatedAt = now;
-      const friendships = await loadFriendships(store);
       const pairId = makeFriendshipId(req.senderId, req.receiverId);
-      let friendship = friendships.find((f) => f.id === pairId);
+      let friendship = await social.getFriendship(pairId);
       if (!friendship) {
         const [u1, u2] = [req.senderId, req.receiverId].sort() as [string, string];
         friendship = {
@@ -488,10 +575,9 @@ export async function respondToFriendRequest(
           },
           createdAt: now,
         };
-        friendships.push(friendship);
-        await store.setJSON(FRIENDSHIPS_KEY, friendships);
+        await social.putFriendship(friendship);
       }
-      await store.setJSON(FRIEND_REQUESTS_KEY, requests);
+      await social.putRequest(req);
       return { ok: true as const, request: req, friendship };
     });
   });
@@ -503,15 +589,10 @@ export async function removeFriend(
   friendUserId: string
 ): Promise<{ ok: true; removed: boolean }> {
   const pairId = makeFriendshipId(userId, friendUserId);
-  return runWithKeyLock(store, FRIENDSHIPS_KEY, async () => {
-    const friendships = await loadFriendships(store);
-    const next = friendships.filter((f) => f.id !== pairId);
-    const removed = next.length !== friendships.length;
-    if (removed) {
-      await store.setJSON(FRIENDSHIPS_KEY, next);
-    }
-    return { ok: true as const, removed };
-  });
+  return runWithKeyLock(store, FRIENDSHIPS_KEY, async () => ({
+    ok: true as const,
+    removed: await socialOf(store).deleteFriendship(pairId),
+  }));
 }
 
 export async function getSocialOverview(
@@ -520,9 +601,9 @@ export async function getSocialOverview(
   userId: string,
   now = Date.now()
 ): Promise<SocialOverviewPayload> {
-  const [friendships, requests] = await Promise.all([loadFriendships(store), loadFriendRequests(store)]);
+  const social = socialOf(store);
+  const [friendships, requests] = await Promise.all([social.friendsOf(userId), social.pendingFor(userId)]);
   const friendIds = friendships
-    .filter((f) => f.userIds.includes(userId))
     .map((f) => (f.userIds[0] === userId ? f.userIds[1] : f.userIds[0]));
   const accMap = new Map<string, PublicAccountRecord>(
     (await findAccountsByIds(store, friendIds)).map((a) => [a.id, toPublicAccount(a)])
@@ -590,7 +671,8 @@ export async function searchSocialPlayers(
   const q = rawQuery.trim().replace(/^@/, '').toLowerCase();
   const cappedLimit = Math.max(1, Math.min(50, Math.round(limit)));
 
-  const [friendships, requests] = await Promise.all([loadFriendships(store), loadFriendRequests(store)]);
+  const social = socialOf(store);
+  const [friendships, requests] = await Promise.all([social.friendsOf(viewerId), social.pendingFor(viewerId)]);
 
   const friendIds = new Set<string>();
   for (const f of friendships) {
@@ -694,7 +776,7 @@ export async function searchSocialPlayers(
 }
 
 export async function getFriendUserIds(store: StateStore, userId: string): Promise<string[]> {
-  const friendships = await loadFriendships(store);
+  const friendships = await socialOf(store).friendsOf(userId);
   const ids: string[] = [];
   for (const f of friendships) {
     if (!f.userIds.includes(userId)) continue;
@@ -703,12 +785,11 @@ export async function getFriendUserIds(store: StateStore, userId: string): Promi
   return ids;
 }
 
-export async function recordMatchHistory(
-  store: StateStore,
+export function buildMatchHistoryEntry(
   record: Omit<MatchHistoryRecord, 'id' | 'createdAt'> & { createdAt?: number }
-): Promise<MatchHistoryRecord> {
+): MatchHistoryRecord {
   const now = record.createdAt ?? Date.now();
-  const entry: MatchHistoryRecord = {
+  return {
     id: `mh_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     ownerId: record.ownerId.slice(0, 80),
     roomCode: record.roomCode ? record.roomCode.slice(0, 16) : undefined,
@@ -733,13 +814,14 @@ export async function recordMatchHistory(
     playerCount: Math.max(4, Math.min(20, Math.round(Number(record.playerCount) || 8))),
     createdAt: now,
   };
+}
 
-  await runWithKeyLock(store, MATCH_HISTORY_KEY, async () => {
-    const existing = (await store.getJSON<MatchHistoryRecord[]>(MATCH_HISTORY_KEY)) || [];
-    existing.push(entry);
-    await store.setJSON(MATCH_HISTORY_KEY, existing.slice(-MAX_STORED_MATCH_RECORDS));
-  });
-
+export async function recordMatchHistory(
+  store: StateStore,
+  record: Omit<MatchHistoryRecord, 'id' | 'createdAt'> & { createdAt?: number }
+): Promise<MatchHistoryRecord> {
+  const entry = buildMatchHistoryEntry(record);
+  await socialOf(store).addMatch(entry);
   return entry;
 }
 
@@ -749,16 +831,8 @@ export async function listMatchHistoryForUser(
   limit = 20,
   offset = 0
 ): Promise<{ records: MatchHistoryRecord[]; total: number; hasMore: boolean }> {
-  const all = (await store.getJSON<MatchHistoryRecord[]>(MATCH_HISTORY_KEY)) || [];
-  const mine = all
-    .filter((m) => m.ownerId === ownerId)
-    .sort((a, b) => b.createdAt - a.createdAt);
   const safeLimit = Math.max(1, Math.min(50, Math.round(limit)));
   const safeOffset = Math.max(0, Math.round(offset));
-  const records = mine.slice(safeOffset, safeOffset + safeLimit);
-  return {
-    records,
-    total: mine.length,
-    hasMore: safeOffset + records.length < mine.length,
-  };
+  const { records, total } = await socialOf(store).listMatches(ownerId, safeLimit, safeOffset);
+  return { records, total, hasMore: safeOffset + records.length < total };
 }

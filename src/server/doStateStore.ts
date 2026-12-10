@@ -13,6 +13,13 @@ import {
 import type { DiskSnapshotPayload } from './realtimeCore.ts';
 import type { OpenRoomSummary, StoredOnlineRoomSnapshot } from './realtimeRooms.ts';
 import type { StoredGMRoomSnapshot } from './gmRooms.ts';
+import {
+  MAX_MATCH_HISTORY_PER_USER,
+  type FriendRequestRecord,
+  type FriendshipRecord,
+  type MatchHistoryRecord,
+  type SocialStore,
+} from './socialStore.ts';
 
 export interface DurableObjectStorageLike {
   get<T = unknown>(key: string): Promise<T | undefined>;
@@ -436,6 +443,203 @@ export class DoSqliteAccountsStore implements AccountsStore {
   }
 }
 
+interface JsonRow extends Record<string, SqlValue> {
+  json: string;
+}
+
+const LEGACY_FRIEND_REQUESTS_KEY = `${STORE_PREFIX}social/friend_requests`;
+const LEGACY_FRIENDSHIPS_KEY = `${STORE_PREFIX}social/friendships`;
+const LEGACY_MATCH_HISTORY_KEY = `${STORE_PREFIX}matches/history`;
+
+/**
+ * Friendships, friend requests and match history as SQLite rows: one row written per event instead of
+ * rewriting a 1,500-2,000 element JSON array. Legacy KV arrays are imported once and left in place for rollback.
+ */
+export class DoSqliteSocialStore implements SocialStore {
+  private readonly storage: DurableObjectStorageLike;
+  private readonly sql: SqlStorageLike;
+
+  constructor(storage: DurableObjectStorageLike) {
+    this.storage = storage;
+    this.sql = storage.sql!;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS friendships (
+      id TEXT PRIMARY KEY,
+      user_a TEXT NOT NULL,
+      user_b TEXT NOT NULL,
+      json TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_friendships_a ON friendships(user_a)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_friendships_b ON friendships(user_b)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS friend_requests (
+      id TEXT PRIMARY KEY,
+      sender_id TEXT NOT NULL,
+      receiver_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      json TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_requests_receiver ON friend_requests(receiver_id, status)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_requests_sender ON friend_requests(sender_id, status)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS match_history (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      json TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_matches_owner ON match_history(owner_id, created_at DESC)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS social_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  }
+
+  private tx<T>(fn: () => T): T {
+    return this.storage.transactionSync ? this.storage.transactionSync(fn) : fn();
+  }
+
+  async migrateFromLegacyIfNeeded(): Promise<void> {
+    const done = () =>
+      this.sql.exec<{ value: string }>("SELECT value FROM social_meta WHERE key='migrated_v1' LIMIT 1").toArray().length > 0;
+    if (done()) return;
+    // Read outside transactionSync: a sync transaction cannot await.
+    const [friendships, requests, matches] = await Promise.all([
+      this.storage.get<FriendshipRecord[]>(LEGACY_FRIENDSHIPS_KEY),
+      this.storage.get<FriendRequestRecord[]>(LEGACY_FRIEND_REQUESTS_KEY),
+      this.storage.get<MatchHistoryRecord[]>(LEGACY_MATCH_HISTORY_KEY),
+    ]);
+    this.tx(() => {
+      if (done()) return;
+      for (const f of Array.isArray(friendships) ? friendships : []) this.insertFriendship(f, true);
+      for (const r of Array.isArray(requests) ? requests : []) this.insertRequest(r, true);
+      for (const m of Array.isArray(matches) ? matches : []) this.insertMatchRow(m, true);
+      this.sql.exec("INSERT OR REPLACE INTO social_meta (key, value) VALUES ('migrated_v1', ?)", String(Date.now()));
+    });
+  }
+
+  private insertFriendship(f: FriendshipRecord, orIgnore = false) {
+    this.sql.exec(
+      `INSERT ${orIgnore ? 'OR IGNORE ' : 'OR REPLACE '}INTO friendships (id, user_a, user_b, json) VALUES (?,?,?,?)`,
+      f.id,
+      f.userIds[0],
+      f.userIds[1],
+      JSON.stringify(f)
+    );
+  }
+
+  private insertRequest(r: FriendRequestRecord, orIgnore = false) {
+    this.sql.exec(
+      `INSERT ${orIgnore ? 'OR IGNORE ' : 'OR REPLACE '}INTO friend_requests (id, sender_id, receiver_id, status, created_at, json) VALUES (?,?,?,?,?,?)`,
+      r.id,
+      r.senderId,
+      r.receiverId,
+      r.status,
+      r.createdAt,
+      JSON.stringify(r)
+    );
+  }
+
+  private insertMatchRow(m: MatchHistoryRecord, orIgnore = false) {
+    this.sql.exec(
+      `INSERT ${orIgnore ? 'OR IGNORE ' : 'OR REPLACE '}INTO match_history (id, owner_id, created_at, json) VALUES (?,?,?,?)`,
+      m.id,
+      m.ownerId,
+      m.createdAt,
+      JSON.stringify(m)
+    );
+  }
+
+  private parseAll<T>(rows: JsonRow[]): T[] {
+    return rows.map((r) => JSON.parse(r.json) as T);
+  }
+
+  async friendsOf(userId: string) {
+    return this.parseAll<FriendshipRecord>(
+      this.sql.exec<JsonRow>('SELECT json FROM friendships WHERE user_a=? OR user_b=?', userId, userId).toArray()
+    );
+  }
+
+  async getFriendship(pairId: string) {
+    const rows = this.sql.exec<JsonRow>('SELECT json FROM friendships WHERE id=? LIMIT 1', pairId).toArray();
+    return rows[0] ? (JSON.parse(rows[0].json) as FriendshipRecord) : null;
+  }
+
+  async putFriendship(f: FriendshipRecord) {
+    this.insertFriendship(f);
+  }
+
+  async deleteFriendship(pairId: string) {
+    return this.tx(() => {
+      const had = this.sql.exec<{ id: string }>('SELECT id FROM friendships WHERE id=? LIMIT 1', pairId).toArray().length > 0;
+      if (had) this.sql.exec('DELETE FROM friendships WHERE id=?', pairId);
+      return had;
+    });
+  }
+
+  async pendingFor(userId: string) {
+    return this.parseAll<FriendRequestRecord>(
+      this.sql
+        .exec<JsonRow>(
+          "SELECT json FROM friend_requests WHERE status='pending' AND (sender_id=? OR receiver_id=?)",
+          userId,
+          userId
+        )
+        .toArray()
+    );
+  }
+
+  async getRequest(id: string) {
+    const rows = this.sql.exec<JsonRow>('SELECT json FROM friend_requests WHERE id=? LIMIT 1', id).toArray();
+    return rows[0] ? (JSON.parse(rows[0].json) as FriendRequestRecord) : null;
+  }
+
+  async findPending(senderId: string, receiverId: string) {
+    const rows = this.sql
+      .exec<JsonRow>(
+        "SELECT json FROM friend_requests WHERE status='pending' AND sender_id=? AND receiver_id=? LIMIT 1",
+        senderId,
+        receiverId
+      )
+      .toArray();
+    return rows[0] ? (JSON.parse(rows[0].json) as FriendRequestRecord) : null;
+  }
+
+  async putRequest(r: FriendRequestRecord) {
+    this.insertRequest(r);
+  }
+
+  /** Sync so GameHub can write it inside the same transaction as the idempotent ELO update. */
+  addMatchSync(entry: MatchHistoryRecord) {
+    this.tx(() => {
+      this.insertMatchRow(entry);
+      this.sql.exec(
+        `DELETE FROM match_history WHERE owner_id=? AND id NOT IN (
+           SELECT id FROM match_history WHERE owner_id=? ORDER BY created_at DESC LIMIT ?)`,
+        entry.ownerId,
+        entry.ownerId,
+        MAX_MATCH_HISTORY_PER_USER
+      );
+    });
+  }
+
+  async addMatch(entry: MatchHistoryRecord) {
+    this.addMatchSync(entry);
+  }
+
+  async listMatches(ownerId: string, limit: number, offset: number) {
+    return this.tx(() => {
+      const total = this.sql
+        .exec<{ total: number }>('SELECT COUNT(*) AS total FROM match_history WHERE owner_id=?', ownerId)
+        .one().total;
+      const rows = this.sql
+        .exec<JsonRow>(
+          'SELECT json FROM match_history WHERE owner_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+          ownerId,
+          limit,
+          offset
+        )
+        .toArray();
+      return { records: this.parseAll<MatchHistoryRecord>(rows), total };
+    });
+  }
+}
+
 interface OpenRoomRow extends Record<string, SqlValue> {
   code: string;
   updated_at: number;
@@ -498,8 +702,14 @@ export class DoHubDirectoryStore {
     return out;
   }
 
+  /** Keys older than this can never be replayed (rooms live <2h), so the table stays bounded over the years. */
+  private pruneEloApplied(now: number) {
+    this.sql.exec('DELETE FROM elo_applied WHERE applied_at < ?', now - 30 * 24 * 60 * 60 * 1000);
+  }
+
   tryMarkEloApplied(matchKey: string, now = Date.now()): boolean {
     return this.tx(() => {
+      this.pruneEloApplied(now);
       const existing = this.sql
         .exec<{ match_key: string }>('SELECT match_key FROM elo_applied WHERE match_key=? LIMIT 1', matchKey)
         .toArray();
@@ -511,6 +721,7 @@ export class DoHubDirectoryStore {
 
   applyEloIdempotent(matchKey: string, applyFn: () => void, now = Date.now()): boolean {
     return this.tx(() => {
+      this.pruneEloApplied(now);
       const existing = this.sql
         .exec<{ match_key: string }>('SELECT match_key FROM elo_applied WHERE match_key=? LIMIT 1', matchKey)
         .toArray();
@@ -531,19 +742,28 @@ export class DoStateStore implements StateStore {
   private readonly storage: DurableObjectStorageLike;
   private readonly keyLocks = new Map<string, Promise<unknown>>();
   readonly accounts?: AccountsStore;
-  /** Resolves once the accounts table is ready (and legacy accounts imported). */
+  readonly social?: DoSqliteSocialStore;
+  /** Resolves once the SQLite tables are ready (and legacy KV data imported). */
   readonly ready: Promise<void>;
 
-  // accountsBackend 'kv' is the rollback: accounts stay in the legacy `accounts/list` array.
-  constructor(storage: DurableObjectStorageLike, opts?: { accountsBackend?: 'sqlite' | 'kv' }) {
+  // 'kv' backends are the rollback: data stays in the legacy KV arrays.
+  constructor(
+    storage: DurableObjectStorageLike,
+    opts?: { accountsBackend?: 'sqlite' | 'kv'; socialBackend?: 'sqlite' | 'kv' }
+  ) {
     this.storage = storage;
+    const pending: Array<Promise<void>> = [];
     if ((opts?.accountsBackend ?? 'sqlite') !== 'kv' && storage.sql) {
       const sqlite = new DoSqliteAccountsStore(storage);
       this.accounts = sqlite;
-      this.ready = sqlite.migrateFromLegacyIfNeeded();
-    } else {
-      this.ready = Promise.resolve();
+      pending.push(sqlite.migrateFromLegacyIfNeeded());
     }
+    if ((opts?.socialBackend ?? 'sqlite') !== 'kv' && storage.sql) {
+      const social = new DoSqliteSocialStore(storage);
+      this.social = social;
+      pending.push(social.migrateFromLegacyIfNeeded());
+    }
+    this.ready = Promise.all(pending).then(() => undefined);
   }
 
   private withKeyLock<T>(key: string, fn: () => Promise<T>): Promise<T> {

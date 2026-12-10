@@ -345,9 +345,9 @@ test('SQLite accounts: social overview/search/friend request use row lookups (>1
       elo: 1500 + i, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
     });
   }
-  await store.setJSON('social/friendships', Array.from({ length: 150 }, (_, i) => ({
-    id: `acc_f${i}__u_me`, userIds: [`acc_f${i}`, 'u_me'], profiles: {}, createdAt: now,
-  })));
+  for (let i = 0; i < 150; i++) {
+    await store.social!.putFriendship({ id: `acc_f${i}__u_me`, userIds: [`acc_f${i}`, 'u_me'], profiles: {}, createdAt: now });
+  }
   const presence = new PresenceTracker();
   const overview = await getSocialOverview(store, presence, 'u_me', now);
   assert.equal(overview.friends.length, 150);
@@ -423,4 +423,62 @@ test('DoHubDirectoryStore tracks open rooms, prunes TTL, and deduplicates ELO by
   const rematch = dir.applyEloIdempotent('RM1:100:2', () => sqlite.applyEloUpdatesSync([{ userId: 'acc_elo1', delta: -10, won: false }], now), now);
   assert.deepEqual([first, dup, rematch], [true, false, true]);
   assert.equal((await store.accounts!.getById('acc_elo1'))!.elo, 1615);
+});
+
+
+test('DoSqliteSocialStore: one-time KV migration, row ops, 50-match cap per user, 30-day elo_applied prune', async () => {
+  const backing = new Map<string, unknown>();
+  const now = Date.now();
+  backing.set('store:social/friendships', [{ id: 'a__b', userIds: ['a', 'b'], profiles: {}, createdAt: now }]);
+  backing.set('store:social/friend_requests', [
+    { id: 'fr1', senderId: 'a', receiverId: 'c', senderName: 'A', senderAvatar: '🐺', receiverName: 'C', receiverAvatar: '🐺', status: 'pending', createdAt: now, updatedAt: now },
+  ]);
+  const { store, db } = await makeSqliteStore(backing);
+  const social = store.social!;
+  assert.equal((await social.friendsOf('a')).length, 1, 'legacy friendship imported');
+  assert.equal((await social.findPending('a', 'c'))?.id, 'fr1');
+  assert.equal(backing.has('store:social/friendships'), true, 'legacy blob kept for rollback');
+
+  await social.putFriendship({ id: 'a__d', userIds: ['a', 'd'], profiles: {}, createdAt: now });
+  assert.equal((await social.friendsOf('a')).length, 2);
+  assert.equal(await social.deleteFriendship('a__d'), true);
+  assert.equal(await social.deleteFriendship('a__d'), false);
+
+  const req = (await social.getRequest('fr1'))!;
+  await social.putRequest({ ...req, status: 'accepted' });
+  assert.equal((await social.pendingFor('a')).length, 0);
+
+  for (let i = 0; i < 55; i++) {
+    await social.addMatch({
+      id: `mh${i}`, ownerId: 'u1', mode: 'online', biome: 'forest', roleId: 'seer', faction: 'villagers',
+      won: true, eloDelta: 10, rounds: 3, playerCount: 8, createdAt: now + i,
+    });
+  }
+  const page = await social.listMatches('u1', 20, 0);
+  assert.equal(page.total, 50);
+  assert.equal(page.records[0].id, 'mh54', 'newest first, oldest 5 dropped');
+  assert.equal((await social.listMatches('u1', 20, 40)).records.length, 10);
+
+  const { storage } = createSqliteStorage(undefined, db);
+  const dir = new DoHubDirectoryStore(storage);
+  dir.applyEloIdempotent('OLD:1:1', () => {}, now - 31 * 24 * 60 * 60 * 1000);
+  dir.applyEloIdempotent('NEW:1:1', () => {}, now);
+  const keys = (db.prepare('SELECT match_key FROM elo_applied').all() as Array<{ match_key: string }>).map((r) => r.match_key);
+  assert.deepEqual(keys, ['NEW:1:1']);
+
+  // SOCIAL rollback: kv backend leaves store.social undefined
+  const kv = await makeSqliteStore(undefined, { socialBackend: 'kv' } as never);
+  assert.equal(kv.store.social, undefined);
+});
+
+test('POST /api/matches/record refuses client-reported online games but accepts ai_practice', async () => {
+  const { store } = await makeSqliteStore();
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const reg = await router.handleRequest(post('/api/accounts/register', { username: 'recuser', password: 'secret123', displayName: 'Rec User' }));
+  const { token, account } = (await reg.json()) as { token: string; account: { id: string } };
+  const body = { ownerId: account.id, roleId: 'seer', faction: 'villagers', won: true, eloDelta: 10, rounds: 3, playerCount: 8 };
+  assert.equal((await router.handleRequest(post('/api/matches/record', { ...body, mode: 'online' }, token))).status, 403);
+  assert.equal((await router.handleRequest(post('/api/matches/record', { ...body, mode: 'ai_practice' }, token))).status, 200);
+  const hist = (await (await router.handleRequest(new Request(`http://x/api/matches/history?userId=${account.id}`, { headers: { authorization: `Bearer ${token}` } }))).json()) as { total: number };
+  assert.equal(hist.total, 1);
 });

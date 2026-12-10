@@ -12,6 +12,7 @@ import type {
   VoteRecord,
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
+import type { MatchHistoryRecord } from './socialStore.ts';
 import {
   applyDayLynch,
   buildVoteTallyEntries,
@@ -662,6 +663,37 @@ function didPlayerWin(player: Player, winner: OnlineGameResult['winner']): boole
   if (winner === 'villagers') return ROLES[player.roleId].faction === 'villager';
   if (winner === 'werewolves') return ROLES[player.roleId].faction === 'werewolf';
   return false;
+}
+
+/** Server-authoritative history rows for a finished online match (clients can no longer self-report online games). */
+export function buildOnlineMatchRecords(
+  match: OnlineMatchState,
+  roomCode: string,
+  entries: EloUpdateEntry[],
+  now = Date.now()
+): Array<Omit<MatchHistoryRecord, 'id'>> {
+  const byId = new Map(entries.map((e) => [e.userId, e]));
+  const humans = match.players.filter((p) => !p.isBot);
+  return humans.flatMap((p) => {
+    const e = byId.get(p.id);
+    if (!e) return [];
+    const f = ROLES[p.roleId].faction;
+    return [
+      {
+        ownerId: p.id,
+        roomCode,
+        mode: 'online' as const,
+        biome: 'forest' as const,
+        roleId: p.roleId,
+        faction: f === 'villager' ? ('villagers' as const) : f === 'werewolf' ? ('werewolves' as const) : ('third_party' as const),
+        won: e.won,
+        eloDelta: e.delta,
+        rounds: match.gameResult?.rounds ?? match.round,
+        playerCount: match.players.length,
+        createdAt: now,
+      },
+    ];
+  });
 }
 
 function enterGameOver(
