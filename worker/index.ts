@@ -3,10 +3,9 @@ import {
   createRealtimeCore,
   WS_OPEN,
   type CoreSocket,
-  type DiskSnapshotPayload,
   type RealtimeCoreHandle,
 } from '../src/server/realtimeCore.ts';
-import { DoStateStore } from '../src/server/doStateStore.ts';
+import { DoRoomSnapshotStore, DoStateStore } from '../src/server/doStateStore.ts';
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -15,37 +14,36 @@ export interface Env {
   TURN_KEY_API_TOKEN?: string;
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
+  SNAPSHOT_FORMAT?: string;
 }
 
-const SNAPSHOT_KEY = 'rooms/snapshot';
-const MAX_SNAPSHOT_BYTES = 1_900_000;
 const MAX_API_BODY_BYTES = 100_000;
 const textDecoder = new TextDecoder();
 
 export class GameHub extends DurableObject<Env> {
   private core!: RealtimeCoreHandle;
+  private snapshotStore!: DoRoomSnapshotStore;
   private intervalsStarted = false;
 
   constructor(state: DurableObjectState, env: Env) {
     super(state, env);
 
     void this.ctx.blockConcurrencyWhile(async () => {
-      const initialSnapshot =
-        (await this.ctx.storage.get<Partial<DiskSnapshotPayload>>(SNAPSHOT_KEY)) ?? null;
+      // SNAPSHOT_FORMAT=blob is the rollback to the single legacy `rooms/snapshot` key.
+      this.snapshotStore = new DoRoomSnapshotStore(this.ctx.storage, {
+        mode: this.env.SNAPSHOT_FORMAT === 'blob' ? 'blob' : 'per-room',
+      });
+      const initialSnapshot = await this.snapshotStore.loadInitialSnapshot();
       const doStore = new DoStateStore(this.ctx.storage);
 
       this.core = createRealtimeCore({
         store: doStore,
         initialSnapshot,
+        snapshotDebounceMs: 250,
         saveSnapshot: (p) => {
-          const s = JSON.stringify(p);
-          if (s.length < MAX_SNAPSHOT_BYTES) {
-            void this.ctx.storage.put(SNAPSHOT_KEY, p).catch((err) => {
-              console.error('room snapshot write failed', err);
-            });
-          } else {
-            console.warn('room snapshot too large, not persisted', s.length);
-          }
+          const write = this.snapshotStore.save(p);
+          this.ctx.waitUntil(write);
+          return write;
         },
         turn:
           this.env.TURN_KEY_ID && this.env.TURN_KEY_API_TOKEN
@@ -174,7 +172,10 @@ export class GameHub extends DurableObject<Env> {
         });
       }
 
-      return this.core.apiRouter.handleRequest(apiRequest, { clientIp });
+      const response = await this.core.apiRouter.handleRequest(apiRequest, { clientIp });
+      // Mutating calls must be durable before the client sees success.
+      if (method !== 'GET' && method !== 'HEAD') await this.core.flushSnapshotsNow(true);
+      return response;
     }
 
     return new Response('Not Found', { status: 404 });

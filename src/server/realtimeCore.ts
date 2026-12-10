@@ -61,7 +61,8 @@ export interface RealtimeCoreOptions {
   };
   disableRateLimits?: boolean;
   initialSnapshot?: Partial<DiskSnapshotPayload> | null;
-  saveSnapshot?: (p: DiskSnapshotPayload) => void;
+  saveSnapshot?: (p: DiskSnapshotPayload) => void | Promise<void>;
+  snapshotDebounceMs?: number;
   maxConnections?: number;
   maxConnectionsPerIp?: number;
   turn?: { keyId: string; apiToken: string };
@@ -82,7 +83,7 @@ export interface RealtimeCoreHandle {
   onConnection(ws: CoreSocket, clientIp: string): CoreConnectionHandlers;
   tick(now?: number): void;
   heartbeat(): void;
-  flushSnapshotsNow(): void;
+  flushSnapshotsNow(onlyIfDirty?: boolean): Promise<void>;
   closeAll(): void;
   ready: Promise<void>;
 }
@@ -263,30 +264,40 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   // Debounced atomic snapshot persistence
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
-  function flushSnapshotsNow() {
+  let snapshotDirty = false;
+  // Sync callers (Express fs write, tests) finish before this returns; async savers (DO storage) are awaited via the promise.
+  function flushSnapshotsNow(onlyIfDirty = false): Promise<void> {
+    if (onlyIfDirty && !snapshotDirty) return Promise.resolve();
     if (snapshotTimer) {
       clearTimeout(snapshotTimer);
       snapshotTimer = null;
     }
-    if (!opts.saveSnapshot) return;
+    snapshotDirty = false;
+    if (!opts.saveSnapshot) return Promise.resolve();
     try {
-      opts.saveSnapshot({
+      const res = opts.saveSnapshot({
         version: 1,
         savedAt: Date.now(),
         onlineRooms: roomManager.exportAllSnapshots(),
         gmRooms: gmRoomManager.exportAllSnapshots(),
       });
-    } catch {
-      // best-effort snapshot persistence
+      return Promise.resolve(res).catch((err) => {
+        console.error('snapshot save failed', err);
+      });
+    } catch (err) {
+      console.error('snapshot save failed', err);
+      return Promise.resolve();
     }
   }
 
   function scheduleSnapshotSave() {
-    if (!opts.saveSnapshot || snapshotTimer) return;
+    if (!opts.saveSnapshot) return;
+    snapshotDirty = true;
+    if (snapshotTimer) return;
     snapshotTimer = setTimeout(() => {
       snapshotTimer = null;
-      flushSnapshotsNow();
-    }, 1200);
+      void flushSnapshotsNow();
+    }, opts.snapshotDebounceMs ?? 1200);
   }
 
   // Simple sliding-window rate bucket for WS actions
@@ -2226,7 +2237,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function closeAll() {
-    flushSnapshotsNow();
+    void flushSnapshotsNow();
     if (snapshotTimer) {
       clearTimeout(snapshotTimer);
       snapshotTimer = null;
