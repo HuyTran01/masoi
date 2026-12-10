@@ -168,7 +168,6 @@ import {
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
-  buildAiChatServerPayload,
 } from './game/smartAI';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -1926,62 +1925,7 @@ export default function App() {
       const replies = generateHumanChatResponses(brain, text, snapshotPlayers, round, lang);
       if (replies.length === 0) return;
 
-      const matchInst = matchInstanceIdRef.current;
-      const primaryReply = replies[0];
-      const primaryBot = snapshotPlayers.find((p) => p.id === primaryReply.speakerId && p.isAlive);
-      if (!primaryBot) {
-        scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInst);
-        return;
-      }
-
-      const payload = buildAiChatServerPayload(
-        brain,
-        primaryBot,
-        snapshotPlayers,
-        round,
-        lang,
-        text
-      );
-      const startedAt = Date.now();
-
-      void (async () => {
-        const controller = new AbortController();
-        const abortTimer = window.setTimeout(() => controller.abort(), 2600);
-        let enhancedText: string | null = null;
-        try {
-          const resp = await fetch('/api/ai-chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            signal: controller.signal,
-          });
-          if (resp.ok) {
-            const data = (await resp.json()) as { ok?: boolean; text?: string };
-            if (data?.ok && typeof data.text === 'string' && data.text.trim().length > 0) {
-              enhancedText = data.text.trim();
-            }
-          }
-        } catch {
-          // Silent fallback to Tier 1 reply
-        } finally {
-          window.clearTimeout(abortTimer);
-        }
-
-        if (
-          matchInstanceIdRef.current !== matchInst ||
-          (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')
-        ) {
-          return;
-        }
-
-        const elapsed = Date.now() - startedAt;
-        const finalReplies: ScheduledBotBeat[] = replies.map((beat, idx) => ({
-          ...beat,
-          text: idx === 0 && enhancedText ? enhancedText : beat.text,
-          delayMs: Math.max(idx === 0 ? 350 : 1200, beat.delayMs - elapsed),
-        }));
-        scheduleBotBeats(finalReplies, ['day_discussion', 'day_voting'], matchInst);
-      })();
+      scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInstanceIdRef.current);
     },
     [gameMode, me.isAlive, round, lang, scheduleBotBeats]
   );

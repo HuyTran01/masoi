@@ -13,6 +13,7 @@ import {
   getDefaultSeedAccounts,
   loadAccountsFromStore,
   DEMO_ACCOUNT_IDS,
+  DRAFT_ACCOUNT_IDS,
   signSessionToken,
   verifySessionToken,
   extractBearerToken,
@@ -170,7 +171,11 @@ test('loadAccountsFromStore purges legacy demo accounts and persists the purge',
     const demo = getDefaultSeedAccounts();
     delete process.env.SEED_DEMO_ACCOUNTS;
     assert.ok(demo.every((a) => DEMO_ACCOUNT_IDS.includes(a.id)));
-    await store.setJSON('accounts/list', [...demo, { ...demo[0], id: 'acc_real', username: 'real' }]);
+    await store.setJSON('accounts/list', [
+      ...demo,
+      { ...demo[0], id: DRAFT_ACCOUNT_IDS[0], username: 'draft' },
+      { ...demo[0], id: 'acc_real', username: 'real' },
+    ]);
     const loaded = await loadAccountsFromStore(store);
     assert.deepEqual(loaded.map((a) => a.id), ['acc_real']);
     assert.equal(((await store.getJSON<unknown[]>('accounts/list')) || []).length, 1);

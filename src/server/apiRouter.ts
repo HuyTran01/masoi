@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import type { StateStore } from './stateStore.ts';
 import {
   ACCOUNT_SCHEMA_VERSION,
@@ -125,34 +124,11 @@ const VALID_NIGHT_ACTIONS = new Set<OnlineNightActionType>([
 const MAX_BODY_BYTES = 100 * 1024;
 const AUTH_RATE_WINDOW_MS = 60_000;
 const AUTH_RATE_LIMIT = 30;
-const AI_CHAT_RATE_WINDOW_MS = 60_000;
-const AI_CHAT_RATE_LIMIT = 25;
-const AI_CHAT_TIMEOUT_MS = 2500;
 const ROOM_CREATE_RATE_WINDOW_MS = 60_000;
 const ROOM_CREATE_RATE_LIMIT = 25;
 const CHAT_RATE_WINDOW_MS = 10_000;
 const CHAT_RATE_LIMIT = 15;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
-
-let cachedGeminiKey = '';
-let cachedGeminiClient: GoogleGenAI | null = null;
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  if (!cachedGeminiClient || cachedGeminiKey !== apiKey) {
-    cachedGeminiKey = apiKey;
-    cachedGeminiClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return cachedGeminiClient;
-}
 
 function sanitizeAiChatLine(raw: string): string {
   return String(raw || '')
@@ -204,7 +180,6 @@ type RateBucketMap = Map<string, { count: number; resetAt: number }>;
 export function createApiRateState() {
   return {
     authRateMap: new Map() as RateBucketMap,
-    aiChatRateMap: new Map() as RateBucketMap,
     roomCreateRateMap: new Map() as RateBucketMap,
     chatRateMap: new Map() as RateBucketMap,
     socialRateMap: new Map() as RateBucketMap,
@@ -216,7 +191,7 @@ export function createApiRouter(options: ApiRouterOptions) {
   const sharedRoomManager = options.roomManager ?? new RealtimeRoomManager();
   const sharedGMManager = options.gmRoomManager ?? new GMRoomManager();
   const presenceTracker = options.presenceTracker ?? new PresenceTracker();
-  const { authRateMap, aiChatRateMap, roomCreateRateMap, chatRateMap, socialRateMap } =
+  const { authRateMap, roomCreateRateMap, chatRateMap, socialRateMap } =
     options.rateState ?? createApiRateState();
 
   async function verifyActorUserId(
@@ -260,7 +235,12 @@ export function createApiRouter(options: ApiRouterOptions) {
         await new Promise((r) => setTimeout(r, 40 + Math.random() * 60));
         continue;
       }
-      if (held) await store.delete(key);
+      if (held) {
+        // Only remove the lock we saw expire; someone may have re-acquired it since.
+        const cur = await store.getJSON<{ token?: string }>(key);
+        if (cur && cur.token !== held.token) continue;
+        await store.delete(key);
+      }
       if (await store.setJSONIfNew(key, { until: Date.now() + 8000, token })) break;
     }
     try {
@@ -272,6 +252,10 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
     }
   };
+
+  // Accounts live in one array: serialise read-modify-write across Netlify lambdas too.
+  const withAccountsLock = <T>(fn: () => Promise<T>): Promise<T> =>
+    isNetlify && persistRooms ? runWithRoomLock('__accounts__', fn) : fn();
 
   const runLockedRoute = async (lockKey: string, fn: () => Promise<Response>): Promise<Response> => {
     try {
@@ -488,7 +472,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (pendingElo && pendingElo.length > 0) {
-      await applyOnlineMatchEloUpdates(store, pendingElo);
+      await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
     }
   }
 
@@ -610,7 +594,12 @@ export function createApiRouter(options: ApiRouterOptions) {
         limit: Number.isFinite(limit) ? limit : 100,
         offset: Number.isFinite(offset) ? offset : 0,
       });
-      return jsonResponse({ ok: true, ...result });
+      // Login handles are not public: strip them from the leaderboard listing.
+      return jsonResponse({
+        ok: true,
+        ...result,
+        accounts: result.accounts.map(({ username: _u, ...rest }) => rest),
+      });
     }
 
     if (method === 'GET' && pathname === '/api/accounts/me') {
@@ -662,12 +651,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           400
         );
       }
-      if (password.length < 6) {
+      if (password.length < 6 || password.length > 128) {
         return jsonResponse(
           {
             ok: false,
             code: 'INVALID_PASSWORD',
-            error: 'Mật khẩu phải có tối thiểu 6 ký tự.',
+            error: 'Mật khẩu phải có từ 6 đến 128 ký tự.',
           },
           400
         );
@@ -689,7 +678,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const preferences = sanitizePreferences(body.preferences);
       const customFields = sanitizeCustomFields(body.customFields);
 
-      const created = await mutateAccountsLocked(store, async (accounts) => {
+      const created = await withAccountsLock(() => mutateAccountsLocked(store, async (accounts) => {
         if (accounts.some((a) => a.username.toLowerCase() === rawUsername)) {
           return { result: null as DatabaseAccountRecord | null };
         }
@@ -714,7 +703,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           updatedAt: now,
         };
         return { accounts: [newAccount, ...accounts], result: newAccount };
-      });
+      }));
 
       if (!created) {
         return jsonResponse(
@@ -741,7 +730,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const rawUsername = String(body.username || '').trim().toLowerCase();
       const password = String(body.password || '');
-      if (!rawUsername || !password) {
+      if (!rawUsername || !password || password.length > 128) {
         return jsonResponse(
           {
             ok: false,
@@ -752,21 +741,26 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const loginResult = await mutateAccountsLocked(store, async (accounts) => {
-        const foundIdx = accounts.findIndex((a) => a.username.toLowerCase() === rawUsername);
-        if (foundIdx === -1) return { result: null as DatabaseAccountRecord | null };
-        const account = accounts[foundIdx];
-        if (!(await verifyPasswordAsync(password, account.passwordHash))) {
-          return { result: null as DatabaseAccountRecord | null };
-        }
-        if (needsPasswordRehash(account.passwordHash)) {
-          account.passwordHash = await hashPasswordAsync(password);
-        }
-        account.lastSeenAt = now;
-        account.updatedAt = now;
-        accounts[foundIdx] = account;
-        return { accounts, result: account };
-      });
+      const loginResult = await (async () => {
+        // Verify (slow scrypt) outside the accounts lock; lock only for the small write.
+        const found = (await loadAccountsFromStore(store)).find(
+          (a) => a.username.toLowerCase() === rawUsername
+        );
+        if (!found || !(await verifyPasswordAsync(password, found.passwordHash))) return null;
+        const newHash = needsPasswordRehash(found.passwordHash)
+          ? await hashPasswordAsync(password)
+          : undefined;
+        return withAccountsLock(() => mutateAccountsLocked(store, async (accounts) => {
+          const idx = accounts.findIndex((a) => a.id === found.id);
+          if (idx === -1) return { result: null as DatabaseAccountRecord | null };
+          const account = accounts[idx];
+          if (newHash) account.passwordHash = newHash;
+          account.lastSeenAt = now;
+          account.updatedAt = now;
+          accounts[idx] = account;
+          return { accounts, result: account };
+        }));
+      })();
 
       if (!loginResult) {
         return jsonResponse(
@@ -815,7 +809,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const updatedAccount = await mutateAccountsLocked(store, async (accounts) => {
+      const updatedAccount = await withAccountsLock(() => mutateAccountsLocked(store, async (accounts) => {
         const idx = accounts.findIndex((a) => a.username.toLowerCase() === session.username);
         if (idx === -1) return { result: null as DatabaseAccountRecord | null };
 
@@ -847,7 +841,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         current.updatedAt = now;
         accounts[idx] = current;
         return { accounts, result: current };
-      });
+      }));
 
       if (!updatedAccount) {
         return jsonResponse(
@@ -936,6 +930,10 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'POST' && pathname === '/api/social/friends/respond') {
+      // shortcut: guest ids are unauthenticated; add guest tokens if impersonation becomes a problem.
+      if (!disableRateLimits && !checkRateBucket(socialRateMap, clientIp, 30, 60_000)) {
+        return jsonResponse({ ok: false, error: 'Thao tác quá nhanh. Vui lòng chờ giây lát.' }, 429);
+      }
       const parsed = await parseJsonBody(req);
       if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
       const body = parsed.body;
@@ -964,6 +962,9 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'POST' && pathname === '/api/social/friends/remove') {
+      if (!disableRateLimits && !checkRateBucket(socialRateMap, clientIp, 30, 60_000)) {
+        return jsonResponse({ ok: false, error: 'Thao tác quá nhanh. Vui lòng chờ giây lát.' }, 429);
+      }
       const parsed = await parseJsonBody(req);
       if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
       const body = parsed.body;
@@ -1048,6 +1049,9 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'POST' && pathname === '/api/matches/record') {
+      if (!disableRateLimits && !checkRateBucket(socialRateMap, `rec:${clientIp}`, 30, 60_000)) {
+        return jsonResponse({ ok: false, error: 'Ghi kết quả quá nhanh. Vui lòng chờ giây lát.' }, 429);
+      }
       const parsed = await parseJsonBody(req);
       if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
       const body = parsed.body;
@@ -1137,6 +1141,16 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr, existed } = await loadGMRoomManager(code);
+        if (
+          !existed &&
+          !disableRateLimits &&
+          !checkRateBucket(roomCreateRateMap, clientIp, ROOM_CREATE_RATE_LIMIT, ROOM_CREATE_RATE_WINDOW_MS)
+        ) {
+          return jsonResponse(
+            { ok: false, code: 'RATE_LIMITED', error: 'Bạn tạo phòng quá nhanh. Vui lòng thử lại sau ít phút.' },
+            429
+          );
+        }
         if (existed && !mgr.verifyHostSecret(code, hostSecret)) {
           return jsonResponse(
             {
@@ -1813,111 +1827,6 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       return jsonResponse({ ok: false, error: 'API endpoint not found.' }, 404);
       });
-    }
-
-    // ---------- AI Practice Tier-2 Smart Bot Chat (Gemini server-side) ----------
-    if (method === 'POST' && pathname === '/api/ai-chat') {
-      if (!checkRateBucket(aiChatRateMap, clientIp, AI_CHAT_RATE_LIMIT, AI_CHAT_RATE_WINDOW_MS)) {
-        return jsonResponse({ ok: false, fallback: true, reason: 'rate_limited' }, 200);
-      }
-
-      const parsed = await parseJsonBody(req);
-      if (!parsed.ok) return jsonResponse({ ok: false, fallback: true, reason: 'invalid_json' }, 400);
-
-      const body = parsed.body;
-      const lang = body.lang === 'en' ? 'en' : 'vi';
-      const round = Math.max(1, Math.min(30, Number(body.round) || 1));
-      const humanMessage = String(body.humanMessage || '').trim().slice(0, 280);
-      const humanName = String(body.humanName || (lang === 'vi' ? 'Bạn' : 'You')).trim().slice(0, 48);
-      const humanSeat = Math.max(1, Math.min(20, Number(body.humanSeat) || 1));
-      const bot =
-        body.bot && typeof body.bot === 'object' && !Array.isArray(body.bot)
-          ? (body.bot as Record<string, unknown>)
-          : null;
-      const publicState =
-        body.publicState && typeof body.publicState === 'object' && !Array.isArray(body.publicState)
-          ? (body.publicState as Record<string, unknown>)
-          : null;
-
-      if (!humanMessage || !bot || !publicState) {
-        return jsonResponse({ ok: false, fallback: true, reason: 'invalid_payload' }, 400);
-      }
-
-      const ai = getGeminiClient();
-      if (!ai) {
-        return jsonResponse({ ok: false, fallback: true, reason: 'missing_api_key' }, 200);
-      }
-
-      const botName = String(bot.name || 'Bot').trim().slice(0, 48);
-      const botSeat = Math.max(1, Math.min(20, Number(bot.seat) || 2));
-      const botPersona = String(bot.persona || 'observer').trim().slice(0, 32);
-      const botRoleName = String(bot.roleName || 'Villager').trim().slice(0, 48);
-      const botFaction = String(bot.faction || 'villager').trim().slice(0, 24);
-      const privateMemory =
-        bot.privateMemory && typeof bot.privateMemory === 'object' ? bot.privateMemory : {};
-
-      const systemInstruction =
-        lang === 'vi'
-          ? [
-              `Bạn là ${botName} (#${botSeat}), một người chơi Ma Sói đang ngồi quanh lửa trại thảo luận vào Ngày ${round}.`,
-              `Tính cách: ${botPersona}. Vai bí mật của CHỈ RIÊNG BẠN: ${botRoleName} (phe ${botFaction}).`,
-              `Quy tắc tuyệt đối:`,
-              `1. Chỉ trả lời 1-2 câu ngắn gọn, tự nhiên như người Việt chơi Ma Sói thật (xưng hô tự nhiên, nhắc ghế kiểu #3 hoặc tên).`,
-              `2. KHÔNG BAO GIỜ dùng markdown, dấu sao (*), ngoặc kép bọc ngoài, hay tiết lộ mình là AI.`,
-              `3. KHÔNG BAO GIỜ lộ vai bí mật nếu là Sói hoặc vai đặc biệt chưa cần lộ; Sói phải nói dối khéo như dân thường.`,
-              `4. CHỈ dựa vào dữ kiện công khai và ký ức riêng của riêng bạn trong JSON bên dưới — không tự bịa người chết hay phiếu bầu không có thật.`,
-            ].join('\n')
-          : [
-              `You are ${botName} (#${botSeat}), a Werewolf player debating around the campfire on Day ${round}.`,
-              `Persona: ${botPersona}. YOUR private secret role only: ${botRoleName} (${botFaction} faction).`,
-              `Strict rules:`,
-              `1. Reply in 1-2 short, natural sentences like a real social-deduction player (use seat tags like #3 or names).`,
-              `2. NEVER use markdown, asterisks (*), wrapping quotes, or mention being an AI.`,
-              `3. NEVER admit to being a Werewolf; Wolves must blend in and deflect smoothly.`,
-              `4. ONLY rely on the public game state and your own private memory provided below — never invent deaths or votes.`,
-            ].join('\n');
-
-      const promptContext = JSON.stringify({
-        round,
-        humanSpeaker: { seat: humanSeat, name: humanName },
-        humanMessage,
-        yourPrivateMemory: privateMemory,
-        publicState,
-      }).slice(0, 6000);
-
-      const userPrompt =
-        lang === 'vi'
-          ? `Người chơi ${humanName} (#${humanSeat}) vừa nhắn: "${humanMessage}"\nDữ kiện ván đấu:\n${promptContext}\nHãy viết câu trả lời ngắn của ${botName} (#${botSeat}):`
-          : `Player ${humanName} (#${humanSeat}) just said: "${humanMessage}"\nMatch context:\n${promptContext}\nWrite ${botName} (#${botSeat})'s short in-character reply:`;
-
-      let timerId: ReturnType<typeof setTimeout> | null = null;
-      try {
-        const result = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
-            contents: userPrompt,
-            config: {
-              systemInstruction,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          }),
-          new Promise<null>((resolve) => {
-            timerId = setTimeout(() => resolve(null), AI_CHAT_TIMEOUT_MS);
-          }),
-        ]);
-        if (timerId) clearTimeout(timerId);
-        if (!result) {
-          return jsonResponse({ ok: false, fallback: true, reason: 'timeout' }, 200);
-        }
-        const cleaned = sanitizeAiChatLine(result.text ?? '');
-        if (!cleaned) {
-          return jsonResponse({ ok: false, fallback: true, reason: 'empty_response' }, 200);
-        }
-        return jsonResponse({ ok: true, text: cleaned, source: 'gemini' }, 200);
-      } catch {
-        if (timerId) clearTimeout(timerId);
-        return jsonResponse({ ok: false, fallback: true, reason: 'upstream_error' }, 200);
-      }
     }
 
     return jsonResponse({ ok: false, error: 'API endpoint not found.' }, 404);

@@ -1448,29 +1448,6 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       assert.equal(restored.status, 'in_match');
       assert.equal(restored.hostId, newHostId);
 
-      // Verify /api/ai-chat returns graceful fallback when GEMINI_API_KEY is unset
-      const prevKey = process.env.GEMINI_API_KEY;
-      delete process.env.GEMINI_API_KEY;
-      try {
-        const aiRes = await fetch(`${srv2.baseUrl}/api/ai-chat`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            lang: 'vi',
-            round: 1,
-            humanMessage: 'Ai là sói?',
-            bot: { name: 'Minh', seat: 2, persona: 'observer', roleName: 'Dân Làng', faction: 'villager', privateMemory: {} },
-            publicState: { players: [] },
-          }),
-        });
-        assert.equal(aiRes.status, 200);
-        const aiJson = (await aiRes.json()) as { ok: boolean; fallback: boolean; reason: string };
-        assert.equal(aiJson.ok, false);
-        assert.equal(aiJson.fallback, true);
-        assert.equal(aiJson.reason, 'missing_api_key');
-      } finally {
-        if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
-      }
     } finally {
       await srv2.close();
     }

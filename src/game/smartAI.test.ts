@@ -18,7 +18,6 @@ import {
   generateHumanChatResponses,
   answerBeginnerQuestion,
   adjustPublicSuspicion,
-  buildAiChatServerPayload,
 } from './smartAI.ts';
 import {
   DEFAULT_TIMER_CONFIG,
@@ -819,32 +818,6 @@ test('[Wave 2] Human-like AI chat: seat targeting (#N, số N), reason queries, 
   const enDead = generateHumanChatResponses(brain, 'Who died last night?', players, 2, 'en', rng);
   assert.ok(enDead[0].text.includes('Gia Bảo'), enDead[0].text);
 });
-
-test('[Wave 2] buildAiChatServerPayload strictly enforces zero-leak (no human role, no other living bots secret roles)', () => {
-  const players = makeRoster([
-    ['u1', 'Bạn', 'seer'],
-    ['b1', 'Minh Hoàng', 'villager'],
-    ['b2', 'Thảo My', 'werewolf'],
-    ['b3', 'Tuấn Kiệt', 'witch'],
-    ['b4', 'Bảo Châu', 'hunter', { isAlive: false }],
-  ]);
-
-  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(12));
-  brain.revealedRoles.b4 = 'hunter';
-  const payload = buildAiChatServerPayload(brain, players[1], players, 2, 'vi', 'Ai là sói?');
-  const serialized = JSON.stringify(payload);
-
-  // Replying bot is b1 (villager): must see its own role only, and dead player's publicly revealedRole (hunter), NEVER human's 'seer' or living bots' 'werewolf'/'witch'!
-  assert.equal(payload.bot.roleId, 'villager');
-  assert.equal(serialized.includes('"seer"'), false, 'Human secret role "seer" must NEVER leak in /api/ai-chat payload');
-  assert.equal(serialized.includes('"werewolf"'), false, 'Living wolf role must NEVER leak to Villager bot payload');
-  assert.equal(serialized.includes('"witch"'), false, 'Living witch role must NEVER leak in /api/ai-chat payload');
-  const deadEntry = payload.publicState.players.find((p) => p.name === 'Bảo Châu');
-  assert.equal(deadEntry?.revealedRole, 'hunter', 'Dead player public revealedRole is allowed');
-  const humanEntry = payload.publicState.players.find((p) => p.name === 'Bạn');
-  assert.equal(humanEntry?.revealedRole, undefined, 'Living human must have no revealedRole');
-});
-
 
 test('[SmartAI beginner] role/rules/help questions get a teaching answer; game talk does not', () => {
   const fold = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');

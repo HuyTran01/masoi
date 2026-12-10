@@ -10,7 +10,7 @@
 - `src/server/` engine online (onlineMatchEngine, realtimeCore, gmRooms, auth, apiRouter, doStateStore).
 - `src/components/` UI + `village3d/`; `worker/` = Cloudflare DO; `netlify/functions/api.mts` = Netlify API.
 - 3 chế độ tách biệt: Solo vs AI, Online, Quản trò thật. Sửa luật thì chạy `rules.test.ts` + `playtestSim.test.ts`.
-- Không đọc/commit: `.env`, `.accounts_db.json`, `.masoi_state_db.json`, `.masoi-rooms-snapshot.json`. `GEMINI_API_KEY` chỉ ở server.
+- Không đọc/commit: `.env`, `.accounts_db.json`, `.masoi_state_db.json`, `.masoi-rooms-snapshot.json`.
 
 ## Kiểm thử bằng trình duyệt
 - Luôn dùng built-in /browser (subagent `browser`, model flash). Không dùng extension browser hay Playwright ngoài, trừ khi được yêu cầu.
@@ -35,7 +35,7 @@
 - Sói: một mục tiêu thống nhất cho cả bầy. AI hỗ trợ: sói AI theo vote của người chơi. Hết giờ đêm thì tự qua lượt, kể cả lượt người thật.
 - Vai đã chết vẫn được gọi ban đêm và chạy đủ thời gian, để không lộ ai đã chết (cả Online, Solo và màn Quản trò).
 - Phim kết liễu chỉ phát sau khi mọi chức năng đêm đã giải quyết xong.
-- Ngôn ngữ: chỉ vi + en. AI tập chơi dùng logic nội bộ, không dùng Gemini trả phí.
+- Ngôn ngữ: chỉ vi + en. AI tập chơi dùng logic nội bộ (đã bỏ hẳn Gemini/`/api/ai-chat`).
 
 ## Triển khai
 - Đích chính: Cloudflare Worker (DO). Vẫn hỗ trợ Netlify và Express (AI Studio). Đổi backend thì giữ API tương thích và báo user các bước thủ công.

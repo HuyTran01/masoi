@@ -15,8 +15,6 @@ export interface Env {
   TURN_KEY_API_TOKEN?: string;
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
-  MIGRATION_TOKEN?: string;
-  GEMINI_API_KEY?: string;
 }
 
 const SNAPSHOT_KEY = 'rooms/snapshot';
@@ -45,6 +43,8 @@ export class GameHub extends DurableObject<Env> {
             void this.ctx.storage.put(SNAPSHOT_KEY, p).catch(() => {
               // best-effort snapshot persistence
             });
+          } else {
+            console.warn('room snapshot too large, not persisted', s.length);
           }
         },
         turn:

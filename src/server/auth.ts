@@ -532,15 +532,17 @@ export function toPublicAccount(acc: DatabaseAccountRecord): PublicAccountRecord
 }
 
 export const DEMO_ACCOUNT_IDS = ['acc_huy132001', 'acc_thosandem'];
+// shortcut: hardcoded one-off purge of draft accounts; replace with an admin delete endpoint if needed again.
+export const DRAFT_ACCOUNT_IDS = ['acc_cfguest1112_mx5ubguf', 'acc_cftest9754_mx5u98rr'];
 
 export async function loadAccountsFromStore(store: StateStore): Promise<DatabaseAccountRecord[]> {
   const existing = await store.getJSON<DatabaseAccountRecord[]>('accounts/list');
   if (Array.isArray(existing)) {
-    // Purge public-password demo accounts seeded before seeding became opt-in.
-    const kept =
-      readAuthEnv('SEED_DEMO_ACCOUNTS') === '1'
-        ? existing
-        : existing.filter((a) => !DEMO_ACCOUNT_IDS.includes(a.id));
+    // Purge public-password demo accounts seeded before seeding became opt-in, plus draft accounts.
+    const dropDemo = readAuthEnv('SEED_DEMO_ACCOUNTS') !== '1';
+    const kept = existing.filter(
+      (a) => !DRAFT_ACCOUNT_IDS.includes(a.id) && !(dropDemo && DEMO_ACCOUNT_IDS.includes(a.id))
+    );
     if (kept.length !== existing.length) await store.setJSON('accounts/list', kept);
     return kept.map(normalizeAccountRecord);
   }

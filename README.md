@@ -16,7 +16,6 @@ npm run build    # Production Vite bundle
 
 Copy `.env.example` to `.env`:
 
-- `GEMINI_API_KEY` *(optional, server-side only)*: Enables Gemini Tier-2 conversational AI bot replies in AI Practice via `POST /api/ai-chat`. If omitted, bots seamlessly use the built-in zero-latency Tier-1 social-deduction engine.
 - `TRUST_PROXY=1`: trust `x-forwarded-for` for per-IP rate limits. Set it only behind a proxy you control (Cloud Run); otherwise clients can spoof their IP.
 - `PORT`: Listening port (defaults to `3000`; Cloud Run injects `8080`).
 
@@ -35,7 +34,5 @@ gcloud run deploy masoi-3d \
   --session-affinity \
   --set-env-vars="NODE_ENV=production,TRUST_PROXY=1"
 ```
-
-Add `--set-secrets="GEMINI_API_KEY=gemini-api-key:latest"` if you want Gemini Tier-2 AI Practice chat enabled in production.
 
 > **Scaling note**: If you later scale beyond a single Cloud Run instance (`--max-instances > 1`), move room state and pub/sub broadcasts to a shared store (e.g., Redis / Firestore) before increasing instance count.
