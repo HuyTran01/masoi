@@ -359,6 +359,11 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
   }
 }
 
+/** Grace before a night step is reading time, not action time: never show more than the step length (cap 0 = no cap). */
+function capOnlineCountdown(remaining: number, capSec: number): number {
+  return capSec > 0 ? Math.min(remaining, capSec) : remaining;
+}
+
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
   const [shellState, setShellState] = useState<
@@ -633,6 +638,8 @@ export default function App() {
   const matchInstanceIdRef = useRef<number>(matchInstanceId);
   const onlineClockOffsetRef = useRef<number>(0);
   const onlinePhaseEndsAtRef = useRef<number>(0);
+  // Night step length: server phaseEndsAt includes reading grace, but players must never see more than the step itself.
+  const onlineStepCapSecRef = useRef<number>(0);
   const activeOnlineRoomCodeRef = useRef<string | null>(null);
   // Persisted per tab so an F5 mid-match can rejoin the same room/seat (server keeps playerSecret).
   const setActiveOnlineRoomCode = (code: string | null) => {
@@ -2002,6 +2009,10 @@ export default function App() {
       const effectiveServerNow = typeof serverNow === 'number' ? serverNow : view.serverNow;
       onlineClockOffsetRef.current = effectiveServerNow - Date.now();
       onlinePhaseEndsAtRef.current = view.phaseEndsAt;
+      onlineStepCapSecRef.current =
+        view.phase === 'night' && typeof view.currentNightStep?.humanDurationSec === 'number'
+          ? view.currentNightStep.humanDurationSec
+          : 0;
 
       const isRematch =
         lastOnlineMatchIdRef.current !== 0 && view.matchId !== lastOnlineMatchIdRef.current;
@@ -2046,7 +2057,10 @@ export default function App() {
       setOnlineMatchView(view);
       setTimerSeconds(
         view.phaseEndsAt
-          ? Math.max(0, Math.ceil((view.phaseEndsAt - effectiveServerNow) / 1000))
+          ? capOnlineCountdown(
+              Math.max(0, Math.ceil((view.phaseEndsAt - effectiveServerNow) / 1000)),
+              onlineStepCapSecRef.current
+            )
           : 0
       );
 
@@ -4423,7 +4437,7 @@ export default function App() {
         0,
         Math.ceil((endsAt - (Date.now() + onlineClockOffsetRef.current)) / 1000)
       );
-      setTimerSeconds(remaining);
+      setTimerSeconds(capOnlineCountdown(remaining, onlineStepCapSecRef.current));
     };
     syncTimer();
     const id = window.setInterval(syncTimer, 500);

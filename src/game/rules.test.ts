@@ -536,6 +536,21 @@ test('[Authentic AI GM Announcements] Dawn/Dusk briefings announce casualties cl
     humanPlayerId: 'u1',
     lang: 'vi',
   });
+  // Mayor's vote is weighted x2 and the chat tally must say so (otherwise a tie looks like a miscount)
+  const mayorBefore = beforePlayers.map((p) => (p.id === 'b1' ? { ...p, isMayor: true } : p));
+  const duskMayor = buildDuskGMAnnouncement({
+    round: 1,
+    beforePlayers: mayorBefore,
+    afterPlayers: mayorBefore,
+    lynchedVictim: null,
+    voteCounts: { b5: 2 },
+    votes: [{ voterId: 'b1', targetId: 'b5' }],
+    isTie: false,
+    humanPlayerId: 'u1',
+    lang: 'vi',
+  });
+  assert.ok(duskMayor.chatMessageText.includes('(👑 x2)'), duskMayor.chatMessageText);
+
   assert.equal(duskLynch.victims.length, 1);
   assert.ok(duskLynch.headline.includes('Tuấn Kiệt') && duskLynch.headline.includes('4 phiếu'));
   assert.ok(duskLynch.publicEvents.some((e) => e.includes('Già Làng')));

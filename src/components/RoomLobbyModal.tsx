@@ -21,7 +21,7 @@ import {
   Crown,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
-import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
+import { CustomTimerConfig, DEFAULT_TIMER_CONFIG, WOLF_PACK_BONUS_SEC } from '../game/autoGM';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
@@ -1129,7 +1129,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     {t.lbRoomHost}
                   </div>
                   <div className="text-xs font-extrabold text-amber-300">
-                    {effectiveSize} {t.lbSeats} · 🌙 {effectiveTimer.nightActionSec}s · ☀️ {effectiveTimer.dayDiscussSec}s · ⚖️ {effectiveTimer.dayVoteSec}s
+                    {effectiveSize} {t.lbSeats} · 🌙 {effectiveTimer.nightActionSec}s (🐺 {effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · ☀️ {effectiveTimer.dayDiscussSec}s · ⚖️ {effectiveTimer.dayVoteSec}s
                   </div>
                 </div>
               )}

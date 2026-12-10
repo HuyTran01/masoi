@@ -1936,10 +1936,11 @@ export function buildDuskGMAnnouncement(params: {
   }
 
   if (voteBreakdown.some((entry) => entry.voters && entry.voters.length > 0)) {
+    const mayorVoterId = beforePlayers.find((p) => p.isMayor)?.id;
     const voterSummaryText = voteBreakdown
       .map((entry) => {
         const voterNames = (entry.voters || [])
-          .map((v) => `#${v.seatNumber} ${v.name}`)
+          .map((v) => `#${v.seatNumber} ${v.name}${v.id === mayorVoterId ? ' (👑 x2)' : ''}`)
           .join(', ');
         return voterNames
           ? `${entry.name} (${entry.votes}: ${voterNames})`
