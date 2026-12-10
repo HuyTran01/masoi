@@ -40,8 +40,8 @@ export class GameHub extends DurableObject<Env> {
         saveSnapshot: (p) => {
           const s = JSON.stringify(p);
           if (s.length < MAX_SNAPSHOT_BYTES) {
-            void this.ctx.storage.put(SNAPSHOT_KEY, p).catch(() => {
-              // best-effort snapshot persistence
+            void this.ctx.storage.put(SNAPSHOT_KEY, p).catch((err) => {
+              console.error('room snapshot write failed', err);
             });
           } else {
             console.warn('room snapshot too large, not persisted', s.length);

@@ -1052,3 +1052,11 @@ test('[GM-LEAK-2] gm:subscribe_player rejects pre-subscription hijack without va
 
   core.closeAll();
 });
+
+test('client ping gets a pong reply', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const c = makeMockSocket();
+  core.onConnection(c.sock, '127.0.0.1').onMessage(JSON.stringify({ type: 'ping' }));
+  await waitForMessage(c.sent, (m) => m.type === 'pong');
+});

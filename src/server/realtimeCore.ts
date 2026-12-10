@@ -1052,7 +1052,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
 
       const type = String(msg.type || '');
-      if (type === 'ping') return;
+      if (type === 'ping') {
+        sendJson(ws, { type: 'pong' });
+        return;
+      }
 
       // High-frequency fast-path for 3D avatar movement synchronization (throttled to <=25Hz per socket)
       if (type === 'room:pose') {
