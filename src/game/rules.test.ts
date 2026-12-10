@@ -1333,6 +1333,24 @@ test('[P1-11 & P2-12] Fair Bot AI: non-cheating Witch Poison, non-omniscient Tra
   assert.equal(scopedSignals.suspectsByVoter.b3, undefined, 'Stale pre-dawn accusation & question prompt must not mark suspects');
   assert.deepEqual(scopedSignals.suspectsByVoter.b2, ['b1'], 'Named silent accusation must directly suspect the named player');
 
+  // M6: "X không phải sói" is a defense (not an accusation); short names must not match inside longer words
+  const defendSignals = extractChatVoteSignals(
+    [{ id: 'd1', senderId: 'b3', text: 'Mình tin Đức Huy không phải sói đâu' }],
+    chatPlayers
+  );
+  assert.equal(defendSignals.suspectsByVoter.b3, undefined, 'defense must not become an accusation');
+  assert.deepEqual(defendSignals.alliesByVoter.b3, ['b1']);
+  const wordPlayers: Player[] = [
+    { id: 'w1', name: 'An', avatar: '🧑‍🌾', roleId: 'villager', isAlive: true, isBot: true },
+    { id: 'w2', name: 'Thanh', avatar: '🧑‍🌾', roleId: 'villager', isAlive: true, isBot: true },
+    { id: 'w3', name: 'Bo', avatar: '🧑‍🌾', roleId: 'villager', isAlive: true, isBot: true },
+  ];
+  const wordSignals = extractChatVoteSignals(
+    [{ id: 'x1', senderId: 'w3', text: 'Tôi nghi Thanh là sói' }],
+    wordPlayers
+  );
+  assert.deepEqual(wordSignals.suspectsByVoter.w3, ['w2'], '"An" must not match inside "Thanh"');
+
   // 5. pickSmartBotHunterTarget respects knownWolfIds, suspects, allies, and loverId
   const hunter: Player = { id: 'h1', name: 'Thợ Săn', avatar: '🎯', roleId: 'hunter', isAlive: false, isBot: true, loverId: 'b2' };
   const hunterPool: Player[] = [

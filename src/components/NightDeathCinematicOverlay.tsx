@@ -164,7 +164,7 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
               data-testid="ghost-death-cause-reveal"
               className="flex flex-wrap items-center justify-center gap-2 rounded-xl bg-[#1a0f0a]/95 border border-amber-500/55 px-3 py-1.5 text-xs font-extrabold text-amber-200"
             >
-              {cinematic.killerName ? (
+              {cinematic.killerName && cinematic.causeType !== 'cupid_lover' ? (
                 <>
                   <span className="text-slate-300 font-semibold">
                     {isVi ? 'Thủ phạm:' : 'Eliminated by:'}

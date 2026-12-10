@@ -590,7 +590,11 @@ export function computeAutoGMBotNightStepAction(
         !currentActions.cupidLovers[0] ||
         !currentActions.cupidLovers[1])
     ) {
-      const shuffled = [...alivePlayers].sort(() => Math.random() - 0.5);
+      const shuffled = [...alivePlayers];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
       if (shuffled.length >= 2) {
         return { cupidLovers: [shuffled[0].id, shuffled[1].id] };
       }
@@ -730,12 +734,8 @@ export function computeAutoGMBotNightStepAction(
       if (Math.random() < 0.15) {
         return { hunterTargetId: null };
       }
-      const pick = pickSmartBotHunterTarget(
-        players,
-        botHunter,
-        options.knownWolfIdsByBotSeer,
-        null
-      );
+      // No knownWolfIdsByBotSeer: a hunter bot must not use the seer bot's private checks (no cross-role telepathy).
+      const pick = pickSmartBotHunterTarget(players, botHunter, undefined, null);
       return { hunterTargetId: pick ? pick.id : null };
     }
   }
@@ -748,6 +748,12 @@ export interface BotChatVoteSignals {
   alliesByVoter: Record<string, string[]>;
   suspectsSilentVoters: string[];
   silentPlayerIds: string[];
+}
+
+/** Whole-word name match so short names ("An") do not hit inside other names ("Thanh"). */
+function mentionsPlayer(text: string, name: string): boolean {
+  const esc = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'u').test(text.toLowerCase());
 }
 
 /**
@@ -790,15 +796,17 @@ export function extractChatVoteSignals(
     const text = (msg.text || '').trim();
     const isSilentAccuse = silentAccusePattern.test(text);
     const questionOnly = /[?？]$/.test(text) && !explicitAccusePattern.test(text);
-    const isAccuse = accusePattern.test(text) && !questionOnly;
+    // "X không phải sói" contains the accuse keyword "sói" but is a defense, so strip negations first.
+    const accuseText = text.replace(/(không phải|chẳng phải|not a|isn't a|is not a)\s+(ma\s+)?(sói|wolf|werewolf)/gi, '');
     const isDefend = defendPattern.test(text) && !questionOnly;
+    const isAccuse = accusePattern.test(accuseText) && !questionOnly;
     if (isSilentAccuse) {
       suspectsSilent.add(msg.senderId);
     }
 
     for (const target of alivePlayers) {
       if (target.id === msg.senderId) continue;
-      if (!target.name || !text.toLowerCase().includes(target.name.toLowerCase())) continue;
+      if (!target.name || !mentionsPlayer(text, target.name)) continue;
 
       if (isDefend && !isAccuse && !isSilentAccuse) {
         if (!alliesByVoter[msg.senderId]) alliesByVoter[msg.senderId] = new Set();
