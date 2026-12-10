@@ -116,6 +116,7 @@ export interface OnlineMatchState {
   botWitchActedTonight: boolean;
   botComputedStepKey?: string | null;
   knownWolfIdsByBotSeer: string[];
+  checkedIdsByBotSeer?: string[];
   pendingDawnBeforePlayers?: Player[];
   pendingDawnKilledIds?: string[];
   pendingDawnNightResult?: NightResult;
@@ -489,6 +490,7 @@ function runBotActionsForCurrentNightStep(
     wolfPupFrenzy: match.wolfPupFrenzy,
     humanPlayerId: '__SERVER_NO_HUMAN__',
     knownWolfIdsByBotSeer: match.knownWolfIdsByBotSeer,
+    checkedIdsByBotSeer: match.checkedIdsByBotSeer,
     suspectedIds,
   });
 
@@ -1045,12 +1047,21 @@ function advanceNightStepOrResolveDawn(
   match.players = updatedPlayers;
   match.wolfPupFrenzy = Boolean(result.wolfPupTriggeredNextNight);
 
+  if (result.seerInspection && match.players.some((p) => p.isBot && p.roleId === 'seer')) {
+    (match.checkedIdsByBotSeer ??= []).push(result.seerInspection.playerId);
+  }
+
   // Record known wolf ONLY when a surviving BOT Seer performed the inspection (dead seer must not leak!)
   if (result.seerInspection?.isWerewolf) {
     const botSeer = match.players.find((p) => p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower);
     if (botSeer && !match.knownWolfIdsByBotSeer.includes(result.seerInspection.playerId)) {
       match.knownWolfIdsByBotSeer.push(result.seerInspection.playerId);
     }
+  }
+
+  // A dead bot seer's private results must not keep steering votes.
+  if (!match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer')) {
+    match.knownWolfIdsByBotSeer = [];
   }
 
   match.pendingDawnBeforePlayers = beforePlayers;
@@ -1090,7 +1101,7 @@ function transitionToDayVoting(
     const chatSignals = extractChatVoteSignals(ctx.chatMessages, match.players);
     const botVotes = computeSmartBotDayVotes(
       match.players,
-      match.knownWolfIdsByBotSeer,
+      match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
       null,
       chatSignals
     );
