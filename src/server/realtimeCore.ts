@@ -94,6 +94,7 @@ export interface RealtimeCoreOptions {
   onScheduleAlarm?: () => void;
   maxConnections?: number;
   maxConnectionsPerIp?: number;
+  poseMinIntervalMs?: number;
   turn?: { keyId: string; apiToken: string };
   sfu?: { appId: string; appSecret: string };
   /** Step 4 per-room DO integration hooks. */
@@ -203,6 +204,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const maxConnections = opts.maxConnections ?? 60;
   // 40: a 20-player room behind one NAT (home/cafe wifi) plus extra tabs/mic sessions; lower if abused.
   const maxConnectionsPerIp = opts.maxConnectionsPerIp ?? 40;
+  const poseMinIntervalMs = Math.max(20, opts.poseMinIntervalMs ?? 75);
 
   // shortcut: shared TURN credential cached per hub instance, refresh <1h left; upgrade to per-user TURN credentials if revocation per user is needed
   let cachedTurnServers: VoiceIceServer[] | null = null;
@@ -1113,7 +1115,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       sendJson(ws, {
         type: 'error',
         code: 'SERVER_FULL',
-        message: 'Máy chủ đầy (tối đa 60 người), thử lại sau ít phút.',
+        message: 'Phòng hoặc máy chủ đã đầy, thử lại sau ít phút.',
       });
       try {
         ws.close(4001, 'SERVER_FULL');
@@ -1275,7 +1277,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           !prevPose ||
           prevPose.isRoaming !== Boolean(poseObj.isRoaming) ||
           prevPose.stance !== poseObj.stance;
-        if (!opts.disableRateLimits && !isStateFlip && nowPose - meta.lastPoseAt < 40) return;
+        if (!opts.disableRateLimits && !isStateFlip && nowPose - meta.lastPoseAt < poseMinIntervalMs) return;
         meta.lastPoseAt = nowPose;
         const res = roomManager.updatePlayerPose(code, meta.userId, {
           x: Number(poseObj.x) || 0,

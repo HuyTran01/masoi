@@ -38,11 +38,14 @@ export interface Env {
   HIBERNATION?: string;
   /** Rollback to single GlobalHub routing when set to '0'. */
   ROOM_DO?: string;
+  RL_AUTH?: RateLimit;
+  RL_API?: RateLimit;
 }
 
 const MAX_API_BODY_BYTES = 100_000;
 const ROOM_CODE_META_KEY = 'meta:room_code';
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
+const AUTH_RATE_RE = /^\/api\/accounts\/(?:register|login|update)$/;
 const textDecoder = new TextDecoder();
 
 function decodeWsData(data: string | ArrayBuffer | ArrayBufferView): string | null {
@@ -379,6 +382,8 @@ export class GameHub extends RealtimeDurableObject {
         const useRoomDo = this.env.ROOM_DO !== '0' && Boolean(this.env.ROOM);
         return {
           store: this.doStore,
+          maxConnections: 500,
+          maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           rejectDirectRoomJoin: useRoomDo,
         };
@@ -444,6 +449,9 @@ export class GameRoom extends RealtimeDurableObject {
 
         return {
           store,
+          maxConnections: 30,
+          maxConnectionsPerIp: 25,
+          poseMinIntervalMs: 75,
           pinnedRoomCode: () => this.pinnedRoomCode,
           sessionSecretProvider: async () => {
             if (!this.cachedSessionSecret) {
@@ -507,6 +515,25 @@ export default {
     const isApi = pathname === '/api' || pathname.startsWith('/api/');
 
     if (isWsUpgrade || isApi) {
+      const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (env.RL_AUTH && request.method.toUpperCase() === 'POST' && AUTH_RATE_RE.test(pathname)) {
+        const { success } = await env.RL_AUTH.limit({ key: `auth:${clientIp}` });
+        if (!success) {
+          return Response.json(
+            { ok: false, code: 'RATE_LIMITED', error: 'Quá nhiều yêu cầu xác thực. Vui lòng thử lại sau 1 phút.' },
+            { status: 429 }
+          );
+        }
+      }
+      if (env.RL_API && pathname !== '/api/health' && pathname !== '/api/presence/heartbeat') {
+        const { success } = await env.RL_API.limit({ key: `api:${clientIp}` });
+        if (!success) {
+          return Response.json(
+            { ok: false, code: 'RATE_LIMITED', error: 'Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.' },
+            { status: 429 }
+          );
+        }
+      }
       const useRoomDo = env.ROOM_DO !== '0' && Boolean(env.ROOM);
       if (useRoomDo) {
         const rawCode = isWsUpgrade

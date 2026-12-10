@@ -107,7 +107,7 @@ const WS_PING_INTERVAL_MS = 25_000;
 const SERVER_FULL_RECONNECT_MS = 60_000;
 const HTTP_QUOTA_BACKOFF_MS = 30_000;
 const MSG = {
-  full: ['Máy chủ đầy (tối đa 60 người), thử lại sau ít phút.', 'Server is full (60 players max), try again in a few minutes.'],
+  full: ['Phòng hoặc máy chủ đã đầy, thử lại sau ít phút.', 'Room or server is full, try again in a few minutes.'],
   quota: ['Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.', 'The free server quota is used up for today, try again later.'],
   join: ['Không thể tham gia phòng.', 'Could not join the room.'],
   conn: ['Lỗi kết nối máy chủ phòng chơi.', 'Room server connection error.'],
