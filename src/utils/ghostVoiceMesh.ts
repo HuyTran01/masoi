@@ -139,7 +139,8 @@ export class RemoteAudioPlayback {
       this.elements.set(key, audio);
     }
     audio.muted = this.mutedKeys.has(key);
-    audio.srcObject = stream;
+    audio.volume = 1;
+    if (audio.srcObject !== stream) audio.srcObject = stream;
     const p = audio.play();
     if (p && typeof p.then === 'function') {
       p.then(

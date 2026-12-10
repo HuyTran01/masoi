@@ -15,6 +15,7 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
   };
 
   let nextTimerId = 1;
+  const timeouts = new Map<number, () => void>();
   const sockets: FakeWS[] = [];
   const domAudioElements: FakeAudioElement[] = [];
   const windowListeners = new Map<string, Set<() => void>>();
@@ -184,8 +185,14 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
       location: { protocol: 'http:', host: 'localhost:3000' },
       setInterval: () => nextTimerId++,
       clearInterval: () => {},
-      setTimeout: () => nextTimerId++,
-      clearTimeout: () => {},
+      setTimeout: (fn: () => void) => {
+        const id = nextTimerId++;
+        timeouts.set(id, fn);
+        return id;
+      },
+      clearTimeout: (id: number) => {
+        timeouts.delete(id);
+      },
       addEventListener(evt: string, fn: () => void) {
         let set = windowListeners.get(evt);
         if (!set) {
@@ -296,7 +303,7 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
 
     const renegMsg = ws.sent.map((s) => JSON.parse(s)).find((m) => m.op === 'renegotiate');
     assert.ok(renegMsg);
-    assert.ok(renegMsg.sdp.sdp.includes('usedtx=1'));
+    assert.ok(!renegMsg.sdp.sdp.includes('usedtx=1'), 'DTX stays off so quiet speech is not clipped');
     ws.onmessage?.({
       data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: renegMsg.reqId, ok: true }),
     });
@@ -314,7 +321,7 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
     const pubMsg = ws.sent.map((s) => JSON.parse(s)).find((m) => m.op === 'publish');
     assert.ok(pubMsg, 'sent op:publish to upgrade listen-only session');
     assert.equal(pubMsg.mid, '2', 'used tr.mid instead of extractFirstMid');
-    assert.ok(pubMsg.sdp.sdp.includes('usedtx=1'));
+    assert.ok(!pubMsg.sdp.sdp.includes('usedtx=1'));
     ws.onmessage?.({
       data: JSON.stringify({
         type: 'room:sfu_result',
@@ -372,6 +379,44 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
       data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: sessMsg.reqId, ok: true }),
     });
     await flushMicrotasks();
+
+    // 5d. Listener pulled before the speaker finished ICE: empty result must trigger a retry without a new voice_peers
+    const advertise = () =>
+      ws.onmessage?.({
+        data: JSON.stringify({
+          type: 'room:voice_peers',
+          code: 'RM01',
+          channel: 'living',
+          peers: [
+            { userId: 'me', name: 'Me', hasAudio: false },
+            { userId: 'dan', name: 'Dan', hasAudio: true, publishId: 'pub_9' },
+          ],
+        }),
+      });
+    ws.sent.length = 0;
+    timeouts.clear();
+    advertise();
+    await flushMicrotasks();
+    const firstPull = ws.sent.map((m) => JSON.parse(m)).find((m) => m.op === 'pull' && m.userIds.includes('dan'));
+    assert.ok(firstPull);
+    ws.onmessage?.({
+      data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: firstPull.reqId, ok: true, tracks: [] }),
+    });
+    await flushMicrotasks();
+    assert.ok(timeouts.size >= 1, 'a retry was scheduled');
+    ws.sent.length = 0;
+    for (const fn of [...timeouts.values()]) fn();
+    await flushMicrotasks();
+    const retryPull = ws.sent.map((m) => JSON.parse(m)).find((m) => m.op === 'pull' && m.userIds.includes('dan'));
+    assert.ok(retryPull, 'pull retried by itself');
+    ws.onmessage?.({
+      data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId: retryPull.reqId, ok: true, tracks: [{ userId: 'dan', mid: 'mid_dan' }] }),
+    });
+    await flushMicrotasks();
+    timeouts.clear();
+    advertise();
+    await flushMicrotasks();
+    assert.equal(ws.sent.filter((m) => JSON.parse(m).op === 'pull').length, 1, 'already pulled: no duplicate pull');
 
     // 6. stop() removes DOM audio elements & closes pc
     sfu.stop();

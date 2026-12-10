@@ -1305,3 +1305,39 @@ test('Wave 1: SFU session survives hibernation, directory RPC is memoized, game_
   const closed = mgr.tickRoom('OVER1', tOver + 1500);
   assert.equal(closed.deleted, true);
 });
+
+test('SFU upstream 404 (idle session reaped) drops the stored session and tells the client to rebuild', async () => {
+  const origFetch = globalThis.fetch;
+  let gone = false;
+  globalThis.fetch = (async (input: unknown) => {
+    const url = String(input);
+    if (url.endsWith('/sessions/new')) return new Response(JSON.stringify({ sessionId: 'cf_gone' }), { status: 200 });
+    if (url.endsWith('/tracks/new') && gone) return new Response('gone', { status: 404 });
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  try {
+    const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, sfu: { appId: 'a', appSecret: 's' } });
+    await core.ready;
+    const c = makeMockSocket();
+    const h = core.onConnection(c.sock, '127.0.0.1');
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'GONE1', user: { id: 'u1', name: 'A' } }));
+    await h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'GONE1' }));
+    await h.onMessage(JSON.stringify({ type: 'room:sfu', code: 'GONE1', reqId: 's', op: 'session' }));
+    await waitForMessage(c.sent, (m) => m.reqId === 's' && m.ok === true);
+    gone = true;
+    await h.onMessage(JSON.stringify({ type: 'room:sfu', code: 'GONE1', reqId: 'p1', op: 'pull', userIds: ['x'] }));
+    // pull with no valid targets answers locally; use publish to hit upstream tracks/new
+    await h.onMessage(
+      JSON.stringify({ type: 'room:sfu', code: 'GONE1', reqId: 'p2', op: 'publish', mid: '1', sdp: { type: 'offer', sdp: 'v=0' } })
+    );
+    const res = await waitForMessage(c.sent, (m) => m.reqId === 'p2');
+    assert.equal(res.ok, false);
+    assert.equal(res.error, 'Chưa có phiên SFU hợp lệ.');
+    // the stale entry is gone, so the next op also reports a missing session (client rebuilds via op:'session')
+    await h.onMessage(JSON.stringify({ type: 'room:sfu', code: 'GONE1', reqId: 'p3', op: 'publish', mid: '1', sdp: { type: 'offer', sdp: 'v=0' } }));
+    assert.equal((await waitForMessage(c.sent, (m) => m.reqId === 'p3')).error, 'Chưa có phiên SFU hợp lệ.');
+    core.closeAll();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

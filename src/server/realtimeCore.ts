@@ -432,6 +432,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     });
   }
 
+  // Cloudflare reclaims idle SFU sessions/tracks (~30s without media); the client must rebuild, not retry blindly.
+  function isSfuSessionGone(status: number): boolean {
+    return status === 404 || status === 410;
+  }
+
   function dropSfuSession(code: string, userId: string, bestEffortClose = true) {
     const roomMap = sfuSessions.get(code);
     if (!roomMap) return;
@@ -1607,6 +1612,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               });
               if (!trackRes.ok) {
                 console.warn(`[sfu] publish failed status=${trackRes.status}`);
+                if (isSfuSessionGone(trackRes.status)) {
+                  dropSfuSession(code, userId, false);
+                  sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+                  return;
+                }
                 sendSfuResult({ ok: false, error: 'Không thể đăng ký track SFU.' });
                 return;
               }
@@ -1699,6 +1709,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               });
               if (!pullRes.ok) {
                 console.warn(`[sfu] pull failed status=${pullRes.status}`);
+                if (isSfuSessionGone(pullRes.status)) {
+                  dropSfuSession(code, userId, false);
+                  sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+                  return;
+                }
                 sendSfuResult({ ok: false, error: 'Không thể kéo luồng SFU.' });
                 return;
               }
@@ -1764,6 +1779,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               });
               if (!renegRes.ok) {
                 console.warn(`[sfu] renegotiate failed status=${renegRes.status}`);
+                if (isSfuSessionGone(renegRes.status)) {
+                  dropSfuSession(code, userId, false);
+                  sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+                  return;
+                }
                 sendSfuResult({ ok: false, error: 'Renegotiate SFU thất bại.' });
                 return;
               }

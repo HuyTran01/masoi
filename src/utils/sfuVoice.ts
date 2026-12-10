@@ -37,6 +37,9 @@ export class SfuVoice {
   private initialIceServers: RTCIceServer[] | null = null;
   private resolvedIceServers: RTCIceServer[] = [];
   private recoveryAttempts = 0;
+  private mutedSinceAt = 0;
+  private pullRetryCounts = new Map<string, number>();
+  private pullRetryTimers = new Set<number>();
   private pc: RTCPeerConnection | null = null;
   private sendTransceiver: RTCRtpTransceiver | null = null;
   private sessionReady = false;
@@ -198,6 +201,16 @@ export class SfuVoice {
         typeof MediaStream !== 'undefined' ? new MediaStream([event.track]) : event.streams?.[0];
       if (!remoteStream) return;
       this.audioPlayback.play(key, remoteStream);
+      // First RTP packet arrives after ICE/DTLS: replay so autoplay-restricted browsers start right away.
+      event.track.onunmute = () => {
+        if (!this.closed) this.audioPlayback.play(key, remoteStream);
+      };
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        void this.enqueueOp(() => this.recoverSession());
+      }
     };
 
     // recoverSession already runs inside the op queue; re-enqueueing from there would deadlock.
@@ -210,7 +223,8 @@ export class SfuVoice {
           const tr = pc.addTransceiver(audioTrack, { direction: 'sendonly' });
           this.sendTransceiver = tr;
           const offer = await pc.createOffer();
-          const dtxSdp = offer.sdp ? enableOpusDtx(offer.sdp) : offer.sdp;
+          // No Opus DTX: it clips quiet speech/word onsets and lets the SFU reap the track after ~30s of silence.
+          const dtxSdp = offer.sdp;
           await pc.setLocalDescription({ type: offer.type, sdp: dtxSdp });
           await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
           if (this.closed || this.pc !== pc) return;
@@ -237,6 +251,12 @@ export class SfuVoice {
     }
   }
 
+  private clearPullRetryTimers() {
+    for (const t of this.pullRetryTimers) window.clearTimeout(t);
+    this.pullRetryTimers.clear();
+    this.pullRetryCounts.clear();
+  }
+
   private static isMissingSession(err: unknown): boolean {
     return err instanceof Error && /Chưa có phiên SFU/i.test(err.message);
   }
@@ -245,6 +265,7 @@ export class SfuVoice {
   private async recoverSession(): Promise<void> {
     if (this.closed || this.recoveryAttempts >= 2) return;
     this.recoveryAttempts += 1;
+    this.clearPullRetryTimers();
     const old = this.pc;
     this.pc = null;
     this.sessionReady = false;
@@ -268,7 +289,7 @@ export class SfuVoice {
       tr = pc.addTransceiver(audioTrack, { direction: 'sendonly' });
       this.sendTransceiver = tr;
       const offer = await pc.createOffer();
-      const dtxSdp = offer.sdp ? enableOpusDtx(offer.sdp) : offer.sdp;
+      const dtxSdp = offer.sdp;
       await pc.setLocalDescription({ type: offer.type, sdp: dtxSdp });
       await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
       if (this.closed || this.pc !== pc) return;
@@ -304,6 +325,17 @@ export class SfuVoice {
     void this.enqueueOp(async () => {
       if (this.closed || !this.pc) return;
       if (this.sendTransceiver) {
+        if (!audioTrack) {
+          this.mutedSinceAt ||= Date.now();
+        } else {
+          // The SFU reaps a track after ~30s without media: rebuild instead of talking into a dead publication.
+          const stale = this.mutedSinceAt > 0 && Date.now() - this.mutedSinceAt >= 25_000;
+          this.mutedSinceAt = 0;
+          if (stale) {
+            await this.recoverSession();
+            return;
+          }
+        }
         await this.sendTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
         return;
       }
@@ -326,6 +358,7 @@ export class SfuVoice {
   private async pullNewPeers(entries: Array<{ userId: string; pubKey: string }>): Promise<void> {
     const pc = this.pc;
     for (const e of entries) this.pullingUsers.add(e.userId);
+    let needsRecovery = false;
     try {
       if (this.closed || !pc) return;
       const activeBatch = entries.filter((e) => this.activePeers.has(e.userId));
@@ -338,13 +371,14 @@ export class SfuVoice {
       if (this.closed || this.pc !== pc) return;
 
       const pubKeyByUser = new Map(activeBatch.map((e) => [e.userId, e.pubKey]));
+      const pulledNow: Array<[string, string]> = [];
       // Map mids before setRemoteDescription so synchronous ontrack handlers can resolve userId
       if (Array.isArray(res.tracks)) {
         for (const tr of res.tracks) {
           if (tr.mid && tr.userId) {
             this.midToUserId.set(tr.mid, tr.userId);
             const pk = pubKeyByUser.get(tr.userId);
-            if (pk) this.pulledPublishKeys.set(tr.userId, pk);
+            if (pk) pulledNow.push([tr.userId, pk]);
           }
         }
       }
@@ -353,20 +387,58 @@ export class SfuVoice {
         await pc.setRemoteDescription(res.sdp);
         if (this.closed || this.pc !== pc) return;
         const ans = await pc.createAnswer();
-        const dtxSdp = ans.sdp ? enableOpusDtx(ans.sdp) : ans.sdp;
+        const dtxSdp = ans.sdp;
         await pc.setLocalDescription({ type: ans.type, sdp: dtxSdp });
         await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
         if (this.closed || this.pc !== pc) return;
         const localAns = pc.localDescription ?? { type: ans.type, sdp: dtxSdp };
         await this.sendSfuRequest({ op: 'renegotiate', sdp: localAns });
       }
+      // Only mark as pulled once negotiation really succeeded, otherwise a failed renegotiate would block every retry.
+      for (const [uid, pk] of pulledNow) this.pulledPublishKeys.set(uid, pk);
     } catch (err) {
-      // other transient pull errors: peer remains un-pulled for next voice_peers event
-      if (SfuVoice.isMissingSession(err)) void this.enqueueOp(() => this.recoverSession());
+      if (SfuVoice.isMissingSession(err)) {
+        needsRecovery = true;
+        void this.enqueueOp(() => this.recoverSession());
+      }
     } finally {
       for (const e of entries) {
         this.pullingUsers.delete(e.userId);
       }
+      if (!needsRecovery) this.schedulePullRetries(entries);
+    }
+  }
+
+  /** A listener can pull before the speaker finished ICE/DTLS: retry a few times instead of waiting for the next voice_peers. */
+  private schedulePullRetries(entries: Array<{ userId: string; pubKey: string }>) {
+    const delays = [900, 1800, 3000, 5000];
+    for (const e of entries) {
+      const key = `${e.userId}:${e.pubKey}`;
+      if (this.pulledPublishKeys.get(e.userId) === e.pubKey) {
+        this.pullRetryCounts.delete(key);
+        continue;
+      }
+      const peer = this.activePeers.get(e.userId);
+      if (this.closed || !peer || peer.hasAudio === false || (peer.publishId || 'legacy') !== e.pubKey) continue;
+      const attempt = this.pullRetryCounts.get(key) ?? 0;
+      if (attempt >= delays.length) continue;
+      this.pullRetryCounts.set(key, attempt + 1);
+      const timer = window.setTimeout(() => {
+        this.pullRetryTimers.delete(timer);
+        const cur = this.activePeers.get(e.userId);
+        if (
+          this.closed ||
+          !cur ||
+          (cur.publishId || 'legacy') !== e.pubKey ||
+          this.pulledPublishKeys.get(e.userId) === e.pubKey ||
+          this.pullingUsers.has(e.userId)
+        ) {
+          return;
+        }
+        this.pullingUsers.add(e.userId);
+        void this.enqueueOp(() => this.pullNewPeers([e]));
+      }, delays[attempt]);
+      this.pullRetryTimers.add(timer);
     }
   }
 
@@ -429,6 +501,7 @@ export class SfuVoice {
     if (this.closed) return;
     this.closed = true;
     this.sessionReady = false;
+    this.clearPullRetryTimers();
 
     for (const cleanup of Array.from(this.pendingWaitCleanups)) {
       cleanup();
