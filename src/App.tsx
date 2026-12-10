@@ -842,6 +842,7 @@ export default function App() {
   const remotePlayerPosesRef = useRef<Record<string, RealtimePlayerPose>>({});
   const [showFriendsModal, setShowFriendsModal] = useState<boolean>(false);
   const [friendsOverview, setFriendsOverview] = useState<SocialOverviewResponse | null>(null);
+  const lastFriendsFetchedUserIdRef = useRef<string | null>(null);
   const [lobbyJoinCode, setLobbyJoinCode] = useState<string | null>(() => readActiveOnlineRoomCode());
   const [incomingRoomInvite, setIncomingRoomInvite] = useState<{
     fromName: string;
@@ -1752,7 +1753,11 @@ export default function App() {
     };
 
     realtimeClient.identifyPresence(identity);
-    void refreshFriendsOverview();
+    // Overview is pushed by friend:updated / loaded on modal open; refetch only on login or user switch.
+    if (lastFriendsFetchedUserIdRef.current !== currentUser.id) {
+      lastFriendsFetchedUserIdRef.current = currentUser.id;
+      void refreshFriendsOverview();
+    }
 
     const isWsConnected = () =>
       realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected';
@@ -1781,22 +1786,20 @@ export default function App() {
         // ignore transient network errors
       }
     };
-    void sendHttpHeartbeat();
+    // Give the Hub WS time to connect first; a heartbeat sent now would just be wasted quota.
+    const initialHbTimer = window.setTimeout(() => void sendHttpHeartbeat(), 3500);
 
-    let tick = 0;
     const interval = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      tick += 1;
-      const wsConnected = isWsConnected();
-      if (!wsConnected) {
-        void sendHttpHeartbeat();
-      }
-      if (!wsConnected || tick % 4 === 0) {
-        void refreshFriendsOverview();
-      }
+      if (isWsConnected()) return;
+      void sendHttpHeartbeat();
+      void refreshFriendsOverview();
     }, 25_000);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearTimeout(initialHbTimer);
+      window.clearInterval(interval);
+    };
   }, [
     currentUser.id,
     currentUser.handle,

@@ -637,7 +637,7 @@ test('room:sfu supports publish-after-listen upgrade with voice_peers broadcast 
     }>;
     const lisUpgraded = peersArr.find((p) => p.userId === 'u_lis')!;
     assert.equal(lisUpgraded.hasAudio, true);
-    assert.match(String(lisUpgraded.publishId || ''), /^pub_\d+$/);
+    assert.match(String(lisUpgraded.publishId || ''), /^pub_[a-z0-9]+_\d+$/);
 
     // u_lis pulls u_spk1 and u_spk2 where CF response omits sessionId (trackName fallback) and both sessionId+trackName (positional fallback)
     clients[0].sent.length = 0;
@@ -1155,7 +1155,8 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   await hubH.onMessage(JSON.stringify({ type: 'room:join', code: 'EXT1', user: { id: 'u1', name: 'A' } }));
   assert.equal(hubSock.sent.at(-1)?.code, 'RELOAD_REQUIRED');
   await hubH.onMessage(JSON.stringify({ type: 'room:list' }));
-  assert.equal((hubSock.sent.at(-1)?.rooms as Array<{ code: string }>).some((r) => r.code === 'EXT1'), true);
+  assert.equal((hubSock.sent.filter((m) => m.type === 'room:list').at(-1)?.rooms as Array<{ code: string }>).some((r) => r.code === 'EXT1'), true);
+  assert.equal(hubSock.sent.at(-1)?.type, 'gm:room_list');
   const listRes = await (await hubCore.apiRouter.handleRequest(new Request('http://x/api/rooms'))).json() as { rooms: Array<{ code: string }> };
   assert.equal(listRes.rooms.some((r) => r.code === 'EXT1'), true);
   hubCore.closeAll();
@@ -1201,4 +1202,105 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   await roomCore.tick(Date.now() + 120_000);
   assert.equal(dirEvents.at(-1)?.summary, null);
   roomCore.closeAll();
+});
+
+test('Wave 1: SFU session survives hibernation, directory RPC is memoized, game_over TTL and AFK host transfer', async () => {
+  // 1. SFU session is persisted in the socket attachment and restored by rehydrateSocket
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: unknown) => {
+    if (String(input).endsWith('/sessions/new')) {
+      return new Response(JSON.stringify({ sessionId: 'cf_sess_persist' }), { status: 200 });
+    }
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  try {
+    const core1 = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      sfu: { appId: 'a', appSecret: 's' },
+    });
+    await core1.ready;
+    let att = null as import('./realtimeCore.ts').PersistedSocketAttachment | null;
+    const s1 = makeMockSocket();
+    s1.sock.onAttachmentChange = (a) => {
+      att = structuredClone(a);
+    };
+    const h1 = core1.onConnection(s1.sock, '127.0.0.1');
+    await h1.onMessage(JSON.stringify({ type: 'room:join', code: 'HIB1', user: { id: 'u1', name: 'A' } }));
+    await h1.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'HIB1' }));
+    await h1.onMessage(JSON.stringify({ type: 'room:sfu', code: 'HIB1', reqId: 'r1', op: 'session' }));
+    await waitForMessage(s1.sent, (m) => m.type === 'room:sfu_result' && m.ok === true);
+    assert.equal(att?.sfu?.sessionId, 'cf_sess_persist');
+    const savedSnap = {
+      version: 1 as const,
+      savedAt: Date.now(),
+      onlineRooms: core1.roomManager.exportAllSnapshots(),
+      gmRooms: [],
+    };
+    const savedAtt = structuredClone(att!);
+    core1.closeAll();
+
+    const core2 = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      sfu: { appId: 'a', appSecret: 's' },
+      initialSnapshot: savedSnap,
+      preservePhaseClocks: true,
+      noSnapshotTimer: true,
+    });
+    await core2.ready;
+    const s2 = makeMockSocket();
+    const h2 = core2.rehydrateSocket(s2.sock, savedAtt);
+    // publish on a woken DO must find the restored session instead of "Chưa có phiên SFU hợp lệ."
+    await h2.onMessage(JSON.stringify({ type: 'room:sfu', code: 'HIB1', reqId: 'r2', op: 'pull', userIds: [] }));
+    const res = await waitForMessage(s2.sent, (m) => m.type === 'room:sfu_result' && m.reqId === 'r2');
+    assert.equal(res.ok, true);
+    core2.closeAll();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 2. Directory RPC only fires when the summary changed
+  const dir: Array<string> = [];
+  const dCore = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    pinnedRoomCode: () => 'DIR1',
+    onRoomDirectoryChange: (code) => dir.push(code),
+  });
+  await dCore.ready;
+  const ds = makeMockSocket();
+  const dh = dCore.onConnection(ds.sock, '127.0.0.1');
+  await dh.onMessage(JSON.stringify({ type: 'room:join', code: 'DIR1', user: { id: 'u1', name: 'A' } }));
+  const afterJoin = dir.length;
+  assert.ok(afterJoin >= 1);
+  dCore.broadcastOpenRooms('DIR1');
+  dCore.broadcastOpenRooms('DIR1');
+  assert.equal(dir.length, afterJoin, 'unchanged summary must not re-sync');
+  dCore.roomManager.addBot('DIR1', 'u1');
+  dCore.broadcastOpenRooms('DIR1');
+  assert.equal(dir.length, afterJoin + 1, 'changed summary syncs once');
+  dCore.closeAll();
+
+  // 3. game_over rooms are hidden and auto-closed; AFK host hands over
+  const { RealtimeRoomManager } = await import('./realtimeRooms.ts');
+  const mgr = new RealtimeRoomManager({ gameOverTtlMs: 1000, hostAfkTransferMs: 2000 });
+  mgr.createOrJoinRoom('AFK1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 });
+  mgr.createOrJoinRoom('AFK1', { id: 'g', name: 'Guest', avatar: '🐺', elo: 1500 });
+  const t0 = Date.now();
+  assert.equal(mgr.tickRoom('AFK1', t0 + 500).hostChanged, undefined);
+  const afk = mgr.tickRoom('AFK1', t0 + 2500);
+  assert.equal(afk.hostChanged?.reason, 'afk');
+  assert.equal(mgr.getRoom('AFK1')!.hostId, 'g');
+  assert.ok(mgr.getNextTickAt(t0)! <= t0 + 2500 + 2000);
+
+  mgr.createOrJoinRoom('OVER1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 });
+  mgr.fillBots('OVER1', 'h');
+  mgr.startMatch('OVER1', 'h');
+  const m = mgr.getMatchState('OVER1')!;
+  m.phase = 'game_over';
+  assert.equal(mgr.getOpenRoomSummary('OVER1'), null);
+  const tOver = mgr.getRoom('OVER1')!.updatedAt;
+  const closed = mgr.tickRoom('OVER1', tOver + 1500);
+  assert.equal(closed.deleted, true);
 });

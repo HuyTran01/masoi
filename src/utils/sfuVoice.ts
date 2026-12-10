@@ -35,6 +35,8 @@ export class SfuVoice {
   private channel: VoiceChannelKind;
   private localStream: MediaStream | null = null;
   private initialIceServers: RTCIceServer[] | null = null;
+  private resolvedIceServers: RTCIceServer[] = [];
+  private recoveryAttempts = 0;
   private pc: RTCPeerConnection | null = null;
   private sendTransceiver: RTCRtpTransceiver | null = null;
   private sessionReady = false;
@@ -173,8 +175,14 @@ export class SfuVoice {
 
     if (this.closed || typeof RTCPeerConnection === 'undefined') return;
 
+    this.resolvedIceServers = iceServers;
     this.unsubscribeWs = realtimeClient.subscribe((evt) => this.handleWsEvent(evt));
-    const pc = new RTCPeerConnection({ iceServers });
+    await this.openPeer();
+  }
+
+  /** Creates the RTCPeerConnection and the server SFU session (also used to rebuild after the DO lost it). */
+  private async openPeer(alreadyInQueue = false): Promise<void> {
+    const pc = new RTCPeerConnection({ iceServers: this.resolvedIceServers });
     this.pc = pc;
 
     pc.ontrack = (event) => {
@@ -187,8 +195,10 @@ export class SfuVoice {
       this.audioPlayback.play(key, remoteStream);
     };
 
+    // recoverSession already runs inside the op queue; re-enqueueing from there would deadlock.
+    const run = (fn: () => Promise<void>) => (alreadyInQueue ? fn() : this.enqueueOp(fn));
     try {
-      await this.enqueueOp(async () => {
+      await run(async () => {
         if (this.closed || this.pc !== pc) return;
         const audioTrack = this.localStream?.getAudioTracks()[0] ?? null;
         if (audioTrack) {
@@ -222,6 +232,29 @@ export class SfuVoice {
     }
   }
 
+  private static isMissingSession(err: unknown): boolean {
+    return err instanceof Error && /Chưa có phiên SFU/i.test(err.message);
+  }
+
+  /** The server forgot our session (DO restart): rebuild once or twice; join_voice re-sends peers so they get pulled again. */
+  private async recoverSession(): Promise<void> {
+    if (this.closed || this.recoveryAttempts >= 2) return;
+    this.recoveryAttempts += 1;
+    const old = this.pc;
+    this.pc = null;
+    this.sessionReady = false;
+    this.sendTransceiver = null;
+    this.midToUserId.clear();
+    this.pulledPublishKeys.clear();
+    try {
+      old?.close();
+    } catch {
+      // ignore
+    }
+    await this.openPeer(true);
+    if (this.sessionReady) this.recoveryAttempts = 0;
+  }
+
   private async publishLocalTrack(audioTrack: MediaStreamTrack): Promise<void> {
     const pc = this.pc;
     if (this.closed || !pc || !this.sessionReady || this.sendTransceiver) return;
@@ -248,10 +281,11 @@ export class SfuVoice {
       if (res.sdp) {
         await pc.setRemoteDescription(res.sdp);
       }
-    } catch {
+    } catch (err) {
       if (this.sendTransceiver === tr) {
         this.sendTransceiver = null;
       }
+      if (SfuVoice.isMissingSession(err)) void this.enqueueOp(() => this.recoverSession());
     }
   }
 
@@ -321,8 +355,9 @@ export class SfuVoice {
         const localAns = pc.localDescription ?? { type: ans.type, sdp: dtxSdp };
         await this.sendSfuRequest({ op: 'renegotiate', sdp: localAns });
       }
-    } catch {
-      // ignore transient pull errors; peer remains un-pulled for next voice_peers event
+    } catch (err) {
+      // other transient pull errors: peer remains un-pulled for next voice_peers event
+      if (SfuVoice.isMissingSession(err)) void this.enqueueOp(() => this.recoverSession());
     } finally {
       for (const e of entries) {
         this.pullingUsers.delete(e.userId);

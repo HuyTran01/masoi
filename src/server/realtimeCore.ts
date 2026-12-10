@@ -25,12 +25,22 @@ import type { EloUpdateEntry, OnlineNightActionType } from './onlineMatchEngine.
 
 export const WS_OPEN = 1;
 
+export interface PersistedSfuSession {
+  sessionId: string;
+  trackName: string | null;
+  mid: string | null;
+  channel: VoiceChannel;
+  publishId: string | null;
+}
+
 export interface PersistedSocketAttachment {
   clientIp: string;
   roomCode?: string | null;
   userId?: string | null;
   authUserId?: string | null;
   voiceChannel?: VoiceChannel | null;
+  /** SFU session survives DO hibernation (the in-memory map is lost on eviction). */
+  sfu?: PersistedSfuSession | null;
   presence?: {
     userId: string;
     username?: string;
@@ -83,6 +93,8 @@ export interface RealtimeCoreOptions {
     hostDisconnectGraceMs?: number;
     participantDisconnectGraceMs?: number;
     emptyMatchGraceMs?: number;
+    gameOverTtlMs?: number;
+    hostAfkTransferMs?: number;
   };
   disableRateLimits?: boolean;
   initialSnapshot?: Partial<DiskSnapshotPayload> | null;
@@ -261,6 +273,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     hostDisconnectGraceMs: opts.roomOptions?.hostDisconnectGraceMs,
     participantDisconnectGraceMs: opts.roomOptions?.participantDisconnectGraceMs,
     emptyMatchGraceMs: opts.roomOptions?.emptyMatchGraceMs,
+    gameOverTtlMs: opts.roomOptions?.gameOverTtlMs,
+    hostAfkTransferMs: opts.roomOptions?.hostAfkTransferMs,
   });
   const gmRoomManager = new GMRoomManager();
   const presenceTracker = new PresenceTracker();
@@ -419,6 +433,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (!entry) return;
     roomMap.delete(userId);
     if (roomMap.size === 0) sfuSessions.delete(code);
+    for (const s of roomSockets.get(code) ?? []) {
+      if (socketMeta.get(s)?.userId === userId) syncSocketAttachment(s);
+    }
     if (bestEffortClose && entry.mid && opts.sfu?.appId && opts.sfu?.appSecret) {
       void sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/close`, 'PUT', {
         tracks: [{ mid: entry.mid }],
@@ -453,6 +470,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       userId: meta.userId,
       authUserId: meta.authUserId,
       voiceChannel: meta.voiceChannel,
+      sfu:
+        meta.roomCode && meta.userId ? (sfuSessions.get(meta.roomCode)?.get(meta.userId) ?? null) : null,
       presence: meta.presencePayload ?? null,
       gmHost: meta.gmHost ?? null,
       gmPlayer: meta.gmPlayer ?? null,
@@ -851,10 +870,28 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     );
   }
 
+  // Each directory sync is a cross-DO RPC + SQLite write on the Hub: skip it when the summary did not change.
+  const DIRECTORY_HEARTBEAT_MS = 5 * 60_000;
+  const lastSyncedDirectory = new Map<string, { sig: string; at: number }>();
+
+  function syncDirectory(code: string) {
+    if (!opts.onRoomDirectoryChange) return;
+    const summary = roomManager.getOpenRoomSummary(code);
+    const sig = summary
+      ? `${summary.hostName}|${summary.playerCount}|${summary.humanCount}|${summary.connectedHumanCount ?? 0}|${summary.villageSize}|${summary.status}`
+      : 'NULL';
+    const now = Date.now();
+    const prev = lastSyncedDirectory.get(code);
+    if (prev && prev.sig === sig && (sig === 'NULL' || now - prev.at < DIRECTORY_HEARTBEAT_MS)) return;
+    if (sig === 'NULL') lastSyncedDirectory.delete(code);
+    else lastSyncedDirectory.set(code, { sig, at: now });
+    opts.onRoomDirectoryChange(code, summary);
+  }
+
   function broadcastOpenRooms(changedCode?: string) {
-    if (changedCode && opts.onRoomDirectoryChange) {
-      opts.onRoomDirectoryChange(changedCode, roomManager.getOpenRoomSummary(changedCode));
-    }
+    if (changedCode) syncDirectory(changedCode);
+    // A per-room DO holds no public lobby; the Hub owns room:list.
+    if (opts.pinnedRoomCode) return;
     broadcastToAll({ type: 'room:list', rooms: listAllOpenRooms() });
   }
 
@@ -1167,6 +1204,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         meta.userId = att.userId;
         meta.authUserId = att.authUserId ?? null;
         meta.voiceChannel = att.voiceChannel ?? null;
+        if (att.sfu?.sessionId) {
+          let roomSfu = sfuSessions.get(code);
+          if (!roomSfu) {
+            roomSfu = new Map<string, SfuSessionEntry>();
+            sfuSessions.set(code, roomSfu);
+          }
+          roomSfu.set(att.userId, { ...att.sfu });
+        }
         roomManager.markParticipantConnected(code, att.userId);
         let set = roomSockets.get(code);
         if (!set) {
@@ -1505,8 +1550,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   roomMap = new Map<string, SfuSessionEntry>();
                   sfuSessions.set(code, roomMap);
                 }
-                const publishId = `pub_${++sfuPublishSeq}`;
+                const publishId = `pub_${Date.now().toString(36)}_${++sfuPublishSeq}`;
                 roomMap.set(userId, { sessionId, trackName: userId, mid, channel, publishId });
+                syncSocketAttachment(ws);
                 sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
                 if (afterTrackMeta.voiceChannel === channel) {
                   broadcastVoicePeers(code, channel);
@@ -1520,6 +1566,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sfuSessions.set(code, roomMap);
               }
               roomMap.set(userId, { sessionId, trackName: null, mid: null, channel, publishId: null });
+              syncSocketAttachment(ws);
               sendSfuResult({ ok: true });
               return;
             }
@@ -1584,7 +1631,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               }
               entry.trackName = userId;
               entry.mid = mid;
-              entry.publishId = `pub_${++sfuPublishSeq}`;
+              entry.publishId = `pub_${Date.now().toString(36)}_${++sfuPublishSeq}`;
+              syncSocketAttachment(ws);
               sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
               broadcastVoicePeers(code, channel);
               return;
@@ -1807,7 +1855,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         try {
           if (type === 'room:list') {
             sendJson(ws, { type: 'room:list', rooms: listAllOpenRooms() });
+            // Lobby modal reads GM rooms from the same WS push instead of a separate HTTP call.
+            if (!opts.pinnedRoomCode) sendJson(ws, { type: 'gm:room_list', rooms: gmRoomManager.listRooms() });
             return;
+          }
+
+          if (type.startsWith('room:')) {
+            const activeMeta = socketMeta.get(ws);
+            if (activeMeta?.userId && activeMeta.roomCode) {
+              roomManager.markActive(activeMeta.roomCode, activeMeta.userId);
+            }
           }
 
           if (type === 'room:join') {

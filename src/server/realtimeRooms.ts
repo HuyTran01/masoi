@@ -33,7 +33,7 @@ export interface HostChangeInfo {
   previousHostName: string;
   newHostId: string;
   newHostName: string;
-  reason: 'left' | 'disconnected';
+  reason: 'left' | 'disconnected' | 'afk';
   timestamp: number;
 }
 
@@ -98,6 +98,8 @@ export interface RealtimeRoomState {
   matchRoles?: Record<string, RoleId>;
   version?: number;
   lastHostChange?: HostChangeInfo;
+  /** Last host action in the waiting lobby; drives AFK host transfer. */
+  hostLastActiveAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -150,6 +152,8 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+const GAME_OVER_TTL_MS = 10 * 60 * 1000;
+const HOST_AFK_TRANSFER_MS = 5 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
 const MAX_CHAT_MESSAGES = 120;
 const MAX_RECENT_PROPS = 24;
@@ -194,11 +198,15 @@ export class RealtimeRoomManager {
   private hostDisconnectGraceMs: number;
   private participantDisconnectGraceMs: number;
   private emptyMatchGraceMs: number;
+  private gameOverTtlMs: number;
+  private hostAfkTransferMs: number;
 
   constructor(options?: {
     hostDisconnectGraceMs?: number;
     participantDisconnectGraceMs?: number;
     emptyMatchGraceMs?: number;
+    gameOverTtlMs?: number;
+    hostAfkTransferMs?: number;
   }) {
     this.hostDisconnectGraceMs = Math.max(0, options?.hostDisconnectGraceMs ?? 10_000);
     this.participantDisconnectGraceMs = Math.max(
@@ -206,6 +214,14 @@ export class RealtimeRoomManager {
       options?.participantDisconnectGraceMs ?? 25_000
     );
     this.emptyMatchGraceMs = Math.max(0, options?.emptyMatchGraceMs ?? 90_000);
+    this.gameOverTtlMs = Math.max(0, options?.gameOverTtlMs ?? GAME_OVER_TTL_MS);
+    this.hostAfkTransferMs = Math.max(0, options?.hostAfkTransferMs ?? HOST_AFK_TRANSFER_MS);
+  }
+
+  /** Called on every non-pose action of `userId`; only the host's activity matters. */
+  markActive(rawCode: string, userId: string, now = Date.now()): void {
+    const room = this.rooms.get(normalizeRoomCode(rawCode));
+    if (room && room.hostId === userId) room.hostLastActiveAt = now;
   }
 
   private touchRoom(room: RealtimeRoomState, now = Date.now()) {
@@ -217,7 +233,7 @@ export class RealtimeRoomManager {
     room: RealtimeRoomState,
     previousHostId: string,
     previousHostName: string,
-    reason: 'left' | 'disconnected',
+    reason: 'left' | 'disconnected' | 'afk',
     now: number
   ): HostChangeInfo | null {
     const remainingHumans = room.participants
@@ -250,15 +266,16 @@ export class RealtimeRoomManager {
       timestamp: now,
     };
     room.lastHostChange = changeInfo;
+    room.hostLastActiveAt = now;
 
     const reasonText =
-      reason === 'disconnected' ? 'đã mất kết nối' : 'đã rời phòng';
+      reason === 'disconnected' ? 'đã mất kết nối' : reason === 'afk' ? 'đã treo máy quá lâu' : 'đã rời phòng';
     this.createBridge(room).appendChat({
       id: `sys_host_${now}_${Math.random().toString(36).slice(2, 6)}`,
       senderId: 'sys',
       senderName: 'Quản Trò',
       text: `👑 Chủ phòng ${previousHostName} ${reasonText}. ${nextHost.name} vừa trở thành Chủ Phòng mới!`,
-      textEn: `👑 Host ${previousHostName} ${reason === 'disconnected' ? 'lost connection' : 'left the room'}. ${nextHost.name} is the new Host!`,
+      textEn: `👑 Host ${previousHostName} ${reason === 'disconnected' ? 'lost connection' : reason === 'afk' ? 'went AFK' : 'left the room'}. ${nextHost.name} is the new Host!`,
       timestamp: now,
       isSystem: true,
       isGhost: false,
@@ -575,6 +592,7 @@ export class RealtimeRoomManager {
   getOpenRoomSummary(rawCode: string): OpenRoomSummary | null {
     const room = this.rooms.get(normalizeRoomCode(rawCode));
     if (!room) return null;
+    if (this.matchStates.get(room.code)?.phase === 'game_over') return null;
     const humans = room.participants.filter((p) => !p.isBot);
     if (humans.length === 0) return null;
     const connectedHumanCount = humans.filter((p) => p.connected !== false).length;
@@ -610,6 +628,13 @@ export class RealtimeRoomManager {
       if (pendingHost) consider(pendingHost.transferAt);
 
       const humans = room.participants.filter((p) => !p.isBot);
+      if (this.matchStates.get(code)?.phase === 'game_over') consider(room.updatedAt + this.gameOverTtlMs);
+      if (
+        room.status === 'waiting' &&
+        humans.some((p) => p.id !== room.hostId && p.connected !== false)
+      ) {
+        consider((room.hostLastActiveAt ?? room.updatedAt) + this.hostAfkTransferMs);
+      }
       if (humans.length === 0) {
         consider(now);
       } else if (humans.every((p) => p.connected === false && typeof p.disconnectedAt === 'number')) {
@@ -713,6 +738,7 @@ export class RealtimeRoomManager {
         chatMessages: [],
         votes: {},
         version: 1,
+        hostLastActiveAt: now,
         createdAt: now,
         updatedAt: now,
       };
@@ -1180,6 +1206,19 @@ export class RealtimeRoomManager {
       };
     }
 
+    if (
+      this.matchStates.get(code)?.phase === 'game_over' &&
+      now - room.updatedAt >= this.gameOverTtlMs
+    ) {
+      this.deleteRoomInternal(code);
+      return {
+        changed: true,
+        room: null,
+        deleted: true,
+        closedReason: 'Ván đấu đã kết thúc quá 10 phút, phòng tự động đóng.',
+      };
+    }
+
     let changed = false;
     let hostChanged: HostChangeInfo | undefined;
 
@@ -1285,6 +1324,26 @@ export class RealtimeRoomManager {
               closedReason: 'Phòng đã bị hủy vì tất cả người chơi đã thoát.',
             };
           }
+        }
+      }
+    }
+
+    // 3b. AFK host in a waiting lobby with other connected humans waiting
+    if (room.status === 'waiting' && !hostChanged) {
+      const afkHost = room.participants.find((p) => p.id === room.hostId);
+      const othersConnected = room.participants.some(
+        (p) => !p.isBot && p.id !== room.hostId && p.connected !== false
+      );
+      if (
+        afkHost &&
+        othersConnected &&
+        now - (room.hostLastActiveAt ?? room.updatedAt) >= this.hostAfkTransferMs
+      ) {
+        const promoted = this.promoteNextHost(room, afkHost.id, afkHost.name, 'afk', now);
+        if (promoted) {
+          hostChanged = promoted;
+          this.touchRoom(room, now);
+          changed = true;
         }
       }
     }
@@ -1678,5 +1737,7 @@ export function mergeOpenRoomSummaries(
     const prev = byCode.get(r.code);
     if (!prev || r.updatedAt >= prev.updatedAt) byCode.set(r.code, r);
   }
-  return Array.from(byCode.values()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24);
+  return Array.from(byCode.values())
+    .sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting') || b.updatedAt - a.updatedAt)
+    .slice(0, 24);
 }

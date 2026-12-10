@@ -38,6 +38,10 @@ export interface Env {
   HIBERNATION?: string;
   /** Rollback to single GlobalHub routing when set to '0'. */
   ROOM_DO?: string;
+  /** Extra comma-separated origins allowed to open /ws besides the page's own origin. */
+  ALLOWED_ORIGINS?: string;
+  /** Rollback to the legacy KV social blobs when set to 'kv'. */
+  SOCIAL_BACKEND?: string;
   RL_AUTH?: RateLimit;
   RL_API?: RateLimit;
 }
@@ -47,6 +51,38 @@ const ROOM_CODE_META_KEY = 'meta:room_code';
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
 const AUTH_RATE_RE = /^\/api\/accounts\/(?:register|login|update)$/;
 const textDecoder = new TextDecoder();
+const QUOTA_ERR_RE = /exceeded|quota|limit|overload/i;
+
+// A cross-site page must not be able to burn our free-tier quota through a browser's WebSocket.
+function isAllowedWsOrigin(origin: string, url: URL, extra?: string): boolean {
+  if (origin === url.origin) return true;
+  try {
+    const host = new URL(origin).hostname;
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+  } catch {
+    return false;
+  }
+  return (extra ?? '').split(',').some((o) => o.trim() === origin);
+}
+
+// Free-tier DO limits surface as thrown errors; answer JSON so the client degrades (Solo vs AI keeps working).
+async function dispatchToDo(stub: { fetch(r: Request): Promise<Response> }, request: Request): Promise<Response> {
+  try {
+    return await stub.fetch(request);
+  } catch (err) {
+    if (err instanceof Error && QUOTA_ERR_RE.test(err.message)) {
+      return Response.json(
+        {
+          ok: false,
+          code: 'QUOTA_EXCEEDED',
+          error: 'Máy chủ tạm hết hạn mức miễn phí trong ngày. Chế độ Solo với AI vẫn chơi bình thường.',
+        },
+        { status: 503 }
+      );
+    }
+    throw err;
+  }
+}
 
 function decodeWsData(data: string | ArrayBuffer | ArrayBufferView): string | null {
   if (typeof data === 'string') return data;
@@ -515,6 +551,10 @@ export default {
     const isApi = pathname === '/api' || pathname.startsWith('/api/');
 
     if (isWsUpgrade || isApi) {
+      const origin = request.headers.get('Origin');
+      if (isWsUpgrade && origin && !isAllowedWsOrigin(origin, url, env.ALLOWED_ORIGINS)) {
+        return new Response('Forbidden origin', { status: 403 });
+      }
       const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
       if (env.RL_AUTH && request.method.toUpperCase() === 'POST' && AUTH_RATE_RE.test(pathname)) {
         const { success } = await env.RL_AUTH.limit({ key: `auth:${clientIp}` });
@@ -548,7 +588,7 @@ export default {
             );
           }
           const stub = env.ROOM!.get(env.ROOM!.idFromName(code), { locationHint: 'apac' });
-          return stub.fetch(request);
+          return dispatchToDo(stub, request);
         }
       }
 
@@ -556,7 +596,7 @@ export default {
         return new Response('Missing HUB binding', { status: 500 });
       }
       const stub = env.HUB.get(env.HUB.idFromName('global'), { locationHint: 'apac' });
-      return stub.fetch(request);
+      return dispatchToDo(stub, request);
     }
 
     if (!env.ASSETS) {

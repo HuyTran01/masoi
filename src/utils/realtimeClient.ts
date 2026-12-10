@@ -30,7 +30,7 @@ export type ServerWsEvent =
       previousHostName: string;
       newHostId: string;
       newHostName: string;
-      reason: 'left' | 'disconnected';
+      reason: 'left' | 'disconnected' | 'afk';
       timestamp: number;
     }
   | { type: 'room:match_started'; room: RealtimeRoomState }

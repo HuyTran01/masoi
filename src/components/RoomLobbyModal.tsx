@@ -233,6 +233,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
   }, []);
 
+  const isWsLive = () =>
+    realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected';
+
   const fetchOpenOnlineRooms = useCallback(async () => {
     try {
       const res = await fetch('/api/rooms');
@@ -303,8 +306,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       setLobbyNotice('');
       setJoinError('');
     }
-    fetchOpenOnlineRooms();
-    fetchOpenGMRooms();
+    // Hub WS answers room:list with both lists; HTTP only when WS is not live (fallback transport).
+    if (!isWsLive()) {
+      fetchOpenOnlineRooms();
+      fetchOpenGMRooms();
+    }
   }, [
     initialMode,
     initialJoinCode,
@@ -401,8 +407,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           sound.playNightBell();
           setLobbyNotice(
             lang === 'vi'
-              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
-              : `👑 Previous host (${evt.previousHostName}) left — You are now the Room Host!`
+              ? `👑 Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ Phòng mới!`
+              : `👑 Previous host (${evt.previousHostName}) ${evt.reason === 'afk' ? 'went AFK' : 'left'} — You are now the Room Host!`
           );
         } else {
           setLobbyNotice(
@@ -466,8 +472,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     });
 
     realtimeClient.requestRoomList();
-    fetchOpenOnlineRooms();
-    fetchOpenGMRooms();
+    if (!isWsLive()) {
+      fetchOpenOnlineRooms();
+      fetchOpenGMRooms();
+    }
 
     return () => {
       clearJoinTimeout();
