@@ -184,3 +184,216 @@ test('DoRoomSnapshotStore persists >1.9MB total across rooms and retries after a
   await s.save(payload(rooms)); // retry writes everything
   assert.equal([...backing.keys()].filter((k) => k.startsWith('room:')).length, 5);
 });
+
+// ---- DoSqliteAccountsStore (real SQLite via node:sqlite) ----
+import { DatabaseSync } from 'node:sqlite';
+import { createApiRouter } from './apiRouter.ts';
+import { applyOnlineMatchEloUpdates, DEMO_ACCOUNT_IDS, type DatabaseAccountRecord } from './auth.ts';
+import { getSocialOverview, PresenceTracker, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
+
+function createSqliteStorage(backing = new Map<string, unknown>(), db = new DatabaseSync(':memory:')) {
+  const base = createFakeStorage(backing) as unknown as Record<string, unknown>;
+  const sql = {
+    exec(query: string, ...bindings: unknown[]) {
+      const stmts = query.split(';').map((q) => q.trim()).filter(Boolean);
+      let rows: Record<string, unknown>[] = [];
+      for (const q of stmts) {
+        const st = db.prepare(q);
+        if (/^\s*(SELECT|PRAGMA)/i.test(q)) rows = st.all(...(bindings as never[])) as never;
+        else st.run(...(bindings as never[]));
+      }
+      return { toArray: () => rows, one: () => rows[0] };
+    },
+  };
+  let depth = 0;
+  const storage = {
+    ...base,
+    sql,
+    transactionSync<T>(fn: () => T): T {
+      if (depth++ > 0) {
+        try {
+          return fn();
+        } finally {
+          depth--;
+        }
+      }
+      db.exec('BEGIN');
+      try {
+        const r = fn();
+        db.exec('COMMIT');
+        return r;
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      } finally {
+        depth--;
+      }
+    },
+  } as unknown as DurableObjectStorageLike;
+  return { storage, backing, db };
+}
+
+async function makeSqliteStore(backing?: Map<string, unknown>, opts?: { accountsBackend?: 'sqlite' | 'kv' }) {
+  const { storage, backing: b, db } = createSqliteStorage(backing);
+  const store = new DoStateStore(storage, opts);
+  await store.ready;
+  return { store, backing: b, db, storage };
+}
+
+const post = (path: string, body: unknown, token?: string) =>
+  new Request(`http://x${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+
+test('SQLite accounts: register, case-insensitive duplicate, login, me, update never touch accounts/list', async () => {
+  const { store, backing, db } = await makeSqliteStore();
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const reg = await router.handleRequest(
+    post('/api/accounts/register', { username: 'Alice', password: 'secret123', displayName: 'Nguyễn Văn A', region: 'VN' })
+  );
+  assert.equal(reg.status, 200);
+  const { token, account } = (await reg.json()) as { token: string; account: { id: string } };
+  const dup = await router.handleRequest(
+    post('/api/accounts/register', { username: 'ALICE', password: 'secret123', displayName: 'Other' })
+  );
+  assert.equal(dup.status, 409);
+
+  assert.equal((await router.handleRequest(post('/api/accounts/login', { username: 'alice', password: 'wrong!!' }))).status, 401);
+  assert.equal((await router.handleRequest(post('/api/accounts/login', { username: 'ALICE', password: 'secret123' }))).status, 200);
+
+  const me = await router.handleRequest(new Request('http://x/api/accounts/me', { headers: { authorization: `Bearer ${token}` } }));
+  assert.equal(((await me.json()) as { account: { id: string } }).account.id, account.id);
+
+  const upd = await router.handleRequest(post('/api/accounts/update', { bio: 'xin chào' }, token));
+  assert.equal(((await upd.json()) as { account: { bio: string } }).account.bio, 'xin chào');
+
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM accounts').get() as { n: number }).n, 1);
+  assert.equal(backing.has('store:accounts/list'), false);
+});
+
+test('SQLite accounts: legacy SHA-256 hash is rehashed on login', async () => {
+  const { store } = await makeSqliteStore();
+  const crypto = await import('node:crypto');
+  const legacy = crypto.createHash('sha256').update('werewolf3d_salt_v1:oldsecret99').digest('hex');
+  const now = Date.now();
+  await store.accounts!.create({
+    id: 'acc_old_1', username: 'oldie', passwordHash: legacy, displayName: 'Old', avatar: '🐺',
+    region: 'VN', elo: 1500, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+  });
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  assert.equal((await router.handleRequest(post('/api/accounts/login', { username: 'oldie', password: 'oldsecret99' }))).status, 200);
+  assert.ok((await store.accounts!.getById('acc_old_1'))!.passwordHash.startsWith('scrypt:'));
+});
+
+test('SQLite accounts: list filters, unicode + long search, sorts, pagination, username stripped', async () => {
+  const { store } = await makeSqliteStore();
+  const now = Date.now();
+  const mk = (i: number, over: Partial<DatabaseAccountRecord> = {}): DatabaseAccountRecord => ({
+    id: `acc_p${i}`, username: `player${i}`, passwordHash: 'x', displayName: `Người Chơi ${i}`, avatar: '🐺',
+    region: i % 2 ? 'SEA' : 'VN', elo: 1500 + i, matchesPlayed: 0, wins: i, createdAt: now, updatedAt: now, lastSeenAt: now + i, ...over,
+  });
+  for (let i = 0; i < 6; i++) await store.accounts!.create(mk(i));
+  await store.accounts!.create(mk(9, { displayName: 'Nguyễn Hoàng ' + 'x'.repeat(80) }));
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const list = async (qs: string) =>
+    (await (await router.handleRequest(new Request(`http://x/api/accounts/list?${qs}`))).json()) as {
+      accounts: Array<{ id: string; username?: string }>; total: number; hasMore: boolean;
+    };
+
+  const all = await list('limit=100');
+  assert.equal(all.total, 7);
+  assert.equal(all.accounts[0].id, 'acc_p9', 'elo desc');
+  assert.equal('username' in all.accounts[0], false);
+  assert.deepEqual((await list('region=SEA&limit=100')).accounts.map((a) => a.id).sort(), ['acc_p1', 'acc_p3', 'acc_p5', 'acc_p9']);
+  assert.equal((await list('q=' + encodeURIComponent('nguyễn'))).total, 1);
+  assert.equal((await list('q=' + encodeURIComponent('nguyễn hoàng ' + 'x'.repeat(70)))).total, 1, 'long q (>50 bytes) must work');
+  assert.equal((await list('q=100%25')).total, 0, '% is literal, not a wildcard');
+  const page = await list('limit=3&offset=3');
+  assert.equal(page.accounts.length, 3);
+  assert.equal(page.hasMore, true);
+  assert.equal((await list('sort=recent&limit=1')).accounts[0].id, 'acc_p9');
+});
+
+test('SQLite accounts: ELO updates apply stats atomically', async () => {
+  const { store } = await makeSqliteStore();
+  const now = Date.now();
+  for (const id of ['acc_a', 'acc_b']) {
+    await store.accounts!.create({
+      id, username: id, passwordHash: 'x', displayName: id, avatar: '🐺', region: 'VN', elo: 1600,
+      matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+    });
+  }
+  await applyOnlineMatchEloUpdates(store, [
+    { userId: 'acc_a', delta: 20, won: true, faction: 'werewolves', roleId: 'werewolf' },
+    { userId: 'acc_b', delta: -15, won: false },
+    { userId: 'guest_x', delta: 99, won: true },
+  ]);
+  const a = (await store.accounts!.getById('acc_a'))!;
+  const b = (await store.accounts!.getById('acc_b'))!;
+  assert.deepEqual([a.elo, a.matchesPlayed, a.wins, a.stats?.wolfWins, a.stats?.rolesPlayed.werewolf], [1620, 1, 1, 1, 1]);
+  assert.deepEqual([b.elo, b.matchesPlayed, b.wins], [1585, 1, 0]);
+});
+
+test('SQLite accounts: social overview/search/friend request use row lookups (>100 friends)', async () => {
+  const { store } = await makeSqliteStore();
+  const now = Date.now();
+  for (let i = 0; i < 150; i++) {
+    await store.accounts!.create({
+      id: `acc_f${i}`, username: `f${i}`, passwordHash: 'x', displayName: `Friend ${i}`, avatar: '🐺', region: 'VN',
+      elo: 1500 + i, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+    });
+  }
+  await store.setJSON('social/friendships', Array.from({ length: 150 }, (_, i) => ({
+    id: `acc_f${i}__u_me`, userIds: [`acc_f${i}`, 'u_me'], profiles: {}, createdAt: now,
+  })));
+  const presence = new PresenceTracker();
+  const overview = await getSocialOverview(store, presence, 'u_me', now);
+  assert.equal(overview.friends.length, 150);
+  assert.equal(overview.friends.every((f) => f.username?.startsWith('f')), true);
+
+  const found = await searchSocialPlayers(store, presence, 'u_me', 'friend 14', 5, now);
+  assert.ok(found.length > 0 && found.length <= 5);
+  assert.ok(found.every((c) => c.displayName.toLowerCase().includes('friend 14')));
+
+  await store.accounts!.create({
+    id: 'acc_stranger', username: 'stranger', passwordHash: 'x', displayName: 'Stranger', avatar: '🐺', region: 'VN',
+    elo: 1500, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+  });
+  const req = await sendFriendRequest(store, presence, {
+    sender: { userId: 'u_me', displayName: 'Me', avatar: '🐺' },
+    targetUsername: '@STRANGER',
+  });
+  assert.equal(req.ok, true, JSON.stringify(req));
+});
+
+test('SQLite accounts: one-time legacy import purges demo/draft, keeps legacy array, no re-import', async () => {
+  const backing = new Map<string, unknown>();
+  const now = Date.now();
+  const mk = (id: string, username: string): DatabaseAccountRecord => ({
+    id, username, passwordHash: 'x', displayName: username, avatar: '🐺', region: 'VN', elo: 1500,
+    matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+  });
+  backing.set('store:accounts/list', [mk(DEMO_ACCOUNT_IDS[0], 'huy132001'), mk('acc_real', 'real')]);
+  const shared = createSqliteStorage(backing);
+  const s1 = new DoStateStore(shared.storage);
+  await s1.ready;
+  assert.deepEqual((await s1.accounts!.listAll()).map((a) => a.id), ['acc_real']);
+  assert.equal((backing.get('store:accounts/list') as unknown[]).length, 2, 'legacy array untouched');
+
+  // Account created after migration must not be wiped by a second cold start over the same db.
+  await s1.accounts!.create(mk('acc_new', 'newbie'));
+  const s2 = new DoStateStore(shared.storage);
+  await s2.ready;
+  assert.deepEqual((await s2.accounts!.listAll()).map((a) => a.id).sort(), ['acc_new', 'acc_real']);
+});
+
+test("DoStateStore accountsBackend 'kv' keeps legacy accounts/list array", async () => {
+  const { store, backing } = await makeSqliteStore(undefined, { accountsBackend: 'kv' });
+  assert.equal(store.accounts, undefined);
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const reg = await router.handleRequest(post('/api/accounts/register', { username: 'kvuser', password: 'secret123', displayName: 'KV User' }));
+  assert.equal(reg.status, 200);
+  assert.equal((backing.get('store:accounts/list') as unknown[]).length, 1);
+});

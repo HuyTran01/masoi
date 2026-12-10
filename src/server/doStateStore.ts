@@ -1,4 +1,15 @@
 import type { StateStore } from './stateStore.ts';
+import {
+  applyEloDeltaToAccount,
+  DEMO_ACCOUNT_IDS,
+  DRAFT_ACCOUNT_IDS,
+  getDefaultSeedAccounts,
+  normalizeAccountRecord,
+  type AccountQueryOptions,
+  type AccountsStore,
+  type DatabaseAccountRecord,
+  type EloAccountUpdateEntry,
+} from './auth.ts';
 import type { DiskSnapshotPayload } from './realtimeCore.ts';
 import type { StoredOnlineRoomSnapshot } from './realtimeRooms.ts';
 import type { StoredGMRoomSnapshot } from './gmRooms.ts';
@@ -10,9 +21,22 @@ export interface DurableObjectStorageLike {
   delete(key: string): Promise<boolean>;
   delete(keys: string[]): Promise<number>;
   list<T = unknown>(options?: { prefix?: string }): Promise<Map<string, T>>;
+  sql?: SqlStorageLike;
+  transactionSync?<T>(closure: () => T): T;
+}
+
+type SqlValue = ArrayBuffer | string | number | null;
+
+export interface SqlStorageLike {
+  exec<T extends Record<string, SqlValue>>(
+    query: string,
+    ...bindings: unknown[]
+  ): { toArray(): T[]; one(): T };
 }
 
 const STORE_PREFIX = 'store:';
+const LEGACY_ACCOUNTS_KEY = `${STORE_PREFIX}accounts/list`;
+const SQL_IN_CHUNK = 80; // DO SQLite allows at most 100 bound parameters per statement.
 
 const LEGACY_SNAPSHOT_KEY = 'rooms/snapshot';
 const ONLINE_ROOM_PREFIX = 'room:';
@@ -188,6 +212,226 @@ export class DoRoomSnapshotStore {
   }
 }
 
+interface AccountRow extends Record<string, SqlValue> {
+  json: string;
+}
+
+const ACCOUNT_COLUMNS =
+  'id, username, display_name, display_name_lower, password_hash, region, elo, matches, wins, last_seen_at, created_at, updated_at, json';
+
+/**
+ * Accounts as SQLite rows inside the Durable Object: per-row writes instead of rewriting one big array.
+ * Search uses instr() on lowercased columns, never LIKE (DO SQLite caps LIKE patterns at 50 bytes).
+ */
+export class DoSqliteAccountsStore implements AccountsStore {
+  private readonly storage: DurableObjectStorageLike;
+  private readonly sql: SqlStorageLike;
+
+  constructor(storage: DurableObjectStorageLike) {
+    this.storage = storage;
+    this.sql = storage.sql!;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL,
+      display_name_lower TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      region TEXT NOT NULL,
+      elo INTEGER NOT NULL,
+      matches INTEGER NOT NULL,
+      wins INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      json TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_accounts_region_elo ON accounts(region, elo DESC, wins DESC)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_accounts_elo ON accounts(elo DESC, wins DESC)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_accounts_wins ON accounts(wins DESC, elo DESC)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_accounts_last_seen ON accounts(last_seen_at DESC)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS accounts_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  }
+
+  private tx<T>(fn: () => T): T {
+    return this.storage.transactionSync ? this.storage.transactionSync(fn) : fn();
+  }
+
+  private parse(row: AccountRow): DatabaseAccountRecord {
+    return normalizeAccountRecord(JSON.parse(row.json) as DatabaseAccountRecord);
+  }
+
+  private insertRow(acc: DatabaseAccountRecord, orIgnore = false): void {
+    const n = normalizeAccountRecord(acc);
+    this.sql.exec(
+      `INSERT ${orIgnore ? 'OR IGNORE ' : ''}INTO accounts (${ACCOUNT_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      n.id,
+      n.username.toLowerCase(),
+      n.displayName,
+      n.displayName.toLowerCase(),
+      n.passwordHash,
+      n.region,
+      n.elo,
+      n.matchesPlayed,
+      n.wins,
+      n.lastSeenAt ?? n.updatedAt,
+      n.createdAt,
+      n.updatedAt,
+      JSON.stringify(n)
+    );
+  }
+
+  private updateRow(acc: DatabaseAccountRecord): DatabaseAccountRecord {
+    const n = normalizeAccountRecord(acc);
+    this.sql.exec(
+      `UPDATE accounts SET display_name=?, display_name_lower=?, password_hash=?, region=?, elo=?, matches=?, wins=?, last_seen_at=?, updated_at=?, json=? WHERE id=?`,
+      n.displayName,
+      n.displayName.toLowerCase(),
+      n.passwordHash,
+      n.region,
+      n.elo,
+      n.matchesPlayed,
+      n.wins,
+      n.lastSeenAt ?? n.updatedAt,
+      n.updatedAt,
+      JSON.stringify(n),
+      n.id
+    );
+    return n;
+  }
+
+  /** One-time import of the legacy `accounts/list` array; the array itself is kept for ACCOUNTS_BACKEND=kv rollback. */
+  async migrateFromLegacyIfNeeded(): Promise<void> {
+    const done = () =>
+      this.sql.exec<{ value: string }>("SELECT value FROM accounts_meta WHERE key='migrated_v1' LIMIT 1").toArray().length > 0;
+    if (done()) return;
+    // Read outside transactionSync: a sync transaction cannot await.
+    const legacy = await this.storage.get<DatabaseAccountRecord[]>(LEGACY_ACCOUNTS_KEY);
+    const dropDemo = process.env.SEED_DEMO_ACCOUNTS !== '1';
+    const records = Array.isArray(legacy)
+      ? legacy.filter((a) => !DRAFT_ACCOUNT_IDS.includes(a.id) && !(dropDemo && DEMO_ACCOUNT_IDS.includes(a.id)))
+      : getDefaultSeedAccounts();
+    this.tx(() => {
+      if (done()) return;
+      const cnt = this.sql.exec<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM accounts').one().cnt;
+      let imported = 0;
+      if (cnt === 0) {
+        for (const acc of records) {
+          this.insertRow(acc, true);
+          imported += 1;
+        }
+      }
+      this.sql.exec(
+        "INSERT OR REPLACE INTO accounts_meta (key, value) VALUES ('migrated_v1', ?)",
+        JSON.stringify({ migratedAt: Date.now(), importedCount: imported })
+      );
+    });
+  }
+
+  async getById(id: string) {
+    const rows = this.sql.exec<AccountRow>('SELECT json FROM accounts WHERE id=? LIMIT 1', id).toArray();
+    return rows[0] ? this.parse(rows[0]) : null;
+  }
+
+  async getByIds(ids: string[]) {
+    const out: DatabaseAccountRecord[] = [];
+    for (let i = 0; i < ids.length; i += SQL_IN_CHUNK) {
+      const part = ids.slice(i, i + SQL_IN_CHUNK);
+      const rows = this.sql
+        .exec<AccountRow>(`SELECT json FROM accounts WHERE id IN (${part.map(() => '?').join(',')})`, ...part)
+        .toArray();
+      out.push(...rows.map((r) => this.parse(r)));
+    }
+    return out;
+  }
+
+  async getByUsername(username: string) {
+    const rows = this.sql.exec<AccountRow>('SELECT json FROM accounts WHERE username=? LIMIT 1', username).toArray();
+    return rows[0] ? this.parse(rows[0]) : null;
+  }
+
+  async listAll() {
+    return this.sql.exec<AccountRow>('SELECT json FROM accounts').toArray().map((r) => this.parse(r));
+  }
+
+  async create(account: DatabaseAccountRecord) {
+    return this.tx(() => {
+      const taken = this.sql
+        .exec<{ id: string }>('SELECT id FROM accounts WHERE username=? LIMIT 1', account.username.toLowerCase())
+        .toArray();
+      if (taken.length > 0) return null;
+      this.insertRow(account);
+      return normalizeAccountRecord(account);
+    });
+  }
+
+  private updateWhere(
+    column: 'id' | 'username',
+    value: string,
+    updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
+  ) {
+    return this.tx(() => {
+      const rows = this.sql.exec<AccountRow>(`SELECT json FROM accounts WHERE ${column}=? LIMIT 1`, value).toArray();
+      if (!rows[0]) return null;
+      return this.updateRow(updater(this.parse(rows[0])));
+    });
+  }
+
+  async updateById(id: string, updater: (c: DatabaseAccountRecord) => DatabaseAccountRecord) {
+    return this.updateWhere('id', id, updater);
+  }
+
+  async updateByUsername(username: string, updater: (c: DatabaseAccountRecord) => DatabaseAccountRecord) {
+    return this.updateWhere('username', username, updater);
+  }
+
+  async query(options: Required<Pick<AccountQueryOptions, 'limit' | 'offset'>> & AccountQueryOptions) {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (options.region) {
+      where.push('region=?');
+      args.push(options.region);
+    }
+    const q = String(options.q || '');
+    if (q) {
+      where.push(
+        `(instr(username,?)>0 OR instr(display_name_lower,?)>0 OR ${options.matchIdSubstring ? 'instr(lower(id),?)>0' : 'lower(id)=?'})`
+      );
+      args.push(q, q, q);
+    }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const order =
+      options.sort === 'wins'
+        ? 'wins DESC, elo DESC'
+        : options.sort === 'recent'
+          ? 'last_seen_at DESC'
+          : 'elo DESC, wins DESC';
+    return this.tx(() => {
+      const total = this.sql.exec<{ total: number }>(`SELECT COUNT(*) AS total FROM accounts ${clause}`, ...args).one().total;
+      const rows = this.sql
+        .exec<AccountRow>(`SELECT json FROM accounts ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, options.limit, options.offset)
+        .toArray();
+      return { accounts: rows.map((r) => this.parse(r)), total };
+    });
+  }
+
+  async applyEloUpdates(updates: EloAccountUpdateEntry[], now: number) {
+    const byId = new Map(updates.map((u) => [u.userId, u]));
+    const ids = [...byId.keys()];
+    this.tx(() => {
+      for (let i = 0; i < ids.length; i += SQL_IN_CHUNK) {
+        const part = ids.slice(i, i + SQL_IN_CHUNK);
+        const rows = this.sql
+          .exec<AccountRow>(`SELECT json FROM accounts WHERE id IN (${part.map(() => '?').join(',')})`, ...part)
+          .toArray();
+        for (const row of rows) {
+          const acc = this.parse(row);
+          this.updateRow(applyEloDeltaToAccount(acc, byId.get(acc.id)!, now));
+        }
+      }
+    });
+  }
+}
+
 /**
  * StateStore adapter backed by Cloudflare Durable Object storage.
  * Keys are isolated under `store:` so DO metadata/snapshots (e.g. `rooms/snapshot`) never collide.
@@ -196,9 +440,20 @@ export class DoStateStore implements StateStore {
   readonly kind = 'durable-object' as const;
   private readonly storage: DurableObjectStorageLike;
   private readonly keyLocks = new Map<string, Promise<unknown>>();
+  readonly accounts?: AccountsStore;
+  /** Resolves once the accounts table is ready (and legacy accounts imported). */
+  readonly ready: Promise<void>;
 
-  constructor(storage: DurableObjectStorageLike) {
+  // accountsBackend 'kv' is the rollback: accounts stay in the legacy `accounts/list` array.
+  constructor(storage: DurableObjectStorageLike, opts?: { accountsBackend?: 'sqlite' | 'kv' }) {
     this.storage = storage;
+    if ((opts?.accountsBackend ?? 'sqlite') !== 'kv' && storage.sql) {
+      const sqlite = new DoSqliteAccountsStore(storage);
+      this.accounts = sqlite;
+      this.ready = sqlite.migrateFromLegacyIfNeeded();
+    } else {
+      this.ready = Promise.resolve();
+    }
   }
 
   private withKeyLock<T>(key: string, fn: () => Promise<T>): Promise<T> {

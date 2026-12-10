@@ -15,6 +15,7 @@ export interface Env {
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
   SNAPSHOT_FORMAT?: string;
+  ACCOUNTS_BACKEND?: string;
 }
 
 const MAX_API_BODY_BYTES = 100_000;
@@ -34,7 +35,11 @@ export class GameHub extends DurableObject<Env> {
         mode: this.env.SNAPSHOT_FORMAT === 'blob' ? 'blob' : 'per-room',
       });
       const initialSnapshot = await this.snapshotStore.loadInitialSnapshot();
-      const doStore = new DoStateStore(this.ctx.storage);
+      // ACCOUNTS_BACKEND=kv is the rollback to the legacy `accounts/list` array.
+      const doStore = new DoStateStore(this.ctx.storage, {
+        accountsBackend: this.env.ACCOUNTS_BACKEND === 'kv' ? 'kv' : 'sqlite',
+      });
+      await doStore.ready;
 
       this.core = createRealtimeCore({
         store: doStore,

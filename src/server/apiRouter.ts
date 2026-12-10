@@ -3,12 +3,12 @@ import type { StateStore } from './stateStore.ts';
 import {
   ACCOUNT_SCHEMA_VERSION,
   applyOnlineMatchEloUpdates,
+  createAccountInStore,
   createDefaultAccountStats,
   type DatabaseAccountRecord,
   extractBearerToken,
+  findAccountByUsername,
   hashPasswordAsync,
-  loadAccountsFromStore,
-  mutateAccountsLocked,
   needsPasswordRehash,
   queryPublicAccounts,
   resolveClusterSessionSecret,
@@ -17,6 +17,8 @@ import {
   sanitizePreferences,
   signSessionToken,
   toPublicAccount,
+  updateAccountById,
+  updateAccountByUsername,
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
@@ -616,8 +618,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           401
         );
       }
-      const accounts = await loadAccountsFromStore(store);
-      const found = accounts.find((a) => a.username.toLowerCase() === session.username);
+      const found = await findAccountByUsername(store, session.username);
       if (!found) {
         return jsonResponse(
           { ok: false, code: 'ACCOUNT_NOT_FOUND', error: 'Tài khoản không tồn tại.' },
@@ -678,11 +679,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       const preferences = sanitizePreferences(body.preferences);
       const customFields = sanitizeCustomFields(body.customFields);
 
-      const created = await withAccountsLock(() => mutateAccountsLocked(store, async (accounts) => {
-        if (accounts.some((a) => a.username.toLowerCase() === rawUsername)) {
-          return { result: null as DatabaseAccountRecord | null };
-        }
-        const newAccount: DatabaseAccountRecord = {
+      const created = await withAccountsLock(() =>
+        createAccountInStore(store, {
           id: `acc_${rawUsername.replace(/[^a-z0-9]/g, '')}_${now.toString(36)}`,
           username: rawUsername,
           passwordHash,
@@ -701,9 +699,8 @@ export function createApiRouter(options: ApiRouterOptions) {
           lastSeenAt: now,
           createdAt: now,
           updatedAt: now,
-        };
-        return { accounts: [newAccount, ...accounts], result: newAccount };
-      }));
+        })
+      );
 
       if (!created) {
         return jsonResponse(
@@ -743,23 +740,19 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const loginResult = await (async () => {
         // Verify (slow scrypt) outside the accounts lock; lock only for the small write.
-        const found = (await loadAccountsFromStore(store)).find(
-          (a) => a.username.toLowerCase() === rawUsername
-        );
+        const found = await findAccountByUsername(store, rawUsername);
         if (!found || !(await verifyPasswordAsync(password, found.passwordHash))) return null;
         const newHash = needsPasswordRehash(found.passwordHash)
           ? await hashPasswordAsync(password)
           : undefined;
-        return withAccountsLock(() => mutateAccountsLocked(store, async (accounts) => {
-          const idx = accounts.findIndex((a) => a.id === found.id);
-          if (idx === -1) return { result: null as DatabaseAccountRecord | null };
-          const account = accounts[idx];
-          if (newHash) account.passwordHash = newHash;
-          account.lastSeenAt = now;
-          account.updatedAt = now;
-          accounts[idx] = account;
-          return { accounts, result: account };
-        }));
+        return withAccountsLock(() =>
+          updateAccountById(store, found.id, (account) => {
+            if (newHash) account.passwordHash = newHash;
+            account.lastSeenAt = now;
+            account.updatedAt = now;
+            return account;
+          })
+        );
       })();
 
       if (!loginResult) {
@@ -809,39 +802,35 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const updatedAccount = await withAccountsLock(() => mutateAccountsLocked(store, async (accounts) => {
-        const idx = accounts.findIndex((a) => a.username.toLowerCase() === session.username);
-        if (idx === -1) return { result: null as DatabaseAccountRecord | null };
-
-        const current = accounts[idx];
-        if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2) {
-          current.displayName = body.displayName.trim().slice(0, 40);
-        }
-        if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
-          current.avatar = body.avatar.trim().slice(0, 16);
-        }
-        if (body.region === 'VN' || body.region === 'SEA' || body.region === 'GLOBAL') {
-          current.region = body.region;
-        }
-        if (typeof body.bio === 'string') {
-          current.bio = body.bio.trim().slice(0, 160);
-        }
-        if (body.avatarConfig !== undefined) {
-          const cleanCfg = sanitizeAvatarConfig(body.avatarConfig);
-          if (cleanCfg) current.avatarConfig = cleanCfg;
-        }
-        if (body.preferences !== undefined) {
-          current.preferences = sanitizePreferences(body.preferences);
-        }
-        if (body.customFields !== undefined) {
-          current.customFields = sanitizeCustomFields(body.customFields);
-        }
-
-        current.lastSeenAt = now;
-        current.updatedAt = now;
-        accounts[idx] = current;
-        return { accounts, result: current };
-      }));
+      const updatedAccount = await withAccountsLock(() =>
+        updateAccountByUsername(store, session.username, (current) => {
+          if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2) {
+            current.displayName = body.displayName.trim().slice(0, 40);
+          }
+          if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
+            current.avatar = body.avatar.trim().slice(0, 16);
+          }
+          if (body.region === 'VN' || body.region === 'SEA' || body.region === 'GLOBAL') {
+            current.region = body.region;
+          }
+          if (typeof body.bio === 'string') {
+            current.bio = body.bio.trim().slice(0, 160);
+          }
+          if (body.avatarConfig !== undefined) {
+            const cleanCfg = sanitizeAvatarConfig(body.avatarConfig);
+            if (cleanCfg) current.avatarConfig = cleanCfg;
+          }
+          if (body.preferences !== undefined) {
+            current.preferences = sanitizePreferences(body.preferences);
+          }
+          if (body.customFields !== undefined) {
+            current.customFields = sanitizeCustomFields(body.customFields);
+          }
+          current.lastSeenAt = now;
+          current.updatedAt = now;
+          return current;
+        })
+      );
 
       if (!updatedAccount) {
         return jsonResponse(

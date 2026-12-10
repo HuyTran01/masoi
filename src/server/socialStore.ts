@@ -1,5 +1,12 @@
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
-import { loadAccountsFromStore, toPublicAccount, type PublicAccountRecord } from './auth.ts';
+import {
+  findAccountById,
+  findAccountByUsername,
+  findAccountsByIds,
+  queryPublicAccounts,
+  toPublicAccount,
+  type PublicAccountRecord,
+} from './auth.ts';
 
 export type PresenceStatus = 'online' | 'in_lobby' | 'in_match' | 'offline';
 
@@ -283,16 +290,12 @@ export async function sendFriendRequest(
     return { ok: false, error: 'Tài khoản gửi lời mời không hợp lệ.' };
   }
 
-  const accounts = await loadAccountsFromStore(store);
-  const accById = new Map(accounts.map((a) => [a.id, a]));
-  const accByUsername = new Map(accounts.map((a) => [a.username.toLowerCase(), a]));
-
   let targetId = input.targetUserId?.trim() || '';
   let targetProfile: { displayName: string; avatar: string; username?: string; elo: number } | null = null;
 
   if (!targetId && input.targetUsername) {
     const cleanUser = input.targetUsername.trim().replace(/^@/, '').toLowerCase();
-    const matchedAcc = accByUsername.get(cleanUser);
+    const matchedAcc = await findAccountByUsername(store, cleanUser);
     if (matchedAcc) {
       targetId = matchedAcc.id;
       targetProfile = {
@@ -320,7 +323,7 @@ export async function sendFriendRequest(
       }
     }
   } else if (targetId) {
-    const matchedAcc = accById.get(targetId);
+    const matchedAcc = await findAccountById(store, targetId);
     const live = presence.getPresence(targetId, now);
     if (matchedAcc) {
       targetProfile = {
@@ -517,13 +520,12 @@ export async function getSocialOverview(
   userId: string,
   now = Date.now()
 ): Promise<SocialOverviewPayload> {
-  const [accounts, friendships, requests] = await Promise.all([
-    loadAccountsFromStore(store),
-    loadFriendships(store),
-    loadFriendRequests(store),
-  ]);
+  const [friendships, requests] = await Promise.all([loadFriendships(store), loadFriendRequests(store)]);
+  const friendIds = friendships
+    .filter((f) => f.userIds.includes(userId))
+    .map((f) => (f.userIds[0] === userId ? f.userIds[1] : f.userIds[0]));
   const accMap = new Map<string, PublicAccountRecord>(
-    accounts.map((a) => [a.id, toPublicAccount(a)])
+    (await findAccountsByIds(store, friendIds)).map((a) => [a.id, toPublicAccount(a)])
   );
 
   const friends: FriendWithPresence[] = [];
@@ -588,11 +590,7 @@ export async function searchSocialPlayers(
   const q = rawQuery.trim().replace(/^@/, '').toLowerCase();
   const cappedLimit = Math.max(1, Math.min(50, Math.round(limit)));
 
-  const [accounts, friendships, requests] = await Promise.all([
-    loadAccountsFromStore(store),
-    loadFriendships(store),
-    loadFriendRequests(store),
-  ]);
+  const [friendships, requests] = await Promise.all([loadFriendships(store), loadFriendRequests(store)]);
 
   const friendIds = new Set<string>();
   for (const f of friendships) {
@@ -622,8 +620,25 @@ export async function searchSocialPlayers(
     return { relation: 'none' };
   };
 
-  for (const acc of accounts) {
-    const pub = toPublicAccount(acc);
+  // Top matches plus whoever is online (online players are always listed first); never the whole table.
+  const onlineNow = presence.listOnline(now);
+  const matched = await queryPublicAccounts(store, {
+    q,
+    sort: 'elo',
+    limit: cappedLimit + 2, // +2: viewer and one spare are filtered out below
+    offset: 0,
+    matchIdSubstring: true,
+  });
+  const onlineAccounts = (
+    await findAccountsByIds(
+      store,
+      onlineNow.map((p) => p.userId)
+    )
+  ).map(toPublicAccount);
+  const accountPool = new Map<string, PublicAccountRecord>();
+  for (const pub of [...matched.accounts, ...onlineAccounts]) accountPool.set(pub.id, pub);
+
+  for (const pub of accountPool.values()) {
     const live = presence.getPresence(pub.id, now);
     const rel = toRelation(pub.id);
     byUserId.set(pub.id, {
@@ -641,7 +656,7 @@ export async function searchSocialPlayers(
     });
   }
 
-  for (const live of presence.listOnline(now)) {
+  for (const live of onlineNow) {
     if (byUserId.has(live.userId)) continue;
     const rel = toRelation(live.userId);
     byUserId.set(live.userId, {

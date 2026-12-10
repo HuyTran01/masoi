@@ -77,6 +77,46 @@ export interface PublicAccountRecord {
   updatedAt: number;
 }
 
+export interface EloAccountUpdateEntry {
+  userId: string;
+  delta: number;
+  won: boolean;
+  faction?: 'villagers' | 'werewolves' | 'third_party';
+  roleId?: string;
+}
+
+export interface AccountQueryOptions {
+  q?: string;
+  region?: 'VN' | 'SEA' | 'GLOBAL';
+  sort?: 'elo' | 'wins' | 'recent';
+  limit?: number;
+  offset?: number;
+  /** Search mode: match `q` inside the account id too (social search) instead of exact id only. */
+  matchIdSubstring?: boolean;
+}
+
+/** Row-level accounts backend (Durable Object SQLite). When absent, accounts live in the `accounts/list` array. */
+export interface AccountsStore {
+  getById(id: string): Promise<DatabaseAccountRecord | null>;
+  getByIds(ids: string[]): Promise<DatabaseAccountRecord[]>;
+  getByUsername(username: string): Promise<DatabaseAccountRecord | null>;
+  create(account: DatabaseAccountRecord): Promise<DatabaseAccountRecord | null>;
+  updateById(
+    id: string,
+    updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
+  ): Promise<DatabaseAccountRecord | null>;
+  updateByUsername(
+    username: string,
+    updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
+  ): Promise<DatabaseAccountRecord | null>;
+  query(options: Required<Pick<AccountQueryOptions, 'limit' | 'offset'>> & AccountQueryOptions): Promise<{
+    accounts: DatabaseAccountRecord[];
+    total: number;
+  }>;
+  applyEloUpdates(updates: EloAccountUpdateEntry[], now: number): Promise<void>;
+  listAll(): Promise<DatabaseAccountRecord[]>;
+}
+
 export interface SessionTokenPayload {
   userId: string;
   username: string;
@@ -536,6 +576,7 @@ export const DEMO_ACCOUNT_IDS = ['acc_huy132001', 'acc_thosandem'];
 export const DRAFT_ACCOUNT_IDS = ['acc_cfguest1112_mx5ubguf', 'acc_cftest9754_mx5u98rr'];
 
 export async function loadAccountsFromStore(store: StateStore): Promise<DatabaseAccountRecord[]> {
+  if (store.accounts) return store.accounts.listAll();
   const existing = await store.getJSON<DatabaseAccountRecord[]>('accounts/list');
   if (Array.isArray(existing)) {
     // Purge public-password demo accounts seeded before seeding became opt-in, plus draft accounts.
@@ -574,101 +615,165 @@ export async function mutateAccountsLocked<T>(
   });
 }
 
-export interface AccountQueryOptions {
-  q?: string;
-  region?: 'VN' | 'SEA' | 'GLOBAL';
-  sort?: 'elo' | 'wins' | 'recent';
-  limit?: number;
-  offset?: number;
+export async function findAccountById(store: StateStore, id: string): Promise<DatabaseAccountRecord | null> {
+  if (store.accounts) return store.accounts.getById(id);
+  return (await loadAccountsFromStore(store)).find((a) => a.id === id) ?? null;
+}
+
+export async function findAccountsByIds(store: StateStore, ids: string[]): Promise<DatabaseAccountRecord[]> {
+  if (store.accounts) return store.accounts.getByIds(ids);
+  const want = new Set(ids);
+  return (await loadAccountsFromStore(store)).filter((a) => want.has(a.id));
+}
+
+export async function findAccountByUsername(
+  store: StateStore,
+  username: string
+): Promise<DatabaseAccountRecord | null> {
+  const u = username.toLowerCase();
+  if (store.accounts) return store.accounts.getByUsername(u);
+  return (await loadAccountsFromStore(store)).find((a) => a.username.toLowerCase() === u) ?? null;
+}
+
+/** Returns null when the username (case-insensitive) is already taken. */
+export async function createAccountInStore(
+  store: StateStore,
+  account: DatabaseAccountRecord
+): Promise<DatabaseAccountRecord | null> {
+  if (store.accounts) return store.accounts.create(account);
+  return mutateAccountsLocked(store, async (accounts) => {
+    if (accounts.some((a) => a.username.toLowerCase() === account.username.toLowerCase())) {
+      return { result: null as DatabaseAccountRecord | null };
+    }
+    return { accounts: [account, ...accounts], result: account as DatabaseAccountRecord | null };
+  });
+}
+
+async function updateAccountWhere(
+  store: StateStore,
+  match: (a: DatabaseAccountRecord) => boolean,
+  updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
+): Promise<DatabaseAccountRecord | null> {
+  return mutateAccountsLocked(store, async (accounts) => {
+    const idx = accounts.findIndex(match);
+    if (idx === -1) return { result: null as DatabaseAccountRecord | null };
+    accounts[idx] = updater(accounts[idx]);
+    return { accounts, result: accounts[idx] as DatabaseAccountRecord | null };
+  });
+}
+
+export function updateAccountById(
+  store: StateStore,
+  id: string,
+  updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
+): Promise<DatabaseAccountRecord | null> {
+  if (store.accounts) return store.accounts.updateById(id, updater);
+  return updateAccountWhere(store, (a) => a.id === id, updater);
+}
+
+export function updateAccountByUsername(
+  store: StateStore,
+  username: string,
+  updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
+): Promise<DatabaseAccountRecord | null> {
+  const u = username.toLowerCase();
+  if (store.accounts) return store.accounts.updateByUsername(u, updater);
+  return updateAccountWhere(store, (a) => a.username.toLowerCase() === u, updater);
 }
 
 export async function queryPublicAccounts(
   store: StateStore,
   options: AccountQueryOptions = {}
 ): Promise<{ accounts: PublicAccountRecord[]; total: number; limit: number; offset: number; hasMore: boolean }> {
-  const all = await loadAccountsFromStore(store);
   const query = String(options.q || '').trim().toLowerCase();
   const region = options.region;
   const sort = options.sort || 'elo';
   const limit = Math.max(1, Math.min(200, Math.round(options.limit ?? 50)));
   const offset = Math.max(0, Math.round(options.offset ?? 0));
 
-  let filtered = all;
-  if (region) {
-    filtered = filtered.filter((a) => a.region === region);
-  }
-  if (query) {
-    filtered = filtered.filter(
-      (a) =>
-        a.username.toLowerCase().includes(query) ||
-        a.displayName.toLowerCase().includes(query) ||
-        a.id.toLowerCase() === query
-    );
+  let page: DatabaseAccountRecord[];
+  let total: number;
+  if (store.accounts) {
+    const res = await store.accounts.query({ q: query, region, sort, limit, offset, matchIdSubstring: options.matchIdSubstring });
+    page = res.accounts;
+    total = res.total;
+  } else {
+    let filtered = await loadAccountsFromStore(store);
+    if (region) filtered = filtered.filter((a) => a.region === region);
+    if (query) {
+      filtered = filtered.filter(
+        (a) =>
+          a.username.toLowerCase().includes(query) ||
+          a.displayName.toLowerCase().includes(query) ||
+          (options.matchIdSubstring ? a.id.toLowerCase().includes(query) : a.id.toLowerCase() === query)
+      );
+    }
+    filtered.sort((a, b) => {
+      if (sort === 'wins') return b.wins - a.wins || b.elo - a.elo;
+      if (sort === 'recent') return (b.lastSeenAt ?? b.updatedAt) - (a.lastSeenAt ?? a.updatedAt);
+      return b.elo - a.elo || b.wins - a.wins;
+    });
+    total = filtered.length;
+    page = filtered.slice(offset, offset + limit);
   }
 
-  filtered.sort((a, b) => {
-    if (sort === 'wins') return b.wins - a.wins || b.elo - a.elo;
-    if (sort === 'recent') return (b.lastSeenAt ?? b.updatedAt) - (a.lastSeenAt ?? a.updatedAt);
-    return b.elo - a.elo || b.wins - a.wins;
-  });
+  const accounts = page.map(toPublicAccount);
+  return { accounts, total, limit, offset, hasMore: offset + accounts.length < total };
+}
 
-  const total = filtered.length;
-  const sliced = filtered.slice(offset, offset + limit).map(toPublicAccount);
-  return {
-    accounts: sliced,
-    total,
-    limit,
-    offset,
-    hasMore: offset + sliced.length < total,
-  };
+/** Pure ELO/stats math shared by every accounts backend. */
+export function applyEloDeltaToAccount(
+  acc: DatabaseAccountRecord,
+  upd: EloAccountUpdateEntry,
+  now: number
+): DatabaseAccountRecord {
+  const clampedDelta = Math.max(-80, Math.min(80, Math.round(upd.delta)));
+  acc.elo = Math.max(0, Math.min(10000, acc.elo + clampedDelta));
+  acc.matchesPlayed += 1;
+  const stats = normalizeAccountStats(acc.stats);
+  if (upd.won) {
+    acc.wins = Math.min(acc.matchesPlayed, acc.wins + 1);
+    stats.currentStreak += 1;
+    if (stats.currentStreak > stats.bestStreak) {
+      stats.bestStreak = stats.currentStreak;
+    }
+    if (upd.faction === 'werewolves') stats.wolfWins += 1;
+    else if (upd.faction === 'third_party') stats.thirdPartyWins += 1;
+    else stats.villageWins += 1;
+  } else {
+    stats.currentStreak = 0;
+  }
+  if (upd.roleId && /^[a-z0-9_]{1,32}$/i.test(upd.roleId)) {
+    stats.rolesPlayed[upd.roleId] = (stats.rolesPlayed[upd.roleId] || 0) + 1;
+  }
+  acc.stats = stats;
+  acc.lastSeenAt = now;
+  acc.updatedAt = now;
+  return acc;
 }
 
 export async function applyOnlineMatchEloUpdates(
   store: StateStore,
-  updates: Array<{
-    userId: string;
-    delta: number;
-    won: boolean;
-    faction?: 'villagers' | 'werewolves' | 'third_party';
-    roleId?: string;
-  }>
+  updates: EloAccountUpdateEntry[]
 ): Promise<void> {
   const accountUpdates = updates.filter((u) => u.userId.startsWith('acc_'));
   if (accountUpdates.length === 0) return;
+
+  if (store.accounts) {
+    await store.accounts.applyEloUpdates(accountUpdates, Date.now());
+    return;
+  }
 
   await mutateAccountsLocked(store, async (accounts) => {
     const byId = new Map(accountUpdates.map((u) => [u.userId, u]));
     let mutated = false;
     const now = Date.now();
-
     for (const acc of accounts) {
       const upd = byId.get(acc.id);
       if (!upd) continue;
-      const clampedDelta = Math.max(-80, Math.min(80, Math.round(upd.delta)));
-      acc.elo = Math.max(0, Math.min(10000, acc.elo + clampedDelta));
-      acc.matchesPlayed += 1;
-      const stats = normalizeAccountStats(acc.stats);
-      if (upd.won) {
-        acc.wins = Math.min(acc.matchesPlayed, acc.wins + 1);
-        stats.currentStreak += 1;
-        if (stats.currentStreak > stats.bestStreak) {
-          stats.bestStreak = stats.currentStreak;
-        }
-        if (upd.faction === 'werewolves') stats.wolfWins += 1;
-        else if (upd.faction === 'third_party') stats.thirdPartyWins += 1;
-        else stats.villageWins += 1;
-      } else {
-        stats.currentStreak = 0;
-      }
-      if (upd.roleId && /^[a-z0-9_]{1,32}$/i.test(upd.roleId)) {
-        stats.rolesPlayed[upd.roleId] = (stats.rolesPlayed[upd.roleId] || 0) + 1;
-      }
-      acc.stats = stats;
-      acc.lastSeenAt = now;
-      acc.updatedAt = now;
+      applyEloDeltaToAccount(acc, upd, now);
       mutated = true;
     }
-
     return { accounts: mutated ? accounts : undefined, result: undefined };
   });
 }

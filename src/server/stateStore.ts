@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDeployStore, getStore } from '@netlify/blobs';
-import type { DatabaseAccountRecord } from './auth.ts';
+import type { AccountsStore, DatabaseAccountRecord } from './auth.ts';
 import { readAccountsDb, writeAccountsDb } from './auth.ts';
 
 export interface StateStore {
   readonly kind: 'memory' | 'local-node' | 'netlify-blobs' | 'durable-object';
+  /** Optional row-level accounts backend (Durable Object SQLite); other stores keep `accounts/list`. */
+  readonly accounts?: AccountsStore;
   getJSON<T>(key: string): Promise<T | null>;
   setJSON<T>(key: string, value: T): Promise<void>;
   setJSONIfNew<T>(key: string, value: T): Promise<boolean>;
