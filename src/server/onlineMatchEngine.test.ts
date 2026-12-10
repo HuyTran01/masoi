@@ -316,6 +316,10 @@ test('Full multi-human progression: Night (Night-Aim Hunter) -> Dawn -> Day Voti
     mgr.getMatchState('FULL-02')?.duskAnnouncement?.chatMessageText.includes('Sói Chúa (2:'),
     `M-6: Expected Mayor x2 weight (2) in Dusk chat, got: ${mgr.getMatchState('FULL-02')?.duskAnnouncement?.chatMessageText}`
   );
+  assert.ok(
+    mgr.getMatchState('FULL-02')?.duskAnnouncement?.chatMessageText.includes('(👑 x2)'),
+    'Mayor voter must be marked x2 in the Dusk chat tally'
+  );
   // BUG-08 Online Parity: Dusk voteBreakdown counts Mayor x2 consistently & preserves auto-abstain row
   const day2Breakdown = mgr.getMatchState('FULL-02')?.duskAnnouncement?.voteBreakdown || [];
   assert.equal(

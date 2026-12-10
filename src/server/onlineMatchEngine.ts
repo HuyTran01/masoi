@@ -964,7 +964,7 @@ function finalizeDusk(
       const voterSummaryText = weightedBreakdown
         .map((entry) => {
           const voterNames = (entry.voters || [])
-            .map((v) => `#${v.seatNumber} ${v.name}`)
+            .map((v) => `#${v.seatNumber} ${v.name}${v.id === votingMayorId ? ' (👑 x2)' : ''}`)
             .join(', ');
           return voterNames
             ? `${entry.name} (${entry.votes}: ${voterNames})`
