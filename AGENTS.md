@@ -31,8 +31,9 @@
 - Hồn ma xem được mọi thứ, nhưng quyền hành động (vd thợ săn bắn) dựa trên thông tin lúc còn sống.
 
 ## Luật game đã chốt
-- Thợ săn: chết ban đêm thì được bắn (kể cả khi được bảo vệ/cứu), có lựa chọn "không ghim ai". Bị vote chết thì không kéo ai theo.
-- Sói: một mục tiêu thống nhất cho cả bầy. AI hỗ trợ: sói AI theo vote của người chơi. Lượt người thật không bị tự skip.
+- Thợ săn: chết ban đêm thì bắn người đã ghim (đạn xuyên khiên/thuốc cứu của mục tiêu), có lựa chọn "không ghim ai". Bị cắn nhưng được bảo vệ/cứu thì không chết, không bắn. Bị vote chết thì không kéo ai theo.
+- Sói: một mục tiêu thống nhất cho cả bầy. AI hỗ trợ: sói AI theo vote của người chơi. Hết giờ đêm thì tự qua lượt, kể cả lượt người thật.
+- Vai đã chết vẫn được gọi ban đêm và chạy đủ thời gian, để không lộ ai đã chết (cả Online, Solo và màn Quản trò).
 - Phim kết liễu chỉ phát sau khi mọi chức năng đêm đã giải quyết xong.
 - Ngôn ngữ: chỉ vi + en. AI tập chơi dùng logic nội bộ, không dùng Gemini trả phí.
 
