@@ -117,7 +117,6 @@ const MSG = {
 } as const;
 const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
 const WS_INITIAL_RETRY_MS = 1500;
-const WS_UPGRADE_DELAYS_MS = [5000, 15_000, 30_000] as const;
 const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;
 
 export function normalizeClientCode(raw: string): string {
@@ -167,6 +166,9 @@ class WerewolfRealtimeClient {
   private wsUpgradeTimer: number | null = null;
   private wsUpgradeProbeTimer: number | null = null;
   private wsUpgradeAttempts = 0;
+  private lastInboundAt = 0;
+  private wsReconnectFailures = 0;
+  private lowerVersionStreak = 0;
   private wsUpgradeProbe: WebSocket | null = null;
   private initialWsFailures = 0;
   private reconnectAttempt = 0;
@@ -213,7 +215,13 @@ class WerewolfRealtimeClient {
   }
 
   private emit(event: ServerWsEvent) {
-    this.listeners.forEach((fn) => fn(event));
+    this.listeners.forEach((fn) => {
+      try {
+        fn(event);
+      } catch (err) {
+        console.error('[realtimeClient] listener error', err);
+      }
+    });
   }
 
   private setStatus(next: 'connecting' | 'connected' | 'disconnected') {
@@ -257,6 +265,10 @@ class WerewolfRealtimeClient {
     if (typeof window === 'undefined') return;
     this.wsPingTimer = window.setInterval(() => {
       if (this.ws === socket && socket.readyState === WebSocket.OPEN) {
+        if (Date.now() - this.lastInboundAt > 2 * WS_PING_INTERVAL_MS) {
+          socket.close(); // half-dead socket: let onclose drive reconnect
+          return;
+        }
         socket.send(JSON.stringify({ type: 'ping' }));
       } else {
         this.clearWsPingTimer();
@@ -364,8 +376,15 @@ class WerewolfRealtimeClient {
 
   private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
     socket.onmessage = (evt) => {
+      this.lastInboundAt = Date.now();
+      let data: ServerWsEvent;
       try {
-        const data = JSON.parse(String(evt.data)) as ServerWsEvent;
+        data = JSON.parse(String(evt.data)) as ServerWsEvent;
+      } catch {
+        return; // ignore malformed frames
+      }
+      if ((data as { type?: string }).type === 'pong') return;
+      try {
         if (data.type === 'room:joined') {
           const uid = data.userId || this.activeRoomJoin?.user.id;
           if (uid && data.playerSecret) {
@@ -393,13 +412,14 @@ class WerewolfRealtimeClient {
         } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
           flags.serverFullNotified = true;
         }
-        this.emit(data);
-      } catch {
-        // ignore malformed frames
+      } catch (err) {
+        console.error('[realtimeClient] message handler error', err);
       }
+      this.emit(data);
     };
 
     socket.onclose = (closeEvt) => {
+      if (this.ws !== socket) return; // stale socket
       this.clearWsOpenTimer();
       if (this.ws === socket) {
         this.ws = null;
@@ -424,6 +444,11 @@ class WerewolfRealtimeClient {
         this.handleInitialWsFailure();
         return;
       }
+      this.wsReconnectFailures += 1;
+      if (this.wsReconnectFailures >= 5) {
+        this.switchToHttpTransport();
+        return;
+      }
       this.setStatus('disconnected');
       if (this.listeners.size > 0) {
         this.scheduleReconnect();
@@ -443,12 +468,12 @@ class WerewolfRealtimeClient {
       this.listeners.size === 0 ||
       this.wsUpgradeProbe !== null ||
       this.wsUpgradeTimer !== null ||
-      this.wsUpgradeAttempts >= WS_UPGRADE_DELAYS_MS.length
+      false
     ) {
       return;
     }
 
-    const delay = WS_UPGRADE_DELAYS_MS[this.wsUpgradeAttempts];
+    const delay = Math.min(60_000, 5000 * 2 ** this.wsUpgradeAttempts);
     this.wsUpgradeAttempts += 1;
     this.wsUpgradeTimer = window.setTimeout(() => {
       this.wsUpgradeTimer = null;
@@ -643,6 +668,8 @@ class WerewolfRealtimeClient {
         const isReconnect = this.hasConnectedOnce;
         this.hasConnectedOnce = true;
         this.initialWsFailures = 0;
+        this.wsReconnectFailures = 0;
+        this.lastInboundAt = Date.now();
         this.reconnectAttempt = 0;
         this.wsUpgradeAttempts = 0;
         this.setTransportMode('ws');
@@ -669,7 +696,7 @@ class WerewolfRealtimeClient {
     const delay =
       typeof delayOverrideMs === 'number'
         ? delayOverrideMs
-        : Math.min(8000, 600 * Math.pow(1.6, this.reconnectAttempt));
+        : Math.min(8000, 600 * Math.pow(1.6, this.reconnectAttempt)) * (0.7 + Math.random() * 0.6);
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -823,8 +850,11 @@ class WerewolfRealtimeClient {
       return;
     }
     if (typeof room.version === 'number' && room.version > 0 && room.version < this.lastRoomVersion) {
-      return;
+      // server restart may rewind versions: accept after 3 consecutive lower ones
+      if (++this.lowerVersionStreak < 3) return;
+      this.lastRoomVersion = 0;
     }
+    this.lowerVersionStreak = 0;
     const serverNow = typeof data.serverNow === 'number' ? data.serverNow : Date.now();
     this.lastRoomUpdatedAt = Math.max(this.lastRoomUpdatedAt, room.updatedAt || 0);
     if (typeof room.version === 'number') {
@@ -920,7 +950,11 @@ class WerewolfRealtimeClient {
         this.lastRoomUpdatedAt = 0;
         this.lastRoomVersion = 0;
         this.lastVotesJson = '';
-        this.applyHttpRoomPayload(data);
+        try {
+          this.applyHttpRoomPayload(data);
+        } catch (err) {
+          console.error('[realtimeClient] applyHttpRoomPayload failed', err);
+        }
         this.startRoomHttpPolling();
       } catch {
         this.emit({ type: 'error', message: this.msg('conn') });
@@ -954,6 +988,11 @@ class WerewolfRealtimeClient {
         headers: { 'x-room-player-secret': secret },
       });
       if (this.handleHttpQuotaResponse(res.status)) return;
+      if (res.status === 403) {
+        this.stopRoomHttpPolling();
+        this.emit({ type: 'error', message: this.msg('join') });
+        return;
+      }
       const data = await res.json();
       if (data?.kicked) {
         this.stopRoomHttpPolling();
@@ -1273,6 +1312,7 @@ class WerewolfRealtimeClient {
       this.stopRoomHttpPolling();
     }
     this.launchedMatchIds.delete(normalizeClientCode(code));
+    this.lastHostChangeTsByCode.delete(normalizeClientCode(code));
     this.send({ type: 'room:leave', code, userId });
   }
 

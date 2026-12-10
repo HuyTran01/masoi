@@ -608,8 +608,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   ]);
 
   useEffect(() => {
+    if (webglUnavailable) return; // context lost: no loop, no listeners
     const container = mountRef.current;
     if (!container) return;
+    const poseSeen = new Map<string, { updatedAt: number; seenAt: number }>();
 
     // 1. Detect software WebGL (SwiftShader / llvmpipe)
     const isSoftwareGl = (() => {
@@ -1719,7 +1721,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         st.keysPressed.add(e.code);
       }
       if (e.code === 'Space' && !st.isTitleScreen && !st.isUiOverlayOpen) {
-        e.preventDefault();
+        if (!(e.target as Element | null)?.closest?.('button, a, [role="button"], [role="dialog"]')) {
+          e.preventDefault();
+        }
         const me = st.players.find((p) => p.id === st.userPlayerId);
         if (me?.isAlive && st.phase === 'day_discussion') {
           st.jumpQueued = true;
@@ -2500,8 +2504,17 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           !isMe && !st.isTitleScreen && !isNightBlindfolded && !seat.nightCutsceneOverride
             ? st.remotePlayerPosesRef?.current?.[p.id] ?? null
             : null;
-        const remotePose =
-          remotePoseRaw && Date.now() - remotePoseRaw.updatedAt < 65_000 ? remotePoseRaw : null;
+        // staleness uses client receive time: server updatedAt may be skewed vs this clock
+        let remotePose: typeof remotePoseRaw = null;
+        if (remotePoseRaw) {
+          const seen = poseSeen.get(p.id);
+          if (!seen || seen.updatedAt !== remotePoseRaw.updatedAt) {
+            poseSeen.set(p.id, { updatedAt: remotePoseRaw.updatedAt, seenAt: Date.now() });
+            remotePose = remotePoseRaw;
+          } else if (Date.now() - seen.seenAt < 65_000) {
+            remotePose = remotePoseRaw;
+          }
+        }
         let isRemoteRoaming = false;
 
         let localSupportY = isVietnameseMapBiome(activeBiomeKey)
@@ -4664,11 +4677,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       poisonMistMat.dispose();
       heartHalfGeo.dispose();
       brokenHeartMat.dispose();
+      dirLight.shadow.map?.dispose();
+      (scene.environment as THREE.Texture | null)?.dispose();
+      processedPropsRef.current.clear();
+      processedEmotesRef.current.clear();
       renderer.dispose();
       renderer.forceContextLoss(); // free the GL context now; browsers cap live contexts
       renderer.domElement.remove();
     };
-  }, []);
+  }, [webglUnavailable]);
 
   if (webglUnavailable) {
     return (
