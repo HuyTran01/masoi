@@ -7,6 +7,15 @@ import { normalizeRoomCode } from './realtimeRooms.ts';
 export type GMDeckMode = 'virtual_deck' | 'physical_cards';
 export type GMRoleSource = 'unassigned' | 'auto_dealt' | 'gm_assigned' | 'self_input';
 export type GMRoomStatus = 'setup' | 'in_match';
+export type GMResult = 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw' | null;
+const VALID_RESULTS = new Set(['villagers', 'werewolves', 'lovers', 'tanner', 'draw']);
+
+function wipeSelfInput(seat: GMPlayerSeat) {
+  if (seat.roleSource !== 'self_input') return;
+  seat.roleId = null;
+  seat.roleSource = 'unassigned';
+  seat.elderLives = undefined;
+}
 
 export interface GMPlayerSeat {
   id: string;
@@ -28,6 +37,7 @@ export interface GMRoomHostState {
   status: GMRoomStatus;
   round: number;
   phase: 'setup' | 'night' | 'day';
+  result: GMResult;
   seats: GMPlayerSeat[];
   createdAt: number;
   updatedAt: number;
@@ -44,6 +54,7 @@ export interface GMRoomPlayerView {
   status: GMRoomStatus;
   round: number;
   phase: 'setup' | 'night' | 'day';
+  result: GMResult;
   totalPlayers: number;
   claimedCount: number;
   canSelfInputRole: boolean;
@@ -266,6 +277,7 @@ export class GMRoomManager {
       round?: number;
       phase?: 'setup' | 'night' | 'day';
       resetMatch?: boolean;
+      result?: GMResult;
       seats?: Array<{
         id?: string;
         name: string;
@@ -274,12 +286,13 @@ export class GMRoomManager {
         roleSource?: GMRoleSource;
         isAlive?: boolean;
         claimedByUserId?: string | null;
+        releaseClaim?: boolean;
         elderLives?: number;
       }>;
       playerCount?: number;
     },
     hostSecret?: string
-  ): { ok: true; room: GMRoomHostState; hostSecret: string } | { ok: false; error: string } {
+  ): { ok: true; room: GMRoomHostState; hostSecret: string } | { ok: false; error: string; code?: string } {
     const code = normalizeRoomCode(rawCode);
     if (code.length < 3) {
       return { ok: false, error: 'Mã phòng Quản Trò không hợp lệ (tối thiểu 3 ký tự).' };
@@ -295,6 +308,7 @@ export class GMRoomManager {
       return {
         ok: false,
         error: 'Chỉ Quản Trò tạo phòng mới có quyền chỉnh sửa cấu hình phòng này.',
+        code: 'NOT_HOST',
       };
     }
     if (existing && hostSecret !== undefined && !this.verifyHostSecret(code, hostSecret)) {
@@ -318,6 +332,11 @@ export class GMRoomManager {
         ? 'setup'
         : existing?.status || 'setup';
 
+    const isReset = Boolean(payload.resetMatch);
+    if (existing?.status === 'in_match' && payload.status === 'setup' && !isReset) {
+      return { ok: false, error: 'Ván đang diễn ra — không thể đặt lại về chuẩn bị.', code: 'MATCH_IN_PROGRESS' };
+    }
+
     const round = Math.max(1, Math.round(payload.round ?? existing?.round ?? 1));
     const phase: 'setup' | 'night' | 'day' =
       payload.phase === 'night' || payload.phase === 'day' || payload.phase === 'setup'
@@ -328,7 +347,13 @@ export class GMRoomManager {
           : 'night'
         : 'setup';
 
-    const isReset = Boolean(payload.resetMatch);
+    const nextResult: GMResult = isReset
+      ? null
+      : payload.result === undefined
+      ? existing?.result ?? null
+      : VALID_RESULTS.has(payload.result as string)
+      ? payload.result
+      : null;
     const nextMatchId = isReset || !existing?.matchId
       ? `gm_${now}_${Math.random().toString(36).slice(2, 7)}`
       : existing.matchId;
@@ -389,7 +414,7 @@ export class GMRoomManager {
             ? prev.name
             : incomingName || DEFAULT_SEAT_NAMES[idx] || `Người Chơi #${idx + 1}`;
 
-        return {
+        const seat: GMPlayerSeat = {
           id: seatId,
           seatNumber: idx + 1,
           name: resolvedName.slice(0, 40),
@@ -397,7 +422,7 @@ export class GMRoomManager {
           roleId: safeRoleId,
           roleSource,
           isAlive: isReset ? true : incoming.isAlive !== undefined ? Boolean(incoming.isAlive) : prev?.isAlive ?? true,
-          claimedByUserId: preservedClaim,
+          claimedByUserId: incoming.releaseClaim ? null : preservedClaim,
           elderLives:
             safeRoleId === 'elder'
               ? isReset
@@ -407,6 +432,11 @@ export class GMRoomManager {
                 : prev?.elderLives ?? 2
               : undefined,
         };
+        if (incoming.releaseClaim) {
+          if (prev?.claimedByUserId) this.playerTokens.get(code)?.delete(prev.claimedByUserId);
+          wipeSelfInput(seat);
+        }
+        return seat;
       });
     } else if (existing) {
       nextSeats = existing.seats.map((s, idx) => {
@@ -447,6 +477,7 @@ export class GMRoomManager {
       status: isReset ? 'setup' : status,
       round: isReset ? 1 : round,
       phase: isReset ? 'setup' : phase,
+      result: nextResult,
       seats: nextSeats,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
@@ -476,12 +507,13 @@ export class GMRoomManager {
     options?: { seatId?: string; playerToken?: string }
   ):
     | { ok: true; view: GMRoomPlayerView; room: GMRoomHostState; playerToken: string }
-    | { ok: false; error: string } {
+    | { ok: false; error: string; code?: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) {
       return {
         ok: false,
+        code: 'ROOM_NOT_FOUND',
         error: `Không tìm thấy phòng Quản Trò "${code}". Hãy kiểm tra lại mã phòng từ Quản Trò.`,
       };
     }
@@ -510,7 +542,7 @@ export class GMRoomManager {
         this.hasPlayerToken(code, cleanUserId) &&
         !this.verifyPlayerToken(code, cleanUserId, options?.playerToken)
       ) {
-        return { ok: false, error: 'Ghế này đang được sử dụng bởi phiên khác.' };
+        return { ok: false, code: 'SEAT_IN_USE', error: 'Ghế này đang được sử dụng bởi phiên khác.' };
       }
       if (options?.seatId && options.seatId !== existingSeat.id && room.status === 'setup') {
         const target = room.seats.find(
@@ -518,6 +550,7 @@ export class GMRoomManager {
         );
         if (target) {
           existingSeat.claimedByUserId = null;
+          wipeSelfInput(existingSeat);
           target.claimedByUserId = cleanUserId;
           target.name = cleanName;
           target.avatar = cleanAvatar;
@@ -532,7 +565,7 @@ export class GMRoomManager {
 
     // Block new seat claims once the match has started (prevents mid-match seat peeking)
     if (room.status === 'in_match') {
-      return { ok: false, error: 'Ván đấu đã bắt đầu — không thể nhận ghế mới giữa trận.' };
+      return { ok: false, code: 'MATCH_STARTED', error: 'Ván đấu đã bắt đầu — không thể nhận ghế mới giữa trận.' };
     }
 
     // 2. Claim explicitly requested seat if open
@@ -542,7 +575,7 @@ export class GMRoomManager {
         return { ok: false, error: 'Ghế bạn chọn không tồn tại trong phòng.' };
       }
       if (requested.claimedByUserId && requested.claimedByUserId !== cleanUserId) {
-        return { ok: false, error: 'Ghế này đã có người khác nhận rồi.' };
+        return { ok: false, code: 'SEAT_TAKEN', error: 'Ghế này đã có người khác nhận rồi.' };
       }
       requested.claimedByUserId = cleanUserId;
       requested.name = cleanName;
@@ -592,6 +625,7 @@ export class GMRoomManager {
 
     return {
       ok: false,
+      code: 'ROOM_FULL',
       error: `Phòng ${code} đã đủ ${room.seats.length} người chơi.`,
     };
   }
@@ -651,14 +685,14 @@ export class GMRoomManager {
   leaveAsPlayer(
     rawCode: string,
     userId: string
-  ): { ok: true; room: GMRoomHostState } | { ok: false; error: string } {
+  ): { ok: true; room: GMRoomHostState } | { ok: false; error: string; code?: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) {
       return { ok: false, error: 'Phòng Quản Trò không tồn tại.' };
     }
-    if (room.status === 'in_match') {
-      return { ok: false, error: 'Ván đấu đang diễn ra — không thể rời ghế giữa trận.' };
+    if (room.status === 'in_match' && !room.result) {
+      return { ok: false, error: 'Ván đấu đang diễn ra — không thể rời ghế giữa trận.', code: 'MATCH_IN_PROGRESS' };
     }
     const cleanUserId = String(userId || '').trim().slice(0, 64);
     if (!cleanUserId) {
@@ -667,6 +701,7 @@ export class GMRoomManager {
     const seat = room.seats.find((s) => s.claimedByUserId === cleanUserId);
     if (seat) {
       seat.claimedByUserId = null;
+      wipeSelfInput(seat);
       room.updatedAt = Date.now();
     }
     this.playerTokens.get(code)?.delete(cleanUserId);
@@ -710,6 +745,7 @@ export class GMRoomManager {
       status: room.status,
       round: room.round,
       phase: room.phase,
+      result: room.result ?? null,
       totalPlayers: room.seats.length,
       claimedCount: room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
       canSelfInputRole: room.status === 'setup' && room.deckMode === 'physical_cards',

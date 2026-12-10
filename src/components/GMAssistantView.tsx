@@ -190,6 +190,29 @@ function saveStoredGMHostSecret(code: string, secret: string): void {
   }
 }
 
+const GM_GAME_KEY = (code: string) => `gm_host_game_${code}`;
+
+interface GMStoredGame {
+  players: Player[];
+  seats: GMPlayerSeat[];
+  roundNumber: number;
+  currentPhase: 'night' | 'day';
+  isGameStarted: boolean;
+  nightActions: NightActions;
+  undoStack: GMUndoSnapshot[];
+  gameResult: { isOver: boolean; winner: string | null; reason: string; mvp?: string } | null;
+}
+
+function loadStoredGMGame(code: string): GMStoredGame | null {
+  try {
+    const raw = sessionStorage.getItem(GM_GAME_KEY(code));
+    const g = raw ? (JSON.parse(raw) as GMStoredGame) : null;
+    return g?.isGameStarted && Array.isArray(g.players) ? g : null;
+  } catch {
+    return null;
+  }
+}
+
 function buildInitialSeats(count: number, mode: GMDeckMode, lang: Language = 'vi'): GMPlayerSeat[] {
   const clamped = Math.max(4, Math.min(20, count));
   const roles = mode === 'virtual_deck' ? generateBalancedRoster(clamped) : [];
@@ -223,8 +246,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     () => (initialRoomId || 'GM-' + Math.floor(1000 + Math.random() * 9000)).trim().toUpperCase()
   );
   const [deckMode, setDeckMode] = useState<GMDeckMode>(initialDeckMode);
+  // Restore an ongoing game (host reload) BEFORE the first sync so it cannot overwrite the live room.
+  const [stored] = useState<GMStoredGame | null>(() => loadStoredGMGame(roomId));
   const [seats, setSeats] = useState<GMPlayerSeat[]>(() =>
-    buildInitialSeats(initialPlayerCount, initialDeckMode, lang)
+    stored?.seats ?? buildInitialSeats(initialPlayerCount, initialDeckMode, lang)
   );
   const [newNameInput, setNewNameInput] = useState<string>('');
   const [setupWarning, setSetupWarning] = useState<string>('');
@@ -250,11 +275,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     [duplicateNames]
   );
 
-  const [isGameStarted, setIsGameStarted] = useState<boolean>(false);
-  const [roundNumber, setRoundNumber] = useState<number>(1);
-  const [currentPhase, setCurrentPhase] = useState<'night' | 'day'>('night');
+  const [isGameStarted, setIsGameStarted] = useState<boolean>(stored?.isGameStarted ?? false);
+  const [roundNumber, setRoundNumber] = useState<number>(stored?.roundNumber ?? 1);
+  const [currentPhase, setCurrentPhase] = useState<'night' | 'day'>(stored?.currentPhase ?? 'night');
   const [nightStep, setNightStep] = useState<number>(0);
-  const [players, setPlayers] = useState<Player[]>([]);
+  const [players, setPlayers] = useState<Player[]>(stored?.players ?? []);
   const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(false);
   const [elderSealActive, setElderSealActive] = useState<boolean>(false);
   const defaultCalloutHint =
@@ -266,9 +291,20 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const [copyToast, setCopyToast] = useState<string>('');
   const [hideRolesForPrivacy, setHideRolesForPrivacy] = useState<boolean>(false);
+  const [gameResult, setGameResult] = useState<{
+    isOver: boolean;
+    winner: string | null;
+    reason: string;
+    mvp?: string;
+  } | null>(stored?.gameResult ?? null);
+
   const [showQrModal, setShowQrModal] = useState<boolean>(false);
   // Last 10 night/lynch resolutions, newest last, so a GM can step back more than once.
-  const [undoStack, setUndoStack] = useState<GMUndoSnapshot[]>([]);
+  const [undoStack, setUndoStack] = useState<GMUndoSnapshot[]>(stored?.undoStack ?? []);
+  const [syncError, setSyncError] = useState<string>('');
+  const [syncRetry, setSyncRetry] = useState<number>(0);
+  const releaseSeatIdsRef = React.useRef<Set<string>>(new Set());
+  const [decoyKey, setDecoyKey] = useState<string>('');
   const undoSnapshot = undoStack[undoStack.length - 1] ?? null;
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [hostSecret, setHostSecret] = useState<string>(() =>
@@ -387,12 +423,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             roleSource: (prevSeat?.roleSource || 'gm_assigned') as GMRoleSource,
             isAlive: p.isAlive,
             claimedByUserId: prevSeat?.claimedByUserId ?? null,
+            ...(releaseSeatIdsRef.current.has(p.id) ? { releaseClaim: true } : {}),
           };
         })
-      : seats;
-
-    const shouldResetMatch = pendingResetMatchRef.current;
-    pendingResetMatchRef.current = false;
+      : seats.map((s) => (releaseSeatIdsRef.current.has(s.id) ? { ...s, releaseClaim: true } : s));
+    const syncResult = isGameStarted && gameResult?.isOver ? gameResult.winner : null;
 
     let cancelled = false;
     const runSync = async () => {
@@ -400,6 +435,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       const secret = hostSecretRef.current || loadStoredGMHostSecret(cleanCode);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (secret) headers['x-gm-host-secret'] = secret;
+      const shouldResetMatch = pendingResetMatchRef.current;
+      const releasedIds = Array.from(releaseSeatIdsRef.current);
       syncInFlightCountRef.current += 1;
       try {
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(cleanCode)}/sync`, {
@@ -414,9 +451,22 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             phase: isGameStarted ? currentPhase : 'setup',
             seats: syncSeats,
             resetMatch: shouldResetMatch,
+            result: syncResult,
           }),
         });
         const data = await res.json().catch(() => null);
+        if (data?.ok) {
+          if (shouldResetMatch) pendingResetMatchRef.current = false;
+          releasedIds.forEach((id) => releaseSeatIdsRef.current.delete(id));
+          if (!cancelled) setSyncError('');
+        } else if (!cancelled) {
+          if (res.status === 403 && !secret && !isGameStarted) {
+            // Room code collision with another host: take a fresh code.
+            setRoomId('GM-' + Math.floor(1000 + Math.random() * 9000));
+          } else {
+            setSyncError(data?.error || (lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.'));
+          }
+        }
         if (data?.ok && typeof data.hostSecret === 'string' && data.hostSecret) {
           saveStoredGMHostSecret(cleanCode, data.hostSecret);
           hostSecretRef.current = data.hostSecret;
@@ -425,7 +475,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }
         }
       } catch {
-        // ignore transient network errors
+        if (!cancelled) setSyncError(lang === 'vi' ? 'Mất kết nối máy chủ phòng.' : 'Lost connection to the room server.');
       } finally {
         syncInFlightCountRef.current = Math.max(0, syncInFlightCountRef.current - 1);
       }
@@ -435,19 +485,22 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [roomId, hostId, deckMode, seats, players, isGameStarted, currentPhase, roundNumber]);
+  }, [roomId, hostId, deckMode, seats, players, isGameStarted, currentPhase, roundNumber, gameResult, syncRetry]);
 
-  const [nightActions, setNightActions] = useState<NightActions>({
-    wolfTargetId: null,
-    secondWolfTargetId: null,
-    guardTargetId: null,
-    seerTargetId: null,
-    witchHealTargetId: null,
-    witchPoisonTargetId: null,
-    cupidLovers: null,
-    doppelgangerTargetId: null,
-    hunterTargetId: null,
-  });
+  const [nightActions, setNightActions] = useState<NightActions>(
+    () =>
+      stored?.nightActions ?? {
+        wolfTargetId: null,
+        secondWolfTargetId: null,
+        guardTargetId: null,
+        seerTargetId: null,
+        witchHealTargetId: null,
+        witchPoisonTargetId: null,
+        cupidLovers: null,
+        doppelgangerTargetId: null,
+        hunterTargetId: null,
+      }
+  );
 
   const [timerSeconds, setTimerSeconds] = useState<number>(60);
   const [customDiscussDefaultSec, setCustomDiscussDefaultSec] = useState<number>(90);
@@ -457,11 +510,21 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [lastNightSummary, setLastNightSummary] = useState<string[]>([]);
   const [lastNightResult, setLastNightResult] = useState<NightResult | null>(null);
   const [showSecretGMLog, setShowSecretGMLog] = useState<boolean>(false);
-  const [gameResult, setGameResult] = useState<{
-    isOver: boolean;
-    winner: string | null;
-    reason: string;
-  } | null>(null);
+  useEffect(() => {
+    const key = GM_GAME_KEY(roomId.trim().toUpperCase());
+    try {
+      if (isGameStarted) {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult })
+        );
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch {
+      // ignore quota/private mode
+    }
+  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult]);
 
   const triggerRoleVoice = (roleId: RoleId) => {
     const info = sound.playRoleCallout(roleId, lang);
@@ -502,6 +565,18 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleResetForNewMatch = () => {
     sound.playCardFlip();
+    if (gameResult?.isOver) {
+      addMatchHistory({
+        id: 'match_' + Date.now(),
+        roomId,
+        date: new Date().toLocaleString(),
+        winner: (gameResult.winner as 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw') || 'villagers',
+        rounds: roundNumber,
+        playersCount: players.length,
+        mvp: gameResult.mvp || '',
+        roster: players.map((p) => ({ name: p.name, roleId: p.roleId, isAlive: p.isAlive })),
+      });
+    }
     pendingResetMatchRef.current = true;
     setIsGameStarted(false);
     setGameResult(null);
@@ -900,8 +975,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   }
 
+  const privacyToast = (specific: string) =>
+    showToast(hideRolesForPrivacy ? (lang === 'vi' ? '⚠️ Lựa chọn không hợp lệ' : '⚠️ Invalid choice') : specific);
+
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
   const activeNightStep = nightSteps[safeNightStepIndex];
+  useEffect(() => setDecoyKey(''), [activeNightStep?.id, roundNumber]);
 
   const captureUndoSnapshot = (label: string): GMUndoSnapshot => ({
     label,
@@ -949,26 +1028,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const recordVictory = (
     winCheck: { isOver: boolean; winner: string | null; reason: string },
-    rosterPlayers: Player[],
+    _rosterPlayers: Player[],
     mvpLabel: string
   ) => {
-    setGameResult(winCheck);
+    setGameResult({ ...winCheck, mvp: mvpLabel });
     sound.playVictory();
     confetti({ particleCount: 95, spread: 75 });
-    addMatchHistory({
-      id: 'match_' + Date.now(),
-      roomId,
-      date: new Date().toLocaleString(),
-      winner: (winCheck.winner as 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw') || 'villagers',
-      rounds: roundNumber,
-      playersCount: rosterPlayers.length,
-      mvp: mvpLabel,
-      roster: rosterPlayers.map((p) => ({
-        name: p.name,
-        roleId: p.roleId,
-        isAlive: p.isAlive,
-      })),
-    });
   };
 
   const handleResolveNight = () => {
@@ -1269,6 +1334,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         </div>
       )}
 
+      {syncError && (
+        <div role="alert" data-testid="gm-sync-error" className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200 font-semibold flex items-center justify-between gap-2">
+          <span>{syncError}</span>
+          <button type="button" onClick={() => setSyncRetry((n) => n + 1)} className="px-2.5 py-1 rounded-lg bg-rose-800 hover:bg-rose-700 text-rose-50 cursor-pointer">
+            {lang === 'vi' ? 'Thử lại' : 'Retry'}
+          </button>
+        </div>
+      )}
+
       {/* Soundboard & Role Voice Callouts Bar for Real-Life GM */}
       <div className="bg-[#090d18] border border-amber-600/40 rounded-2xl p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -1514,6 +1588,18 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         </span>
                       )}
                     </div>
+                    {isJoined && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          releaseSeatIdsRef.current.add(seat.id);
+                          setSeats((prev) => prev.map((x) => (x.id === seat.id ? { ...x, claimedByUserId: null, ...(x.roleSource === 'self_input' ? { roleId: null, roleSource: 'unassigned' as GMRoleSource, elderLives: undefined } : {}) } : x)));
+                        }}
+                        className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-600 font-bold cursor-pointer"
+                      >
+                        {lang === 'vi' ? 'Gỡ ghế' : 'Free seat'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleRemovePlayer(idx)}
@@ -1740,7 +1826,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     <p className="text-slate-300 mt-1">{activeNightStep.prompt}</p>
                   </div>
 
-                  {activeNightStep.isFakeCallout && (
+                  {activeNightStep.isFakeCallout && !hideRolesForPrivacy && (
                     <div
                       data-testid="gm-fake-callout-banner"
                       className={`rounded-xl p-3 text-xs font-semibold border ${
@@ -1812,7 +1898,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               key={p.id}
                               onClick={() => {
                                 if (p.roleId === 'doppelganger') {
-                                  showToast(
+                                  privacyToast(
                                     lang === 'vi'
                                       ? '🪞 Nhân Bản không thể tự chọn chính mình!'
                                       : '🪞 Doppelganger cannot select themselves!'
@@ -1904,10 +1990,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId);
                     const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId);
                     const handleToggleHeal = (victimId: string | null | undefined) => {
-                      if (isFake || !victimId) return;
+                      if (isFake) {
+                        if (hideRolesForPrivacy) setDecoyKey((k) => (k === 'heal' ? '' : 'heal'));
+                        return;
+                      }
+                      if (!victimId) return;
                       const nextHeal = nightActions.witchHealTargetId === victimId ? null : victimId;
                       if (nextHeal && nextHeal === nightActions.witchPoisonTargetId) {
-                        showToast(
+                        privacyToast(
                           lang === 'vi'
                             ? '🧪 Không thể vừa cứu vừa đầu độc cùng một người!'
                             : '🧪 Cannot heal and poison the same player!'
@@ -1920,11 +2010,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <button
-                            disabled={healUsed || !nightActions.wolfTargetId}
+                            disabled={healUsed || (!maskFake && !nightActions.wolfTargetId)}
                             onClick={() => handleToggleHeal(nightActions.wolfTargetId)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                              nightActions.witchHealTargetId === nightActions.wolfTargetId &&
-                              nightActions.wolfTargetId
+                              (maskFake ? decoyKey === 'heal' : nightActions.witchHealTargetId === nightActions.wolfTargetId &&
+                              nightActions.wolfTargetId)
                                 ? 'bg-emerald-950 border-emerald-500 text-emerald-300'
                                 : 'bg-slate-900 border-slate-800 text-slate-300'
                             }`}
@@ -1964,12 +2054,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
                           <select
                             disabled={poisonUsed}
-                            value={nightActions.witchPoisonTargetId || ''}
+                            value={(maskFake ? decoyKey.replace('p:', '') : nightActions.witchPoisonTargetId) || ''}
                             onChange={(e) => {
-                              if (isFake) return;
+                              if (isFake) {
+                                if (hideRolesForPrivacy) setDecoyKey(e.target.value ? 'p:' + e.target.value : '');
+                                return;
+                              }
                               const targetId = e.target.value || null;
                               if (targetId && targetId === nightActions.witchHealTargetId) {
-                                showToast(
+                                privacyToast(
                                   lang === 'vi'
                                     ? '🧪 Không thể vừa cứu vừa đầu độc cùng một người!'
                                     : '🧪 Cannot heal and poison the same player!'
@@ -1980,7 +2073,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 targetId &&
                                 players.find((p) => p.id === targetId)?.roleId === 'witch'
                               ) {
-                                showToast(
+                                privacyToast(
                                   lang === 'vi'
                                     ? '🧪 Phù Thủy không thể tự đầu độc chính mình!'
                                     : '🧪 Witch cannot poison themselves!'
@@ -2033,14 +2126,17 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 key={p.id}
                                 disabled={!activeSeer && !(isFake && hideRolesForPrivacy)}
                                 onClick={() => {
-                                  if (!activeSeer) return;
+                                  if (!activeSeer) {
+                                    if (isFake && hideRolesForPrivacy) setDecoyKey(p.id);
+                                    return;
+                                  }
                                   setNightActions({
                                     ...nightActions,
                                     seerTargetId: isSelected ? null : p.id,
                                   });
                                 }}
                                 className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                  isSelected
+                                  isSelected || (isFake && hideRolesForPrivacy && decoyKey === p.id)
                                     ? 'bg-purple-950 border-purple-500 text-purple-200'
                                     : 'bg-slate-900 border-slate-800 text-slate-300'
                                 }`}
@@ -2049,7 +2145,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                   <Eye className="w-3.5 h-3.5 text-purple-400" />
                                   {p.name}
                                 </span>
-                                {isSelected && activeSeer && (
+                                {((isSelected && activeSeer) || (isFake && hideRolesForPrivacy && decoyKey === p.id)) && (
                                   <span className="text-[10px] font-bold">
                                     {hideRolesForPrivacy
                                       ? t.gmHiddenMask
@@ -2079,9 +2175,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 key={p.id}
                                 disabled={!hideRolesForPrivacy && (isFake || wasGuarded)}
                                 onClick={() => {
-                                  if (isFake) return;
+                                  if (isFake) {
+                                    if (hideRolesForPrivacy) setDecoyKey(p.id);
+                                    return;
+                                  }
                                   if (wasGuarded) {
-                                    showToast(
+                                    privacyToast(
                                       lang === 'vi'
                                         ? `🛡️ Không thể bảo vệ ${p.name} 2 đêm liên tiếp!`
                                         : `🛡️ Cannot protect ${p.name} two nights in a row!`
@@ -2094,7 +2193,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                   });
                                 }}
                                 className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                                  isSelected
+                                  isSelected || (isFake && hideRolesForPrivacy && decoyKey === p.id)
                                     ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
                                     : 'bg-slate-900 border-slate-800 text-slate-300'
                                 }`}
@@ -2126,9 +2225,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                   key={p.id}
                                   disabled={isFake && !hideRolesForPrivacy}
                                   onClick={() => {
-                                    if (isFake) return;
+                                    if (isFake) {
+                                      if (hideRolesForPrivacy) setDecoyKey(p.id);
+                                      return;
+                                    }
                                     if (p.roleId === 'hunter') {
-                                      showToast(
+                                      privacyToast(
                                         lang === 'vi'
                                           ? '🎯 Thợ Săn không thể tự ghim chính mình!'
                                           : '🎯 Hunter cannot mark themselves!'
@@ -2141,7 +2243,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                     });
                                   }}
                                   className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                    isSelected
+                                    isSelected || (isFake && hideRolesForPrivacy && decoyKey === p.id)
                                       ? 'bg-yellow-950 border-yellow-500 text-yellow-200'
                                       : 'bg-slate-900 border-slate-800 text-slate-300'
                                   }`}
@@ -2195,7 +2297,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       <button
                         type="button"
                         onClick={handleResolveNight}
-                        className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
+                        disabled={hasCupid && !(nightActions.cupidLovers?.[0] && nightActions.cupidLovers?.[1])}
+                        title={hasCupid && !(nightActions.cupidLovers?.[0] && nightActions.cupidLovers?.[1]) ? (lang === 'vi' ? 'Cupid chưa chọn đủ 2 tình nhân' : 'Cupid has not linked 2 lovers yet') : undefined}
+                        className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
                       >
                         <Sun className="w-4 h-4" />
                         {t.gmResolveNight}
@@ -2528,7 +2632,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       setTimerSeconds(clamped);
                       setCustomDiscussDefaultSec(clamped);
                     }}
-                    aria-label="Custom GM timer seconds"
+                    aria-label={lang === 'vi' ? 'Số giây hẹn giờ Quản Trò' : 'Custom GM timer seconds'}
                     className="w-16 text-center bg-slate-950 border border-amber-500/40 rounded-lg py-1 text-xs font-mono font-extrabold text-amber-300"
                   />
                 </div>
@@ -2561,7 +2665,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
                 <div className="flex items-center justify-end gap-2 pt-2">
                 <button
-                  onClick={() => handleNextNight()}
+                  onClick={() => {
+                    pushUndoSnapshot(lang === 'vi' ? `Bỏ qua treo cổ (Ngày ${roundNumber})` : `Skip lynch (Day ${roundNumber})`);
+                    handleNextNight();
+                  }}
                   className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
                 >
                   {t.gmSkipLynchBtn}
@@ -2584,14 +2691,16 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Kết Quả Ván Đấu"
+          aria-label={lang === 'vi' ? 'Kết Quả Ván Đấu' : 'Match Result'}
           data-testid="gm-victory-modal"
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(5, 8, 17, 0.92)' }}
         >
           <div className="w-full max-w-2xl bg-[#0f172a] border-2 border-amber-500/60 rounded-2xl p-6 text-center space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-xl font-extrabold text-amber-200">
-              {gameResult.winner === 'werewolves'
+              {gameResult.winner === 'draw'
+                ? `🤝 ${ut.winDraw}`
+                : gameResult.winner === 'werewolves'
                 ? `🐺 ${ut.winWerewolves}`
                 : gameResult.winner === 'lovers'
                 ? `💘 ${ut.winLovers}`
@@ -2673,7 +2782,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 viewBox={`0 0 ${qrMatrix.length + 2} ${qrMatrix.length + 2}`}
                 shapeRendering="crispEdges"
                 role="img"
-                aria-label={`Mã QR phóng to phòng ${roomId}`}
+                aria-label={lang === 'vi' ? `Mã QR phóng to phòng ${roomId}` : `Enlarged QR code for room ${roomId}`}
               >
                 <rect
                   x={0}

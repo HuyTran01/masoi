@@ -596,3 +596,35 @@ test('[GM-LEAK-1] setup masks virtual_deck & gm_assigned roles against seat-hopp
   assert.equal(mgr.getPlayerView('GM-PHYS1', 'u_assigned')?.mySeat?.roleSource, 'gm_assigned');
 });
 
+
+test('GM room: no mid-game setup, result, vacated self_input wipe, releaseClaim', () => {
+  const mgr = new GMRoomManager();
+  const seats = ['a', 'b', 'c', 'd'].map((n, i) => ({ id: `p_${i + 1}`, name: n, roleId: null, roleSource: 'unassigned' as const }));
+  mgr.syncFromHost('GM-T1', 'h', { deckMode: 'physical_cards', status: 'setup', seats });
+  const j1 = mgr.joinAsPlayer('GM-T1', { id: 'u1', name: 'a' }, { seatId: 'p_1' });
+  const tok = j1.ok ? j1.playerToken : '';
+  mgr.submitSelfRole('GM-T1', 'u1', 'hunter');
+  // seat change wipes the vacated self_input role
+  mgr.joinAsPlayer('GM-T1', { id: 'u1', name: 'a' }, { seatId: 'p_2', playerToken: tok });
+  assert.equal(mgr.getHostState('GM-T1')!.seats[0].roleId, null);
+  mgr.submitSelfRole('GM-T1', 'u1', 'seer');
+  assert.equal(mgr.syncFromHost('GM-T1', 'h', { status: 'in_match', phase: 'night' }).ok, true);
+  // setup rejected mid-match, allowed with resetMatch
+  const bad = mgr.syncFromHost('GM-T1', 'h', { status: 'setup' });
+  assert.equal(bad.ok, false);
+  assert.equal(mgr.getHostState('GM-T1')!.status, 'in_match');
+  // leave blocked until result set
+  assert.equal(mgr.leaveAsPlayer('GM-T1', 'u1').ok, false);
+  mgr.syncFromHost('GM-T1', 'h', { status: 'in_match', result: 'draw' });
+  assert.equal(mgr.getPlayerView('GM-T1', 'u1')?.result, 'draw');
+  assert.equal(mgr.leaveAsPlayer('GM-T1', 'u1').ok, true);
+  assert.equal(mgr.getHostState('GM-T1')!.seats[1].roleId, null);
+  // reset clears result
+  assert.equal(mgr.syncFromHost('GM-T1', 'h', { status: 'setup', resetMatch: true }).ok, true);
+  assert.equal(mgr.getHostState('GM-T1')!.result, null);
+  // releaseClaim clears claim + token
+  mgr.joinAsPlayer('GM-T1', { id: 'u2', name: 'b' }, { seatId: 'p_3' });
+  mgr.syncFromHost('GM-T1', 'h', { seats: seats.map((s) => (s.id === 'p_3' ? { ...s, releaseClaim: true } : s)) });
+  assert.equal(mgr.getHostState('GM-T1')!.seats[2].claimedByUserId, null);
+  assert.equal(mgr.hasPlayerToken('GM-T1', 'u2'), false);
+});
