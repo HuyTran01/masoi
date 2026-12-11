@@ -23,7 +23,7 @@ function prng(seed: number) {
   };
 }
 
-function runMatchBody(seed: number): void {
+function runMatchBody(seed: number, balanced = false): void {
   const rnd = prng(seed);
   const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)];
   const fail = (msg: string) => assert.fail(`[seed=${seed}] ${msg}`);
@@ -42,9 +42,10 @@ function runMatchBody(seed: number): void {
   assert.ok(mgr.fillBots(code, 'h0').ok);
   const all = mgr.getRoom(code)!.participants.map((p) => p.id);
   const customRoles: Record<string, RoleId> = {};
-  for (const id of all) customRoles[id] = pick(ROLE_IDS);
+  if (!balanced) for (const id of all) customRoles[id] = pick(ROLE_IDS);
   let t = 1_700_000_000_000;
-  const started = mgr.startMatch(code, 'h0', { now: t, customRoles });
+  // balanced: no customRoles, so the engine deals with the real point-balanced generateBalancedRoster
+  const started = mgr.startMatch(code, 'h0', balanced ? { now: t } : { now: t, customRoles });
   if (!started.ok) fail(`start: ${started.error}`);
   const m = mgr.getMatchState(code)!;
 
@@ -153,11 +154,11 @@ function runMatchBody(seed: number): void {
 }
 
 // The engine uses Math.random in many places; seed it per match so a seed is reproducible.
-function runMatch(seed: number): void {
+function runMatch(seed: number, balanced = false): void {
   const orig = Math.random;
   Math.random = prng(seed * 7919 + 1 + (Number(process.env.FUZZ_SALT) || 0));
   try {
-    runMatchBody(seed);
+    runMatchBody(seed, balanced);
   } finally {
     Math.random = orig;
   }
@@ -168,4 +169,10 @@ test('seeded invariant fuzz: 300 online matches', () => {
   const only = Number(process.env.FUZZ_ONLY_SEED) || 0;
   for (let seed = only || 1; seed <= (only || MATCHES); seed++) runMatch(seed);
   assert.ok(Date.now() - started < 20_000, 'fuzz exceeded 20s budget');
+});
+
+test('seeded invariant fuzz: 150 online matches with point-balanced rosters', () => {
+  const started = Date.now();
+  for (let seed = 1001; seed <= 1150; seed++) runMatch(seed, true);
+  assert.ok(Date.now() - started < 20_000, 'balanced fuzz exceeded 20s budget');
 });

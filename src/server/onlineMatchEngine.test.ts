@@ -1853,3 +1853,154 @@ test('C-3 Bodyguard protectedLastNight hidden from self, H-9 self-vote rejected,
   assert.equal(match.phaseEndsAt, baseVotingEndsAt, '1A: clearing vote must restore dayVotingBaseEndsAt');
   assert.equal(mgr.getMatchViewForUser('SEC-C3', 'u_guard', tCur + 310)!.dayVotedHumanCount, 3);
 });
+
+// ---------------------------------------------------------------------------
+// Rare-role scenarios (Cursed, Elder, Wolf Pup, Tanner, Traitor, Doppelganger, Cupid) — all-human rooms
+// ---------------------------------------------------------------------------
+type RareAct = Record<string, Array<[string, { actionType: string; targetId?: string | null; secondTargetId?: string | null }]>>;
+
+function rareRoom(code: string, roles: Record<string, string>, t0: number): RealtimeRoomManager {
+  const mgr = new RealtimeRoomManager();
+  const ids = Object.keys(roles);
+  ids.forEach((id, i) =>
+    mgr.createOrJoinRoom(code, { id, name: id, avatar: '🙂', elo: 1500 }, i === 0 ? { villageSize: ids.length } : undefined)
+  );
+  assert.equal(mgr.startMatch(code, ids[0], { now: t0, customRoles: roles as never }).ok, true);
+  return mgr;
+}
+
+// Plays the whole current night: submits the listed actions per step key, confirms, ticks.
+function rareNight(mgr: RealtimeRoomManager, code: string, acts: RareAct = {}): number {
+  let tc = mgr.getMatchState(code)!.phaseStartedAt;
+  while (mgr.getMatchState(code)!.phase === 'night') {
+    const m = mgr.getMatchState(code)!;
+    const key = m.nightSchedule[m.nightStepIndex].key;
+    const stepActs = acts[key] ?? [];
+    for (const [uid, a] of stepActs) mgr.submitNightAction(code, uid, a as never, tc + 10);
+    for (const uid of new Set(stepActs.map(([u]) => u))) {
+      mgr.submitNightAction(code, uid, { actionType: 'confirm_done' }, tc + 20);
+    }
+    tc = tickPhase(mgr, code);
+  }
+  return tc;
+}
+
+// Plays the whole day: discussion -> voting; every living player votes `target` (null = abstain).
+function rareDay(mgr: RealtimeRoomManager, code: string, target: string | null): number {
+  let tc = mgr.getMatchState(code)!.phaseStartedAt;
+  if (mgr.getMatchState(code)!.phase === 'day_discussion') tc = tickPhase(mgr, code);
+  assert.equal(mgr.getMatchState(code)!.phase, 'day_voting');
+  for (const p of mgr.getMatchState(code)!.players.filter((x) => x.isAlive)) {
+    mgr.castVote(code, p.id, target && target !== p.id ? target : CAMPFIRE_ABSTAIN_ID, tc + 10);
+  }
+  for (let i = 0; i < 3 && mgr.getMatchState(code)!.phase === 'day_voting'; i++) tc = tickPhase(mgr, code);
+  return tc;
+}
+
+const rolesOf = (mgr: RealtimeRoomManager, code: string, viewer: string, t: number) =>
+  Object.fromEntries(mgr.getMatchViewForUser(code, viewer, t)!.players.map((p) => [p.id, p.roleId]));
+
+test('[Rare 1] Cursed bitten converts to Werewolf (no death), stays masked to villagers, then bites with the pack', () => {
+  const t0 = 1_702_000_000_000;
+  const mgr = rareRoom('RARE-01', { w: 'werewolf', c: 'cursed', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  rareNight(mgr, 'RARE-01', { werewolf: [['w', { actionType: 'wolf_bite', targetId: 'c' }]] });
+  const m = mgr.getMatchState('RARE-01')!;
+  const c = m.players.find((p) => p.id === 'c')!;
+  assert.equal(c.isAlive, true, 'Cursed must survive the bite');
+  assert.equal(c.roleId, 'werewolf', 'Cursed converts to Werewolf');
+  assert.equal(rolesOf(mgr, 'RARE-01', 'v1', t0)['c'], 'villager', 'living villager must not see the conversion');
+  assert.equal(rolesOf(mgr, 'RARE-01', 'c', t0)['w'], 'werewolf', 'converted Cursed sees the pack');
+  rareDay(mgr, 'RARE-01', null);
+  rareNight(mgr, 'RARE-01', { werewolf: [['c', { actionType: 'wolf_bite', targetId: 'v1' }]] });
+  assert.equal(mgr.getMatchState('RARE-01')!.players.find((p) => p.id === 'v1')!.isAlive, false, 'converted Cursed bites');
+});
+
+test('[Rare 2] Elder survives the first bite (2 lives), life count is hidden, dies on the second', () => {
+  const t0 = 1_702_100_000_000;
+  const mgr = rareRoom('RARE-02', { w: 'werewolf', e: 'elder', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  rareNight(mgr, 'RARE-02', { werewolf: [['w', { actionType: 'wolf_bite', targetId: 'e' }]] });
+  const e = mgr.getMatchState('RARE-02')!.players.find((p) => p.id === 'e')!;
+  assert.equal(e.isAlive, true);
+  assert.equal(e.elderLives, 1);
+  const seenByV1 = mgr.getMatchViewForUser('RARE-02', 'v1', t0)!.players.find((p) => p.id === 'e')!;
+  assert.equal(seenByV1.elderLives, undefined, 'living villager must not see Elder lives');
+  rareDay(mgr, 'RARE-02', null);
+  rareNight(mgr, 'RARE-02', { werewolf: [['w', { actionType: 'wolf_bite', targetId: 'e' }]] });
+  assert.equal(mgr.getMatchState('RARE-02')!.players.find((p) => p.id === 'e')!.isAlive, false);
+});
+
+test('[Rare 3] Lynching the Elder seals the village powers (Seer/Witch lose abilities)', () => {
+  const t0 = 1_702_200_000_000;
+  const mgr = rareRoom('RARE-03', { w: 'werewolf', e: 'elder', s: 'seer', wi: 'witch', v1: 'villager', v2: 'villager' }, t0);
+  rareNight(mgr, 'RARE-03');
+  rareDay(mgr, 'RARE-03', 'e');
+  const m = mgr.getMatchState('RARE-03')!;
+  assert.equal(m.elderSealActive, true);
+  assert.equal(m.players.find((p) => p.id === 's')!.hasUsedPower, true);
+  assert.equal(m.players.find((p) => p.id === 'wi')!.hasUsedPower, true);
+});
+
+test('[Rare 4] Wolf Pup lynched -> frenzy next night: wolves kill two victims; frenzy hidden from villagers', () => {
+  const t0 = 1_702_300_000_000;
+  const mgr = rareRoom('RARE-04', { w: 'werewolf', p: 'wolf_pup', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager', v4: 'villager' }, t0);
+  rareNight(mgr, 'RARE-04');
+  rareDay(mgr, 'RARE-04', 'p');
+  assert.equal(mgr.getMatchState('RARE-04')!.wolfPupFrenzy, true);
+  assert.equal(mgr.getMatchViewForUser('RARE-04', 'v1', t0)!.wolfPupFrenzy, false);
+  assert.equal(mgr.getMatchViewForUser('RARE-04', 'w', t0)!.wolfPupFrenzy, true);
+  rareNight(mgr, 'RARE-04', {
+    werewolf: [
+      ['w', { actionType: 'wolf_bite', targetId: 'v1' }],
+      ['w', { actionType: 'wolf_second_bite', targetId: 'v2' }],
+    ],
+  });
+  const m = mgr.getMatchState('RARE-04')!;
+  assert.equal(m.players.find((p) => p.id === 'v1')!.isAlive, false);
+  assert.equal(m.players.find((p) => p.id === 'v2')!.isAlive, false);
+});
+
+test('[Rare 5] Tanner wins alone when lynched; a Tanner killed by wolves does not win', () => {
+  const t0 = 1_702_400_000_000;
+  const a = rareRoom('RARE-05A', { w: 'werewolf', t: 'tanner', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  rareNight(a, 'RARE-05A');
+  rareDay(a, 'RARE-05A', 't');
+  assert.equal(a.getMatchState('RARE-05A')!.phase, 'game_over');
+  assert.equal(a.getMatchState('RARE-05A')!.gameResult?.winner, 'tanner');
+
+  const b = rareRoom('RARE-05B', { w: 'werewolf', t: 'tanner', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  rareNight(b, 'RARE-05B', { werewolf: [['w', { actionType: 'wolf_bite', targetId: 't' }]] });
+  assert.notEqual(b.getMatchState('RARE-05B')!.gameResult?.winner, 'tanner');
+});
+
+test('[Rare 6] Traitor cannot bite, and is not shown the wolves', () => {
+  const t0 = 1_702_500_000_000;
+  const mgr = rareRoom('RARE-06', { w: 'werewolf', tr: 'traitor', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  let tc = t0;
+  while (mgr.getMatchState('RARE-06')!.nightSchedule[mgr.getMatchState('RARE-06')!.nightStepIndex].key !== 'werewolf') tc = tickPhase(mgr, 'RARE-06');
+  assert.equal(mgr.submitNightAction('RARE-06', 'tr', { actionType: 'wolf_bite', targetId: 'v1' }, tc + 10).ok, false);
+  assert.equal(rolesOf(mgr, 'RARE-06', 'tr', tc)['w'], 'villager', 'Traitor does not know the wolves');
+});
+
+test('[Rare 7] Doppelganger inherits a Werewolf when the model is lynched, stays masked, then bites', () => {
+  const t0 = 1_702_600_000_000;
+  const mgr = rareRoom('RARE-07', { d: 'doppelganger', w1: 'werewolf', w2: 'werewolf', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  assert.equal(mgr.submitNightAction('RARE-07', 'd', { actionType: 'doppelganger_pick', targetId: 'd' }, t0 + 5).ok, false, 'cannot copy self');
+  rareNight(mgr, 'RARE-07', { doppelganger: [['d', { actionType: 'doppelganger_pick', targetId: 'w1' }]] });
+  rareDay(mgr, 'RARE-07', 'w1');
+  const m = mgr.getMatchState('RARE-07')!;
+  assert.equal(m.players.find((p) => p.id === 'd')!.roleId, 'werewolf');
+  assert.equal(rolesOf(mgr, 'RARE-07', 'v1', t0)['d'], 'villager');
+  let tc = mgr.getMatchState('RARE-07')!.phaseStartedAt;
+  while (mgr.getMatchState('RARE-07')!.phase === 'night' && mgr.getMatchState('RARE-07')!.nightSchedule[mgr.getMatchState('RARE-07')!.nightStepIndex].key !== 'werewolf') tc = tickPhase(mgr, 'RARE-07');
+  assert.equal(mgr.submitNightAction('RARE-07', 'd', { actionType: 'wolf_bite', targetId: 'v1' }, tc + 10).ok, true);
+});
+
+test('[Rare 8] Cupid lovers: lynching one lover kills the other and the result matches the rules', () => {
+  const t0 = 1_702_700_000_000;
+  const mgr = rareRoom('RARE-08', { cu: 'cupid', w: 'werewolf', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);
+  rareNight(mgr, 'RARE-08', { cupid: [['cu', { actionType: 'cupid_link', targetId: 'w', secondTargetId: 'v1' }]] });
+  rareDay(mgr, 'RARE-08', 'w');
+  const m = mgr.getMatchState('RARE-08')!;
+  assert.equal(m.players.find((p) => p.id === 'w')!.isAlive, false);
+  assert.equal(m.players.find((p) => p.id === 'v1')!.isAlive, false, 'lover dies with their partner');
+});
