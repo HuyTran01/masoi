@@ -279,6 +279,11 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                   key={entry.playerId}
                   role={canClickVoteRow ? 'button' : undefined}
                   tabIndex={canClickVoteRow ? 0 : undefined}
+                  aria-label={
+                    canClickVoteRow
+                      ? `${lang === 'vi' ? 'Bầu' : 'Vote'} #${entry.seatNumber} ${entry.name} (${entry.weightedVotes} ${t.votesUnit})`
+                      : undefined
+                  }
                   data-testid={`live-vote-row-${entry.playerId}`}
                   onClick={() => {
                     if (canClickVoteRow) onSelectPlayer!(entry.playerId);
