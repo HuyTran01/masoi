@@ -86,7 +86,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             </span>
             <span
               data-testid="day-morning-summary-text"
-              className={`text-[11px] font-extrabold truncate ${
+              className={`text-[11px] font-extrabold line-clamp-2 ${
                 hasDeathInSummary ? 'text-[#fecaca]' : 'text-[#d1fae5]'
               }`}
             >
@@ -136,17 +136,12 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                     {lang === 'vi' ? 'Sẵn sàng' : 'Ready'} ({dayReadyCount}/{dayReadyRequired})
                   </span>
                 </button>
-                <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
-                  ⏳ {Math.round(timerSeconds)}s
-                </span>
               </div>
-            ) : (
+            ) : isOnlineMode && dayReadyRequired > 0 ? (
               <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
-                {isOnlineMode && dayReadyRequired > 0
-                  ? `🗳️ ${dayReadyCount}/${dayReadyRequired} · ⏳ ${Math.round(timerSeconds)}s`
-                  : `⏳ ${Math.round(timerSeconds)}s`}
+                🗳️ {dayReadyCount}/{dayReadyRequired}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -183,7 +178,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             <span className="px-1.5 py-0.5 rounded bg-[#b83227] text-white font-black text-[10px] uppercase shrink-0">
               ⚖️ {t.voteAction}
             </span>
-            <span className="text-[11px] font-bold text-[#fde7c3] truncate">
+            <span className="text-[11px] font-bold text-[#fde7c3] line-clamp-2">
               {hasVoted && isAbstaining
                 ? t.youVotedAbstain
                 : hasVoted && chosenName
@@ -247,10 +242,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               </span>
             )}
 
-            <span className="text-[11px] font-mono font-bold text-[#f5b82e]">
-              {timerSeconds === 0 && me.isAlive && !hasVoted ? '⏳' : `${Math.round(timerSeconds)}s`}
-            </span>
-
             {canAdvancePhase && (
               <button
                 type="button"
@@ -264,57 +255,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             )}
           </div>
         </div>
-
-        {/* Quick-Vote Clickable Living Players List (Vote directly from the visible player list!) */}
-        {me.isAlive && onSelectPlayer && (
-          <div
-            data-testid="day-voting-player-list"
-            className="flex flex-wrap items-center gap-1 pt-0.5"
-          >
-            {players.map((p, idx) => {
-              if (!p.isAlive) return null;
-              const isSelf = p.id === me.id;
-              const isSelected = selectedTargetId === p.id;
-              const count = mayorTally.counts[p.id] ?? 0;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  data-testid={`vote-list-player-${p.id}`}
-                  disabled={isSelf}
-                  onClick={() => {
-                    if (!isSelf) onSelectPlayer(p.id);
-                  }}
-                  title={
-                    isSelf
-                      ? lang === 'vi'
-                        ? 'Không thể tự bỏ phiếu cho bản thân'
-                        : 'Cannot vote for yourself'
-                      : lang === 'vi'
-                      ? `Bấm để bỏ phiếu loại ${p.name}`
-                      : `Click to vote out ${p.name}`
-                  }
-                  className={`px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold flex items-center gap-1 transition-colors ${
-                    isSelf
-                      ? 'bg-[#1a110a]/70 border-[#4d3522] text-[#9b8267] opacity-65 cursor-not-allowed'
-                      : isSelected
-                      ? 'bg-[#9e2b25] border-[#fca5a5] text-white shadow cursor-pointer'
-                      : 'bg-[#25180f] hover:bg-[#3a2417] border-[#785334] hover:border-[#f5b82e] text-[#f6ebd8] cursor-pointer'
-                  }`}
-                >
-                  <span className="font-mono text-[#f5b82e] text-[9px]">#{idx + 1}</span>
-                  <span>{p.avatar}</span>
-                  <span className="max-w-[82px] truncate">{p.name}</span>
-                  {count > 0 && (
-                    <span className="px-1 rounded bg-[#b83227] text-white font-mono text-[9px]">
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
 
         {/* Live Transparent Vote Breakdown (Clickable rows + Shows Mayor x2 weight + Campfire Abstentions) */}
         {(voteEntries.length > 0 || mayorTally.abstainCount > 0) && (

@@ -655,9 +655,9 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'BƯỚC 5 / 5 · THANH DƯỚI & DANH SÁCH GHẾ',
         title: 'Sổ Tay, Biểu Cảm, Voice, Chat & Chọn Nhanh',
         description:
-          'Thanh dưới chỉ có icon: 📖 Sổ Tay [N], 🎭 Biểu cảm & Đạo cụ [T] (ban ngày), 🎤 Voice, 💬 Chat. Hàng dưới là các ghế để chọn nhanh người chơi.',
+          'Thanh dưới chỉ một hàng: các ghế bên trái (điện thoại chỉ hiện số ghế) và icon bên phải: 📖 Sổ Tay [N], 🎭 Biểu cảm [T] (ban ngày), 🎤 Voice, 💬 Chat.',
         tips: [
-          'Chạm một ghế để chọn mục tiêu cực nhanh. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
+          'Chọn mục tiêu hoặc bỏ phiếu bằng cách chạm ghế hoặc chạm nhân vật 3D. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
           'Nhấn [H] hoặc mũi tên giữa để thu gọn thanh dưới.',
         ],
       },
@@ -1081,9 +1081,9 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'STEP 5 / 5 · BOTTOM DOCK & SEAT STRIP',
         title: 'Notebook, Emotes, Voice, Chat & Quick Select',
         description:
-          'The bottom dock is icon-only: 📖 Notebook [N], 🎭 Emotes & Props [T] (daytime), 🎤 Voice, 💬 Chat. Below it, the seat strip selects any player quickly.',
+          'The bottom dock is a single row: seats on the left (numbers only on phones) and icons on the right: 📖 Notebook [N], 🎭 Emotes [T] (daytime), 🎤 Voice, 💬 Chat.',
         tips: [
-          'Tap a seat to target instantly. Desktop: right-click to tag a suspect.',
+          'Target or vote by tapping a seat or a 3D character. Desktop: right-click to tag a suspect.',
           'Press [H] or the center arrow to collapse the dock.',
         ],
       },

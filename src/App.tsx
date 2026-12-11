@@ -6703,9 +6703,10 @@ export default function App() {
                   data-tour-id="bottom-dock"
                   className="w-full agrou-wood-panel rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5 space-y-1 sm:space-y-1.5"
                 >
-                {/* Contextual Role Power & Action Strip */}
-                <div className="flex items-center justify-between gap-1 border-b border-[#5e422b]/80 pb-1">
-                  <div className="flex flex-wrap items-center gap-1 text-xs min-w-0">
+                {(me.loverId ||
+                  (me.roleId === 'cupid' && cupidLovers?.[0] && cupidLovers?.[1]) ||
+                  seerInspectResult) && (
+                  <div className="flex flex-wrap items-center gap-1 text-xs min-w-0 pb-0.5">
                     {/* Cupid Lover Partner Badge (for Lovers OR Cupid's linked pair) */}
                     {me.loverId ? (
                       <span className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap max-w-[42vw] sm:max-w-none truncate">
@@ -6729,125 +6730,11 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Tool Drawer & Popover Toggles */}
-                  <div className="flex items-center gap-1 overflow-x-auto shrink-0">
-                    {/* Agrou Parchment Deduction Notebook Toggle [N] */}
-                    <button
-                      type="button"
-                      data-testid="toggle-notebook-btn"
-                      aria-label={t.notebookBtn} title={t.notebookBtn}
-                      onClick={() => {
-                        sound.playCardFlip();
-                        toggleNotebookPanel();
-                      }}
-                      className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                        isNotebookOpen
-                          ? 'bg-[#e8c682] border-[#f6e2b4] text-[#2c1a0d]'
-                          : 'bg-[#362417] border-[#785334] text-[#f2d08f] hover:bg-[#493120]'
-                      }`}
-                    >
-                      <BookMarked className="w-4 h-4" />
-                    </button>
-
-                    {phase !== 'night' && me.isAlive && (
-                      <button
-                        type="button"
-                        data-testid="toggle-props-popover-btn"
-                        aria-label={t.emotesAndProps} title={t.emotesAndProps}
-                        onClick={() => toggleToolPopoverPanel('props')}
-                        className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                          activeToolPopover === 'props' || activePropTool
-                            ? 'bg-[#b84b10] hover:bg-[#9e3f0c] border-[#ffc389] text-white'
-                            : 'bg-[#362417] border-[#69482e] text-[#f3ca82] hover:bg-[#493120]'
-                        }`}
-                      >
-                        <span>🎭</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      data-testid="toggle-voice-popover-btn"
-                      aria-label={
-                        !me.isAlive
-                          ? lang === 'vi'
-                            ? 'Kênh Voice Hồn Ma'
-                            : 'Ghost Voice Channel'
-                          : t.voiceBtn
-                      }
-                      onClick={() => toggleToolPopoverPanel('voice')}
-                      className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                        !me.isAlive
-                          ? activeToolPopover === 'voice' || isMicOn
-                            ? 'bg-cyan-700 border-cyan-300 text-white'
-                            : 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c]'
-                          : activeToolPopover === 'voice' ||
-                            (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId))
-                          ? 'bg-emerald-700 border-emerald-400 text-white'
-                          : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
-                      }`}
-                    >
-                      <Mic className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label={t.drawerChatTitle} title={t.drawerChatTitle}
-                      onClick={() => toggleDrawerPanel('chat')}
-                      className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                        activeDrawer === 'chat'
-                          ? 'bg-[#b33228] border-[#f4a296] text-white'
-                          : 'bg-[#302016] border-[#61422a] text-[#efe0c4] hover:bg-[#422c1e]'
-                      }`}
-                    >
-                      <MessageSquare className="w-4 h-4 text-[#f2955e]" />
-                      {messages.length > 0 && (
-                        <span className="px-1 rounded-full bg-[#1b120b]/70 text-[9px] font-mono">
-                          {messages.length > 99 ? '99+' : messages.length}
-                        </span>
-                      )}
-                    </button>
-
-                    {gameMode === 'gm' && (
-                      <>
-                        <button
-                          type="button"
-                          aria-label={t.drawerGMTitle} title={t.drawerGMTitle}
-                          onClick={() => toggleDrawerPanel('gm')}
-                          className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                            activeDrawer === 'gm'
-                              ? 'bg-[#d9842c] border-[#f7cf86] text-[#211308]'
-                              : 'bg-[#302016] border-[#61422a] text-[#f2be6b] hover:bg-[#422c1e]'
-                          }`}
-                        >
-                          <Shield className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-label={t.drawerCardsTitle} title={t.drawerCardsTitle}
-                          onClick={() => toggleDrawerPanel('cards')}
-                          className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                            activeDrawer === 'cards'
-                              ? 'bg-purple-700 border-purple-400 text-white'
-                              : 'bg-[#302016] border-[#61422a] text-purple-300 hover:bg-[#422c1e]'
-                          }`}
-                        >
-                          <Smartphone className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
-
-                  </div>
-                </div>
-
+                )}
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
                 {/* Player Seat Strip (Compact side-by-side <=8 on desktop so #1-#8 never clip at 1280x800) */}
                 <div
-                  className={
-                    players.length >= 10
-                      ? 'grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1 sm:gap-1.5 pb-0.5 max-h-[116px] sm:max-h-none overflow-y-auto'
-                      : 'flex items-center gap-1 sm:gap-1.5 overflow-x-auto md:overflow-x-visible pb-0.5'
-                  }
+                  className="order-2 sm:order-1 basis-full sm:basis-0 flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0 overflow-x-auto"
                 >
                   {players.map((p, idx) => {
                     const isDayVoting = phase === 'day_voting';
@@ -6902,7 +6789,7 @@ export default function App() {
                       (!me.isAlive || !p.isAlive || p.id === me.id);
                     const isVoteLockedOut =
                       (isDayVoting && (!me.isAlive || !p.isAlive || p.id === me.id)) ||
-                      (phase === 'night' && !me.isAlive) || // Ghosts only spectate at night
+                      (phase === 'night' && (!me.isAlive || !p.isAlive)) || // Ghosts only spectate; dead seats are never night targets
                       isPropInvalidTarget;
 
                     const seatTooltip = [
@@ -6936,8 +6823,8 @@ export default function App() {
                           handleTogglePlayerSuspectTag(p.id);
                         }}
                         className={`${
-                          players.length < 10 ? 'shrink-0 md:shrink md:flex-1 md:min-w-0' : 'min-w-0'
-                        } px-2 py-1.5 md:px-1.5 md:py-1 rounded-lg sm:rounded-xl border text-left transition-all flex items-center gap-1 sm:gap-1.5 ${
+                          players.length < 10 ? 'flex-1 min-w-[40px]' : 'shrink-0 min-w-[72px]'
+                        } min-h-[40px] px-1 py-1 sm:px-1.5 rounded-lg sm:rounded-xl border text-left transition-all flex items-center justify-center sm:justify-start gap-1 sm:gap-1.5 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
                             : 'cursor-pointer'
@@ -6975,7 +6862,7 @@ export default function App() {
                         <div className="min-w-0 flex-1 overflow-hidden">
                           <div className="text-[9px] sm:text-[11px] font-bold flex items-center gap-0.5 sm:gap-1 min-w-0">
                             <span className="text-[#f2be6b] font-mono shrink-0">#{idx + 1}</span>
-                            <span className="truncate min-w-0 flex-1">{p.name}</span>
+                            <span className="hidden sm:inline truncate min-w-0 flex-1">{p.name}</span>
                             {isMayorSeat && (
                               <span
                                 className="inline-flex items-center text-[#f7cb66] shrink-0"
@@ -7041,6 +6928,117 @@ export default function App() {
                       </button>
                     );
                   })}
+                </div>
+                  {/* Tool Drawer & Popover Toggles */}
+                  <div className="order-1 sm:order-2 ml-auto flex items-center gap-1 shrink-0">
+                    {/* Agrou Parchment Deduction Notebook Toggle [N] */}
+                    <button
+                      type="button"
+                      data-testid="toggle-notebook-btn"
+                      aria-label={t.notebookBtn} title={t.notebookBtn}
+                      onClick={() => {
+                        sound.playCardFlip();
+                        toggleNotebookPanel();
+                      }}
+                      className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                        isNotebookOpen
+                          ? 'bg-[#e8c682] border-[#f6e2b4] text-[#2c1a0d]'
+                          : 'bg-[#362417] border-[#785334] text-[#f2d08f] hover:bg-[#493120]'
+                      }`}
+                    >
+                      <BookMarked className="w-4 h-4" />
+                    </button>
+
+                    {phase !== 'night' && me.isAlive && (
+                      <button
+                        type="button"
+                        data-testid="toggle-props-popover-btn"
+                        aria-label={t.emotesAndProps} title={t.emotesAndProps}
+                        onClick={() => toggleToolPopoverPanel('props')}
+                        className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                          activeToolPopover === 'props' || activePropTool
+                            ? 'bg-[#b84b10] hover:bg-[#9e3f0c] border-[#ffc389] text-white'
+                            : 'bg-[#362417] border-[#69482e] text-[#f3ca82] hover:bg-[#493120]'
+                        }`}
+                      >
+                        <span>🎭</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="toggle-voice-popover-btn"
+                      aria-label={
+                        !me.isAlive
+                          ? lang === 'vi'
+                            ? 'Kênh Voice Hồn Ma'
+                            : 'Ghost Voice Channel'
+                          : t.voiceBtn
+                      }
+                      onClick={() => toggleToolPopoverPanel('voice')}
+                      className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                        !me.isAlive
+                          ? activeToolPopover === 'voice' || isMicOn
+                            ? 'bg-cyan-700 border-cyan-300 text-white'
+                            : 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c]'
+                          : activeToolPopover === 'voice' ||
+                            (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId))
+                          ? 'bg-emerald-700 border-emerald-400 text-white'
+                          : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
+                      }`}
+                    >
+                      <Mic className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={t.drawerChatTitle} title={t.drawerChatTitle}
+                      onClick={() => toggleDrawerPanel('chat')}
+                      className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                        activeDrawer === 'chat'
+                          ? 'bg-[#b33228] border-[#f4a296] text-white'
+                          : 'bg-[#302016] border-[#61422a] text-[#efe0c4] hover:bg-[#422c1e]'
+                      }`}
+                    >
+                      <MessageSquare className="w-4 h-4 text-[#f2955e]" />
+                      {messages.length > 0 && (
+                        <span className="px-1 rounded-full bg-[#1b120b]/70 text-[9px] font-mono">
+                          {messages.length > 99 ? '99+' : messages.length}
+                        </span>
+                      )}
+                    </button>
+
+                    {gameMode === 'gm' && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={t.drawerGMTitle} title={t.drawerGMTitle}
+                          onClick={() => toggleDrawerPanel('gm')}
+                          className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                            activeDrawer === 'gm'
+                              ? 'bg-[#d9842c] border-[#f7cf86] text-[#211308]'
+                              : 'bg-[#302016] border-[#61422a] text-[#f2be6b] hover:bg-[#422c1e]'
+                          }`}
+                        >
+                          <Shield className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={t.drawerCardsTitle} title={t.drawerCardsTitle}
+                          onClick={() => toggleDrawerPanel('cards')}
+                          className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                            activeDrawer === 'cards'
+                              ? 'bg-purple-700 border-purple-400 text-white'
+                              : 'bg-[#302016] border-[#61422a] text-purple-300 hover:bg-[#422c1e]'
+                          }`}
+                        >
+                          <Smartphone className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+
+                  </div>
                 </div>
               </div>
               </div>

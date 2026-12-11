@@ -166,7 +166,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               title={`${t.mayorBadge}: ${mayorName}`}
             >
               <Crown className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
-              <span className="max-w-[70px] truncate font-extrabold">{mayorName}</span>
             </span>
           )}
         </div>
@@ -187,7 +186,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           title={myRole.name[lang]}
         >
           <Eye className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
-          <span className="max-w-[92px] sm:max-w-none truncate">{myRole.name[lang]}</span>
+          <span className="hidden sm:inline max-w-[92px] sm:max-w-none truncate">{myRole.name[lang]}</span>
           {myRole.id === 'elder' && !isDead && typeof myElderLives === 'number' && (
             <span
               data-testid="hud-elder-lives-badge"

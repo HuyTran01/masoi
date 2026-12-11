@@ -172,8 +172,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 text-[10px] font-mono font-bold text-cyan-200 whitespace-nowrap">
-              🌙 {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps} · ⏳{' '}
-              {Math.round(timerSeconds)}s
+              🌙 {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
             </span>
             {canAdvanceBotStep && (
               <button
@@ -260,9 +259,6 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         </span>
         <span className="truncate font-extrabold text-[#fff8ed]">
           {ROLES[currentNightStep.roleId].name[lang]}
-        </span>
-        <span className="text-[10px] font-mono font-bold text-[#fde7c3] shrink-0">
-          ⏳ {Math.round(timerSeconds)}s
         </span>
         {canAdvanceBotStep && (
           <button
@@ -373,14 +369,6 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           <span className="text-xs sm:text-sm font-black text-[#fde7c3] truncate">
             {myRole.name[lang]}
           </span>
-          <span
-            data-testid="role-console-timer-status"
-            className={`text-[11px] font-mono font-bold shrink-0 ${
-              timerSeconds === 0 ? 'text-[#fde047]' : 'text-[#86efac]'
-            }`}
-          >
-            {timerSeconds === 0 ? '⏳ 0s' : `${Math.round(timerSeconds)}s`}
-          </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -451,7 +439,10 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
       )}
 
       {/* Clear 1-Line Instruction */}
-      <p className="text-[11px] text-[#e6d5b8] leading-snug">
+      <p
+        className="text-[11px] text-[#e6d5b8] leading-snug line-clamp-2"
+        title={currentNightStep.playerInstruction[lang]}
+      >
         {currentNightStep.playerInstruction[lang]}
       </p>
 
