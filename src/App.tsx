@@ -36,6 +36,7 @@ import {
   Plus,
   Minus,
   Crosshair,
+  UserRound,
   View,
   RotateCcw,
   RotateCw,
@@ -6368,12 +6369,12 @@ export default function App() {
               <div
                 data-testid="role-callout-toast"
                 aria-live="polite"
-                className="pointer-events-none px-3 py-1 rounded-full bg-[#1a110a]/92 border border-[#e89c3e]/75 text-[10px] sm:text-[11px] font-bold text-[#fde7c3] shadow-lg max-w-[92vw] flex items-center gap-1.5"
+                className="pointer-events-none px-3 py-1.5 rounded-2xl bg-[#1a110a]/92 border border-[#e89c3e]/75 text-[10px] sm:text-[11px] font-bold text-[#fde7c3] shadow-lg max-w-[92vw] sm:max-w-md flex items-start gap-1.5"
               >
                 <span className="text-[#f5b82e] font-extrabold shrink-0">
                   {ROLES[roleCalloutToast.roleId].name[lang]}:
                 </span>
-                <span className="truncate">{roleCalloutToast.quote}</span>
+                <span className="line-clamp-2">{roleCalloutToast.quote}</span>
               </div>
             )}
 
@@ -6645,7 +6646,7 @@ export default function App() {
               onClick={() => setIsDockCollapsed(!isDockCollapsed)}
               aria-label={isDockCollapsed ? t.expandDock : t.collapseDock}
               title={isDockCollapsed ? t.expandDock : t.collapseDock}
-              className="px-4 py-0.5 rounded-t-xl bg-[#261a12]/95 border-t border-x border-[#6a4a2f] text-[9px] sm:text-[10px] font-bold text-[#f2be6b] flex items-center gap-1 cursor-pointer"
+              className="min-h-[32px] px-6 py-0.5 rounded-t-xl bg-[#261a12]/95 border-t border-x border-[#6a4a2f] text-[9px] sm:text-[10px] font-bold text-[#f2be6b] flex items-center gap-1 cursor-pointer"
             >
               {isDockCollapsed && !showOnboardingTour ? (
                 <>
@@ -6862,7 +6863,7 @@ export default function App() {
                         <div className="min-w-0 flex-1 overflow-hidden">
                           <div className="text-[9px] sm:text-[11px] font-bold flex items-center gap-0.5 sm:gap-1 min-w-0">
                             <span className="text-[#f2be6b] font-mono shrink-0">#{idx + 1}</span>
-                            <span className="hidden sm:inline truncate min-w-0 flex-1">{p.name}</span>
+                            <span className="hidden sm:block line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1">{p.name}</span>
                             {isMayorSeat && (
                               <span
                                 className="inline-flex items-center text-[#f7cb66] shrink-0"
@@ -6920,7 +6921,7 @@ export default function App() {
                             )}
                           </div>
                           {!me.isAlive && (
-                            <div className="text-[8px] font-mono text-[#d4bea1] leading-tight truncate">
+                            <div className="hidden sm:block text-[8px] font-mono text-[#d4bea1] leading-tight line-clamp-1">
                               {ROLES[p.roleId].name[lang]}
                             </div>
                           )}
@@ -7337,7 +7338,7 @@ export default function App() {
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
-      {shellState === 'paused' && activeDrawer === 'none' && (
+      {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
         <div
           role="dialog"
           aria-modal="true"
@@ -7348,7 +7349,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-5 sm:p-6 text-center space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl"
           >
             <h3 className="text-xl sm:text-2xl font-black text-amber-200 tracking-wide">
               {t.pauseTitle}
@@ -7390,123 +7391,135 @@ export default function App() {
               </div>
             </div>
 
-            {/* In-Game Language, Audio & Camera Quick Controls */}
-            <div className="flex items-center justify-between gap-2 bg-[#070a14] border border-slate-800 rounded-xl p-2.5">
-              <select
-                value={lang}
-                onChange={(e) => handleChangeLanguage(e.target.value as Language)}
-                aria-label="Language"
-                className="bg-slate-900 border border-slate-700 text-xs font-bold rounded-lg px-2.5 py-1.5 text-amber-100 cursor-pointer"
-              >
-                <option value="vi">🇻🇳 Tiếng Việt</option>
-                <option value="en">🇬🇧 English</option>
-              </select>
+            {(() => {
+              const card =
+                'min-h-[48px] sm:min-h-[52px] rounded-xl border flex flex-col items-center justify-center gap-1 text-[11px] font-bold leading-tight text-center px-1 cursor-pointer transition-colors';
+              const idle = 'bg-slate-900 border-slate-700 text-slate-200 hover:border-amber-400';
+              const head = (vi: string, en: string) => (
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 text-left">
+                  {tr(lang, { vi, en })}
+                </div>
+              );
+              const onOff = (muted: boolean) =>
+                muted ? tr(lang, { vi: 'Tắt', en: 'Off' }) : tr(lang, { vi: 'Bật', en: 'On' });
+              return (
+                <>
+                  <section className="space-y-1.5">
+                    {head('Góc nhìn', 'View')}
+                    <div className="grid grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        data-testid="pause-toggle-fpv-btn"
+                        title={t.firstPersonShort}
+                        aria-pressed={cameraPreset === 'first_person'}
+                        onClick={handleToggleFirstPerson}
+                        className={`${card} ${cameraPreset === 'first_person' ? 'bg-emerald-600 border-emerald-300 text-white' : idle}`}
+                      >
+                        <View className="w-4 h-4" />
+                        <span>{tr(lang, { vi: 'Góc 1', en: 'First' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="pause-toggle-tpv-btn"
+                        title={t.behindCamBtn}
+                        aria-pressed={cameraPreset === 'third_person'}
+                        onClick={handleToggleThirdPerson}
+                        className={`${card} ${cameraPreset === 'third_person' ? 'bg-amber-600 border-amber-300 text-white' : idle}`}
+                      >
+                        <UserRound className="w-4 h-4" />
+                        <span>{tr(lang, { vi: 'Sau lưng', en: 'Behind' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="switch-camera-preset-btn"
+                        title={t.switchCamera}
+                        onClick={() => setCameraPreset((prev) => getNextCameraPreset(prev))}
+                        className={`${card} ${idle}`}
+                      >
+                        <Camera className="w-4 h-4" />
+                        <span>{tr(lang, { vi: 'Đổi cam', en: 'Camera' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="toggle-freelook-btn"
+                        title={t.freeLookTooltip}
+                        aria-pressed={freeLook360}
+                        onClick={handleToggleFreeLook}
+                        className={`${card} ${freeLook360 ? 'bg-sky-700 border-sky-300 text-white' : idle}`}
+                      >
+                        <Compass className="w-4 h-4" />
+                        <span>360°</span>
+                      </button>
+                    </div>
+                  </section>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="pause-toggle-fpv-btn"
-                  onClick={handleToggleFirstPerson}
-                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1 cursor-pointer ${
-                    cameraPreset === 'first_person'
-                      ? 'bg-emerald-600 border-emerald-300 text-white'
-                      : 'bg-slate-900 border-slate-700 text-emerald-300'
-                  }`}
-                >
-                  <View className="w-3.5 h-3.5" />
-                  <span>{t.firstPersonShort}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="pause-toggle-tpv-btn"
-                  onClick={handleToggleThirdPerson}
-                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1 cursor-pointer ${
-                    cameraPreset === 'third_person'
-                      ? 'bg-amber-600 border-amber-300 text-white'
-                      : 'bg-slate-900 border-slate-700 text-amber-300'
-                  }`}
-                >
-                  <span>{t.behindCamBtn}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="switch-camera-preset-btn"
-                  onClick={() => {
-                    setCameraPreset((prev) => getNextCameraPreset(prev));
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{t.switchCamera}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={t.toggleSound}
-                  aria-pressed={isMuted}
-                  onClick={() => {
-                    const m = sound.toggleMute();
-                    setIsMuted(m);
-                  }}
-                  className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 cursor-pointer"
-                >
-                  {isMuted ? (
-                    <VolumeX className="w-4 h-4 text-slate-400" />
-                  ) : (
-                    <Volume2 className="w-4 h-4 text-emerald-400" />
-                  )}
-                </button>
-              </div>
-            </div>
+                  <section className="space-y-1.5">
+                    {head('Công cụ', 'Tools')}
+                    <div className="grid grid-cols-4 gap-2">
+                      {[
+                        { id: 'open-onboarding-tour-btn', icon: '❓', label: tr(lang, { vi: 'Hướng dẫn', en: 'Guide' }), run: () => setShowOnboardingTour(true) },
+                        { id: 'pause-open-rules-btn', icon: '📖', label: tr(lang, { vi: 'Luật', en: 'Rules' }), run: () => setActiveDrawer('encyclopedia') },
+                        { id: 'pause-open-leaderboard-btn', icon: '🏆', label: tr(lang, { vi: 'BXH', en: 'Ranks' }), run: () => setActiveDrawer('leaderboard') },
+                        { id: 'pause-open-history-btn', icon: '📜', label: tr(lang, { vi: 'Lịch sử', en: 'History' }), run: () => setActiveDrawer('history') },
+                      ].map((b) => (
+                        <button key={b.id} type="button" data-testid={b.id} onClick={b.run} className={`${card} ${idle}`}>
+                          <span aria-hidden>{b.icon}</span>
+                          <span>{b.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
 
-            {/* Tools moved out of the HUD: guide, rules, leaderboard, history, 360° look, timer */}
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {[
-                { id: 'open-onboarding-tour-btn', icon: '❓', label: t.openGuide, run: () => { setShellState('playing'); setShowOnboardingTour(true); } },
-                { id: 'pause-open-rules-btn', icon: '📖', label: t.rulesShort, run: () => setActiveDrawer('encyclopedia') },
-                { id: 'pause-open-leaderboard-btn', icon: '🏆', label: t.leaderboardShort, run: () => setActiveDrawer('leaderboard') },
-                { id: 'pause-open-history-btn', icon: '📜', label: t.historyShort, run: () => setActiveDrawer('history') },
-              ].map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  data-testid={b.id}
-                  onClick={b.run}
-                  className="min-h-[44px] px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400 text-xs font-bold text-amber-100 flex flex-col items-center justify-center gap-0.5 cursor-pointer"
-                >
-                  <span aria-hidden>{b.icon}</span>
-                  <span className="text-center leading-tight max-w-full">{b.label.replace(/\s*\[[A-Z]\]/g, '')}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                data-testid="toggle-freelook-btn"
-                aria-pressed={freeLook360}
-                title={t.freeLookTooltip}
-                onClick={handleToggleFreeLook}
-                className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                  freeLook360
-                    ? 'bg-sky-700 border-sky-300 text-white'
-                    : 'bg-slate-900 border-slate-700 text-sky-300 hover:border-sky-400'
-                }`}
-              >
-                <span aria-hidden>🧭</span>
-                <span className="text-center leading-tight max-w-full">{t.freeLook360}</span>
-              </button>
-              {gameMode !== 'online' &&
-                ([-10, 15] as const).map((delta) => (
-                  <button
-                    key={delta}
-                    type="button"
-                    data-testid={delta < 0 ? 'hud-timer-minus-10' : 'hud-timer-plus-15'}
-                    title={`${t.phaseTimers} ${delta > 0 ? '+' : ''}${delta}s`}
-                    onClick={() => setTimerSeconds((v) => Math.max(0, Math.min(600, v + delta)))}
-                    className="min-h-[44px] px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400 text-xs font-mono font-bold text-amber-100 cursor-pointer"
-                  >
-                    ⏱ {delta > 0 ? '+' : ''}
-                    {delta}s
-                  </button>
-                ))}
-            </div>
+                  <section className="space-y-1.5">
+                    {head('Âm thanh', 'Sound')}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        data-testid="pause-toggle-bgm-btn"
+                        title={t.bgmToggleLabel}
+                        aria-pressed={isBgmMuted}
+                        onClick={() => {
+                          const m = sound.toggleBgmMute();
+                          setIsBgmMuted(m);
+                        }}
+                        className={`${card} ${isBgmMuted ? 'bg-slate-900 border-slate-700 text-slate-400' : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'}`}
+                      >
+                        <span>🎵 {tr(lang, { vi: 'Nhạc nền', en: 'Music' })}</span>
+                        <span className="text-[10px] opacity-80">{onOff(isBgmMuted)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="pause-toggle-sfx-btn"
+                        title={t.sfxToggleLabel}
+                        aria-pressed={isSfxMuted}
+                        onClick={() => {
+                          const m = sound.toggleSfxMute();
+                          setIsSfxMuted(m);
+                        }}
+                        className={`${card} ${isSfxMuted ? 'bg-slate-900 border-slate-700 text-slate-400' : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'}`}
+                      >
+                        <span>🔊 {tr(lang, { vi: 'Hiệu ứng', en: 'Effects' })}</span>
+                        <span className="text-[10px] opacity-80">{onOff(isSfxMuted)}</span>
+                      </button>
+                    </div>
+                  </section>
+
+                  <section className="space-y-1.5">
+                    {head('Ngôn ngữ', 'Language')}
+                    <select
+                      value={lang}
+                      onChange={(e) => handleChangeLanguage(e.target.value as Language)}
+                      aria-label="Language"
+                      className="w-full min-h-[40px] bg-slate-900 border border-slate-700 text-xs font-bold rounded-xl px-3 text-amber-100 cursor-pointer"
+                    >
+                      <option value="vi">🇻🇳 Tiếng Việt</option>
+                      <option value="en">🇬🇧 English</option>
+                    </select>
+                  </section>
+                </>
+              );
+            })()}
+
             <p className="hidden md:block text-[10px] text-slate-400 leading-snug">
               {tr(lang, {
                 vi: 'WASD đi · Kéo chuột xoay · Shift chạy · Space nhảy · X về ghế · V/B góc nhìn · N sổ tay · H thu gọn · M âm thanh',
@@ -7514,53 +7527,28 @@ export default function App() {
               })}
             </p>
 
-            {/* Independent Audio Channel Controls (BGM & Ambience vs SFX & Voice) */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                data-testid="pause-toggle-bgm-btn"
-                aria-pressed={isBgmMuted}
-                onClick={() => {
-                  const m = sound.toggleBgmMute();
-                  setIsBgmMuted(m);
-                }}
-                className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  isBgmMuted
-                    ? 'bg-slate-900 border-slate-700 text-slate-400'
-                    : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200 hover:bg-emerald-900/70'
-                }`}
-              >
-                <span>🎵</span>
-                <span className="text-center leading-tight">
-                  {`${t.bgmToggleLabel}: ${isBgmMuted ? t.offLabel : t.onLabel}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                data-testid="pause-toggle-sfx-btn"
-                aria-pressed={isSfxMuted}
-                onClick={() => {
-                  const m = sound.toggleSfxMute();
-                  setIsSfxMuted(m);
-                }}
-                className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  isSfxMuted
-                    ? 'bg-slate-900 border-slate-700 text-slate-400'
-                    : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200 hover:bg-emerald-900/70'
-                }`}
-              >
-                <span>🔊</span>
-                <span className="text-center leading-tight">
-                  {`${t.sfxToggleLabel}: ${isSfxMuted ? t.offLabel : t.onLabel}`}
-                </span>
-              </button>
-            </div>
-
             {/* Phase Timers inside Pause Modal (Local AI Practice only) */}
             {gameMode !== 'online' && (
             <div className="bg-[#070a14] border border-slate-800 rounded-xl p-3 text-left space-y-2">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
-                ⏱️ {t.phaseWaitTimersSec}
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                  ⏱️ {t.phaseWaitTimersSec}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {([-10, 15] as const).map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      data-testid={delta < 0 ? 'hud-timer-minus-10' : 'hud-timer-plus-15'}
+                      title={`${t.phaseTimers} ${delta > 0 ? '+' : ''}${delta}s`}
+                      onClick={() => setTimerSeconds((v) => Math.max(0, Math.min(600, v + delta)))}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-[11px] font-mono font-bold text-amber-100 cursor-pointer"
+                    >
+                      {delta > 0 ? '+' : ''}
+                      {delta}s
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>

@@ -80,13 +80,13 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0">
             <span className="px-1.5 py-0.5 rounded bg-[#b84b10] text-white font-black text-[10px] uppercase shrink-0">
               ☀️ {t.dayDiscussTitle(round)}
             </span>
             <span
               data-testid="day-morning-summary-text"
-              className={`text-[11px] font-extrabold line-clamp-2 ${
+              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-2 ${
                 hasDeathInSummary ? 'text-[#fecaca]' : 'text-[#d1fae5]'
               }`}
             >
@@ -174,7 +174,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         className="pointer-events-auto w-full max-w-lg agrou-wood-panel !border-2 !border-[#dc4c3e] rounded-2xl px-3 py-2 space-y-1.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0">
             <span className="px-1.5 py-0.5 rounded bg-[#b83227] text-white font-black text-[10px] uppercase shrink-0">
               ⚖️ {t.voteAction}
             </span>

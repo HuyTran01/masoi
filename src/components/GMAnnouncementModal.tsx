@@ -51,7 +51,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       }}
     >
       <div
-        className={`w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl agrou-wood-panel p-4 sm:p-6 space-y-3.5 ${
+        className={`w-full max-w-lg max-h-[88vh] flex flex-col rounded-3xl agrou-wood-panel p-4 sm:p-6 gap-3 ${
           isDawn
             ? hasVictims
               ? '!border-2 !border-[#dc4c3e]'
@@ -59,6 +59,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             : '!border-2 !border-[#a78bfa]'
         }`}
       >
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5">
         {/* Top GM Header & Replay Voice */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -83,7 +84,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             </div>
             <div className="min-w-0">
               <span
-                className={`text-[10px] font-sans font-extrabold uppercase tracking-wider block truncate ${
+                className={`text-[10px] font-sans font-extrabold uppercase tracking-wider block line-clamp-2 break-words ${
                   isDawn
                     ? hasVictims
                       ? 'text-[#fca5a5]'
@@ -161,12 +162,12 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
                     {v.avatar}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs sm:text-sm font-black text-[#fff1f0] truncate">
+                    <div className="text-xs sm:text-sm font-black text-[#fff1f0] break-words">
                       <span className="text-[#f5b82e] font-mono mr-1">#{v.seatNumber}</span>
                       <span>{v.name}</span>
                     </div>
                     {v.tag && (
-                      <div className="text-[10px] font-bold text-[#fca5a5] truncate">
+                      <div className="text-[10px] font-bold text-[#fca5a5] break-words">
                         {v.tag}
                       </div>
                     )}
@@ -231,9 +232,9 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 font-bold">
-                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                      <span className="flex items-center gap-1.5 min-w-0">
                         <span>{isAbstainRow ? '🔥' : entry.avatar}</span>
-                        <span className="truncate">
+                        <span className="break-words">
                           {!isAbstainRow && entry.seatNumber > 0 && (
                             <span className="text-[#f5b82e] font-mono mr-0.5">
                               #{entry.seatNumber}
@@ -313,8 +314,10 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           </div>
         )}
 
-        {/* Footer: Survivor Counter + Single Primary CTA */}
-        <div className="sticky bottom-0 -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 px-4 sm:px-6 py-3 rounded-b-3xl bg-[#1b120b]/95 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+        </div>
+
+        {/* Footer: Survivor Counter + Single Primary CTA (not sticky, never covers text) */}
+        <div className="shrink-0 border-t border-[#5e422b] pt-3 flex flex-row items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-[#e6d5b8]">
             <Users className="w-4 h-4 text-[#6ee7b7] shrink-0" />
             <span>
@@ -326,7 +329,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             type="button"
             data-testid="gm-announcement-continue-btn"
             onClick={onContinue}
-            className={`w-full sm:w-auto px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm shadow-lg cursor-pointer transition-colors ${
+            className={`px-4 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm shadow-lg cursor-pointer transition-colors ${
               isDawn
                 ? 'bg-[#b84b10] hover:bg-[#9e3f0c] border border-[#fbc266] text-white'
                 : 'bg-[#5b3ea6] hover:bg-[#6d4dc2] border border-[#c4b5fd] text-white'

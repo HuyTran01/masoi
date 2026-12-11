@@ -550,7 +550,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 {!isUserAlive ? vt.antiCheatGhostTag : vt.antiCheatEncryptedTag}
               </span>
             </div>
-            <p className="text-[11px] text-slate-300 truncate mt-0.5">
+            <p className="text-[11px] text-slate-300 line-clamp-2 mt-0.5">
               {liveTranscript
                 ? `🎙️ ${liveTranscript}`
                 : speakerNames.length > 0

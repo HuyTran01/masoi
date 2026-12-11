@@ -4593,6 +4593,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
         for (const item of projectedLabels) {
           item.el.style.display = 'flex';
+          // keep nameplates fully on-screen (offsetWidth is read after display is set)
+          const halfW = (item.el.offsetWidth * item.scale) / 2 + 4;
+          item.sx = Math.max(halfW, Math.min(cW - halfW, item.sx));
           item.el.style.zIndex = String(item.priority > 0 ? 30 : Math.max(1, Math.round((1 - item.depth) * 20)));
           item.el.style.transform =
             item.scale < 0.99
@@ -4873,7 +4876,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
                 <div className="flex items-center gap-0.5 sm:gap-1 text-[9px] sm:text-[11px] font-bold whitespace-nowrap leading-tight">
                   {isMayor && <span title="Mayor">👑</span>}
                   <span className="text-[#f5b82e] font-mono">#{idx + 1}</span>
-                  <span className="max-w-[66px] sm:max-w-none truncate">{p.name}</span>
+                  <span className="max-w-[120px] sm:max-w-none truncate">{p.name}</span>
                   {isMe && <span className="text-[#7dd3fc] hidden sm:inline">{t.youSuffix}</span>}
                   {isSpeaking && <span className="text-[#4ade80]">🔊</span>}
                 </div>
