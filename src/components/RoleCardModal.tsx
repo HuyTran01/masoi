@@ -152,12 +152,12 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       aria-labelledby="role-card-modal-title"
       data-testid="role-card-modal"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto"
       style={{ backgroundColor: 'rgba(5, 8, 17, 0.88)' }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-5 shadow-2xl text-slate-100"
+        className="relative m-auto w-full max-w-md bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-5 shadow-2xl text-slate-100"
       >
         {/* Close Button */}
         <button
