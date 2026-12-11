@@ -230,6 +230,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 className="p-1 rounded-lg bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#f5b82e] cursor-pointer"
               >
                 <Megaphone className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline text-[10px] font-bold ml-1">{t.briefing}</span>
               </button>
             )}
 

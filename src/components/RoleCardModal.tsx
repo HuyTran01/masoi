@@ -238,7 +238,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
                   : ct.wakeEveryNight}
               </span>
 
-              <p className="mt-3 text-xs text-slate-200 leading-relaxed text-center px-1">
+              <p className="mt-3 text-xs text-slate-200 leading-relaxed text-center px-1 text-balance">
                 {role.description[lang] || role.description.vi}
               </p>
 

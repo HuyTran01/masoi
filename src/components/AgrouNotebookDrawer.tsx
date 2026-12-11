@@ -152,7 +152,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                       </span>
                       <span className="text-sm">{p.isAlive ? p.avatar : '👻'}</span>
                       <span
-                        className={`text-xs font-extrabold truncate ${
+                        className={`text-xs font-extrabold line-clamp-2 break-words ${
                           !p.isAlive ? 'line-through text-[#786552]' : 'text-[#2b1a0e]'
                         }`}
                       >

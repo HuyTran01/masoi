@@ -77,7 +77,7 @@ const VOICE_I18N: Record<
     speakNowBtn: '💬 Thoại Nhanh',
     ghostSpeakBtn: '👻 Nói Hồn Ma',
     speakingPrefix: 'Đang nói:',
-    listeningIdle: 'Mic voice & nút Thoại Nhanh (gửi câu mẫu vào chat)...',
+    listeningIdle: 'Mic voice & nút Thoại Nhanh (gửi câu mẫu vào chat)',
     ghostIdle: 'Kênh thoại riêng cho Hồn Ma — người sống hoàn toàn không nghe được!',
     antiCheatGhostTag: 'Chỉ Hồn Ma nghe',
     antiCheatEncryptedTag: 'Chống Gian Lận',
@@ -96,7 +96,7 @@ const VOICE_I18N: Record<
     ],
     sampleQuotesGhost: [
       'Hồn ma tụi mình tâm sự riêng ở đây cho đỡ chán nhé!',
-      'Tiếc quá đêm qua Bảo Vệ đỡ trượt mất rồi...',
+      'Tiếc quá, đêm qua mất thêm một người nữa...',
     ],
     userQuickLines: [
       'Mọi người bình tĩnh nghe tôi phân tích logic vòng này!',
@@ -360,7 +360,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         {isVoiceHttpUnavailable && (
           <div
             data-testid="voice-http-notice"
-            className="px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/50 text-[10px] font-bold text-amber-200 max-w-[94vw] truncate"
+            className="px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/50 text-[10px] font-bold text-amber-200 max-w-[94vw] line-clamp-2"
           >
             {t.voiceHttpUnavailable}
           </div>
@@ -385,7 +385,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                   : ''
               }`}
             />
-            <span className="max-w-[130px] sm:max-w-none truncate">
+            <span className="break-words">
               {channelInfo.label} {peerCountLabel}
             </span>
           </span>
@@ -418,7 +418,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </div>
 
           <span
-            className={`text-[9px] sm:text-[10px] text-slate-200 font-semibold truncate max-w-[110px] sm:max-w-[240px] ${
+            className={`text-[9px] sm:text-[10px] text-slate-200 font-semibold line-clamp-2 break-words max-w-[180px] sm:max-w-[320px] ${
               !liveTranscript && speakerNames.length === 0 ? 'hidden md:inline' : ''
             }`}
           >

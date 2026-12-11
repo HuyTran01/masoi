@@ -353,8 +353,9 @@ export class RealtimeRoomManager {
         if (room.chatMessages.some((m) => m.id === msg.id)) return;
         room.chatMessages.push({
           ...msg,
-          text: String(msg.text || '').slice(0, 400),
-          textEn: msg.textEn ? String(msg.textEn).slice(0, 400) : undefined,
+          // system summaries (vote tally) are longer than player chat; players still capped at 400 in sendChat
+          text: String(msg.text || '').slice(0, msg.isSystem ? 1500 : 400),
+          textEn: msg.textEn ? String(msg.textEn).slice(0, msg.isSystem ? 1500 : 400) : undefined,
           isGhost: Boolean(msg.isGhost),
           isSystem: Boolean(msg.isSystem),
         });

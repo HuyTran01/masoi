@@ -4515,7 +4515,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         lastLabelSync = nowMs;
         const cW = container.clientWidth;
         const cH = container.clientHeight;
-        const isDenseCircle = activePlayers.length >= 14;
+        const isDenseCircle = activePlayers.length >= 10;
         const projectedLabels: Array<{
           el: HTMLDivElement;
           sx: number;

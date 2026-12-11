@@ -64,3 +64,16 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Touch ergonomics: every control is at least 36px tall on phones/touch screens (one rule instead of per-button sizes). */
+@media (max-width: 639px), (pointer: coarse) {
+  button,
+  summary,
+  select,
+  [role='button'] {
+    min-height: 36px;
+  }
+  button:has(> svg:only-child) {
+    min-width: 36px;
+  }
+}

@@ -241,7 +241,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         className="w-5 h-5 rounded-full border-2 border-[#f6ebd8]/60 shadow-inner"
                         style={{ backgroundColor: swatch.cssHex }}
                       />
-                      <span className="text-[9px] font-bold text-[#e8d5b9] truncate max-w-full">
+                      <span className="text-[9px] font-bold text-[#e8d5b9] line-clamp-2 max-w-full">
                         {swatch.label[lang]}
                       </span>
                     </button>

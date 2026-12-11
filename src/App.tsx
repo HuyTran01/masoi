@@ -5726,7 +5726,7 @@ export default function App() {
             aria-modal="true"
             aria-label={t.drawerRulesTitle}
             onClick={() => setActiveDrawer('none')}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+            className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5"
             style={{ backgroundColor: 'rgba(5, 8, 17, 0.88)' }}
           >
             <div
@@ -5915,7 +5915,10 @@ export default function App() {
                     data-testid="blindfold-wake-guidance"
                     className="text-[10px] sm:text-[11px] text-[#d6be9c] leading-snug"
                   >
-                    {myWakeGuidance.headline} · {t.blindfoldEmbersSub}
+                    {myNightStepIdx !== -1 && myNightStepIdx < nightStepIndex
+                      ? tr(lang, { vi: '✅ Lượt của bạn đã xong', en: '✅ Your turn is done' })
+                      : myWakeGuidance.headline}{' '}
+                    · {t.blindfoldEmbersSub}
                   </div>
                 </div>
               </div>
@@ -5929,7 +5932,7 @@ export default function App() {
 
             {currentNightStep && (
               <div className="flex flex-wrap items-center justify-between gap-1.5 bg-[#0a0812]/80 border border-indigo-500/30 rounded-xl px-2.5 py-1.5">
-                <p className="text-[10px] sm:text-[11px] text-indigo-200 leading-snug max-w-full">
+                <p className="text-[10px] sm:text-[11px] text-indigo-200 leading-snug max-w-full line-clamp-3">
                   <em>{stripMarkdownAsterisks(currentNightStep.gmNarration[lang])}</em>
                 </p>
                 <div className="flex flex-wrap items-center gap-1">
@@ -6401,7 +6404,6 @@ export default function App() {
                 data-testid="ghost-locked-banner"
                 className="pointer-events-none px-2.5 py-0.5 rounded-full bg-cyan-950/95 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 flex items-center gap-1.5 shadow-lg max-w-[94vw]"
               >
-                <Ghost className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 <span className="truncate">{t.ghostFloatingBadge}</span>
               </div>
             )}
@@ -6844,7 +6846,7 @@ export default function App() {
                           handleTogglePlayerSuspectTag(p.id);
                         }}
                         className={`${
-                          players.length < 10 ? 'flex-1 min-w-[40px]' : 'shrink-0 min-w-[72px]'
+                          'flex-1 min-w-[40px]'
                         } min-h-[40px] px-1 py-1 sm:px-1.5 rounded-lg sm:rounded-xl border text-left transition-all flex items-center justify-center sm:justify-start gap-1 sm:gap-1.5 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
@@ -6883,7 +6885,7 @@ export default function App() {
                         <div className="min-w-0 flex-1 overflow-hidden">
                           <div className="text-[9px] sm:text-[11px] font-bold flex items-center gap-0.5 sm:gap-1 min-w-0">
                             <span className="text-[#f2be6b] font-mono shrink-0">#{idx + 1}</span>
-                            <span className="hidden sm:block line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1">{p.name}</span>
+                            <span className={`hidden ${players.length > 9 ? 'xl:block' : 'sm:block'} line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1`}>{p.name}</span>
                             {isMayorSeat && (
                               <span
                                 className="inline-flex items-center text-[#f7cb66] shrink-0"
@@ -7283,9 +7285,9 @@ export default function App() {
                               ? '🌙 Ban đêm tắt chat công khai...'
                               : '🌙 Public chat locked at night...'
                             : isChatInputLocked
-                            ? t.deadChatLockedBanner
+                            ? tr(lang, { vi: '👻 Hồn ma: chat ở Khu Vực Ma', en: '👻 Ghost: chat in the Ghost channel' })
                             : !me.isAlive
-                            ? t.ghostChatIsolatedBanner
+                            ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
                             : t.chatPlaceholder
                         }
                         className={`flex-1 bg-[#070a14] border rounded-xl px-3 py-2 text-xs focus:outline-none ${
@@ -7369,13 +7371,13 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl"
+            className="w-full max-w-md md:max-w-3xl max-h-[92vh] overflow-y-auto bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-4 sm:p-5 text-center space-y-3 md:space-y-0 md:grid md:grid-cols-2 md:gap-3 shadow-2xl"
           >
-            <h3 className="text-xl sm:text-2xl font-black text-amber-200 tracking-wide">
+            <h3 className="md:col-span-2 text-xl sm:text-2xl font-black text-amber-200 tracking-wide">
               {t.pauseTitle}
             </h3>
 
-            <div className="grid grid-cols-3 gap-2 bg-[#070a14] border border-slate-800 rounded-xl p-3">
+            <div className="md:col-span-2 grid grid-cols-3 gap-2 bg-[#070a14] border border-slate-800 rounded-xl p-3">
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">
                   {t.roundStat}
@@ -7423,7 +7425,7 @@ export default function App() {
               const onOff = (muted: boolean) =>
                 muted ? tr(lang, { vi: 'Tắt', en: 'Off' }) : tr(lang, { vi: 'Bật', en: 'On' });
               return (
-                <>
+                <div className="space-y-3">
                   <section className="space-y-1.5">
                     {head('Góc nhìn', 'View')}
                     <div className="grid grid-cols-4 gap-2">
@@ -7536,9 +7538,11 @@ export default function App() {
                       <option value="en">🇬🇧 English</option>
                     </select>
                   </section>
-                </>
+                </div>
               );
             })()}
+
+            <div className="space-y-3">
 
             <p className="hidden md:block text-[10px] text-slate-400 leading-snug">
               {tr(lang, {
@@ -7675,6 +7679,7 @@ export default function App() {
               >
                 {t.backToTitleBtn}
               </button>
+            </div>
             </div>
           </div>
         </div>

@@ -459,7 +459,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     witchHealActive: 'Đã bật Cứu nạn nhân',
     witchHealBtn: (name) => `Cứu người bị cắn (${name})`,
     witchOutPoison: 'Đã dùng Bình Độc',
-    witchPoisonHint: 'Click nhân vật 3D để quăng Bình Độc',
+    witchPoisonHint: 'Chạm nhân vật 3D hoặc ghế để quăng Bình Độc',
     funPropsLabel: 'Đạo Cụ 3D:',
     propButtons: {
       tomato: '🍅 Cà Chua',
@@ -504,7 +504,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     chatPlaceholder: 'Nhập tin nhắn suy luận...',
     sendBtn: 'Gửi',
     pauseTitle: 'TẠM DỪNG & CÀI ĐẶT',
-    roundStat: 'VÒNG ĐÊM',
+    roundStat: 'VÒNG',
     aliveStat: 'CÒN SỐNG',
     eloStat: 'ELO HIỆN TẠI',
     resumeBtn: 'Tiếp Tục Chơi [Esc / P]',
@@ -655,7 +655,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'BƯỚC 5 / 5 · THANH DƯỚI & DANH SÁCH GHẾ',
         title: 'Sổ Tay, Biểu Cảm, Voice, Chat & Chọn Nhanh',
         description:
-          'Thanh dưới chỉ một hàng: các ghế bên trái (điện thoại chỉ hiện số ghế) và icon bên phải: 📖 Sổ Tay [N], 🎭 Biểu cảm [T] (ban ngày), 🎤 Voice, 💬 Chat.',
+          'Thanh dưới có icon công cụ (📖 Sổ Tay, 🎭 Biểu cảm ban ngày, 🎤 Voice, 💬 Chat) và hàng ghế. Máy tính: một hàng; điện thoại: icon ở hàng trên, ghế (chỉ số ghế) ở hàng dưới.',
         tips: [
           'Chọn mục tiêu hoặc bỏ phiếu bằng cách chạm ghế hoặc chạm nhân vật 3D. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
           'Nhấn [H] hoặc mũi tên giữa để thu gọn thanh dưới.',
@@ -865,7 +865,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     firstPersonShort: '1st Person [V]',
     firstPersonBanner:
       '👁️ FIRST-PERSON VIEW [V]: Drag mouse to look 360° (click 360° for pointer lock) · WASD Move · Space Jump · E/Click Interact',
-    fpvTargetPrompt: (name) => `🎯 Aiming at: ${name} — Press [E] or Click to interact`,
+    fpvTargetPrompt: (name) => `🎯 Aiming at: ${name} — Press [E] or tap to interact`,
     dpadWalkFpv: '1st-Person Walk',
     switchCamera: 'Switch 3D Camera',
     openGuide: 'Open Tutorial',
@@ -930,7 +930,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     chatPlaceholder: 'Type your deduction...',
     sendBtn: 'Send',
     pauseTitle: 'PAUSED & SETTINGS',
-    roundStat: 'NIGHT ROUND',
+    roundStat: 'ROUND',
     aliveStat: 'ALIVE',
     eloStat: 'CURRENT ELO',
     resumeBtn: 'Resume Game [Esc / P]',
@@ -1081,7 +1081,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'STEP 5 / 5 · BOTTOM DOCK & SEAT STRIP',
         title: 'Notebook, Emotes, Voice, Chat & Quick Select',
         description:
-          'The bottom dock is a single row: seats on the left (numbers only on phones) and icons on the right: 📖 Notebook [N], 🎭 Emotes [T] (daytime), 🎤 Voice, 💬 Chat.',
+          'The bottom dock has tool icons (📖 Notebook, 🎭 Emotes by day, 🎤 Voice, 💬 Chat) and the seat row. Desktop: one row; phone: icons on top, seats (numbers only) below.',
         tips: [
           'Target or vote by tapping a seat or a 3D character. Desktop: right-click to tag a suspect.',
           'Press [H] or the center arrow to collapse the dock.',

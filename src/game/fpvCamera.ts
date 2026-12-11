@@ -703,7 +703,7 @@ export function getContextualInteractionPrompt(params: {
       icon: '🪑',
       actionLabel: isVi ? 'Ngồi lại vào ghế của bạn' : 'Sit back on your stool',
       targetName: isVi ? 'Ghế của bạn' : 'Your Stool',
-      detail: isVi ? 'Nhấn [E], [X] hoặc Click để ngồi xuống' : 'Press [E], [X] or Click to sit down',
+      detail: isVi ? 'Nhấn [E], [X] hoặc chạm để ngồi xuống' : 'Press [E], [X] or tap to sit down',
       canInteract: true,
       tone: 'info',
     };
@@ -715,7 +715,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🔥',
         actionLabel: isVi ? 'Bỏ phiếu trắng (Lửa Trại)' : 'Abstain Vote (Campfire)',
         targetName: isVi ? 'Lửa Trại' : 'Campfire',
-        detail: isVi ? 'Nhấn [E] hoặc Click để không treo cổ ai' : 'Press [E] or Click to abstain',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để không treo cổ ai' : 'Press [E] or tap to abstain',
         canInteract: true,
         tone: 'vote',
       };
@@ -749,7 +749,7 @@ export function getContextualInteractionPrompt(params: {
       icon: p.icon,
       actionLabel: `${isVi ? p.vi : p.en} ${target.name}`,
       targetName: target.name,
-      detail: isVi ? 'Nhấn [E] hoặc Click để ném ngay' : 'Press [E] or Click to throw now',
+      detail: isVi ? 'Nhấn [E] hoặc chạm để ném ngay' : 'Press [E] or tap to throw now',
       canInteract: true,
       tone: 'prop',
     };
@@ -771,7 +771,7 @@ export function getContextualInteractionPrompt(params: {
       icon: '⚖️',
       actionLabel: isVi ? `Chỉ tay bỏ phiếu treo cổ ${target.name}` : `Point & Vote to lynch ${target.name}`,
       targetName: target.name,
-      detail: isVi ? 'Nhấn [E] hoặc Click để dồn phiếu' : 'Press [E] or Click to cast your vote',
+      detail: isVi ? 'Nhấn [E] hoặc chạm để dồn phiếu' : 'Press [E] or tap to cast your vote',
       canInteract: true,
       tone: 'vote',
     };
@@ -796,7 +796,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🎯',
         actionLabel: isVi ? `Ghim đạn vào ${target.name}` : `Mark ${target.name} with Hunter bullet`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để ghim (kéo theo nếu bạn chết)' : 'Press [E] or Click to mark target',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để ghim (kéo theo nếu bạn chết)' : 'Press [E] or tap to mark target',
         canInteract: true,
         tone: 'night',
       };
@@ -806,7 +806,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🐺',
         actionLabel: isVi ? `Chọn cắn ${target.name}` : `Mark ${target.name} to bite`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để khóa con mồi' : 'Press [E] or Click to select prey',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để khóa con mồi' : 'Press [E] or tap to select prey',
         canInteract: true,
         tone: 'night',
       };
@@ -816,7 +816,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🔮',
         actionLabel: isVi ? `Soi phe thật của ${target.name}` : `Inspect ${target.name}'s true aura`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để soi vai trò' : 'Press [E] or Click to divine role',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để soi vai trò' : 'Press [E] or tap to divine role',
         canInteract: true,
         tone: 'night',
       };
@@ -826,7 +826,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🛡️',
         actionLabel: isVi ? `Bảo vệ ${target.name} đêm nay` : `Protect ${target.name} tonight`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để dựng khiên' : 'Press [E] or Click to shield target',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để dựng khiên' : 'Press [E] or tap to shield target',
         canInteract: true,
         tone: 'night',
       };
@@ -846,7 +846,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🧪',
         actionLabel: isVi ? `Ném Bình Độc hạ gục ${target.name}` : `Throw Poison Vial at ${target.name}`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để đầu độc' : 'Press [E] or Click to poison target',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để đầu độc' : 'Press [E] or tap to poison target',
         canInteract: true,
         tone: 'night',
       };
@@ -856,7 +856,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '💘',
         actionLabel: isVi ? `Ghép đôi Tình Nhân: ${target.name}` : `Link Lover: ${target.name}`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để chọn ghép đôi' : 'Press [E] or Click to pair lover',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để chọn ghép đôi' : 'Press [E] or tap to pair lover',
         canInteract: true,
         tone: 'night',
       };
@@ -866,7 +866,7 @@ export function getContextualInteractionPrompt(params: {
         icon: '🎭',
         actionLabel: isVi ? `Chọn hình mẫu sao chép: ${target.name}` : `Copy identity of ${target.name}`,
         targetName: target.name,
-        detail: isVi ? 'Nhấn [E] hoặc Click để liên kết Nhân Bản' : 'Press [E] or Click to link target',
+        detail: isVi ? 'Nhấn [E] hoặc chạm để liên kết Nhân Bản' : 'Press [E] or tap to link target',
         canInteract: true,
         tone: 'night',
       };

@@ -311,7 +311,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 {lang === 'vi' ? 'Bạn bè' : 'Friends'}
               </span>
               <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
-                {onlineFriendCount > 0 ? onlineFriendCount : totalOnlineCount > 0 ? totalOnlineCount : 0}
+                {onlineFriendCount}
                 <span className="hidden min-[430px]:inline">{` ${lang === 'vi' ? 'online' : 'on'}`}</span>
               </span>
               {pendingFriendRequestCount > 0 && (
