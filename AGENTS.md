@@ -40,3 +40,4 @@
 ## Triển khai
 - Đích chính: Cloudflare Worker (DO). Vẫn hỗ trợ Netlify và Express (AI Studio). Đổi backend thì giữ API tương thích và báo user các bước thủ công.
 - Express/Cloud Run: `--max-instances=1` (phòng chơi in-process + snapshot).
+- Đổi/thêm domain: cập nhật Google OAuth client "masoi-web" (GCP project `ma-soi-3d`, tài khoản huy132001@gmail.com) → Authorized JavaScript origins; thêm vào `ALLOWED_ORIGINS` (WS) nếu có đặt. Client ID ở `src/config/google.ts`. Không commit client secret.
