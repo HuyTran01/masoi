@@ -7583,6 +7583,7 @@ export default function App() {
                     type="number"
                     min={5}
                     max={180}
+                    aria-label={`${t.phaseWaitTimersSec}: ${t.nightLabel}`}
                     value={pauseTimerDraft.nightActionSec}
                     onChange={(e) =>
                       setPauseTimerDraft((prev) => ({ ...prev, nightActionSec: e.target.value }))
@@ -7605,6 +7606,7 @@ export default function App() {
                     type="number"
                     min={10}
                     max={600}
+                    aria-label={`${t.phaseWaitTimersSec}: ${t.debateLabel}`}
                     value={pauseTimerDraft.dayDiscussSec}
                     onChange={(e) =>
                       setPauseTimerDraft((prev) => ({ ...prev, dayDiscussSec: e.target.value }))
@@ -7627,6 +7629,7 @@ export default function App() {
                     type="number"
                     min={10}
                     max={300}
+                    aria-label={`${t.phaseWaitTimersSec}: ${t.voteLabel}`}
                     value={pauseTimerDraft.dayVoteSec}
                     onChange={(e) =>
                       setPauseTimerDraft((prev) => ({ ...prev, dayVoteSec: e.target.value }))
