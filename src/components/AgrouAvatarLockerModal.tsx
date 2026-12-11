@@ -286,7 +286,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         <div className="text-[11px] font-extrabold leading-snug whitespace-normal break-words">
                           {biome.icon} {biome.name[lang]}
                         </div>
-                        <div className="text-[10px] text-[#d6bfa2] leading-snug line-clamp-2 mt-0.5">
+                        <div className="text-[10px] text-[#d6bfa2] leading-snug break-words mt-0.5">
                           {BIOME_DESCRIPTIONS[bKey][lang]}
                         </div>
                       </div>

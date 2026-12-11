@@ -136,13 +136,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-950/90 text-slate-400 uppercase font-mono tracking-wider border-b border-slate-800 text-[11px]">
               <tr>
-                <th className="py-3.5 px-4">{isVi ? 'Hạng' : 'Rank'}</th>
-                <th className="py-3.5 px-4">{isVi ? 'Người Chơi' : 'Player'}</th>
-                <th className="py-3.5 px-4">{isVi ? 'Điểm ELO' : 'ELO'}</th>
-                <th className="py-3.5 px-4">{isVi ? 'Số Trận / Thắng' : 'Matches / Wins'}</th>
-                <th className="py-3.5 px-4">{isVi ? 'Tỷ Lệ Thắng' : 'Win Rate'}</th>
-                <th className="py-3.5 px-4">{isVi ? 'Vai Trò Sở Trường' : 'Favorite Role'}</th>
-                <th className="py-3.5 px-4">{isVi ? 'Danh Hiệu' : 'Badges'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Hạng' : 'Rank'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Người Chơi' : 'Player'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Điểm ELO' : 'ELO'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Số Trận / Thắng' : 'Matches / Wins'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Tỷ Lệ Thắng' : 'Win Rate'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Vai Trò Sở Trường' : 'Favorite Role'}</th>
+                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Danh Hiệu' : 'Badges'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
@@ -155,7 +155,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                     className="hover:bg-slate-800/40 transition-colors"
                   >
                     {/* Rank */}
-                    <td className="py-3.5 px-4 font-mono font-bold">
+                    <td className="py-3.5 px-2 sm:px-4 font-mono font-bold">
                       {idx === 0 ? (
                         <span className="text-base">🥇</span>
                       ) : idx === 1 ? (
@@ -168,7 +168,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                     </td>
 
                     {/* Name & Avatar */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-2 sm:px-4">
                       <div className="flex items-center gap-2.5">
                         <span className="text-xl select-none">{user.avatar}</span>
                         <div>
@@ -185,29 +185,29 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                     </td>
 
                     {/* Elo */}
-                    <td className="py-3.5 px-4 font-mono font-extrabold text-amber-300">
+                    <td className="py-3.5 px-2 sm:px-4 font-mono font-extrabold text-amber-300">
                       {user.elo}
                     </td>
 
                     {/* Matches */}
-                    <td className="py-3.5 px-4 text-slate-300 font-mono">
+                    <td className="py-3.5 px-2 sm:px-4 text-slate-300 font-mono">
                       {user.matchesPlayed} / <span className="text-emerald-400 font-bold">{user.wins}</span>
                     </td>
 
                     {/* Win rate */}
-                    <td className="py-3.5 px-4 font-bold font-mono text-emerald-400">
+                    <td className="py-3.5 px-2 sm:px-4 font-bold font-mono text-emerald-400">
                       {user.winRate}%
                     </td>
 
                     {/* Favorite Role */}
-                    <td className="py-3.5 px-4 whitespace-nowrap min-w-[130px]">
+                    <td className="py-3.5 px-2 sm:px-4 whitespace-nowrap min-w-[130px]">
                       <span className="inline-block px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-semibold whitespace-nowrap">
                         {favRole.name[lang] || favRole.name.vi}
                       </span>
                     </td>
 
                     {/* Badges */}
-                    <td className="py-3.5 px-4 min-w-[150px]">
+                    <td className="py-3.5 px-2 sm:px-4 min-w-[150px]">
                       <div className="flex flex-wrap gap-1.5">
                         {user.badges.slice(0, 2).map((b, i) => (
                           <span

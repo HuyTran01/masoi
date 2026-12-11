@@ -7106,7 +7106,7 @@ export default function App() {
             className="relative w-full max-w-5xl max-h-[88vh] agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
           >
             <div className="sticky top-0 z-20 bg-[#231810]/95 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-slate-800 pb-3 mb-4 gap-2">
-              <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold truncate">
+              <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
                 {activeDrawer === 'chat'
                   ? t.drawerChatTitle
                   : activeDrawer === 'gm'

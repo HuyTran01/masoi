@@ -148,7 +148,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
                             : 'bg-rose-950/20 border-rose-900/40 text-slate-500 line-through'
                         }`}
                       >
-                        <span className="font-medium truncate">{player.name}</span>
+                        <span className="font-medium break-words min-w-0">{player.name}</span>
                         <span className="font-mono text-[10px] text-amber-400 shrink-0 ml-1">
                           {role.name[lang] || role.name.vi}
                         </span>
