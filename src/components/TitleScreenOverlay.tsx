@@ -190,6 +190,17 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const onMinimizedChangeRef = useRef(onMinimizedChange);
   onMinimizedChangeRef.current = onMinimizedChange;
   const t = UI_TEXT[lang];
+  // Phones show VI/EN in the language select so the profile name keeps its room.
+  const [isNarrow, setIsNarrow] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 639px)');
+    if (!mq) return;
+    const on = () => setIsNarrow(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
 
   useEffect(() => {
     onMinimizedChangeRef.current?.(isTitleMenuMinimized);
@@ -439,10 +450,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             aria-label="Select Language"
             name="language"
             data-testid="language-select"
-            className="agrou-wood-panel text-[11px] sm:text-xs font-bold rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2 text-[#f6ebd8] focus:outline-none cursor-pointer whitespace-nowrap shrink-0"
+            className="agrou-wood-panel text-[11px] sm:text-xs font-bold rounded-xl px-1 py-1.5 sm:px-2.5 sm:py-2 w-[58px] sm:w-auto text-[#f6ebd8] focus:outline-none cursor-pointer whitespace-nowrap shrink-0"
           >
-            <option value="vi">🇻🇳 Tiếng Việt</option>
-            <option value="en">🇬🇧 English</option>
+            <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
+            <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
           </select>
         </div>
       </div>
