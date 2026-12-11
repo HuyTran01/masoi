@@ -4565,7 +4565,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         }
 
         // Front-to-back vertical overlap de-collision pass so 14-20p distant nameplates stay readable
-        if (isDenseCircle && projectedLabels.length > 1) {
+        // phones: de-collide labels from 8 players up (without shrinking them, unlike the dense-circle scale)
+        if ((isDenseCircle || cW < 480) && projectedLabels.length > 1) {
           projectedLabels.sort((a, b) => (b.priority - a.priority) || (a.depth - b.depth));
           const placed: Array<{ sx: number; sy: number; w: number; h: number }> = [];
           for (const item of projectedLabels) {
