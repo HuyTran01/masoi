@@ -452,8 +452,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
 
       {/* Clear 1-Line Instruction */}
       <p className="text-[11px] text-[#e6d5b8] leading-snug">
-        {currentNightStep.playerInstruction[lang]}{' '}
-        <span className="text-[#f5b82e] font-semibold">{t.tapTargetHint}</span>
+        {currentNightStep.playerInstruction[lang]}
       </p>
 
       {/* Hunter Night-Aim Controls (Chọn ghim hoặc Không ghim) */}

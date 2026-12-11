@@ -314,15 +314,6 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
           maxHeight: `${layout.cardMaxHeight}px`,
         };
 
-  const displayDescription =
-    zone === 'bottom-dock'
-      ? lang === 'vi'
-        ? 'Thanh điều khiển phía dưới chứa Sổ Tay ghi chú riêng, Kênh Voice/Chat, BXH, Luật chơi và dãy ghế chọn nhanh — cùng Biểu cảm & Đạo cụ ném 3D mở khóa vào Ban Ngày.'
-        : lang === 'en'
-        ? 'The bottom dock holds your private Deduction Notebook, Voice/Chat, Ranks, Roles, and quick-select seats — plus 3D Emotes & Props unlocked during Daytime.'
-        : step.description
-      : step.description;
-
   return (
     <div
       role="dialog"
@@ -411,7 +402,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
 
         {/* Main Explanation */}
         <p className="text-[11px] sm:text-xs text-slate-200 leading-snug">
-          {displayDescription}
+          {step.description}
         </p>
 
         {/* Highlight Tips */}

@@ -65,10 +65,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const t = UI_TEXT[lang];
 
   if (phase === 'day_discussion') {
-    // Skip last words of players who have since died (e.g. a bot lynched yesterday).
-    const latestClue = messages
-      .filter((m) => !m.isGhost && !m.isSystem && players.find((p) => p.id === m.senderId)?.isAlive !== false)
-      .slice(-1)[0];
     const cleanSummary =
       morningSummary ||
       (eventBanner.includes(':')
@@ -117,7 +113,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 type="button"
                 data-testid="day-console-go-vote-btn"
                 onClick={onStartDayVoting}
-                className="px-2.5 py-1 rounded-xl bg-[#b83227] hover:bg-[#cf3e32] border border-[#fca5a5]/60 text-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer shrink-0 shadow"
+                className="px-3 py-1.5 rounded-xl bg-[#b83227] hover:bg-[#cf3e32] border border-[#fca5a5]/60 text-white font-extrabold text-xs sm:text-sm flex items-center gap-1 cursor-pointer shrink-0 shadow"
               >
                 <FastForward className="w-3 h-3 fill-white" />
                 <span>{t.voteAction}</span>
@@ -129,7 +125,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                   data-testid="day-ready-vote-btn"
                   aria-pressed={isMyDayReady}
                   onClick={onToggleDayReady}
-                  className={`px-2.5 py-1 rounded-xl border font-extrabold text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer shrink-0 shadow ${
+                  className={`px-3 py-1.5 rounded-xl border font-extrabold text-xs sm:text-sm flex items-center gap-1 cursor-pointer shrink-0 shadow ${
                     isMyDayReady
                       ? 'bg-[#1c3621] hover:bg-[#234329] border-[#6ee7b7] text-[#d1fae5]'
                       : 'bg-[#b83227] hover:bg-[#cf3e32] border-[#fca5a5]/60 text-white'
@@ -137,8 +133,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 >
                   <span>{isMyDayReady ? '✅' : '🗳️'}</span>
                   <span>
-                    {lang === 'vi' ? 'Sẵn sàng bỏ phiếu' : 'Ready to Vote'} ({dayReadyCount}/
-                    {dayReadyRequired})
+                    {lang === 'vi' ? 'Sẵn sàng' : 'Ready'} ({dayReadyCount}/{dayReadyRequired})
                   </span>
                 </button>
                 <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
@@ -155,12 +150,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           </div>
         </div>
 
-        {latestClue && (
-          <div className="text-[11px] bg-[#1a110a] border border-[#6b4a2e] rounded-lg px-2 py-1 text-[#f6ebd8] truncate">
-            <span className="font-extrabold text-[#f5b82e] mr-1">{latestClue.senderName}:</span>
-            <span>{latestClue.text}</span>
-          </div>
-        )}
       </div>
     );
   }
@@ -329,9 +318,14 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
 
         {/* Live Transparent Vote Breakdown (Clickable rows + Shows Mayor x2 weight + Campfire Abstentions) */}
         {(voteEntries.length > 0 || mayorTally.abstainCount > 0) && (
+          <details data-testid="live-vote-details" className="group">
+            <summary className="cursor-pointer text-[11px] font-bold text-[#e6d5b8] select-none py-0.5">
+              {lang === 'vi' ? 'Ai bầu ai' : 'Who voted whom'} (
+              {voteEntries.reduce((n, e) => n + e.voters.length, 0) + mayorTally.abstainCount})
+            </summary>
           <div
             data-testid="live-vote-breakdown"
-            className="bg-[#1a110a] border border-[#6b4a2e] rounded-xl p-2 max-h-32 sm:max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5"
+            className="mt-1 bg-[#1a110a] border border-[#6b4a2e] rounded-xl p-2 max-h-32 sm:max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5"
           >
             {voteEntries.map((entry) => {
               const isMyTarget = selectedTargetId === entry.playerId;
@@ -426,6 +420,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               </div>
             )}
           </div>
+          </details>
         )}
       </div>
     );

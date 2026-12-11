@@ -6142,7 +6142,6 @@ export default function App() {
             aliveThirdPartyCount={factionCounts.thirdParty}
             hasThirdPartyInMatch={factionCounts.hasThirdPartyInMatch}
             showFactionHints={showFactionHints}
-            showFastForwardBtn={false}
             myRole={myRole}
             myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
             mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}
@@ -6151,18 +6150,8 @@ export default function App() {
             isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
-            onAdjustTimer={(delta) =>
-              setTimerSeconds((s) => Math.max(0, Math.min(600, s + delta)))
-            }
-            onAdvancePhaseFast={handleAdvancePhaseFast}
             onOpenRoleCard={openRoleCardModal}
             onToggleFirstPerson={handleToggleFirstPerson}
-            onToggleThirdPerson={handleToggleThirdPerson}
-            onToggleFreeLook={handleToggleFreeLook}
-            onCycleCameraPreset={() =>
-              setCameraPreset((prev) => getNextCameraPreset(prev))
-            }
-            onOpenOnboardingTour={() => setShowOnboardingTour(true)}
             onToggleMic={handleToggleMicSafe}
             onToggleMute={() => {
               const m = sound.toggleMute();
@@ -6395,8 +6384,7 @@ export default function App() {
                 className="pointer-events-none px-2.5 py-0.5 rounded-full bg-cyan-950/95 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 flex items-center gap-1.5 shadow-lg max-w-[94vw]"
               >
                 <Ghost className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="sm:hidden truncate">{t.ghostFloatingBadge}</span>
-                <span className="hidden sm:inline truncate">{t.ghostFlightBanner}</span>
+                <span className="truncate">{t.ghostFloatingBadge}</span>
               </div>
             )}
 
@@ -6415,19 +6403,12 @@ export default function App() {
                 ) : (
                   <View className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 )}
-                <span className="sm:hidden truncate">
+                <span className="truncate">
                   {!me.isAlive
                     ? t.ghostFloatingBadge
                     : cameraPreset === 'third_person'
                     ? t.behindCamShort
                     : t.fpvShort}
-                </span>
-                <span className="hidden sm:inline truncate">
-                  {!me.isAlive
-                    ? t.ghostFlightBanner
-                    : cameraPreset === 'third_person'
-                    ? t.behindViewBanner
-                    : t.firstPersonBanner}
                 </span>
               </div>
             )}
@@ -6658,57 +6639,21 @@ export default function App() {
           {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
           <div className="mx-auto w-full max-w-[1220px] pointer-events-auto flex flex-col items-center">
-            {/* Subtle Desktop Movement Controls Legend (Living players during Day Discussion only) */}
-            {!isDirectLookCam && !showOnboardingTour && me.isAlive && phase === 'day_discussion' && (
-              <div
-                data-testid="movement-controls-legend"
-                className="hidden md:flex items-center gap-2 mb-1 px-2.5 py-0.5 rounded-full bg-[#19110b]/88 border border-[#5e4128]/70 text-[10px] text-[#e4cda9] font-semibold shadow"
-              >
-                <span>
-                  <strong className="text-[#f5b82e]">WASD</strong>{' '}
-                  {tr(lang, { vi: 'Đứng dậy & Đi', en: 'Stand & Walk',})}
-                </span>
-                <span className="opacity-40">·</span>
-                <span>
-                  <strong className="text-[#f5b82e]">
-                    {tr(lang, { vi: 'Kéo chuột', en: 'Drag',})}
-                  </strong>{' '}
-                  {tr(lang, { vi: 'Xoay 360°', en: 'Look 360°',})}
-                </span>
-                <span className="opacity-40">·</span>
-                <span>
-                  <strong className="text-[#f5b82e]">Shift</strong>{' '}
-                  {tr(lang, { vi: 'Chạy nhanh', en: 'Sprint',})}
-                </span>
-                <span className="opacity-40">·</span>
-                <span>
-                  <strong className="text-[#f5b82e]">Space</strong>{' '}
-                  {tr(lang, { vi: 'Nhảy', en: 'Jump',})}
-                </span>
-                <span className="opacity-40">·</span>
-                <span>
-                  <strong className="text-[#f5b82e]">X</strong>{' '}
-                  {tr(lang, { vi: 'Về ghế', en: 'Sit',})}
-                </span>
-              </div>
-            )}
             <button
               type="button"
               data-testid="toggle-dock-collapse-btn"
               onClick={() => setIsDockCollapsed(!isDockCollapsed)}
-              className="px-3 py-0.5 rounded-t-xl bg-[#261a12]/95 border-t border-x border-[#6a4a2f] text-[9px] sm:text-[10px] font-bold text-[#f2be6b] flex items-center gap-1 cursor-pointer"
+              aria-label={isDockCollapsed ? t.expandDock : t.collapseDock}
+              title={isDockCollapsed ? t.expandDock : t.collapseDock}
+              className="px-4 py-0.5 rounded-t-xl bg-[#261a12]/95 border-t border-x border-[#6a4a2f] text-[9px] sm:text-[10px] font-bold text-[#f2be6b] flex items-center gap-1 cursor-pointer"
             >
               {isDockCollapsed && !showOnboardingTour ? (
                 <>
-                  <ChevronUp className="w-3 h-3" />
-                  <span>{t.expandDock.replace(/\s*\[H\]/g, '')}</span>
-                  <span className="hidden sm:inline opacity-75">[H]</span>
+                  <ChevronUp className="w-4 h-4" />
                 </>
               ) : (
                 <>
-                  <ChevronDown className="w-3 h-3" />
-                  <span>{t.collapseDock.replace(/\s*\[H\]/g, '')}</span>
-                  <span className="hidden sm:inline opacity-75">[H]</span>
+                  <ChevronDown className="w-4 h-4" />
                 </>
               )}
             </button>
@@ -6761,10 +6706,6 @@ export default function App() {
                 {/* Contextual Role Power & Action Strip */}
                 <div className="flex items-center justify-between gap-1 border-b border-[#5e422b]/80 pb-1">
                   <div className="flex flex-wrap items-center gap-1 text-xs min-w-0">
-                    <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-lg bg-[#3c2717] border border-[#8e6338] text-[#f5c879] font-bold text-[10px] sm:text-[11px] whitespace-nowrap">
-                      {t.yourRolePrefix} {myRole.name[lang]}
-                    </span>
-
                     {/* Cupid Lover Partner Badge (for Lovers OR Cupid's linked pair) */}
                     {me.loverId ? (
                       <span className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap max-w-[42vw] sm:max-w-none truncate">
@@ -6780,15 +6721,6 @@ export default function App() {
                       </span>
                     ) : null}
 
-                    {/* Werewolf Self-Kill / Mindgame Hint */}
-                    {phase === 'night' &&
-                      (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') &&
-                      me.isAlive && (
-                        <span className="hidden md:inline text-[10px] text-rose-300 font-semibold truncate">
-                          {t.wolfMindgameHint}
-                        </span>
-                      )}
-
                     {/* Seer Inspection Result Badge */}
                     {seerInspectResult && (
                       <span className="px-1.5 py-0.5 rounded-lg bg-purple-950 border border-purple-500 text-purple-200 font-bold text-[10px]">
@@ -6803,35 +6735,33 @@ export default function App() {
                     <button
                       type="button"
                       data-testid="toggle-notebook-btn"
-                      aria-label={t.notebookBtn}
+                      aria-label={t.notebookBtn} title={t.notebookBtn}
                       onClick={() => {
                         sound.playCardFlip();
                         toggleNotebookPanel();
                       }}
-                      className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                      className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                         isNotebookOpen
                           ? 'bg-[#e8c682] border-[#f6e2b4] text-[#2c1a0d]'
                           : 'bg-[#362417] border-[#785334] text-[#f2d08f] hover:bg-[#493120]'
                       }`}
                     >
-                      <BookMarked className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                      <span className="hidden sm:inline">{t.notebookBtn}</span>
+                      <BookMarked className="w-4 h-4" />
                     </button>
 
                     {phase !== 'night' && me.isAlive && (
                       <button
                         type="button"
                         data-testid="toggle-props-popover-btn"
-                        aria-label={t.emotesAndProps}
+                        aria-label={t.emotesAndProps} title={t.emotesAndProps}
                         onClick={() => toggleToolPopoverPanel('props')}
-                        className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                        className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                           activeToolPopover === 'props' || activePropTool
                             ? 'bg-[#b84b10] hover:bg-[#9e3f0c] border-[#ffc389] text-white'
                             : 'bg-[#362417] border-[#69482e] text-[#f3ca82] hover:bg-[#493120]'
                         }`}
                       >
                         <span>🎭</span>
-                        <span className="hidden sm:inline">{t.emotesAndProps}</span>
                       </button>
                     )}
 
@@ -6846,7 +6776,7 @@ export default function App() {
                           : t.voiceBtn
                       }
                       onClick={() => toggleToolPopoverPanel('voice')}
-                      className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                      className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                         !me.isAlive
                           ? activeToolPopover === 'voice' || isMicOn
                             ? 'bg-cyan-700 border-cyan-300 text-white'
@@ -6857,93 +6787,57 @@ export default function App() {
                           : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
                       }`}
                     >
-                      <Mic className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                      <span className="hidden sm:inline">
-                        {!me.isAlive
-                          ? lang === 'vi'
-                            ? '👻 Mic Ma'
-                            : '👻 Ghost'
-                          : t.voiceBtn}
-                      </span>
+                      <Mic className="w-4 h-4" />
                     </button>
 
                     <button
                       type="button"
-                      aria-label={t.drawerChatTitle}
+                      aria-label={t.drawerChatTitle} title={t.drawerChatTitle}
                       onClick={() => toggleDrawerPanel('chat')}
-                      className={`min-h-[36px] sm:min-h-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                      className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                         activeDrawer === 'chat'
                           ? 'bg-[#b33228] border-[#f4a296] text-white'
                           : 'bg-[#302016] border-[#61422a] text-[#efe0c4] hover:bg-[#422c1e]'
                       }`}
                     >
-                      <MessageSquare className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-[#f2955e]" />
-                      <span>
-                        {t.chatBtn} ({messages.length})
-                      </span>
+                      <MessageSquare className="w-4 h-4 text-[#f2955e]" />
+                      {messages.length > 0 && (
+                        <span className="px-1 rounded-full bg-[#1b120b]/70 text-[9px] font-mono">
+                          {messages.length > 99 ? '99+' : messages.length}
+                        </span>
+                      )}
                     </button>
 
                     {gameMode === 'gm' && (
                       <>
                         <button
                           type="button"
-                          aria-label={t.drawerGMTitle}
+                          aria-label={t.drawerGMTitle} title={t.drawerGMTitle}
                           onClick={() => toggleDrawerPanel('gm')}
-                          className={`min-h-[36px] sm:min-h-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                          className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                             activeDrawer === 'gm'
                               ? 'bg-[#d9842c] border-[#f7cf86] text-[#211308]'
                               : 'bg-[#302016] border-[#61422a] text-[#f2be6b] hover:bg-[#422c1e]'
                           }`}
                         >
-                          <Shield className="w-3 h-3" />
-                          <span>{t.gmBtn}</span>
+                          <Shield className="w-4 h-4" />
                         </button>
 
                         <button
                           type="button"
-                          aria-label={t.drawerCardsTitle}
+                          aria-label={t.drawerCardsTitle} title={t.drawerCardsTitle}
                           onClick={() => toggleDrawerPanel('cards')}
-                          className={`min-h-[36px] sm:min-h-0 px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                          className={`min-h-[36px] min-w-[36px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                             activeDrawer === 'cards'
                               ? 'bg-purple-700 border-purple-400 text-white'
                               : 'bg-[#302016] border-[#61422a] text-purple-300 hover:bg-[#422c1e]'
                           }`}
                         >
-                          <Smartphone className="w-3 h-3" />
-                          <span>{t.cardsBtn}</span>
+                          <Smartphone className="w-4 h-4" />
                         </button>
                       </>
                     )}
 
-                    <button
-                      type="button"
-                      aria-label={t.drawerLeaderboardTitle}
-                      onClick={() => toggleDrawerPanel('leaderboard')}
-                      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#302016] border border-[#61422a] text-[10px] font-bold text-[#f4cb74] hover:bg-[#422c1e] flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Trophy className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                      <span className="hidden sm:inline">{t.leaderboardShort}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label={t.drawerHistoryTitle}
-                      onClick={() => toggleDrawerPanel('history')}
-                      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#302016] border border-[#61422a] text-[10px] font-bold text-[#95cbf0] hover:bg-[#422c1e] flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <History className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                      <span className="hidden sm:inline">{t.historyShort}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label={t.drawerRulesTitle}
-                      onClick={() => toggleDrawerPanel('encyclopedia')}
-                      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#302016] border border-[#61422a] text-[10px] font-bold text-[#8cd8a8] hover:bg-[#422c1e] flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                      <span className="hidden sm:inline">{t.rulesShort}</span>
-                    </button>
                   </div>
                 </div>
 
@@ -7019,6 +6913,9 @@ export default function App() {
                           : '🛡️ Protected last night (no consecutive repeat)'
                         : '',
                       isLoverIndicator ? `💘 ${t.loverLabel}` : '',
+                      p.id === me.id || !me.isAlive ? ROLES[p.roleId].name[lang] : '',
+                      isMyDoppelModel ? t.doppelModelLabel : '',
+                      isMyWolfPackmate ? t.wolfAllyLabel : '',
                       vCount > 0 ? `${vCount} ${t.votesUnit}: ${voterLabels.join(', ')}` : '',
                     ]
                       .filter(Boolean)
@@ -7130,36 +7027,16 @@ export default function App() {
                               </span>
                             )}
                             {vCount > 0 && (
-                              <span className="sm:hidden px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono shrink-0">
+                              <span className="px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono shrink-0">
                                 {vCount}
                               </span>
                             )}
                           </div>
-                          <div className="hidden sm:block text-[9px] font-mono text-[#d4bea1] leading-tight w-full truncate">
-                            {!me.isAlive
-                              ? `${!p.isAlive ? '👻 ' : ''}${ROLES[p.roleId].name[lang]}${
-                                  vCount > 0 ? ` · ${vCount} ${t.votesUnit}` : ''
-                                }`
-                              : !p.isAlive
-                              ? t.ghostStatus
-                              : vCount > 0
-                              ? `${vCount} ${t.votesUnit} · ${voterLabels.join(', ')}`
-                              : effectiveTrust === 'wolf_lock'
-                              ? `🐺 ${t.suspectLabel}`
-                              : effectiveTrust === 'suspicious'
-                              ? `🤔 ${t.suspectLabel}`
-                              : effectiveTrust === 'trusted'
-                              ? `🛡️ ${t.trustedLabel}`
-                              : p.id === me.id
-                              ? ROLES[p.roleId].name[lang]
-                              : isMyDoppelModel
-                              ? t.doppelModelLabel
-                              : isLoverIndicator
-                              ? t.loverLabel
-                              : isMyWolfPackmate
-                              ? t.wolfAllyLabel
-                              : t.aliveStatus}
-                          </div>
+                          {!me.isAlive && (
+                            <div className="text-[8px] font-mono text-[#d4bea1] leading-tight truncate">
+                              {ROLES[p.roleId].name[lang]}
+                            </div>
+                          )}
                         </div>
                       </button>
                     );
@@ -7462,7 +7339,7 @@ export default function App() {
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
-      {shellState === 'paused' && (
+      {shellState === 'paused' && activeDrawer === 'none' && (
         <div
           role="dialog"
           aria-modal="true"
@@ -7555,6 +7432,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  data-testid="switch-camera-preset-btn"
                   onClick={() => {
                     setCameraPreset((prev) => getNextCameraPreset(prev));
                   }}
@@ -7582,6 +7460,62 @@ export default function App() {
               </div>
             </div>
 
+            {/* Tools moved out of the HUD: guide, rules, leaderboard, history, 360° look, timer */}
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+              {[
+                { id: 'open-onboarding-tour-btn', icon: '❓', label: t.openGuide, run: () => { setShellState('playing'); setShowOnboardingTour(true); } },
+                { id: 'pause-open-rules-btn', icon: '📖', label: t.rulesShort, run: () => setActiveDrawer('encyclopedia') },
+                { id: 'pause-open-leaderboard-btn', icon: '🏆', label: t.leaderboardShort, run: () => setActiveDrawer('leaderboard') },
+                { id: 'pause-open-history-btn', icon: '📜', label: t.historyShort, run: () => setActiveDrawer('history') },
+              ].map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  data-testid={b.id}
+                  onClick={b.run}
+                  className="min-h-[44px] px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400 text-xs font-bold text-amber-100 flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                >
+                  <span aria-hidden>{b.icon}</span>
+                  <span className="text-center leading-tight max-w-full">{b.label.replace(/\s*\[[A-Z]\]/g, '')}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="toggle-freelook-btn"
+                aria-pressed={freeLook360}
+                title={t.freeLookTooltip}
+                onClick={handleToggleFreeLook}
+                className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                  freeLook360
+                    ? 'bg-sky-700 border-sky-300 text-white'
+                    : 'bg-slate-900 border-slate-700 text-sky-300 hover:border-sky-400'
+                }`}
+              >
+                <span aria-hidden>🧭</span>
+                <span className="text-center leading-tight max-w-full">{t.freeLook360}</span>
+              </button>
+              {gameMode !== 'online' &&
+                ([-10, 15] as const).map((delta) => (
+                  <button
+                    key={delta}
+                    type="button"
+                    data-testid={delta < 0 ? 'hud-timer-minus-10' : 'hud-timer-plus-15'}
+                    title={`${t.phaseTimers} ${delta > 0 ? '+' : ''}${delta}s`}
+                    onClick={() => setTimerSeconds((v) => Math.max(0, Math.min(600, v + delta)))}
+                    className="min-h-[44px] px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400 text-xs font-mono font-bold text-amber-100 cursor-pointer"
+                  >
+                    ⏱ {delta > 0 ? '+' : ''}
+                    {delta}s
+                  </button>
+                ))}
+            </div>
+            <p className="hidden md:block text-[10px] text-slate-400 leading-snug">
+              {tr(lang, {
+                vi: 'WASD đi · Kéo chuột xoay · Shift chạy · Space nhảy · X về ghế · V/B góc nhìn · N sổ tay · H thu gọn · M âm thanh',
+                en: 'WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',
+              })}
+            </p>
+
             {/* Independent Audio Channel Controls (BGM & Ambience vs SFX & Voice) */}
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -7599,7 +7533,7 @@ export default function App() {
                 }`}
               >
                 <span>🎵</span>
-                <span className="truncate">
+                <span className="text-center leading-tight">
                   {`${t.bgmToggleLabel}: ${isBgmMuted ? t.offLabel : t.onLabel}`}
                 </span>
               </button>
@@ -7618,7 +7552,7 @@ export default function App() {
                 }`}
               >
                 <span>🔊</span>
-                <span className="truncate">
+                <span className="text-center leading-tight">
                   {`${t.sfxToggleLabel}: ${isSfxMuted ? t.offLabel : t.onLabel}`}
                 </span>
               </button>

@@ -1,17 +1,11 @@
 import React from 'react';
 import {
-  Camera,
-  Compass,
   Crown,
   Eye,
-  FastForward,
-  HelpCircle,
-  Lock,
   Mic,
   MicOff,
   Moon,
   Sun,
-  UserRound,
   Users,
   View,
   Volume2,
@@ -21,11 +15,6 @@ import { GameMode, Language, Phase, RoleDefinition } from '../types/game';
 import { CameraViewPreset } from '../game/fpvCamera';
 import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
-
-// Keyboard-shortcut hints like "[V]" are meaningless on touch screens (accessible names keep them).
-const IS_TOUCH_DEVICE =
-  typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-const visibleLabel = (label: string) => (IS_TOUCH_DEVICE ? label.replace(/\s*\[[A-Z]\]/g, '') : label);
 
 interface GameTopHudProps {
   lang: Language;
@@ -41,7 +30,6 @@ interface GameTopHudProps {
   aliveThirdPartyCount?: number;
   hasThirdPartyInMatch?: boolean;
   showFactionHints: boolean;
-  showFastForwardBtn: boolean;
   myRole: RoleDefinition;
   myElderLives?: number | null;
   mayorName?: string | null;
@@ -50,14 +38,8 @@ interface GameTopHudProps {
   isMicOn: boolean;
   isDead?: boolean;
   isMuted: boolean;
-  onAdjustTimer: (deltaSec: number) => void;
-  onAdvancePhaseFast: () => void;
   onOpenRoleCard: () => void;
   onToggleFirstPerson: () => void;
-  onToggleThirdPerson: () => void;
-  onToggleFreeLook: () => void;
-  onCycleCameraPreset: () => void;
-  onOpenOnboardingTour: () => void;
   onToggleMic: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -77,7 +59,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   aliveThirdPartyCount = 0,
   hasThirdPartyInMatch = false,
   showFactionHints,
-  showFastForwardBtn,
   myRole,
   myElderLives = null,
   mayorName,
@@ -86,22 +67,13 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   isMicOn,
   isDead = false,
   isMuted,
-  onAdjustTimer,
-  onAdvancePhaseFast,
   onOpenRoleCard,
   onToggleFirstPerson,
-  onToggleThirdPerson,
-  onToggleFreeLook,
-  onCycleCameraPreset,
-  onOpenOnboardingTour,
   onToggleMic,
   onToggleMute,
   onPause,
 }) => {
   const t = UI_TEXT[lang];
-  const cleanFpvShort = t.fpvShort;
-  const tpvLabel = t.behindCamBtn;
-  const tpvShort = t.behindCamShort;
   const compactPhaseLabel =
     phase === 'night'
       ? `${t.nightLabel} ${round}`
@@ -139,30 +111,10 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           )}
         </div>
 
-        <div className="md:pr-2.5 md:border-r md:border-[#634329] min-w-0">
+        <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#f5b82e] whitespace-nowrap sm:truncate">
-              <span className="sm:hidden">{compactPhaseLabel}</span>
-              <span className="hidden sm:inline">
-                {phase === 'night'
-                  ? t.nightPhaseTitle(round)
-                  : phase === 'day_discussion'
-                  ? t.dayDiscussTitle(round)
-                  : phase === 'day_voting'
-                  ? t.dayVoteTitle(round)
-                  : phase === 'game_over'
-                  ? t.gameOverShort
-                  : t.hunterPhaseTitle}
-              </span>
-            </span>
-            <span
-              data-testid="hud-mobile-alive-pill"
-              className="inline-flex md:hidden items-center gap-0.5 px-1 py-0.2 rounded bg-[#1b120b] border border-[#6b4a2e] text-[9px] font-mono font-bold text-[#d1fae5] shrink-0"
-              style={{ fontVariantNumeric: 'tabular-nums' }}
-              title={t.aliveStatus}
-            >
-              <Users className="w-2.5 h-2.5 text-[#6ee7b7]" />
-              <span>{aliveTotal}/{totalPlayers}</span>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#f5b82e] whitespace-nowrap truncate">
+              {compactPhaseLabel}
             </span>
             {gameMode === 'online' && (
               <span className="hidden sm:inline text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#3b281a] text-[#fde7c3]">
@@ -170,143 +122,52 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               </span>
             )}
           </div>
-
-          <div className="flex items-center gap-1 sm:gap-1.5">
-            <span
-              className="text-sm sm:text-lg font-black text-[#fff7e8] font-mono leading-tight"
-              style={{ fontVariantNumeric: 'tabular-nums' }}
-            >
-              {Math.round(timerSeconds)}s
-            </span>
-
-            {gameMode !== 'online' && (
-              <>
-                <button
-                  type="button"
-                  data-testid="hud-timer-minus-10"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onAdjustTimer(-10);
-                  }}
-                  className="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[9px] font-mono font-bold text-[#e6d5b8] cursor-pointer"
-                  title={`${t.phaseTimers} -10s`}
-                >
-                  -10s
-                </button>
-                <button
-                  type="button"
-                  data-testid="hud-timer-plus-15"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onAdjustTimer(15);
-                  }}
-                  className="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-[#312115] hover:bg-[#452e1e] border border-[#b58148] text-[9px] font-mono font-bold text-[#fde7c3] cursor-pointer"
-                  title={`${t.phaseTimers} +15s`}
-                >
-                  +15s
-                </button>
-              </>
-            )}
-
-            {showFastForwardBtn && (
-              <button
-                type="button"
-                data-testid="fast-forward-phase-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onAdvancePhaseFast();
-                }}
-                className="hidden sm:flex px-2 py-0.5 rounded-lg bg-[#b84b10] hover:bg-[#9e3f0c] border border-[#fbc266] text-white font-extrabold text-[10px] sm:text-[11px] items-center gap-1 shadow cursor-pointer whitespace-nowrap"
-              >
-                <FastForward className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-white shrink-0" />
-                <span>
-                  {phase === 'night'
-                    ? t.skipNightBtn
-                    : phase === 'day_discussion'
-                    ? t.goToVoteBtn
-                    : t.confirmVoteBtn}
-                </span>
-              </button>
-            )}
-          </div>
+          <span
+            className={`block text-sm sm:text-lg font-black font-mono leading-tight ${
+              timerSeconds > 0 && timerSeconds <= 10
+                ? 'text-red-400 animate-pulse'
+                : 'text-[#fff7e8]'
+            }`}
+            style={{ fontVariantNumeric: 'tabular-nums' }}
+          >
+            {Math.round(timerSeconds)}s
+          </span>
         </div>
 
-        {/* Neutral Survivor Counter + Agrou Village Mayor Indicator */}
+        {/* One compact survivor chip (full labels in tooltips) */}
         <div
           data-testid="hud-survivor-counter"
-          className="hidden md:flex items-center gap-3 text-xs"
+          className="flex items-center gap-1.5 text-[11px] sm:text-xs font-black font-mono text-[#fff7e8] pl-1.5 sm:pl-2.5 border-l border-[#634329]"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
         >
           {showFactionHints ? (
             <>
-              <div data-testid="hud-wolves-count">
-                <span className="text-[10px] font-bold uppercase text-[#fca5a5] block">
-                  {t.wolvesAlive}
-                </span>
-                <span
-                  className="text-sm font-black text-[#fee2e2] font-mono"
-                  style={{ fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {aliveWolvesCount}
-                </span>
-              </div>
-              <div data-testid="hud-villagers-count">
-                <span className="text-[10px] font-bold uppercase text-[#7dd3fc] block">
-                  {t.villagersAlive}
-                </span>
-                <span
-                  className="text-sm font-black text-[#e0f2fe] font-mono"
-                  style={{ fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {aliveVillagersCount}
-                </span>
-              </div>
+              <span data-testid="hud-wolves-count" title={t.wolvesAlive}>
+                🐺 {aliveWolvesCount}
+              </span>
+              <span data-testid="hud-villagers-count" title={t.villagersAlive}>
+                🏡 {aliveVillagersCount}
+              </span>
               {hasThirdPartyInMatch && (
-                <div data-testid="hud-third-party-count">
-                  <span className="text-[10px] font-bold uppercase text-[#fcd34d] block">
-                    {t.thirdPartyAlive}
-                  </span>
-                  <span
-                    className="text-sm font-black text-[#fef3c7] font-mono"
-                    style={{ fontVariantNumeric: 'tabular-nums' }}
-                  >
-                    {aliveThirdPartyCount}
-                  </span>
-                </div>
+                <span data-testid="hud-third-party-count" title={t.thirdPartyAlive}>
+                  🃏 {aliveThirdPartyCount}
+                </span>
               )}
             </>
           ) : (
-            <div className="flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-[#6ee7b7]" />
-              <div>
-                <span className="text-[10px] font-bold uppercase text-[#e6d5b8] block">
-                  {t.aliveStatus}
-                </span>
-                <span
-                  className="text-sm font-black text-[#d1fae5] font-mono leading-none"
-                  style={{ fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {aliveTotal}/{totalPlayers}
-                </span>
-              </div>
-            </div>
+            <span data-testid="hud-mobile-alive-pill" title={t.aliveStatus}>
+              👥 {aliveTotal}/{totalPlayers}
+            </span>
           )}
-
           {mayorName && (
-            <div
+            <span
               data-testid="hud-mayor-chip"
-              className="hidden lg:flex items-center gap-1.5 pl-2.5 border-l border-[#634329]"
-              title={t.mayorTooltip}
+              className="hidden md:inline-flex items-center gap-1 text-[#fef3c7]"
+              title={`${t.mayorBadge}: ${mayorName}`}
             >
               <Crown className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
-              <div className="leading-tight">
-                <span className="text-[8px] font-bold uppercase text-[#d9a65d] block">
-                  {t.mayorBadge}
-                </span>
-                <span className="text-[11px] font-extrabold text-[#fef3c7] max-w-[90px] truncate block">
-                  {mayorName}
-                </span>
-              </div>
-            </div>
+              <span className="max-w-[70px] truncate font-extrabold">{mayorName}</span>
+            </span>
           )}
         </div>
       </div>
@@ -322,7 +183,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             e.currentTarget.blur();
             onOpenRoleCard();
           }}
-          className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-[#4f2c12] hover:bg-[#663a19] border border-[#e89c3e] text-[#fef3c7] text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer max-w-[92px] sm:max-w-none overflow-hidden"
+          className="px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl bg-[#4f2c12] hover:bg-[#663a19] border border-[#e89c3e] text-[#fef3c7] text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer max-w-[92px] sm:max-w-none overflow-hidden"
           title={myRole.name[lang]}
         >
           <Eye className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
@@ -346,7 +207,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             e.currentTarget.blur();
             onToggleFirstPerson();
           }}
-          className={`px-1.5 sm:px-2 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
+          className={`px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
             !freeLook360 && cameraPreset === 'first_person'
               ? 'bg-[#2f7d4d] border-[#86efac] text-white'
               : 'bg-[#1c130c] border-[#6b4a2e] text-[#86efac] hover:bg-[#312115]'
@@ -355,77 +216,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           aria-label={t.firstPersonBtn}
         >
           <View className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden md:inline">{visibleLabel(t.firstPersonBtn)}</span>
-          <span className="hidden sm:inline md:hidden">{visibleLabel(cleanFpvShort)}</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="toggle-tpv-btn"
-          aria-pressed={!freeLook360 && cameraPreset === 'third_person'}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleThirdPerson();
-          }}
-          className={`px-1.5 sm:px-2 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
-            !freeLook360 && cameraPreset === 'third_person'
-              ? 'bg-[#b45309] border-[#fde68a] text-white'
-              : 'bg-[#1c130c] border-[#6b4a2e] text-[#fcd34d] hover:bg-[#312115]'
-          }`}
-          title={tpvLabel}
-          aria-label={tpvLabel}
-        >
-          <UserRound className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden md:inline">{visibleLabel(tpvLabel)}</span>
-          <span className="hidden sm:inline md:hidden">{tpvShort}</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="toggle-freelook-btn"
-          aria-pressed={freeLook360}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleFreeLook();
-          }}
-          className={`hidden sm:flex px-2 py-1.5 rounded-xl border text-[11px] font-bold items-center gap-1 cursor-pointer ${
-            freeLook360
-              ? 'bg-[#2d68a8] border-[#93c5fd] text-white'
-              : 'bg-[#1c130c] border-[#6b4a2e] text-[#93c5fd] hover:bg-[#312115]'
-          }`}
-          title={t.freeLookTooltip}
-          aria-label={t.freeLook360}
-        >
-          <Compass className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">{t.freeLook360}</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="switch-camera-preset-btn"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onCycleCameraPreset();
-          }}
-          className="hidden sm:flex p-2 rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f6ebd8] border border-[#6b4a2e] cursor-pointer"
-          title={t.switchCamera}
-          aria-label={t.switchCamera}
-        >
-          <Camera className="w-4 h-4 text-[#f5b82e]" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="open-onboarding-tour-btn"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenOnboardingTour();
-          }}
-          className="p-1.5 sm:p-2 rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f5b82e] border border-[#6b4a2e] cursor-pointer"
-          title={t.openGuide}
-          aria-label={t.openGuide}
-        >
-          <HelpCircle className="w-4 h-4" />
         </button>
 
         {(() => {
@@ -457,7 +247,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
                 e.currentTarget.blur();
                 if (!isMicLockedAtNight) onToggleMic();
               }}
-              className={`hidden sm:flex p-2 rounded-xl border ${
+              className={`flex p-2 min-w-[36px] min-h-[36px] justify-center items-center rounded-xl border ${
                 isMicLockedAtNight
                   ? 'bg-[#1c130c] border-[#4b3420] text-[#7a644e] opacity-50 cursor-not-allowed'
                   : isDead
@@ -487,7 +277,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             e.currentTarget.blur();
             onToggleMute();
           }}
-          className="flex p-1.5 sm:p-2 rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f6ebd8] border border-[#6b4a2e] cursor-pointer"
+          className="flex p-2 min-w-[36px] min-h-[36px] justify-center items-center rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f6ebd8] border border-[#6b4a2e] cursor-pointer"
           title={t.toggleSound}
           aria-label={t.toggleSound}
         >
@@ -504,7 +294,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             e.currentTarget.blur();
             onPause();
           }}
-          className="p-1.5 sm:p-2 rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f5b82e] border border-[#6b4a2e] cursor-pointer"
+          className="p-2 min-w-[36px] min-h-[36px] justify-center items-center rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f5b82e] border border-[#6b4a2e] cursor-pointer"
           title={t.pauseGame}
           aria-label={t.pauseGame}
         >

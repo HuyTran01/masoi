@@ -612,53 +612,53 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     finishTourBtn: 'Hoàn Tất & Bắt Đầu!',
     tourSteps: [
       {
-        badge: 'BƯỚC 1 / 5 · ĐỒNG HỒ & TRẠNG THÁI VÁN ĐẤU',
-        title: 'Theo Dõi Pha Đấu, Thời Gian & Số Người Sống',
+        badge: 'BƯỚC 1 / 5 · PHA, ĐỒNG HỒ & SỐ NGƯỜI',
+        title: 'Pha Đấu, Thời Gian & Người Sống',
         description:
-          'Thanh góc trên bên trái hiển thị vòng Đêm/Ngày hiện tại, đồng hồ đếm ngược (có nút -10s / +15s tùy chỉnh) và tổng số người chơi còn sống trong làng.',
+          'Góc trên bên trái: pha hiện tại (Đêm/Ngày), đồng hồ (đỏ & nhấp nháy 10 giây cuối) và số người sống: 🐺 Sói · 🏡 Dân hoặc 👥 sống/tổng.',
         tips: [
-          'Ban đêm, tầm nhìn sẽ tự động che tối để chống gian lận cho đến đúng lượt vai trò của bạn thức dậy.',
-          'Bạn có thể tăng/giảm thời gian hoặc bấm nút qua pha nhanh bất cứ lúc nào khi đấu với AI.',
+          'Ban đêm màn hình tối đi cho đến lượt vai của bạn.',
+          'Đấu với AI: chỉnh ±thời gian trong menu Tạm dừng [P].',
         ],
       },
       {
-        badge: 'BƯỚC 2 / 5 · BẢNG HÀNH ĐỘNG THEO PHA',
-        title: 'Chỉ Dẫn Nhiệm Vụ Ban Đêm & Bỏ Phiếu Ban Ngày',
+        badge: 'BƯỚC 2 / 5 · BẢNG HÀNH ĐỘNG',
+        title: 'Bạn Cần Làm Gì Lúc Này',
         description:
-          'Bảng trung tâm phía trên luôn cho biết bạn cần làm gì ngay lúc này: chọn mục tiêu dùng kỹ năng vào Ban Đêm, xem Tin Sáng khi Thảo Luận, hoặc chốt phiếu & xem bảng kiểm phiếu minh bạch khi Bỏ Phiếu.',
+          'Bảng giữa phía trên luôn chỉ đúng việc cần làm: dùng kỹ năng ban đêm, đọc tin sáng, hoặc chọn người để bỏ phiếu (hoặc 🔥 Lửa Trại để bỏ trắng).',
         tips: [
-          'Mỗi người chơi chỉ có duy nhất 1 phiếu bầu công bằng — có thể bấm "Đổi phiếu" hoặc chọn Lửa Trại để bỏ phiếu trắng.',
-          'Với Phù Thủy, nút Bình Cứu Sống sẽ xuất hiện trực tiếp ngay trên bảng này khi đến lượt.',
+          'Mỗi người 1 phiếu — có nút Đổi phiếu. Bấm "Ai bầu ai" để xem chi tiết.',
+          'Phù Thủy: nút Bình Cứu hiện ngay trong bảng này.',
         ],
       },
       {
-        badge: 'BƯỚC 3 / 5 · SÂN KHẤU LÀNG 3D & VÒNG LỬA TRẠI',
-        title: 'Quan Sát Toàn Cảnh 3D, Di Chuyển & Tương Tác Trực Tiếp',
+        badge: 'BƯỚC 3 / 5 · LÀNG 3D',
+        title: 'Xoay Cảnh, Đi Lại & Chạm Nhân Vật',
         description:
-          'Khu vực trung tâm là vòng lửa trại 3D nơi mọi nhân vật ngồi quây quần. Kéo màn hình để xoay góc nhìn, bấm trực tiếp vào nhân vật 3D để dùng kỹ năng đêm, ném đạo cụ ban ngày hoặc bỏ phiếu.',
+          'Kéo để xoay góc nhìn, chạm nhân vật 3D để dùng kỹ năng, ném đạo cụ hoặc bỏ phiếu.',
         tips: [
-          'Dùng phím WASD để đứng dậy đi dạo quanh làng (Shift chạy, Space nhảy, X ngồi lại ghế).',
-          'Nếu bị loại, bạn sẽ hóa thành Hồn Ma 3D bay lượn tự do nhưng chat & micro sẽ bị khóa để đảm bảo công bằng.',
+          'Máy tính: WASD đi, Shift chạy, Space nhảy, X về ghế. Điện thoại: dùng nút mũi tên trên màn hình.',
+          'Bị loại bạn thành Hồn Ma bay tự do, chat & mic bị khóa.',
         ],
       },
       {
-        badge: 'BƯỚC 4 / 5 · THANH CÔNG CỤ VAI TRÒ & GÓC NHÌN',
-        title: 'Xem Lại Thẻ Vai, Đổi Góc Nhìn Thứ Nhất & Âm Thanh',
+        badge: 'BƯỚC 4 / 5 · THANH GÓC PHẢI',
+        title: 'Thẻ Vai, Góc Nhìn, Mic, Âm Thanh',
         description:
-          'Thanh góc trên bên phải giúp bạn mở lại Thẻ Bài Vai Trò bí mật, chuyển đổi giữa Góc Nhìn Thứ Nhất [V], chế độ xoay 360°, đổi góc máy 3D, bật/tắt Micro, Âm thanh [M] hoặc Tạm dừng [P].',
+          'Góc trên bên phải có 5 nút: Thẻ Vai [C], Góc nhìn thứ nhất [V], Mic, Âm thanh [M] và Tạm dừng [P].',
         tips: [
-          'Bấm vào tên vai trò màu vàng để xem chi tiết kỹ năng & cách chơi bất cứ lúc nào.',
-          'Nhấn phím [V] để nhập vai góc nhìn thứ nhất và dùng [E] hoặc Click để tương tác.',
+          'Menu Tạm dừng chứa: Hướng dẫn, Luật, BXH, Lịch sử, xoay 360°, góc sau lưng [B], đổi camera, ±thời gian.',
+          'Ở góc nhìn thứ nhất: [E] hoặc click để tương tác.',
         ],
       },
       {
-        badge: 'BƯỚC 5 / 5 · BẢNG ĐIỀU KHIỂN DƯỚI & DANH SÁCH GHẾ',
-        title: 'Sổ Tay Suy Luận, Biểu Cảm, Chat & Chọn Nhanh Người Chơi',
+        badge: 'BƯỚC 5 / 5 · THANH DƯỚI & DANH SÁCH GHẾ',
+        title: 'Sổ Tay, Biểu Cảm, Voice, Chat & Chọn Nhanh',
         description:
-          'Thanh điều khiển phía dưới chứa toàn bộ công cụ hỗ trợ: Sổ Tay ghi chú riêng, Biểu cảm & Đạo cụ ném 3D (Cà chua, Trứng, Hoa, Nước), Kênh Voice/Chat, BXH, Luật chơi và dãy ghế chọn nhanh từng người chơi.',
+          'Thanh dưới chỉ có icon: 📖 Sổ Tay [N], 🎭 Biểu cảm & Đạo cụ [T] (ban ngày), 🎤 Voice, 💬 Chat. Hàng dưới là các ghế để chọn nhanh người chơi.',
         tips: [
-          'Chạm vào thẻ ghế ở hàng dưới để chọn mục tiêu cực nhanh, đặc biệt tiện trên màn hình nhỏ.',
-          'Nhấn phím [H] hoặc nút "Thu Gọn HUD" khi muốn ẩn thanh dưới để ngắm trọn cảnh làng 3D.',
+          'Chạm một ghế để chọn mục tiêu cực nhanh. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
+          'Nhấn [H] hoặc mũi tên giữa để thu gọn thanh dưới.',
         ],
       },
     ],
@@ -1038,53 +1038,53 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     finishTourBtn: 'Finish & Play!',
     tourSteps: [
       {
-        badge: 'STEP 1 / 5 · PHASE DIAL, TIMER & SURVIVORS',
-        title: 'Track Match Phase, Countdown & Alive Count',
+        badge: 'STEP 1 / 5 · PHASE, TIMER & SURVIVORS',
+        title: 'Match Phase, Countdown & Alive Count',
         description:
-          'The top-left panel displays the current Night/Day phase, countdown timer (with -10s / +15s controls), and how many villagers remain alive.',
+          'Top-left: current phase (Night/Day), countdown (turns red and pulses in the last 10s) and survivors: 🐺 wolves · 🏡 villagers, or 👥 alive/total.',
         tips: [
-          'At night, your screen is safely blindfolded until your own role is called to act.',
-          'Adjust the timer or fast-forward phases whenever you are practicing against AI.',
+          'At night your screen stays dark until your role is called.',
+          'Vs AI: adjust ±time in the Pause menu [P].',
         ],
       },
       {
-        badge: 'STEP 2 / 5 · ACTIVE PHASE ACTION CONSOLE',
-        title: 'Night Role Tasks & Daytime Voting Console',
+        badge: 'STEP 2 / 5 · ACTION CONSOLE',
+        title: 'What You Need To Do Now',
         description:
-          'The top-center console always tells you your exact current action: target a player for Night abilities, review Morning Briefings during Day Debate, or lock in your single vote with live tallies.',
+          'The top-center panel always shows your current task: use a Night power, read the morning news, or pick a player to vote out (or 🔥 Campfire to abstain).',
         tips: [
-          'Every living player casts 1 fair vote — click "Change" to switch or click Campfire to abstain.',
-          'When playing Witch, your Heal potion button appears right inside this panel on your turn.',
+          'One vote each — use Change to switch. Tap "Who voted whom" for details.',
+          'Witch: the Heal potion button appears right in this panel.',
         ],
       },
       {
-        badge: 'STEP 3 / 5 · 3D CAMPFIRE VILLAGE ARENA',
-        title: 'Explore the 3D Circle, Walk Around & Click Players',
+        badge: 'STEP 3 / 5 · 3D VILLAGE',
+        title: 'Orbit, Walk & Tap Characters',
         description:
-          'The central 3D arena shows every player gathered around the campfire. Drag to orbit the camera, and click any 3D character directly to use Night powers, throw Day props, or cast your vote.',
+          'Drag to rotate the view; tap a 3D character to use a power, throw a prop or vote.',
         tips: [
-          'Use WASD to stand up and walk around the clearing (Shift sprint, Space jump, X sit back down).',
-          'If eliminated, you rise as a free-flying 3D Ghost with chat and mic locked for fair play.',
+          'Desktop: WASD walk, Shift sprint, Space jump, X sit. Mobile: use the on-screen arrow pad.',
+          'If eliminated you become a free-flying Ghost; chat & mic are locked.',
         ],
       },
       {
-        badge: 'STEP 4 / 5 · ROLE, CAMERA & AUDIO TOOLBAR',
-        title: 'Secret Role Card, First-Person View & Controls',
+        badge: 'STEP 4 / 5 · TOP-RIGHT BAR',
+        title: 'Role Card, View, Mic & Sound',
         description:
-          'The top-right toolbar lets you reopen your Secret Role Card anytime, toggle First-Person View [V], 360° Free-Look, Camera Presets, Microphone, Audio [M], Tutorial, and Pause [P].',
+          'Top-right has 5 buttons: Role Card [C], First-Person View [V], Mic, Sound [M] and Pause [P].',
         tips: [
-          'Tap your gold Role badge anytime to check your exact powers and win condition.',
-          'Press [V] to enter First-Person mode and use [E] or Click to interact with players.',
+          'The Pause menu holds: Guide, Rules, Leaderboard, History, 360° look, behind-view [B], camera switch, ±time.',
+          'In First-Person: [E] or click to interact.',
         ],
       },
       {
-        badge: 'STEP 5 / 5 · BOTTOM CONTROL DOCK & SEAT STRIP',
-        title: 'Deduction Notebook, Emotes, Chat & Quick Seat Select',
+        badge: 'STEP 5 / 5 · BOTTOM DOCK & SEAT STRIP',
+        title: 'Notebook, Emotes, Voice, Chat & Quick Select',
         description:
-          'The bottom dock holds your private Deduction Notebook, daytime 3D Emotes & Throwing Props (Tomato, Egg, Rose, Water), Voice/Chat, Leaderboard, Rules, and a quick-select strip for every seat.',
+          'The bottom dock is icon-only: 📖 Notebook [N], 🎭 Emotes & Props [T] (daytime), 🎤 Voice, 💬 Chat. Below it, the seat strip selects any player quickly.',
         tips: [
-          'Tap any player chip along the bottom strip to target them instantly—especially handy on mobile.',
-          'Press [H] or tap the collapse tab to hide the dock for an unobstructed 3D view.',
+          'Tap a seat to target instantly. Desktop: right-click to tag a suspect.',
+          'Press [H] or the center arrow to collapse the dock.',
         ],
       },
     ],
