@@ -27,6 +27,7 @@ import {
 } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
+import RolePoolPicker from './RolePoolPicker';
 import { AccountModalTab, UserProfileData } from './SocialLoginModal';
 import { BIOME_DESCRIPTIONS, BiomeThumbSvg } from './BiomeThumbSvg';
 
@@ -38,6 +39,8 @@ interface TitleScreenOverlayProps {
   currentUser: UserProfileData;
   villageSize: number;
   preferredRole: RoleId | 'random';
+  rolePool?: RoleId[];
+  onChangeRolePool?: (next: RoleId[] | undefined) => void;
   preferredStoryline?: StorylineId;
   timerConfig: CustomTimerConfig;
   showFactionHints: boolean;
@@ -151,6 +154,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   currentUser,
   villageSize,
   preferredRole,
+  rolePool,
+  onChangeRolePool,
   preferredStoryline = 'random_dramatic',
   timerConfig,
   showFactionHints,
@@ -673,6 +678,12 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {onChangeRolePool && (
+                  <div className="border-t border-[#5a3d25] pt-2.5">
+                    <RolePoolPicker value={rolePool} onChange={onChangeRolePool} lang={lang} />
+                  </div>
+                )}
 
                 {/* AI Storyline Selector (8 Selectable Dramatic Storylines) */}
                 {onChangePreferredStoryline && (

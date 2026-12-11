@@ -59,6 +59,17 @@ export const BALANCE_TOLERANCE = 3;
 export const rosterBalance = (roles: readonly RoleId[]) =>
   roles.reduce((sum, r) => sum + ROLE_BALANCE[r], 0);
 
+export const ALL_ROLE_IDS = Object.keys(ROLES) as RoleId[];
+export const ALWAYS_ON_ROLES: RoleId[] = ['werewolf', 'villager'];
+
+/** Validates a client-supplied role pool: unknown ids dropped, werewolf+villager forced on; undefined = every role. */
+export function sanitizeRolePool(raw: unknown): RoleId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<RoleId>(ALWAYS_ON_ROLES);
+  for (const r of raw) if (typeof r === 'string' && r in ROLES) set.add(r as RoleId);
+  return set.size === ALL_ROLE_IDS.length ? undefined : [...set];
+}
+
 /**
  * Random roster whose total balance weight is within BALANCE_TOLERANCE of 0 (best of 300 tries).
  * Biting-wolf count depends only on player count; every other role can appear.
@@ -66,8 +77,10 @@ export const rosterBalance = (roles: readonly RoleId[]) =>
 export function generateBalancedRoster(
   playerCount: number,
   customSelection?: RoleId[],
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  allowedRoles?: readonly RoleId[]
 ): RoleId[] {
+  const ok = (r: RoleId) => !allowedRoles || allowedRoles.includes(r);
   if (customSelection && customSelection.length === playerCount) {
     return fisherYatesShuffle(customSelection, rng);
   }
@@ -77,15 +90,16 @@ export function generateBalancedRoster(
   const pool: RoleId[] = ['bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'cursed', 'doppelganger'];
   if (n >= 7) pool.push('tanner');
   if (n >= 8) pool.push('traitor');
+  const allowedPool = pool.filter(ok);
 
   let best: RoleId[] = [];
   let bestAbs = Infinity;
   for (let attempt = 0; attempt < 300 && bestAbs > BALANCE_TOLERANCE; attempt++) {
     const deck: RoleId[] = Array(Math.min(wolves, n)).fill('werewolf');
-    if (n >= 7 && rng() < 0.5) deck[0] = 'wolf_pup';
-    if (deck.length < n) deck.push('seer');
+    if (n >= 7 && ok('wolf_pup') && rng() < 0.5) deck[0] = 'wolf_pup';
+    if (deck.length < n && ok('seer')) deck.push('seer');
     const slots = n - deck.length;
-    const picks = fisherYatesShuffle(pool, rng);
+    const picks = fisherYatesShuffle(allowedPool, rng);
     const k = Math.floor(rng() * (Math.min(slots, picks.length) + 1));
     deck.push(...picks.slice(0, k));
     while (deck.length < n) deck.push('villager');

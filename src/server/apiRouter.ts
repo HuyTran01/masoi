@@ -1673,6 +1673,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           const cfg = (body.config && typeof body.config === 'object' ? body.config : {}) as {
             villageSize?: number;
             timerConfig?: { nightActionSec?: number; dayDiscussSec?: number; dayVoteSec?: number };
+            rolePool?: unknown;
           };
           const res = mgr.updateConfig(code, userId, cfg);
           if (!res.ok) return jsonResponse(res, 400);

@@ -2179,6 +2179,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const config = (msg.config || {}) as {
               villageSize?: number;
               timerConfig?: { nightActionSec?: number; dayDiscussSec?: number; dayVoteSec?: number };
+              rolePool?: unknown;
             };
             const res = roomManager.updateConfig(code, meta.userId!, config);
             if (!res.ok) {

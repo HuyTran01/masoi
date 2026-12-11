@@ -591,10 +591,11 @@ export function createOnlineMatchState(
     matchId?: number;
     now?: number;
     customRoles?: Record<string, RoleId>;
+    rolePool?: RoleId[];
   }
 ): { matchState: OnlineMatchState; matchRoles: Record<string, RoleId> } {
   const now = options?.now ?? Date.now();
-  const deck = generateBalancedRoster(participants.length);
+  const deck = generateBalancedRoster(participants.length, undefined, Math.random, options?.rolePool);
   const matchRoles: Record<string, RoleId> = {};
 
   const players: Player[] = participants.map((p, idx) => {

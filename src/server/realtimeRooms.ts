@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Language, RoleId } from '../types/game.ts';
+import { sanitizeRolePool } from '../game/rules.ts';
 import {
   applyHostAdvancePhase,
   applyOnlineDayReady,
@@ -105,6 +106,8 @@ export interface RealtimeRoomState {
   chatMessages: RealtimeChatMessage[];
   votes: Record<string, string>; // voterId -> targetId
   matchRoles?: Record<string, RoleId>;
+  /** Roles the random dealer may use (undefined = all). Host-set in the waiting lobby. */
+  rolePool?: RoleId[];
   version?: number;
   lastHostChange?: HostChangeInfo;
   /** Last host action in the waiting lobby; drives AFK host transfer. */
@@ -988,7 +991,7 @@ export class RealtimeRoomManager {
   updateConfig(
     rawCode: string,
     requesterId: string,
-    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig> }
+    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: unknown }
   ): { ok: true; room: RealtimeRoomState } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -1002,6 +1005,7 @@ export class RealtimeRoomManager {
         error: 'Không thể thay đổi hoặc bắt đầu lại khi ván đấu đang diễn ra.',
       };
     }
+    if ('rolePool' in config) room.rolePool = sanitizeRolePool(config.rolePool);
     if (typeof config.villageSize === 'number') {
       const humanCount = room.participants.filter((p) => !p.isBot).length;
       const minAllowed = Math.max(4, humanCount);
@@ -1072,6 +1076,7 @@ export class RealtimeRoomManager {
       matchId: prevMatchId + 1,
       now,
       customRoles: options?.customRoles,
+      rolePool: room.rolePool,
     });
 
     room.status = 'in_match';
@@ -1768,6 +1773,7 @@ export class RealtimeRoomManager {
       chatMessages: room.chatMessages.map((m) => ({ ...m })),
       votes: { ...room.votes },
       matchRoles: room.matchRoles ? { ...room.matchRoles } : undefined,
+      rolePool: room.rolePool ? [...room.rolePool] : undefined,
     };
   }
 }

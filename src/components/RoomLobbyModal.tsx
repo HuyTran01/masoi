@@ -1,3 +1,5 @@
+import RolePoolPicker from './RolePoolPicker';
+import { ALL_ROLE_IDS } from '../game/rules';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Users,
@@ -1142,6 +1144,17 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 </div>
               )}
             </div>
+
+            {modeTab === 'online' && liveRoom && (
+              <RolePoolPicker
+                value={liveRoom.rolePool}
+                disabled={!isHost}
+                lang={lang}
+                // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.
+                onChange={(p) => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { rolePool: p ?? ALL_ROLE_IDS })}
+              />
+            )}
+
 
             {modeTab === 'online' ? (
               <>

@@ -15,6 +15,7 @@ import {
   fisherYatesShuffle,
   generateBalancedRoster,
   rosterBalance,
+  sanitizeRolePool,
   ROLE_BALANCE,
   BALANCE_TOLERANCE,
   getDyingWolfVictimsForWitch,
@@ -1728,3 +1729,22 @@ test('[Wave 1] Strict vi + en language parity across UI_TEXT, ROLES, ROLE_CALLOU
 });
 
 
+
+test('[RolePool] random deal stays inside the chosen pool', () => {
+  const pool: RoleId[] = ['werewolf', 'villager', 'seer', 'cupid', 'elder'];
+  for (let n = 6; n <= 12; n++) {
+    for (let i = 0; i < 100; i++) {
+      const d = generateBalancedRoster(n, undefined, Math.random, pool);
+      assert.equal(d.length, n);
+      assert.ok(d.every((r) => pool.includes(r)), `n=${n} outside pool: ${d.join(',')}`);
+      assert.ok(d.includes('werewolf'));
+    }
+  }
+  for (let i = 0; i < 100; i++) {
+    const noSeer = ['werewolf', 'villager', 'witch', 'hunter'] as RoleId[];
+    assert.ok(!generateBalancedRoster(8, undefined, Math.random, noSeer).includes('seer'));
+  }
+  assert.deepEqual([...sanitizeRolePool(['bogus', 'seer'])!].sort(), ['seer', 'villager', 'werewolf']);
+  assert.equal(sanitizeRolePool(Object.keys(ROLES)), undefined);
+  assert.equal(sanitizeRolePool('x'), undefined);
+});

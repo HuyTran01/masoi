@@ -2004,3 +2004,18 @@ test('[Rare 8] Cupid lovers: lynching one lover kills the other and the result m
   assert.equal(m.players.find((p) => p.id === 'w')!.isAlive, false);
   assert.equal(m.players.find((p) => p.id === 'v1')!.isAlive, false, 'lover dies with their partner');
 });
+
+test('[RolePool] only the host sets the room pool and the server deal respects it', () => {
+  const mgr = new RealtimeRoomManager();
+  const ids = ['h', 'a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  ids.forEach((id, i) =>
+    mgr.createOrJoinRoom('POOL-01', { id, name: id, avatar: '🙂', elo: 1500 }, i === 0 ? { villageSize: 8 } : undefined)
+  );
+  const pool = ['werewolf', 'villager', 'seer', 'hunter'];
+  assert.equal(mgr.updateConfig('POOL-01', 'a', { rolePool: pool }).ok, false, 'non-host rejected');
+  assert.equal(mgr.updateConfig('POOL-01', 'h', { rolePool: pool }).ok, true);
+  assert.equal(mgr.startMatch('POOL-01', 'h', { now: 1_703_000_000_000 }).ok, true);
+  for (const p of mgr.getMatchState('POOL-01')!.players) {
+    assert.ok(pool.includes(p.roleId), `${p.id} got ${p.roleId} outside the pool`);
+  }
+});

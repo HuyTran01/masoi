@@ -123,6 +123,7 @@ import { ROLES } from './game/roles';
 import {
   generateBalancedRoster,
   assignPreferredRoleToDeck,
+  sanitizeRolePool,
   getDyingWolfVictimsForWitch,
   resolveNightActions,
   applyDayLynch,
@@ -620,6 +621,13 @@ export default function App() {
     }
     return 'random';
   });
+  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(() => {
+    try {
+      return sanitizeRolePool(JSON.parse(localStorage.getItem('werewolf_pref_role_pool') || 'null'));
+    } catch {
+      return undefined;
+    }
+  });
   const [preferredStoryline, setPreferredStoryline] = useState<StorylineId>(() => {
     try {
       const saved = localStorage.getItem('werewolf_pref_storyline') as StorylineId | null;
@@ -736,7 +744,7 @@ export default function App() {
         : 0;
     const initialCount = 8;
     const savedCosmetics = loadAgrouAvatarConfig();
-    const roles = assignPreferredRoleToDeck(generateBalancedRoster(initialCount), 'random');
+    const roles = assignPreferredRoleToDeck(generateBalancedRoster(initialCount, undefined, Math.random, rolePool), 'random');
     const basePlayers: Player[] = [
       {
         id: currentUser.id,
@@ -963,10 +971,12 @@ export default function App() {
       localStorage.setItem('werewolf_pref_village_size', String(villageSize));
       localStorage.setItem('werewolf_pref_role', preferredRole);
       localStorage.setItem('werewolf_pref_storyline', preferredStoryline);
+      if (rolePool) localStorage.setItem('werewolf_pref_role_pool', JSON.stringify(rolePool));
+      else localStorage.removeItem('werewolf_pref_role_pool');
     } catch {
       // ignore
     }
-  }, [villageSize, preferredRole, preferredStoryline]);
+  }, [villageSize, preferredRole, preferredStoryline, rolePool]);
 
   const me = players.find((p) => p.id === currentUser.id) || players[0];
   const myRole = (me && ROLES[me.roleId]) || ROLES.villager;
@@ -2675,7 +2685,8 @@ export default function App() {
       }
 
       const roleChoice = forcedRole ?? preferredRole;
-      const baseDeck = assignPreferredRoleToDeck(generateBalancedRoster(count), roleChoice);
+      // shortcut: preferredRole/storyline may add a role outside rolePool (explicit choice wins)
+      const baseDeck = assignPreferredRoleToDeck(generateBalancedRoster(count, undefined, Math.random, rolePool), roleChoice);
       const deck =
         nextMode === 'online'
           ? baseDeck
@@ -5994,6 +6005,8 @@ export default function App() {
       {/* 2. TITLE SCREEN OVERLAY (Agrou Wood & Campfire Styling + Biome & Avatar Locker) */}
       {shellState === 'title' && (
         <TitleScreenOverlay
+          rolePool={rolePool}
+          onChangeRolePool={setRolePool}
           lang={lang}
           graphicsQuality={graphicsQuality}
           onChangeGraphicsQuality={handleChangeGraphicsQuality}
@@ -6017,7 +6030,7 @@ export default function App() {
           onChangeLanguage={handleChangeLanguage}
           onChangeVillageSize={(nextSize) => {
             setVillageSize(nextSize);
-            const previewRoles = generateBalancedRoster(nextSize);
+            const previewRoles = generateBalancedRoster(nextSize, undefined, Math.random, rolePool);
             setPlayers([
               {
                 id: currentUser.id,

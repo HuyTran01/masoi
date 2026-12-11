@@ -1,3 +1,4 @@
+import RolePoolPicker from './RolePoolPicker';
 import React, { useState, useEffect } from 'react';
 import {
   Shield,
@@ -249,6 +250,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     () => (initialRoomId || 'GM-' + Math.floor(1000 + Math.random() * 9000)).trim().toUpperCase()
   );
   const [deckMode, setDeckMode] = useState<GMDeckMode>(initialDeckMode);
+  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(undefined);
   // Restore an ongoing game (host reload) BEFORE the first sync so it cannot overwrite the live room.
   const [stored] = useState<GMStoredGame | null>(() => loadStoredGMGame(roomId));
   const [seats, setSeats] = useState<GMPlayerSeat[]>(() =>
@@ -596,7 +598,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setSelectedLynchTargetId('');
     setSeats((prev) => {
       if (deckMode === 'virtual_deck') {
-        const roles = generateBalancedRoster(prev.length);
+        const roles = generateBalancedRoster(prev.length, undefined, Math.random, rolePool);
         return prev.map((s, idx) => ({
           ...s,
           isAlive: true,
@@ -621,7 +623,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setDeckMode(nextMode);
     setSetupWarning('');
     if (nextMode === 'virtual_deck') {
-      const roles = generateBalancedRoster(seats.length);
+      const roles = generateBalancedRoster(seats.length, undefined, Math.random, rolePool);
       setSeats((prev) =>
         prev.map((s, idx) => ({
           ...s,
@@ -662,7 +664,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         });
       }
       if (deckMode === 'virtual_deck') {
-        const roles = generateBalancedRoster(clamped);
+        const roles = generateBalancedRoster(clamped, undefined, Math.random, rolePool);
         return next.map((s, i) => ({
           ...s,
           seatNumber: i + 1,
@@ -678,7 +680,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const handleRegenerateRoles = () => {
     sound.playCardFlip();
     setSetupWarning('');
-    const newRoles = generateBalancedRoster(seats.length);
+    const newRoles = generateBalancedRoster(seats.length, undefined, Math.random, rolePool);
     setSeats((prev) =>
       prev.map((s, idx) => ({
         ...s,
@@ -717,7 +719,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     };
     const updated = [...seats, nextSeat];
     if (deckMode === 'virtual_deck') {
-      const roles = generateBalancedRoster(updated.length);
+      const roles = generateBalancedRoster(updated.length, undefined, Math.random, rolePool);
       setSeats(
         updated.map((s, idx) => ({
           ...s,
@@ -1442,6 +1444,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </h3>
             </div>
 
+            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} />)}
             {/* Quick Presets + Custom Player Count Selector (4..20 players) */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-[#090d18] border border-slate-800 rounded-xl p-1">

@@ -13,7 +13,7 @@ import type {
   OnlineNightActionType,
   OnlinePlayerMatchView,
 } from '../server/onlineMatchEngine';
-import type { Language } from '../types/game';
+import type { Language, RoleId } from '../types/game';
 import type { VoiceChannelKind } from './ghostVoiceMesh';
 
 export type TransportMode = 'ws' | 'http';
@@ -1664,7 +1664,7 @@ class WerewolfRealtimeClient {
   updateConfig(
     code: string,
     requesterId: string,
-    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig> }
+    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: RoleId[] }
   ) {
     this.send({ type: 'room:config', code, requesterId, config });
   }
