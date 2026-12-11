@@ -7366,6 +7366,24 @@ export default function App() {
           aria-modal="true"
           aria-label={t.pauseTitle}
           onClick={() => setShellState('playing')}
+          onKeyDown={(e) => {
+            // keep Tab inside the dialog: wrap around at both ends
+            if (e.key !== 'Tab') return;
+            const items = Array.from(
+              e.currentTarget.querySelectorAll<HTMLElement>('button, select, input, [href], [tabindex]:not([tabindex="-1"])')
+            ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
+            if (items.length === 0) return;
+            const first = items[0];
+            const last = items[items.length - 1];
+            const active = document.activeElement;
+            if (e.shiftKey && (active === first || !e.currentTarget.contains(active))) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && (active === last || !e.currentTarget.contains(active))) {
+              e.preventDefault();
+              first.focus();
+            }
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-auto"
           style={{ backgroundColor: 'rgba(5, 8, 17, 0.88)' }}
         >
