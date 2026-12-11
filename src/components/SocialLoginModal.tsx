@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   User,
@@ -17,6 +17,22 @@ import {
 import { Language } from '../types/game';
 import { sound } from '../utils/sound';
 import { UI_TEXT } from '../utils/i18n';
+
+import { GOOGLE_CLIENT_ID } from '../config/google';
+
+interface GoogleIdApi {
+  accounts: {
+    id: {
+      initialize(opts: { client_id: string; callback: (r: { credential?: string }) => void }): void;
+      renderButton(el: HTMLElement, opts: Record<string, unknown>): void;
+    };
+  };
+}
+declare global {
+  interface Window {
+    google?: GoogleIdApi;
+  }
+}
 
 export type AuthProviderId = 'account' | 'guest' | 'google' | 'facebook';
 
@@ -294,6 +310,77 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     }
   };
 
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const [googleReady, setGoogleReady] = useState(false);
+
+  const handleGoogleCredential = async (credential?: string) => {
+    if (!credential) return;
+    setIsSubmitting(true);
+    setValidationError('');
+    try {
+      const res = await fetch('/api/accounts/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data?.token) {
+        setValidationError(data?.error || st.errNetwork);
+        setIsSubmitting(false);
+        return;
+      }
+      const acc: PublicDatabaseAccount = data.account;
+      sound.playDayGong();
+      onSaveProfile(
+        {
+          id: acc.id,
+          name: acc.displayName,
+          avatar: acc.avatar,
+          provider: 'google',
+          handle: acc.username,
+          region: acc.region,
+          elo: acc.elo,
+          matchesPlayed: acc.matchesPlayed,
+          wins: acc.wins,
+        },
+        String(data.token)
+      );
+      setIsSubmitting(false);
+      onClose();
+    } catch {
+      setValidationError(st.errNetwork);
+      setIsSubmitting(false);
+    }
+  };
+  const googleCallbackRef = useRef(handleGoogleCredential);
+  googleCallbackRef.current = handleGoogleCredential;
+
+  // Google Identity Services button (login tab only). If the script cannot load, the button simply stays hidden.
+  useEffect(() => {
+    if (activeTab !== 'login') return;
+    const render = () => {
+      const gid = window.google?.accounts?.id;
+      if (!gid || !googleBtnRef.current) return;
+      gid.initialize({ client_id: GOOGLE_CLIENT_ID, callback: (r) => void googleCallbackRef.current(r.credential) });
+      gid.renderButton(googleBtnRef.current, { theme: 'filled_black', size: 'large', text: 'signin_with', locale: lang });
+      setGoogleReady(true);
+    };
+    if (window.google?.accounts?.id) {
+      render();
+      return;
+    }
+    let script = document.querySelector<HTMLScriptElement>('script[data-gsi-client]');
+    if (!script) {
+      script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.dataset.gsiClient = '1';
+      document.head.appendChild(script);
+    }
+    script.addEventListener('load', render);
+    return () => script?.removeEventListener('load', render);
+  }, [activeTab, lang]);
+
   const handleRegisterSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanUser = username.trim().toLowerCase();
@@ -553,6 +640,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         {/* TAB 1: LOGIN */}
         {activeTab === 'login' && (
           <form onSubmit={handleLoginSubmit} className="space-y-3">
+            <div className={googleReady ? 'space-y-2' : 'hidden'}>
+              <div ref={googleBtnRef} data-testid="google-signin-btn" className="flex justify-center" />
+              <div className="text-center text-[10px] uppercase tracking-wider text-slate-500">
+                {lang === 'vi' ? 'hoặc' : 'or'}
+              </div>
+            </div>
             <div>
               <label className="text-[11px] font-bold text-amber-300 block mb-1">
                 {st.usernameLabel}

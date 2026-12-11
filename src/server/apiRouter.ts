@@ -22,6 +22,7 @@ import {
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
+import { verifyGoogleIdToken } from './googleAuth.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -103,6 +104,8 @@ export interface ApiRouterOptions {
     entries: EloUpdateEntry[],
     matchRecords?: Array<Omit<MatchHistoryRecord, 'id'>>
   ) => Promise<void>;
+  /** Overrides Google ID-token verification (tests). */
+  verifyGoogleToken?: typeof verifyGoogleIdToken;
   /** Extra open rooms held elsewhere (e.g., GlobalHub directory for per-room DOs). */
   listExternalOpenRooms?: () => OpenRoomSummary[];
 }
@@ -812,6 +815,68 @@ export function createApiRouter(options: ApiRouterOptions) {
         secret
       );
       return jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) });
+    }
+
+    if (method === 'POST' && pathname === '/api/accounts/google') {
+      const limited = checkAuthRateLimit(clientIp);
+      if (limited) return limited;
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const credential = String(parsed.body.credential || '');
+      if (!credential || credential.length > 4096) {
+        return jsonResponse({ ok: false, code: 'MISSING_CREDENTIAL', error: 'Thiếu thông tin đăng nhập Google.' }, 400);
+      }
+      const g = await (options.verifyGoogleToken ?? verifyGoogleIdToken)(credential);
+      if (!g) {
+        return jsonResponse(
+          { ok: false, code: 'INVALID_GOOGLE_TOKEN', error: 'Đăng nhập Google thất bại. Vui lòng thử lại.' },
+          401
+        );
+      }
+
+      // One game account per Google user; username is derived from the stable Google `sub` (passwordHash stays empty,
+      // so password login can never match it). The email is intentionally not stored.
+      const username = `g_${g.sub}`.slice(0, 32);
+      let account = await findAccountByUsername(store, username);
+      if (account) {
+        account = await withAccountsLock(() =>
+          updateAccountById(store, account!.id, (acc) => {
+            acc.lastSeenAt = now;
+            acc.updatedAt = now;
+            return acc;
+          })
+        );
+      } else {
+        const name = (g.name || '').trim().slice(0, 40);
+        account = await withAccountsLock(() =>
+          createAccountInStore(store, {
+            id: `acc_g${g.sub.replace(/[^a-z0-9]/gi, '')}_${now.toString(36)}`.slice(0, 80),
+            username,
+            passwordHash: '',
+            displayName: name.length >= 2 ? name : 'Người chơi',
+            avatar: '🐺',
+            region: 'VN',
+            elo: 1620,
+            matchesPlayed: 0,
+            wins: 0,
+            schemaVersion: ACCOUNT_SCHEMA_VERSION,
+            bio: '',
+            stats: createDefaultAccountStats(),
+            preferences: sanitizePreferences({}),
+            lastSeenAt: now,
+            createdAt: now,
+            updatedAt: now,
+          })
+        );
+        if (!account) account = await findAccountByUsername(store, username); // lost a create race
+      }
+      if (!account) {
+        return jsonResponse({ ok: false, code: 'GOOGLE_ACCOUNT_FAILED', error: 'Không thể tạo tài khoản. Vui lòng thử lại.' }, 500);
+      }
+
+      const secret = await getSessionSecret();
+      const token = signSessionToken({ userId: account.id, username: account.username }, secret);
+      return jsonResponse({ ok: true, token, account: toPublicAccount(account) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/update') {

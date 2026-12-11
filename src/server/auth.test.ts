@@ -23,6 +23,8 @@ import {
   DatabaseAccountRecord,
 } from './auth';
 import { MemoryStateStore } from './stateStore.ts';
+import { verifyGoogleIdToken } from './googleAuth.ts';
+import { createApiRouter } from './apiRouter.ts';
 
 test('hashPassword uses salted scrypt and generates unique hashes per call', () => {
   const h1 = hashPassword('strongPass123!');
@@ -183,4 +185,85 @@ test('loadAccountsFromStore purges legacy demo accounts and persists the purge',
     if (prev === undefined) delete process.env.SEED_DEMO_ACCOUNTS;
     else process.env.SEED_DEMO_ACCOUNTS = prev;
   }
+});
+
+// ---------------------------------------------------------------------------
+// Google sign-in
+// ---------------------------------------------------------------------------
+async function makeGoogleSigner(kid = 'k1') {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const jwk = { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid };
+  const b64 = (o: unknown) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
+  const sign = async (payload: Record<string, unknown>, header: Record<string, unknown> = { alg: 'RS256', kid }) => {
+    const data = `${b64(header)}.${b64(payload)}`;
+    const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(data));
+    return `${data}.${Buffer.from(sig).toString('base64url')}`;
+  };
+  return { sign, fetchJwks: async () => ({ keys: [jwk] }) };
+}
+
+test('verifyGoogleIdToken accepts a valid token and rejects bad aud/iss/exp/signature/alg', async () => {
+  const { sign, fetchJwks } = await makeGoogleSigner();
+  const now = 1_800_000_000_000;
+  const good = { sub: '1234567890', aud: 'client-1', iss: 'https://accounts.google.com', exp: now / 1000 + 600, email_verified: true, name: 'An' };
+  const verify = (t: string, aud = 'client-1') => verifyGoogleIdToken(t, aud, now, fetchJwks);
+
+  assert.equal((await verify(await sign(good)))?.sub, '1234567890');
+  assert.equal((await verify(await sign({ ...good, iss: 'accounts.google.com' })))?.sub, '1234567890');
+  assert.equal(await verify(await sign(good), 'other-client'), null, 'wrong audience');
+  assert.equal(await verify(await sign({ ...good, iss: 'https://evil.example' })), null, 'wrong issuer');
+  assert.equal(await verify(await sign({ ...good, exp: now / 1000 - 1 })), null, 'expired');
+  assert.equal(await verify(await sign({ ...good, email_verified: false })), null, 'unverified email');
+  assert.equal(await verify(await sign(good, { alg: 'none', kid: 'k1' })), null, 'alg must be RS256');
+  assert.equal(await verify(await sign(good, { alg: 'RS256', kid: 'unknown' })), null, 'unknown kid');
+
+  const [h, p, sig] = (await sign(good)).split('.');
+  const forged = Buffer.from(JSON.stringify({ ...good, sub: 'attacker' })).toString('base64url');
+  assert.equal(await verify(`${h}.${forged}.${sig}`), null, 'tampered payload');
+  assert.equal(await verify('not-a-jwt'), null);
+});
+
+test('POST /api/accounts/google creates one acc_ account per Google user, reuses it, and never allows password login', async () => {
+  const store = new MemoryStateStore();
+  const router = createApiRouter({
+    store,
+    isNetlify: false,
+    persistRooms: false,
+    disableRateLimits: true,
+    verifyGoogleToken: async (t) => (t === 'good-token' ? { sub: '777000111', name: 'Trần Huy' } : null),
+  });
+  const post = (body: unknown) =>
+    router.handleRequest(
+      new Request('http://x/api/accounts/google', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    );
+
+  const first = await post({ credential: 'good-token' });
+  assert.equal(first.status, 200);
+  const a = (await first.json()) as { token: string; account: { id: string; displayName: string; username: string } };
+  assert.ok(a.account.id.startsWith('acc_'));
+  assert.equal(a.account.displayName, 'Trần Huy');
+  assert.ok(a.token.length > 20);
+
+  const second = await post({ credential: 'good-token' });
+  assert.equal(((await second.json()) as { account: { id: string } }).account.id, a.account.id, 'same Google user -> same account');
+
+  assert.equal((await post({ credential: 'bad-token' })).status, 401);
+  assert.equal((await post({})).status, 400);
+
+  const pwd = await router.handleRequest(
+    new Request('http://x/api/accounts/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: a.account.username, password: 'anything123' }),
+    })
+  );
+  assert.equal(pwd.status, 401, 'Google accounts have no password');
 });
