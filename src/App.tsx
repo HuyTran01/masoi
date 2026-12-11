@@ -6486,7 +6486,7 @@ export default function App() {
                 className={`lg:hidden fixed ${
                   isDockCollapsed
                     ? 'bottom-[136px] right-2 sm:right-auto sm:bottom-20 sm:left-3'
-                    : 'bottom-[216px] right-2 sm:right-auto sm:bottom-32 sm:left-3'
+                    : `${me.isAlive ? 'bottom-[216px]' : 'bottom-[172px]'} right-2 sm:right-auto sm:bottom-32 sm:left-3`
                 } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg ${
                   !me.isAlive ? 'opacity-70 hover:opacity-100 focus-within:opacity-100 active:opacity-100' : ''
                 }`}
