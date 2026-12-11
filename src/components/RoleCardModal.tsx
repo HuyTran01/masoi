@@ -45,7 +45,7 @@ const ROLE_CARD_TEXT: Record<
     factionWolf: 'Phe Ma Sói',
     factionNeutral: 'Phe Thứ Ba (Độc Lập)',
     factionVillager: 'Phe Dân Làng',
-    sealTitle: 'Ấn Ký Ma Sói',
+    sealTitle: 'Thẻ Bài Đang Úp',
     sealDesc: 'Thẻ bài đang được úp bảo mật. Bấm nút bên dưới để lật mở!',
     revealBtn: 'Lật Thẻ Để Xem Vai Trò',
     wakePassive: 'Ngủ ban đêm (Nội tại)',
@@ -65,7 +65,7 @@ const ROLE_CARD_TEXT: Record<
     factionWolf: 'Werewolf Pack',
     factionNeutral: 'Third Party (Solo)',
     factionVillager: 'Villager Team',
-    sealTitle: 'Werewolf Seal',
+    sealTitle: 'Card Sealed',
     sealDesc: 'Your card is face-down for privacy. Press below to reveal!',
     revealBtn: 'Reveal Secret Role',
     wakePassive: 'Sleeps at night (Passive)',
@@ -196,8 +196,8 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
         <div className="mx-auto w-full max-w-[320px] min-h-[380px] rounded-2xl border-2 border-amber-500/50 bg-[#090d18] shadow-2xl flex flex-col items-center justify-center p-6 text-center">
           {!isRevealed ? (
             <div className="flex flex-col items-center justify-center space-y-4 py-8">
-              <div className="w-24 h-24 rounded-full bg-rose-950 border-2 border-amber-500/60 flex items-center justify-center shadow-lg">
-                <span className="text-5xl select-none">🐺</span>
+              <div className="w-24 h-24 rounded-full bg-slate-900 border-2 border-amber-500/60 flex items-center justify-center shadow-lg">
+                <span className="text-5xl select-none">🃏</span>
               </div>
               <div>
                 <h4 className="font-bold text-lg text-amber-200 tracking-widest uppercase">

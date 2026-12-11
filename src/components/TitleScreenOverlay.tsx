@@ -262,7 +262,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               {currentHatMeta?.icon || currentUser.avatar}
             </span>
             <div className="text-left leading-tight min-w-0">
-              <div className="text-[11px] sm:text-xs font-extrabold text-[#f6ebd8] max-w-[64px] min-[420px]:max-w-[88px] sm:max-w-none truncate">
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#f6ebd8] max-w-[96px] min-[420px]:max-w-[120px] sm:max-w-none line-clamp-2 break-words leading-tight" title={currentUser.name}>
                 {currentUser.name}
               </div>
               <div className="text-[10px] font-mono text-[#f5b82e] whitespace-nowrap">
@@ -585,7 +585,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     >
                       <BiomeThumbSvg biome={bId} className="w-7 h-5 rounded border border-white/15 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[10px] sm:text-[11px] font-extrabold leading-tight truncate">
+                        <div className="text-[10px] sm:text-[11px] font-extrabold leading-tight line-clamp-2 break-words">
                           {biome.icon} {biome.name[lang]}
                         </div>
                       </div>

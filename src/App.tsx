@@ -233,6 +233,8 @@ interface SavedAIMatchSnapshot {
   preferredRole: RoleId | 'random';
   preferredStoryline?: StorylineId;
   aiBrain?: AIMatchBrain | null;
+  dawnKilledNames?: string[];
+  dawnKilledIds?: string[];
   eventBanner: string;
 }
 
@@ -828,6 +830,7 @@ export default function App() {
     initialBootState.prepared.completedBotRoleIds.includes('witch')
   );
   const resumingNightRef = useRef<boolean>(false);
+  const lastNightStepRunRef = useRef<string>('');
   const [witchPoisonTargetId, setWitchPoisonTargetId] = useState<string | null>(
     () => initialBootState.prepared.preSimulatedActions.witchPoisonTargetId || null
   );
@@ -1494,10 +1497,15 @@ export default function App() {
   useEffect(() => {
     if (gameMode === 'online') return;
     if (shellState !== 'playing' || phase !== 'night' || !currentNightStep) return;
+    const nightStepRunKey = `${matchInstanceId}:${round}:${nightStepIndex}`;
     if (resumingNightRef.current) {
       resumingNightRef.current = false;
+      lastNightStepRunRef.current = nightStepRunKey;
       return;
     }
+    // Pause/resume or tour close re-runs this effect; run each night step only once
+    if (lastNightStepRunRef.current === nightStepRunKey) return;
+    lastNightStepRunRef.current = nightStepRunKey;
 
     const awakeNow = isPlayerAwakeForNightStep(me, currentNightStep.key, round);
     setHasClosedEyesTonight(false);
@@ -3480,7 +3488,7 @@ export default function App() {
   const handleJumpToMyNightTurn = useCallback(() => {
     if (phase !== 'night' || gameMode === 'online') return;
     sound.playCardFlip();
-    if (myNightStepIdx !== -1 && myNightStepIdx !== nightStepIndex) {
+    if (myNightStepIdx > nightStepIndex) {
       // Simulate any intermediate bot steps so Witch/Seer/etc. have accurate wolfTargetId
       let simWolfTarget = tonightWolfVictimId;
       let simSecondTarget = secondWolfTargetId;
@@ -3544,7 +3552,6 @@ export default function App() {
       setNightStepIndex(myNightStepIdx);
     } else if (myNightStepIdx === nightStepIndex) {
       setHasClosedEyesTonight(false);
-      setTimerSeconds(timerConfig.nightActionSec);
     } else {
       handleResolveNight();
     }
@@ -4502,7 +4509,7 @@ export default function App() {
 
   // Server-Authoritative Online Countdown Interval (500ms tick synced to server clock offset)
   useEffect(() => {
-    if (shellState !== 'playing' || gameMode !== 'online' || !onlineMatchView) return;
+    if ((shellState !== 'playing' && shellState !== 'paused') || gameMode !== 'online' || !onlineMatchView) return;
     const syncTimer = () => {
       const endsAt = onlinePhaseEndsAtRef.current;
       if (!endsAt) {
@@ -4647,6 +4654,8 @@ export default function App() {
     try {
       const snap: SavedAIMatchSnapshot = {
         savedAt: Date.now(),
+        dawnKilledNames: lastDawnAnnouncement?.victims.map((v) => v.name),
+        dawnKilledIds: lastDawnAnnouncement?.victims.map((v) => v.id),
         players,
         phase,
         round,
@@ -4795,14 +4804,13 @@ export default function App() {
     if (savedMatchSnapshot.phase === 'day_voting') {
       scheduleBotDayVotes(savedMatchSnapshot.mayorId, savedMatchSnapshot.knownWolfIds ?? []);
     } else if (savedMatchSnapshot.phase === 'day_discussion' && aiBrainRef.current) {
-      // shortcut: snapshot omits dawn deaths list, so bots resume discussion with empty killedNames.
       scheduleBotBeats(
         generateScheduledDiscussionBeats(aiBrainRef.current, {
           players: savedMatchSnapshot.players,
           round: savedMatchSnapshot.round,
           lang,
-          killedNames: [],
-          killedIds: [],
+          killedNames: savedMatchSnapshot.dawnKilledNames ?? [],
+          killedIds: savedMatchSnapshot.dawnKilledIds ?? [],
           dayDiscussSec: Math.max(5, savedMatchSnapshot.timerSeconds),
           mayorId: savedMatchSnapshot.mayorId,
         }),
@@ -5975,7 +5983,7 @@ export default function App() {
                   >
                     <span>{t.skipNightStepBtn}</span>
                   </button>
-                  {myNightStepIdx !== -1 && myNightStepIdx !== nightStepIndex ? (
+                  {myNightStepIdx > nightStepIndex ? (
                     <button
                       type="button"
                       data-testid="blindfold-jump-my-turn-btn"
@@ -5984,6 +5992,15 @@ export default function App() {
                     >
                       <FastForward className="w-3.5 h-3.5 fill-white" />
                       <span>{t.jumpToMyTurn(myRole.name[lang])}</span>
+                    </button>
+                  ) : hasClosedEyesTonight && myNightStepIdx === nightStepIndex ? (
+                    <button
+                      type="button"
+                      data-testid="blindfold-open-eyes-btn"
+                      onClick={() => setHasClosedEyesTonight(false)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
+                    >
+                      <span>{tr(lang, { vi: '👁 Mở mắt', en: '👁 Wake up' })}</span>
                     </button>
                   ) : (
                     <button
@@ -6164,7 +6181,7 @@ export default function App() {
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
           <div
             data-tour-id="action-console"
-            className="mx-auto mb-auto mt-1 max-w-lg w-full flex flex-col items-center gap-1"
+            className={`mb-auto mt-1 max-w-lg w-full flex flex-col items-center gap-1 ${isNotebookOpen ? 'mx-auto lg:ml-2 lg:mr-auto' : 'mx-auto'}`}
           >
             {phase === 'night' && currentNightStep && !nightDeathCinematic && (
               <NightActionConsole
@@ -6468,7 +6485,9 @@ export default function App() {
                   isDockCollapsed
                     ? 'bottom-[136px] right-2 sm:right-auto sm:bottom-20 sm:left-3'
                     : 'bottom-[216px] right-2 sm:right-auto sm:bottom-32 sm:left-3'
-                } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg`}
+                } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg ${
+                  !me.isAlive ? 'opacity-70 hover:opacity-100 focus-within:opacity-100 active:opacity-100' : ''
+                }`}
               >
                 <span className="text-[10px] font-mono uppercase text-[#f2be6b] font-bold leading-tight">
                   {!me.isAlive
@@ -6791,6 +6810,7 @@ export default function App() {
                     const isVoteLockedOut =
                       (isDayVoting && (!me.isAlive || !p.isAlive || p.id === me.id)) ||
                       (phase === 'night' && (!me.isAlive || !p.isAlive)) || // Ghosts only spectate; dead seats are never night targets
+                      (phase === 'night' && p.id === me.id && currentNightStep?.key === 'seer') ||
                       isPropInvalidTarget;
 
                     const seatTooltip = [

@@ -860,7 +860,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   </span>
                 )}
               </div>
-              <h3 className="text-sm sm:text-lg font-black text-slate-100 truncate">
+              <h3 className="text-sm sm:text-lg font-black text-slate-100 line-clamp-2">
                 {modeTab === 'online' ? t.lobbyOnlineTitle : t.lobbyGMTitle}
               </h3>
             </div>
@@ -1266,8 +1266,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                             {peer ? (
                               <>
                                 <span className="shrink-0">{peer.avatar}</span>
-                                <div className="truncate">
-                                  <div className="truncate text-[11px] leading-tight">
+                                <div className="min-w-0">
+                                  <div className="line-clamp-2 break-words text-[11px] leading-tight">
                                     {peer.name}
                                     {isSelf && (
                                       <span className="ml-1 text-[9px] text-amber-300">
