@@ -14,6 +14,9 @@ import {
   computeFactionAliveCounts,
   fisherYatesShuffle,
   generateBalancedRoster,
+  rosterBalance,
+  ROLE_BALANCE,
+  BALANCE_TOLERANCE,
   getDyingWolfVictimsForWitch,
   resolveNightActions,
   tallyVotes,
@@ -307,7 +310,7 @@ test('[Human Turn Protection] prepareNightStartForHuman, shouldAutoAdvanceOnTime
   const oldFiveRoleLock = new Set<RoleId>(['werewolf', 'wolf_pup', 'seer', 'witch', 'bodyguard']);
   const seenRandomRoles12 = new Set<RoleId>();
   for (const count of [6, 8, 10, 12]) {
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 300; i++) {
       const base = generateBalancedRoster(count);
       const deck = assignPreferredRoleToDeck(base, 'random');
       assert.equal(deck.length, count);
@@ -1601,9 +1604,30 @@ test('[W3-mayor] Dusk announcement keeps the voting Mayor even if the Mayor died
 // ---------------------------------------------------------------------------
 // Wave 0 tests: 6p balance, night-only Hunter, 0s timeout = null, uniform night timer
 // ---------------------------------------------------------------------------
-test('[Wave 0] 6-player roster is strictly 2 Werewolves vs 4 Villagers (Seer, Bodyguard, 2 Villagers)', () => {
-  const r6 = generateBalancedRoster(6);
-  assert.deepEqual([...r6].sort(), ['bodyguard', 'seer', 'villager', 'villager', 'werewolf', 'werewolf']);
+test('[Wave 0] 6-player roster: 2 wolves + Seer, point-balanced', () => {
+  for (let i = 0; i < 50; i++) {
+    const r6 = generateBalancedRoster(6);
+    assert.equal(r6.length, 6);
+    assert.equal(r6.filter((r) => r === 'werewolf' || r === 'wolf_pup').length, 2);
+    assert.ok(r6.includes('seer'));
+    assert.ok(Math.abs(rosterBalance(r6)) <= BALANCE_TOLERANCE, `unbalanced: ${r6.join(',')}`);
+  }
+});
+
+test('[Balance] random rosters stay point-balanced and every role can appear', () => {
+  for (let n = 5; n <= 20; n++) {
+    for (let i = 0; i < 100; i++) {
+      const d = generateBalancedRoster(n);
+      assert.equal(d.length, n);
+      assert.ok(d.some((r) => r === 'werewolf' || r === 'wolf_pup'), `no wolf at ${n}`);
+      assert.ok(Math.abs(rosterBalance(d)) <= BALANCE_TOLERANCE, `n=${n} unbalanced: ${d.join(',')}`);
+    }
+  }
+  const seen = new Set<RoleId>();
+  for (let i = 0; i < 600; i++) generateBalancedRoster(8).forEach((r) => seen.add(r));
+  assert.deepEqual([...seen].sort(), Object.keys(ROLE_BALANCE).sort());
+  const lcg = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  assert.deepEqual(generateBalancedRoster(10, undefined, lcg(7)), generateBalancedRoster(10, undefined, lcg(7)));
 });
 
 test('[Wave 0] Hunter night-death pierces Bodyguard shield & Witch heal; day lynch & day Lover cascade never fire', () => {

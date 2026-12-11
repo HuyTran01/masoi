@@ -1,5 +1,7 @@
 import {
   generateBalancedRoster,
+  rosterBalance,
+  BALANCE_TOLERANCE,
   getNightCallOrder,
   resolveNightActions,
   applyDayLynch,
@@ -36,18 +38,16 @@ export const LOGIC_TEST_SCENARIOS: LogicTestScenario[] = [
     category: 'Roster & Setup',
     title: 'Phân chia vai cân bằng bàn 6 người (2 Sói vs 4 Dân)',
     description:
-      'Kiểm tra bàn 6 người đúng tỷ lệ 2 Ma Sói vs 4 Dân Làng (Tiên Tri, Bảo Vệ, 2 Dân Làng), khớp với mô tả Tooltip độ khó.',
-    expectedSummary: '6 người: 2 Ma Sói, 1 Tiên Tri, 1 Bảo Vệ, 2 Dân Làng',
+      'Kiểm tra bàn 6 người có 2 Ma Sói + Tiên Tri và tổng điểm cân bằng vai trong ngưỡng cho phép.',
+    expectedSummary: '6 người: 2 Ma Sói, 1 Tiên Tri, điểm cân bằng trong ngưỡng',
     run: () => {
       const r6 = generateBalancedRoster(6);
       const wolves = r6.filter((r) => r === 'werewolf' || r === 'wolf_pup');
-      const villagers = r6.filter((r) => r === 'villager');
       const passed =
         r6.length === 6 &&
         wolves.length === 2 &&
         r6.includes('seer') &&
-        r6.includes('bodyguard') &&
-        villagers.length === 2;
+        Math.abs(rosterBalance(r6)) <= BALANCE_TOLERANCE;
       return {
         passed,
         actualSummary: `${r6.length} người: ${wolves.length} Sói (${r6.join(', ')})`,
@@ -61,8 +61,8 @@ export const LOGIC_TEST_SCENARIOS: LogicTestScenario[] = [
     category: 'Roster & Setup',
     title: 'Phân chia vai bàn 8, 10, 12 người chuẩn luật',
     description:
-      'Kiểm tra bàn 8 người có 2 Sói + Cupid; bàn 10 người có Sói Con + Già Làng + Kẻ Chán Đời; bàn 12 người đủ 3 Sói + Kẻ Phản Bội + Bán Sói + Nhân Bản.',
-    expectedSummary: '8p (2 Sói), 10p (1 Sói + 1 Sói Con), 12p (2 Sói + 1 Sói Con + 1 Phản Bội)',
+      'Kiểm tra số Sói (8p: 2, 10p: 2, 12p: 3) và điểm cân bằng vai trò trong ngưỡng.',
+    expectedSummary: '8p (2 Sói), 10p (2 Sói), 12p (3 Sói), điểm cân bằng trong ngưỡng',
     run: () => {
       const r8 = generateBalancedRoster(8);
       const r10 = generateBalancedRoster(10);
@@ -75,13 +75,12 @@ export const LOGIC_TEST_SCENARIOS: LogicTestScenario[] = [
         w8 === 2 &&
         r10.length === 10 &&
         w10 === 2 &&
-        r10.includes('wolf_pup') &&
         r12.length === 12 &&
         w12 === 3 &&
-        r12.includes('traitor');
+        [r8, r10, r12].every((d) => Math.abs(rosterBalance(d)) <= BALANCE_TOLERANCE);
       return {
         passed,
-        actualSummary: `8p (${w8} Sói), 10p (${w10} Sói, có Sói Con), 12p (${w12} Sói + Phản Bội)`,
+        actualSummary: `8p (${w8} Sói), 10p (${w10} Sói), 12p (${w12} Sói)`,
       };
     },
   },

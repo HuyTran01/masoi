@@ -39,10 +39,10 @@ function applyDoppelgangerInheritance(
 /**
  * Unbiased Fisher-Yates (Knuth) shuffle — returns a new shuffled array without mutating input.
  */
-export function fisherYatesShuffle<T>(items: readonly T[]): T[] {
+export function fisherYatesShuffle<T>(items: readonly T[], rng: () => number = Math.random): T[] {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     const tmp = result[i];
     result[i] = result[j];
     result[j] = tmp;
@@ -50,74 +50,52 @@ export function fisherYatesShuffle<T>(items: readonly T[]): T[] {
   return result;
 }
 
+// Ultimate Werewolf-style balance weights: + favors village, - favors wolves.
+export const ROLE_BALANCE: Record<RoleId, number> = {
+  villager: 1, werewolf: -6, wolf_pup: -8, traitor: -6, seer: 7, bodyguard: 3, witch: 4,
+  hunter: 3, cupid: -3, elder: 3, cursed: -3, doppelganger: -2, tanner: -2,
+};
+export const BALANCE_TOLERANCE = 3;
+export const rosterBalance = (roles: readonly RoleId[]) =>
+  roles.reduce((sum, r) => sum + ROLE_BALANCE[r], 0);
+
 /**
- * Generate a balanced deck of roles based on player count (supports custom player counts 4..24)
+ * Random roster whose total balance weight is within BALANCE_TOLERANCE of 0 (best of 300 tries).
+ * Biting-wolf count depends only on player count; every other role can appear.
  */
-export function generateBalancedRoster(playerCount: number, customSelection?: RoleId[]): RoleId[] {
+export function generateBalancedRoster(
+  playerCount: number,
+  customSelection?: RoleId[],
+  rng: () => number = Math.random
+): RoleId[] {
   if (customSelection && customSelection.length === playerCount) {
-    return fisherYatesShuffle(customSelection);
+    return fisherYatesShuffle(customSelection, rng);
   }
 
-  const roles: RoleId[] = [];
+  const n = playerCount;
+  const wolves = n < 6 ? 1 : n < 11 ? 2 : n < 17 ? 3 : 4; // shortcut: wolf count capped so village weights can offset it; revisit for >20 players
+  const pool: RoleId[] = ['bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'cursed', 'doppelganger'];
+  if (n >= 7) pool.push('tanner');
+  if (n >= 8) pool.push('traitor');
 
-  if (playerCount < 5) {
-    roles.push('werewolf', 'seer', 'villager', 'witch');
-    while (roles.length < playerCount) roles.push('villager');
-  } else if (playerCount === 5) {
-    roles.push('werewolf', 'seer', 'bodyguard', 'witch', 'villager');
-  } else if (playerCount === 6) {
-    // 2 Ma Sói vs 4 Dân Làng (matches 6-player balance & tooltip)
-    roles.push('werewolf', 'werewolf', 'seer', 'bodyguard', 'villager', 'villager');
-  } else if (playerCount === 7) {
-    roles.push('werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'hunter', 'villager');
-  } else if (playerCount === 8) {
-    // 2 Ma Sói vs 6 Dân Làng (matches 8-player balance & tooltip)
-    roles.push('werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'hunter', 'cupid', 'villager');
-  } else if (playerCount === 9) {
-    roles.push('werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'hunter', 'cupid', 'tanner', 'villager');
-  } else if (playerCount === 10) {
-    // 2 Sói (1 Ma Sói + 1 Sói Con) vs 8 Dân/Trung Lập (matches 10-player balance & tooltip)
-    roles.push('werewolf', 'wolf_pup', 'seer', 'bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'tanner', 'villager');
-  } else if (playerCount === 11) {
-    roles.push('werewolf', 'werewolf', 'wolf_pup', 'seer', 'bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'doppelganger', 'villager');
-  } else if (playerCount >= 12) {
-    roles.push(
-      'werewolf',
-      'werewolf',
-      'wolf_pup',
-      'traitor',
-      'seer',
-      'bodyguard',
-      'witch',
-      'hunter',
-      'cupid',
-      'elder',
-      'cursed',
-      'doppelganger'
-    );
-    // For custom large villages (13..24), add Tanner at 13, an extra Werewolf at 15 & 19, and Villagers
-    const extraPool: RoleId[] = [
-      'tanner',
-      'villager',
-      'werewolf',
-      'villager',
-      'villager',
-      'werewolf',
-      'villager',
-      'villager',
-      'villager',
-      'werewolf',
-      'villager',
-      'villager',
-    ];
-    let idx = 0;
-    while (roles.length < playerCount) {
-      roles.push(extraPool[idx] || 'villager');
-      idx++;
+  let best: RoleId[] = [];
+  let bestAbs = Infinity;
+  for (let attempt = 0; attempt < 300 && bestAbs > BALANCE_TOLERANCE; attempt++) {
+    const deck: RoleId[] = Array(Math.min(wolves, n)).fill('werewolf');
+    if (n >= 7 && rng() < 0.5) deck[0] = 'wolf_pup';
+    if (deck.length < n) deck.push('seer');
+    const slots = n - deck.length;
+    const picks = fisherYatesShuffle(pool, rng);
+    const k = Math.floor(rng() * (Math.min(slots, picks.length) + 1));
+    deck.push(...picks.slice(0, k));
+    while (deck.length < n) deck.push('villager');
+    const abs = Math.abs(rosterBalance(deck));
+    if (abs < bestAbs) {
+      best = deck;
+      bestAbs = abs;
     }
   }
-
-  return fisherYatesShuffle(roles.slice(0, playerCount));
+  return fisherYatesShuffle(best, rng);
 }
 
 /**

@@ -34,6 +34,9 @@ import { Player, RoleId, Language, NightActions, NightResult } from '../types/ga
 import { getRoleBadge, ROLES } from '../game/roles';
 import {
   generateBalancedRoster,
+  ROLE_BALANCE,
+  BALANCE_TOLERANCE,
+  rosterBalance,
   resolveNightActions,
   applyDayLynch,
   checkWinCondition,
@@ -1494,6 +1497,28 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 </button>
               </div>
 
+              {(() => {
+                const assigned = seats.filter((x) => x.roleId).map((x) => x.roleId as RoleId);
+                const sc = rosterBalance(assigned);
+                const vi = lang === 'vi';
+                const [label, cls] =
+                  Math.abs(sc) <= BALANCE_TOLERANCE
+                    ? [vi ? 'Cân bằng' : 'Balanced', 'text-emerald-300 border-emerald-600/50']
+                    : sc > 0
+                    ? [vi ? 'Lợi Dân' : 'Village-favored', 'text-sky-300 border-sky-600/50']
+                    : [vi ? 'Lợi Sói' : 'Wolf-favored', 'text-rose-300 border-rose-600/50'];
+                return (
+                  <span
+                    data-testid="gm-balance-score"
+                    aria-live="polite"
+                    className={`px-2.5 py-1.5 rounded-xl bg-[#090d18] border text-xs font-bold ${cls}`}
+                  >
+                    ⚖️ {vi ? 'Cân bằng' : 'Balance'}: {sc > 0 ? '+' : ''}{sc} · {label}
+                    {assigned.length < seats.length ? (vi ? ' (chưa đủ vai)' : ' (incomplete)') : ''}
+                  </span>
+                );
+              })()}
+
               {deckMode === 'virtual_deck' ? (
                 <button
                   type="button"
@@ -1642,7 +1667,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         <option value="">{t.gmSelectRolePlaceholder}</option>
                         {Object.values(ROLES).map((r) => (
                           <option key={r.id} value={r.id}>
-                            {r.name[lang] || r.name.en}
+                            {r.name[lang] || r.name.en} ({ROLE_BALANCE[r.id] > 0 ? '+' : ''}{ROLE_BALANCE[r.id]})
                           </option>
                         ))}
                       </select>
