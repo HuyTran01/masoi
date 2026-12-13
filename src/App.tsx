@@ -5743,7 +5743,7 @@ export default function App() {
                   className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
-                  <span>{t.closeEsc}</span>
+                  <span>{t.closeEsc}<span className="hidden [@media(pointer:fine)]:inline"> [Esc]</span></span>
                 </button>
               </div>
               <RoleEncyclopediaView lang={lang} />
@@ -6895,7 +6895,7 @@ export default function App() {
                               </span>
                             )}
                             {isDayVoting && isSelected && (
-                              <span className="px-1 rounded bg-[#f4c062] text-[#221409] text-[8px] font-black uppercase shrink-0">
+                              <span className="hidden sm:inline px-1 rounded bg-[#f4c062] text-[#221409] text-[8px] font-black uppercase shrink-0">
                                 ✓<span className="hidden xl:inline"> {t.voteAction}</span>
                               </span>
                             )}
@@ -6914,7 +6914,7 @@ export default function App() {
                             {isMyWolfPackmate && <span className="shrink-0" title={t.wolfAllyLabel}>🐺</span>}
                             {effectiveTrust === 'wolf_lock' && (
                               <span
-                                className="px-1 rounded bg-rose-700 text-white text-[8px] font-extrabold shrink-0"
+                                className="hidden sm:inline px-1 rounded bg-rose-700 text-white text-[8px] font-extrabold shrink-0"
                                 title={t.suspectLabel}
                               >
                                 🐺!
@@ -6922,7 +6922,7 @@ export default function App() {
                             )}
                             {effectiveTrust === 'suspicious' && (
                               <span
-                                className="px-1 rounded bg-amber-600 text-white text-[8px] font-extrabold shrink-0"
+                                className="hidden sm:inline px-1 rounded bg-amber-600 text-white text-[8px] font-extrabold shrink-0"
                                 title={t.suspectLabel}
                               >
                                 🤔?
@@ -6930,7 +6930,7 @@ export default function App() {
                             )}
                             {effectiveTrust === 'trusted' && (
                               <span
-                                className="px-1 rounded bg-emerald-700 text-white text-[8px] font-extrabold shrink-0"
+                                className="hidden sm:inline px-1 rounded bg-emerald-700 text-white text-[8px] font-extrabold shrink-0"
                                 title={t.trustedLabel}
                               >
                                 🛡️✓
@@ -7672,7 +7672,7 @@ export default function App() {
                 onClick={() => setShellState('playing')}
                 className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer"
               >
-                {t.resumeBtn}
+                {t.resumeBtn}<span className="hidden [@media(pointer:fine)]:inline"> [Esc / P]</span>
               </button>
               {gameMode !== 'online' && (
                 <button

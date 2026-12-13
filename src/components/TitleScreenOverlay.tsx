@@ -296,7 +296,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAvatarLocker();
             }}
-            className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#382517] hover:bg-[#49301e] border border-[#e89c3e]/75 text-[#fde7c3] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
+            className="flex items-center gap-1.5 min-w-[36px] justify-center px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#382517] hover:bg-[#49301e] border border-[#e89c3e]/75 text-[#fde7c3] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
           >
             <Palette className="w-4 h-4 text-[#f5b82e] shrink-0" />
             <span className="hidden sm:inline whitespace-nowrap">
@@ -323,7 +323,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </span>
               <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
                 {onlineFriendCount}
-                <span className="hidden min-[430px]:inline">{` ${lang === 'vi' ? 'online' : 'on'}`}</span>
+                <span className="hidden min-[430px]:inline">{' online'}</span>
               </span>
               {pendingFriendRequestCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-black leading-tight">

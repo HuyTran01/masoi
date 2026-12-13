@@ -216,7 +216,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                   <div className="flex items-center gap-1.5">
                     <select
                       value={entry.guessedRole}
-                      aria-label={`Guess role for ${p.name}`}
+                      aria-label={lang === 'vi' ? `Đoán vai của ${p.name}` : `Guess role for ${p.name}`}
                       data-testid={`notebook-role-select-${p.id}`}
                       onChange={(e) =>
                         onUpdatePlayerNote(p.id, {

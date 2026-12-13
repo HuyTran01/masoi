@@ -348,7 +348,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
             placeBadgeBelow ? '-bottom-6' : '-top-6'
           } ${
             isRightAligned ? 'right-1' : 'left-1'
-          } px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 font-extrabold text-[9px] uppercase tracking-wider shadow-lg flex items-center gap-1 whitespace-nowrap`}
+          } px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 font-extrabold text-[9px] uppercase tracking-wider shadow-lg max-sm:hidden sm:flex items-center gap-1 whitespace-nowrap`}
         >
           <Target className="w-2.5 h-2.5 shrink-0" />
           <span>{t.spotlightActiveLabel}</span>
@@ -388,14 +388,14 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
                   setStepIdx(idx);
                 }}
                 aria-label={`${lang === 'vi' ? 'Bước' : 'Step'} ${idx + 1}`}
-                className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                  idx === stepIdx
-                    ? 'w-5 bg-amber-400'
-                    : idx < stepIdx
-                    ? 'w-1.5 bg-emerald-400'
-                    : 'w-1.5 bg-slate-700'
-                }`}
-              />
+                className="min-w-[24px] flex items-center justify-center cursor-pointer"
+              >
+                <span
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === stepIdx ? 'w-5 bg-amber-400' : idx < stepIdx ? 'w-1.5 bg-emerald-400' : 'w-1.5 bg-slate-700'
+                  }`}
+                />
+              </button>
             ))}
           </div>
         </div>

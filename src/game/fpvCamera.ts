@@ -730,7 +730,7 @@ export function getContextualInteractionPrompt(params: {
       icon: '👻',
       actionLabel: isVi ? `Quan sát ${target.name}` : `Spectating ${target.name}`,
       targetName: target.name,
-      detail: isVi ? 'Hồn Ma chỉ có thể bay quan sát (Chat & Mic đã khóa)' : 'Ghosts can only observe (Chat & Mic locked)',
+      detail: isVi ? 'Hồn Ma chỉ có thể bay quan sát (chat & mic phòng chính đã khóa)' : 'Ghosts can only observe (main-room chat & mic locked)',
       canInteract: false,
       tone: 'blocked',
     };

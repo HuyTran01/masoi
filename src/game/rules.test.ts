@@ -554,6 +554,8 @@ test('[Authentic AI GM Announcements] Dawn/Dusk briefings announce casualties cl
     lang: 'vi',
   });
   assert.ok(duskMayor.chatMessageText.includes('(👑 x2)'), duskMayor.chatMessageText);
+  // ...and the total shown before the voter list includes the mayor's extra vote (2, not 1)
+  assert.ok(/\(2: #\d+ .*\(👑 x2\)\)/.test(duskMayor.chatMessageText), duskMayor.chatMessageText);
 
   assert.equal(duskLynch.victims.length, 1);
   assert.ok(duskLynch.headline.includes('Tuấn Kiệt') && duskLynch.headline.includes('4 phiếu'));

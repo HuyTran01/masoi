@@ -440,7 +440,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     firstPersonBanner:
       '👁️ GÓC NHÌN THỨ NHẤT [V]: Giữ chuột kéo xoay 360° (bấm 360° khóa chuột) · WASD Đi · Space Nhảy · E/Click Tương tác',
     fpvTargetPrompt: (name) => `🎯 Đang ngắm: ${name} — Bấm [E] hoặc Click để tương tác`,
-    dpadWalkFpv: 'Đi Bộ Góc Nhìn 1',
+    dpadWalkFpv: 'Đi Bộ',
     switchCamera: 'Đổi góc máy 3D',
     openGuide: 'Mở Hướng Dẫn',
     toggleMic: 'Bật/Tắt Mic',
@@ -491,7 +491,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     leaderboardShort: 'BXH',
     historyShort: 'Lịch Sử',
     rulesShort: 'Luật',
-    closeEsc: 'Đóng [Esc]',
+    closeEsc: 'Đóng',
     backToTitleEsc: 'Về Sảnh Chính [Esc]',
     drawerChatTitle: 'Chat Làng & Khu Vực Ma',
     drawerGMTitle: 'Trợ Lý Quản Trò Bàn Chơi Thực Tế',
@@ -507,7 +507,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     roundStat: 'VÒNG',
     aliveStat: 'CÒN SỐNG',
     eloStat: 'ELO HIỆN TẠI',
-    resumeBtn: 'Tiếp Tục Chơi [Esc / P]',
+    resumeBtn: 'Tiếp Tục Chơi',
     restartMatchBtn: 'Chia Lại Bài & Chơi Ván Mới',
     backToTitleBtn: 'Về Màn Hình Chính',
     finalResultBadge: 'KẾT QUẢ CHUNG CUỘC',
@@ -618,7 +618,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
           'Góc trên bên trái: pha hiện tại (Đêm/Ngày), đồng hồ (đỏ & nhấp nháy 10 giây cuối) và số người sống: 🐺 Sói · 🏡 Dân hoặc 👥 sống/tổng.',
         tips: [
           'Ban đêm màn hình tối đi cho đến lượt vai của bạn.',
-          'Đấu với AI: chỉnh ±thời gian trong menu Tạm dừng [P].',
+          'Đấu với AI: chỉnh ±thời gian trong menu Tạm dừng (⏸).',
         ],
       },
       {
@@ -627,7 +627,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         description:
           'Bảng giữa phía trên luôn chỉ đúng việc cần làm: dùng kỹ năng ban đêm, đọc tin sáng, hoặc chọn người để bỏ phiếu (hoặc 🔥 Lửa Trại để bỏ trắng).',
         tips: [
-          'Mỗi người 1 phiếu — có nút Đổi phiếu. Bấm "Ai bầu ai" để xem chi tiết.',
+          'Mỗi người 1 phiếu — bấm ↻ để đổi phiếu. Bấm "Ai bầu ai" để xem chi tiết.',
           'Phù Thủy: nút Bình Cứu hiện ngay trong bảng này.',
         ],
       },
@@ -638,7 +638,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
           'Kéo để xoay góc nhìn, chạm nhân vật 3D để dùng kỹ năng, ném đạo cụ hoặc bỏ phiếu.',
         tips: [
           'Máy tính: WASD đi, Shift chạy, Space nhảy, X về ghế. Điện thoại: dùng nút mũi tên trên màn hình.',
-          'Bị loại bạn thành Hồn Ma bay tự do, chat & mic bị khóa.',
+          'Bị loại bạn thành Hồn Ma bay tự do, chỉ chat & voice ở Khu Vực Ma.',
         ],
       },
       {
@@ -658,7 +658,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
           'Thanh dưới có icon công cụ (📖 Sổ Tay, 🎭 Biểu cảm ban ngày, 🎤 Voice, 💬 Chat) và hàng ghế. Máy tính: một hàng; điện thoại: icon ở hàng trên, ghế (chỉ số ghế) ở hàng dưới.',
         tips: [
           'Chọn mục tiêu hoặc bỏ phiếu bằng cách chạm ghế hoặc chạm nhân vật 3D. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
-          'Nhấn [H] hoặc mũi tên giữa để thu gọn thanh dưới.',
+          'Bấm mũi tên giữa (hoặc phím H) để thu gọn thanh dưới.',
         ],
       },
     ],
@@ -717,7 +717,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     micLockedDead: '👻 Đã chết (Hồn Ma) — Micro đã bị khóa',
     micLockedShort: 'Mic Khóa',
     ghostMicChatLocked: '👻 Hồn Ma — Mic & Chat Đã Khóa',
-    ghostChannelSilent: 'Kênh Hồn Ma đang im lặng — quan sát ván đấu...',
+    ghostChannelSilent: 'Kênh Hồn Ma đang im lặng',
     loneWolfTonight: 'Bạn là Sói duy nhất đêm nay — hãy tự chọn mục tiêu.',
     bgmToggleLabel: 'Nhạc nền & Không khí',
     sfxToggleLabel: 'Hiệu ứng & Giọng đọc',
@@ -805,7 +805,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     appTitle: 'WEREWOLF 3D',
     appSubtitle: 'OPEN WORLD & GM STUDIO',
     changeProfile: 'Profile',
-    newbieGuide: 'Tutorial',
+    newbieGuide: 'Guide',
     selectRoleLabel: 'Preferred Role',
     randomBalancedRole: '🎲 Balanced Random',
     villageScaleLabel: 'Village Size',
@@ -866,7 +866,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     firstPersonBanner:
       '👁️ FIRST-PERSON VIEW [V]: Drag mouse to look 360° (click 360° for pointer lock) · WASD Move · Space Jump · E/Click Interact',
     fpvTargetPrompt: (name) => `🎯 Aiming at: ${name} — Press [E] or tap to interact`,
-    dpadWalkFpv: '1st-Person Walk',
+    dpadWalkFpv: 'Walk',
     switchCamera: 'Switch 3D Camera',
     openGuide: 'Open Tutorial',
     toggleMic: 'Toggle Mic',
@@ -917,7 +917,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     leaderboardShort: 'Ranks',
     historyShort: 'History',
     rulesShort: 'Roles',
-    closeEsc: 'Close [Esc]',
+    closeEsc: 'Close',
     backToTitleEsc: 'Main Menu [Esc]',
     drawerChatTitle: 'Village & Ghost Chat',
     drawerGMTitle: 'Tabletop Game Master Assistant',
@@ -933,7 +933,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     roundStat: 'ROUND',
     aliveStat: 'ALIVE',
     eloStat: 'CURRENT ELO',
-    resumeBtn: 'Resume Game [Esc / P]',
+    resumeBtn: 'Resume Game',
     restartMatchBtn: 'Redeal & Restart Match',
     backToTitleBtn: 'Return to Title Screen',
     finalResultBadge: 'FINAL OUTCOME',
@@ -1044,7 +1044,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
           'Top-left: current phase (Night/Day), countdown (turns red and pulses in the last 10s) and survivors: 🐺 wolves · 🏡 villagers, or 👥 alive/total.',
         tips: [
           'At night your screen stays dark until your role is called.',
-          'Vs AI: adjust ±time in the Pause menu [P].',
+          'Vs AI: adjust ±time in the Pause menu (⏸).',
         ],
       },
       {
@@ -1053,7 +1053,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         description:
           'The top-center panel always shows your current task: use a Night power, read the morning news, or pick a player to vote out (or 🔥 Campfire to abstain).',
         tips: [
-          'One vote each — use Change to switch. Tap "Who voted whom" for details.',
+          'One vote each — tap ↻ to change your vote. Tap "Who voted whom" for details.',
           'Witch: the Heal potion button appears right in this panel.',
         ],
       },
@@ -1064,7 +1064,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
           'Drag to rotate the view; tap a 3D character to use a power, throw a prop or vote.',
         tips: [
           'Desktop: WASD walk, Shift sprint, Space jump, X sit. Mobile: use the on-screen arrow pad.',
-          'If eliminated you become a free-flying Ghost; chat & mic are locked.',
+          'If eliminated you become a free-flying Ghost; chat & voice only in the Ghost Area.',
         ],
       },
       {
@@ -1084,7 +1084,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
           'The bottom dock has tool icons (📖 Notebook, 🎭 Emotes by day, 🎤 Voice, 💬 Chat) and the seat row. Desktop: one row; phone: icons on top, seats (numbers only) below.',
         tips: [
           'Target or vote by tapping a seat or a 3D character. Desktop: right-click to tag a suspect.',
-          'Press [H] or the center arrow to collapse the dock.',
+          'Tap the center arrow (or H) to collapse the dock.',
         ],
       },
     ],
@@ -1143,7 +1143,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     micLockedDead: '👻 Dead (Ghost) — Microphone Locked',
     micLockedShort: 'Mic Locked',
     ghostMicChatLocked: '👻 Ghost — Mic & Chat Locked',
-    ghostChannelSilent: 'Ghost channel silent — spectating the match...',
+    ghostChannelSilent: 'Ghost channel silent',
     loneWolfTonight: 'You are the lone Wolf tonight — choose your target.',
     bgmToggleLabel: 'BGM & Ambience',
     sfxToggleLabel: 'SFX & Voice',

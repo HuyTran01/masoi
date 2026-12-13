@@ -204,12 +204,12 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
               <span>·</span>
               <span className="inline-flex items-center gap-1 text-rose-300">
                 <MessageSquareOff className="w-3.5 h-3.5" />
-                {isVi ? 'Cấm Chat' : 'Chat Locked'}
+                {isVi ? 'Khóa chat làng' : 'Village Chat Locked'}
               </span>
               <span>·</span>
               <span className="inline-flex items-center gap-1 text-rose-300">
                 <MicOff className="w-3.5 h-3.5" />
-                {isVi ? 'Khóa Micro' : 'Mic Locked'}
+                {isVi ? 'Khóa mic làng' : 'Village Mic Locked'}
               </span>
               <Lock className="w-3 h-3 text-slate-400" />
             </div>

@@ -70,6 +70,7 @@
   button,
   summary,
   select,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
   [role='button'] {
     min-height: 36px;
   }

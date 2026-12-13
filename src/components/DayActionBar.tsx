@@ -102,7 +102,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 onClick={onReopenGMAnnouncement}
                 title={t.briefing}
                 aria-label={t.briefing}
-                className="px-2 py-1 rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#fde7c3] font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
+                className="px-2 py-1 min-w-[36px] justify-center rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#fde7c3] font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <Megaphone className="w-3 h-3 text-[#f5b82e]" />
                 <span className="hidden sm:inline">{t.briefing}</span>
@@ -213,7 +213,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 data-testid="voting-console-clear-btn"
                 onClick={onClearVote}
                 title={t.changeVoteBtn}
-                className="px-2 py-1 rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#e6d5b8] font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                className="px-2 py-1 min-w-[36px] justify-center rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#e6d5b8] font-bold text-[10px] flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3 text-[#f5b82e]" />
                 <span className="hidden sm:inline">{t.changeVoteBtn}</span>
@@ -227,10 +227,10 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 onClick={onReopenGMAnnouncement}
                 title={t.briefing}
                 aria-label={t.briefing}
-                className="p-1 rounded-lg bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#f5b82e] cursor-pointer"
+                className="px-2 py-1 min-w-[36px] rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#f5b82e] flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Megaphone className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline text-[10px] font-bold ml-1">{t.briefing}</span>
+                <span className="hidden sm:inline text-[10px] font-bold">{t.briefing}</span>
               </button>
             )}
 

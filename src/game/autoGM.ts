@@ -175,8 +175,8 @@ const STEP_TRANSLATIONS: Record<
       en: '🤖 Auto-GM: "Seer, wake up! Point to 1 player to reveal their alignment."',
     },
     playerInstruction: {
-      vi: 'Chọn 1 người chơi còn sống rồi xác nhận để xem phe phái (👍 Dân Làng hoặc 👎 Ma Sói).',
-      en: 'Select 1 living player and click Confirm Inspect to reveal their alignment (👍 Villager or 👎 Werewolf).',
+      vi: 'Chọn 1 người chơi còn sống rồi xác nhận để xem phe phái (🛡️ Dân Làng hoặc 🐺 Ma Sói).',
+      en: 'Select 1 living player and click Confirm Inspect to reveal their alignment (🛡️ Villager or 🐺 Werewolf).',
     },
   },
 };
@@ -1747,8 +1747,8 @@ export function buildDawnGMAnnouncement(params: {
       ? [
           humanDeathReason,
           tr(lang, {
-            vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (Chat & Mic bị khóa).',
-            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (Chat & Mic locked).',
+            vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (chat & mic phòng chính bị khóa; dùng Khu Vực Ma).',
+            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghost Area).',
           }),
         ].join('\n')
       : basePrivateNotice;
@@ -1951,9 +1951,11 @@ export function buildDuskGMAnnouncement(params: {
         const voterNames = (entry.voters || [])
           .map((v) => `#${v.seatNumber} ${v.name}${v.id === mayorVoterId ? ' (👑 x2)' : ''}`)
           .join(', ');
+        // The mayor's extra vote counts in the shown total (matches the announcement modal).
+        const shown = entry.votes + ((entry.voters || []).some((v) => v.id === mayorVoterId) ? 1 : 0);
         return voterNames
-          ? `${entry.name} (${entry.votes}: ${voterNames})`
-          : `${entry.name} (${entry.votes})`;
+          ? `${entry.name} (${shown}: ${voterNames})`
+          : `${entry.name} (${shown})`;
       })
       .join(' | ');
     chatMessageText = `${chatMessageText} ${
