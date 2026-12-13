@@ -438,13 +438,15 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         </div>
       )}
 
-      {/* Clear 1-Line Instruction */}
-      <p
-        className="text-[11px] text-[#e6d5b8] leading-snug line-clamp-2"
-        title={currentNightStep.playerInstruction[lang]}
-      >
-        {currentNightStep.playerInstruction[lang]}
-      </p>
+      {/* Clear 1-Line Instruction (hidden once the seer result is on screen) */}
+      {!seerInspectResult && (
+        <p
+          className="text-[11px] text-[#e6d5b8] leading-snug line-clamp-2"
+          title={currentNightStep.playerInstruction[lang]}
+        >
+          {currentNightStep.playerInstruction[lang]}
+        </p>
+      )}
 
       {/* Hunter Night-Aim Controls (Chọn ghim hoặc Không ghim) */}
       {me.roleId === 'hunter' && currentNightStep.key === 'hunter' && (

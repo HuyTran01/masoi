@@ -15,6 +15,11 @@ const DEMO_HISTORY_IDS = new Set(['match_1092', 'match_1091']);
 export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, history: historyProp }) => {
   const t = TRANSLATIONS[lang];
   const isVi = lang === 'vi';
+  // Old records saved en-US strings; reparse so the date follows the UI language (falls back to the raw text).
+  const fmtDate = (raw: string) => {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? raw : d.toLocaleString(isVi ? 'vi-VN' : 'en-US');
+  };
   const allRecords: GameHistoryRecord[] = historyProp ?? loadHistory();
   const realRecords = allRecords.filter((r) => !DEMO_HISTORY_IDS.has(r.id));
   const showingDemoFallback = realRecords.length === 0;
@@ -111,7 +116,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
                 <div className="flex items-center gap-4 text-xs text-slate-400">
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                    {record.date}
+                    {fmtDate(record.date)}
                   </span>
                   <span className="flex items-center gap-1">
                     <Moon className="w-3.5 h-3.5 text-slate-500" />

@@ -6756,7 +6756,7 @@ export default function App() {
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
                 {/* Player Seat Strip (Compact side-by-side <=8 on desktop so #1-#8 never clip at 1280x800) */}
                 <div
-                  className="order-2 sm:order-1 basis-full sm:basis-0 flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0 overflow-x-auto"
+                  className="order-2 sm:order-1 basis-full sm:basis-0 flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0 overflow-x-auto max-sm:pt-2 max-sm:pl-1"
                 >
                   {players.map((p, idx) => {
                     const isDayVoting = phase === 'day_voting';

@@ -655,7 +655,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'BƯỚC 5 / 5 · THANH DƯỚI & DANH SÁCH GHẾ',
         title: 'Sổ Tay, Biểu Cảm, Voice, Chat & Chọn Nhanh',
         description:
-          'Thanh dưới có icon công cụ (📖 Sổ Tay, 🎭 Biểu cảm ban ngày, 🎤 Voice, 💬 Chat) và hàng ghế. Máy tính: một hàng; điện thoại: icon ở hàng trên, ghế (chỉ số ghế) ở hàng dưới.',
+          'Thanh dưới có icon công cụ (📖 Sổ Tay, 🎭 Biểu cảm (ban ngày, khi còn sống), 🎤 Voice, 💬 Chat) và hàng ghế. Máy tính: một hàng; điện thoại: icon ở hàng trên, ghế (chỉ số ghế) ở hàng dưới.',
         tips: [
           'Chọn mục tiêu hoặc bỏ phiếu bằng cách chạm ghế hoặc chạm nhân vật 3D. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
           'Bấm mũi tên giữa (hoặc phím H) để thu gọn thanh dưới.',
@@ -1081,7 +1081,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'STEP 5 / 5 · BOTTOM DOCK & SEAT STRIP',
         title: 'Notebook, Emotes, Voice, Chat & Quick Select',
         description:
-          'The bottom dock has tool icons (📖 Notebook, 🎭 Emotes by day, 🎤 Voice, 💬 Chat) and the seat row. Desktop: one row; phone: icons on top, seats (numbers only) below.',
+          'The bottom dock has tool icons (📖 Notebook, 🎭 Emotes (daytime, while alive), 🎤 Voice, 💬 Chat) and the seat row. Desktop: one row; phone: icons on top, seats (numbers only) below.',
         tips: [
           'Target or vote by tapping a seat or a 3D character. Desktop: right-click to tag a suspect.',
           'Tap the center arrow (or H) to collapse the dock.',
