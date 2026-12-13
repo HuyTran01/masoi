@@ -6883,9 +6883,9 @@ export default function App() {
                       >
                         <span className="text-xs sm:text-sm shrink-0">{p.isAlive ? p.avatar : '👻'}</span>
                         <div className="min-w-0 flex-1 overflow-hidden">
-                          <div className="text-[9px] sm:text-[11px] font-bold flex items-center gap-0.5 sm:gap-1 min-w-0">
+                          <div className="text-[9px] sm:text-[11px] font-bold flex flex-wrap items-center gap-0.5 sm:gap-1 min-w-0">
                             <span className="text-[#f2be6b] font-mono shrink-0">#{idx + 1}</span>
-                            <span className={`hidden ${players.length > 9 ? 'xl:block' : 'sm:block'} line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1`}>{p.name}</span>
+                            <span className={`hidden ${players.length > 9 ? 'xl:block' : 'sm:block'} line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1 basis-12`}>{p.name}</span>
                             {isMayorSeat && (
                               <span
                                 className="inline-flex items-center text-[#f7cb66] shrink-0"
