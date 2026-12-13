@@ -133,7 +133,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
       {/* Leaderboard Table Card */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-[11px] sm:text-xs [&_th]:max-sm:px-1.5 [&_td]:max-sm:px-1.5 [&_th]:max-sm:text-[9px] [&_th]:max-sm:leading-tight">
             <thead className="bg-slate-950/90 text-slate-400 uppercase font-mono tracking-wider border-b border-slate-800 text-[11px]">
               <tr>
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Hạng' : 'Rank'}</th>
@@ -142,7 +142,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Số Trận / Thắng' : 'Matches / Wins'}</th>
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Tỷ Lệ Thắng' : 'Win Rate'}</th>
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Vai Trò Sở Trường' : 'Favorite Role'}</th>
-                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Danh Hiệu' : 'Badges'}</th>
+                <th className="py-3.5 px-2 sm:px-4 max-sm:hidden">{isVi ? 'Danh Hiệu' : 'Badges'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
@@ -200,14 +200,14 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                     </td>
 
                     {/* Favorite Role */}
-                    <td className="py-3.5 px-2 sm:px-4 whitespace-nowrap min-w-[130px]">
+                    <td className="py-3.5 px-2 sm:px-4 whitespace-nowrap sm:min-w-[130px]">
                       <span className="inline-block px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-semibold whitespace-nowrap">
                         {favRole.name[lang] || favRole.name.vi}
                       </span>
                     </td>
 
                     {/* Badges */}
-                    <td className="py-3.5 px-2 sm:px-4 min-w-[150px]">
+                    <td className="py-3.5 px-2 sm:px-4 sm:min-w-[150px] max-sm:hidden">
                       <div className="flex flex-wrap gap-1.5">
                         {user.badges.slice(0, 2).map((b, i) => (
                           <span

@@ -145,8 +145,8 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                       : 'bg-[#fbf4e6] border-[#c9a97c]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 max-sm:basis-full">
                       <span className="text-xs font-mono font-extrabold text-[#8a4d19]">
                         #{idx + 1}
                       </span>

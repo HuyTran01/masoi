@@ -2488,7 +2488,7 @@ export default function App() {
         if (!alreadyApplied) addMatchHistory({
           id: `match_onl_${view.matchId}_${Date.now()}`,
           roomId: activeOnlineRoomCodeRef.current || roomId,
-          date: new Date().toLocaleString(),
+          date: new Date().toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
           winner: view.gameResult.winner as any,
           rounds: view.gameResult.rounds,
           playersCount: syncedPlayers.length,
@@ -2909,7 +2909,7 @@ export default function App() {
       addMatchHistory({
         id: 'match_' + Date.now(),
         roomId,
-        date: new Date().toLocaleString(),
+        date: new Date().toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
         winner: winner as any,
         rounds: currentRound,
         playersCount: finalPlayers.length,
@@ -6846,7 +6846,7 @@ export default function App() {
                           handleTogglePlayerSuspectTag(p.id);
                         }}
                         className={`${
-                          'flex-1 min-w-[40px]'
+                          'flex-1 min-w-[40px] relative'
                         } min-h-[40px] px-1 py-1 sm:px-1.5 rounded-lg sm:rounded-xl border text-left transition-all flex items-center justify-center sm:justify-start gap-1 sm:gap-1.5 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
@@ -6909,7 +6909,7 @@ export default function App() {
                             )}
                             {isMyDoppelModel && <span className="shrink-0" title={t.doppelModelLabel}>🪞</span>}
                             {(isLoverIndicator || (isCupidSelectingNight1 && isSelected)) && (
-                              <span className="shrink-0" title={t.loverLabel}>💘</span>
+                              <span className="shrink-0 max-sm:absolute max-sm:-top-1.5 max-sm:-left-1 max-sm:z-10 max-sm:text-[10px]" title={t.loverLabel}>💘</span>
                             )}
                             {isMyWolfPackmate && <span className="shrink-0" title={t.wolfAllyLabel}>🐺</span>}
                             {effectiveTrust === 'wolf_lock' && (
@@ -6937,7 +6937,7 @@ export default function App() {
                               </span>
                             )}
                             {vCount > 0 && (
-                              <span className="px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono shrink-0">
+                              <span className="max-sm:absolute max-sm:-top-1.5 max-sm:-right-1 max-sm:z-10 max-sm:ring-1 max-sm:ring-[#1a1208] px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono shrink-0">
                                 {vCount}
                               </span>
                             )}
@@ -7218,7 +7218,7 @@ export default function App() {
                         <div className="flex justify-between text-[10px] text-amber-400 font-bold mb-0.5">
                           <span>{msg.senderId === 'sys' ? t.autoGmSenderName : msg.senderName}</span>
                           <span>
-                            {new Date(msg.timestamp).toLocaleTimeString([], {
+                            {new Date(msg.timestamp).toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
                               hour: '2-digit',
                               minute: '2-digit',
                             })}

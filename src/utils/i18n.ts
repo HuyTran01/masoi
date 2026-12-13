@@ -669,7 +669,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     randomRoleShort: 'Vai ngẫu nhiên',
     quickRulesTitle: 'Xem nhanh Luật & 13 Vai Trò',
     quickRulesDesc: 'Đọc kỹ năng từng vai, không cần vào trận',
-    playTutorialTitle: 'Chơi Tutorial hướng dẫn 5 bước',
+    playTutorialTitle: 'Chơi hướng dẫn 5 bước',
     playTutorialDesc: 'Vào bàn tập thực hành trực tiếp cùng AI',
     campfireMapLabel: 'Bản đồ lửa trại 3D',
     phaseTimers: 'Thời lượng các pha',
