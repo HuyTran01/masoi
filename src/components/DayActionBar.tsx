@@ -250,8 +250,8 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 onClick={onResolveDayVoting}
                 className="px-2.5 py-1 rounded-xl bg-[#b84b10] hover:bg-[#9e3f0c] border border-[#fbc266] text-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer shadow"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{t.confirmVoteBtn}</span>
+                {me.isAlive ? <CheckCircle2 className="w-3.5 h-3.5" /> : <FastForward className="w-3.5 h-3.5" />}
+                <span>{me.isAlive ? t.confirmVoteBtn : t.ghostFastForwardStep}</span>
               </button>
             )}
           </div>
