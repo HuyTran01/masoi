@@ -387,7 +387,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
                   sound.playCardFlip();
                   setStepIdx(idx);
                 }}
-                aria-label={`Step ${idx + 1}`}
+                aria-label={`${lang === 'vi' ? 'Bước' : 'Step'} ${idx + 1}`}
                 className={`h-1.5 rounded-full transition-all cursor-pointer ${
                   idx === stepIdx
                     ? 'w-5 bg-amber-400'

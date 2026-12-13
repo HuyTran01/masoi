@@ -662,7 +662,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           disabled={villageSize <= 4}
                           onClick={() => onChangeVillageSize(Math.max(4, villageSize - 1))}
                           className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-[#3b281a] hover:bg-[#4e3624] disabled:opacity-35 text-[#f6ebd8] cursor-pointer"
-                          aria-label="Decrease player count"
+                          aria-label={lang === 'vi' ? 'Giảm số người chơi' : 'Decrease player count'}
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -670,7 +670,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           min={4}
                           max={20}
                           data-testid="custom-player-count-input"
-                          aria-label="Player count"
+                          aria-label={lang === 'vi' ? 'Số người chơi' : 'Player count'}
                           value={villageSize}
                           onCommit={onChangeVillageSize}
                           className="w-9 text-center bg-[#1a110a] border border-[#6b4a2e] rounded py-1 text-xs font-mono font-extrabold text-[#f5b82e]"
@@ -681,7 +681,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           disabled={villageSize >= 20}
                           onClick={() => onChangeVillageSize(Math.min(20, villageSize + 1))}
                           className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-[#3b281a] hover:bg-[#4e3624] disabled:opacity-35 text-[#f6ebd8] cursor-pointer"
-                          aria-label="Increase player count"
+                          aria-label={lang === 'vi' ? 'Tăng số người chơi' : 'Increase player count'}
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>

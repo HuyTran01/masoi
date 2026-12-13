@@ -5654,7 +5654,7 @@ export default function App() {
             <select
               value={lang}
               onChange={(e) => handleChangeLanguage(e.target.value as Language)}
-              aria-label="Language"
+              aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
               className="bg-slate-900 border border-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 text-amber-100 cursor-pointer"
             >
               <option value="vi">🇻🇳 VI</option>
@@ -6508,7 +6508,7 @@ export default function App() {
                         () => setFpvLookTurnRate(0)
                       )}
                       className="w-10 h-10 touch-none select-none rounded-lg bg-[#1d3a27] border border-emerald-500/40 text-emerald-300 active:bg-emerald-500 active:text-slate-950 flex items-center justify-center cursor-pointer"
-                      aria-label="Turn Look Left"
+                      aria-label={tr(lang, { vi: 'Xoay trái', en: 'Turn left' })}
                     >
                       <RotateCcw className="w-4 h-4" />
                     </button>
@@ -6521,7 +6521,7 @@ export default function App() {
                       () => setMoveVector({ x: 0, z: 0 })
                     )}
                     className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label="Move Up"
+                    aria-label={tr(lang, { vi: 'Đi tới', en: 'Move forward' })}
                   >
                     <ArrowUp className="w-4 h-4" />
                   </button>
@@ -6534,7 +6534,7 @@ export default function App() {
                         () => setFpvLookTurnRate(0)
                       )}
                       className="w-10 h-10 touch-none select-none rounded-lg bg-[#1d3a27] border border-emerald-500/40 text-emerald-300 active:bg-emerald-500 active:text-slate-950 flex items-center justify-center cursor-pointer"
-                      aria-label="Turn Look Right"
+                      aria-label={tr(lang, { vi: 'Xoay phải', en: 'Turn right' })}
                     >
                       <RotateCw className="w-4 h-4" />
                     </button>
@@ -6549,7 +6549,7 @@ export default function App() {
                       () => setMoveVector({ x: 0, z: 0 })
                     )}
                     className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label="Move Left"
+                    aria-label={tr(lang, { vi: 'Đi sang trái', en: 'Move left' })}
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
@@ -6561,7 +6561,7 @@ export default function App() {
                       () => setMoveVector({ x: 0, z: 0 })
                     )}
                     className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label="Move Down"
+                    aria-label={tr(lang, { vi: 'Đi lùi', en: 'Move back' })}
                   >
                     <ArrowDown className="w-4 h-4" />
                   </button>
@@ -6573,7 +6573,7 @@ export default function App() {
                       () => setMoveVector({ x: 0, z: 0 })
                     )}
                     className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label="Move Right"
+                    aria-label={tr(lang, { vi: 'Đi sang phải', en: 'Move right' })}
                   >
                     <ArrowRight className="w-4 h-4" />
                   </button>
@@ -7549,7 +7549,7 @@ export default function App() {
                     <select
                       value={lang}
                       onChange={(e) => handleChangeLanguage(e.target.value as Language)}
-                      aria-label="Language"
+                      aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
                       className="w-full min-h-[40px] bg-slate-900 border border-slate-700 text-xs font-bold rounded-xl px-3 text-amber-100 cursor-pointer"
                     >
                       <option value="vi">🇻🇳 Tiếng Việt</option>
