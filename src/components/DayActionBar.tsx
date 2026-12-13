@@ -86,7 +86,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             </span>
             <span
               data-testid="day-morning-summary-text"
-              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-2 ${
+              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-2 text-balance ${
                 hasDeathInSummary ? 'text-[#fecaca]' : 'text-[#d1fae5]'
               }`}
             >

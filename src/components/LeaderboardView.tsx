@@ -140,7 +140,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Người Chơi' : 'Player'}</th>
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Điểm ELO' : 'ELO'}</th>
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Số Trận / Thắng' : 'Matches / Wins'}</th>
-                <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Tỷ Lệ Thắng' : 'Win Rate'}</th>
+                <th className="py-3.5 px-2 sm:px-4 max-sm:hidden">{isVi ? 'Tỷ Lệ Thắng' : 'Win Rate'}</th>
                 <th className="py-3.5 px-2 sm:px-4">{isVi ? 'Vai Trò Sở Trường' : 'Favorite Role'}</th>
                 <th className="py-3.5 px-2 sm:px-4 max-sm:hidden">{isVi ? 'Danh Hiệu' : 'Badges'}</th>
               </tr>
@@ -195,7 +195,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ lang, users: u
                     </td>
 
                     {/* Win rate */}
-                    <td className="py-3.5 px-2 sm:px-4 font-bold font-mono text-emerald-400">
+                    <td className="py-3.5 px-2 sm:px-4 font-bold font-mono text-emerald-400 max-sm:hidden">
                       {user.winRate}%
                     </td>
 

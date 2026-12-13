@@ -59,7 +59,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             : '!border-2 !border-[#a78bfa]'
         }`}
       >
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5 pb-2">
         {/* Top GM Header & Replay Voice */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -120,7 +120,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           <h2
             id="gm-announcement-headline"
             data-testid="gm-announcement-headline"
-            className={`text-lg sm:text-2xl font-black tracking-tight leading-snug ${
+            className={`text-lg sm:text-2xl font-black tracking-tight leading-snug text-balance ${
               hasVictims ? 'text-[#fecaca]' : isDawn ? 'text-[#fef3c7]' : 'text-[#fde7c3]'
             }`}
           >

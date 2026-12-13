@@ -726,6 +726,12 @@ export default function App() {
     phaseRef.current = phase;
   }, [phase]);
   useEffect(() => {
+    document.title =
+      lang === 'vi'
+        ? 'Ma Sói Huyền Thoại - Werewolf Online & Trợ Lý Quản Trò'
+        : 'Werewolf Legends - Online & Game Master Assistant';
+  }, [lang]);
+  useEffect(() => {
     matchInstanceIdRef.current = matchInstanceId;
   }, [matchInstanceId]);
   useEffect(() => {
@@ -6744,12 +6750,7 @@ export default function App() {
                       </span>
                     ) : null}
 
-                    {/* Seer Inspection Result Badge */}
-                    {seerInspectResult && (
-                      <span className="px-1.5 py-0.5 rounded-lg bg-purple-950 border border-purple-500 text-purple-200 font-bold text-[10px]">
-                        🔮 {seerInspectResult}
-                      </span>
-                    )}
+                    {/* Seer result is shown once, in the night console (no duplicate chip here) */}
                   </div>
 
                 )}
@@ -7582,9 +7583,10 @@ export default function App() {
                       key={delta}
                       type="button"
                       data-testid={delta < 0 ? 'hud-timer-minus-10' : 'hud-timer-plus-15'}
-                      title={`${t.phaseTimers} ${delta > 0 ? '+' : ''}${delta}s`}
+                      title={`${lang === 'vi' ? 'Thời gian lượt hiện tại' : 'Current phase time'} ${delta > 0 ? '+' : ''}${delta}s`}
+                      aria-label={`${lang === 'vi' ? 'Thời gian lượt hiện tại' : 'Current phase time'} ${delta > 0 ? '+' : ''}${delta}s`}
                       onClick={() => setTimerSeconds((v) => Math.max(0, Math.min(600, v + delta)))}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-[11px] font-mono font-bold text-amber-100 cursor-pointer"
+                      className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-[11px] font-mono font-bold text-amber-100 cursor-pointer"
                     >
                       {delta > 0 ? '+' : ''}
                       {delta}s

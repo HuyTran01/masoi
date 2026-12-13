@@ -166,7 +166,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                       {isMayor && (
                         <Crown
                           className="w-3.5 h-3.5 text-[#c7860a] shrink-0"
-                          aria-label="Mayor"
+                          aria-label={lang === 'vi' ? 'Thị Trưởng' : 'Mayor'}
                         />
                       )}
                     </div>
@@ -187,7 +187,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                           ⚖️ {selectedTargetId === p.id ? (lang === 'vi' ? 'Đã bầu' : 'Voted') : lang === 'vi' ? 'Bầu' : 'Vote'}
                         </button>
                       )}
-                      {TRUST_BUTTONS.map((tb) => {
+                      {!isMe && TRUST_BUTTONS.map((tb) => {
                         const active = entry.trust === tb.level;
                         return (
                           <button
@@ -214,7 +214,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
 
                   {/* Role Guess Select + Quick Memo */}
                   <div className="flex items-center gap-1.5">
-                    <select
+                    {!isMe && <select
                       value={entry.guessedRole}
                       aria-label={lang === 'vi' ? `Đoán vai của ${p.name}` : `Guess role for ${p.name}`}
                       data-testid={`notebook-role-select-${p.id}`}
@@ -234,7 +234,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                             : ROLES[rKey].name[lang]}
                         </option>
                       ))}
-                    </select>
+                    </select>}
 
                     <input
                       type="text"
