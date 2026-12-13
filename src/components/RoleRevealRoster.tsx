@@ -78,7 +78,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
                 </span>
                 <span
                   className={`font-bold truncate ${
-                    !player.isAlive ? 'line-through opacity-80' : ''
+                    !player.isAlive ? 'opacity-70' : ''
                   }`}
                 >
                   {player.name}

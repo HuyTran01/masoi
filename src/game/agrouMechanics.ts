@@ -155,7 +155,7 @@ export const AGROU_BIOMES: Record<AgrouMapBiome, AgrouBiomePalette> = {
     id: 'autumn',
     icon: '🌿',
     name: {
-      vi: 'Thảo Nguyên Ven Suối',
+      vi: 'Thảo Nguyên',
       en: 'Riverside Meadow',
     },
     subtitle: {

@@ -150,7 +150,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
                         className={`p-2 rounded-xl border flex items-center justify-between ${
                           player.isAlive
                             ? 'bg-slate-950 border-slate-800 text-slate-200'
-                            : 'bg-rose-950/20 border-rose-900/40 text-slate-500 line-through'
+                            : 'bg-rose-950/20 border-rose-900/40 text-slate-500'
                         }`}
                       >
                         <span className="font-medium break-words min-w-0">{player.name}</span>

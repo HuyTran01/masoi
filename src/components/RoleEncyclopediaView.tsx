@@ -120,7 +120,7 @@ export const RoleEncyclopediaView: React.FC<RoleEncyclopediaViewProps> = ({ lang
             <button
               type="button"
               onClick={() => setFilterFaction('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 filterFaction === 'all'
                   ? 'bg-slate-800 text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -131,7 +131,7 @@ export const RoleEncyclopediaView: React.FC<RoleEncyclopediaViewProps> = ({ lang
             <button
               type="button"
               onClick={() => setFilterFaction('villager')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 filterFaction === 'villager'
                   ? 'bg-sky-950 text-sky-300 border border-sky-800'
                   : 'text-slate-400 hover:text-slate-200'
@@ -142,7 +142,7 @@ export const RoleEncyclopediaView: React.FC<RoleEncyclopediaViewProps> = ({ lang
             <button
               type="button"
               onClick={() => setFilterFaction('werewolf')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 filterFaction === 'werewolf'
                   ? 'bg-red-950 text-red-300 border border-red-800'
                   : 'text-slate-400 hover:text-slate-200'
@@ -153,7 +153,7 @@ export const RoleEncyclopediaView: React.FC<RoleEncyclopediaViewProps> = ({ lang
             <button
               type="button"
               onClick={() => setFilterFaction('neutral')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 filterFaction === 'neutral'
                   ? 'bg-amber-950 text-amber-300 border border-amber-800'
                   : 'text-slate-400 hover:text-slate-200'
@@ -244,7 +244,7 @@ export const RoleEncyclopediaView: React.FC<RoleEncyclopediaViewProps> = ({ lang
                   </div>
                 </div>
 
-                <span className="text-[11px] text-slate-500 font-mono">
+                <span className="text-[11px] text-slate-500 font-mono whitespace-nowrap shrink-0">
                   {LOCALIZED_ROLE_BADGES[role.id]?.[lang] || role.badge}
                 </span>
               </div>

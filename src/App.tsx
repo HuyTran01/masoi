@@ -6944,7 +6944,7 @@ export default function App() {
                             )}
                           </div>
                           {!me.isAlive && (
-                            <div className="hidden sm:block text-[8px] font-mono text-[#d4bea1] leading-tight line-clamp-1">
+                            <div className="hidden 2xl:block text-[8px] font-mono text-[#d4bea1] leading-tight line-clamp-1">
                               {ROLES[p.roleId].name[lang]}
                             </div>
                           )}

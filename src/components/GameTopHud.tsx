@@ -183,7 +183,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             onOpenRoleCard();
           }}
           className="px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl bg-[#4f2c12] hover:bg-[#663a19] border border-[#e89c3e] text-[#fef3c7] text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer max-w-[92px] sm:max-w-none overflow-hidden"
-          title={myRole.name[lang]}
+          title={`${myRole.name[lang]} [C]`}
         >
           <Eye className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
           <span className="hidden sm:inline max-w-[92px] sm:max-w-none truncate">{myRole.name[lang]}</span>
