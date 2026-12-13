@@ -276,7 +276,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <div className="text-[11px] sm:text-xs font-extrabold text-[#f6ebd8] max-w-[96px] min-[420px]:max-w-[120px] sm:max-w-none line-clamp-2 break-words leading-tight" title={currentUser.name}>
                 {currentUser.name}
               </div>
-              <div className="text-[10px] font-mono text-[#f5b82e] whitespace-nowrap">
+              <div className="max-[419px]:hidden text-[10px] font-mono text-[#f5b82e] whitespace-nowrap">
                 ELO {currentUser.elo}
                 {currentTitleMeta && (
                   <span className="hidden md:inline text-[#d6bfa2] font-sans ml-1">

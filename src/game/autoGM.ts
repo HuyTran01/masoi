@@ -175,8 +175,8 @@ const STEP_TRANSLATIONS: Record<
       en: '🤖 Auto-GM: "Seer, wake up! Point to 1 player to reveal their alignment."',
     },
     playerInstruction: {
-      vi: 'Chọn 1 người chơi còn sống rồi xác nhận để xem phe phái (🛡️ Dân Làng hoặc 🐺 Ma Sói).',
-      en: 'Select 1 living player and click Confirm Inspect to reveal their alignment (🛡️ Villager or 🐺 Werewolf).',
+      vi: 'Chạm ghế 1 người còn sống, rồi bấm 🔮 Xác Nhận Soi để xem phe (🛡️ Dân Làng hoặc 🐺 Ma Sói).',
+      en: 'Tap a living player\'s seat, then 🔮 Confirm Inspect to see their side (🛡️ Villager or 🐺 Werewolf).',
     },
   },
 };
@@ -1902,7 +1902,7 @@ export function buildDuskGMAnnouncement(params: {
     en: `⚖️ GAME MASTER VOTE VERDICT — DAY ${round}`,
   });
   ctaLabel = tr(lang, {
-    vi: `🌙 Cả Làng Đi Ngủ (Đêm ${nextRound})`,
+    vi: `🌙 Đi Ngủ (Đêm ${nextRound})`,
     en: `🌙 Village Sleeps (Night ${nextRound})`,
   });
   if (isTie || !lynchedVictim) {

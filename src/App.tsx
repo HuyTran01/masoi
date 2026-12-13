@@ -6883,12 +6883,12 @@ export default function App() {
                       >
                         <span className="text-xs sm:text-sm shrink-0">{p.isAlive ? p.avatar : '👻'}</span>
                         <div className="min-w-0 flex-1 overflow-hidden">
-                          <div className="text-[9px] sm:text-[11px] font-bold flex flex-wrap items-center gap-0.5 sm:gap-1 min-w-0">
+                          <div className="text-[9px] sm:text-[11px] font-bold flex sm:flex-wrap items-center gap-0.5 sm:gap-1 min-w-0">
                             <span className="text-[#f2be6b] font-mono shrink-0">#{idx + 1}</span>
                             <span className={`hidden ${players.length > 9 ? 'xl:block' : 'sm:block'} line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1 basis-12`}>{p.name}</span>
                             {isMayorSeat && (
                               <span
-                                className="inline-flex items-center text-[#f7cb66] shrink-0"
+                                className={`${vCount > 0 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center text-[#f7cb66] shrink-0`}
                                 title={t.mayorBadge}
                               >
                                 <Crown className="w-2.5 h-2.5" />
@@ -7760,7 +7760,7 @@ export default function App() {
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 bg-[#070a14] border border-slate-800 rounded-xl p-3">
+            <div className="grid grid-cols-3 gap-2.5 bg-[#070a14] border border-slate-800 rounded-xl p-3 [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">
                   {t.totalRoundsStat}
@@ -7801,7 +7801,7 @@ export default function App() {
             {/* Full End-of-Match Role Reveal Roster (BUG-24) */}
             <RoleRevealRoster players={players} meId={me.id} lang={lang} />
 
-            <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="sticky bottom-0 -mb-1 pb-1 pt-2 bg-[#0d1322] flex flex-col sm:flex-row gap-2.5">
               {gameMode === 'online' ? (
                 me.isHost ? (
                   <button

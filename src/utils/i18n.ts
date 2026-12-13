@@ -645,10 +645,10 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'BƯỚC 4 / 5 · THANH GÓC PHẢI',
         title: 'Thẻ Vai, Góc Nhìn, Mic, Âm Thanh',
         description:
-          'Góc trên bên phải có 5 nút: Thẻ Vai [C], Góc nhìn thứ nhất [V], Mic, Âm thanh [M] và Tạm dừng [P].',
+          'Góc trên bên phải có 5 nút: Thẻ Vai, Góc nhìn thứ nhất, Mic, Âm thanh và Tạm dừng (⏸). Máy tính: phím C / V / M / P.',
         tips: [
-          'Menu Tạm dừng chứa: Hướng dẫn, Luật, BXH, Lịch sử, xoay 360°, góc sau lưng [B], đổi camera, ±thời gian.',
-          'Ở góc nhìn thứ nhất: [E] hoặc click để tương tác.',
+          'Menu Tạm dừng chứa: Hướng dẫn, Luật, BXH, Lịch sử, xoay 360°, góc sau lưng, đổi camera, ±thời gian.',
+          'Ở góc nhìn thứ nhất: chạm nhân vật để tương tác (máy tính: phím E hoặc click).',
         ],
       },
       {
@@ -1033,7 +1033,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     joinGMCardBtn: 'RECEIVE SECRET CARD FROM GM',
     spotlightActiveLabel: '✨ Spotlight Area (Illuminated)',
     prevBtn: 'Back',
-    understandAllBtn: 'Skip Tutorial',
+    understandAllBtn: 'Skip Guide',
     nextStepBtn: (c, t) => `Next (${c}/${t})`,
     finishTourBtn: 'Finish & Play!',
     tourSteps: [
@@ -1071,10 +1071,10 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'STEP 4 / 5 · TOP-RIGHT BAR',
         title: 'Role Card, View, Mic & Sound',
         description:
-          'Top-right has 5 buttons: Role Card [C], First-Person View [V], Mic, Sound [M] and Pause [P].',
+          'Top-right has 5 buttons: Role Card, First-Person View, Mic, Sound and Pause (⏸). Desktop keys: C / V / M / P.',
         tips: [
-          'The Pause menu holds: Guide, Rules, Leaderboard, History, 360° look, behind-view [B], camera switch, ±time.',
-          'In First-Person: [E] or click to interact.',
+          'The Pause menu holds: Guide, Rules, Ranks, History, 360° look, behind-view, camera switch, ±time.',
+          'In First-Person: tap a character to interact (desktop: E key or click).',
         ],
       },
       {
@@ -1095,7 +1095,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     randomRoleShort: 'Random role',
     quickRulesTitle: 'Quick Rules & 13 Roles',
     quickRulesDesc: 'Read role abilities without starting a match',
-    playTutorialTitle: 'Play 5-Step Interactive Tutorial',
+    playTutorialTitle: 'Play the 5-Step Guide',
     playTutorialDesc: 'Jump into a guided live practice table',
     campfireMapLabel: '3D Campfire Map',
     phaseTimers: 'Phase Timers',

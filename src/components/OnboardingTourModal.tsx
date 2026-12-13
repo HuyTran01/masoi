@@ -363,7 +363,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
         className="fixed left-1/2 -translate-x-1/2 z-10 w-[calc(100vw-20px)] max-w-lg bg-[#0b1120]/98 border-2 border-amber-500/85 rounded-2xl p-3 sm:p-4 shadow-2xl space-y-2 overflow-y-auto"
       >
         {/* Progress Dots & Step Badge */}
-        <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-1.5">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-1.5">
           <div className="flex items-start gap-2 min-w-0">
             <div className="p-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 shrink-0 mt-0.5">
               {STEP_ICONS[stepIdx]}
@@ -378,7 +378,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 max-sm:basis-full max-sm:justify-center">
             {steps.map((_, idx) => (
               <button
                 key={idx}
@@ -388,7 +388,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
                   setStepIdx(idx);
                 }}
                 aria-label={`${lang === 'vi' ? 'Bước' : 'Step'} ${idx + 1}`}
-                className="min-w-[24px] flex items-center justify-center cursor-pointer"
+                className="min-w-[24px] max-sm:min-w-[36px] flex items-center justify-center cursor-pointer"
               >
                 <span
                   className={`h-1.5 rounded-full transition-all ${
