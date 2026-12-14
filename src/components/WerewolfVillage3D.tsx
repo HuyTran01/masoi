@@ -2330,9 +2330,21 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         renderer.domElement.style.cursor = '';
       }
 
+      const hasKeyMove =
+        !st.isUiOverlayOpen &&
+        (st.keysPressed.has('KeyW') ||
+          st.keysPressed.has('KeyS') ||
+          st.keysPressed.has('KeyA') ||
+          st.keysPressed.has('KeyD') ||
+          st.keysPressed.has('ArrowUp') ||
+          st.keysPressed.has('ArrowDown') ||
+          st.keysPressed.has('ArrowLeft') ||
+          st.keysPressed.has('ArrowRight'));
+      const stickMag = st.isUiOverlayOpen ? 0 : Math.min(1, Math.hypot(st.moveVector.x, st.moveVector.z));
+      const isAnalogSprint = !hasKeyMove && stickMag > 0.88;
       const isSprinting =
         st.keysPressed.has('ShiftLeft') || st.keysPressed.has('ShiftRight');
-      const isLivingSprinting = !isUserGhost && isSprinting;
+      const isLivingSprinting = !isUserGhost && (isSprinting || isAnalogSprint);
       const isCrouching =
         !isUserGhost &&
         (st.keysPressed.has('ControlLeft') ||
@@ -2545,7 +2557,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           );
           const wading = computeRiverWadingState(activeBiomeKey, prevFeetY);
           const swimOrWadeSpeedMult = seat.isSwimming
-            ? isSprinting
+            ? isSprinting || isAnalogSprint
               ? 0.96
               : 0.72
             : wading.speedMultiplier;
@@ -2555,8 +2567,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           if (hasMoveInput) {
             st.isUserRoaming = true;
             st.dashTargetPos = null;
+            const analogMult =
+              !hasKeyMove && stickMag > 0.05
+                ? stickMag > 0.88
+                  ? 1.38
+                  : 0.35 + (stickMag / 0.88) * 0.65
+                : 1;
             const speedMult =
-              (isCrouching && !seat.isSwimming ? 0.56 : isSprinting ? 1.62 : 1.0) *
+              (isCrouching && !seat.isSwimming ? 0.56 : isSprinting ? 1.62 : analogMult) *
               swimOrWadeSpeedMult;
             const moveSpeed = 5.4 * speedMult;
             moveSpeedRatio = speedMult;

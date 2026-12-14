@@ -1,11 +1,15 @@
 import React from 'react';
 import {
+  Compass,
   Crown,
   Eye,
+  Layers,
   Mic,
   MicOff,
   Moon,
+  Sparkles,
   Sun,
+  UserRound,
   Users,
   View,
   Volume2,
@@ -39,7 +43,7 @@ interface GameTopHudProps {
   isDead?: boolean;
   isMuted: boolean;
   onOpenRoleCard: () => void;
-  onToggleFirstPerson: () => void;
+  onCycleCameraPreset: () => void;
   onToggleMic: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -68,7 +72,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   isDead = false,
   isMuted,
   onOpenRoleCard,
-  onToggleFirstPerson,
+  onCycleCameraPreset,
   onToggleMic,
   onToggleMute,
   onPause,
@@ -155,8 +159,9 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               )}
             </>
           ) : (
-            <span data-testid="hud-mobile-alive-pill" title={t.aliveStatus}>
-              👥 {aliveTotal}/{totalPlayers}
+            <span data-testid="hud-mobile-alive-pill" className="inline-flex items-center gap-1" title={t.aliveStatus}>
+              <Users className="w-3.5 h-3.5 text-[#7dd3fc] shrink-0" />
+              <span>{aliveTotal}/{totalPlayers}</span>
             </span>
           )}
           {mayorName && (
@@ -198,24 +203,81 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           )}
         </button>
 
-        <button
-          type="button"
-          data-testid="toggle-fpv-btn"
-          aria-pressed={!freeLook360 && cameraPreset === 'first_person'}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleFirstPerson();
-          }}
-          className={`px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
-            !freeLook360 && cameraPreset === 'first_person'
-              ? 'bg-[#2f7d4d] border-[#86efac] text-white'
-              : 'bg-[#1c130c] border-[#6b4a2e] text-[#86efac] hover:bg-[#312115]'
-          }`}
-          title={t.firstPersonBtn}
-          aria-label={t.firstPersonBtn}
-        >
-          <View className="w-3.5 h-3.5 shrink-0" />
-        </button>
+        {(() => {
+          const camMeta: Record<
+            CameraViewPreset,
+            { idx: number; vi: string; en: string; cls: string; Icon: React.FC<{ className?: string }> }
+          > = {
+            campfire: {
+              idx: 1,
+              vi: 'Toàn cảnh',
+              en: 'Campfire',
+              cls: 'bg-[#1c130c] border-[#6b4a2e] text-[#e6d5b8] hover:bg-[#312115]',
+              Icon: Compass,
+            },
+            orbit: {
+              idx: 1,
+              vi: 'Toàn cảnh',
+              en: 'Campfire',
+              cls: 'bg-[#1c130c] border-[#6b4a2e] text-[#e6d5b8] hover:bg-[#312115]',
+              Icon: Compass,
+            },
+            first_person: {
+              idx: 2,
+              vi: 'Góc 1',
+              en: '1st Person',
+              cls: 'bg-[#2f7d4d] border-[#86efac] text-white',
+              Icon: View,
+            },
+            third_person: {
+              idx: 3,
+              vi: 'Sau lưng',
+              en: 'Behind',
+              cls: 'bg-[#b45309] border-[#fde68a] text-white',
+              Icon: UserRound,
+            },
+            overhead: {
+              idx: 4,
+              vi: 'Trên cao',
+              en: 'Overhead',
+              cls: 'bg-[#1d4ed8] border-[#93c5fd] text-white',
+              Icon: Layers,
+            },
+            dramatic: {
+              idx: 5,
+              vi: 'Điện ảnh',
+              en: 'Dramatic',
+              cls: 'bg-[#6d28d9] border-[#c4b5fd] text-white',
+              Icon: Sparkles,
+            },
+          };
+          const m = camMeta[cameraPreset] ?? camMeta.campfire;
+          const CamIcon = m.Icon;
+          const label = lang === 'vi' ? m.vi : m.en;
+          const camTitle =
+            lang === 'vi'
+              ? `Đổi góc nhìn [V]: ${label} (${m.idx}/5)`
+              : `Switch camera [V]: ${label} (${m.idx}/5)`;
+          return (
+            <button
+              type="button"
+              data-testid="toggle-fpv-btn"
+              aria-pressed={!freeLook360 && cameraPreset !== 'campfire' && cameraPreset !== 'orbit'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onCycleCameraPreset();
+              }}
+              className={`px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl border text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                freeLook360 ? 'bg-[#0369a1] border-[#7dd3fc] text-white' : m.cls
+              }`}
+              title={camTitle}
+              aria-label={camTitle}
+            >
+              <CamIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline whitespace-nowrap">{label}</span>
+            </button>
+          );
+        })()}
 
         {(() => {
           const isMicLockedAtNight = isVoiceMicLockedAtNight(!isDead, phase, myRole.id);

@@ -643,11 +643,11 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
       },
       {
         badge: 'BƯỚC 4 / 5 · THANH GÓC PHẢI',
-        title: 'Thẻ Vai, Góc Nhìn, Mic, Âm Thanh',
+        title: 'Thẻ Vai, Đổi Góc Nhìn, Mic, Âm Thanh',
         description:
-          'Góc trên bên phải có 5 nút: Thẻ Vai, Góc nhìn thứ nhất, Mic, Âm thanh và Tạm dừng (⏸). Máy tính: phím C / V / M / P.',
+          'Góc trên bên phải có 5 nút: Thẻ Vai, Đổi 5 góc nhìn (Toàn cảnh · Góc 1 · Sau lưng · Trên cao · Điện ảnh), Mic, Âm thanh và Tạm dừng (⏸). Máy tính: phím C / V / M / P.',
         tips: [
-          'Menu Tạm dừng chứa: Hướng dẫn, Luật, BXH, Lịch sử, xoay 360°, góc sau lưng, đổi camera, ±thời gian.',
+          'Bấm nút góc nhìn (hoặc phím V) để đảo đều 5 chế độ; menu Tạm dừng có thể chọn nhanh từng góc hoặc xoay 360°.',
           'Ở góc nhìn thứ nhất: chạm nhân vật để tương tác (máy tính: phím E hoặc click).',
         ],
       },
@@ -655,7 +655,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'BƯỚC 5 / 5 · THANH DƯỚI & DANH SÁCH GHẾ',
         title: 'Sổ Tay, Biểu Cảm, Voice, Chat & Chọn Nhanh',
         description:
-          'Thanh dưới có hàng ghế và các icon công cụ (📖 Sổ Tay, 🎭 Biểu cảm khi còn sống ban ngày, 🎤 Voice, 💬 Chat). Máy tính: ghế bên trái, icon bên phải; điện thoại: icon ở hàng trên, ghế (chỉ số) ở hàng dưới.',
+          'Thanh dưới có hàng thẻ chân dung người chơi và các nút công cụ (Sổ Tay, Biểu cảm khi còn sống ban ngày, Voice, Chat).',
         tips: [
           'Chọn mục tiêu hoặc bỏ phiếu bằng cách chạm ghế hoặc chạm nhân vật 3D. Máy tính: chuột phải để gắn nhãn nghi ngờ.',
           'Bấm mũi tên giữa (hoặc phím H) để thu gọn thanh dưới.',
@@ -1069,11 +1069,11 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
       },
       {
         badge: 'STEP 4 / 5 · TOP-RIGHT BAR',
-        title: 'Role Card, View, Mic & Sound',
+        title: 'Role Card, Camera Modes, Mic & Sound',
         description:
-          'Top-right has 5 buttons: Role Card, First-Person View, Mic, Sound and Pause (⏸). Desktop keys: C / V / M / P.',
+          'Top-right has 5 buttons: Role Card, 5-mode Camera Cycle (Campfire · 1st Person · Behind · Overhead · Dramatic), Mic, Sound and Pause (⏸). Desktop keys: C / V / M / P.',
         tips: [
-          'The Pause menu holds: Guide, Rules, Ranks, History, 360° look, behind-view, camera switch, ±time.',
+          'Tap the camera button (or V) to cycle evenly through all 5 views; Pause also lets you jump directly or lock 360° look.',
           'In First-Person: tap a character to interact (desktop: E key or click).',
         ],
       },
@@ -1081,7 +1081,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'STEP 5 / 5 · BOTTOM DOCK & SEAT STRIP',
         title: 'Notebook, Emotes, Voice, Chat & Quick Select',
         description:
-          'The bottom dock has the seat row and tool icons (📖 Notebook, 🎭 Emotes while alive by day, 🎤 Voice, 💬 Chat). Desktop: seats on the left, icons on the right; phone: icons on top, seats (numbers only) below.',
+          'The bottom dock has portrait seat cards and tool icons (Notebook, Day Emotes while alive, Voice, Chat).',
         tips: [
           'Target or vote by tapping a seat or a 3D character. Desktop: right-click to tag a suspect.',
           'Tap the center arrow (or H) to collapse the dock.',

@@ -28,18 +28,13 @@ import {
   Ghost,
   Volume2,
   VolumeX,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   Plus,
   Minus,
   Crosshair,
   UserRound,
   View,
-  RotateCcw,
-  RotateCw,
+  SmilePlus,
   BookMarked,
   Crown,
   Lock,
@@ -83,6 +78,7 @@ import { RoomLobbyModal, LobbyParticipant } from './components/RoomLobbyModal';
 import { VoiceChatBar } from './components/VoiceChatBar';
 import { TitleScreenOverlay } from './components/TitleScreenOverlay';
 import { GameTopHud } from './components/GameTopHud';
+import { VirtualThumbstick } from './components/VirtualThumbstick';
 import { NightActionConsole } from './components/NightActionConsole';
 import { DayActionBar } from './components/DayActionBar';
 import { GMAnnouncementModal } from './components/GMAnnouncementModal';
@@ -471,6 +467,8 @@ export default function App() {
     }
   }, []);
   const [cameraPreset, setCameraPreset] = useState<CameraViewPreset>('campfire');
+  const [cameraModeToast, setCameraModeToast] = useState<string | null>(null);
+  const cameraToastTimerRef = useRef<number | null>(null);
   const [freeLook360, setFreeLook360] = useState<boolean>(false);
   const [aimedPlayerId, setAimedPlayerId] = useState<string | null>(null);
   const [aimedOwnSeat, setAimedOwnSeat] = useState<boolean>(false);
@@ -4831,7 +4829,36 @@ export default function App() {
     setSavedMatchSnapshot(null);
   }, []);
 
-  // Toggle First-Person View Mode [V]
+  // Cycle evenly across all 5 camera views [V]: Campfire -> 1st Person -> Behind -> Overhead -> Dramatic
+  const handleCycleCameraPreset = useCallback(() => {
+    sound.playCardFlip();
+    preFreeLookCameraRef.current = null;
+    if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // ignore
+      }
+    }
+    setFreeLook360(false);
+    setCameraPreset((prev) => {
+      const next = getNextCameraPreset(prev);
+      const labels: Record<CameraViewPreset, string> = {
+        campfire: lang === 'vi' ? 'Toàn cảnh · 1/5' : 'Campfire · 1/5',
+        orbit: lang === 'vi' ? 'Toàn cảnh · 1/5' : 'Campfire · 1/5',
+        first_person: lang === 'vi' ? 'Góc nhìn 1 · 2/5' : '1st Person · 2/5',
+        third_person: lang === 'vi' ? 'Sau lưng · 3/5' : 'Behind · 3/5',
+        overhead: lang === 'vi' ? 'Trên cao · 4/5' : 'Overhead · 4/5',
+        dramatic: lang === 'vi' ? 'Điện ảnh · 5/5' : 'Dramatic · 5/5',
+      };
+      setCameraModeToast(labels[next]);
+      if (cameraToastTimerRef.current) window.clearTimeout(cameraToastTimerRef.current);
+      cameraToastTimerRef.current = window.setTimeout(() => setCameraModeToast(null), 1800);
+      return next;
+    });
+  }, [lang]);
+
+  // Toggle First-Person View Mode (Pause menu direct toggle)
   const handleToggleFirstPerson = useCallback(() => {
     sound.playCardFlip();
     setCameraPreset((prev) => (prev === 'first_person' ? 'campfire' : 'first_person'));
@@ -5073,7 +5100,7 @@ export default function App() {
       } else if (e.code === 'KeyT' && phase !== 'night' && me.isAlive) {
         toggleToolPopoverPanel('props');
       } else if (e.code === 'KeyV') {
-        handleToggleFirstPerson();
+        handleCycleCameraPreset();
       } else if (e.code === 'KeyB') {
         handleToggleThirdPerson();
       } else if (e.code === 'KeyE' && isDirectLookCameraPreset(cameraPreset)) {
@@ -5114,6 +5141,7 @@ export default function App() {
     villageSize,
     preferredRole,
     handleStartMatch,
+    handleCycleCameraPreset,
     handleToggleFirstPerson,
     handleToggleThirdPerson,
     handleReturnToSeat,
@@ -5888,9 +5916,7 @@ export default function App() {
                   <span>{fpvPrompt.icon}</span>
                   <span>{fpvPrompt.actionLabel}</span>
                 </div>
-                {!IS_TOUCH_DEVICE && (
-                  <span className="text-[10px] font-mono opacity-90">{fpvPrompt.detail}</span>
-                )}
+                <span className="hidden [@media(pointer:fine)]:block text-[10px] font-mono opacity-90">{fpvPrompt.detail}</span>
               </button>
             )}
           </div>
@@ -6178,7 +6204,7 @@ export default function App() {
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
             onOpenRoleCard={openRoleCardModal}
-            onToggleFirstPerson={handleToggleFirstPerson}
+            onCycleCameraPreset={handleCycleCameraPreset}
             onToggleMic={handleToggleMicSafe}
             onToggleMute={() => {
               const m = sound.toggleMute();
@@ -6390,6 +6416,18 @@ export default function App() {
                 </div>
               )}
 
+            {/* Camera Mode Cycle Toast Pill */}
+            {cameraModeToast && !isNightBlindfolded && !nightDeathCinematic && !gmAnnouncement && (
+              <div
+                data-testid="camera-mode-toast"
+                aria-live="polite"
+                className="pointer-events-none px-3 py-1 rounded-full bg-[#1a110a]/92 border border-[#e89c3e]/75 text-[11px] font-extrabold text-[#fde7c3] shadow-lg flex items-center gap-1.5"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#f5b82e]" />
+                <span>{cameraModeToast}</span>
+              </div>
+            )}
+
             {/* Non-blocking Role Callout Audio/Quote Toast Pill */}
             {roleCalloutToast && !nightDeathCinematic && !gmAnnouncement && !showMyRoleModal && !isNightBlindfolded && (
               <div
@@ -6440,13 +6478,13 @@ export default function App() {
             )}
           </div>
 
-          {/* CLICKABLE RETURN-TO-SEAT BUTTON (Shown whenever the player stands up & walks around) */}
+          {/* CLICKABLE RETURN-TO-SEAT BUTTON ON DESKTOP (Mobile uses sleek circular pill next to thumbstick) */}
           {shellState === 'playing' &&
             isUserRoaming &&
             me.isAlive &&
             !isNightBlindfolded &&
             !nightDeathCinematic && (
-              <div className="mx-auto mb-2 pointer-events-auto flex justify-center">
+              <div className="mx-auto mb-2 pointer-events-auto hidden lg:flex justify-center">
                 <button
                   type="button"
                   data-testid="return-to-seat-btn"
@@ -6459,232 +6497,36 @@ export default function App() {
               </div>
             )}
 
-          {/* MOBILE & OPEN-WORLD VIRTUAL D-PAD (Hidden on lg desktop; raised cleanly above bottom dock when expanded) */}
-          {canUseVirtualDpad && activeToolPopover === 'none' && !showOnboardingTour && (() => {
-            const holdProps = (onStart: () => void, onEnd: () => void) => ({
-              onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-                e.preventDefault();
-                try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  // ignore synthetic events
-                }
-                onStart();
-              },
-              onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-                try {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                } catch {
-                  // ignore
-                }
-                onEnd();
-              },
-              onPointerCancel: onEnd,
-              onLostPointerCapture: onEnd,
-              onPointerLeave: onEnd,
-            });
-            const showTurnBtns = isDirectLookCam || !me.isAlive;
-            return (
-              <div
-                data-testid="virtual-dpad"
-                className={`lg:hidden fixed ${
-                  isDockCollapsed
-                    ? 'bottom-[136px] right-2 sm:right-auto sm:bottom-20 sm:left-3'
-                    : `${me.isAlive ? 'bottom-[216px]' : 'bottom-[172px]'} right-2 sm:right-auto sm:bottom-32 sm:left-3`
-                } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg ${
-                  !me.isAlive || (!isDirectLookCam && !isUserRoaming)
-                    ? 'opacity-75 hover:opacity-100 focus-within:opacity-100 active:opacity-100'
-                    : ''
-                }`}
-              >
-                <span className="text-[10px] font-mono uppercase text-[#f2be6b] font-bold leading-tight">
-                  {!me.isAlive
-                    ? t.dpadFlyGhost
-                    : cameraPreset === 'third_person'
-                    ? t.behindCamShort
-                    : t.dpadWalkFpv}
-                </span>
-                <div className="flex items-center gap-1">
-                  {showTurnBtns && (
-                    <button
-                      type="button"
-                      data-testid="fpv-turn-left-btn"
-                      {...holdProps(
-                        () => setFpvLookTurnRate(-1),
-                        () => setFpvLookTurnRate(0)
-                      )}
-                      className="w-10 h-10 touch-none select-none rounded-lg bg-[#1d3a27] border border-emerald-500/40 text-emerald-300 active:bg-emerald-500 active:text-slate-950 flex items-center justify-center cursor-pointer"
-                      aria-label={tr(lang, { vi: 'Xoay trái', en: 'Turn left' })}
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    data-testid="dpad-up-btn"
-                    {...holdProps(
-                      () => setMoveVector({ x: 0, z: -1 }),
-                      () => setMoveVector({ x: 0, z: 0 })
-                    )}
-                    className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label={tr(lang, { vi: 'Đi tới', en: 'Move forward' })}
-                  >
-                    <ArrowUp className="w-4 h-4" />
-                  </button>
-                  {showTurnBtns && (
-                    <button
-                      type="button"
-                      data-testid="fpv-turn-right-btn"
-                      {...holdProps(
-                        () => setFpvLookTurnRate(1),
-                        () => setFpvLookTurnRate(0)
-                      )}
-                      className="w-10 h-10 touch-none select-none rounded-lg bg-[#1d3a27] border border-emerald-500/40 text-emerald-300 active:bg-emerald-500 active:text-slate-950 flex items-center justify-center cursor-pointer"
-                      aria-label={tr(lang, { vi: 'Xoay phải', en: 'Turn right' })}
-                    >
-                      <RotateCw className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-testid="dpad-left-btn"
-                    {...holdProps(
-                      () => setMoveVector({ x: -1, z: 0 }),
-                      () => setMoveVector({ x: 0, z: 0 })
-                    )}
-                    className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label={tr(lang, { vi: 'Đi sang trái', en: 'Move left' })}
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="dpad-down-btn"
-                    {...holdProps(
-                      () => setMoveVector({ x: 0, z: 1 }),
-                      () => setMoveVector({ x: 0, z: 0 })
-                    )}
-                    className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label={tr(lang, { vi: 'Đi lùi', en: 'Move back' })}
-                  >
-                    <ArrowDown className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="dpad-right-btn"
-                    {...holdProps(
-                      () => setMoveVector({ x: 1, z: 0 }),
-                      () => setMoveVector({ x: 0, z: 0 })
-                    )}
-                    className="w-10 h-10 touch-none select-none rounded-lg bg-[#352316] border border-[#6a4a2f] text-[#f5e6cc] active:bg-[#b84b10] active:text-white flex items-center justify-center cursor-pointer"
-                    aria-label={tr(lang, { vi: 'Đi sang phải', en: 'Move right' })}
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Living FPV/TPV: Jump + Return to Seat */}
-                {me.isAlive && isDirectLookCam && (
-                  <div className="mt-0.5 flex items-center gap-1 w-full">
-                    <button
-                      type="button"
-                      data-testid="dpad-jump-btn"
-                      onClick={() => setJumpTriggerSeq((n) => n + 1)}
-                      aria-label={lang === 'vi' ? 'Nhảy' : 'Jump'}
-                      className="flex-1 min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#1d3a27] active:bg-emerald-500 active:text-slate-950 border border-emerald-400/60 text-[10px] font-extrabold text-emerald-200 whitespace-nowrap cursor-pointer"
-                    >
-                      ⬆ {lang === 'vi' ? 'Nhảy' : 'Jump'}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="dpad-return-seat-btn"
-                      onClick={handleReturnToSeat}
-                      aria-label={t.sitBackBtn}
-                      className="flex-1 min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#4a2d17] active:bg-[#b84b10] border border-[#f5b82e]/70 text-[10px] font-extrabold text-white whitespace-nowrap cursor-pointer"
-                    >
-                      🪑 {t.sitShort}
-                    </button>
-                  </div>
-                )}
-
-                {me.isAlive && !isDirectLookCam && isUserRoaming && (
-                  <button
-                    type="button"
-                    data-testid="dpad-return-seat-btn"
-                    onClick={handleReturnToSeat}
-                    className="mt-0.5 w-full min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#4a2d17] hover:bg-[#b84b10] border border-[#f5b82e]/70 text-[10px] font-extrabold text-white cursor-pointer"
-                  >
-                    🪑 {t.sitShort}
-                  </button>
-                )}
-
-                {/* Ghost Flight Controls: Fly Up, Fly Down, Return to Grave */}
-                {!me.isAlive && (
-                  <div className="mt-0.5 flex flex-col gap-1 w-full">
-                    <div className="flex items-center gap-1 w-full">
-                      <button
-                        type="button"
-                        data-testid="dpad-fly-up-btn"
-                        {...holdProps(
-                          () => setGhostVerticalRate(1),
-                          () => setGhostVerticalRate(0)
-                        )}
-                        aria-label={lang === 'vi' ? 'Bay Lên' : 'Fly Up'}
-                        className="flex-1 min-h-[36px] touch-none select-none px-1.5 py-1 rounded-md bg-cyan-950/90 active:bg-cyan-500 active:text-slate-950 border border-cyan-400/60 text-[10px] font-extrabold text-cyan-200 cursor-pointer"
-                      >
-                        ↑ {lang === 'vi' ? 'Lên' : 'Up'}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="dpad-fly-down-btn"
-                        {...holdProps(
-                          () => setGhostVerticalRate(-1),
-                          () => setGhostVerticalRate(0)
-                        )}
-                        aria-label={lang === 'vi' ? 'Bay Xuống' : 'Fly Down'}
-                        className="flex-1 min-h-[36px] touch-none select-none px-1.5 py-1 rounded-md bg-cyan-950/90 active:bg-cyan-500 active:text-slate-950 border border-cyan-400/60 text-[10px] font-extrabold text-cyan-200 cursor-pointer"
-                      >
-                        ↓ {lang === 'vi' ? 'Xuống' : 'Down'}
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="dpad-return-grave-btn"
-                      onClick={handleReturnToSeat}
-                      aria-label={lang === 'vi' ? 'Về Mộ' : 'Return to Grave'}
-                      className="w-full min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#2a1d36] active:bg-purple-600 border border-purple-400/60 text-[10px] font-extrabold text-purple-100 cursor-pointer"
-                    >
-                      🪦 {lang === 'vi' ? 'Về Mộ' : 'Grave'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+          {/* MOBILE & TOUCH 360° FOOTBALL-STYLE ANALOG THUMBSTICK (Hidden on lg desktop) */}
+          {canUseVirtualDpad && activeToolPopover === 'none' && !showOnboardingTour && (
+            <VirtualThumbstick
+              lang={lang}
+              isAlive={me.isAlive}
+              isDockCollapsed={isDockCollapsed}
+              showLivingActions={isDirectLookCam || isUserRoaming}
+              onMoveVector={setMoveVector}
+              onJump={() => setJumpTriggerSeq((n) => n + 1)}
+              onReturnToSeat={handleReturnToSeat}
+              onGhostVerticalRate={setGhostVerticalRate}
+            />
+          )}
 
           {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
           <div className="mx-auto w-full max-w-[1220px] pointer-events-auto flex flex-col items-center">
             <button
               type="button"
+              data-compact-touch
               data-testid="toggle-dock-collapse-btn"
               onClick={() => setIsDockCollapsed(!isDockCollapsed)}
               aria-label={isDockCollapsed ? t.expandDock : t.collapseDock}
               title={isDockCollapsed ? t.expandDock : t.collapseDock}
-              className="min-h-[32px] px-6 py-0.5 rounded-t-xl bg-[#261a12]/95 border-t border-x border-[#6a4a2f] text-[9px] sm:text-[10px] font-bold text-[#f2be6b] flex items-center gap-1 cursor-pointer"
+              className="h-5 min-h-[20px] px-4 rounded-t-lg bg-[#1e140d]/90 border-t border-x border-[#6a4a2f]/70 text-[#f2be6b] flex items-center justify-center cursor-pointer"
             >
               {isDockCollapsed && !showOnboardingTour ? (
-                <>
-                  <ChevronUp className="w-4 h-4" />
-                </>
+                <ChevronUp className="w-3.5 h-3.5" />
               ) : (
-                <>
-                  <ChevronDown className="w-4 h-4" />
-                </>
+                <ChevronDown className="w-3.5 h-3.5" />
               )}
             </button>
 
@@ -6771,11 +6613,11 @@ export default function App() {
                   const selectedSeatPlayer = selectedSeatIdx >= 0 ? players[selectedSeatIdx] : null;
                   return (
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
-                {/* Player Seat Strip (1 row <=9p, balanced 2-row grid >=10p on sm+, horizontal with short names on phones) */}
+                {/* Player Seat Strip (Uncrushed Portrait Medallions: 1-row <=10p, balanced 2-row grid >=11p on sm+, crisp 64px horizontal scroll on phones) */}
                 <div
-                  className={`order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0 flex items-stretch gap-1 overflow-x-auto ${
+                  className={`order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0 flex items-stretch gap-1.5 py-1 px-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
                     isDenseDock ? `${DENSE_GRID_CLS[denseCols]} sm:overflow-visible` : ''
-                  } sm:gap-1.5`}
+                  }`}
                 >
                   {players.map((p, idx) => {
                     const isDayVoting = phase === 'day_voting';
@@ -6835,7 +6677,7 @@ export default function App() {
                       isPropInvalidTarget;
 
                     const seatTooltip = [
-                      p.name,
+                      `#${idx + 1} ${p.name}`,
                       isBodyguardRepeatTarget
                         ? lang === 'vi'
                           ? '🛡️ Đã bảo vệ đêm qua (không thể chọn liên tiếp)'
@@ -6849,10 +6691,56 @@ export default function App() {
                     ]
                       .filter(Boolean)
                       .join(' — ');
-                    const shortPhoneName =
-                      p.id === me.id
+                    const displaySeatName =
+                      p.id === me.id && /^(Người Chơi|Player|Khách|Guest)\s*#?\d*$/i.test(p.name.trim())
                         ? tr(lang, { vi: 'Bạn', en: 'You' })
-                        : p.name.trim().split(/\s+/).slice(-2).join(' ');
+                        : p.name.trim();
+
+                    const medallionRingCls = !p.isAlive
+                      ? 'bg-[#131518] border-cyan-800/60 opacity-60'
+                      : isSelected
+                      ? isCupidSelectingNight1
+                        ? 'bg-[#3d1228] border-[#f472b6] ring-2 ring-pink-400/70'
+                        : isDayVoting
+                        ? 'bg-[#421310] border-[#f4c062] ring-2 ring-[#f4c062]/80'
+                        : 'bg-[#3b1411] border-[#e6786b] ring-2 ring-rose-400/60'
+                      : effectiveTrust === 'wolf_lock'
+                      ? 'bg-[#2c1110] border-[#ef4444]'
+                      : effectiveTrust === 'suspicious'
+                      ? 'bg-[#2a1d0b] border-[#f59e0b]'
+                      : effectiveTrust === 'trusted'
+                      ? 'bg-[#0e261a] border-[#34d399]'
+                      : p.id === me.id
+                      ? 'bg-[#281b10] border-[#f5b82e]'
+                      : isMyDoppelModel
+                      ? 'bg-[#291130] border-fuchsia-400/80'
+                      : isLoverIndicator
+                      ? 'bg-[#2f1021] border-pink-400/80'
+                      : isMyWolfPackmate
+                      ? 'bg-[#2e1010] border-rose-500/80'
+                      : 'bg-[#16100b] border-[#6a4a2f]';
+
+                    const microStatusNode = isBodyguardRepeatTarget ? (
+                      <span
+                        data-testid={`guard-repeat-badge-${p.id}`}
+                        className="px-1 h-4 rounded-full bg-slate-800 border border-slate-500 text-slate-200 text-[8px] font-extrabold flex items-center justify-center leading-none whitespace-nowrap"
+                        title={t.nightLabel}
+                      >
+                        🛡️
+                      </span>
+                    ) : isLoverIndicator || (isCupidSelectingNight1 && isSelected) ? (
+                      <span className="w-4 h-4 rounded-full bg-[#2f1021] border border-pink-400/70 text-[9px] flex items-center justify-center leading-none" title={t.loverLabel}>💘</span>
+                    ) : isMyWolfPackmate ? (
+                      <span className="w-4 h-4 rounded-full bg-[#2e1010] border border-rose-500/70 text-[9px] flex items-center justify-center leading-none" title={t.wolfAllyLabel}>🐺</span>
+                    ) : isMyDoppelModel ? (
+                      <span className="w-4 h-4 rounded-full bg-[#291130] border border-fuchsia-400/70 text-[9px] flex items-center justify-center leading-none" title={t.doppelModelLabel}>🪞</span>
+                    ) : effectiveTrust === 'wolf_lock' ? (
+                      <span className="w-4 h-4 rounded-full bg-rose-700 border border-rose-300/70 text-[8px] flex items-center justify-center leading-none" title={t.suspectLabel}>🐺</span>
+                    ) : effectiveTrust === 'suspicious' ? (
+                      <span className="w-4 h-4 rounded-full bg-amber-600 border border-amber-200/70 text-white text-[9px] font-black flex items-center justify-center leading-none" title={t.suspectLabel}>?</span>
+                    ) : effectiveTrust === 'trusted' ? (
+                      <span className="w-4 h-4 rounded-full bg-emerald-700 border border-emerald-300/70 text-white text-[9px] font-black flex items-center justify-center leading-none" title={t.trustedLabel}>✓</span>
+                    ) : null;
 
                     return (
                       <button
@@ -6869,115 +6757,72 @@ export default function App() {
                           handleTogglePlayerSuspectTag(p.id);
                         }}
                         className={`${
-                          isDenseDock ? 'max-sm:shrink-0 sm:w-full' : 'flex-1'
-                        } ${
-                          players.length <= 8 ? 'max-sm:min-w-[41px]' : 'max-sm:min-w-[48px]'
-                        } relative min-h-[40px] px-1 py-1 sm:px-1.5 rounded-lg sm:rounded-xl border text-left transition-all flex max-sm:flex-col items-center justify-center sm:justify-start gap-0.5 sm:gap-1.5 ${
+                          isDenseDock
+                            ? 'max-sm:shrink-0 max-sm:w-[68px] sm:w-full sm:min-w-[72px]'
+                            : 'shrink-0 w-[68px] sm:w-[78px] lg:flex-1 lg:min-w-[74px] lg:max-w-[104px]'
+                        } relative px-1 py-1 rounded-xl border transition-all flex flex-col items-center justify-center gap-1 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
                             : 'cursor-pointer'
                         } ${
                           !p.isAlive
-                            ? 'bg-[#1a1512]/70 border-cyan-900/50 text-cyan-300/75'
+                            ? 'bg-[#171310]/70 border-cyan-900/45 text-cyan-300/75'
                             : isBodyguardRepeatTarget
                             ? 'bg-[#1e1a18] border-slate-600/70 text-slate-400'
                             : isSelected
                             ? isCupidSelectingNight1
-                              ? 'bg-[#7d1f4b] border-[#f472b6] ring-2 ring-pink-400/80 text-pink-50 shadow-lg'
+                              ? 'bg-[#7d1f4b]/85 border-[#f472b6] text-pink-50 shadow-lg'
                               : isDayVoting
-                              ? 'bg-[#8f261e] border-[#f4c062] ring-2 ring-[#f4c062]/80 text-white shadow-lg'
-                              : 'bg-[#73231d] border-[#e6786b] text-rose-100 shadow-md'
-                            : isDayVoting
-                            ? 'bg-[#2a1d14] border-[#5f432b] text-[#f4e7cf] hover:border-[#f2be6b]'
-                            : effectiveTrust === 'wolf_lock'
-                            ? 'bg-[#5a1e1a] border-[#d9534f] text-rose-100'
-                            : effectiveTrust === 'suspicious'
-                            ? 'bg-[#4d3012] border-[#d9912b] text-amber-100'
-                            : effectiveTrust === 'trusted'
-                            ? 'bg-[#19402b] border-[#42a870] text-emerald-100'
+                              ? 'bg-[#7a1e18]/90 border-[#f4c062] text-white shadow-lg'
+                              : 'bg-[#631e19]/90 border-[#e6786b] text-rose-100 shadow-md'
                             : p.id === me.id
-                            ? 'bg-[#3b2919] border-[#e8a346] text-[#fff1d4]'
-                            : isMyDoppelModel
-                            ? 'bg-fuchsia-950/80 border-fuchsia-400/70 text-fuchsia-100'
-                            : isLoverIndicator
-                            ? 'bg-pink-950/80 border-pink-500/60 text-pink-100'
-                            : isMyWolfPackmate
-                            ? 'bg-[#4f1c19] border-[#c4453d] text-rose-100'
-                            : 'bg-[#241911] border-[#4f3825] text-[#f0e3cb] hover:border-[#a87544]'
+                            ? 'bg-[#332215]/95 border-[#e8a346]/80 text-[#fff1d4]'
+                            : 'bg-[#21170f]/90 border-[#4f3825] text-[#f0e3cb] hover:border-[#b88248] hover:bg-[#2a1d13]'
                         }`}
                       >
-                        <div className="flex items-center gap-0.5 sm:gap-1.5 min-w-0 sm:flex-1 w-full max-sm:justify-center">
-                          <span className="text-xs sm:text-sm shrink-0 leading-none">{p.isAlive ? p.avatar : '👻'}</span>
-                          <div className="min-w-0 sm:flex-1">
-                            <div className="text-[9px] sm:text-[11px] font-bold flex items-center gap-0.5 sm:gap-1 min-w-0">
-                              <span className="text-[#f2be6b] font-mono shrink-0 whitespace-nowrap">#{idx + 1}</span>
-                              <span className="hidden sm:block truncate leading-tight text-[10px] min-w-0 flex-1">{p.name}</span>
-                              {isMayorSeat && (
-                                <span
-                                  className="inline-flex items-center text-[#f7cb66] shrink-0"
-                                  title={t.mayorBadge}
-                                >
-                                  <Crown className="w-2.5 h-2.5" />
-                                </span>
-                              )}
-                              {isDayVoting && isSelected && (
-                                <span className="hidden sm:inline px-1 rounded bg-[#f4c062] text-[#221409] text-[8px] font-black uppercase shrink-0">
-                                  ✓<span className="hidden xl:inline"> {t.voteAction}</span>
-                                </span>
-                              )}
-                              {isBodyguardRepeatTarget && (
-                                <span
-                                  data-testid={`guard-repeat-badge-${p.id}`}
-                                  className="px-1 rounded bg-slate-700 text-slate-200 text-[8px] font-extrabold shrink-0 whitespace-nowrap"
-                                >
-                                  🛡️ {t.nightLabel}
-                                </span>
-                              )}
-                              {isMyDoppelModel && <span className="shrink-0" title={t.doppelModelLabel}>🪞</span>}
-                              {(isLoverIndicator || (isCupidSelectingNight1 && isSelected)) && (
-                                <span className="shrink-0 max-sm:absolute max-sm:top-0.5 max-sm:left-0.5 max-sm:z-10 max-sm:text-[9px] leading-none" title={t.loverLabel}>💘</span>
-                              )}
-                              {isMyWolfPackmate && <span className="shrink-0" title={t.wolfAllyLabel}>🐺</span>}
-                              {effectiveTrust === 'wolf_lock' && (
-                                <span
-                                  className="hidden sm:inline px-1 rounded bg-rose-700 text-white text-[8px] font-extrabold shrink-0"
-                                  title={t.suspectLabel}
-                                >
-                                  🐺!
-                                </span>
-                              )}
-                              {effectiveTrust === 'suspicious' && (
-                                <span
-                                  className="hidden sm:inline px-1 rounded bg-amber-600 text-white text-[8px] font-extrabold shrink-0"
-                                  title={t.suspectLabel}
-                                >
-                                  🤔?
-                                </span>
-                              )}
-                              {effectiveTrust === 'trusted' && (
-                                <span
-                                  className="hidden sm:inline px-1 rounded bg-emerald-700 text-white text-[8px] font-extrabold shrink-0"
-                                  title={t.trustedLabel}
-                                >
-                                  🛡️✓
-                                </span>
-                              )}
-                              {vCount > 0 && (
-                                <span className="max-sm:absolute max-sm:top-0.5 max-sm:right-0.5 max-sm:z-10 max-sm:ring-1 max-sm:ring-[#1a1208] px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono leading-tight shrink-0">
-                                  {vCount}
-                                </span>
-                              )}
-                            </div>
-                            {!me.isAlive && (
-                              <div className="hidden 2xl:block text-[8px] font-mono text-[#d4bea1] leading-tight line-clamp-1">
-                                {ROLES[p.roleId].name[lang]}
-                              </div>
-                            )}
-                          </div>
+                        {/* Top Circular Avatar Medallion */}
+                        <div className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center shrink-0 ${medallionRingCls}`}>
+                          <span className="text-sm sm:text-base leading-none select-none">
+                            {p.isAlive ? p.avatar : '👻'}
+                          </span>
+                          {/* Seat Number Pill */}
+                          <span className="absolute -top-1 -left-1.5 px-1 min-w-[17px] h-[15px] rounded-full bg-[#1a110a] border border-[#7c5836] text-[9px] font-mono font-extrabold text-[#f5c879] flex items-center justify-center leading-none whitespace-nowrap">
+                            {idx + 1}
+                          </span>
+                          {/* Vote Count Pill */}
+                          {vCount > 0 && (
+                            <span className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#dc2626] ring-1 ring-[#1a110a] text-white text-[9px] font-mono font-black flex items-center justify-center leading-none">
+                              {vCount}
+                            </span>
+                          )}
+                          {/* Mayor Crown Badge (never hidden) */}
+                          {isMayorSeat && (
+                            <span
+                              className={`absolute ${
+                                vCount > 0 ? '-bottom-1 -right-1.5' : '-top-1 -right-1.5'
+                              } w-4 h-4 rounded-full bg-[#331e09] border border-[#f5b82e] text-[#fbbf24] flex items-center justify-center`}
+                              title={t.mayorBadge}
+                            >
+                              <Crown className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                          {/* Micro Status Badge */}
+                          {microStatusNode && (
+                            <span className="absolute -bottom-1 -left-1.5 z-10">
+                              {microStatusNode}
+                            </span>
+                          )}
                         </div>
-                        <span className="sm:hidden text-[9px] font-bold leading-tight truncate max-w-full text-center">
-                          {shortPhoneName}
+
+                        {/* Full-Width Single-Line Nameplate */}
+                        <span className="w-full text-center text-[10.5px] sm:text-[11px] font-semibold leading-tight whitespace-nowrap overflow-hidden text-ellipsis px-0.5">
+                          {displaySeatName}
                         </span>
+                        {!me.isAlive && (
+                          <span className="hidden xl:block w-full text-center text-[8.5px] font-mono text-cyan-200/80 leading-none truncate">
+                            {ROLES[p.roleId].name[lang]}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -6994,7 +6839,7 @@ export default function App() {
                   )}
                 </div>
                   {/* Tool Drawer & Popover Toggles */}
-                  <div className="order-1 sm:order-2 ml-auto flex items-center gap-1 shrink-0">
+                  <div className="order-1 sm:order-2 ml-auto flex items-center gap-1 sm:border-l sm:border-[#5e422b]/60 sm:pl-2 shrink-0">
                     {/* Agrou Parchment Deduction Notebook Toggle [N] */}
                     <button
                       type="button"
@@ -7025,7 +6870,7 @@ export default function App() {
                             : 'bg-[#362417] border-[#69482e] text-[#f3ca82] hover:bg-[#493120]'
                         }`}
                       >
-                        <span>🎭</span>
+                        <SmilePlus className="w-4 h-4" />
                       </button>
                     )}
 
