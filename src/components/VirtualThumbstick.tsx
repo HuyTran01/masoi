@@ -130,18 +130,30 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
     onPointerLeave: () => onGhostVerticalRate(0),
   });
 
-  const actionCircleCls = isAlive
-    ? 'w-9 h-9 rounded-full flex items-center justify-center border shadow-lg cursor-pointer touch-none select-none transition-transform active:scale-90'
-    : 'w-8 h-8 rounded-full flex items-center justify-center border shadow-lg cursor-pointer touch-none select-none transition-transform active:scale-90';
+  // Instant tap on touch (works while the other thumb holds the stick); keyboard Enter/Space still works via click.
+  const tapProps = (run: () => void) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      run();
+    },
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      if (e.detail === 0) run();
+    },
+  });
+  const btnBase =
+    'rounded-full flex items-center justify-center border shadow-lg cursor-pointer touch-none select-none transition-transform active:scale-90';
+  const bottomCls = RESERVE_NETLIFY_BADGE
+    ? isDockCollapsed ? 'bottom-[124px] sm:bottom-20' : 'bottom-[216px] sm:bottom-36'
+    : isDockCollapsed ? 'bottom-[58px] sm:bottom-20' : 'bottom-[150px] sm:bottom-36';
+  const showRightPad = !isAlive || showLivingActions;
 
   return (
+  <>
     <div
       data-testid="virtual-dpad"
-      className={`lg:hidden fixed left-3 ${
-        RESERVE_NETLIFY_BADGE
-          ? isDockCollapsed ? 'bottom-[124px] sm:bottom-20' : 'bottom-[216px] sm:bottom-36'
-          : isDockCollapsed ? 'bottom-[58px] sm:bottom-20' : 'bottom-[150px] sm:bottom-36'
-      } z-30 pointer-events-auto touch-none select-none flex items-end gap-2`}
+      className={`lg:hidden fixed left-3 ${bottomCls} z-30 pointer-events-auto touch-none select-none`}
     >
       {/* 360° Football-Style Analog Joystick Ring */}
       <div
@@ -196,80 +208,80 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
         />
       </div>
 
-      {/* Contextual Action Micro-Pills (Living roaming/FPV or Ghost flight) */}
-      {isAlive && showLivingActions && (
-        <div className="flex flex-col gap-1.5 pb-0.5">
-          <button
-            type="button"
-            data-compact-touch
-            data-testid="dpad-jump-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              onJump();
-            }}
-            aria-label={lang === 'vi' ? 'Nhảy' : 'Jump'}
-            title={lang === 'vi' ? 'Nhảy' : 'Jump'}
-            className={`${actionCircleCls} bg-[#12291c]/85 border-emerald-400/70 text-emerald-200 active:bg-emerald-500 active:text-slate-950`}
-          >
-            <ChevronsUp className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            data-compact-touch
-            data-testid="dpad-return-seat-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              onReturnToSeat();
-            }}
-            aria-label={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
-            title={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
-            className={`${actionCircleCls} bg-[#2b1a0d]/85 border-[#f5b82e]/75 text-[#fde68a] active:bg-[#b84b10] active:text-white`}
-          >
-            <CornerDownLeft className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {!isAlive && (
-        <div className="flex flex-col gap-1 pb-0.5">
-          <button
-            type="button"
-            data-compact-touch
-            data-testid="dpad-fly-up-btn"
-            {...holdRateProps(1)}
-            aria-label={lang === 'vi' ? 'Bay lên' : 'Fly up'}
-            title={lang === 'vi' ? 'Bay lên' : 'Fly up'}
-            className={`${actionCircleCls} bg-[#0a1f2b]/85 border-cyan-400/65 text-cyan-200 active:bg-cyan-400 active:text-slate-950`}
-          >
-            <ChevronUp className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            data-compact-touch
-            data-testid="dpad-fly-down-btn"
-            {...holdRateProps(-1)}
-            aria-label={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
-            title={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
-            className={`${actionCircleCls} bg-[#0a1f2b]/85 border-cyan-400/65 text-cyan-200 active:bg-cyan-400 active:text-slate-950`}
-          >
-            <ChevronDown className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            data-compact-touch
-            data-testid="dpad-return-grave-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              onReturnToSeat();
-            }}
-            aria-label={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
-            title={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
-            className={`${actionCircleCls} bg-[#1f142b]/85 border-purple-400/65 text-purple-200 active:bg-purple-500 active:text-white`}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
     </div>
+
+    {/* Right-thumb action pad (football-game layout): big primary button + small secondary, usable while the left thumb steers */}
+    {showRightPad && (
+      <div
+        data-testid="virtual-action-pad"
+        className={`lg:hidden fixed right-3 ${bottomCls} z-30 pointer-events-auto touch-none select-none flex items-end gap-2`}
+      >
+        {isAlive ? (
+          <>
+            <button
+              type="button"
+              data-compact-touch
+              data-testid="dpad-return-seat-btn"
+              {...tapProps(onReturnToSeat)}
+              aria-label={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
+              title={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
+              className={`${btnBase} w-11 h-11 mb-10 bg-[#2b1a0d]/80 border-[#f5b82e]/70 text-[#fde68a] active:bg-[#b84b10] active:text-white`}
+            >
+              <CornerDownLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              data-compact-touch
+              data-testid="dpad-jump-btn"
+              {...tapProps(onJump)}
+              aria-label={lang === 'vi' ? 'Nhảy' : 'Jump'}
+              title={lang === 'vi' ? 'Nhảy' : 'Jump'}
+              className={`${btnBase} w-16 h-16 bg-[#12291c]/80 border-2 border-emerald-400/75 text-emerald-200 active:bg-emerald-500 active:text-slate-950`}
+            >
+              <ChevronsUp className="w-7 h-7" />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              data-compact-touch
+              data-testid="dpad-return-grave-btn"
+              {...tapProps(onReturnToSeat)}
+              aria-label={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
+              title={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
+              className={`${btnBase} w-10 h-10 mb-10 bg-[#1f142b]/80 border-purple-400/65 text-purple-200 active:bg-purple-500 active:text-white`}
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                data-compact-touch
+                data-testid="dpad-fly-up-btn"
+                {...holdRateProps(1)}
+                aria-label={lang === 'vi' ? 'Bay lên' : 'Fly up'}
+                title={lang === 'vi' ? 'Bay lên' : 'Fly up'}
+                className={`${btnBase} w-14 h-14 bg-[#0a1f2b]/80 border-2 border-cyan-400/70 text-cyan-200 active:bg-cyan-400 active:text-slate-950`}
+              >
+                <ChevronUp className="w-6 h-6" />
+              </button>
+              <button
+                type="button"
+                data-compact-touch
+                data-testid="dpad-fly-down-btn"
+                {...holdRateProps(-1)}
+                aria-label={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
+                title={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
+                className={`${btnBase} w-14 h-14 bg-[#0a1f2b]/80 border-2 border-cyan-400/70 text-cyan-200 active:bg-cyan-400 active:text-slate-950`}
+              >
+                <ChevronDown className="w-6 h-6" />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    )}
+  </>
   );
 };
