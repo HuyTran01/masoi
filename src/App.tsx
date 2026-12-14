@@ -194,6 +194,9 @@ import confetti from 'canvas-confetti';
 // Keyboard-shortcut hints ([E]/[T]) are meaningless on touch screens.
 const tr = (lang: Language, m: Record<Language, string>): string => m[lang] ?? m.en;
 
+// shortcut: only the Netlify host shows its free-tier badge (~64px, bottom-right) on phones; other hosts dock flush to the bottom.
+const RESERVE_NETLIFY_BADGE =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app');
 const IS_TOUCH_DEVICE =
   typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
@@ -6227,7 +6230,7 @@ export default function App() {
 
       {/* 3. PLAYING HUD (Streamlined Perimeter + Single-Focus Action Console + Unified Bottom Dock) */}
       {shellState !== 'title' && (
-        <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-1.5 pb-[72px] sm:p-3">
+        <div className={`fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-1.5 ${RESERVE_NETLIFY_BADGE ? 'pb-[72px]' : ''} sm:p-3`}>
           {/* TOP PERIMETER BAR */}
           <GameTopHud
             lang={lang}

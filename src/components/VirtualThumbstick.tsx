@@ -14,6 +14,9 @@ interface VirtualThumbstickProps {
 }
 
 const MAX_RADIUS = 26;
+// Mirrors App.tsx: phones reserve bottom space only on the Netlify host (free-tier badge).
+const RESERVE_NETLIFY_BADGE =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app');
 const DEADZONE = 0.08;
 
 /**
@@ -135,7 +138,9 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
     <div
       data-testid="virtual-dpad"
       className={`lg:hidden fixed left-3 ${
-        isDockCollapsed ? 'bottom-[124px] sm:bottom-20' : 'bottom-[216px] sm:bottom-36'
+        RESERVE_NETLIFY_BADGE
+          ? isDockCollapsed ? 'bottom-[124px] sm:bottom-20' : 'bottom-[216px] sm:bottom-36'
+          : isDockCollapsed ? 'bottom-[58px] sm:bottom-20' : 'bottom-[150px] sm:bottom-36'
       } z-30 pointer-events-auto touch-none select-none flex items-end gap-2`}
     >
       {/* 360° Football-Style Analog Joystick Ring */}
