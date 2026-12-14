@@ -38,6 +38,7 @@ import {
   BookMarked,
   Crown,
   Lock,
+  ChevronsRight,
 } from 'lucide-react';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 
@@ -4829,6 +4830,19 @@ export default function App() {
     setSavedMatchSnapshot(null);
   }, []);
 
+  // Mobile seat strip: show a faded chevron while more seats are scrollable to the right
+  const seatStripRef = useRef<HTMLDivElement>(null);
+  const [seatStripHasMore, setSeatStripHasMore] = useState(false);
+  const updateSeatStripHint = useCallback(() => {
+    const el = seatStripRef.current;
+    setSeatStripHasMore(Boolean(el && el.scrollLeft + el.clientWidth < el.scrollWidth - 8));
+  }, []);
+  useEffect(() => {
+    updateSeatStripHint();
+    window.addEventListener('resize', updateSeatStripHint);
+    return () => window.removeEventListener('resize', updateSeatStripHint);
+  }, [updateSeatStripHint, players.length, shellState, isDockCollapsed, phase]);
+
   // Cycle evenly across all 5 camera views [V]: Campfire -> 1st Person -> Behind -> Overhead -> Dramatic
   const handleCycleCameraPreset = useCallback(() => {
     sound.playCardFlip();
@@ -6614,10 +6628,13 @@ export default function App() {
                   return (
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
                 {/* Player Seat Strip (Uncrushed Portrait Medallions: 1-row <=10p, balanced 2-row grid >=11p on sm+, crisp 64px horizontal scroll on phones) */}
+                <div className="relative order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0">
                 <div
-                  className={`order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0 flex items-stretch gap-1.5 py-1 px-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-                    isDenseDock ? `${DENSE_GRID_CLS[denseCols]} sm:overflow-visible` : ''
-                  }`}
+                  ref={seatStripRef}
+                  onScroll={updateSeatStripHint}
+                  className={`w-full min-w-0 flex items-stretch gap-1.5 py-1 px-0.5 overflow-x-auto snap-x snap-proximity [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                    seatStripHasMore ? 'max-sm:[mask-image:linear-gradient(to_right,#000_86%,transparent)]' : ''
+                  } ${isDenseDock ? `${DENSE_GRID_CLS[denseCols]} sm:overflow-visible` : ''}`}
                 >
                   {players.map((p, idx) => {
                     const isDayVoting = phase === 'day_voting';
@@ -6758,8 +6775,8 @@ export default function App() {
                         }}
                         className={`${
                           isDenseDock
-                            ? 'max-sm:shrink-0 max-sm:w-[68px] sm:w-full sm:min-w-[72px]'
-                            : 'shrink-0 w-[68px] sm:w-[78px] lg:flex-1 lg:min-w-[74px] lg:max-w-[104px]'
+                            ? 'max-sm:shrink-0 max-sm:w-[68px] snap-start sm:w-full sm:min-w-[72px]'
+                            : 'shrink-0 snap-start w-[68px] sm:w-[78px] lg:flex-1 lg:min-w-[74px] lg:max-w-[104px]'
                         } relative px-1 py-1 rounded-xl border transition-all flex flex-col items-center justify-center gap-1 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
@@ -6826,6 +6843,15 @@ export default function App() {
                       </button>
                     );
                   })}
+                </div>
+                {seatStripHasMore && (
+                  <span
+                    aria-hidden="true"
+                    className="sm:hidden pointer-events-none absolute right-0.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#1a110a]/80 border border-[#6a4a2f]/60 flex items-center justify-center text-[#f5c879] opacity-70 animate-pulse"
+                  >
+                    <ChevronsRight className="w-3.5 h-3.5" />
+                  </span>
+                )}
                 </div>
                 <div className="sm:hidden order-1 min-w-0 flex-1 flex items-center gap-1 px-1 text-[11px] font-bold truncate">
                   {selectedSeatPlayer ? (
