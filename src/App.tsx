@@ -39,6 +39,7 @@ import {
   Crown,
   Lock,
   ChevronsRight,
+  ChevronsLeft,
 } from 'lucide-react';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 
@@ -4830,19 +4831,6 @@ export default function App() {
     setSavedMatchSnapshot(null);
   }, []);
 
-  // Mobile seat strip: show a faded chevron while more seats are scrollable to the right
-  const seatStripRef = useRef<HTMLDivElement>(null);
-  const [seatStripHasMore, setSeatStripHasMore] = useState(false);
-  const updateSeatStripHint = useCallback(() => {
-    const el = seatStripRef.current;
-    setSeatStripHasMore(Boolean(el && el.scrollLeft + el.clientWidth < el.scrollWidth - 8));
-  }, []);
-  useEffect(() => {
-    updateSeatStripHint();
-    window.addEventListener('resize', updateSeatStripHint);
-    return () => window.removeEventListener('resize', updateSeatStripHint);
-  }, [updateSeatStripHint, players.length, shellState, isDockCollapsed, phase]);
-
   // Cycle evenly across all 5 camera views [V]: Campfire -> 1st Person -> Behind -> Overhead -> Dramatic
   const handleCycleCameraPreset = useCallback(() => {
     sound.playCardFlip();
@@ -5476,6 +5464,52 @@ export default function App() {
     lobbyModalState.isOpen ||
     activeDrawer !== 'none' ||
     Boolean(gmAnnouncement);
+
+  // Seat strip: arrows + edge fade whenever the row overflows (any viewport); wheel scrolls it horizontally
+  const seatStripRef = useRef<HTMLDivElement>(null);
+  const [seatStripEdges, setSeatStripEdges] = useState<{ prev: boolean; next: boolean }>({
+    prev: false,
+    next: false,
+  });
+  const updateSeatStripHint = useCallback(() => {
+    const el = seatStripRef.current;
+    const prev = Boolean(el && el.scrollLeft > 8);
+    const next = Boolean(el && el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
+    setSeatStripEdges((st) => (st.prev === prev && st.next === next ? st : { prev, next }));
+  }, []);
+  const scrollSeatStrip = useCallback((dir: 1 | -1) => {
+    const el = seatStripRef.current;
+    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.8), behavior: 'smooth' });
+  }, []);
+  useEffect(() => {
+    const el = seatStripRef.current;
+    updateSeatStripHint();
+    if (!el) return;
+    const ro = new ResizeObserver(updateSeatStripHint);
+    ro.observe(el);
+    // vertical mouse wheel scrolls the row sideways (passive:false so the page/3D canvas does not also react)
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!delta) return;
+      e.preventDefault();
+      el.scrollLeft += delta;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [
+    updateSeatStripHint,
+    players.length,
+    shellState,
+    isDockCollapsed,
+    phase,
+    isNightBlindfolded,
+    nightDeathCinematic,
+    isNotebookOpen,
+  ]);
 
   const handlePointerLockChange = useCallback((locked: boolean) => {
     setFreeLook360(locked);
@@ -6614,12 +6648,12 @@ export default function App() {
                   const isDenseDock = players.length >= 10;
                   const denseCols = Math.min(10, Math.max(5, Math.ceil(players.length / 2)));
                   const DENSE_GRID_CLS: Record<number, string> = {
-                    5: 'sm:grid sm:grid-cols-5',
-                    6: 'sm:grid sm:grid-cols-6',
-                    7: 'sm:grid sm:grid-cols-7',
-                    8: 'sm:grid sm:grid-cols-8',
-                    9: 'sm:grid sm:grid-cols-9',
-                    10: 'sm:grid sm:grid-cols-10',
+                    5: 'sm:grid sm:grid-cols-[repeat(5,minmax(76px,1fr))]',
+                    6: 'sm:grid sm:grid-cols-[repeat(6,minmax(76px,1fr))]',
+                    7: 'sm:grid sm:grid-cols-[repeat(7,minmax(76px,1fr))]',
+                    8: 'sm:grid sm:grid-cols-[repeat(8,minmax(76px,1fr))]',
+                    9: 'sm:grid sm:grid-cols-[repeat(9,minmax(76px,1fr))]',
+                    10: 'sm:grid sm:grid-cols-[repeat(10,minmax(76px,1fr))]',
                   };
                   const selectedSeatIdx = selectedTargetId
                     ? players.findIndex((pl) => pl.id === selectedTargetId)
@@ -6632,9 +6666,15 @@ export default function App() {
                 <div
                   ref={seatStripRef}
                   onScroll={updateSeatStripHint}
-                  className={`w-full min-w-0 flex items-stretch gap-1.5 py-1 px-0.5 overflow-x-auto snap-x snap-proximity [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-                    seatStripHasMore ? 'max-sm:[mask-image:linear-gradient(to_right,#000_86%,transparent)]' : ''
-                  } ${isDenseDock ? `${DENSE_GRID_CLS[denseCols]} sm:overflow-visible` : ''}`}
+                  className={`w-full min-w-0 flex items-stretch gap-1.5 py-1 px-0.5 overflow-x-auto snap-x snap-proximity overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                    seatStripEdges.prev && seatStripEdges.next
+                      ? '[mask-image:linear-gradient(to_right,transparent,#000_9%,#000_91%,transparent)]'
+                      : seatStripEdges.next
+                      ? '[mask-image:linear-gradient(to_right,#000_88%,transparent)]'
+                      : seatStripEdges.prev
+                      ? '[mask-image:linear-gradient(to_right,transparent,#000_12%)]'
+                      : ''
+                  } ${isDenseDock ? DENSE_GRID_CLS[denseCols] : ''}`}
                 >
                   {players.map((p, idx) => {
                     const isDayVoting = phase === 'day_voting';
@@ -6844,13 +6884,31 @@ export default function App() {
                     );
                   })}
                 </div>
-                {seatStripHasMore && (
-                  <span
-                    aria-hidden="true"
-                    className="sm:hidden pointer-events-none absolute right-0.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#1a110a]/80 border border-[#6a4a2f]/60 flex items-center justify-center text-[#f5c879] opacity-70 animate-pulse"
+                {seatStripEdges.prev && (
+                  <button
+                    type="button"
+                    data-compact-touch
+                    data-testid="seat-strip-prev-btn"
+                    onClick={() => scrollSeatStrip(-1)}
+                    aria-label={lang === 'vi' ? 'Xem người chơi trước' : 'Previous players'}
+                    title={lang === 'vi' ? 'Xem người chơi trước' : 'Previous players'}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 min-h-[24px] rounded-full bg-[#1a110a]/85 border border-[#6a4a2f]/70 flex items-center justify-center text-[#f5c879] opacity-75 hover:opacity-100 cursor-pointer shadow"
+                  >
+                    <ChevronsLeft className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {seatStripEdges.next && (
+                  <button
+                    type="button"
+                    data-compact-touch
+                    data-testid="seat-strip-next-btn"
+                    onClick={() => scrollSeatStrip(1)}
+                    aria-label={lang === 'vi' ? 'Xem thêm người chơi' : 'More players'}
+                    title={lang === 'vi' ? 'Xem thêm người chơi' : 'More players'}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 min-h-[24px] rounded-full bg-[#1a110a]/85 border border-[#6a4a2f]/70 flex items-center justify-center text-[#f5c879] opacity-75 hover:opacity-100 cursor-pointer shadow animate-pulse"
                   >
                     <ChevronsRight className="w-3.5 h-3.5" />
-                  </span>
+                  </button>
                 )}
                 </div>
                 <div className="sm:hidden order-1 min-w-0 flex-1 flex items-center gap-1 px-1 text-[11px] font-bold truncate">
