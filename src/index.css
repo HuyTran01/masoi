@@ -65,16 +65,18 @@
   }
 }
 
-/* Touch ergonomics: every control is at least 36px tall on phones/touch screens (one rule instead of per-button sizes). */
+/* Touch ergonomics: keep normal controls >= 36px on touch/phones with zero specificity so compact chips can opt out. */
 @media (max-width: 639px), (pointer: coarse) {
-  button,
-  summary,
-  select,
-  input:not([type='checkbox']):not([type='radio']):not([type='range']),
-  [role='button'] {
+  :where(
+    button,
+    summary,
+    select,
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    [role='button']
+  ):not([data-compact-touch]) {
     min-height: 36px;
   }
-  button:has(> svg:only-child) {
+  :where(button:has(> svg:only-child)):not([data-compact-touch]) {
     min-width: 36px;
   }
 }

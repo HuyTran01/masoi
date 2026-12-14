@@ -68,6 +68,7 @@ interface TitleScreenOverlayProps {
   totalOnlineCount?: number;
   onOpenFriendsModal?: () => void;
   onMinimizedChange?: (minimized: boolean) => void;
+  resumeBanner?: React.ReactNode;
 }
 
 interface NumericDraftInputProps
@@ -183,6 +184,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   totalOnlineCount = 0,
   onOpenFriendsModal,
   onMinimizedChange,
+  resumeBanner,
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guideMenuOpen, setGuideMenuOpen] = useState(false);
@@ -255,9 +257,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // shortcut: Netlify free-tier badge (~64px, bottom-right) can't be hidden; reserve space on phones. Remove if plan upgraded or host moved.
   return (
-    <div className="fixed inset-0 z-[45] pointer-events-none flex flex-col justify-between p-2 pb-[72px] sm:p-4">
+    <div className="fixed inset-0 z-[45] pointer-events-none flex flex-col justify-between gap-2 p-2 pb-[72px] sm:p-4">
       {/* Top Bar: Carved-Wood Profile + Quick Utilities */}
-      <div className="flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto">
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
@@ -459,10 +461,14 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       </div>
 
       {/* Bottom-Docked Agrou Carved-Wood Command Panel (Leaves 75%+ 3D Campfire Scene Open) */}
-      <div
-        data-testid="title-command-dock"
-        className="mt-auto mx-auto w-full max-w-3xl pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
-      >
+      <div className="mt-auto mx-auto w-full max-w-3xl min-h-0 flex flex-col gap-2">
+        {resumeBanner && (
+          <div className="mx-auto max-w-full shrink-0 pointer-events-auto">{resumeBanner}</div>
+        )}
+        <div
+          data-testid="title-command-dock"
+          className="w-full min-h-0 overflow-y-auto overscroll-contain pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
+        >
         {/* Header Row */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -910,6 +916,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             </div>
           </>
         )}
+        </div>
       </div>
     </div>
   );

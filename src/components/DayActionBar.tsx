@@ -260,13 +260,19 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         {/* Live Transparent Vote Breakdown (Clickable rows + Shows Mayor x2 weight + Campfire Abstentions) */}
         {(voteEntries.length > 0 || mayorTally.abstainCount > 0) && (
           <details data-testid="live-vote-details" className="group">
-            <summary className="cursor-pointer text-[11px] font-bold text-[#e6d5b8] select-none py-0.5">
-              {lang === 'vi' ? 'Ai bầu ai' : 'Who voted whom'} (
-              {voteEntries.reduce((n, e) => n + e.voters.length, 0) + mayorTally.abstainCount})
+            <summary
+              data-compact-touch
+              className="cursor-pointer min-h-[28px] text-[11px] font-bold text-[#e6d5b8] select-none py-0.5 flex items-center gap-1 list-none [&::-webkit-details-marker]:hidden"
+            >
+              <span aria-hidden className="inline-block transition-transform group-open:rotate-90 text-[#f5b82e]">▸</span>
+              <span>
+                {lang === 'vi' ? 'Ai bầu ai' : 'Who voted whom'} (
+                {voteEntries.reduce((n, e) => n + e.voters.length, 0) + mayorTally.abstainCount})
+              </span>
             </summary>
           <div
             data-testid="live-vote-breakdown"
-            className="mt-1 bg-[#1a110a] border border-[#6b4a2e] rounded-xl p-2 max-h-32 sm:max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5"
+            className="mt-1 bg-[#1a110a] border border-[#6b4a2e] rounded-xl p-2 max-h-32 sm:max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 items-start gap-1.5"
           >
             {voteEntries.map((entry) => {
               const isMyTarget = selectedTargetId === entry.playerId;

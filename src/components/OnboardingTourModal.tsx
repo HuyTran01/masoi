@@ -388,7 +388,8 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
                   setStepIdx(idx);
                 }}
                 aria-label={`${lang === 'vi' ? 'Bước' : 'Step'} ${idx + 1}`}
-                className="min-w-[24px] max-sm:min-w-[36px] flex items-center justify-center cursor-pointer"
+                data-compact-touch
+                className="h-6 min-w-[26px] max-sm:min-w-[30px] flex items-center justify-center cursor-pointer"
               >
                 <span
                   className={`h-1.5 rounded-full transition-all ${

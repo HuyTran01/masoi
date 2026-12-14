@@ -248,7 +248,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               }}
               className={`flex p-2 min-w-[36px] min-h-[36px] justify-center items-center rounded-xl border ${
                 isMicLockedAtNight
-                  ? 'bg-[#1c130c] border-[#4b3420] text-[#7a644e] opacity-50 cursor-not-allowed'
+                  ? 'bg-[#1c130c] border-[#5c4028] text-[#a38b70] cursor-not-allowed'
                   : isDead
                   ? effectiveMicOn
                     ? 'bg-cyan-500 border-cyan-200 text-slate-950 cursor-pointer'

@@ -28,6 +28,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
           type="button"
           disabled={disabled || !value}
           onClick={() => onChange(undefined)}
+          data-compact-touch
           className="text-[10px] px-2 py-0.5 rounded border border-slate-600 text-slate-200 disabled:opacity-40 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-400"
         >
           {vi ? 'Tất cả' : 'All'}
@@ -45,8 +46,9 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
               aria-pressed={on}
               disabled={disabled || locked}
               title={locked ? (vi ? 'Luôn có' : 'Always on') : undefined}
+              data-compact-touch
               onClick={() => toggle(r.id)}
-              className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-default ${
+              className={`px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-default ${
                 on
                   ? 'bg-amber-500/90 text-slate-950 border-amber-300'
                   : 'bg-slate-900 text-slate-400 border-slate-700 line-through'

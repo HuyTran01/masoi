@@ -4536,7 +4536,7 @@ export default function App() {
   // Countdown Timer Effect (AI Practice / local only — disabled in server-authoritative Online mode)
   useEffect(() => {
     const isBeginnerUiPaused =
-      gameMode === 'ai_practice' && (isNotebookOpen || activeDrawer === 'chat');
+      gameMode === 'ai_practice' && (isNotebookOpen || activeDrawer !== 'none');
     if (
       gameMode === 'online' ||
       shellState !== 'playing' ||
@@ -5463,7 +5463,7 @@ export default function App() {
     };
   }, [handlePointerLockChange]);
 
-  const handleToggleFreeLook = () => {
+  const handleToggleFreeLook = (allowFromPause = false) => {
     if (freeLook360 || document.pointerLockElement) {
       if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
         try {
@@ -5475,7 +5475,7 @@ export default function App() {
       handlePointerLockChange(false);
       return;
     }
-    if (isUiOverlayOpen || isNightBlindfolded || Boolean(nightDeathCinematic)) return;
+    if ((!allowFromPause && isUiOverlayOpen) || isNightBlindfolded || Boolean(nightDeathCinematic)) return;
     const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="village-3d-canvas"] canvas');
     if (!canvas || typeof canvas.requestPointerLock !== 'function') {
       return;
@@ -6120,35 +6120,35 @@ export default function App() {
             setShowOnboardingTour(true);
           }}
           onOpenRulesEncyclopedia={() => setActiveDrawer('encyclopedia')}
+          resumeBanner={
+            savedMatchSnapshot ? (
+              <div
+                data-testid="resume-match-banner"
+                className="flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-2xl agrou-wood-panel border-2 border-[#f4c062]/80 shadow-2xl"
+              >
+                <span className="text-xs font-bold text-[#ffebc2]">
+                  {`💾 ${t.roundStat} ${savedMatchSnapshot.round} · ${savedMatchSnapshot.players.filter((p) => p.isAlive).length}/${savedMatchSnapshot.players.length} ${t.aliveStatus}`}
+                </span>
+                <button
+                  type="button"
+                  data-testid="resume-match-btn"
+                  onClick={handleResumeSavedMatch}
+                  className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shadow"
+                >
+                  {t.resumeMatchBtn}
+                </button>
+                <button
+                  type="button"
+                  data-testid="dismiss-saved-match-btn"
+                  onClick={handleDismissSavedMatch}
+                  className="px-2.5 py-1 rounded-xl bg-[#2a1d14] hover:bg-[#3d2a1c] border border-[#6a4c32] text-[#d6be9c] text-xs font-bold cursor-pointer"
+                >
+                  {t.dismissBtn}
+                </button>
+              </div>
+            ) : null
+          }
         />
-      )}
-
-      {/* RESUME SAVED AI MATCH BANNER AFTER F5 RELOAD (BUG-09) */}
-      {shellState === 'title' && savedMatchSnapshot && (
-        <div
-          data-testid="resume-match-banner"
-          className="fixed top-14 left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-2xl agrou-wood-panel border-2 border-[#f4c062]/80 shadow-2xl max-w-[94vw]"
-        >
-          <span className="text-xs font-bold text-[#ffebc2]">
-            {`💾 ${t.roundStat} ${savedMatchSnapshot.round} · ${savedMatchSnapshot.players.filter((p) => p.isAlive).length}/${savedMatchSnapshot.players.length} ${t.aliveStatus}`}
-          </span>
-          <button
-            type="button"
-            data-testid="resume-match-btn"
-            onClick={handleResumeSavedMatch}
-            className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shadow"
-          >
-            {t.resumeMatchBtn}
-          </button>
-          <button
-            type="button"
-            data-testid="dismiss-saved-match-btn"
-            onClick={handleDismissSavedMatch}
-            className="px-2.5 py-1 rounded-xl bg-[#2a1d14] hover:bg-[#3d2a1c] border border-[#6a4c32] text-[#d6be9c] text-xs font-bold cursor-pointer"
-          >
-            {t.dismissBtn}
-          </button>
-        </div>
       )}
 
       {/* 3. PLAYING HUD (Streamlined Perimeter + Single-Focus Action Console + Unified Bottom Dock) */}
@@ -6192,7 +6192,7 @@ export default function App() {
             data-tour-id="action-console"
             className={`mb-auto mt-1 max-w-lg w-full flex flex-col items-center gap-1 ${isNotebookOpen ? 'mx-auto lg:ml-2 lg:mr-auto' : 'mx-auto'}`}
           >
-            {phase === 'night' && currentNightStep && !nightDeathCinematic && (
+            {phase === 'night' && currentNightStep && !nightDeathCinematic && !isNightBlindfolded && (
               <NightActionConsole
                 lang={lang}
                 me={me}
@@ -6391,7 +6391,7 @@ export default function App() {
               )}
 
             {/* Non-blocking Role Callout Audio/Quote Toast Pill */}
-            {roleCalloutToast && !nightDeathCinematic && !gmAnnouncement && !showMyRoleModal && (
+            {roleCalloutToast && !nightDeathCinematic && !gmAnnouncement && !showMyRoleModal && !isNightBlindfolded && (
               <div
                 data-testid="role-callout-toast"
                 aria-live="polite"
@@ -6494,7 +6494,9 @@ export default function App() {
                     ? 'bottom-[136px] right-2 sm:right-auto sm:bottom-20 sm:left-3'
                     : `${me.isAlive ? 'bottom-[216px]' : 'bottom-[172px]'} right-2 sm:right-auto sm:bottom-32 sm:left-3`
                 } z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1 agrou-wood-panel p-1.5 rounded-xl shadow-lg ${
-                  !me.isAlive ? 'opacity-70 hover:opacity-100 focus-within:opacity-100 active:opacity-100' : ''
+                  !me.isAlive || (!isDirectLookCam && !isUserRoaming)
+                    ? 'opacity-75 hover:opacity-100 focus-within:opacity-100 active:opacity-100'
+                    : ''
                 }`}
               >
                 <span className="text-[10px] font-mono uppercase text-[#f2be6b] font-bold leading-tight">
@@ -6593,7 +6595,7 @@ export default function App() {
                       data-testid="dpad-jump-btn"
                       onClick={() => setJumpTriggerSeq((n) => n + 1)}
                       aria-label={lang === 'vi' ? 'Nhảy' : 'Jump'}
-                      className="flex-1 min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#1d3a27] active:bg-emerald-500 active:text-slate-950 border border-emerald-400/60 text-[10px] font-extrabold text-emerald-200 cursor-pointer"
+                      className="flex-1 min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#1d3a27] active:bg-emerald-500 active:text-slate-950 border border-emerald-400/60 text-[10px] font-extrabold text-emerald-200 whitespace-nowrap cursor-pointer"
                     >
                       ⬆ {lang === 'vi' ? 'Nhảy' : 'Jump'}
                     </button>
@@ -6602,7 +6604,7 @@ export default function App() {
                       data-testid="dpad-return-seat-btn"
                       onClick={handleReturnToSeat}
                       aria-label={t.sitBackBtn}
-                      className="flex-1 min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#4a2d17] active:bg-[#b84b10] border border-[#f5b82e]/70 text-[10px] font-extrabold text-white cursor-pointer"
+                      className="flex-1 min-h-[36px] touch-none select-none px-2 py-1 rounded-md bg-[#4a2d17] active:bg-[#b84b10] border border-[#f5b82e]/70 text-[10px] font-extrabold text-white whitespace-nowrap cursor-pointer"
                     >
                       🪑 {t.sitShort}
                     </button>
@@ -6690,20 +6692,22 @@ export default function App() {
               <div className="w-full space-y-1.5">
                 {/* Agrou 3D Campfire Emote Wheel & Fun Props Popover */}
                 {activeToolPopover === 'props' && (
-                  <AgrouEmoteWheel
-                    lang={lang}
-                    isDayPhase={phase !== 'night'}
-                    isAlive={me.isAlive}
-                    activePropTool={activePropTool}
-                    onTriggerEmote={(emote) => handleTriggerEmote(emote, me.id)}
-                    onSelectPropTool={setActivePropTool}
-                    onClose={() => setActiveToolPopover('none')}
-                  />
+                  <div className="w-full mb-1.5">
+                    <AgrouEmoteWheel
+                      lang={lang}
+                      isDayPhase={phase !== 'night'}
+                      isAlive={me.isAlive}
+                      activePropTool={activePropTool}
+                      onTriggerEmote={(emote) => handleTriggerEmote(emote, me.id)}
+                      onSelectPropTool={setActivePropTool}
+                      onClose={() => setActiveToolPopover('none')}
+                    />
+                  </div>
                 )}
 
                 {/* Collapsible Voice Popover */}
                 {activeToolPopover === 'voice' && (
-                  <div className="w-full">
+                  <div className="w-full mb-1.5">
                     <VoiceChatBar
                       players={players}
                       userPlayerId={me.id}
@@ -6732,8 +6736,7 @@ export default function App() {
                   className="w-full agrou-wood-panel rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5 space-y-1 sm:space-y-1.5"
                 >
                 {(me.loverId ||
-                  (me.roleId === 'cupid' && cupidLovers?.[0] && cupidLovers?.[1]) ||
-                  seerInspectResult) && (
+                  (me.roleId === 'cupid' && cupidLovers?.[0] && cupidLovers?.[1])) && (
                   <div className="flex flex-wrap items-center gap-1 text-xs min-w-0 pb-0.5">
                     {/* Cupid Lover Partner Badge (for Lovers OR Cupid's linked pair) */}
                     {me.loverId ? (
@@ -6749,15 +6752,30 @@ export default function App() {
                         {players.find((p) => p.id === cupidLovers[1])?.name || '?'}
                       </span>
                     ) : null}
-
-                    {/* Seer result is shown once, in the night console (no duplicate chip here) */}
                   </div>
-
                 )}
+                {(() => {
+                  const isDenseDock = players.length >= 10;
+                  const denseCols = Math.min(10, Math.max(5, Math.ceil(players.length / 2)));
+                  const DENSE_GRID_CLS: Record<number, string> = {
+                    5: 'sm:grid sm:grid-cols-5',
+                    6: 'sm:grid sm:grid-cols-6',
+                    7: 'sm:grid sm:grid-cols-7',
+                    8: 'sm:grid sm:grid-cols-8',
+                    9: 'sm:grid sm:grid-cols-9',
+                    10: 'sm:grid sm:grid-cols-10',
+                  };
+                  const selectedSeatIdx = selectedTargetId
+                    ? players.findIndex((pl) => pl.id === selectedTargetId)
+                    : -1;
+                  const selectedSeatPlayer = selectedSeatIdx >= 0 ? players[selectedSeatIdx] : null;
+                  return (
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
-                {/* Player Seat Strip (Compact side-by-side <=8 on desktop so #1-#8 never clip at 1280x800) */}
+                {/* Player Seat Strip (1 row <=9p, balanced 2-row grid >=10p on sm+, horizontal with short names on phones) */}
                 <div
-                  className="order-2 sm:order-1 basis-full sm:basis-0 flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0 overflow-x-auto max-sm:pt-2 max-sm:pl-1"
+                  className={`order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0 flex items-stretch gap-1 overflow-x-auto ${
+                    isDenseDock ? `${DENSE_GRID_CLS[denseCols]} sm:overflow-visible` : ''
+                  } sm:gap-1.5`}
                 >
                   {players.map((p, idx) => {
                     const isDayVoting = phase === 'day_voting';
@@ -6831,6 +6849,10 @@ export default function App() {
                     ]
                       .filter(Boolean)
                       .join(' — ');
+                    const shortPhoneName =
+                      p.id === me.id
+                        ? tr(lang, { vi: 'Bạn', en: 'You' })
+                        : p.name.trim().split(/\s+/).slice(-2).join(' ');
 
                     return (
                       <button
@@ -6847,8 +6869,10 @@ export default function App() {
                           handleTogglePlayerSuspectTag(p.id);
                         }}
                         className={`${
-                          'flex-1 min-w-[40px] relative'
-                        } min-h-[40px] px-1 py-1 sm:px-1.5 rounded-lg sm:rounded-xl border text-left transition-all flex items-center justify-center sm:justify-start gap-1 sm:gap-1.5 ${
+                          isDenseDock ? 'max-sm:shrink-0 sm:w-full' : 'flex-1'
+                        } ${
+                          players.length <= 8 ? 'max-sm:min-w-[41px]' : 'max-sm:min-w-[48px]'
+                        } relative min-h-[40px] px-1 py-1 sm:px-1.5 rounded-lg sm:rounded-xl border text-left transition-all flex max-sm:flex-col items-center justify-center sm:justify-start gap-0.5 sm:gap-1.5 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
                             : 'cursor-pointer'
@@ -6882,76 +6906,92 @@ export default function App() {
                             : 'bg-[#241911] border-[#4f3825] text-[#f0e3cb] hover:border-[#a87544]'
                         }`}
                       >
-                        <span className="text-xs sm:text-sm shrink-0">{p.isAlive ? p.avatar : '👻'}</span>
-                        <div className="min-w-0 flex-1 overflow-hidden">
-                          <div className="text-[9px] sm:text-[11px] font-bold flex sm:flex-wrap items-center gap-0.5 sm:gap-1 min-w-0">
-                            <span className="text-[#f2be6b] font-mono shrink-0">#{idx + 1}</span>
-                            <span className={`hidden ${players.length > 9 ? 'xl:block' : 'sm:block'} line-clamp-2 leading-[1.05] text-[10px] break-words min-w-0 flex-1 basis-12`}>{p.name}</span>
-                            {isMayorSeat && (
-                              <span
-                                className={`${vCount > 0 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center text-[#f7cb66] shrink-0`}
-                                title={t.mayorBadge}
-                              >
-                                <Crown className="w-2.5 h-2.5" />
-                              </span>
-                            )}
-                            {isDayVoting && isSelected && (
-                              <span className="hidden sm:inline px-1 rounded bg-[#f4c062] text-[#221409] text-[8px] font-black uppercase shrink-0">
-                                ✓<span className="hidden xl:inline"> {t.voteAction}</span>
-                              </span>
-                            )}
-                            {isBodyguardRepeatTarget && (
-                              <span
-                                data-testid={`guard-repeat-badge-${p.id}`}
-                                className="px-1 rounded bg-slate-700 text-slate-200 text-[8px] font-extrabold shrink-0 whitespace-nowrap"
-                              >
-                                🛡️ {t.nightLabel}
-                              </span>
-                            )}
-                            {isMyDoppelModel && <span className="shrink-0" title={t.doppelModelLabel}>🪞</span>}
-                            {(isLoverIndicator || (isCupidSelectingNight1 && isSelected)) && (
-                              <span className="shrink-0 max-sm:absolute max-sm:-top-1.5 max-sm:-left-1 max-sm:z-10 max-sm:text-[10px]" title={t.loverLabel}>💘</span>
-                            )}
-                            {isMyWolfPackmate && <span className="shrink-0" title={t.wolfAllyLabel}>🐺</span>}
-                            {effectiveTrust === 'wolf_lock' && (
-                              <span
-                                className="hidden sm:inline px-1 rounded bg-rose-700 text-white text-[8px] font-extrabold shrink-0"
-                                title={t.suspectLabel}
-                              >
-                                🐺!
-                              </span>
-                            )}
-                            {effectiveTrust === 'suspicious' && (
-                              <span
-                                className="hidden sm:inline px-1 rounded bg-amber-600 text-white text-[8px] font-extrabold shrink-0"
-                                title={t.suspectLabel}
-                              >
-                                🤔?
-                              </span>
-                            )}
-                            {effectiveTrust === 'trusted' && (
-                              <span
-                                className="hidden sm:inline px-1 rounded bg-emerald-700 text-white text-[8px] font-extrabold shrink-0"
-                                title={t.trustedLabel}
-                              >
-                                🛡️✓
-                              </span>
-                            )}
-                            {vCount > 0 && (
-                              <span className="max-sm:absolute max-sm:-top-1.5 max-sm:-right-1 max-sm:z-10 max-sm:ring-1 max-sm:ring-[#1a1208] px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono shrink-0">
-                                {vCount}
-                              </span>
+                        <div className="flex items-center gap-0.5 sm:gap-1.5 min-w-0 sm:flex-1 w-full max-sm:justify-center">
+                          <span className="text-xs sm:text-sm shrink-0 leading-none">{p.isAlive ? p.avatar : '👻'}</span>
+                          <div className="min-w-0 sm:flex-1">
+                            <div className="text-[9px] sm:text-[11px] font-bold flex items-center gap-0.5 sm:gap-1 min-w-0">
+                              <span className="text-[#f2be6b] font-mono shrink-0 whitespace-nowrap">#{idx + 1}</span>
+                              <span className="hidden sm:block truncate leading-tight text-[10px] min-w-0 flex-1">{p.name}</span>
+                              {isMayorSeat && (
+                                <span
+                                  className="inline-flex items-center text-[#f7cb66] shrink-0"
+                                  title={t.mayorBadge}
+                                >
+                                  <Crown className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                              {isDayVoting && isSelected && (
+                                <span className="hidden sm:inline px-1 rounded bg-[#f4c062] text-[#221409] text-[8px] font-black uppercase shrink-0">
+                                  ✓<span className="hidden xl:inline"> {t.voteAction}</span>
+                                </span>
+                              )}
+                              {isBodyguardRepeatTarget && (
+                                <span
+                                  data-testid={`guard-repeat-badge-${p.id}`}
+                                  className="px-1 rounded bg-slate-700 text-slate-200 text-[8px] font-extrabold shrink-0 whitespace-nowrap"
+                                >
+                                  🛡️ {t.nightLabel}
+                                </span>
+                              )}
+                              {isMyDoppelModel && <span className="shrink-0" title={t.doppelModelLabel}>🪞</span>}
+                              {(isLoverIndicator || (isCupidSelectingNight1 && isSelected)) && (
+                                <span className="shrink-0 max-sm:absolute max-sm:top-0.5 max-sm:left-0.5 max-sm:z-10 max-sm:text-[9px] leading-none" title={t.loverLabel}>💘</span>
+                              )}
+                              {isMyWolfPackmate && <span className="shrink-0" title={t.wolfAllyLabel}>🐺</span>}
+                              {effectiveTrust === 'wolf_lock' && (
+                                <span
+                                  className="hidden sm:inline px-1 rounded bg-rose-700 text-white text-[8px] font-extrabold shrink-0"
+                                  title={t.suspectLabel}
+                                >
+                                  🐺!
+                                </span>
+                              )}
+                              {effectiveTrust === 'suspicious' && (
+                                <span
+                                  className="hidden sm:inline px-1 rounded bg-amber-600 text-white text-[8px] font-extrabold shrink-0"
+                                  title={t.suspectLabel}
+                                >
+                                  🤔?
+                                </span>
+                              )}
+                              {effectiveTrust === 'trusted' && (
+                                <span
+                                  className="hidden sm:inline px-1 rounded bg-emerald-700 text-white text-[8px] font-extrabold shrink-0"
+                                  title={t.trustedLabel}
+                                >
+                                  🛡️✓
+                                </span>
+                              )}
+                              {vCount > 0 && (
+                                <span className="max-sm:absolute max-sm:top-0.5 max-sm:right-0.5 max-sm:z-10 max-sm:ring-1 max-sm:ring-[#1a1208] px-1 rounded bg-[#b92e25] text-white text-[8px] font-mono leading-tight shrink-0">
+                                  {vCount}
+                                </span>
+                              )}
+                            </div>
+                            {!me.isAlive && (
+                              <div className="hidden 2xl:block text-[8px] font-mono text-[#d4bea1] leading-tight line-clamp-1">
+                                {ROLES[p.roleId].name[lang]}
+                              </div>
                             )}
                           </div>
-                          {!me.isAlive && (
-                            <div className="hidden 2xl:block text-[8px] font-mono text-[#d4bea1] leading-tight line-clamp-1">
-                              {ROLES[p.roleId].name[lang]}
-                            </div>
-                          )}
                         </div>
+                        <span className="sm:hidden text-[9px] font-bold leading-tight truncate max-w-full text-center">
+                          {shortPhoneName}
+                        </span>
                       </button>
                     );
                   })}
+                </div>
+                <div className="sm:hidden order-1 min-w-0 flex-1 flex items-center gap-1 px-1 text-[11px] font-bold truncate">
+                  {selectedSeatPlayer ? (
+                    <span className="truncate text-[#fde7c3]">
+                      🎯 #{selectedSeatIdx + 1} {selectedSeatPlayer.name}
+                    </span>
+                  ) : phase === 'day_voting' && selectedTargetId === CAMPFIRE_ABSTAIN_ID ? (
+                    <span className="truncate text-[#fde7c3]">🔥 {t.abstainShort}</span>
+                  ) : (
+                    <span className="truncate text-[#f5c879]">{myRole.name[lang]}</span>
+                  )}
                 </div>
                   {/* Tool Drawer & Popover Toggles */}
                   <div className="order-1 sm:order-2 ml-auto flex items-center gap-1 shrink-0">
@@ -7064,6 +7104,8 @@ export default function App() {
 
                   </div>
                 </div>
+                  );
+                })()}
               </div>
               </div>
             )}
@@ -7453,7 +7495,10 @@ export default function App() {
                         data-testid="pause-toggle-fpv-btn"
                         title={t.firstPersonShort}
                         aria-pressed={cameraPreset === 'first_person'}
-                        onClick={handleToggleFirstPerson}
+                        onClick={() => {
+                          handleToggleFirstPerson();
+                          setShellState('playing');
+                        }}
                         className={`${card} ${cameraPreset === 'first_person' ? 'bg-emerald-600 border-emerald-300 text-white' : idle}`}
                       >
                         <View className="w-4 h-4" />
@@ -7464,7 +7509,10 @@ export default function App() {
                         data-testid="pause-toggle-tpv-btn"
                         title={t.behindCamBtn}
                         aria-pressed={cameraPreset === 'third_person'}
-                        onClick={handleToggleThirdPerson}
+                        onClick={() => {
+                          handleToggleThirdPerson();
+                          setShellState('playing');
+                        }}
                         className={`${card} ${cameraPreset === 'third_person' ? 'bg-amber-600 border-amber-300 text-white' : idle}`}
                       >
                         <UserRound className="w-4 h-4" />
@@ -7474,7 +7522,10 @@ export default function App() {
                         type="button"
                         data-testid="switch-camera-preset-btn"
                         title={t.switchCamera}
-                        onClick={() => setCameraPreset((prev) => getNextCameraPreset(prev))}
+                        onClick={() => {
+                          setCameraPreset((prev) => getNextCameraPreset(prev));
+                          setShellState('playing');
+                        }}
                         className={`${card} ${idle}`}
                       >
                         <Camera className="w-4 h-4" />
@@ -7485,7 +7536,10 @@ export default function App() {
                         data-testid="toggle-freelook-btn"
                         title={t.freeLookTooltip}
                         aria-pressed={freeLook360}
-                        onClick={handleToggleFreeLook}
+                        onClick={() => {
+                          handleToggleFreeLook(true);
+                          setShellState('playing');
+                        }}
                         className={`${card} ${freeLook360 ? 'bg-sky-700 border-sky-300 text-white' : idle}`}
                       >
                         <Compass className="w-4 h-4" />
@@ -7498,10 +7552,10 @@ export default function App() {
                     {head('Công cụ', 'Tools')}
                     <div className="grid grid-cols-4 gap-2">
                       {[
-                        { id: 'open-onboarding-tour-btn', icon: '❓', label: tr(lang, { vi: 'Hướng dẫn', en: 'Guide' }), run: () => setShowOnboardingTour(true) },
-                        { id: 'pause-open-rules-btn', icon: '📖', label: tr(lang, { vi: 'Luật', en: 'Rules' }), run: () => setActiveDrawer('encyclopedia') },
-                        { id: 'pause-open-leaderboard-btn', icon: '🏆', label: tr(lang, { vi: 'BXH', en: 'Ranks' }), run: () => setActiveDrawer('leaderboard') },
-                        { id: 'pause-open-history-btn', icon: '📜', label: tr(lang, { vi: 'Lịch sử', en: 'History' }), run: () => setActiveDrawer('history') },
+                        { id: 'open-onboarding-tour-btn', icon: '❓', label: tr(lang, { vi: 'Hướng dẫn', en: 'Guide' }), run: () => { setShowOnboardingTour(true); setShellState('playing'); } },
+                        { id: 'pause-open-rules-btn', icon: '📖', label: tr(lang, { vi: 'Luật', en: 'Rules' }), run: () => { setActiveDrawer('encyclopedia'); setShellState('playing'); } },
+                        { id: 'pause-open-leaderboard-btn', icon: '🏆', label: tr(lang, { vi: 'BXH', en: 'Ranks' }), run: () => { setActiveDrawer('leaderboard'); setShellState('playing'); } },
+                        { id: 'pause-open-history-btn', icon: '📜', label: tr(lang, { vi: 'Lịch sử', en: 'History' }), run: () => { setActiveDrawer('history'); setShellState('playing'); } },
                       ].map((b) => (
                         <button key={b.id} type="button" data-testid={b.id} onClick={b.run} className={`${card} ${idle}`}>
                           <span aria-hidden>{b.icon}</span>
@@ -7551,7 +7605,7 @@ export default function App() {
                       value={lang}
                       onChange={(e) => handleChangeLanguage(e.target.value as Language)}
                       aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-                      className="w-full min-h-[40px] bg-slate-900 border border-slate-700 text-xs font-bold rounded-xl px-3 text-amber-100 cursor-pointer"
+                      className="w-full min-h-[40px] py-2 bg-slate-900 border border-slate-700 text-xs font-bold rounded-xl px-3 text-amber-100 cursor-pointer"
                     >
                       <option value="vi">🇻🇳 Tiếng Việt</option>
                       <option value="en">🇬🇧 English</option>
