@@ -3,6 +3,8 @@ import {
   Bot,
   BookOpen,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Compass,
   Drama,
@@ -198,6 +200,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guideMenuOpen, setGuideMenuOpen] = useState(false);
   const guideMenuRef = useRef<HTMLDivElement>(null);
+  const biomeStripRef = useRef<HTMLDivElement>(null);
   const onMinimizedChangeRef = useRef(onMinimizedChange);
   onMinimizedChangeRef.current = onMinimizedChange;
   const t = UI_TEXT[lang];
@@ -212,6 +215,13 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
+
+  // Bring the selected map into view whenever the strip (re)appears or the selection changes.
+  useEffect(() => {
+    const strip = biomeStripRef.current;
+    const el = strip?.querySelector<HTMLElement>('[data-active-biome="true"]');
+    if (strip && el) strip.scrollLeft = Math.max(0, el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2);
+  }, [avatarConfig.mapBiome, isTitleMenuMinimized]);
 
   useEffect(() => {
     onMinimizedChangeRef.current?.(isTitleMenuMinimized);
@@ -266,7 +276,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // shortcut: Netlify free-tier badge (~64px, bottom-right) can't be hidden; reserve space on phones. Remove if plan upgraded or host moved.
   const iconBtn =
-    'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-parchment-100 cursor-pointer shrink-0';
+    'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 cursor-pointer shrink-0';
   const menuItem =
     'w-full text-left px-3 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-sm font-semibold text-parchment-100 cursor-pointer flex items-center gap-2';
   const soundToggle = (
@@ -278,7 +288,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       title={t.toggleSound}
       className={iconBtn}
     >
-      {isMuted ? <VolumeX className="w-4 h-4 text-parchment-muted" /> : <Volume2 className="w-4 h-4 text-forest-500" />}
+      {isMuted ? <VolumeX className="w-4 h-4 text-parchment-muted" /> : <Volume2 className="w-4 h-4 text-gold-400" />}
     </button>
   );
   const languageSelect = (
@@ -288,7 +298,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       aria-label="Select Language"
       name="language"
       data-testid="language-select"
-      className="agrou-wood-panel text-xs font-semibold rounded-xl px-2.5 min-h-[44px] sm:min-h-0 sm:py-2 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap"
+      className="agrou-wood-panel text-xs font-semibold rounded-xl pl-2.5 pr-7 min-h-[44px] sm:min-h-0 sm:py-2 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap"
     >
       <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
       <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
@@ -306,7 +316,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       className={`px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl border text-xs font-semibold cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
         isLoggedIn
           ? 'bg-forest-500/15 border-forest-500/50 text-parchment-100'
-          : 'agrou-wood-panel hover:border-wood-border-active-active text-parchment-100'
+          : 'agrou-wood-panel hover:border-wood-border-active text-parchment-100'
       }`}
     >
       <LogIn className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />
@@ -325,7 +335,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       className={
         isNarrow
           ? menuItem
-          : 'px-3 py-2 rounded-xl border border-wood-border-active text-gold-400 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap hover:bg-gold-400/10'
+          : 'px-3 py-2 rounded-xl border border-wood-border-active bg-[#1a120c]/92 text-gold-400 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap hover:bg-gold-400/10'
       }
     >
       {isNarrow && <UserPlus className="w-4 h-4 text-gold-400" aria-hidden />}
@@ -408,7 +418,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     } sm:p-4`}>
       {/* Top Bar: profile + account | friends | quick menu (3 clusters on phones) */}
       <div className="flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-none">
           <button
             type="button"
             data-testid="title-profile-btn"
@@ -417,11 +427,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
             }}
-            className="flex items-center gap-2 agrou-wood-panel hover:border-wood-border-active-active rounded-xl px-2.5 min-h-[44px] sm:min-h-0 sm:py-1.5 cursor-pointer transition-colors min-w-0"
+            className="flex items-center gap-2 agrou-wood-panel hover:border-wood-border-active rounded-xl px-2.5 min-h-[44px] sm:min-h-0 sm:py-1.5 cursor-pointer transition-colors min-w-0 flex-1 sm:flex-none"
           >
             <span className="text-lg leading-none shrink-0">{currentHatMeta?.icon || currentUser.avatar}</span>
-            <div className="text-left leading-tight min-w-0">
-              <div className="text-xs sm:text-sm font-semibold text-parchment-100 max-w-[120px] min-[420px]:max-w-[150px] sm:max-w-none truncate" title={currentUser.name}>
+            <div className="text-left leading-tight min-w-0 flex-1">
+              <div className="text-xs sm:text-sm font-semibold text-parchment-100 truncate" title={currentUser.name}>
                 {currentUser.name}
               </div>
               <div className="text-xs font-mono text-gold-400 whitespace-nowrap">
@@ -436,6 +446,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           {(!isLoggedIn || !isNarrow) && loginBtn}
           {!isLoggedIn && !isNarrow && registerBtn}
 
+          {!isNarrow && (
+            <>
           {/* Agrou Locker & Map Selector Trigger */}
           <button
             type="button"
@@ -446,16 +458,18 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAvatarLocker();
             }}
-            className="flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 justify-center px-2.5 sm:px-3 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 justify-center px-2.5 sm:px-3 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
           >
             <Palette className="w-4 h-4 text-gold-400 shrink-0" />
             <span className="hidden sm:inline whitespace-nowrap">{lang === 'vi' ? 'Tủ Đồ' : 'Wardrobe'}</span>
           </button>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Friends & Online Presence Trigger */}
-          {onOpenFriendsModal && (
+          {onOpenFriendsModal && !isNarrow && (
             <button
               type="button"
               data-testid="title-friends-btn"
@@ -464,12 +478,12 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 onOpenFriendsModal();
               }}
-              className="relative flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
+              className="relative flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
             >
               <span className={`w-2 h-2 rounded-full shrink-0 ${onlineFriendCount > 0 ? 'bg-forest-500' : 'bg-parchment-muted'}`} />
               <Users className={`w-4 h-4 shrink-0 ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`} />
               <span className="hidden md:inline whitespace-nowrap">{lang === 'vi' ? 'Bạn bè' : 'Friends'}</span>
-              <span className={`text-xs font-mono whitespace-nowrap ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`}>
+              <span className={`text-xs font-sans tabular-nums whitespace-nowrap ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`}>
                 {onlineFriendCount}
                 <span className="hidden min-[430px]:inline">{' online'}</span>
               </span>
@@ -495,7 +509,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 setGuideMenuOpen((v) => !v);
               }}
-              className={`${isNarrow ? iconBtn : 'px-3 py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-xs font-semibold text-parchment-100 flex items-center gap-1.5 cursor-pointer shrink-0'}`}
+              className={`${isNarrow ? iconBtn : 'px-3 py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active text-xs font-semibold text-parchment-100 flex items-center gap-1.5 cursor-pointer shrink-0'}`}
             >
               {isNarrow ? (
                 <Menu className="w-5 h-5 text-gold-400" />
@@ -512,6 +526,40 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 data-testid="guide-options-menu"
                 className="absolute right-0 mt-1.5 w-64 agrou-wood-panel rounded-2xl p-2 shadow-2xl space-y-1.5 z-50"
               >
+                {isNarrow && onOpenFriendsModal && (
+                  <button
+                    type="button"
+                    data-testid="title-friends-btn"
+                    onClick={() => {
+                      sound.playCardFlip();
+                      setGuideMenuOpen(false);
+                      onOpenFriendsModal();
+                    }}
+                    className={menuItem}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${onlineFriendCount > 0 ? 'bg-forest-500' : 'bg-parchment-muted'}`} />
+                    <span className="flex-1">{lang === 'vi' ? 'Bạn bè' : 'Friends'}</span>
+                    <span className="text-xs tabular-nums text-parchment-200">{onlineFriendCount} online</span>
+                    {pendingFriendRequestCount > 0 && (
+                      <span className="px-1.5 rounded-full bg-blood-500 text-parchment-100 text-xs font-bold">+{pendingFriendRequestCount}</span>
+                    )}
+                  </button>
+                )}
+                {isNarrow && (
+                  <button
+                    type="button"
+                    data-testid="open-avatar-locker-btn"
+                    onClick={() => {
+                      sound.playCardFlip();
+                      setGuideMenuOpen(false);
+                      onOpenAvatarLocker();
+                    }}
+                    className={menuItem}
+                  >
+                    <Palette className="w-4 h-4 text-gold-400" aria-hidden />
+                    {lang === 'vi' ? 'Tủ Đồ' : 'Wardrobe'}
+                  </button>
+                )}
                 {isNarrow && (
                   <div className="flex items-center gap-2">
                     {soundToggle}
@@ -535,10 +583,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
         )}
         <div
           data-testid="title-command-dock"
-          className="w-full min-h-0 max-h-[62dvh] overflow-y-auto overscroll-contain pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
+          className="w-full min-h-0 flex flex-col max-h-[82dvh] sm:max-h-[78dvh] pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 gap-3"
         >
         {/* Header Row */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {/* Agrou-Inspired Wolf & Campfire Crest */}
             <svg
@@ -593,7 +641,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   sound.playCardFlip();
                   setSettingsOpen((v) => !v);
                 }}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`px-2.5 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   settingsOpen
                     ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
                     : 'bg-wood-800 hover:bg-wood-700 border-wood-border text-parchment-100'
@@ -609,7 +657,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               data-testid="toggle-title-menu-btn"
               aria-label={isTitleMenuMinimized ? t.expandMenuBtn : t.view3dBtn}
               onClick={onToggleMinimize}
-              className="px-2.5 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-gold-400 flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-gold-400 flex items-center gap-1 cursor-pointer"
             >
               {isTitleMenuMinimized ? (
                 <>
@@ -628,6 +676,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
         {!isTitleMenuMinimized && (
           <>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-0.5" data-testid="title-dock-scroll">
             {/* Map selector: one horizontally scrolling row of thumbnails */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -639,8 +688,28 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   {BIOME_DESCRIPTIONS[avatarConfig.mapBiome][lang]}
                 </span>
               </div>
+              <div className="relative">
+              <button
+                type="button"
+                aria-label="Scroll maps left"
+                data-testid="title-biome-prev"
+                onClick={() => biomeStripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
+                className="hidden sm:flex absolute left-0 top-0 bottom-1 z-10 w-8 items-center justify-start bg-gradient-to-r from-wood-900 via-wood-900/80 to-transparent text-gold-400 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Scroll maps right"
+                data-testid="title-biome-next"
+                onClick={() => biomeStripRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
+                className="hidden sm:flex absolute right-0 top-0 bottom-1 z-10 w-8 items-center justify-end bg-gradient-to-l from-wood-900 via-wood-900/80 to-transparent text-gold-400 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
               <div
-                className="flex gap-1.5 overflow-x-auto snap-x pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                ref={biomeStripRef}
+                className="flex gap-1.5 overflow-x-auto snap-x pb-1 px-0.5 sm:px-7 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 data-testid="title-biome-strip"
               >
                 {(
@@ -659,10 +728,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         sound.playCardFlip();
                         onChangeBiome(bId);
                       }}
+                      data-active-biome={active ? 'true' : undefined}
                       className={`snap-start shrink-0 min-h-[44px] px-2 rounded-xl border flex items-center gap-2 cursor-pointer transition-colors ${
                         active
                           ? 'bg-gold-400/15 text-parchment-100 border-wood-border-active'
-                          : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active-active'
+                          : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active'
                       }`}
                     >
                       <BiomeThumbSvg biome={bId} className="w-8 h-6 rounded border border-white/15 shrink-0" />
@@ -670,6 +740,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     </button>
                   );
                 })}
+              </div>
               </div>
             </div>
 
@@ -902,8 +973,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </div>
             )}
 
-            {/* One primary CTA (campfire ember) + 2 equal-weight secondary actions */}
-            <div className="space-y-2">
+            </div>
+
+            {/* Sticky footer: one primary CTA (campfire ember) + 2 equal-weight secondary actions */}
+            <div className="space-y-2 shrink-0 pt-1">
               <button
                 type="button"
                 data-start="true"

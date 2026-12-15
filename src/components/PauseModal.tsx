@@ -203,7 +203,8 @@ export function PauseModal({
                           setCameraPreset((prev) => getNextCameraPreset(prev));
                           setShellState('playing');
                         }}
-                        className={`${card} ${idle}`}
+                        aria-pressed={cameraPreset !== 'first_person' && cameraPreset !== 'third_person'}
+                        className={`${card} ${cameraPreset !== 'first_person' && cameraPreset !== 'third_person' ? ACTIVE : idle}`}
                       >
                         <Camera className="w-4 h-4" />
                         <span>{tr(lang, { vi: 'Đổi cam', en: 'Camera' })}</span>
@@ -282,7 +283,7 @@ export function PauseModal({
                       value={lang}
                       onChange={(e) => handleChangeLanguage(e.target.value as Language)}
                       aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-                      className="w-full min-h-[40px] py-2 bg-wood-900 border border-wood-border text-xs font-bold rounded-xl px-3 text-parchment-100 cursor-pointer"
+                      className="w-full min-h-[44px] sm:min-h-[40px] py-2 bg-wood-900 border border-wood-border text-xs font-bold rounded-xl pl-3 pr-8 text-parchment-100 cursor-pointer"
                     >
                       <option value="vi">🇻🇳 Tiếng Việt</option>
                       <option value="en">🇬🇧 English</option>
@@ -294,18 +295,24 @@ export function PauseModal({
 
             <div className="space-y-3">
 
-            <p className="hidden md:block text-xs text-parchment-200 leading-snug">
+            <p className="hidden md:flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-parchment-200 leading-snug">
               {tr(lang, {
                 vi: 'WASD đi · Kéo chuột xoay · Shift chạy · Space nhảy · X về ghế · V/B góc nhìn · N sổ tay · H thu gọn · M âm thanh',
                 en: 'WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',
-              })}
+              })
+                .split(' · ')
+                .map((k) => (
+                  <span key={k} className="whitespace-nowrap">
+                    {k}
+                  </span>
+                ))}
             </p>
 
             {/* Phase Timers inside Pause Modal (Local AI Practice only) */}
             {gameMode !== 'online' && (
             <div className="bg-wood-950 border border-wood-border rounded-xl p-3 text-left space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-gold-400 inline-flex items-center gap-1.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-gold-400 inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Timer className="w-4 h-4" aria-hidden />{t.phaseWaitTimersSec}
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -317,7 +324,7 @@ export function PauseModal({
                       title={`${lang === 'vi' ? 'Thời gian lượt hiện tại' : 'Current phase time'} ${delta > 0 ? '+' : ''}${delta}s`}
                       aria-label={`${lang === 'vi' ? 'Thời gian lượt hiện tại' : 'Current phase time'} ${delta > 0 ? '+' : ''}${delta}s`}
                       onClick={() => setTimerSeconds((v) => Math.max(0, Math.min(600, v + delta)))}
-                      className="min-h-[36px] px-2.5 rounded-lg bg-wood-900 border border-wood-border hover:border-wood-border-active text-xs font-mono font-bold text-parchment-100 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg bg-wood-900 border border-wood-border hover:border-wood-border-active text-xs font-mono font-bold text-parchment-100 cursor-pointer"
                     >
                       {delta > 0 ? '+' : ''}
                       {delta}s
@@ -346,7 +353,7 @@ export function PauseModal({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
                   />
                 </div>
                 <div>
@@ -369,7 +376,7 @@ export function PauseModal({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
                   />
                 </div>
                 <div>
@@ -392,7 +399,7 @@ export function PauseModal({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
                   />
                 </div>
               </div>
@@ -404,16 +411,16 @@ export function PauseModal({
                 type="button"
                 onClick={() => setShellState('playing')}
                 data-cta
-                className="w-full py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
+                className="w-full min-h-[44px] py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
               >
-                {t.resumeBtn}<span className="hidden [@media(pointer:fine)]:inline"> [Esc / P]</span>
+                {t.resumeBtn}<span className="hidden sm:inline"> [Esc / P]</span>
               </button>
               {gameMode !== 'online' && (
                 <button
                   type="button"
                   onClick={() => handleStartMatch()}
                   data-cta
-                  className="w-full mt-3 py-3 rounded-xl bg-transparent border border-blood-500/70 hover:bg-blood-500/15 text-blood-500 font-semibold text-sm cursor-pointer"
+                  className="w-full min-h-[44px] mt-3 py-3 rounded-xl bg-transparent border border-blood-500/70 hover:bg-blood-500/15 text-blood-500 font-semibold text-sm cursor-pointer"
                 >
                   {t.restartMatchBtn}
                 </button>
@@ -431,7 +438,7 @@ export function PauseModal({
                   setLobbyResetKey((k) => k + 1);
                   setShellState('title');
                 }}
-                className="w-full py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 font-semibold text-sm cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 font-semibold text-sm cursor-pointer"
               >
                 {t.backToTitleBtn}
               </button>

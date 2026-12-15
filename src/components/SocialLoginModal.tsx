@@ -678,7 +678,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-parchment-200 hover:text-parchment-100 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 [transform:translateY(-50%)] text-parchment-200 hover:text-parchment-100 cursor-pointer"
                   aria-label={lang === 'vi' ? 'Hiện/ẩn mật khẩu' : 'Toggle password visibility'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

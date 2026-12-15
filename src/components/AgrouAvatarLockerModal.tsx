@@ -145,7 +145,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
         {/* 2-Column Side-by-Side Layout: Left = Standing 3D Character Preview, Right = Controls */}
         <div className="grid grid-cols-1 md:grid-cols-[290px_1fr] lg:grid-cols-[330px_1fr] gap-3.5 sm:gap-4 items-stretch pb-3 md:min-h-0 md:flex-1">
           {/* LEFT COLUMN: Live Standing 3D Character Turntable */}
-          <div className="flex flex-col gap-2 bg-wood-950 border border-wood-border rounded-2xl p-2">
+          <div className="flex flex-col gap-2 mb-2 bg-wood-950 border border-wood-border rounded-2xl p-2">
             <div className="relative h-52 sm:h-64 md:h-full md:min-h-[340px] pb-1">
               <AvatarPreview3D
                 hat={draftHat}
@@ -181,7 +181,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
           </div>
 
           {/* RIGHT COLUMN: Customization Controls */}
-          <div className="relative md:min-h-0 md:overflow-y-auto md:pr-2 md:max-h-[calc(92dvh-190px)] space-y-2.5 [scrollbar-width:thin] [scrollbar-color:rgba(232,188,128,0.45)_transparent]">
+          <div className="relative md:min-h-0 md:overflow-y-auto md:pr-2 pb-6 md:max-h-[calc(92dvh-190px)] space-y-2.5 locker-scroll">
             {/* 1. 3D Low-Poly Hat Selector */}
             <div className="space-y-1.5">
               <div className="text-xs font-bold text-gold-400">
@@ -199,7 +199,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftHat(hat.id);
                       }}
-                      className={`px-2 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`relative px-2 py-1.5 pr-6 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isSelected
                           ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
                           : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
@@ -207,7 +207,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                     >
                       <span>{hat.icon}</span>
                       <span className="truncate flex-1">{hat.label[lang]}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-gold-400 shrink-0" aria-hidden />}
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
@@ -245,7 +245,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                       <span className="text-xs font-medium line-clamp-2 max-w-full">
                         {swatch.label[lang]}
                       </span>
-                      {isSelected && <Check className="absolute top-1 right-1 w-3 h-3 text-gold-400" aria-hidden />}
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
@@ -271,7 +271,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftBiome(bKey);
                       }}
-                      className={`w-full text-left p-2 rounded-xl border transition-all flex sm:flex-col items-center sm:items-stretch justify-between gap-2 cursor-pointer ${
+                      className={`relative w-full text-left p-2 rounded-xl border transition-all flex sm:flex-col items-center sm:items-stretch justify-between gap-2 cursor-pointer ${
                         isSelected
                           ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
                           : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
@@ -282,7 +282,6 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                           biome={bKey}
                           className="w-11 h-7 sm:w-12 sm:h-7 rounded-md border border-white/15 shrink-0"
                         />
-                        {isSelected && <Check className="w-3.5 h-3.5 text-gold-400 shrink-0 hidden sm:block" />}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold leading-snug whitespace-normal break-words">
@@ -292,7 +291,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                           {BIOME_DESCRIPTIONS[bKey][lang]}
                         </div>
                       </div>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-gold-400 shrink-0 sm:hidden" />}
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
@@ -315,14 +314,14 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftTitle(title.id);
                       }}
-                      className={`px-2 py-1.5 rounded-xl border text-xs font-semibold text-left truncate cursor-pointer flex items-center gap-1 ${
+                      className={`relative px-2 py-1.5 pr-6 rounded-xl border text-xs font-semibold text-left truncate cursor-pointer flex items-center gap-1 ${
                         isSelected
                           ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
                           : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
                       }`}
                     >
                       <span className="truncate flex-1">{title.label[lang]}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-gold-400 shrink-0" aria-hidden />}
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}

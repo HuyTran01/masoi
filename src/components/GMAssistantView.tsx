@@ -1162,7 +1162,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-4 text-parchment-100">
       {/* Header Banner */}
-      <div className="bg-[#18110d] border border-amber-700/50 rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-wood-900 border border-wood-border rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="p-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">
@@ -1208,7 +1208,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </p>
         </div>
 
-        <div className="bg-[#100c09] border border-amber-600/40 rounded-xl px-4 py-2.5 flex items-center gap-3.5">
+        <div className="bg-wood-950 border border-wood-border rounded-xl px-4 py-2.5 flex items-center gap-3.5">
           {/* BUG-16: Real scannable offline QR code pointing directly to ?gm=ROOM_CODE */}
           <button
             type="button"
@@ -1315,7 +1315,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <div
           role="status"
           data-testid="gm-copy-toast"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-emerald-950/95 border border-emerald-400/70 text-xs font-extrabold text-emerald-100 shadow-2xl flex items-center gap-2 max-w-[92vw]"
+          className="fixed top-4 left-1/2 [transform:translateX(-50%)] z-50 px-4 py-2.5 rounded-xl bg-emerald-950/95 border border-emerald-400/70 text-xs font-extrabold text-emerald-100 shadow-2xl flex items-center gap-2 max-w-[92vw]"
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{copyToast}</span>
@@ -1354,7 +1354,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       )}
 
       {/* Soundboard & Role Voice Callouts Bar for Real-Life GM */}
-      <div className="bg-[#100c09] border border-wood-border rounded-2xl p-3.5 space-y-2.5">
+      <div className="bg-wood-950 border border-wood-border rounded-2xl p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
             <Volume2 className="w-4 h-4 text-rose-400" />
@@ -1394,7 +1394,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       {!isGameStarted ? (
         <div
           data-testid="gm-setup-panel"
-          className="bg-[#18110d] border border-wood-border rounded-2xl p-5 shadow-xl space-y-5"
+          className="bg-wood-900 border border-wood-border rounded-2xl p-5 shadow-xl space-y-5"
         >
           {/* Real-Life Deck Mode Switcher */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3 bg-wood-950 border border-wood-border rounded-2xl p-2">
@@ -1451,7 +1451,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} />)}
             {/* Quick Presets + Custom Player Count Selector (4..20 players) */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-[#100c09] border border-wood-border rounded-xl p-1">
+              <div className="flex items-center gap-1 bg-wood-950 border border-wood-border rounded-xl p-1">
                 {[6, 8, 10, 12].map((cnt) => (
                   <button
                     key={cnt}
@@ -1469,7 +1469,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </div>
 
               {/* Custom Number Stepper & Input */}
-              <div className="flex items-center gap-1 bg-[#100c09] border border-amber-500/40 rounded-xl px-2 py-1">
+              <div className="flex items-center gap-1 bg-wood-950 border border-amber-500/40 rounded-xl px-2 py-1">
                 <span className="text-xs font-bold uppercase text-amber-400 mr-1">
                   {t.gmCustomCount}
                 </span>
@@ -1518,7 +1518,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   <span
                     data-testid="gm-balance-score"
                     aria-live="polite"
-                    className={`px-2.5 py-1.5 rounded-xl bg-[#100c09] border text-xs font-bold ${cls}`}
+                    className={`px-2.5 py-1.5 rounded-xl bg-wood-950 border text-xs font-bold ${cls}`}
                   >
                     ⚖️ {vi ? 'Cân bằng' : 'Balance'}: {sc > 0 ? '+' : ''}{sc} · {label}
                     {assigned.length < seats.length ? (vi ? ' (chưa đủ vai)' : ' (incomplete)') : ''}
@@ -1555,7 +1555,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               onChange={(e) => setNewNameInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddPlayer()}
               placeholder={t.gmAddPlayerPlaceholder}
-              className="flex-1 bg-[#100c09] border border-wood-border rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none focus:border-amber-500"
+              className="flex-1 bg-wood-950 border border-wood-border rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none focus:border-amber-500"
             />
             <button
               type="button"
@@ -1589,7 +1589,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 <div
                   key={seat.id}
                   data-testid={`gm-seat-card-${idx + 1}`}
-                  className={`bg-[#100c09] border rounded-xl p-3 flex flex-col justify-between gap-2 ${
+                  className={`bg-wood-950 border rounded-xl p-3 flex flex-col justify-between gap-2 ${
                     isDuplicateName
                       ? 'border-amber-400/80'
                       : seat.roleId === null
@@ -1706,7 +1706,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           {/* Spacer so fixed mobile CTA bar never hides the last player card */}
           <div className="h-20 sm:hidden" aria-hidden="true" />
 
-          <div className="fixed bottom-2 inset-x-3 z-30 px-3 py-2.5 rounded-2xl bg-[#18110d]/95 backdrop-blur-sm border border-amber-500/40 shadow-2xl sm:static sm:inset-auto sm:mx-0 sm:px-0 sm:py-0 sm:pt-3 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-wood-border sm:shadow-none flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="fixed bottom-2 inset-x-3 z-30 px-3 py-2.5 rounded-2xl bg-wood-900/95 backdrop-blur-sm border border-amber-500/40 shadow-2xl sm:static sm:inset-auto sm:mx-0 sm:px-0 sm:py-0 sm:pt-3 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-wood-border sm:shadow-none flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div className="text-xs text-parchment-200">
               {t.roomId}: <strong className="text-amber-300 font-mono">{roomId}</strong>
             </div>
@@ -1724,7 +1724,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="bg-[#18110d] border border-wood-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-wood-900 border border-wood-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
@@ -1802,7 +1802,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </div>
 
           {currentPhase === 'night' && (
-            <div className="bg-[#18110d] border border-rose-950/80 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="bg-wood-900 border border-rose-950/80 rounded-2xl p-5 shadow-xl space-y-4">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {nightSteps.map((step, idx) => (
                   <button
@@ -1824,7 +1824,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </div>
 
               {activeNightStep && (
-                <div className="bg-[#100c09] border border-wood-border rounded-xl p-4 space-y-4">
+                <div className="bg-wood-950 border border-wood-border rounded-xl p-4 space-y-4">
                   <div className="flex items-center justify-between border-b border-wood-border pb-3">
                     <div>
                       <span className="text-xs font-bold text-rose-400 uppercase tracking-widest">
@@ -2344,11 +2344,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           )}
 
           {currentPhase === 'day' && (
-            <div className="bg-[#18110d] border border-amber-950/60 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+            <div className="bg-wood-900 border border-amber-950/60 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
               {/* TWO-TIER MORNING RESOLUTION CARD FOR GAME MASTER */}
               <div
                 data-testid="gm-morning-resolution-card"
-                className="bg-[#100c09] border border-wood-border rounded-2xl p-4 space-y-4"
+                className="bg-wood-950 border border-wood-border rounded-2xl p-4 space-y-4"
               >
                 {/* TIER 1: CLEAR PUBLIC ANNOUNCEMENT OF WHO DIED LAST NIGHT */}
                 <div
@@ -2429,7 +2429,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             return (
                               <div
                                 key={victim.playerId}
-                                className="p-3 rounded-xl bg-[#18110d] border border-rose-500/50 flex items-center justify-between gap-2"
+                                className="p-3 rounded-xl bg-wood-900 border border-rose-500/50 flex items-center justify-between gap-2"
                               >
                                 <span className="text-sm font-bold text-rose-200 flex items-center gap-1.5">
                                   <Skull className="w-4 h-4 text-rose-400 shrink-0" />
@@ -2465,7 +2465,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 {/* TIER 2: DETAILED CAUSAL LOGIC EXPLANATION FOR THE GAME MASTER (SPOILER-GUARDED) */}
                 <div
                   data-testid="gm-night-logic-explanation"
-                  className="p-3.5 sm:p-4 rounded-xl bg-[#18110d] border border-wood-border space-y-3"
+                  className="p-3.5 sm:p-4 rounded-xl bg-wood-900 border border-wood-border space-y-3"
                 >
                   <div className="flex items-center justify-between flex-wrap gap-2 border-b border-wood-border pb-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
@@ -2602,7 +2602,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 </div>
               </div>
 
-              <div className="bg-[#100c09] border border-wood-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-wood-950 border border-wood-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <Timer className="w-5 h-5 text-amber-400" />
                   <div>
@@ -2670,7 +2670,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 </div>
               </div>
 
-              <div className="bg-[#100c09] border border-wood-border rounded-xl p-4 space-y-3">
+              <div className="bg-wood-950 border border-wood-border rounded-xl p-4 space-y-3">
                 <h4 className="text-xs font-bold text-parchment-100">
                   {t.gmLynchPrompt}
                 </h4>
@@ -2728,7 +2728,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.92)' }}
         >
-          <div className="w-full max-w-2xl bg-[#18110d] border border-wood-border rounded-2xl p-6 text-center space-y-4 max-h-[90dvh] overflow-y-auto">
+          <div className="w-full max-w-2xl bg-wood-900 border border-wood-border rounded-2xl p-6 text-center space-y-4 max-h-[90dvh] overflow-y-auto">
             <h3 className="text-xl font-extrabold text-parchment-100">
               {gameResult.winner === 'draw'
                 ? `🤝 ${ut.winDraw}`
@@ -2784,7 +2784,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: '#100c09' }}
         >
-          <div className="w-full max-w-md bg-[#18110d] border border-wood-border rounded-3xl p-6 text-center space-y-5 shadow-2xl relative">
+          <div className="w-full max-w-md bg-wood-900 border border-wood-border rounded-3xl p-6 text-center space-y-5 shadow-2xl relative">
             <button
               type="button"
               data-testid="gm-qr-modal-close-btn"

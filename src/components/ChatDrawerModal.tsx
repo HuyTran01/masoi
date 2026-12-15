@@ -221,7 +221,7 @@ export function ChatDrawerModal({
                             ? 'bg-rose-950/40 border-rose-800/50 text-rose-200'
                             : msg.isGhost
                             ? 'bg-purple-950/45 border-purple-700/60 text-purple-100'
-                            : 'bg-[#18110d] border-wood-border text-parchment-100'
+                            : 'bg-wood-900 border-wood-border text-parchment-100'
                         }`}
                       >
                         <div className="flex justify-between text-xs text-amber-400 font-bold mb-0.5">
@@ -299,7 +299,7 @@ export function ChatDrawerModal({
                             ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
                             : t.chatPlaceholder
                         }
-                        className={`flex-1 bg-[#18110d] border rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                        className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 text-xs focus:outline-none ${
                           isChatInputLocked
                             ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
                             : !me.isAlive

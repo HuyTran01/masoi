@@ -19,7 +19,8 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
     onChange(sanitizeRolePool(isOn(id) ? current.filter((r) => r !== id) : [...current, id]));
   };
 
-  const roles = Object.values(ROLES);
+  const FACTION_ORDER: Record<string, number> = { villager: 0, werewolf: 1, neutral: 2 };
+  const roles = Object.values(ROLES).sort((a, b) => (FACTION_ORDER[a.faction] ?? 3) - (FACTION_ORDER[b.faction] ?? 3));
   const onRoles = roles.filter((r) => isOn(r.id));
   const score = onRoles.reduce((sum, r) => sum + ROLE_BALANCE[r.id], 0);
   const tone = (f: string) =>
@@ -45,7 +46,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
           disabled={disabled || !value}
           onClick={() => onChange(undefined)}
           data-compact-touch
-          className="text-xs px-2.5 py-1 rounded-lg border border-wood-border-active text-gold-400 font-semibold disabled:opacity-40 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400"
+          className="text-xs px-2.5 py-1 whitespace-nowrap shrink-0 rounded-lg border border-wood-border-active text-gold-400 font-semibold disabled:opacity-40 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400"
         >
           {vi ? 'Tất cả' : 'All'}
         </button>
