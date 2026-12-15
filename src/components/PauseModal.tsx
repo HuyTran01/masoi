@@ -153,6 +153,7 @@ export function PauseModal({
             {(() => {
               const card =
                 'min-h-[48px] sm:min-h-[52px] rounded-xl border flex flex-col items-center justify-center gap-1 text-xs font-bold leading-tight text-center px-1 cursor-pointer transition-colors';
+              const is360Active = freeLook360 || (cameraPreset !== 'first_person' && cameraPreset !== 'third_person');
               const ACTIVE = 'bg-gold-400/15 border-wood-border-active text-gold-400';
               const idle = 'bg-wood-900 border-wood-border text-parchment-100 hover:border-wood-border-active';
               const head = (vi: string, en: string) => (
@@ -203,8 +204,7 @@ export function PauseModal({
                           setCameraPreset((prev) => getNextCameraPreset(prev));
                           setShellState('playing');
                         }}
-                        aria-pressed={cameraPreset !== 'first_person' && cameraPreset !== 'third_person'}
-                        className={`${card} ${cameraPreset !== 'first_person' && cameraPreset !== 'third_person' ? ACTIVE : idle}`}
+                        className={`${card} ${idle}`}
                       >
                         <Camera className="w-4 h-4" />
                         <span>{tr(lang, { vi: 'Đổi cam', en: 'Camera' })}</span>
@@ -213,12 +213,12 @@ export function PauseModal({
                         type="button"
                         data-testid="toggle-freelook-btn"
                         title={t.freeLookTooltip}
-                        aria-pressed={freeLook360}
+                        aria-pressed={is360Active}
                         onClick={() => {
                           handleToggleFreeLook(true);
                           setShellState('playing');
                         }}
-                        className={`${card} ${freeLook360 ? ACTIVE : idle}`}
+                        className={`${card} ${is360Active ? ACTIVE : idle}`}
                       >
                         <Compass className="w-4 h-4" />
                         <span>360°</span>
@@ -311,8 +311,8 @@ export function PauseModal({
             {/* Phase Timers inside Pause Modal (Local AI Practice only) */}
             {gameMode !== 'online' && (
             <div className="bg-wood-950 border border-wood-border rounded-xl p-3 text-left space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-gold-400 inline-flex items-center gap-1.5 whitespace-nowrap">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-gold-400 inline-flex items-center gap-1.5">
                   <Timer className="w-4 h-4" aria-hidden />{t.phaseWaitTimersSec}
                 </div>
                 <div className="flex items-center gap-1.5">

@@ -1,5 +1,6 @@
 import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
+import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Users,
@@ -204,6 +205,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>('virtual_deck');
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
+  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
 
@@ -833,7 +835,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       style={{ backgroundColor: 'rgba(12, 8, 5, 0.9)' }}
       data-testid="room-lobby-modal"
     >
-      <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl p-4 sm:p-6 shadow-2xl space-y-3.5 max-h-[92dvh] overflow-y-auto`}>
+      <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden`}>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-3.5">
         {/* Header (sticky so Close × stays reachable on 390×844 mobile) */}
         <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -885,7 +888,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-3 pt-2 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-4 pt-1 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
           <button
             type="button"
             onClick={() => {
@@ -1405,8 +1408,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                          <label className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-lg px-2 py-1">
-                            <span className="text-parchment-200 font-semibold">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
+                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
                               <Moon className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerNight}
                             </span>
                             <span className="inline-flex items-center gap-0.5"><NumericDraftInput
@@ -1422,8 +1425,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
                             /><span className="text-parchment-200">s</span></span>
                           </label>
-                          <label className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-lg px-2 py-1">
-                            <span className="text-parchment-200 font-semibold">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
+                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
                               <Sun className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerDebate}
                             </span>
                             <span className="inline-flex items-center gap-0.5"><NumericDraftInput
@@ -1439,8 +1442,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
                             /><span className="text-parchment-200">s</span></span>
                           </label>
-                          <label className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-lg px-2 py-1">
-                            <span className="text-parchment-200 font-semibold">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
+                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
                               <Scale className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerVote}
                             </span>
                             <span className="inline-flex items-center gap-0.5"><NumericDraftInput
@@ -1461,7 +1464,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     </div>
                   )}
 
-                <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-wood-900 border-t border-wood-border lg:col-span-2 lg:row-start-5">
+                {footerEl && createPortal(
                 <button
                   type="button"
                   data-cta
@@ -1490,8 +1493,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       ? t.startOnlineMatchBtn(participants.length, activeRoomCode)
                       : t.lbWaitingHostStart}
                   </span>
-                </button>
-                </div>
+                </button>,
+                footerEl
+                )}
               </>
             ) : (
               <div className="space-y-3.5">
@@ -1727,6 +1731,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </button>
           </div>
         )}
+        </div>
+        <div ref={setFooterEl} className="shrink-0 bg-[#18110d] border-t border-[rgba(232,188,128,0.16)] px-4 sm:px-6 py-3 empty:hidden" />
       </div>
     </div>
   );

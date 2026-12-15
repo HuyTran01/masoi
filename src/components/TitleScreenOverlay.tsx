@@ -276,7 +276,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // shortcut: Netlify free-tier badge (~64px, bottom-right) can't be hidden; reserve space on phones. Remove if plan upgraded or host moved.
   const iconBtn =
-    'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 cursor-pointer shrink-0';
+    'min-h-[44px] min-w-[44px] sm:min-h-9 sm:h-9 sm:min-w-9 flex items-center justify-center rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 cursor-pointer shrink-0';
   const menuItem =
     'w-full text-left px-3 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-sm font-semibold text-parchment-100 cursor-pointer flex items-center gap-2';
   const soundToggle = (
@@ -298,7 +298,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
       aria-label="Select Language"
       name="language"
       data-testid="language-select"
-      className="agrou-wood-panel text-xs font-semibold rounded-xl pl-2.5 pr-7 min-h-[44px] sm:min-h-0 sm:py-2 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap"
+      className="agrou-wood-panel text-xs font-semibold rounded-xl appearance-none pl-2.5 pr-8 min-h-[44px] sm:min-h-9 sm:h-9 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap bg-no-repeat bg-[right_0.6rem_center] bg-[length:0.7rem] bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 8%22 fill=%22none%22 stroke=%22%23f2b84b%22 stroke-width=%222%22><path d=%22M1 1.5l5 5 5-5%22/></svg>')]"
     >
       <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
       <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
@@ -458,7 +458,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAvatarLocker();
             }}
-            className="flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 justify-center px-2.5 sm:px-3 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-9 sm:h-9 justify-center px-2.5 sm:px-3 rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
           >
             <Palette className="w-4 h-4 text-gold-400 shrink-0" />
             <span className="hidden sm:inline whitespace-nowrap">{lang === 'vi' ? 'Tủ Đồ' : 'Wardrobe'}</span>
@@ -478,7 +478,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 onOpenFriendsModal();
               }}
-              className="relative flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
+              className="relative flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-9 sm:h-9 rounded-xl agrou-wood-panel hover:border-wood-border-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
             >
               <span className={`w-2 h-2 rounded-full shrink-0 ${onlineFriendCount > 0 ? 'bg-forest-500' : 'bg-parchment-muted'}`} />
               <Users className={`w-4 h-4 shrink-0 ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`} />
@@ -509,7 +509,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 setGuideMenuOpen((v) => !v);
               }}
-              className={`${isNarrow ? iconBtn : 'px-3 py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active text-xs font-semibold text-parchment-100 flex items-center gap-1.5 cursor-pointer shrink-0'}`}
+              className={`${isNarrow ? iconBtn : 'px-3 sm:h-9 rounded-xl agrou-wood-panel hover:border-wood-border-active text-xs font-semibold text-parchment-100 flex items-center gap-1.5 cursor-pointer shrink-0'}`}
             >
               {isNarrow ? (
                 <Menu className="w-5 h-5 text-gold-400" />
@@ -684,7 +684,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   <Map className="w-3.5 h-3.5 text-gold-400" aria-hidden />
                   {t.campfireMapLabel}
                 </span>
-                <span className="text-xs text-parchment-200 truncate hidden sm:inline">
+                <span className="text-xs text-parchment-200 truncate hidden sm:inline pr-3">
                   {BIOME_DESCRIPTIONS[avatarConfig.mapBiome][lang]}
                 </span>
               </div>
