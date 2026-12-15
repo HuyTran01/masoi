@@ -93,6 +93,12 @@ export interface UITranslationSchema {
   youSuffix: string;
   votesUnit: string;
   aliveStatus: string;
+  rolesInPlay: string;
+  rolesInPlayNote: string;
+  rolesFactionVillage: string;
+  rolesFactionWolf: string;
+  rolesFactionThird: string;
+  closeAction: string;
   ghostStatus: string;
 
   // Bottom Dock & Drawers
@@ -482,6 +488,12 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     youSuffix: '(Bạn)',
     votesUnit: 'PHIẾU',
     aliveStatus: 'Còn sống',
+    rolesInPlay: 'Các vai trong ván',
+    rolesInPlayNote: 'Bộ vai chủ phòng đã bật. Không cho biết ai giữ vai nào.',
+    rolesFactionVillage: 'Phe Dân',
+    rolesFactionWolf: 'Phe Sói',
+    rolesFactionThird: 'Phe thứ 3',
+    closeAction: 'Đóng',
     ghostStatus: 'Hồn ma',
     expandDock: 'Mở Bảng Điều Khiển [H]',
     collapseDock: 'Thu Gọn HUD [H]',
@@ -908,6 +920,12 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     youSuffix: '(You)',
     votesUnit: 'VOTE(S)',
     aliveStatus: 'Alive',
+    rolesInPlay: 'Roles in this game',
+    rolesInPlayNote: 'Roles enabled for this match. Never shows who holds which role.',
+    rolesFactionVillage: 'Village',
+    rolesFactionWolf: 'Wolves',
+    rolesFactionThird: 'Third party',
+    closeAction: 'Close',
     ghostStatus: 'Ghost',
     expandDock: 'Expand Control Dock [H]',
     collapseDock: 'Hide HUD [H]',

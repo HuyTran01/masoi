@@ -2188,3 +2188,26 @@ test('Traitor: never wakes with the pack, cannot bite, reads Villager to the See
   assert.ok((match.eloDeltasByPlayer?.u_traitor ?? 0) > 0, 'Traitor shares the wolves victory');
   assert.ok((match.eloDeltasByPlayer?.u_seer ?? 0) < 0);
 });
+
+test('match view exposes the public roleDeck: same for every viewer, seat-independent, no playerId->role, unchanged by deaths', () => {
+  const mgr = new RealtimeRoomManager();
+  const ids = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'];
+  mgr.createOrJoinRoom('DECK-01', { id: ids[0], name: 'A', avatar: '🐺', elo: 1500 }, { villageSize: 6 });
+  for (const id of ids.slice(1)) mgr.createOrJoinRoom('DECK-01', { id, name: id, avatar: '🧑', elo: 1500 });
+  const roles: RoleId[] = ['villager', 'werewolf', 'seer', 'villager', 'witch', 'wolf_pup'];
+  const customRoles = Object.fromEntries(ids.map((id, i) => [id, roles[i]]));
+  assert.equal(mgr.startMatch('DECK-01', 'd1', { now: 1_700_000_000_000, customRoles }).ok, true);
+
+  const expected = ['villager', 'villager', 'werewolf', 'seer', 'witch', 'wolf_pup'].sort();
+  const views = ids.map((id) => mgr.getMatchViewForUser('DECK-01', id)!);
+  for (const v of views) assert.deepEqual([...v.roleDeck].sort(), expected);
+  assert.deepEqual(views[0].roleDeck, views[3].roleDeck, 'identical for a villager and a wolf');
+  // Only role ids: serialized view must not pair a player id with a role beyond what that viewer may already see.
+  const villagerView = views[0];
+  assert.ok(Array.isArray(villagerView.roleDeck) && villagerView.roleDeck.every((r) => typeof r === 'string'));
+
+  const before = JSON.stringify(villagerView.roleDeck);
+  const match = mgr.getMatchState('DECK-01')!;
+  match.players.find((p) => p.id === 'd5')!.isAlive = false; // witch dies
+  assert.equal(JSON.stringify(mgr.getMatchViewForUser('DECK-01', 'd1')!.roleDeck), before, 'deck never shrinks on death');
+});

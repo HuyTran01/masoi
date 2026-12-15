@@ -107,6 +107,8 @@ export interface OnlineMatchState {
   elderSealActive: boolean;
   wolfPupFrenzy: boolean;
   players: Player[];
+  /** Role composition dealt at match start (sorted by role, never by seat): public info, carries no playerId -> role. */
+  roleDeck?: RoleId[];
   nightSchedule: AutoGMNightStep[];
   nightStepIndex: number;
   nightActions: NightActions;
@@ -159,6 +161,8 @@ export interface OnlinePlayerMatchView {
   mayorId: string | null;
   elderSealActive: boolean;
   wolfPupFrenzy: boolean;
+  /** Public role composition of this match (see OnlineMatchState.roleDeck). Never reduced when players die. */
+  roleDeck: RoleId[];
   players: Player[];
   currentNightStep: AutoGMNightStep | null;
   nightScheduleSummary: Array<{
@@ -593,6 +597,12 @@ export function beginNewNight(
 /**
  * Creates a fresh server-authoritative OnlineMatchState from room participants.
  */
+/** Seat-independent ordering so the deck can't leak which seat holds which role. */
+export function sortRoleDeck(ids: RoleId[]): RoleId[] {
+  const order = Object.keys(ROLES);
+  return [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+}
+
 export function createOnlineMatchState(
   participants: RealtimeParticipant[],
   ctx: MatchRoomBridge,
@@ -642,6 +652,7 @@ export function createOnlineMatchState(
     elderSealActive: false,
     wolfPupFrenzy: false,
     players,
+    roleDeck: sortRoleDeck(players.map((p) => p.roleId)),
     nightSchedule: [],
     nightStepIndex: 0,
     nightActions: {},
@@ -1949,6 +1960,7 @@ export function buildPlayerMatchView(
     announcement,
     deathCinematic: deathCinematic ? { ...deathCinematic } : null,
     ghostNightState,
+    roleDeck: [...(match.roleDeck ?? [])],
     gameResult: match.gameResult
       ? {
           ...match.gameResult,

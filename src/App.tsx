@@ -75,6 +75,7 @@ import { VirtualCardPlayerView } from './components/VirtualCardPlayerView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { RoleEncyclopediaView } from './components/RoleEncyclopediaView';
+import { RoleListModal } from './components/RoleListModal';
 import { RoleCardModal } from './components/RoleCardModal';
 import {
   SocialLoginModal,
@@ -132,6 +133,7 @@ import {
   generateBalancedRoster,
   assignPreferredRoleToDeck,
   sanitizeRolePool,
+  ALL_ROLE_IDS,
   getDyingWolfVictimsForWitch,
   resolveNightActions,
   applyDayLynch,
@@ -507,6 +509,11 @@ export default function App() {
   const [thrownProps, setThrownProps] = useState<ThrownPropEvent[]>([]);
   // Online: the room's server-side map wins over this device's Title-screen pick (host and guests must see the same map).
   const [roomBiome, setRoomBiome] = useState<AgrouMapBiome | null>(null);
+  const [roomRolePool, setRoomRolePool] = useState<RoleId[] | undefined>(undefined);
+  const applyRoomConfig = useCallback((biome: AgrouMapBiome, pool: RoleId[] | undefined) => {
+    setRoomBiome(biome);
+    setRoomRolePool(pool);
+  }, []);
   const [avatarConfig, setAvatarConfig] = useState<AgrouAvatarConfig>(() =>
     loadAgrouAvatarConfig()
   );
@@ -851,6 +858,9 @@ export default function App() {
   );
   const [seerInspectResult, setSeerInspectResult] = useState<string | null>(null);
   const [showMyRoleModal, setShowMyRoleModal] = useState<boolean>(false);
+  const [showRoleList, setShowRoleList] = useState<boolean>(false);
+  // Solo/AI deck captured at match start (Online uses the server's roleDeck instead).
+  const [soloRoleDeck, setSoloRoleDeck] = useState<RoleId[]>([]);
   // The role-card modal must not cover the game_over result screen (Solo and Online).
   useEffect(() => {
     if (phase === 'game_over') setShowMyRoleModal(false);
@@ -1326,6 +1336,13 @@ export default function App() {
   // Sync spatial biome audio soundscape whenever mapBiome changes (Title, Locker, live matches)
   const activeBiome: AgrouMapBiome =
     gameMode === 'online' && shellState !== 'title' && roomBiome ? roomBiome : avatarConfig.mapBiome;
+  // Public role composition shown in the "roles in this game" list: server deck online, dealt deck solo, enabled pool as fallback. Never per-player, never reduced by deaths.
+  const matchRoleDeck: RoleId[] =
+    (gameMode === 'online' ? onlineMatchView?.roleDeck : soloRoleDeck)?.length
+      ? ((gameMode === 'online' ? onlineMatchView?.roleDeck : soloRoleDeck) as RoleId[])
+      : gameMode === 'online'
+      ? roomRolePool ?? ALL_ROLE_IDS
+      : [];
   useEffect(() => {
     sound.setBiome(activeBiome);
   }, [activeBiome]);
@@ -2556,6 +2573,7 @@ export default function App() {
 
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback(() => {
+    setShowRoleList(false);
     setIsNotebookOpen(false);
     setShowMyRoleModal(false);
     setIsRoleCardInitialOpen(false);
@@ -2808,6 +2826,7 @@ export default function App() {
       }));
 
       resetMatchUiState();
+      setSoloRoleDeck(freshPlayers.map((p) => p.roleId));
       setMayorId(initialMayorId);
       setKnownWolfIds([]);
       setWolfPupFrenzy(false);
@@ -4585,6 +4604,7 @@ export default function App() {
       phase === 'lobby' ||
       showOnboardingTour ||
       showMyRoleModal ||
+      showRoleList ||
       isBeginnerUiPaused ||
       Boolean(gmAnnouncement) ||
       Boolean(nightDeathCinematic) ||
@@ -4606,6 +4626,7 @@ export default function App() {
     phase,
     showOnboardingTour,
     showMyRoleModal,
+    showRoleList,
     isNotebookOpen,
     activeDrawer,
     gmAnnouncement,
@@ -4853,6 +4874,7 @@ export default function App() {
     setKnownWolfIds(
       Array.isArray(savedMatchSnapshot.knownWolfIds) ? savedMatchSnapshot.knownWolfIds : []
     );
+    setSoloRoleDeck(savedMatchSnapshot.players.map((p) => p.roleId));
     setVillageSize(savedMatchSnapshot.villageSize || savedMatchSnapshot.players.length);
     setPreferredRole(savedMatchSnapshot.preferredRole || 'random');
     if (savedMatchSnapshot.preferredStoryline) {
@@ -5089,6 +5111,8 @@ export default function App() {
           setShowMyRoleModal(false);
         } else if (lobbyModalState.isOpen) {
           setLobbyModalState({ ...lobbyModalState, isOpen: false });
+        } else if (showRoleList) {
+          setShowRoleList(false);
         } else if (activeDrawer !== 'none') {
           setActiveDrawer('none');
         } else if (activeToolPopover !== 'none') {
@@ -5237,7 +5261,7 @@ export default function App() {
           applyOnlineMatchView(evt.view, evt.serverNow);
         }
       } else if (evt.type === 'room:match_started' && targetCode && evt.room.code === targetCode) {
-        setRoomBiome(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest');
+        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest', evt.room.rolePool);
         if (isOnlineSessionActive) {
           // Rematch started by Host while players are on Game Over / Playing
           remotePlayerPosesRef.current = {};
@@ -5245,7 +5269,7 @@ export default function App() {
           setShellState('playing');
         }
       } else if (evt.type === 'room:state' && targetCode && evt.room.code === targetCode) {
-        setRoomBiome(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest');
+        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest', evt.room.rolePool);
         if (isOnlineSessionActive) {
           mergeOnlineChatMessages(evt.room.chatMessages);
           setPlayers((prev) =>
@@ -6285,6 +6309,8 @@ export default function App() {
             freeLook360={freeLook360}
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
+            roleKindCount={new Set(matchRoleDeck).size}
+            onOpenRoleList={() => setShowRoleList(true)}
             onOpenRoleCard={openRoleCardModal}
             onCycleCameraPreset={handleCycleCameraPreset}
             onToggleMute={() => {
@@ -6626,7 +6652,7 @@ export default function App() {
         renderQuickFriend={renderQuickFriend}
         onLiveRoomCodeChange={setLobbyRoomCode}
         mapBiome={avatarConfig.mapBiome}
-        onRoomBiomeChange={setRoomBiome}
+        onRoomBiomeChange={applyRoomConfig}
         onInviteFriend={(friendId, code) =>
           realtimeClient.sendFriendInvite(friendId, code, {
             name: currentUser.name,
@@ -6722,6 +6748,9 @@ export default function App() {
       />
 
       {/* 9. SECRET 3D ROLE CARD MODAL */}
+      {showRoleList && shellState === 'playing' && matchRoleDeck.length > 0 && (
+        <RoleListModal lang={lang} roleIds={matchRoleDeck} onClose={() => setShowRoleList(false)} />
+      )}
       {showMyRoleModal && (
         <RoleCardModal
           roleId={me.roleId}

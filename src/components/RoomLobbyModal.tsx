@@ -67,7 +67,7 @@ interface RoomLobbyModalProps {
   /** Host's own Title-screen map: used only when CREATING a room; the room's map then wins for everyone. */
   mapBiome?: AgrouMapBiome;
   /** Reports the joined room's server-side map so the 3D scene matches the host. */
-  onRoomBiomeChange?: (biome: AgrouMapBiome) => void;
+  onRoomBiomeChange?: (biome: AgrouMapBiome, rolePool: RoleId[] | undefined) => void;
   currentUser: { id: string; name: string; avatar: string; elo: number };
   villageSize: number;
   preferredRole: RoleId | 'random';
@@ -240,9 +240,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   }, [liveWaitingCode]);
   const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'forest';
   useEffect(() => {
-    if (liveRoom) onRoomBiomeChange?.(liveBiome);
+    if (liveRoom) onRoomBiomeChange?.(liveBiome, liveRoom.rolePool);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveRoom?.code, liveBiome]);
+  }, [liveRoom?.code, liveBiome, liveRoom?.rolePool?.join()]);
   const preservedCodesRef = useRef<{ online: string; gm: string }>({
     online: initialMode === 'online' ? createdRoomId : generateRoomCode('ONL-'),
     gm: initialMode === 'gm' ? createdRoomId : generateRoomCode('GM-'),

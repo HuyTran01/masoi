@@ -3,6 +3,7 @@ import {
   Compass,
   Crown,
   Layers,
+  ListChecks,
   Heart,
   Home,
   Moon,
@@ -40,6 +41,9 @@ interface GameTopHudProps {
   freeLook360: boolean;
   isDead?: boolean;
   isMuted: boolean;
+  /** Distinct roles in this match (0 = unknown, hides the button). */
+  roleKindCount?: number;
+  onOpenRoleList?: () => void;
   onOpenRoleCard: () => void;
   onCycleCameraPreset: () => void;
   onToggleMute: () => void;
@@ -67,6 +71,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   freeLook360,
   isDead = false,
   isMuted,
+  roleKindCount = 0,
+  onOpenRoleList,
   onOpenRoleCard,
   onCycleCameraPreset,
   onToggleMute,
@@ -163,6 +169,22 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         data-tour-id="top-right"
         className="pointer-events-auto flex items-center gap-0.5 sm:gap-1 agrou-wood-panel rounded-xl sm:rounded-2xl p-1 shrink-0"
       >
+        {onOpenRoleList && roleKindCount > 0 && (
+          <button
+            type="button"
+            data-testid="hud-role-list-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenRoleList();
+            }}
+            className="px-1.5 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl bg-[#1c130c] hover:bg-[#312115] border border-[#6b4a2e] text-[#f6ebd8] text-[10px] font-extrabold flex items-center gap-0.5 cursor-pointer"
+            title={t.rolesInPlay}
+            aria-label={t.rolesInPlay}
+          >
+            <ListChecks className="w-4 h-4 text-[#7dd3fc] shrink-0" aria-hidden />
+            <span className="font-mono">{roleKindCount}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => {
