@@ -1711,6 +1711,18 @@ export default function App() {
     channel: onlineVoiceChannel,
     isMicOn,
     isNightMuted: onlineVoiceNightMuted,
+    onMicFailed: (reason) => {
+      setIsMicOn(false);
+      setEventBanner(
+        reason === 'denied'
+          ? lang === 'vi'
+            ? '🎙️ Chưa được cấp quyền micro — hãy cho phép micro trong trình duyệt rồi bật lại.'
+            : '🎙️ Microphone permission denied — allow it in your browser, then turn the mic on again.'
+          : lang === 'vi'
+          ? '🎙️ Không mở được micro (đang bận hoặc không có thiết bị). Thử bật lại.'
+          : '🎙️ Could not open the microphone (busy or missing). Try again.'
+      );
+    },
   });
 
   const handleToggleMicSafe = useCallback(() => {

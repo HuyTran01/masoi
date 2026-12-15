@@ -1,0 +1,466 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const flush = async () => {
+  await new Promise((r) => setTimeout(r, 12));
+};
+
+type Track = { kind: string; id: string; readyState: string; muted: boolean; enabled: boolean };
+const mkTrack = (id: string, over: Partial<Track> = {}): Track => ({
+  kind: 'audio',
+  id,
+  readyState: 'live',
+  muted: false,
+  enabled: true,
+  ...over,
+});
+
+/** Minimal browser stand-ins; returns handles to drive the server side of the SFU websocket. */
+let shared: Awaited<ReturnType<typeof buildHarness>> | null = null;
+// realtimeClient is a module singleton (one WebSocket): build the fakes once and reset state between tests.
+async function harness() {
+  shared ??= await buildHarness();
+  shared.reset();
+  return shared;
+}
+test.after(() => shared?.restoreGlobals());
+
+async function buildHarness() {
+  const prev = {
+    WebSocket: (globalThis as Record<string, unknown>).WebSocket,
+    RTCPeerConnection: (globalThis as Record<string, unknown>).RTCPeerConnection,
+    MediaStream: (globalThis as Record<string, unknown>).MediaStream,
+    document: (globalThis as Record<string, unknown>).document,
+    window: (globalThis as Record<string, unknown>).window,
+  };
+  const sockets: FakeWS[] = [];
+  const pcs: FakePC[] = [];
+  const audios: Array<{ playCalls: number; blockPlay: boolean; paused: boolean; srcObject: unknown; muted: boolean; volume: number; playsInline?: boolean }> = [];
+  const listeners = new Map<string, Set<() => void>>();
+  const timers = new Map<number, () => void>();
+  let tid = 1;
+  let blockPlay = false;
+  // Order in which setLocalDescription/setRemoteDescription were entered/left: proves SDP ops never overlap.
+  const sdpLog: string[] = [];
+
+  class FakeWS {
+    static OPEN = 1;
+    readyState = 0;
+    sent: string[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(_u: string) {
+      sockets.push(this);
+    }
+    send(m: string) {
+      this.sent.push(m);
+    }
+    close() {
+      this.readyState = 3;
+    }
+  }
+  class FakeStream {
+    constructor(public tracks: Track[]) {}
+    getTracks() {
+      return this.tracks;
+    }
+    getAudioTracks() {
+      return this.tracks;
+    }
+  }
+  class FakePC {
+    iceGatheringState = 'complete';
+    signalingState = 'stable';
+    connectionState = 'new';
+    localDescription: RTCSessionDescriptionInit | null = null;
+    ontrack: ((e: unknown) => void) | null = null;
+    onconnectionstatechange: (() => void) | null = null;
+    closed = false;
+    rolledBack = 0;
+    remoteTracksToFire: Array<{ mid: string; track: Track }> = [];
+    sdpDelayMs = 0;
+    constructor() {
+      pcs.push(this);
+    }
+    addTransceiver(track: Track) {
+      const sender = {
+        track: track as Track | null,
+        async replaceTrack(t: Track | null) {
+          sender.track = t;
+        },
+      };
+      return { mid: '1', sender };
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    async createOffer() {
+      return { type: 'offer' as const, sdp: 'v=0\r\na=mid:1\r\n' };
+    }
+    async createAnswer() {
+      return { type: 'answer' as const, sdp: 'v=0\r\n' };
+    }
+    async setLocalDescription(d: RTCSessionDescriptionInit) {
+      sdpLog.push(`local-start:${d.type}`);
+      await new Promise((r) => setTimeout(r, this.sdpDelayMs));
+      if (d.type === 'rollback') {
+        this.rolledBack++;
+        this.signalingState = 'stable';
+      } else {
+        this.signalingState = d.type === 'offer' ? 'have-local-offer' : 'stable';
+        this.localDescription = d;
+      }
+      sdpLog.push(`local-end:${d.type}`);
+    }
+    async setRemoteDescription(d: RTCSessionDescriptionInit) {
+      sdpLog.push(`remote-start:${d.type}`);
+      await new Promise((r) => setTimeout(r, this.sdpDelayMs));
+      this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable';
+      if (d.type === 'offer') {
+        for (const t of this.remoteTracksToFire.splice(0)) {
+          this.ontrack?.({ track: t.track, transceiver: { mid: t.mid }, streams: [] });
+        }
+      }
+      sdpLog.push(`remote-end:${d.type}`);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const mkAudio = () => {
+    const el = {
+      autoplay: false,
+      style: { display: '' },
+      srcObject: null as unknown,
+      paused: false,
+      muted: false,
+      volume: 0,
+      playsInline: undefined as boolean | undefined,
+      playCalls: 0,
+      blockPlay: false,
+      setAttribute() {},
+      play() {
+        el.playCalls++;
+        if (blockPlay) return Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' }));
+        el.paused = false;
+        return Promise.resolve();
+      },
+      pause() {
+        el.paused = true;
+      },
+      remove() {},
+    };
+    audios.push(el);
+    return el;
+  };
+  Object.assign(globalThis, {
+    WebSocket: FakeWS,
+    RTCPeerConnection: FakePC,
+    MediaStream: FakeStream,
+    document: { hidden: false, addEventListener() {}, body: { appendChild() {} }, createElement: mkAudio },
+    window: {
+      location: { protocol: 'http:', host: 'localhost' },
+      setInterval: () => tid++,
+      clearInterval() {},
+      setTimeout: (fn: () => void) => {
+        const id = tid++;
+        timers.set(id, fn);
+        return id;
+      },
+      clearTimeout: (id: number) => timers.delete(id),
+      addEventListener: (e: string, fn: () => void) => {
+        if (!listeners.has(e)) listeners.set(e, new Set());
+        listeners.get(e)!.add(fn);
+      },
+      removeEventListener: (e: string, fn: () => void) => listeners.get(e)?.delete(fn),
+    },
+  });
+  const { realtimeClient } = await import('./realtimeClient');
+  const { SfuVoice } = await import('./sfuVoice');
+  const keepAlive = realtimeClient.subscribe(() => {});
+  const ws = sockets[sockets.length - 1];
+  ws.readyState = 1;
+  ws.onopen?.();
+
+  const sentOps = () => ws.sent.map((s) => JSON.parse(s)).filter((m) => m.type === 'room:sfu');
+  const reply = (reqId: string, extra: Record<string, unknown> = {}) =>
+    ws.onmessage?.({ data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId, ok: true, ...extra }) });
+  const fail = (reqId: string, error: string) =>
+    ws.onmessage?.({ data: JSON.stringify({ type: 'room:sfu_result', code: 'RM01', reqId, ok: false, error }) });
+  const peers = (list: Array<Record<string, unknown>>) =>
+    ws.onmessage?.({ data: JSON.stringify({ type: 'room:voice_peers', code: 'RM01', channel: 'living', peers: list }) });
+  const lastOp = (op: string) => sentOps().filter((m) => m.op === op).at(-1);
+
+  const startListener = async (stream: FakeStream | null = null) => {
+    const sfu = new SfuVoice({
+      roomCode: 'RM01',
+      localUserId: 'me',
+      channel: 'living',
+      initialIceServers: [{ urls: 'stun:x' }],
+    });
+    const p = sfu.start(stream as unknown as MediaStream);
+    await flush();
+    reply(lastOp('session').reqId);
+    await p;
+    await flush();
+    return sfu;
+  };
+  const reset = () => {
+    ws.sent.length = 0;
+    pcs.length = 0;
+    audios.length = 0;
+    sdpLog.length = 0;
+    timers.clear();
+    listeners.clear();
+    blockPlay = false;
+  };
+  const cleanup = () => {};
+  const restoreGlobals = () => {
+    keepAlive();
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete (globalThis as Record<string, unknown>)[k];
+      else (globalThis as Record<string, unknown>)[k] = v;
+    }
+  };
+  return {
+    ws, pcs, audios, timers, listeners, sdpLog, FakeStream, sentOps, reply, fail, peers, lastOp, startListener, cleanup, reset, restoreGlobals,
+    setBlockPlay: (b: boolean) => {
+      blockPlay = b;
+    },
+    fireTimers: () => {
+      const fns = [...timers.values()];
+      timers.clear();
+      fns.forEach((f) => f());
+    },
+  };
+}
+interface FakePC {
+  connectionState: string;
+  onconnectionstatechange: (() => void) | null;
+  rolledBack: number;
+  closed: boolean;
+  signalingState: string;
+  sdpDelayMs: number;
+  remoteTracksToFire: Array<{ mid: string; track: Track }>;
+}
+interface FakeWS {
+  sent: string[];
+}
+
+test('isMicTrackUsable: only live, un-muted tracks may be reused after a soft-mute', async () => {
+  const { isMicTrackUsable } = await import('./useOnlineVoice');
+  assert.equal(isMicTrackUsable(mkTrack('a') as unknown as MediaStreamTrack), true);
+  assert.equal(isMicTrackUsable(mkTrack('a', { readyState: 'ended' }) as unknown as MediaStreamTrack), false);
+  assert.equal(isMicTrackUsable(mkTrack('a', { muted: true }) as unknown as MediaStreamTrack), false);
+  assert.equal(isMicTrackUsable(null), false);
+});
+
+test('soft-mute reuse: unhealthy transport (failed pc / ended sent track) rebuilds and republishes instead of staying silent', async () => {
+  const h = await harness();
+  try {
+    const track = mkTrack('mic1');
+    const sfu = await h.startListener(new h.FakeStream([track]));
+    // initial publish rode on the session offer
+    assert.equal(h.pcs.length, 1);
+    h.pcs[0].connectionState = 'connected';
+    assert.equal(sfu.isHealthy(), true);
+
+    // Browser killed the pc while we were soft-muted
+    h.pcs[0].connectionState = 'failed';
+    assert.equal(sfu.isHealthy(), false);
+    const before = h.pcs.length;
+    sfu.setStream(new h.FakeStream([mkTrack('mic2')]) as unknown as MediaStream);
+    await flush();
+    assert.equal(h.pcs.length, before + 1, 'fresh RTCPeerConnection built');
+    assert.equal(h.pcs[0].closed, true);
+    const sess = h.lastOp('session');
+    assert.ok(sess.sdp, 'new session carries the live mic track');
+    sfu.stop();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('publish failure rolls back the pending offer and rebuilds (no half-open have-local-offer, no silent mic)', async () => {
+  const h = await harness();
+  try {
+    const sfu = await h.startListener(null);
+    const pc = h.pcs[0];
+    sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    await flush();
+    const pub = h.lastOp('publish');
+    assert.ok(pub);
+    h.fail(pub.reqId, 'Không thể đăng ký track SFU.');
+    await flush();
+    assert.equal(pc.rolledBack, 1, 'pending local offer rolled back');
+    assert.equal(h.pcs.length, 2, 'session rebuilt so the held mic is published again');
+    sfu.stop();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('publish and pull fired together never interleave SDP operations on the same pc', async () => {
+  const h = await harness();
+  try {
+    const sfu = await h.startListener(null);
+    const pc = h.pcs[0];
+    pc.sdpDelayMs = 5;
+    pc.remoteTracksToFire.push({ mid: 'mid_bob', track: mkTrack('trk_bob') });
+    h.peers([{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p1' }]);
+    sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    for (let i = 0; i < 80; i++) {
+      await new Promise((r) => setTimeout(r, 2));
+      const ops = h.sentOps();
+      const pull = ops.find((m) => m.op === 'pull');
+      const pub = ops.find((m) => m.op === 'publish');
+      if (pull && !(pull as { _a?: boolean })._a) {
+        (pull as { _a?: boolean })._a = true;
+        h.reply(pull.reqId, { requiresImmediateRenegotiation: true, sdp: { type: 'offer', sdp: 'v=0' }, tracks: [{ userId: 'bob', mid: 'mid_bob' }] });
+      }
+      const reneg = ops.find((m) => m.op === 'renegotiate');
+      if (reneg && !(reneg as { _a?: boolean })._a) {
+        (reneg as { _a?: boolean })._a = true;
+        h.reply(reneg.reqId);
+      }
+      if (pub && !(pub as { _a?: boolean })._a) {
+        (pub as { _a?: boolean })._a = true;
+        h.reply(pub.reqId, { sdp: { type: 'answer', sdp: 'v=0' } });
+      }
+    }
+    // Every *-start must be followed by its own *-end before the next *-start.
+    let open = 0;
+    for (const e of h.sdpLog) {
+      if (e.includes('-start')) {
+        open++;
+        assert.equal(open, 1, `overlapping SDP ops: ${h.sdpLog.join(' | ')}`);
+      } else open--;
+    }
+    assert.ok(h.sdpLog.some((e) => e === 'remote-end:offer'), 'pull negotiated');
+    assert.ok(h.sdpLog.some((e) => e === 'local-end:offer'), 'publish negotiated');
+    sfu.stop();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('speaker republishes (new publishId) while listener transport was busy: reconcile pulls the new track and drops the old element', async () => {
+  const h = await harness();
+  try {
+    const sfu = await h.startListener(null);
+    const pc = h.pcs[0];
+    h.peers([{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p1' }]);
+    await flush();
+    const pull1 = h.lastOp('pull');
+    pc.remoteTracksToFire.push({ mid: 'm1', track: mkTrack('t1') });
+    h.reply(pull1.reqId, { requiresImmediateRenegotiation: true, sdp: { type: 'offer', sdp: 'v=0' }, tracks: [{ userId: 'bob', mid: 'm1' }] });
+    await flush();
+    h.reply(h.lastOp('renegotiate').reqId);
+    await flush();
+    assert.equal(h.audios.length, 1);
+
+    // Bob mutes (hasAudio false) then republishes with a new id; our listener saw only the final roster
+    h.peers([{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p2' }]);
+    await flush();
+    const pull2 = h.sentOps().filter((m) => m.op === 'pull').at(-1);
+    assert.notEqual(pull2.reqId, pull1.reqId, 'new publishId pulls again');
+    assert.equal(h.audios[0].srcObject, null, 'stale element removed before the new track');
+    // Fail it once (server not ready) and let the reconcile pass (timer-driven) fix it with no new voice_peers
+    h.fail(pull2.reqId, 'Track chưa sẵn sàng');
+    await flush();
+    const pullsBefore = h.sentOps().filter((m) => m.op === 'pull').length;
+    (sfu as unknown as { reconcile(): void }).reconcile();
+    await flush();
+    assert.ok(h.sentOps().filter((m) => m.op === 'pull').length > pullsBefore, 'reconcile re-pulled the missing track');
+    sfu.stop();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('voice_peers arriving before the session is ready is picked up by reconcile once it is', async () => {
+  const h = await harness();
+  try {
+    const sfu = new (await import('./sfuVoice')).SfuVoice({
+      roomCode: 'RM01',
+      localUserId: 'me',
+      channel: 'living',
+      initialIceServers: [{ urls: 'stun:x' }],
+    });
+    const p = sfu.start(null);
+    await flush();
+    h.peers([{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p1' }]); // session still pending
+    await flush();
+    assert.equal(h.sentOps().filter((m) => m.op === 'pull').length, 0, 'no pull on a session that does not exist yet');
+    h.reply(h.lastOp('session').reqId);
+    await p;
+    await flush();
+    (sfu as unknown as { reconcile(): void }).reconcile();
+    await flush();
+    const pull = h.lastOp('pull');
+    assert.ok(pull && pull.userIds.includes('bob'));
+    sfu.stop();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('autoplay rejected: audio stays blocked, then ANY user gesture retries play() and unblocks', async () => {
+  const h = await harness();
+  try {
+    h.setBlockPlay(true);
+    const sfu = await h.startListener(null);
+    const pc = h.pcs[0];
+    const blocked: boolean[] = [];
+    (sfu as unknown as { audioPlayback: { onAudioBlockedChange?: (b: boolean) => void } }).audioPlayback.onAudioBlockedChange = (b) => blocked.push(b);
+    pc.remoteTracksToFire.push({ mid: 'm1', track: mkTrack('t1') });
+    h.peers([{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p1' }]);
+    await flush();
+    h.reply(h.lastOp('pull').reqId, { requiresImmediateRenegotiation: true, sdp: { type: 'offer', sdp: 'v=0' }, tracks: [{ userId: 'bob', mid: 'm1' }] });
+    await flush();
+    assert.deepEqual(blocked, [true]);
+    assert.ok(h.audios[0].volume === 1 && h.audios[0].muted === false);
+    for (const evt of ['pointerdown', 'touchstart', 'click', 'keydown']) {
+      assert.ok(h.listeners.get(evt)?.size, `gesture listener bound for ${evt}`);
+    }
+    const calls = h.audios[0].playCalls;
+    h.setBlockPlay(false);
+    [...h.listeners.get('click')!].forEach((fn) => fn());
+    await flush();
+    assert.ok(h.audios[0].playCalls > calls, 'play() retried on gesture');
+    assert.deepEqual(blocked, [true, false]);
+    sfu.stop();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('waitForIceGathering never returns with zero candidates before the hard cap, but returns fast once one exists', async () => {
+  const { SfuVoice } = await import('./sfuVoice.ts');
+  const mk = () => {
+    const pc = Object.assign(new EventTarget(), { iceGatheringState: 'gathering', localDescription: null });
+    const self = { closed: false, pendingWaitCleanups: new Set<() => void>() };
+    const wait = (SfuVoice.prototype as unknown as { waitForIceGathering(pc: unknown, ms: number): Promise<void> }).waitForIceGathering.bind(self);
+    return { pc, wait };
+  };
+  // zero candidates: the soft cap passes but we keep waiting until the hard cap (3.5s)
+  const a = mk();
+  let doneA = false;
+  void a.wait(a.pc, 30).then(() => (doneA = true));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(doneA, false, 'still waiting with 0 candidates after the soft cap');
+  // a host candidate appears late: next cap tick (hard cap) ends it; here emulate completion
+  a.pc.iceGatheringState = 'complete';
+  a.pc.dispatchEvent(new Event('icegatheringstatechange'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(doneA, true);
+
+  // one host candidate seen -> resolves at the soft cap
+  const b = mk();
+  let doneB = false;
+  void b.wait(b.pc, 30).then(() => (doneB = true));
+  b.pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'host' } }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(doneB, true);
+});

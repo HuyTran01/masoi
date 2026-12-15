@@ -70,7 +70,7 @@ export async function fetchVoiceIceConfig(
   }
 }
 
-const UNLOCK_GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+const UNLOCK_GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'touchend', 'click'] as const;
 
 export class RemoteAudioPlayback {
   private elements = new Map<string, HTMLAudioElement>();
@@ -132,6 +132,7 @@ export class RemoteAudioPlayback {
       audio = document.createElement('audio');
       audio.autoplay = true;
       audio.setAttribute('playsinline', 'true');
+      (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
       if (audio.style) audio.style.display = 'none';
       if (document.body && typeof document.body.appendChild === 'function') {
         document.body.appendChild(audio);
@@ -149,12 +150,26 @@ export class RemoteAudioPlayback {
             this.unlock();
           }
         },
-        () => {
-          if (!this.disposed) {
-            this.setBlocked(true);
+        (err: unknown) => {
+          if (this.disposed) return;
+          // AbortError = srcObject swapped mid-play (benign): retry shortly instead of showing the tap-to-unmute prompt.
+          if ((err as { name?: string } | null)?.name === 'AbortError') {
+            setTimeout(() => !this.disposed && this.elements.get(key) === audio && this.play(key, stream), 150);
+            return;
           }
+          this.setBlocked(true);
         }
       );
+    }
+  }
+
+  /** Periodic safety net: iOS/Android pause <audio> on interruptions without telling us. */
+  resumePaused(): void {
+    if (this.disposed) return;
+    for (const audio of this.elements.values()) {
+      if (audio.paused && audio.srcObject) {
+        audio.play?.().catch(() => this.setBlocked(true));
+      }
     }
   }
 
@@ -244,6 +259,8 @@ export class RoomVoiceMesh {
   private localStream: MediaStream | null = null;
   private peers = new Map<string, RTCPeerConnection>();
   private audioSenders = new Map<string, RTCRtpSender>();
+  // One SDP/ICE operation at a time per peer: overlapping offers/answers/candidates caused glare and dropped early candidates.
+  private peerQueues = new Map<string, Promise<void>>();
   private audioPlayback: RemoteAudioPlayback;
   private unsubscribeWs: (() => void) | null = null;
   private onPeersChange?: (peers: VoicePeerInfo[]) => void;
@@ -278,6 +295,14 @@ export class RoomVoiceMesh {
 
   unlockAudio(): void {
     this.audioPlayback.unlock();
+  }
+
+  isHealthy(): boolean {
+    if (this.closed) return false;
+    for (const pc of this.peers.values()) {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') return false;
+    }
+    return true;
   }
 
   async start(stream: MediaStream | null): Promise<void> {
@@ -407,15 +432,39 @@ export class RoomVoiceMesh {
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
         this.closePeer(remoteUserId);
+        // Re-dial a dead link (the deterministic initiator only) instead of staying silent until the next roster change.
+        if (!this.closed && this.activePeers.has(remoteUserId) && this.localUserId < remoteUserId) {
+          setTimeout(() => {
+            if (!this.closed && this.activePeers.has(remoteUserId) && !this.peers.has(remoteUserId)) {
+              void this.initiateOffer(remoteUserId);
+            }
+          }, 1000);
+        }
       }
     };
 
     return pc;
   }
 
-  private async initiateOffer(remoteUserId: string): Promise<void> {
+  private enqueuePeerOp(remoteUserId: string, fn: () => Promise<void>): Promise<void> {
+    const next = (this.peerQueues.get(remoteUserId) ?? Promise.resolve()).then(async () => {
+      if (!this.closed) await fn();
+    });
+    this.peerQueues.set(
+      remoteUserId,
+      next.catch(() => {})
+    );
+    return next;
+  }
+
+  private initiateOffer(remoteUserId: string): Promise<void> {
+    return this.enqueuePeerOp(remoteUserId, () => this.doInitiateOffer(remoteUserId));
+  }
+
+  private async doInitiateOffer(remoteUserId: string): Promise<void> {
     const pc = this.ensurePeerConnection(remoteUserId);
     if (!pc) return;
+    if (pc.signalingState && pc.signalingState !== 'stable') return;
     try {
       const offer = await pc.createOffer({ offerToReceiveAudio: true });
       await pc.setLocalDescription(offer);
@@ -428,7 +477,14 @@ export class RoomVoiceMesh {
     }
   }
 
-  private async handleSignal(
+  private handleSignal(
+    remoteUserId: string,
+    signal: { kind: 'offer' | 'answer' | 'ice'; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+  ): Promise<void> {
+    return this.enqueuePeerOp(remoteUserId, () => this.doHandleSignal(remoteUserId, signal));
+  }
+
+  private async doHandleSignal(
     remoteUserId: string,
     signal: { kind: 'offer' | 'answer' | 'ice'; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
   ): Promise<void> {
@@ -436,6 +492,8 @@ export class RoomVoiceMesh {
     if (!pc) return;
     try {
       if (signal.kind === 'offer' && signal.sdp) {
+        // Perfect-negotiation glare rule: the lower id is impolite and ignores a colliding offer; the higher id yields (implicit rollback).
+        if (pc.signalingState && pc.signalingState !== 'stable' && this.localUserId < remoteUserId) return;
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -464,6 +522,7 @@ export class RoomVoiceMesh {
       this.peers.delete(remoteUserId);
     }
     this.audioSenders.delete(remoteUserId);
+    this.peerQueues.delete(remoteUserId);
     this.audioPlayback.remove(remoteUserId);
   }
 

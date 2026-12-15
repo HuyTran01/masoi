@@ -11,8 +11,14 @@ type SfuResultEvent = Extract<ServerWsEvent, { type: 'room:sfu_result' }>;
 const SFU_REQUEST_TIMEOUT_MS = 8000;
 // Cloudflare SFU is ICE-lite and learns our address from connectivity checks (peer-reflexive), so we never need
 // 'complete' gathering: send the SDP once a srflx/relay candidate exists, or after this short cap.
-const ICE_GATHERING_TIMEOUT_MS = 500;
-const PULL_RETRY_DELAYS_MS = [400, 1000, 2000, 4000];
+const ICE_GATHERING_TIMEOUT_MS = 1500;
+// Never send an offer that carries zero candidates: wait longer for the first one (slow STUN / cold NAT / 4G).
+const ICE_NO_CANDIDATE_HARD_CAP_MS = 3500;
+const PULL_RETRY_DELAYS_MS = [400, 1000, 2000, 4000, 4000, 4000, 4000, 4000];
+const RECOVERY_DELAYS_MS = [0, 800, 2000, 4000, 8000, 8000];
+const CONNECT_WATCHDOG_MS = 10_000;
+const DISCONNECTED_GRACE_MS = 4000;
+const RECONCILE_MS = 3000;
 
 export function isRoutableCandidate(c: { type?: string | null; candidate?: string } | null | undefined): boolean {
   if (!c) return false;
@@ -46,6 +52,10 @@ export class SfuVoice {
   private initialIceServers: RTCIceServer[] | null = null;
   private resolvedIceServers: RTCIceServer[] = [];
   private recoveryAttempts = 0;
+  private recoveryTimer: number | null = null;
+  private watchdogTimer: number | null = null;
+  private disconnectTimer: number | null = null;
+  private reconcileTimer: number | null = null; // setInterval id
   private mutedSinceAt = 0;
   private pullRetryCounts = new Map<string, number>();
   private pullRetryTimers = new Set<number>();
@@ -124,6 +134,7 @@ export class SfuVoice {
     }
     return new Promise<void>((resolve) => {
       let settled = false;
+      let sawCandidate = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
       const cleanup = () => {
         if (settled) return;
@@ -142,8 +153,16 @@ export class SfuVoice {
         }
       };
       const onCandidate = (e: Event) => {
-        if (isRoutableCandidate((e as RTCPeerConnectionIceEvent).candidate)) cleanup();
+        const c = (e as RTCPeerConnectionIceEvent).candidate;
+        if (c) sawCandidate = true;
+        if (isRoutableCandidate(c)) cleanup();
       };
+      const gathered = pc.localDescription?.sdp ?? '';
+      if (/\styp (srflx|relay)\b/.test(gathered)) {
+        cleanup();
+        return;
+      }
+      if (/^a=candidate:/m.test(gathered)) sawCandidate = true;
       this.pendingWaitCleanups.add(cleanup);
       pc.addEventListener('icegatheringstatechange', onStateChange);
       pc.addEventListener('icecandidate', onCandidate);
@@ -151,7 +170,11 @@ export class SfuVoice {
         cleanup();
         return;
       }
-      timer = setTimeout(cleanup, maxMs);
+      timer = setTimeout(function onCap() {
+        if (sawCandidate || settled) return cleanup();
+        // Zero candidates so far: keep waiting up to the hard cap instead of offering a candidate-less SDP.
+        timer = setTimeout(cleanup, Math.max(0, ICE_NO_CANDIDATE_HARD_CAP_MS - maxMs));
+      }, maxMs);
     });
   }
 
@@ -199,6 +222,7 @@ export class SfuVoice {
 
     this.resolvedIceServers = iceServers;
     this.unsubscribeWs = realtimeClient.subscribe((evt) => this.handleWsEvent(evt));
+    this.reconcileTimer = window.setInterval(() => this.reconcile(), RECONCILE_MS);
     await this.openPeer();
   }
 
@@ -222,8 +246,19 @@ export class SfuVoice {
     };
     pc.onconnectionstatechange = () => {
       if (this.closed || this.pc !== pc) return;
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        void this.enqueueOp(() => this.recoverSession());
+      const st = pc.connectionState;
+      if (st === 'connected') {
+        this.recoveryAttempts = 0;
+        this.clearTimer('disconnectTimer');
+        this.clearTimer('watchdogTimer');
+      } else if (st === 'failed' || st === 'closed') {
+        this.requestRecovery();
+      } else if (st === 'disconnected' && this.disconnectTimer === null) {
+        // Brief 'disconnected' often self-heals (wifi<->4G); only rebuild if it sticks.
+        this.disconnectTimer = window.setTimeout(() => {
+          this.disconnectTimer = null;
+          if (!this.closed && this.pc === pc && pc.connectionState !== 'connected') this.requestRecovery();
+        }, DISCONNECTED_GRACE_MS);
       }
     };
 
@@ -259,9 +294,57 @@ export class SfuVoice {
         if (this.closed || this.pc !== pc) return;
         this.sessionReady = true;
         realtimeClient.joinVoiceChannel(this.roomCode, this.channel);
+        // ICE/DTLS that never reaches 'connected' (blocked UDP, bad NAT) is invisible to users: rebuild instead of staying silent.
+        this.clearTimer('watchdogTimer');
+        this.watchdogTimer = window.setTimeout(() => {
+          this.watchdogTimer = null;
+          const st = pc.connectionState;
+          if (!this.closed && this.pc === pc && st && st !== 'connected') this.requestRecovery();
+        }, CONNECT_WATCHDOG_MS);
       });
     } catch {
-      // ignore session init error if stopped or SFU unavailable
+      // Session init failed (timeout / SFU hiccup): never stay silently deaf, retry with backoff.
+      if (!this.closed && this.pc === pc) this.requestRecovery();
+    }
+  }
+
+  private clearTimer(name: 'recoveryTimer' | 'watchdogTimer' | 'disconnectTimer') {
+    const id = this[name];
+    if (id !== null) {
+      window.clearTimeout(id);
+      this[name] = null;
+    }
+  }
+
+  /** Rebuild the peer connection with backoff; counter resets once the new connection reaches 'connected'. */
+  private requestRecovery() {
+    if (this.closed || this.recoveryTimer !== null) return;
+    const delay = RECOVERY_DELAYS_MS[Math.min(this.recoveryAttempts, RECOVERY_DELAYS_MS.length - 1)];
+    const run = () => {
+      this.recoveryTimer = null;
+      void this.enqueueOp(() => this.recoverSession());
+    };
+    if (delay === 0) run();
+    else this.recoveryTimer = window.setTimeout(run, delay);
+  }
+
+  /** True when this transport can really carry our voice right now (used before trusting a soft-muted track). */
+  isHealthy(): boolean {
+    const pc = this.pc;
+    if (this.closed || !pc || !this.sessionReady) return false;
+    const st = pc.connectionState;
+    if (st === 'failed' || st === 'closed' || st === 'disconnected') return false;
+    const sent = this.sendTransceiver?.sender.track;
+    return !(sent && sent.readyState === 'ended');
+  }
+
+  private async rollbackPending(pc: RTCPeerConnection): Promise<void> {
+    if (pc.signalingState && pc.signalingState !== 'stable') {
+      try {
+        await pc.setLocalDescription({ type: 'rollback' });
+      } catch {
+        // ignore: recovery will rebuild the connection
+      }
     }
   }
 
@@ -275,11 +358,13 @@ export class SfuVoice {
     return err instanceof Error && /Chưa có phiên SFU/i.test(err.message);
   }
 
-  /** The server forgot our session (DO restart): rebuild once or twice; join_voice re-sends peers so they get pulled again. */
+  /** Rebuild the session (DO restart, dead ICE, failed SDP): join_voice re-sends peers so they get pulled again. */
   private async recoverSession(): Promise<void> {
-    if (this.closed || this.recoveryAttempts >= 2) return;
+    if (this.closed) return;
     this.recoveryAttempts += 1;
     this.clearPullRetryTimers();
+    this.clearTimer('watchdogTimer');
+    this.clearTimer('disconnectTimer');
     const old = this.pc;
     this.pc = null;
     this.sessionReady = false;
@@ -291,8 +376,8 @@ export class SfuVoice {
     } catch {
       // ignore
     }
+    this.pullingUsers.clear();
     await this.openPeer(true);
-    if (this.sessionReady) this.recoveryAttempts = 0;
   }
 
   private async publishLocalTrack(audioTrack: MediaStreamTrack): Promise<void> {
@@ -321,11 +406,14 @@ export class SfuVoice {
       if (res.sdp) {
         await pc.setRemoteDescription(res.sdp);
       }
-    } catch (err) {
-      if (this.sendTransceiver === tr) {
-        this.sendTransceiver = null;
+    } catch {
+      // A half-finished publish leaves the pc in have-local-offer: never retry on top of it, rebuild
+      // (the fresh session publishes the held local track itself). Previously this failed silently = mic "on" but mute.
+      if (this.sendTransceiver === tr) this.sendTransceiver = null;
+      if (!this.closed && this.pc === pc) {
+        await this.rollbackPending(pc);
+        this.requestRecovery();
       }
-      if (SfuVoice.isMissingSession(err)) void this.enqueueOp(() => this.recoverSession());
     }
   }
 
@@ -345,12 +433,16 @@ export class SfuVoice {
           // The SFU reaps a track after ~30s without media: rebuild instead of talking into a dead publication.
           const stale = this.mutedSinceAt > 0 && Date.now() - this.mutedSinceAt >= 25_000;
           this.mutedSinceAt = 0;
-          if (stale) {
+          if (stale || !this.isHealthy()) {
             await this.recoverSession();
             return;
           }
         }
-        await this.sendTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
+        try {
+          await this.sendTransceiver.sender.replaceTrack(audioTrack);
+        } catch {
+          if (audioTrack) await this.recoverSession();
+        }
         return;
       }
       if (audioTrack && this.sessionReady) {
@@ -374,9 +466,16 @@ export class SfuVoice {
     for (const e of entries) this.pullingUsers.add(e.userId);
     let needsRecovery = false;
     try {
-      if (this.closed || !pc) return;
+      if (this.closed || !pc || !this.sessionReady) return;
       const activeBatch = entries.filter((e) => this.activePeers.has(e.userId));
       if (activeBatch.length === 0) return;
+      // Peer republished (new publishId): drop its stale playback element before the fresh track arrives.
+      for (const e of activeBatch) {
+        if (this.pulledPublishKeys.has(e.userId) && this.pulledPublishKeys.get(e.userId) !== e.pubKey) {
+          this.pulledPublishKeys.delete(e.userId);
+          this.removePeerAudio(e.userId);
+        }
+      }
 
       const res = await this.sendSfuRequest({
         op: 'pull',
@@ -398,15 +497,22 @@ export class SfuVoice {
       }
 
       if (res.requiresImmediateRenegotiation && res.sdp) {
-        await pc.setRemoteDescription(res.sdp);
-        if (this.closed || this.pc !== pc) return;
-        const ans = await pc.createAnswer();
-        const dtxSdp = ans.sdp;
-        await pc.setLocalDescription({ type: ans.type, sdp: dtxSdp });
-        await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
-        if (this.closed || this.pc !== pc) return;
-        const localAns = pc.localDescription ?? { type: ans.type, sdp: dtxSdp };
-        await this.sendSfuRequest({ op: 'renegotiate', sdp: localAns });
+        try {
+          await pc.setRemoteDescription(res.sdp);
+          if (this.closed || this.pc !== pc) return;
+          const ans = await pc.createAnswer();
+          const dtxSdp = ans.sdp;
+          await pc.setLocalDescription({ type: ans.type, sdp: dtxSdp });
+          await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
+          if (this.closed || this.pc !== pc) return;
+          const localAns = pc.localDescription ?? { type: ans.type, sdp: dtxSdp };
+          await this.sendSfuRequest({ op: 'renegotiate', sdp: localAns });
+        } catch (err) {
+          // SDP exchange is half-done: SFU and client disagree, so rebuild rather than leave a broken pc.
+          await this.rollbackPending(pc);
+          if (!this.closed && this.pc === pc && !SfuVoice.isMissingSession(err)) this.requestRecovery();
+          throw err;
+        }
       }
       // Only mark as pulled once negotiation really succeeded, otherwise a failed renegotiate would block every retry.
       for (const [uid, pk] of pulledNow) this.pulledPublishKeys.set(uid, pk);
@@ -486,7 +592,10 @@ export class SfuVoice {
         if (peer.userId === this.localUserId) continue;
         incomingIds.add(peer.userId);
         this.activePeers.set(peer.userId, peer);
-        if (peer.hasAudio === false) continue;
+        if (peer.hasAudio === false) {
+          this.pulledPublishKeys.delete(peer.userId);
+          continue;
+        }
         const pubKey = peer.publishId || 'legacy';
         if (
           this.pulledPublishKeys.get(peer.userId) !== pubKey &&
@@ -511,11 +620,36 @@ export class SfuVoice {
     }
   }
 
+  /** Idempotent desired-vs-pulled sync: catches peers whose voice_peers arrived mid-recovery or whose pull retries ran out. */
+  private reconcile() {
+    if (this.closed) return;
+    this.audioPlayback.resumePaused();
+    if (!this.sessionReady) return;
+    const missing: Array<{ userId: string; pubKey: string }> = [];
+    for (const peer of this.activePeers.values()) {
+      if (peer.hasAudio === false) continue;
+      const pubKey = peer.publishId || 'legacy';
+      if (this.pulledPublishKeys.get(peer.userId) !== pubKey && !this.pullingUsers.has(peer.userId)) {
+        this.pullingUsers.add(peer.userId);
+        missing.push({ userId: peer.userId, pubKey });
+      }
+    }
+    if (missing.length > 0) {
+      for (const m of missing) this.pullRetryCounts.delete(`${m.userId}:${m.pubKey}`);
+      void this.enqueueOp(() => this.pullNewPeers(missing));
+    }
+  }
+
   stop(): void {
     if (this.closed) return;
     this.closed = true;
     this.sessionReady = false;
     this.clearPullRetryTimers();
+    this.clearTimer('recoveryTimer');
+    this.clearTimer('watchdogTimer');
+    this.clearTimer('disconnectTimer');
+    if (this.reconcileTimer !== null) window.clearInterval(this.reconcileTimer);
+    this.reconcileTimer = null;
 
     for (const cleanup of Array.from(this.pendingWaitCleanups)) {
       cleanup();

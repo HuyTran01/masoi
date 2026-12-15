@@ -15,6 +15,8 @@ export interface UseOnlineVoiceParams {
   channel: VoiceChannelKind;
   isMicOn: boolean;
   isNightMuted: boolean;
+  /** Mic could not be opened (denied / busy / no device): caller must flip its mic switch off so the UI never lies. */
+  onMicFailed?: (reason: 'denied' | 'unavailable') => void;
 }
 
 export interface UseOnlineVoiceResult {
@@ -28,6 +30,15 @@ export interface UseOnlineVoiceResult {
 
 const MUTE_HOLD_MS = 20_000;
 
+/** A held (soft-muted) mic track is only reusable while the browser still delivers audio from it. */
+export function isMicTrackUsable(track: MediaStreamTrack | undefined | null): boolean {
+  return Boolean(track && track.readyState === 'live' && !track.muted);
+}
+
+export const MIC_CONSTRAINTS: MediaStreamConstraints = {
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+};
+
 export function useOnlineVoice({
   enabled,
   onlineRoomCode,
@@ -35,6 +46,7 @@ export function useOnlineVoice({
   channel,
   isMicOn,
   isNightMuted,
+  onMicFailed,
 }: UseOnlineVoiceParams): UseOnlineVoiceResult {
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>(() =>
     realtimeClient.getStatus()
@@ -100,7 +112,7 @@ export function useOnlineVoice({
       }
       // A soft-muted (held, disabled) stream must not be published by a freshly built transport.
       const held = mediaStreamRef.current;
-      void transport.start(held?.getAudioTracks()[0]?.enabled ? held : null);
+      void transport.start(held?.getAudioTracks()[0]?.enabled && isMicTrackUsable(held.getAudioTracks()[0]) ? held : null);
     })();
 
     return () => {
@@ -160,12 +172,17 @@ export function useOnlineVoice({
 
   useEffect(() => releaseMic, [releaseMic]);
 
+  const onMicFailedRef = useRef(onMicFailed);
+  onMicFailedRef.current = onMicFailed;
+  // Bumped when the browser kills/mutes our mic track (device change, iOS interruption, tab restore): forces a clean re-acquire.
+  const [micEpoch, setMicEpoch] = useState(0);
+
   useEffect(() => {
     if (!enabled || isNightMuted) {
       releaseMic();
       return;
     }
-    const held = mediaStreamRef.current;
+    let held = mediaStreamRef.current;
     if (!isMicOn) {
       if (held) {
         held.getAudioTracks().forEach((tr) => (tr.enabled = false));
@@ -185,51 +202,95 @@ export function useOnlineVoice({
       holdTimerRef.current = null;
     }
     if (held) {
-      held.getAudioTracks().forEach((tr) => (tr.enabled = true));
-      runMeter();
-      return;
+      const track = held.getAudioTracks()[0];
+      const transport = voiceMeshRef.current;
+      if (isMicTrackUsable(track) && (transport?.isHealthy?.() ?? true)) {
+        track.enabled = true;
+        audioContextRef.current?.resume?.().catch(() => {});
+        // Idempotent: makes the transport verify/re-attach the track (and rebuild itself if its pc died while we were muted).
+        transport?.setStream(held);
+        runMeter();
+        return;
+      }
+      // Track ended/muted or transport unhealthy: a plain `enabled = true` would light the UI but send silence.
+      releaseMic();
+      held = null;
     }
 
     let isCancelled = false;
-    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
 
     void (async () => {
-      try {
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          });
-          if (isCancelled) {
-            stream.getTracks().forEach((tr) => tr.stop());
-            return;
+      let stream: MediaStream | null = null;
+      let reason: 'denied' | 'unavailable' = 'unavailable';
+      for (let attempt = 0; attempt < 2 && !stream; attempt++) {
+        try {
+          if (!navigator.mediaDevices?.getUserMedia) break;
+          stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+        } catch (err) {
+          const name = (err as { name?: string } | null)?.name;
+          if (name === 'NotAllowedError' || name === 'SecurityError') {
+            reason = 'denied';
+            break;
           }
-          mediaStreamRef.current = stream;
-          voiceMeshRef.current?.setStream(stream);
-
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          const ctx = new AudioCtx();
-          audioContextRef.current = ctx;
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 64;
-          ctx.createMediaStreamSource(stream).connect(analyser);
-          analyserRef.current = analyser;
-          runMeter();
-          return;
+          if (isCancelled) return;
+          await new Promise((r) => setTimeout(r, 300)); // transient NotReadable/Abort (device still releasing)
         }
-      } catch {
-        // Fallback to simulated mic meter when no hardware mic or permission denied
       }
-      if (isCancelled) return;
-      fallbackInterval = setInterval(() => setMicLevel(Math.floor(35 + Math.random() * 60)), 180);
+      if (isCancelled) {
+        stream?.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      if (!stream) {
+        setMicLevel(0);
+        onMicFailedRef.current?.(reason);
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const track = stream.getAudioTracks()[0];
+      track.onended = () => {
+        if (mediaStreamRef.current === stream) {
+          releaseMic();
+          setMicEpoch((n) => n + 1);
+        }
+      };
+      voiceMeshRef.current?.setStream(stream);
+
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        void ctx.resume?.().catch(() => {});
+        audioContextRef.current = ctx;
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        analyserRef.current = analyser;
+        runMeter(); // meter only drives the speaking light; it never gates or mutes the outgoing track
+      } catch {
+        // meter is cosmetic: keep sending even if AudioContext is unavailable
+      }
     })();
 
     return () => {
       isCancelled = true;
-      if (fallbackInterval !== null) clearInterval(fallbackInterval);
     };
-  }, [enabled, isMicOn, isNightMuted, releaseMic, runMeter, stopMeter]);
+  }, [enabled, isMicOn, isNightMuted, micEpoch, releaseMic, runMeter, stopMeter]);
+
+  // Returning to the tab (mobile lock screen / app switch) can leave the mic track ended or muted: re-check right away.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const track = mediaStreamRef.current?.getAudioTracks()[0];
+      if (track && track.enabled && !isMicTrackUsable(track)) {
+        releaseMic();
+        setMicEpoch((n) => n + 1);
+      }
+      voiceMeshRef.current?.unlockAudio();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [releaseMic]);
 
   const unlockAudio = useCallback(() => {
     voiceMeshRef.current?.unlockAudio();
