@@ -69,15 +69,17 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onC
                   const r = ROLES[id];
                   const n = counts.get(id) ?? 1;
                   return (
-                    <li key={id} className="flex items-center gap-2 min-w-0" data-testid={`role-list-item-${id}`}>
-                      <RoleEmblem roleId={id} className="w-5 h-5 shrink-0" />
-                      <span className="text-xs font-bold text-parchment-100 shrink-0">
-                        {r.name[lang] || r.name.en}
-                        {n > 1 && <span className="ml-1 font-mono text-gold-400">×{n}</span>}
-                      </span>
-                      <span className="text-[11px] text-parchment-muted truncate min-w-0" title={r.description[lang]}>
-                        {firstSentence(r.description[lang] || r.description.en)}
-                      </span>
+                    <li key={id} className="flex items-start gap-2 min-w-0" data-testid={`role-list-item-${id}`}>
+                      <RoleEmblem roleId={id} className="w-5 h-5 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-parchment-100">
+                          {r.name[lang] || r.name.en}
+                          {n > 1 && <span className="ml-1 font-mono text-gold-400">×{n}</span>}
+                        </div>
+                        <div className="text-[11px] leading-snug text-parchment-200 line-clamp-2" title={r.description[lang]}>
+                          {firstSentence(r.description[lang] || r.description.en)}
+                        </div>
+                      </div>
                     </li>
                   );
                 })}
