@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Play, X, Sparkles, Compass, Layers } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Play, X, Sparkles, Compass, Layers } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
@@ -45,7 +45,7 @@ const ROLE_CARD_TEXT: Record<
     closeAria: 'Đóng Thẻ Vai Trò',
     factionWolf: 'Ma Sói',
     factionNeutral: 'Thứ 3',
-    factionVillager: 'Dân Làng',
+    factionVillager: 'Phe Dân',
     sealTitle: 'Thẻ đang úp',
     sealDesc: 'Bấm để lật',
     revealBtn: 'Lật thẻ',
@@ -191,9 +191,9 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
               </p>
               <details data-testid="role-card-tips" className="mt-3 w-full bg-black/30 border border-wood-border rounded-xl px-3 py-1.5 text-left group">
                 <summary className="flex items-center gap-1.5 min-h-[32px] text-gold-400 font-bold text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden />
+                  <Sparkles className="w-4 h-4" aria-hidden />
                   <span>{ct.tipsTitle}</span>
-                  <span aria-hidden className="ml-auto transition-transform group-open:rotate-180">▾</span>
+                  <ChevronDown className="ml-auto w-5 h-5 transition-transform group-open:rotate-180" aria-hidden />
                 </summary>
                 <p className="mt-1 text-[11px] text-parchment-200 leading-normal">{role.guideForNewbie[lang] || role.guideForNewbie.vi}</p>
               </details>

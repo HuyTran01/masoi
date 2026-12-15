@@ -480,8 +480,8 @@ export function getHumanRoleWakeGuidance(
       return {
         wakesTonight: false,
         headline: tr(lang, {
-          vi: `👑 Vai của bạn là ${roleName} (Nội tại 2 Mạng chống Sói — Ngủ ban đêm)`,
-          en: `👑 Your role is ${roleName} (2 Lives vs Wolves Passive — Sleeps at night)`,
+          vi: 'Nội tại 2 mạng',
+          en: '2 lives passive',
         }),
         subtext: tr(lang, {
           vi: `Bạn có ${player.elderLives ?? 2} mạng trước hàm răng Ma Sói và tự động chịu đòn mà không cần thức dậy.`,
@@ -492,8 +492,8 @@ export function getHumanRoleWakeGuidance(
       return {
         wakesTonight: false,
         headline: tr(lang, {
-          vi: `🌓 Vai của bạn là ${roleName} (Nội tại Hóa Sói khi bị cắn — Ngủ ban đêm)`,
-          en: `🌓 Your role is ${roleName} (Turns into Werewolf if bitten — Sleeps at night)`,
+          vi: 'Hóa Sói khi bị cắn',
+          en: 'Turns wolf if bitten',
         }),
         subtext: tr(lang, {
           vi: 'Hiện tại bạn thuộc phe Dân Làng. Nếu đêm nay bị Sói cắn, bạn không chết mà biến thành Ma Sói từ đêm sau!',
@@ -504,8 +504,8 @@ export function getHumanRoleWakeGuidance(
       return {
         wakesTonight: false,
         headline: tr(lang, {
-          vi: `🎭 Vai của bạn là ${roleName} (Thắng khi bị treo cổ ban ngày — Ngủ ban đêm)`,
-          en: `🎭 Your role is ${roleName} (Wins if executed by Day Vote — Sleeps at night)`,
+          vi: 'Thắng khi bị treo cổ',
+          en: 'Wins if executed',
         }),
         subtext: tr(lang, {
           vi: 'Ban đêm bạn ngủ. Khi trời sáng, hãy giả vờ khả nghi để lừa cả làng bỏ phiếu treo cổ mình!',
@@ -516,8 +516,8 @@ export function getHumanRoleWakeGuidance(
       return {
         wakesTonight: false,
         headline: tr(lang, {
-          vi: `🗡️ Vai của bạn là ${roleName} (Gián điệp Phe Sói — Không thức ban đêm)`,
-          en: `🗡️ Your role is ${roleName} (Werewolf Minion — Sleeps at night)`,
+          vi: 'Gián điệp phe Sói',
+          en: 'Wolf minion',
         }),
         subtext: tr(lang, {
           vi: 'Bạn thắng cùng phe Ma Sói và Tiên Tri soi bạn ra Dân Làng. Hãy bảo vệ Sói vào ban ngày!',
@@ -528,8 +528,8 @@ export function getHumanRoleWakeGuidance(
       return {
         wakesTonight: false,
         headline: tr(lang, {
-          vi: `🧑‍🌾 Vai của bạn là ${roleName} (Không có kỹ năng đêm — Suy luận ban ngày)`,
-          en: `🧑‍🌾 Your role is ${roleName} (No night action — Day Deduction & Voting)`,
+          vi: 'Không có kỹ năng đêm',
+          en: 'No night skill',
         }),
         subtext: tr(lang, {
           vi: 'Dân Làng ngủ suốt đêm. Bạn có thể bấm "Tua Tới Sáng" ngay để bước vào Thảo Luận & Bỏ Phiếu!',

@@ -655,7 +655,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <button
               type="button"
               data-testid="toggle-title-menu-btn"
-              aria-label={isTitleMenuMinimized ? t.expandMenuBtn : t.view3dBtn}
+              aria-label={isTitleMenuMinimized ? t.expandMenuBtn : lang === 'vi' ? 'Ngắm 3D' : 'View 3D'}
+              title={isTitleMenuMinimized ? t.expandMenuBtn : lang === 'vi' ? 'Ngắm 3D' : 'View 3D'}
               onClick={onToggleMinimize}
               className="px-2.5 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-gold-400 flex items-center gap-1 cursor-pointer"
             >
@@ -666,8 +667,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 </>
               ) : (
                 <>
-                  <Eye className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">3D</span>
+                  <Eye className="w-4 h-4" />
                 </>
               )}
             </button>
@@ -679,12 +679,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-0.5" data-testid="title-dock-scroll">
             {/* Map selector: one horizontally scrolling row of thumbnails */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-parchment-200 inline-flex items-center gap-1.5">
-                  <Map className="w-3.5 h-3.5 text-gold-400" aria-hidden />
-                  {t.campfireMapLabel}
-                </span>
-              </div>
               <div className="relative">
               <button
                 type="button"

@@ -10,7 +10,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
-import { Keyboard, BookOpen, Camera, Compass, HelpCircle, History, Music, Timer, Trophy, UserRound, View, Volume2, VolumeX } from 'lucide-react';
+import { ChevronDown, Keyboard, BookOpen, Camera, Compass, HelpCircle, History, Music, Timer, Trophy, UserRound, View, Volume2, VolumeX } from 'lucide-react';
 
 export interface PauseModalProps {
   cameraPreset: CameraViewPreset;
@@ -295,12 +295,13 @@ export function PauseModal({
 
             <div className="space-y-3">
 
-            <details className="hidden md:block text-xs text-parchment-200 leading-snug">
-              <summary className="cursor-pointer select-none inline-flex items-center gap-1 min-h-[32px]">
+            <details className="group hidden md:block w-full rounded-xl border border-wood-border bg-wood-900/60 px-3 text-xs text-parchment-200 leading-snug">
+              <summary className="cursor-pointer select-none flex items-center gap-1.5 min-h-[36px] list-none [&::-webkit-details-marker]:hidden">
                 <Keyboard className="w-3.5 h-3.5" aria-hidden />
-                {tr(lang, { vi: 'Phím tắt', en: 'Shortcuts' })}
+                <span className="flex-1">{tr(lang, { vi: 'Phím tắt', en: 'Shortcuts' })}</span>
+                <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" aria-hidden />
               </summary>
-              <p className="mt-1">
+              <p className="pb-2">
                 {tr(lang, {
                   vi: 'WASD đi · Chuột xoay · Shift chạy · Space nhảy · X ghế · V/B góc · N sổ tay · H thu gọn · M âm thanh',
                   en: 'WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',

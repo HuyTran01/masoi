@@ -6020,52 +6020,35 @@ export default function App() {
         >
           {/* Compact bottom bar so the glowing campfire embers remain starkly visible in the dark center! */}
           <div className="max-w-xl w-full agrou-wood-panel !bg-[#120c08]/92 !border-[#6e4e31] rounded-2xl px-2.5 py-1.5 shadow-2xl space-y-1 pointer-events-auto">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Moon className="w-4 h-4 text-[#d2b3ff] shrink-0" aria-hidden />
-                <span className="text-xs sm:text-sm font-black text-[#fce8c3] truncate">
-                  {t.sleepingTitle(myRole.name[lang])}
-                </span>
-                <span
-                  data-testid="blindfold-wake-guidance"
-                  className="text-[10px] sm:text-[11px] text-[#d6be9c] truncate"
-                  title={`${myWakeGuidance.headline} · ${t.blindfoldEmbersSub}`}
-                >
-                  {myNightStepIdx !== -1 && myNightStepIdx < nightStepIndex
-                    ? tr(lang, { vi: '✓ Xong lượt', en: '✓ Done' })
-                    : myWakeGuidance.headline}
-                </span>
-              </div>
-              {currentNightStep && (
-                <span className="px-2 py-0.5 rounded-lg bg-indigo-950/85 border border-indigo-500/50 text-[10px] font-extrabold text-amber-300 whitespace-nowrap">
-                  {`${t.callingProgress}: ${ROLES[currentNightStep.roleId].name[lang]} (${currentNightStep.stepIndex + 1}/${currentNightStep.totalSteps})`}
-                </span>
-              )}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Moon className="w-4 h-4 text-[#d2b3ff] shrink-0" aria-hidden />
+              <span className="text-xs sm:text-sm font-black text-[#fce8c3] shrink-0">
+                {t.sleepingTitle(myRole.name[lang])}
+              </span>
+              <span
+                data-testid="blindfold-wake-guidance"
+                className="text-[10px] sm:text-[11px] text-[#d6be9c] truncate"
+                title={`${myWakeGuidance.headline} · ${t.blindfoldEmbersSub}`}
+              >
+                {'· '}
+                {myNightStepIdx !== -1 && myNightStepIdx < nightStepIndex
+                  ? tr(lang, { vi: 'Xong lượt', en: 'Done' })
+                  : myWakeGuidance.headline.replace(/^[^\p{L}\p{N}]+/u, '')}
+              </span>
             </div>
 
-            {currentNightStep && (
-              <div className="flex flex-wrap items-center gap-1" title={stripMarkdownAsterisks(currentNightStep.gmNarration[lang])}>
-                {nightSchedulePills.map((st, idx) => (
-                  <span
-                    key={st.key}
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                      idx === nightStepIndex
-                        ? 'bg-amber-500 text-slate-950 border-amber-300'
-                        : st.isHumanTurn
-                        ? 'bg-rose-950/90 text-rose-200 border-rose-400'
-                        : idx < nightStepIndex
-                        ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    {ROLES[st.roleId].name[lang]}
-                    {st.isHumanTurn ? ` ${t.youSuffix}` : ''}
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              {currentNightStep && (
+                <div className="flex items-center gap-1 min-w-0" title={stripMarkdownAsterisks(currentNightStep.gmNarration[lang])}>
+                  <span className="text-[10px] font-mono font-extrabold text-amber-300 shrink-0">
+                    {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
                   </span>
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-amber-500 text-slate-950 border-amber-300 truncate">
+                    {ROLES[currentNightStep.roleId].name[lang]}
+                  </span>
+                </div>
+              )}
+            <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
               {!myWakeGuidance.wakesTonight && gameMode === 'ai_practice' && preferredRole === 'random' && (
                 <button
                   type="button"
@@ -6130,6 +6113,7 @@ export default function App() {
                   )}
                 </>
               )}
+            </div>
             </div>
           </div>
         </div>

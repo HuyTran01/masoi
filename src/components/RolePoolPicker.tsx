@@ -35,7 +35,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-parchment-100 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <Dices className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />
-          {vi ? 'Vai được phép bốc ngẫu nhiên' : 'Roles in the random pool'}
+          {vi ? 'Bộ vai' : 'Role pool'}
           <span className="font-mono text-parchment-200 font-medium" data-testid="role-pool-summary">
             {onRoles.length}/{roles.length} {vi ? 'vai' : 'roles'} · {vi ? 'Cân bằng' : 'Balance'} {score > 0 ? '+' : ''}
             {score}

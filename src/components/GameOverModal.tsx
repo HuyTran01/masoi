@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { RoleRevealRoster } from './RoleRevealRoster';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { UserProfileData } from './SocialLoginModal';
@@ -8,7 +9,7 @@ import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '..
 import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
-import { Play, Skull, Trophy } from 'lucide-react';
+import { Heart, Play, Skull, Trophy, Users } from 'lucide-react';
 
 export interface GameOverModalProps {
   currentUser: UserProfileData;
@@ -56,13 +57,13 @@ export function GameOverModal({
           <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-[#18110d] border border-wood-border rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
             <div className="w-16 h-16 rounded-2xl bg-rose-950 border-2 border-amber-400 mx-auto flex items-center justify-center text-4xl shadow-xl">
               {gameResult.winner === 'werewolves'
-                ? '🐺'
+                ? <RoleEmblem roleId="werewolf" className="w-9 h-9 text-red-300" />
                 : gameResult.winner === 'lovers'
-                ? '💘'
+                ? <Heart className="w-9 h-9 text-pink-300" aria-hidden />
                 : gameResult.winner === 'tanner'
-                ? '🎭'
+                ? <RoleEmblem roleId="tanner" className="w-9 h-9 text-purple-300" />
                 : gameResult.winner === 'draw'
-                ? '🤝'
+                ? <Users className="w-9 h-9 text-parchment-100" aria-hidden />
                 : gameResult.eloDelta < 0
                 ? <Skull className="w-9 h-9 text-rose-300" aria-hidden />
                 : <Trophy className="w-9 h-9 text-amber-300" aria-hidden />}
