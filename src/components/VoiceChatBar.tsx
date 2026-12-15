@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   Mic,
-  MicOff,
   Radio,
   ShieldCheck,
   Volume2,
@@ -229,12 +228,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     : phase === 'night'
     ? {
         label: vt.nightAwakeChannel,
-        borderClass: 'border-indigo-500/50 bg-[#0b1024]/95',
-        badgeClass: 'bg-indigo-950 text-indigo-300 border-indigo-500/40',
+        borderClass: 'border-wood-border bg-wood-900/95',
+        badgeClass: 'bg-wood-800 text-parchment-200 border-wood-border',
       }
     : {
         label: vt.dayChannel,
-        borderClass: 'border-amber-500/50 bg-[#090d18]/95',
+        borderClass: 'border-amber-500/40 bg-wood-900/95',
         badgeClass: 'bg-amber-950 text-amber-300 border-amber-500/40',
       };
 
@@ -471,7 +470,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               </>
             ) : (
               <>
-                <MicOff className="w-3 h-3" />
+                <Mic className="w-3 h-3" />
                 <span>{isUserAlive ? vt.micOffBtn : vt.ghostMicOffBtn}</span>
               </>
             )}
@@ -516,10 +515,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     <div
       data-testid="drawer-voice-chat-panel"
       data-voice-channel={voiceChannel}
-      className={`border rounded-2xl p-3 mb-2.5 shadow-lg ${channelInfo.borderClass}`}
+      className={`border rounded-2xl p-2 sm:p-3 mb-2 sm:mb-2.5 shadow-lg ${channelInfo.borderClass}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex flex-nowrap sm:flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div
             className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
               isMicOn
@@ -542,7 +541,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 {channelInfo.label} {peerCountLabel}
               </span>
               <span
-                className={`text-[10px] px-2 py-0.5 rounded-md bg-wood-900 border border-wood-border font-mono flex items-center gap-1 ${
+                className={`hidden sm:flex text-[10px] px-2 py-0.5 rounded-md bg-wood-900 border border-wood-border font-mono items-center gap-1 ${
                   !isUserAlive ? 'text-cyan-300' : 'text-emerald-300'
                 }`}
               >
@@ -550,7 +549,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 {!isUserAlive ? vt.antiCheatGhostTag : vt.antiCheatEncryptedTag}
               </span>
             </div>
-            <p className="text-[11px] text-parchment-100 line-clamp-2 mt-0.5">
+            <p className="text-[11px] text-parchment-100 line-clamp-1 sm:line-clamp-2 mt-0.5">
               {liveTranscript
                 ? `🎙️ ${liveTranscript}`
                 : speakerNames.length > 0
@@ -562,7 +561,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 shrink-0">
           {audioBlocked && onUnlockAudio && (
             <button
               type="button"
@@ -576,7 +575,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             onClick={() => setTtsEnabled(!ttsEnabled)}
-            className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
+            className={`hidden sm:flex px-2.5 py-1.5 rounded-xl text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
               ttsEnabled
                 ? 'bg-sky-900/80 border-sky-400 text-sky-100'
                 : 'bg-wood-900 border-wood-border text-parchment-muted'
@@ -590,7 +589,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             type="button"
             disabled={isQuickSpeechDisabled}
             onClick={handlePushToSpeak}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 ${
+            className={`hidden sm:flex px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 ${
               isQuickSpeechDisabled
                 ? 'bg-wood-800 border-wood-border text-parchment-muted opacity-50 cursor-not-allowed'
                 : !isUserAlive
@@ -610,7 +609,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md ${
+            className={`px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md ${
               isNightMuted
                 ? 'bg-wood-800 text-parchment-muted opacity-50 cursor-not-allowed'
                 : !isUserAlive
@@ -629,7 +628,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               </>
             ) : (
               <>
-                <MicOff className="w-3.5 h-3.5" />
+                <Mic className="w-3.5 h-3.5" />
                 <span>{isUserAlive ? vt.micOffBtn : vt.ghostMicOffBtn}</span>
               </>
             )}

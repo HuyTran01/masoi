@@ -10,7 +10,8 @@ import { UITranslationSchema } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, ChevronDown, ChevronUp, ChevronsLeft, ChevronsRight, Crown, MessageSquare, Mic, Shield, Smartphone, SmilePlus } from 'lucide-react';
+import { BookMarked, ChevronDown, ChevronUp, ChevronsLeft, ChevronsRight, Crosshair, Crown, Flame, Ghost, Heart, MessageSquare, Mic, MicOff, Shield, Smartphone, SmilePlus } from 'lucide-react';
+import { RoleEmblem } from './icons/RoleEmblems';
 
 export interface BottomSeatDockProps {
   activeDrawer: DrawerTool;
@@ -116,12 +117,12 @@ export function BottomSeatDock({
               onClick={() => setIsDockCollapsed(!isDockCollapsed)}
               aria-label={isDockCollapsed ? t.expandDock : t.collapseDock}
               title={isDockCollapsed ? t.expandDock : t.collapseDock}
-              className="h-5 min-h-[20px] px-4 rounded-t-lg bg-[#1e140d]/90 border-t border-x border-[#6a4a2f]/70 text-[#f2be6b] flex items-center justify-center cursor-pointer"
+              className="relative h-6 min-h-[24px] px-10 sm:px-4 rounded-t-lg before:content-[''] before:absolute before:-top-3 before:-inset-x-3 before:bottom-0 bg-[#1e140d]/90 border-t border-x border-[#6a4a2f]/70 text-[#f2be6b] flex items-center justify-center cursor-pointer"
             >
               {isDockCollapsed && !showOnboardingTour ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-4 h-4" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-4 h-4" />
               )}
             </button>
 
@@ -177,15 +178,15 @@ export function BottomSeatDock({
                   <div className="flex flex-wrap items-center gap-1 text-xs min-w-0 pb-0.5">
                     {/* Cupid Lover Partner Badge (for Lovers OR Cupid's linked pair) */}
                     {me.loverId ? (
-                      <span className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap max-w-[42vw] sm:max-w-none truncate">
-                        💘 {players.find((p) => p.id === me.loverId)?.name || t.loverLabel}
+                      <span className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap max-w-[42vw] sm:max-w-none truncate inline-flex items-center gap-1">
+                        <Heart className="w-3 h-3 fill-current shrink-0" /> {players.find((p) => p.id === me.loverId)?.name || t.loverLabel}
                       </span>
                     ) : me.roleId === 'cupid' && cupidLovers?.[0] && cupidLovers?.[1] ? (
                       <span
                         data-testid="cupid-linked-pair-badge"
                         className="px-1.5 py-0.5 rounded-lg bg-pink-950 border border-pink-500/60 text-pink-200 font-bold text-[10px] whitespace-nowrap"
                       >
-                        💘 {players.find((p) => p.id === cupidLovers[0])?.name || '?'} &amp;{' '}
+                        <Heart className="w-3 h-3 fill-current inline -mt-0.5 mr-1" />{players.find((p) => p.id === cupidLovers[0])?.name || '?'} &amp;{' '}
                         {players.find((p) => p.id === cupidLovers[1])?.name || '?'}
                       </span>
                     ) : null}
@@ -206,10 +207,12 @@ export function BottomSeatDock({
                     ? players.findIndex((pl) => pl.id === selectedTargetId)
                     : -1;
                   const selectedSeatPlayer = selectedSeatIdx >= 0 ? players[selectedSeatIdx] : null;
+                  // Night target hints use only what this client already knows (own role, own pack, alive flags).
+                  const isMyNightPick = phase === 'night' && me.isAlive && isPlayerAwakeAtNight;
                   return (
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
                 {/* Player Seat Strip (Uncrushed Portrait Medallions: 1-row <=10p, balanced 2-row grid >=11p on sm+, crisp 64px horizontal scroll on phones) */}
-                <div className="relative order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0">
+                <div className="relative order-2 sm:order-1 basis-full sm:basis-0 flex-1 min-w-0 max-sm:px-7">
                 <div
                   ref={seatStripRef}
                   onScroll={updateSeatStripHint}
@@ -280,6 +283,14 @@ export function BottomSeatDock({
                       (phase === 'night' && p.id === me.id && currentNightStep?.key === 'seer') ||
                       isPropInvalidTarget;
 
+                    const isWolfStep = currentNightStep?.key === 'werewolf';
+                    const isNightInvalid =
+                      isMyNightPick &&
+                      (!p.isAlive ||
+                        (isWolfStep && isMyWolfPackmate) ||
+                        (p.id === me.id && ['werewolf', 'seer', 'hunter'].includes(currentNightStep?.key ?? '')));
+                    const isNightInvite = isMyNightPick && !isNightInvalid && !isVoteLockedOut && !isBodyguardRepeatTarget && !isSelected;
+
                     const seatTooltip = [
                       `#${idx + 1} ${p.name}`,
                       isBodyguardRepeatTarget
@@ -330,16 +341,16 @@ export function BottomSeatDock({
                         className="px-1 h-4 rounded-full bg-slate-800 border border-slate-500 text-slate-200 text-[8px] font-extrabold flex items-center justify-center leading-none whitespace-nowrap"
                         title={t.nightLabel}
                       >
-                        🛡️
+                        <Shield className="w-2.5 h-2.5" />
                       </span>
                     ) : isLoverIndicator || (isCupidSelectingNight1 && isSelected) ? (
-                      <span className="w-4 h-4 rounded-full bg-[#2f1021] border border-pink-400/70 text-[9px] flex items-center justify-center leading-none" title={t.loverLabel}>💘</span>
+                      <span className="w-4 h-4 rounded-full bg-[#2f1021] border border-pink-400/70 text-[9px] flex items-center justify-center leading-none" title={t.loverLabel}><Heart className="w-2.5 h-2.5 text-pink-300 fill-current" /></span>
                     ) : isMyWolfPackmate ? (
-                      <span className="w-4 h-4 rounded-full bg-[#2e1010] border border-rose-500/70 text-[9px] flex items-center justify-center leading-none" title={t.wolfAllyLabel}>🐺</span>
+                      <span className="w-4 h-4 rounded-full bg-[#2e1010] border border-rose-500/70 text-[9px] flex items-center justify-center leading-none" title={t.wolfAllyLabel}><RoleEmblem roleId="werewolf" className="w-2.5 h-2.5 text-rose-300" /></span>
                     ) : isMyDoppelModel ? (
-                      <span className="w-4 h-4 rounded-full bg-[#291130] border border-fuchsia-400/70 text-[9px] flex items-center justify-center leading-none" title={t.doppelModelLabel}>🪞</span>
+                      <span className="w-4 h-4 rounded-full bg-[#291130] border border-fuchsia-400/70 text-[9px] flex items-center justify-center leading-none" title={t.doppelModelLabel}><RoleEmblem roleId="doppelganger" className="w-2.5 h-2.5 text-fuchsia-300" /></span>
                     ) : effectiveTrust === 'wolf_lock' ? (
-                      <span className="w-4 h-4 rounded-full bg-rose-700 border border-rose-300/70 text-[8px] flex items-center justify-center leading-none" title={t.suspectLabel}>🐺</span>
+                      <span className="w-4 h-4 rounded-full bg-rose-700 border border-rose-300/70 text-[8px] flex items-center justify-center leading-none" title={t.suspectLabel}><RoleEmblem roleId="werewolf" className="w-2.5 h-2.5 text-white" /></span>
                     ) : effectiveTrust === 'suspicious' ? (
                       <span className="w-4 h-4 rounded-full bg-amber-600 border border-amber-200/70 text-white text-[9px] font-black flex items-center justify-center leading-none" title={t.suspectLabel}>?</span>
                     ) : effectiveTrust === 'trusted' ? (
@@ -367,8 +378,10 @@ export function BottomSeatDock({
                         } relative px-1 py-1 rounded-xl border transition-all flex flex-col items-center justify-center gap-1 ${
                           isVoteLockedOut || isBodyguardRepeatTarget
                             ? 'opacity-45 cursor-not-allowed'
+                            : isNightInvalid
+                            ? 'opacity-50 cursor-pointer'
                             : 'cursor-pointer'
-                        } ${
+                        } ${isNightInvite ? 'ring-1 ring-[#f2b84b]/70 !border-[#f2b84b]/80 shadow-[0_0_10px_rgba(242,184,75,0.35)]' : ''} ${
                           !p.isAlive
                             ? 'bg-[#171310]/70 border-cyan-900/45 text-cyan-300/75'
                             : isBodyguardRepeatTarget
@@ -387,7 +400,7 @@ export function BottomSeatDock({
                         {/* Top Circular Avatar Medallion */}
                         <div className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center shrink-0 ${medallionRingCls}`}>
                           <span className="text-sm sm:text-base leading-none select-none">
-                            {p.isAlive ? p.avatar : '👻'}
+                            {p.isAlive ? p.avatar : <Ghost className="w-4 h-4 text-cyan-300" />}
                           </span>
                           {/* Seat Number Pill */}
                           <span className="absolute -top-1 -left-1.5 px-1 min-w-[17px] h-[15px] rounded-full bg-[#1a110a] border border-[#7c5836] text-[9px] font-mono font-extrabold text-[#f5c879] flex items-center justify-center leading-none whitespace-nowrap">
@@ -439,7 +452,7 @@ export function BottomSeatDock({
                     onClick={() => scrollSeatStrip(-1)}
                     aria-label={lang === 'vi' ? 'Xem người chơi trước' : 'Previous players'}
                     title={lang === 'vi' ? 'Xem người chơi trước' : 'Previous players'}
-                    className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 min-h-[24px] rounded-full bg-[#1a110a]/85 border border-[#6a4a2f]/70 flex items-center justify-center text-[#f5c879] opacity-75 hover:opacity-100 cursor-pointer shadow"
+                    className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-7 h-9 min-h-[36px] rounded-full bg-[#1a110a]/85 border border-[#6a4a2f]/70 flex items-center justify-center text-[#f5c879] opacity-75 hover:opacity-100 cursor-pointer shadow"
                   >
                     <ChevronsLeft className="w-3.5 h-3.5" />
                   </button>
@@ -452,7 +465,7 @@ export function BottomSeatDock({
                     onClick={() => scrollSeatStrip(1)}
                     aria-label={lang === 'vi' ? 'Xem thêm người chơi' : 'More players'}
                     title={lang === 'vi' ? 'Xem thêm người chơi' : 'More players'}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 min-h-[24px] rounded-full bg-[#1a110a]/85 border border-[#6a4a2f]/70 flex items-center justify-center text-[#f5c879] opacity-75 hover:opacity-100 cursor-pointer shadow animate-pulse"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-7 h-9 min-h-[36px] rounded-full bg-[#1a110a]/85 border border-[#6a4a2f]/70 flex items-center justify-center text-[#f5c879] opacity-75 hover:opacity-100 cursor-pointer shadow animate-pulse"
                   >
                     <ChevronsRight className="w-3.5 h-3.5" />
                   </button>
@@ -461,10 +474,10 @@ export function BottomSeatDock({
                 <div className="sm:hidden order-1 min-w-0 flex-1 flex items-center gap-1 px-1 text-[11px] font-bold truncate">
                   {selectedSeatPlayer ? (
                     <span className="truncate text-[#fde7c3]">
-                      🎯 #{selectedSeatIdx + 1} {selectedSeatPlayer.name}
+                      <Crosshair className="w-3 h-3 inline -mt-0.5 mr-1" />#{selectedSeatIdx + 1} {selectedSeatPlayer.name}
                     </span>
                   ) : phase === 'day_voting' && selectedTargetId === CAMPFIRE_ABSTAIN_ID ? (
-                    <span className="truncate text-[#fde7c3]">🔥 {t.abstainShort}</span>
+                    <span className="truncate text-[#fde7c3]"><Flame className="w-3 h-3 inline -mt-0.5 mr-1" />{t.abstainShort}</span>
                   ) : (
                     <span className="truncate text-[#f5c879]">{myRole.name[lang]}</span>
                   )}
@@ -505,30 +518,48 @@ export function BottomSeatDock({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      data-testid="toggle-voice-popover-btn"
-                      aria-label={
-                        !me.isAlive
-                          ? lang === 'vi'
-                            ? 'Kênh Voice Hồn Ma'
-                            : 'Ghost Voice Channel'
-                          : t.voiceBtn
-                      }
-                      onClick={() => toggleToolPopoverPanel('voice')}
-                      className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
-                        !me.isAlive
-                          ? activeToolPopover === 'voice' || isMicOn
-                            ? 'bg-cyan-700 border-cyan-300 text-white'
-                            : 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c]'
-                          : activeToolPopover === 'voice' ||
-                            (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId))
-                          ? 'bg-emerald-700 border-emerald-400 text-white'
-                          : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e]'
-                      }`}
-                    >
-                      <Mic className="w-4 h-4" />
-                    </button>
+                    {(() => {
+                      // Single mic control (one source of truth: App isMicOn via handleToggleMicSafe).
+                      const locked = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
+                      const on = isMicOn && !locked;
+                      const isWolfNight = me.isAlive && phase === 'night' && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup');
+                      const channel = !me.isAlive ? 'ghost' : isWolfNight ? 'wolf' : 'living';
+                      const label = locked
+                        ? lang === 'vi' ? 'Ban đêm tắt Mic người sống' : 'Living mic locked at night'
+                        : !me.isAlive
+                        ? lang === 'vi' ? 'Kênh Voice Hồn Ma (Riêng)' : 'Private Ghost Voice Channel'
+                        : isWolfNight
+                        ? lang === 'vi' ? 'Kênh Voice Bầy Sói (Riêng)' : 'Private Wolf Pack voice'
+                        : t.toggleMic;
+                      return (
+                        <button
+                          type="button"
+                          data-testid="hud-mic-toggle-btn"
+                          data-voice-channel={channel}
+                          aria-pressed={on}
+                          disabled={locked}
+                          aria-label={label}
+                          title={label}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            if (!locked) handleToggleMicSafe();
+                          }}
+                          className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 shrink-0 ${
+                            locked
+                              ? 'bg-[#1c130c] border-[#5c4028] text-[#a38b70] cursor-not-allowed'
+                              : on
+                              ? !me.isAlive
+                                ? 'bg-cyan-500 border-cyan-200 text-slate-950 cursor-pointer'
+                                : 'bg-emerald-700 border-emerald-400 text-white cursor-pointer'
+                              : !me.isAlive
+                              ? 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c] cursor-pointer'
+                              : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e] cursor-pointer'
+                          }`}
+                        >
+                          {locked ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                        </button>
+                      );
+                    })()}
 
                     <button
                       type="button"

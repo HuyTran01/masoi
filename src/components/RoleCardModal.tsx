@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, X, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, X, Sparkles, Compass, Layers } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
+import { RoleEmblem } from './icons/RoleEmblems';
 
 interface RoleCardModalProps {
   roleId: RoleId;
@@ -55,7 +56,7 @@ const ROLE_CARD_TEXT: Record<
     hideBtn: 'Úp Thẻ Bảo Mật',
     enterBtn: 'Vào Trận Ngay',
     closeCardBtn: 'Đóng Thẻ Bài',
-    tourBtn: '🧭 Hướng dẫn 5 bước',
+    tourBtn: 'Hướng dẫn 5 bước',
   },
   en: {
     headerBadge: '3D Secret Role Card',
@@ -75,7 +76,7 @@ const ROLE_CARD_TEXT: Record<
     hideBtn: 'Hide Card',
     enterBtn: 'Enter Match',
     closeCardBtn: 'Close Card',
-    tourBtn: '🧭 5-Step Guide',
+    tourBtn: '5-Step Guide',
   },
 };
 
@@ -104,12 +105,12 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
     setIsRevealed(!isRevealed);
   };
 
-  const factionColor =
+  const aura =
     role.faction === 'werewolf'
-      ? 'text-red-300 border-red-700 bg-red-950'
+      ? { ring: 'border-red-700/70', glow: 'shadow-[0_0_48px_8px_rgba(185,28,28,0.45)]', emblem: 'text-red-400 border-red-600/70 bg-red-950/60', chip: 'text-red-300 border-red-700 bg-red-950/70', wash: 'from-red-950/70' }
       : role.faction === 'neutral'
-      ? 'text-amber-300 border-amber-700 bg-amber-950'
-      : 'text-sky-300 border-sky-700 bg-sky-950';
+      ? { ring: 'border-purple-600/70', glow: 'shadow-[0_0_48px_8px_rgba(147,51,234,0.4)]', emblem: 'text-purple-300 border-purple-500/70 bg-purple-950/60', chip: 'text-purple-300 border-purple-700 bg-purple-950/70', wash: 'from-purple-950/70' }
+      : { ring: 'border-amber-500/70', glow: 'shadow-[0_0_48px_8px_rgba(245,158,11,0.35)]', emblem: 'text-amber-300 border-amber-500/70 bg-amber-950/50', chip: 'text-amber-300 border-amber-700 bg-amber-950/70', wash: 'from-amber-950/60' };
 
   const factionLabel =
     role.faction === 'werewolf'
@@ -118,33 +119,6 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       ? ct.factionNeutral
       : ct.factionVillager;
 
-  const roleEmoji =
-    role.id === 'werewolf'
-      ? '🐺'
-      : role.id === 'seer'
-      ? '🔮'
-      : role.id === 'bodyguard'
-      ? '🛡️'
-      : role.id === 'witch'
-      ? '🧪'
-      : role.id === 'hunter'
-      ? '🎯'
-      : role.id === 'cupid'
-      ? '💘'
-      : role.id === 'tanner'
-      ? '🎭'
-      : role.id === 'wolf_pup'
-      ? '🔥'
-      : role.id === 'elder'
-      ? '👑'
-      : role.id === 'cursed'
-      ? '🌓'
-      : role.id === 'traitor'
-      ? '🗡️'
-      : role.id === 'doppelganger'
-      ? '🪞'
-      : '🧑‍🌾';
-
   return (
     <div
       role="dialog"
@@ -152,65 +126,48 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       aria-labelledby="role-card-modal-title"
       data-testid="role-card-modal"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto"
-      style={{ backgroundColor: 'rgba(5, 8, 17, 0.88)' }}
+      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto bg-[#0a0705]/92"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative m-auto w-full max-w-md bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-5 shadow-2xl text-slate-100"
+      <button
+        type="button"
+        onClick={onClose}
+        className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-wood-800/90 hover:bg-wood-700 border border-wood-border text-parchment-200 hover:text-white transition-colors cursor-pointer z-10"
+        aria-label={ct.closeAria}
       >
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-          aria-label={ct.closeAria}
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <X className="w-5 h-5" />
+      </button>
 
-        <div className="text-center mb-4">
-          <span className="text-[11px] font-mono uppercase tracking-widest text-amber-400">
-            {ct.headerBadge}
-          </span>
-          <h3
-            id="role-card-modal-title"
-            className="text-xl font-extrabold text-amber-100 tracking-wide mt-0.5"
-          >
+      <div onClick={(e) => e.stopPropagation()} className="m-auto w-full max-w-sm flex flex-col items-center gap-4 text-parchment-100">
+        <div className="text-center">
+          <span className="text-[11px] font-mono uppercase tracking-widest text-gold-400">{ct.headerBadge}</span>
+          <h3 id="role-card-modal-title" className="text-xl font-extrabold text-parchment-100 tracking-wide mt-0.5">
             {playerName}
           </h3>
-          <div className="flex items-center justify-center gap-2 mt-1">
-            <span
-              className={`text-[11px] font-bold px-2.5 py-0.5 rounded border ${
-                isAlive
-                  ? 'border-emerald-700 bg-emerald-950 text-emerald-300'
-                  : 'border-rose-800 bg-rose-950 text-rose-300'
-              }`}
-            >
-              {isAlive ? ct.alive : ct.dead}
+          {!isAlive && (
+            <span className="inline-block mt-1 text-[11px] font-bold px-2.5 py-0.5 rounded border border-rose-800 bg-rose-950 text-rose-300">
+              {ct.dead}
             </span>
-          </div>
+          )}
         </div>
 
-        {/* 3D Tarot Card Container (Keyboard-safe button controls inside, no nested clickable div) */}
-        <div className="mx-auto w-full max-w-[320px] min-h-[380px] rounded-2xl border-2 border-amber-500/50 bg-[#090d18] shadow-2xl flex flex-col items-center justify-center p-6 text-center">
+        {/* Tarot card: one frame, faction aura */}
+        <div
+          className={`relative w-full max-w-[300px] min-h-[400px] rounded-[1.75rem] border-2 ${aura.ring} ${aura.glow} bg-gradient-to-b ${aura.wash} to-wood-950 flex flex-col items-center justify-center p-6 text-center`}
+        >
+          <div className="absolute inset-2 rounded-[1.25rem] border border-white/10 pointer-events-none" />
           {!isRevealed ? (
             <div className="flex flex-col items-center justify-center space-y-4 py-8">
-              <div className="w-24 h-24 rounded-full bg-slate-900 border-2 border-amber-500/60 flex items-center justify-center shadow-lg">
-                <span className="text-5xl select-none">🃏</span>
+              <div className="w-24 h-24 rounded-full bg-wood-900 border-2 border-gold-400/60 flex items-center justify-center shadow-lg text-gold-400">
+                <Layers className="w-10 h-10" />
               </div>
               <div>
-                <h4 className="font-bold text-lg text-amber-200 tracking-widest uppercase">
-                  {ct.sealTitle}
-                </h4>
-                <p className="text-xs text-slate-400 mt-1 max-w-[220px]">
-                  {ct.sealDesc}
-                </p>
+                <h4 className="font-bold text-lg text-parchment-100 tracking-widest uppercase">{ct.sealTitle}</h4>
+                <p className="text-xs text-parchment-200 mt-1 max-w-[220px]">{ct.sealDesc}</p>
               </div>
               <button
                 type="button"
                 onClick={handleToggleReveal}
-                className="mt-2 px-5 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold shadow-lg flex items-center gap-2 cursor-pointer"
+                className="mt-2 px-5 min-h-[44px] rounded-xl bg-ember-600 hover:bg-ember-500 text-white text-xs font-bold shadow-lg flex items-center gap-2 cursor-pointer"
               >
                 <Eye className="w-4 h-4" />
                 {ct.revealBtn}
@@ -218,60 +175,52 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
             </div>
           ) : (
             <div className="w-full flex flex-col items-center">
-              <div className="w-20 h-20 rounded-2xl bg-slate-900 border-2 border-amber-500/60 flex items-center justify-center shadow-lg mb-3">
-                <span className="text-4xl select-none">{roleEmoji}</span>
+              <div className={`w-24 h-24 rounded-full border-2 flex items-center justify-center mb-3 ${aura.emblem}`}>
+                <RoleEmblem roleId={role.id} className="w-14 h-14" strokeWidth={1.5} />
               </div>
-
-              <h4 className="font-extrabold text-2xl text-amber-100 tracking-wide">
-                {role.name[lang] || role.name.vi}
-              </h4>
-
-              <div className={`mt-1.5 px-3 py-0.5 rounded text-xs font-bold border ${factionColor}`}>
-                {factionLabel}
-              </div>
-
-              <span className="mt-1 text-[11px] font-semibold text-slate-400">
+              <h4 className="font-extrabold text-2xl text-parchment-100 tracking-wide">{role.name[lang] || role.name.vi}</h4>
+              <div className={`mt-1.5 px-3 py-0.5 rounded text-xs font-bold border ${aura.chip}`}>{factionLabel}</div>
+              <span className="mt-1 text-[11px] font-semibold text-parchment-muted">
                 {role.wakeOrder === 0
                   ? ct.wakePassive
                   : roleId === 'cupid' || roleId === 'doppelganger'
                   ? ct.wakeNight1Only
                   : ct.wakeEveryNight}
               </span>
-
-              <p className="mt-3 text-xs text-slate-200 leading-relaxed text-center px-1 text-balance">
+              <p className="mt-3 text-xs text-parchment-100 leading-relaxed px-1 text-balance">
                 {role.description[lang] || role.description.vi}
               </p>
-
-              {/* Newbie Guide Box */}
-              <div className="mt-4 w-full bg-[#111827] border border-amber-700/40 rounded-xl p-3 text-left">
-                <div className="flex items-center gap-1.5 text-amber-300 font-bold text-xs mb-1">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <div className="mt-4 w-full bg-black/30 border border-wood-border rounded-xl p-3 text-left">
+                <div className="flex items-center gap-1.5 text-gold-400 font-bold text-xs mb-1">
+                  <Sparkles className="w-3.5 h-3.5" />
                   <span>{ct.tipsTitle}</span>
                 </div>
-                <p className="text-[11px] text-slate-300 leading-normal">
-                  {role.guideForNewbie[lang] || role.guideForNewbie.vi}
-                </p>
+                <p className="text-[11px] text-parchment-200 leading-normal">{role.guideForNewbie[lang] || role.guideForNewbie.vi}</p>
               </div>
+            </div>
+          )}
+        </div>
 
-              <div className="mt-4 flex items-center gap-2 w-full">
-                <button
-                  type="button"
-                  onClick={handleToggleReveal}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                  {ct.hideBtn}
-                </button>
-                <button
-                  type="button"
-                  data-testid="role-card-enter-match-btn"
-                  onClick={onClose}
-                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer"
-                >
-                  {isMidMatch ? ct.closeCardBtn : ct.enterBtn}
-                </button>
-              </div>
-
+        {/* Actions live outside the card */}
+        {isRevealed && (
+          <div className="w-full max-w-[300px] flex flex-col items-center gap-1">
+            <button
+              type="button"
+              data-testid="role-card-enter-match-btn"
+              onClick={onClose}
+              className="w-full min-h-[48px] rounded-xl bg-ember-500 hover:bg-ember-600 text-white text-sm font-extrabold shadow-lg cursor-pointer"
+            >
+              {isMidMatch ? ct.closeCardBtn : ct.enterBtn}
+            </button>
+            <div className="flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={handleToggleReveal}
+                className="min-h-[44px] px-2 text-xs font-semibold text-parchment-200 hover:text-white flex items-center gap-1.5 cursor-pointer"
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                {ct.hideBtn}
+              </button>
               {isFirstVisit && onStartTour && (
                 <button
                   type="button"
@@ -280,14 +229,15 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
                     sound.playCardFlip();
                     onStartTour();
                   }}
-                  className="mt-2.5 w-full py-2 rounded-xl bg-sky-950/90 hover:bg-sky-900 border border-sky-500/60 text-sky-200 text-xs font-bold cursor-pointer"
+                  className="min-h-[44px] px-2 text-xs font-semibold text-parchment-200 hover:text-white underline underline-offset-4 flex items-center gap-1.5 cursor-pointer"
                 >
+                  <Compass className="w-3.5 h-3.5" />
                   {ct.tourBtn}
                 </button>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

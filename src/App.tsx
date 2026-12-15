@@ -5684,10 +5684,10 @@ export default function App() {
     return (
       <div
         data-testid={isHostShell ? 'gm-host-standalone-shell' : 'gm-player-standalone-shell'}
-        className="min-h-dvh w-screen overflow-y-auto bg-[#070a14] text-slate-100 flex flex-col"
+        className="min-h-dvh w-screen overflow-y-auto bg-wood-950 text-parchment-100 flex flex-col"
       >
         {/* Minimal Real-Life Companion Header */}
-        <header className="sticky top-0 z-30 bg-[#090d18]/95 border-b border-amber-600/35 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <header className="sticky top-0 z-30 bg-wood-900/95 border-b border-wood-border px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 shrink-0">
               {isHostShell ? <Shield className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
@@ -5696,7 +5696,7 @@ export default function App() {
               <div className="text-xs sm:text-sm font-black text-amber-200 truncate">
                 {isHostShell ? t.gmHostShellTitle : t.gmPlayerShellTitle}
               </div>
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-[10px] text-parchment-muted truncate">
                 {isHostShell ? t.gmHostShellSubtitle : t.gmPlayerShellSubtitle}
               </div>
             </div>
@@ -5710,7 +5710,7 @@ export default function App() {
               onClick={() =>
                 setActiveDrawer(activeDrawer === 'encyclopedia' ? 'none' : 'encyclopedia')
               }
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-emerald-300 flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-emerald-300 flex items-center gap-1 cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.rulesShort}</span>
@@ -5724,10 +5724,10 @@ export default function App() {
                 setIsMuted(m);
               }}
               aria-label={t.toggleSound}
-              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer"
+              className="p-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 cursor-pointer"
             >
               {isMuted ? (
-                <VolumeX className="w-4 h-4 text-slate-400" />
+                <VolumeX className="w-4 h-4 text-parchment-muted" />
               ) : (
                 <Volume2 className="w-4 h-4 text-emerald-400" />
               )}
@@ -5737,7 +5737,7 @@ export default function App() {
               value={lang}
               onChange={(e) => handleChangeLanguage(e.target.value as Language)}
               aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-              className="bg-slate-900 border border-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 text-amber-100 cursor-pointer"
+              className="bg-wood-800 border border-wood-border text-xs font-bold rounded-lg px-2 py-1.5 text-amber-100 cursor-pointer"
             >
               <option value="vi">🇻🇳 VI</option>
               <option value="en">🇬🇧 EN</option>
@@ -5765,7 +5765,7 @@ export default function App() {
                   // ignore
                 }
               }}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-100 flex items-center gap-1 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>{t.homeBtn}</span>
@@ -5815,14 +5815,14 @@ export default function App() {
               onClick={(e) => e.stopPropagation()}
               className="relative w-full max-w-4xl max-h-[86dvh] bg-[#0b101e] border-2 border-amber-600/50 rounded-2xl p-4 sm:p-5 overflow-y-auto shadow-2xl"
             >
-              <div className="sticky top-0 z-20 bg-[#0b101e]/95 -mx-4 sm:-mx-5 px-4 sm:px-5 pt-1 flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+              <div className="sticky top-0 z-20 bg-wood-900/95 -mx-4 sm:-mx-5 px-4 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4">
                 <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold">
                   {t.drawerRulesTitle}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveDrawer('none')}
-                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                   <span>{t.closeEsc}<span className="hidden [@media(pointer:fine)]:inline"> [Esc]</span></span>
@@ -6248,12 +6248,10 @@ export default function App() {
             mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}
             cameraPreset={cameraPreset}
             freeLook360={freeLook360}
-            isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
             isDead={!me.isAlive && !nightDeathCinematic}
             isMuted={isMuted}
             onOpenRoleCard={openRoleCardModal}
             onCycleCameraPreset={handleCycleCameraPreset}
-            onToggleMic={handleToggleMicSafe}
             onToggleMute={() => {
               const m = sound.toggleMute();
               setIsMuted(m);

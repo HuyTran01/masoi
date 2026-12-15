@@ -1,5 +1,6 @@
 import React from 'react';
-import { CheckCircle2, EyeOff, FastForward, FlaskConical } from 'lucide-react';
+import { Ban, Crosshair, CheckCircle2, EyeOff, FastForward, FlaskConical, Moon } from 'lucide-react';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { GhostNightSpectatorView, Language, Player, RoleDefinition } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
@@ -172,7 +173,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 text-[10px] font-mono font-bold text-cyan-200 whitespace-nowrap">
-              🌙 {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
+              <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
             </span>
             {canAdvanceBotStep && (
               <button
@@ -190,15 +191,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="px-2 py-0.5 rounded-lg bg-[#271b12] border border-[#e89c3e]/70 text-[#fde7c3] font-extrabold shrink-0">
-            {({
-              doppelganger: '🎭',
-              cupid: '💘',
-              bodyguard: '🛡️',
-              hunter: '🎯',
-              werewolf: '🐺',
-              witch: '🧪',
-              seer: '🔮',
-            }[currentNightStep.key] || '🌙')}{' '}
+            <RoleEmblem roleId={currentNightStep.roleId} className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />
             {ROLES[currentNightStep.roleId].name[lang]}
           </span>
           {resolvedWakingActors.length > 0 ? (
@@ -255,7 +248,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl agrou-wood-panel text-[10px] sm:text-xs font-bold text-[#f6ebd8] max-w-[94vw]"
       >
         <span className="text-[#f5b82e] font-extrabold whitespace-nowrap">
-          🌙 {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}:
+          <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}:
         </span>
         <span className="truncate font-extrabold text-[#fff8ed]">
           {ROLES[currentNightStep.roleId].name[lang]}
@@ -387,20 +380,26 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
             data-testid="role-console-confirm-btn"
             disabled={isOnlineWaitingConfirm || isCupidIncomplete || isSeerAwaitingInspect}
             onClick={onConfirmNightAction}
-            className={`px-2.5 py-1 rounded-xl border font-extrabold text-[11px] sm:text-xs flex items-center gap-1 shadow ${
+            className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1 rounded-xl border font-extrabold text-[11px] sm:text-xs flex items-center gap-1.5 ${
               isOnlineWaitingConfirm
                 ? 'bg-[#1c3621] border-[#6ee7b7]/60 text-[#bbf7d0] cursor-default'
                 : isCupidIncomplete || isSeerAwaitingInspect
                 ? 'bg-[#3a2819] border-[#785334] text-[#d6bfa2] opacity-80 cursor-not-allowed'
-                : 'bg-[#2f7d4d] hover:bg-[#38945b] border-[#86efac]/70 text-white cursor-pointer'
+                : hasSelectedAction
+                ? 'bg-ember-600 hover:bg-ember-500 border-[#fbc266]/80 text-white shadow cursor-pointer'
+                : 'bg-wood-900 hover:bg-wood-800 border-wood-border text-parchment-200 cursor-pointer'
             }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            {hasSelectedAction || isOnlineWaitingConfirm ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Ban className="w-3.5 h-3.5 shrink-0" />
+            )}
             <span>
               {isOnlineWaitingConfirm
                 ? t.confirmedWaiting
                 : isCupidIncomplete
-                ? `💘 ${t.loverLabel} (${cupidDistinctCount}/2)`
+                ? `${t.loverLabel} (${cupidDistinctCount}/2)`
                 : hasSelectedAction
                 ? t.confirmAndEndNight
                 : t.skipNightBtn}
@@ -434,14 +433,14 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           data-testid="role-console-wolf-pack-picks"
           className="px-2.5 py-1 rounded-lg bg-[#3b1518] border border-rose-500/60 text-rose-200 text-[11px] font-bold"
         >
-          🐺 {t.packmatesPicked} {packmatePickLabels.join(' · ')}
+          <RoleEmblem roleId="werewolf" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{t.packmatesPicked} {packmatePickLabels.join(' · ')}
         </div>
       )}
 
       {/* Clear 1-Line Instruction (hidden once the seer result is on screen) */}
       {!seerInspectResult && (
         <p
-          className="text-[11px] text-[#e6d5b8] leading-snug line-clamp-2"
+          className="text-[11px] text-[#e6d5b8] leading-snug line-clamp-2 text-balance"
           title={currentNightStep.playerInstruction[lang]}
         >
           {currentNightStep.playerInstruction[lang]}
@@ -452,7 +451,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
       {me.roleId === 'hunter' && currentNightStep.key === 'hunter' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#2a1911] border border-amber-500/60">
           <span className="text-[11px] font-bold text-[#fde7c3]">
-            🎯{' '}
+            <Crosshair className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />
             {selectedTargetId
               ? `${t.selectedPrefix} ${players.find((p) => p.id === selectedTargetId)?.name || ''}`
               : t.hunterNoMarkStatus}
@@ -469,7 +468,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                   : 'bg-[#1b120b] hover:bg-[#312115] border-[#f5b82e]/80 text-[#fde7c3]'
               }`}
             >
-              🚫 {t.hunterNoMarkBtn}
+              <Ban className="w-3 h-3 inline -mt-0.5 mr-1" />{t.hunterNoMarkBtn}
             </button>
           )}
         </div>
@@ -484,7 +483,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 ? t.witchHealDepletedDesc
                 : dyingVictimPlayers.length === 0
                 ? t.witchNoFatalVictim
-                : `🐺 ${t.bittenPrefix} ${dyingVictimPlayers.map((v) => v.name).join(' & ')}`}
+                : `${t.bittenPrefix} ${dyingVictimPlayers.map((v) => v.name).join(' & ')}`}
             </span>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -551,7 +550,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
               {me.hasUsedPower
                 ? t.poisonSealed
                 : me.hasUsedPoison
-                ? `🧪 ${t.witchOutPoison}`
+                ? t.witchOutPoison
                 : t.poisonReady}
             </span>
             {!isPoisonUnavailable && (
@@ -574,7 +573,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           data-testid="role-console-seer-result"
           className="px-2.5 py-1.5 rounded-lg bg-[#382147] border border-[#c084fc] text-[#f3e8ff] text-xs font-extrabold"
         >
-          🔮 {seerInspectResult}
+          <RoleEmblem roleId="seer" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{seerInspectResult}
         </div>
       ) : me.roleId === 'seer' && currentNightStep.key === 'seer' && selectedTargetId && onConfirmSeerInspect ? (
         <div
@@ -582,7 +581,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#2c193a] border border-[#c084fc]/80"
         >
           <span className="text-xs font-bold text-[#f3e8ff]">
-            🔮 {t.seerTargetPending}{' '}
+            <RoleEmblem roleId="seer" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{t.seerTargetPending}{' '}
             <strong className="text-[#fde047]">
               {players.find((p) => p.id === selectedTargetId)?.name || ''}
             </strong>
@@ -598,19 +597,28 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 : 'bg-[#9333ea] hover:bg-[#a855f7] border-[#e9d5ff]/70 cursor-pointer'
             }`}
           >
-            🔮 {isSeerInspectPending ? `${t.seerConfirmBtn}...` : t.seerConfirmBtn}
+            {isSeerInspectPending ? `${t.seerConfirmBtn}...` : t.seerConfirmBtn}
           </button>
         </div>
       ) : (
-        selectedSummary && (
-          <div
-            aria-live="polite"
-            data-testid="role-console-selected-status"
-            className="px-2.5 py-1 rounded-lg bg-[#422614] border border-[#e89c3e] text-[#fef3c7] text-[11px] font-bold"
-          >
-            🎯 {t.selectedPrefix} {selectedSummary}
-          </div>
-        )
+        <div
+          aria-live="polite"
+          data-testid="role-console-selected-status"
+          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 ${
+            selectedSummary
+              ? 'bg-[#422614] border-[#e89c3e] text-[#fef3c7]'
+              : 'bg-wood-900/70 border-wood-border text-parchment-muted'
+          }`}
+        >
+          <Crosshair className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {selectedSummary
+              ? `${t.selectedPrefix} ${selectedSummary}`
+              : lang === 'vi'
+              ? 'Mục tiêu: Chưa chọn'
+              : 'Target: none yet'}
+          </span>
+        </div>
       )}
     </div>
   );

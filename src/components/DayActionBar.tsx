@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, FastForward, Flame, Megaphone, RotateCcw } from 'lucide-react';
+import { CheckCircle2, FastForward, Flame, Megaphone, RotateCcw, Skull, Sun, Scale, Vote } from 'lucide-react';
 import { ChatMessage, Language, Phase, Player, VoteRecord } from '../types/game';
 import { buildVoteTallyEntries } from '../game/rules';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
@@ -71,6 +71,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         ? eventBanner.slice(eventBanner.indexOf(':') + 1).trim()
         : eventBanner);
     const hasDeathInSummary = cleanSummary.includes('💀');
+    const displaySummary = cleanSummary.replace('💀', '').trim();
 
     return (
       <div
@@ -81,16 +82,18 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0">
-            <span className="px-1.5 py-0.5 rounded bg-[#b84b10] text-white font-black text-[10px] uppercase shrink-0">
-              ☀️ {t.dayDiscussTitle(round)}
+            <span className="px-1.5 py-0.5 rounded bg-[#b84b10] text-white font-black text-[10px] uppercase shrink-0 inline-flex items-center gap-1">
+              <Sun className="w-3 h-3" /> {t.dayDiscussTitle(round)}
             </span>
             <span
               data-testid="day-morning-summary-text"
-              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-2 text-balance ${
+              title={displaySummary}
+              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-1 sm:whitespace-nowrap text-pretty min-w-0 ${
                 hasDeathInSummary ? 'text-[#fecaca]' : 'text-[#d1fae5]'
               }`}
             >
-              {cleanSummary || t.dayDiscussHint}
+              {hasDeathInSummary && <Skull className="w-3 h-3 inline -mt-0.5 mr-1" />}
+              {displaySummary || t.dayDiscussHint}
             </span>
           </div>
 
@@ -131,7 +134,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                       : 'bg-[#b83227] hover:bg-[#cf3e32] border-[#fca5a5]/60 text-white'
                   }`}
                 >
-                  <span>{isMyDayReady ? '✅' : '🗳️'}</span>
+                  {isMyDayReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Vote className="w-3.5 h-3.5" />}
                   <span>
                     {lang === 'vi' ? 'Sẵn sàng' : 'Ready'} ({dayReadyCount}/{dayReadyRequired})
                   </span>
@@ -139,7 +142,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               </div>
             ) : isOnlineMode && dayReadyRequired > 0 ? (
               <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
-                🗳️ {dayReadyCount}/{dayReadyRequired}
+                <Vote className="w-3 h-3 inline -mt-0.5 mr-1" />{dayReadyCount}/{dayReadyRequired}
               </span>
             ) : null}
           </div>
@@ -176,13 +179,13 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0">
             <span className="px-1.5 py-0.5 rounded bg-[#b83227] text-white font-black text-[10px] uppercase shrink-0">
-              ⚖️ {t.voteAction}
+              <Scale className="w-3 h-3 inline -mt-0.5 mr-1" />{t.voteAction}
             </span>
             <span className="text-[11px] font-bold text-[#fde7c3] line-clamp-2">
               {hasVoted && isAbstaining
                 ? t.youVotedAbstain
                 : hasVoted && chosenName
-                ? `${t.yourVotePrefix} ${chosenName}${me.id === mayorId ? ' (👑 x2)' : ''}`
+                ? `${t.yourVotePrefix} ${chosenName}${me.id === mayorId ? ' (♛ x2)' : ''}`
                 : me.isAlive
                 ? t.selectSuspectHint
                 : t.ghostWatchingHint}
@@ -239,7 +242,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 data-testid="day-voting-progress-badge"
                 className="px-2 py-0.5 rounded-lg bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#fde7c3]"
               >
-                🗳️ {dayVotedHumanCount}/{dayReadyRequired}
+                <Vote className="w-3 h-3 inline -mt-0.5 mr-1" />{dayVotedHumanCount}/{dayReadyRequired}
               </span>
             )}
 
@@ -332,7 +335,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                               : 'bg-[#2a1c12] text-[#e6d5b8]'
                           }`}
                         >
-                          {isVoterMayor ? '👑 ' : ''}#{voter.seatNumber} {voter.name}
+                          {isVoterMayor ? '♛ ' : ''}#{voter.seatNumber} {voter.name}
                           {isVoterMayor ? ' (x2)' : isVoterMe ? ` ${t.youSuffix}` : ''}
                         </span>
                       );
@@ -350,7 +353,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 }`}
               >
                 <span className="font-extrabold text-[#fde7c3] whitespace-nowrap flex items-center gap-1">
-                  <span>🔥</span>
+                  <Flame className="w-3 h-3 text-[#f59e0b]" />
                   <span>{t.campfireAbstain}</span>
                   <span className="px-1 py-0.2 rounded bg-[#b84b10] text-white font-mono text-[9px]">
                     {mayorTally.abstainCount} {t.votesUnit}
@@ -363,7 +366,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                       key={ap.id}
                       className="px-1 py-0.2 rounded bg-[#2a1c12] text-[#fde7c3] font-semibold"
                     >
-                      {ap.id === mayorId ? '👑 ' : ''}
+                      {ap.id === mayorId ? '♛ ' : ''}
                       {ap.name}
                       {ap.id === mayorId ? ' (x2)' : ''}
                     </span>

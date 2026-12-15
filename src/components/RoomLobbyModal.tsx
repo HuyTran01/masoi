@@ -888,7 +888,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-4 pt-1 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-5 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
           <button
             type="button"
             onClick={() => {
@@ -1408,7 +1408,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
                             <span className="text-parchment-200 font-semibold whitespace-nowrap">
                               <Moon className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerNight}
                             </span>
@@ -1425,7 +1425,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
                             /><span className="text-parchment-200">s</span></span>
                           </label>
-                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
                             <span className="text-parchment-200 font-semibold whitespace-nowrap">
                               <Sun className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerDebate}
                             </span>
@@ -1442,7 +1442,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
                             /><span className="text-parchment-200">s</span></span>
                           </label>
-                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
                             <span className="text-parchment-200 font-semibold whitespace-nowrap">
                               <Scale className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerVote}
                             </span>

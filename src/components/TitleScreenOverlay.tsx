@@ -292,17 +292,20 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     </button>
   );
   const languageSelect = (
-    <select
-      value={lang}
-      onChange={(e) => onChangeLanguage(e.target.value as Language)}
-      aria-label="Select Language"
-      name="language"
-      data-testid="language-select"
-      className="agrou-wood-panel text-xs font-semibold rounded-xl appearance-none pl-2.5 pr-8 min-h-[44px] sm:min-h-9 sm:h-9 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap bg-no-repeat bg-[right_0.6rem_center] bg-[length:0.7rem] bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 8%22 fill=%22none%22 stroke=%22%23f2b84b%22 stroke-width=%222%22><path d=%22M1 1.5l5 5 5-5%22/></svg>')]"
-    >
-      <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
-      <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
-    </select>
+    <span className="relative inline-flex items-center">
+      <select
+        value={lang}
+        onChange={(e) => onChangeLanguage(e.target.value as Language)}
+        aria-label="Select Language"
+        name="language"
+        data-testid="language-select"
+        className="agrou-wood-panel text-xs font-semibold rounded-full appearance-none pl-3 pr-8 min-h-[44px] sm:min-h-9 sm:h-9 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap"
+      >
+        <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
+        <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
+      </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 w-3.5 h-3.5 text-gold-400" />
+    </span>
   );
   const loginBtn = (
     <button
@@ -393,7 +396,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 data-testid={`graphics-quality-${q}`}
                 aria-pressed={graphicsQuality === q}
                 onClick={() => onChangeGraphicsQuality(q)}
-                className={`px-1 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold border cursor-pointer ${
+                className={`px-1 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-lg text-xs font-semibold border cursor-pointer ${
                   graphicsQuality === q
                     ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
                     : 'bg-wood-800 text-parchment-100 border-wood-border hover:bg-wood-700'
@@ -799,7 +802,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           data-testid="custom-player-count-dec"
                           disabled={villageSize <= 4}
                           onClick={() => onChangeVillageSize(Math.max(4, villageSize - 1))}
-                          className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
+                          className="p-1.5 min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
                           aria-label={lang === 'vi' ? 'Giảm số người chơi' : 'Decrease player count'}
                         >
                           <Minus className="w-3.5 h-3.5" />
@@ -818,7 +821,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           data-testid="custom-player-count-inc"
                           disabled={villageSize >= 20}
                           onClick={() => onChangeVillageSize(Math.min(20, villageSize + 1))}
-                          className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
+                          className="p-1.5 min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
                           aria-label={lang === 'vi' ? 'Tăng số người chơi' : 'Increase player count'}
                         >
                           <Plus className="w-3.5 h-3.5" />
