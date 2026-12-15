@@ -114,7 +114,7 @@ export function ChatDrawerModal({
             onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-5xl max-h-[88dvh] agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
           >
-            <div className="sticky top-0 z-20 bg-[#231810]/95 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-slate-800 pb-3 mb-4 gap-2">
+            <div className="sticky top-0 z-20 bg-[#231810]/95 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
               <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
                 {activeDrawer === 'chat'
                   ? t.drawerChatTitle
@@ -139,7 +139,7 @@ export function ChatDrawerModal({
                     setActiveDrawer('none');
                   }
                 }}
-                className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1 cursor-pointer shrink-0"
+                className="px-3 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
                 <span>
@@ -171,7 +171,7 @@ export function ChatDrawerModal({
                   lang={lang}
                   compact={false}
                 />
-                <div className="flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-slate-800 gap-2">
+                <div className="flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-wood-border gap-2">
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -180,7 +180,7 @@ export function ChatDrawerModal({
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                         chatTab === 'main'
                           ? 'bg-rose-800 text-white'
-                          : 'bg-slate-900 text-slate-400'
+                          : 'bg-wood-900 text-parchment-200'
                       }`}
                     >
                       {t.chatMainTab}
@@ -193,7 +193,7 @@ export function ChatDrawerModal({
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
                           chatTab === 'ghost'
                             ? 'bg-purple-800 text-white'
-                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                            : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
                         }`}
                       >
                         <Skull className="w-3.5 h-3.5" />
@@ -202,7 +202,7 @@ export function ChatDrawerModal({
                     )}
                   </div>
                   {chatNotice && (
-                    <span className="text-[11px] text-amber-400 font-semibold">
+                    <span className="text-xs text-amber-400 font-semibold">
                       {chatNotice}
                     </span>
                   )}
@@ -221,10 +221,10 @@ export function ChatDrawerModal({
                             ? 'bg-rose-950/40 border-rose-800/50 text-rose-200'
                             : msg.isGhost
                             ? 'bg-purple-950/45 border-purple-700/60 text-purple-100'
-                            : 'bg-[#0f172a] border-slate-800 text-slate-200'
+                            : 'bg-[#18110d] border-wood-border text-parchment-100'
                         }`}
                       >
-                        <div className="flex justify-between text-[10px] text-amber-400 font-bold mb-0.5">
+                        <div className="flex justify-between text-xs text-amber-400 font-bold mb-0.5">
                           <span>{msg.senderId === 'sys' ? t.autoGmSenderName : msg.senderName}</span>
                           <span>
                             {new Date(msg.timestamp).toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
@@ -255,7 +255,7 @@ export function ChatDrawerModal({
                     <button
                       type="button"
                       onClick={() => setChatTab('ghost')}
-                      className="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-[11px] font-extrabold cursor-pointer shrink-0"
+                      className="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-xs font-extrabold cursor-pointer shrink-0"
                     >
                       👻 {t.openGhostRealmBtn}
                     </button>
@@ -299,12 +299,12 @@ export function ChatDrawerModal({
                             ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
                             : t.chatPlaceholder
                         }
-                        className={`flex-1 bg-[#070a14] border rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                        className={`flex-1 bg-[#18110d] border rounded-xl px-3 py-2 text-xs focus:outline-none ${
                           isChatInputLocked
-                            ? 'border-rose-900/60 text-slate-500 cursor-not-allowed opacity-65'
+                            ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
                             : !me.isAlive
                             ? 'border-purple-600/80 text-purple-100 focus:border-purple-400'
-                            : 'border-slate-700 text-slate-100 focus:border-amber-500'
+                            : 'border-wood-border text-parchment-100 focus:border-amber-500'
                         }`}
                       />
                       <button
@@ -314,7 +314,7 @@ export function ChatDrawerModal({
                         onClick={handleSendMessage}
                         className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 ${
                           isChatInputLocked
-                            ? 'bg-slate-800 border border-slate-700 text-slate-500 cursor-not-allowed'
+                            ? 'bg-wood-800 border border-wood-border text-parchment-muted cursor-not-allowed'
                             : !me.isAlive
                             ? 'bg-purple-700 hover:bg-purple-600 text-white cursor-pointer'
                             : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'

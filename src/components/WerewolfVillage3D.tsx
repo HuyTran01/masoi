@@ -1992,9 +1992,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Biome-Aware Atmospheric Sky, Fog & Lighting Interpolation
       const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'forest';
       const biome = AGROU_BIOMES[activeBiomeKey];
+      // Title/Home scene is lit as a warm campfire dusk (night lighting) so the fire pit glows on the cast; in-match lighting is unchanged.
       const isDay =
         !activeDeathCinematic &&
-        (st.isTitleScreen || st.phase === 'day_discussion' || st.phase === 'day_voting');
+        !st.isTitleScreen &&
+        (st.phase === 'day_discussion' || st.phase === 'day_voting');
       const isVotingPhase = st.phase === 'day_voting' && !st.isTitleScreen;
       const isAbstaining = st.selectedTargetId === CAMPFIRE_ABSTAIN_ID;
 
@@ -4523,7 +4525,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           uy: _earUp.y,
           uz: _earUp.z,
           biome: activeBiomeKey,
-          isDay,
+          isDay: isDay || st.isTitleScreen, // ambient audio keeps its daytime bed on the title screen
           isNightBlindfolded,
         });
       }

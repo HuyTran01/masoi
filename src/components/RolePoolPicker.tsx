@@ -1,3 +1,4 @@
+import { Check, Dices } from 'lucide-react';
 import { ROLES } from '../game/roles';
 import { ALWAYS_ON_ROLES, ROLE_BALANCE, sanitizeRolePool } from '../game/rules';
 import type { Language, RoleId } from '../types/game';
@@ -18,43 +19,64 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
     onChange(sanitizeRolePool(isOn(id) ? current.filter((r) => r !== id) : [...current, id]));
   };
 
+  const roles = Object.values(ROLES);
+  const onRoles = roles.filter((r) => isOn(r.id));
+  const score = onRoles.reduce((sum, r) => sum + ROLE_BALANCE[r.id], 0);
+  const tone = (f: string) =>
+    f === 'werewolf'
+      ? { dot: 'bg-blood-500', on: 'border-blood-500/70 text-parchment-100', check: 'text-blood-500' }
+      : f === 'neutral'
+      ? { dot: 'bg-mystic-400', on: 'border-mystic-400/70 text-parchment-100', check: 'text-mystic-400' }
+      : { dot: 'bg-forest-500', on: 'border-forest-500/70 text-parchment-100', check: 'text-forest-500' };
+
   return (
-    <div data-testid="role-pool-picker" className="space-y-1.5">
+    <div data-testid="role-pool-picker" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-          {vi ? '🎲 Vai được phép bốc ngẫu nhiên' : '🎲 Roles in the random pool'}
+        <span className="text-xs font-bold text-parchment-100 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <Dices className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />
+          {vi ? 'Vai được phép bốc ngẫu nhiên' : 'Roles in the random pool'}
+          <span className="font-mono text-parchment-200 font-medium" data-testid="role-pool-summary">
+            {onRoles.length}/{roles.length} {vi ? 'vai' : 'roles'} · {vi ? 'Cân bằng' : 'Balance'} {score > 0 ? '+' : ''}
+            {score}
+          </span>
         </span>
         <button
           type="button"
           disabled={disabled || !value}
           onClick={() => onChange(undefined)}
           data-compact-touch
-          className="text-[10px] px-2 py-0.5 rounded border border-slate-600 text-slate-200 disabled:opacity-40 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="text-xs px-2.5 py-1 rounded-lg border border-wood-border-active text-gold-400 font-semibold disabled:opacity-40 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400"
         >
           {vi ? 'Tất cả' : 'All'}
         </button>
       </div>
-      <div className="flex flex-wrap gap-1">
-        {Object.values(ROLES).map((r) => {
+      <div className="flex flex-wrap gap-1.5">
+        {roles.map((r) => {
           const locked = ALWAYS_ON_ROLES.includes(r.id);
           const on = isOn(r.id);
           const w = ROLE_BALANCE[r.id];
+          const tn = tone(r.faction);
+          const full = r.name[lang] || r.name.en;
+          const label = full.replace(/\s*\(.*\)\s*$/, '');
           return (
             <button
               key={r.id}
               type="button"
               aria-pressed={on}
               disabled={disabled || locked}
-              title={locked ? (vi ? 'Luôn có' : 'Always on') : undefined}
+              title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}`}
               data-compact-touch
               onClick={() => toggle(r.id)}
-              className={`px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-default ${
-                on
-                  ? 'bg-amber-500/90 text-slate-950 border-amber-300'
-                  : 'bg-slate-900 text-slate-400 border-slate-700 line-through'
+              className={`px-2 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400 disabled:cursor-default ${
+                on ? `bg-wood-800 ${tn.on}` : 'bg-wood-950 border-wood-border text-parchment-muted opacity-60'
               }`}
             >
-              {r.name[lang] || r.name.en} ({w > 0 ? '+' : ''}{w})
+              {on ? (
+                <Check className={`w-3.5 h-3.5 ${tn.check}`} aria-hidden />
+              ) : (
+                <span className={`w-2 h-2 rounded-full ${tn.dot} opacity-50`} aria-hidden />
+              )}
+              {label}
             </button>
           );
         })}

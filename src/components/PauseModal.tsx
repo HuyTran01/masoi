@@ -10,7 +10,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
-import { Camera, Compass, UserRound, View } from 'lucide-react';
+import { BookOpen, Camera, Compass, HelpCircle, History, Music, Timer, Trophy, UserRound, View, Volume2, VolumeX } from 'lucide-react';
 
 export interface PauseModalProps {
   cameraPreset: CameraViewPreset;
@@ -104,45 +104,45 @@ export function PauseModal({
             }
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-auto"
-          style={{ backgroundColor: 'rgba(5, 8, 17, 0.88)' }}
+          style={{ backgroundColor: 'rgba(12, 8, 5, 0.88)' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md md:max-w-3xl max-h-[92dvh] overflow-y-auto bg-[#0d1322] border-2 border-amber-600/50 rounded-2xl p-4 sm:p-5 text-center space-y-3 md:space-y-0 md:grid md:grid-cols-2 md:gap-3 shadow-2xl"
+            className="w-full max-w-md md:max-w-3xl max-h-[92dvh] overflow-y-auto bg-wood-900 border border-wood-border rounded-2xl p-4 sm:p-5 text-center space-y-3 md:space-y-0 md:grid md:grid-cols-2 md:gap-3 shadow-2xl"
           >
-            <h3 className="md:col-span-2 text-xl sm:text-2xl font-black text-amber-200 tracking-wide">
+            <h3 className="md:col-span-2 text-xl sm:text-2xl font-bold text-parchment-100 tracking-wide">
               {t.pauseTitle}
             </h3>
 
-            <div className="md:col-span-2 grid grid-cols-3 gap-2 bg-[#070a14] border border-slate-800 rounded-xl p-3">
+            <div className="md:col-span-2 grid grid-cols-3 gap-2 bg-wood-950 border border-wood-border rounded-xl p-3">
               <div>
-                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                <span className="text-xs font-bold uppercase text-parchment-200 block">
                   {t.roundStat}
                 </span>
                 <span
-                  className="text-lg font-black text-amber-300 font-mono"
+                  className="text-lg font-bold text-gold-400 font-mono"
                   style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
                   {round}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                <span className="text-xs font-bold uppercase text-parchment-200 block">
                   {t.aliveStat}
                 </span>
                 <span
-                  className="text-lg font-black text-emerald-300 font-mono"
+                  className="text-lg font-bold text-forest-500 font-mono"
                   style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
                   {players.filter((p) => p.isAlive).length}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                <span className="text-xs font-bold uppercase text-parchment-200 block">
                   {t.eloStat}
                 </span>
                 <span
-                  className="text-lg font-black text-sky-300 font-mono"
+                  className="text-lg font-bold text-spirit-400 font-mono"
                   style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
                   {currentUser.elo}
@@ -152,10 +152,11 @@ export function PauseModal({
 
             {(() => {
               const card =
-                'min-h-[48px] sm:min-h-[52px] rounded-xl border flex flex-col items-center justify-center gap-1 text-[11px] font-bold leading-tight text-center px-1 cursor-pointer transition-colors';
-              const idle = 'bg-slate-900 border-slate-700 text-slate-200 hover:border-amber-400';
+                'min-h-[48px] sm:min-h-[52px] rounded-xl border flex flex-col items-center justify-center gap-1 text-xs font-bold leading-tight text-center px-1 cursor-pointer transition-colors';
+              const ACTIVE = 'bg-gold-400/15 border-wood-border-active text-gold-400';
+              const idle = 'bg-wood-900 border-wood-border text-parchment-100 hover:border-wood-border-active';
               const head = (vi: string, en: string) => (
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 text-left">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-parchment-200 text-left">
                   {tr(lang, { vi, en })}
                 </div>
               );
@@ -175,7 +176,7 @@ export function PauseModal({
                           handleToggleFirstPerson();
                           setShellState('playing');
                         }}
-                        className={`${card} ${cameraPreset === 'first_person' ? 'bg-emerald-600 border-emerald-300 text-white' : idle}`}
+                        className={`${card} ${cameraPreset === 'first_person' ? ACTIVE : idle}`}
                       >
                         <View className="w-4 h-4" />
                         <span>{tr(lang, { vi: 'Góc 1', en: 'First' })}</span>
@@ -189,7 +190,7 @@ export function PauseModal({
                           handleToggleThirdPerson();
                           setShellState('playing');
                         }}
-                        className={`${card} ${cameraPreset === 'third_person' ? 'bg-amber-600 border-amber-300 text-white' : idle}`}
+                        className={`${card} ${cameraPreset === 'third_person' ? ACTIVE : idle}`}
                       >
                         <UserRound className="w-4 h-4" />
                         <span>{tr(lang, { vi: 'Sau lưng', en: 'Behind' })}</span>
@@ -216,7 +217,7 @@ export function PauseModal({
                           handleToggleFreeLook(true);
                           setShellState('playing');
                         }}
-                        className={`${card} ${freeLook360 ? 'bg-sky-700 border-sky-300 text-white' : idle}`}
+                        className={`${card} ${freeLook360 ? ACTIVE : idle}`}
                       >
                         <Compass className="w-4 h-4" />
                         <span>360°</span>
@@ -228,13 +229,13 @@ export function PauseModal({
                     {head('Công cụ', 'Tools')}
                     <div className="grid grid-cols-4 gap-2">
                       {[
-                        { id: 'open-onboarding-tour-btn', icon: '❓', label: tr(lang, { vi: 'Hướng dẫn', en: 'Guide' }), run: () => { setShowOnboardingTour(true); setShellState('playing'); } },
-                        { id: 'pause-open-rules-btn', icon: '📖', label: tr(lang, { vi: 'Luật', en: 'Rules' }), run: () => { setActiveDrawer('encyclopedia'); setShellState('playing'); } },
-                        { id: 'pause-open-leaderboard-btn', icon: '🏆', label: tr(lang, { vi: 'BXH', en: 'Ranks' }), run: () => { setActiveDrawer('leaderboard'); setShellState('playing'); } },
-                        { id: 'pause-open-history-btn', icon: '📜', label: tr(lang, { vi: 'Lịch sử', en: 'History' }), run: () => { setActiveDrawer('history'); setShellState('playing'); } },
+                        { id: 'open-onboarding-tour-btn', Icon: HelpCircle, label: tr(lang, { vi: 'Hướng dẫn', en: 'Guide' }), run: () => { setShowOnboardingTour(true); setShellState('playing'); } },
+                        { id: 'pause-open-rules-btn', Icon: BookOpen, label: tr(lang, { vi: 'Luật', en: 'Rules' }), run: () => { setActiveDrawer('encyclopedia'); setShellState('playing'); } },
+                        { id: 'pause-open-leaderboard-btn', Icon: Trophy, label: tr(lang, { vi: 'BXH', en: 'Ranks' }), run: () => { setActiveDrawer('leaderboard'); setShellState('playing'); } },
+                        { id: 'pause-open-history-btn', Icon: History, label: tr(lang, { vi: 'Lịch sử', en: 'History' }), run: () => { setActiveDrawer('history'); setShellState('playing'); } },
                       ].map((b) => (
                         <button key={b.id} type="button" data-testid={b.id} onClick={b.run} className={`${card} ${idle}`}>
-                          <span aria-hidden>{b.icon}</span>
+                          <b.Icon className="w-4 h-4" aria-hidden />
                           <span>{b.label}</span>
                         </button>
                       ))}
@@ -253,10 +254,10 @@ export function PauseModal({
                           const m = sound.toggleBgmMute();
                           setIsBgmMuted(m);
                         }}
-                        className={`${card} ${isBgmMuted ? 'bg-slate-900 border-slate-700 text-slate-400' : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'}`}
+                        className={`${card} ${isBgmMuted ? 'bg-wood-900 border-wood-border text-parchment-200' : 'bg-forest-500/15 border-forest-500/50 text-parchment-100'}`}
                       >
-                        <span>🎵 {tr(lang, { vi: 'Nhạc nền', en: 'Music' })}</span>
-                        <span className="text-[10px] opacity-80">{onOff(isBgmMuted)}</span>
+                        <span className="inline-flex items-center gap-1"><Music className="w-4 h-4" aria-hidden />{tr(lang, { vi: 'Nhạc nền', en: 'Music' })}</span>
+                        <span className="text-xs opacity-80">{onOff(isBgmMuted)}</span>
                       </button>
                       <button
                         type="button"
@@ -267,10 +268,10 @@ export function PauseModal({
                           const m = sound.toggleSfxMute();
                           setIsSfxMuted(m);
                         }}
-                        className={`${card} ${isSfxMuted ? 'bg-slate-900 border-slate-700 text-slate-400' : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'}`}
+                        className={`${card} ${isSfxMuted ? 'bg-wood-900 border-wood-border text-parchment-200' : 'bg-forest-500/15 border-forest-500/50 text-parchment-100'}`}
                       >
-                        <span>🔊 {tr(lang, { vi: 'Hiệu ứng', en: 'Effects' })}</span>
-                        <span className="text-[10px] opacity-80">{onOff(isSfxMuted)}</span>
+                        <span className="inline-flex items-center gap-1">{isSfxMuted ? <VolumeX className="w-4 h-4" aria-hidden /> : <Volume2 className="w-4 h-4" aria-hidden />}{tr(lang, { vi: 'Hiệu ứng', en: 'Effects' })}</span>
+                        <span className="text-xs opacity-80">{onOff(isSfxMuted)}</span>
                       </button>
                     </div>
                   </section>
@@ -281,7 +282,7 @@ export function PauseModal({
                       value={lang}
                       onChange={(e) => handleChangeLanguage(e.target.value as Language)}
                       aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-                      className="w-full min-h-[40px] py-2 bg-slate-900 border border-slate-700 text-xs font-bold rounded-xl px-3 text-amber-100 cursor-pointer"
+                      className="w-full min-h-[40px] py-2 bg-wood-900 border border-wood-border text-xs font-bold rounded-xl px-3 text-parchment-100 cursor-pointer"
                     >
                       <option value="vi">🇻🇳 Tiếng Việt</option>
                       <option value="en">🇬🇧 English</option>
@@ -293,7 +294,7 @@ export function PauseModal({
 
             <div className="space-y-3">
 
-            <p className="hidden md:block text-[10px] text-slate-400 leading-snug">
+            <p className="hidden md:block text-xs text-parchment-200 leading-snug">
               {tr(lang, {
                 vi: 'WASD đi · Kéo chuột xoay · Shift chạy · Space nhảy · X về ghế · V/B góc nhìn · N sổ tay · H thu gọn · M âm thanh',
                 en: 'WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',
@@ -302,10 +303,10 @@ export function PauseModal({
 
             {/* Phase Timers inside Pause Modal (Local AI Practice only) */}
             {gameMode !== 'online' && (
-            <div className="bg-[#070a14] border border-slate-800 rounded-xl p-3 text-left space-y-2">
+            <div className="bg-wood-950 border border-wood-border rounded-xl p-3 text-left space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
-                  ⏱️ {t.phaseWaitTimersSec}
+                <div className="text-xs font-bold uppercase tracking-wider text-gold-400 inline-flex items-center gap-1.5">
+                  <Timer className="w-4 h-4" aria-hidden />{t.phaseWaitTimersSec}
                 </div>
                 <div className="flex items-center gap-1.5">
                   {([-10, 15] as const).map((delta) => (
@@ -316,7 +317,7 @@ export function PauseModal({
                       title={`${lang === 'vi' ? 'Thời gian lượt hiện tại' : 'Current phase time'} ${delta > 0 ? '+' : ''}${delta}s`}
                       aria-label={`${lang === 'vi' ? 'Thời gian lượt hiện tại' : 'Current phase time'} ${delta > 0 ? '+' : ''}${delta}s`}
                       onClick={() => setTimerSeconds((v) => Math.max(0, Math.min(600, v + delta)))}
-                      className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-[11px] font-mono font-bold text-amber-100 cursor-pointer"
+                      className="min-h-[36px] px-2.5 rounded-lg bg-wood-900 border border-wood-border hover:border-wood-border-active text-xs font-mono font-bold text-parchment-100 cursor-pointer"
                     >
                       {delta > 0 ? '+' : ''}
                       {delta}s
@@ -326,7 +327,7 @@ export function PauseModal({
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[10px] text-slate-400 block mb-0.5">
+                  <label className="text-xs text-parchment-200 block mb-0.5">
                     {t.nightLabel}
                   </label>
                   <input
@@ -345,11 +346,11 @@ export function PauseModal({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold text-amber-300 text-center"
+                    className="w-full bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] text-slate-400 block mb-0.5">
+                  <label className="text-xs text-parchment-200 block mb-0.5">
                     {t.debateLabel}
                   </label>
                   <input
@@ -368,11 +369,11 @@ export function PauseModal({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold text-amber-300 text-center"
+                    className="w-full bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] text-slate-400 block mb-0.5">
+                  <label className="text-xs text-parchment-200 block mb-0.5">
                     {t.voteLabel}
                   </label>
                   <input
@@ -391,7 +392,7 @@ export function PauseModal({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold text-amber-300 text-center"
+                    className="w-full bg-wood-900 border border-wood-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-gold-400 text-center"
                   />
                 </div>
               </div>
@@ -402,7 +403,8 @@ export function PauseModal({
               <button
                 type="button"
                 onClick={() => setShellState('playing')}
-                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer"
+                data-cta
+                className="w-full py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
               >
                 {t.resumeBtn}<span className="hidden [@media(pointer:fine)]:inline"> [Esc / P]</span>
               </button>
@@ -410,7 +412,8 @@ export function PauseModal({
                 <button
                   type="button"
                   onClick={() => handleStartMatch()}
-                  className="w-full py-3 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-bold text-xs cursor-pointer"
+                  data-cta
+                  className="w-full mt-3 py-3 rounded-xl bg-transparent border border-blood-500/70 hover:bg-blood-500/15 text-blood-500 font-semibold text-sm cursor-pointer"
                 >
                   {t.restartMatchBtn}
                 </button>
@@ -428,7 +431,7 @@ export function PauseModal({
                   setLobbyResetKey((k) => k + 1);
                   setShellState('title');
                 }}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 font-semibold text-sm cursor-pointer"
               >
                 {t.backToTitleBtn}
               </button>

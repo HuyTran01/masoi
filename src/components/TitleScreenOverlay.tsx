@@ -1,15 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot,
+  BookOpen,
   ChevronDown,
   ChevronUp,
+  Compass,
+  Drama,
+  Gamepad2,
   Globe,
   HelpCircle,
+  LogIn,
+  Map,
+  Menu,
   Minus,
   Palette,
   Plus,
   Shield,
   SlidersHorizontal,
+  UserPlus,
+  Timer,
   Users,
   Volume2,
   VolumeX,
@@ -256,11 +265,148 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const currentTitleMeta = AGROU_TITLES.find((ti) => ti.id === avatarConfig.titleId);
 
   // shortcut: Netlify free-tier badge (~64px, bottom-right) can't be hidden; reserve space on phones. Remove if plan upgraded or host moved.
+  const iconBtn =
+    'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-parchment-100 cursor-pointer shrink-0';
+  const menuItem =
+    'w-full text-left px-3 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-sm font-semibold text-parchment-100 cursor-pointer flex items-center gap-2';
+  const soundToggle = (
+    <button
+      type="button"
+      onClick={onToggleMute}
+      aria-label={t.toggleSound}
+      aria-pressed={isMuted}
+      title={t.toggleSound}
+      className={iconBtn}
+    >
+      {isMuted ? <VolumeX className="w-4 h-4 text-parchment-muted" /> : <Volume2 className="w-4 h-4 text-forest-500" />}
+    </button>
+  );
+  const languageSelect = (
+    <select
+      value={lang}
+      onChange={(e) => onChangeLanguage(e.target.value as Language)}
+      aria-label="Select Language"
+      name="language"
+      data-testid="language-select"
+      className="agrou-wood-panel text-xs font-semibold rounded-xl px-2.5 min-h-[44px] sm:min-h-0 sm:py-2 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap"
+    >
+      <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
+      <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
+    </select>
+  );
+  const loginBtn = (
+    <button
+      type="button"
+      data-testid="title-login-account-btn"
+      title={t.saveEloHint}
+      onClick={() => {
+        sound.playCardFlip();
+        onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
+      }}
+      className={`px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl border text-xs font-semibold cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
+        isLoggedIn
+          ? 'bg-forest-500/15 border-forest-500/50 text-parchment-100'
+          : 'agrou-wood-panel hover:border-wood-border-active-active text-parchment-100'
+      }`}
+    >
+      <LogIn className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />
+      <span>{isLoggedIn && currentUser.handle ? `@${currentUser.handle}` : t.signIn}</span>
+    </button>
+  );
+  const registerBtn = (
+    <button
+      type="button"
+      data-testid="title-register-account-btn"
+      onClick={() => {
+        sound.playCardFlip();
+        setGuideMenuOpen(false);
+        onOpenAccountModal('register');
+      }}
+      className={
+        isNarrow
+          ? menuItem
+          : 'px-3 py-2 rounded-xl border border-wood-border-active text-gold-400 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap hover:bg-gold-400/10'
+      }
+    >
+      {isNarrow && <UserPlus className="w-4 h-4 text-gold-400" aria-hidden />}
+      {t.createAccount}
+    </button>
+  );
+  const guideItems = (
+    <>
+      <button
+        type="button"
+        data-testid="guide-option-rules-btn"
+        onClick={() => {
+          sound.playCardFlip();
+          setGuideMenuOpen(false);
+          if (onOpenRulesEncyclopedia) {
+            onOpenRulesEncyclopedia();
+          } else {
+            onStartOnboardingTour();
+          }
+        }}
+        className="w-full text-left px-3 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-sm font-semibold text-parchment-100 cursor-pointer"
+      >
+        <div className="flex items-center gap-2"><BookOpen className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />{t.quickRulesTitle}</div>
+        <div className="text-xs font-normal text-parchment-200 mt-0.5">{t.quickRulesDesc}</div>
+      </button>
+      <button
+        type="button"
+        data-testid="guide-option-tutorial-btn"
+        onClick={() => {
+          sound.playCardFlip();
+          setGuideMenuOpen(false);
+          onStartOnboardingTour();
+        }}
+        className="w-full text-left px-3 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-sm font-semibold text-parchment-100 cursor-pointer"
+      >
+        <div className="flex items-center gap-2"><Compass className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />{t.playTutorialTitle}</div>
+        <div className="text-xs font-normal text-parchment-200 mt-0.5">{t.playTutorialDesc}</div>
+      </button>
+      {onChangeGraphicsQuality && (
+        <div
+          data-testid="graphics-quality-group"
+          role="group"
+          aria-label={lang === 'vi' ? 'Đồ họa 3D' : '3D graphics'}
+          className="px-1 pt-1"
+        >
+          <div className="text-xs font-semibold text-parchment-100 mb-1 flex items-center gap-1.5">
+            <Gamepad2 className="w-4 h-4 text-gold-400" aria-hidden />
+            {lang === 'vi' ? 'Đồ họa 3D' : '3D graphics'}
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(['auto', 'low', 'high'] as const).map((q) => (
+              <button
+                key={q}
+                type="button"
+                data-testid={`graphics-quality-${q}`}
+                aria-pressed={graphicsQuality === q}
+                onClick={() => onChangeGraphicsQuality(q)}
+                className={`px-1 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold border cursor-pointer ${
+                  graphicsQuality === q
+                    ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
+                    : 'bg-wood-800 text-parchment-100 border-wood-border hover:bg-wood-700'
+                }`}
+              >
+                {q === 'auto'
+                  ? lang === 'vi' ? 'Tự động' : 'Auto'
+                  : q === 'low'
+                  ? lang === 'vi' ? 'Nhẹ' : 'Low'
+                  : lang === 'vi' ? 'Cao' : 'High'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className={`fixed-safe z-[45] pointer-events-none flex flex-col justify-between gap-2 p-2 ${
       typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app') ? 'pb-[72px]' : ''
     } sm:p-4`}>
-      {/* Top Bar: Carved-Wood Profile + Quick Utilities */}
+      {/* Top Bar: profile + account | friends | quick menu (3 clusters on phones) */}
       <div className="flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
@@ -271,43 +417,43 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               sound.playCardFlip();
               onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
             }}
-            className="flex items-center gap-1.5 sm:gap-2 agrou-wood-panel hover:border-[#f5b82e] rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 cursor-pointer transition-colors min-w-0"
+            className="flex items-center gap-2 agrou-wood-panel hover:border-wood-border-active-active rounded-xl px-2.5 min-h-[44px] sm:min-h-0 sm:py-1.5 cursor-pointer transition-colors min-w-0"
           >
-            <span className="text-base sm:text-lg leading-none shrink-0">
-              {currentHatMeta?.icon || currentUser.avatar}
-            </span>
+            <span className="text-lg leading-none shrink-0">{currentHatMeta?.icon || currentUser.avatar}</span>
             <div className="text-left leading-tight min-w-0">
-              <div className="text-[11px] sm:text-xs font-extrabold text-[#f6ebd8] max-w-[96px] min-[420px]:max-w-[120px] sm:max-w-none line-clamp-2 break-words leading-tight" title={currentUser.name}>
+              <div className="text-xs sm:text-sm font-semibold text-parchment-100 max-w-[120px] min-[420px]:max-w-[150px] sm:max-w-none truncate" title={currentUser.name}>
                 {currentUser.name}
               </div>
-              <div className="max-[419px]:hidden text-[10px] font-mono text-[#f5b82e] whitespace-nowrap">
+              <div className="text-xs font-mono text-gold-400 whitespace-nowrap">
                 ELO {currentUser.elo}
                 {currentTitleMeta && (
-                  <span className="hidden md:inline text-[#d6bfa2] font-sans ml-1">
-                    · {currentTitleMeta.label[lang]}
-                  </span>
+                  <span className="hidden md:inline text-parchment-200 font-sans ml-1">· {currentTitleMeta.label[lang]}</span>
                 )}
               </div>
             </div>
           </button>
+
+          {(!isLoggedIn || !isNarrow) && loginBtn}
+          {!isLoggedIn && !isNarrow && registerBtn}
 
           {/* Agrou Locker & Map Selector Trigger */}
           <button
             type="button"
             data-testid="open-avatar-locker-btn"
             aria-label={t.lockerAndMaps}
+            title={t.lockerAndMaps}
             onClick={() => {
               sound.playCardFlip();
               onOpenAvatarLocker();
             }}
-            className="flex items-center gap-1.5 min-w-[36px] justify-center px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#382517] hover:bg-[#49301e] border border-[#e89c3e]/75 text-[#fde7c3] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
+            className="flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 justify-center px-2.5 sm:px-3 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
           >
-            <Palette className="w-4 h-4 text-[#f5b82e] shrink-0" />
-            <span className="hidden sm:inline whitespace-nowrap">
-              {t.lockerAndMaps}
-            </span>
+            <Palette className="w-4 h-4 text-gold-400 shrink-0" />
+            <span className="hidden sm:inline whitespace-nowrap">{lang === 'vi' ? 'Tủ Đồ' : 'Wardrobe'}</span>
           </button>
+        </div>
 
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Friends & Online Presence Trigger */}
           {onOpenFriendsModal && (
             <button
@@ -318,158 +464,78 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 onOpenFriendsModal();
               }}
-              className="relative flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl agrou-wood-panel hover:border-[#6ee7b7] text-[#e6f9ef] text-xs font-extrabold shadow-lg cursor-pointer transition-colors shrink-0"
+              className="relative flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-parchment-100 text-xs font-semibold cursor-pointer shrink-0"
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-              <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span className="hidden md:inline whitespace-nowrap">
-                {lang === 'vi' ? 'Bạn bè' : 'Friends'}
-              </span>
-              <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${onlineFriendCount > 0 ? 'bg-forest-500' : 'bg-parchment-muted'}`} />
+              <Users className={`w-4 h-4 shrink-0 ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`} />
+              <span className="hidden md:inline whitespace-nowrap">{lang === 'vi' ? 'Bạn bè' : 'Friends'}</span>
+              <span className={`text-xs font-mono whitespace-nowrap ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`}>
                 {onlineFriendCount}
                 <span className="hidden min-[430px]:inline">{' online'}</span>
               </span>
               {pendingFriendRequestCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-black leading-tight">
+                <span className="px-1.5 rounded-full bg-blood-500 text-parchment-100 text-xs font-bold leading-tight">
                   +{pendingFriendRequestCount}
                 </span>
               )}
             </button>
           )}
-        </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={t.toggleSound}
-            aria-pressed={isMuted}
-            title={t.toggleSound}
-            className="p-1.5 sm:p-2 rounded-xl agrou-wood-panel hover:border-[#e89c3e] text-[#f6ebd8] cursor-pointer shrink-0"
-          >
-            {isMuted ? (
-              <VolumeX className="w-4 h-4 text-[#c7ae8e]" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-[#5cb85c]" />
-            )}
-          </button>
+          {!isNarrow && soundToggle}
 
           <div className="relative shrink-0" ref={guideMenuRef}>
             <button
               type="button"
-              data-testid="open-onboarding-tour-btn"
+              data-testid={isNarrow ? 'title-menu-btn' : 'open-onboarding-tour-btn'}
               aria-expanded={guideMenuOpen}
-              title={t.newbieGuide}
-              aria-label={t.newbieGuide}
+              aria-haspopup="menu"
+              title={isNarrow ? (lang === 'vi' ? 'Menu' : 'Menu') : t.newbieGuide}
+              aria-label={isNarrow ? (lang === 'vi' ? 'Menu nhanh' : 'Quick menu') : t.newbieGuide}
               onClick={() => {
                 sound.playCardFlip();
                 setGuideMenuOpen((v) => !v);
               }}
-              className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl agrou-wood-panel hover:border-[#e89c3e] text-xs font-bold text-[#fde7c3] flex items-center gap-1.5 cursor-pointer shrink-0"
+              className={`${isNarrow ? iconBtn : 'px-3 py-2 rounded-xl agrou-wood-panel hover:border-wood-border-active-active text-xs font-semibold text-parchment-100 flex items-center gap-1.5 cursor-pointer shrink-0'}`}
             >
-              <HelpCircle className="w-4 h-4 text-[#f5b82e] shrink-0" />
-              <span className="hidden sm:inline whitespace-nowrap">{t.newbieGuide}</span>
+              {isNarrow ? (
+                <Menu className="w-5 h-5 text-gold-400" />
+              ) : (
+                <>
+                  <HelpCircle className="w-4 h-4 text-gold-400 shrink-0" />
+                  <span className="whitespace-nowrap">{t.newbieGuide}</span>
+                </>
+              )}
             </button>
 
             {guideMenuOpen && (
               <div
                 data-testid="guide-options-menu"
-                className="absolute right-0 mt-1.5 w-64 agrou-wood-panel !border-[#e89c3e] rounded-2xl p-2 shadow-2xl space-y-1.5 z-50"
+                className="absolute right-0 mt-1.5 w-64 agrou-wood-panel rounded-2xl p-2 shadow-2xl space-y-1.5 z-50"
               >
-                <button
-                  type="button"
-                  data-testid="guide-option-rules-btn"
-                  onClick={() => {
-                    sound.playCardFlip();
-                    setGuideMenuOpen(false);
-                    if (onOpenRulesEncyclopedia) {
-                      onOpenRulesEncyclopedia();
-                    } else {
-                      onStartOnboardingTour();
-                    }
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl bg-[#2a1c12] hover:bg-[#3d2818] border border-[#785334] text-xs font-extrabold text-[#fde7c3] cursor-pointer"
-                >
-                  <div>📖 {t.quickRulesTitle}</div>
-                  <div className="text-[11px] font-normal text-[#d6bfa2] mt-0.5">
-                    {t.quickRulesDesc}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  data-testid="guide-option-tutorial-btn"
-                  onClick={() => {
-                    sound.playCardFlip();
-                    setGuideMenuOpen(false);
-                    onStartOnboardingTour();
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl bg-[#422614] hover:bg-[#57321a] border border-[#e89c3e]/80 text-xs font-extrabold text-[#fff4de] cursor-pointer"
-                >
-                  <div>🧭 {t.playTutorialTitle}</div>
-                  <div className="text-[11px] font-normal text-[#fde7c3]/85 mt-0.5">
-                    {t.playTutorialDesc}
-                  </div>
-                </button>
-                {onChangeGraphicsQuality && (
-                  <div
-                    data-testid="graphics-quality-group"
-                    role="group"
-                    aria-label={lang === 'vi' ? 'Đồ họa 3D' : '3D graphics'}
-                    className="px-1 pt-1"
-                  >
-                    <div className="text-[11px] font-extrabold text-[#fde7c3] mb-1">
-                      🎮 {lang === 'vi' ? 'Đồ họa 3D' : '3D graphics'}
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(['auto', 'low', 'high'] as const).map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          data-testid={`graphics-quality-${q}`}
-                          aria-pressed={graphicsQuality === q}
-                          onClick={() => onChangeGraphicsQuality(q)}
-                          className={`px-1 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
-                            graphicsQuality === q
-                              ? 'bg-[#e89c3e] text-[#2a1c12] border-[#fbc266]'
-                              : 'bg-[#2a1c12] text-[#fde7c3] border-[#785334] hover:bg-[#3d2818]'
-                          }`}
-                        >
-                          {q === 'auto'
-                            ? lang === 'vi' ? 'Tự động' : 'Auto'
-                            : q === 'low'
-                            ? lang === 'vi' ? 'Nhẹ' : 'Low'
-                            : lang === 'vi' ? 'Cao' : 'High'}
-                        </button>
-                      ))}
-                    </div>
+                {isNarrow && (
+                  <div className="flex items-center gap-2">
+                    {soundToggle}
+                    <div className="flex-1">{languageSelect}</div>
                   </div>
                 )}
+                {guideItems}
+                {isNarrow && !isLoggedIn && registerBtn}
               </div>
             )}
           </div>
 
-          <select
-            value={lang}
-            onChange={(e) => onChangeLanguage(e.target.value as Language)}
-            aria-label="Select Language"
-            name="language"
-            data-testid="language-select"
-            className="agrou-wood-panel text-[11px] sm:text-xs font-bold rounded-xl px-1 py-1.5 sm:px-2.5 sm:py-2 w-[58px] sm:w-auto text-[#f6ebd8] focus:outline-none cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
-            <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>
-          </select>
+          {!isNarrow && languageSelect}
         </div>
       </div>
 
-      {/* Bottom-Docked Agrou Carved-Wood Command Panel (Leaves 75%+ 3D Campfire Scene Open) */}
+      {/* Bottom-Docked Command Panel (compact so the 3D campfire circle stays fully visible) */}
       <div className="mt-auto mx-auto w-full max-w-3xl min-h-0 flex flex-col gap-2">
         {resumeBanner && (
           <div className="mx-auto max-w-full shrink-0 pointer-events-auto">{resumeBanner}</div>
         )}
         <div
           data-testid="title-command-dock"
-          className="w-full min-h-0 overflow-y-auto overscroll-contain pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
+          className="w-full min-h-0 max-h-[62dvh] overflow-y-auto overscroll-contain pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 space-y-3"
         >
         {/* Header Row */}
         <div className="flex items-center justify-between gap-2">
@@ -503,14 +569,14 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             </svg>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-[#fde7c3] leading-none">
+                <h1 className="text-base sm:text-xl font-semibold tracking-tight text-parchment-100 leading-none">
                   {t.appTitle}
                 </h1>
-                <span className="text-[11px] font-semibold text-[#d6bfa2]">
+                <span className="text-xs font-semibold text-parchment-200">
                   {villageSize} {t.peopleUnit} · {selectedRoleLabel} · {timerPresetLabel}
                 </span>
               </div>
-              <p className="text-[11px] text-[#bfa586] truncate hidden sm:block mt-0.5">
+              <p className="text-xs text-parchment-200 truncate hidden sm:block mt-0.5">
                 {t.appSubtitle}
               </p>
             </div>
@@ -527,10 +593,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   sound.playCardFlip();
                   setSettingsOpen((v) => !v);
                 }}
-                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                   settingsOpen
-                    ? 'bg-[#b84b10] hover:bg-[#9e3f0c] text-[#ffffff] border-[#fbc266]'
-                    : 'bg-[#1b120b] hover:bg-[#312115] border-[#785334] text-[#f6ebd8]'
+                    ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
+                    : 'bg-wood-800 hover:bg-wood-700 border-wood-border text-parchment-100'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -543,7 +609,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               data-testid="toggle-title-menu-btn"
               aria-label={isTitleMenuMinimized ? t.expandMenuBtn : t.view3dBtn}
               onClick={onToggleMinimize}
-              className="px-2.5 py-1.5 rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248]/70 text-[11px] font-bold text-[#f5b82e] flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-gold-400 flex items-center gap-1 cursor-pointer"
             >
               {isTitleMenuMinimized ? (
                 <>
@@ -562,27 +628,23 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
         {!isTitleMenuMinimized && (
           <>
-            {/* Quick 3D Biome Selector Strip with Preview Thumbnails & Descriptions (BUG-25) */}
-            <div className="bg-[#1a110a]/90 border border-[#6b4a2e]/70 rounded-xl p-2 space-y-1.5">
+            {/* Map selector: one horizontally scrolling row of thumbnails */}
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#f5b82e]">
-                  🗺️ {t.campfireMapLabel}:
+                <span className="text-xs font-semibold text-parchment-200 inline-flex items-center gap-1.5">
+                  <Map className="w-3.5 h-3.5 text-gold-400" aria-hidden />
+                  {t.campfireMapLabel}
                 </span>
-                <span className="text-[11px] text-[#e6d5b8] truncate hidden sm:inline">
+                <span className="text-xs text-parchment-200 truncate hidden sm:inline">
                   {BIOME_DESCRIPTIONS[avatarConfig.mapBiome][lang]}
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div
+                className="flex gap-1.5 overflow-x-auto snap-x pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                data-testid="title-biome-strip"
+              >
                 {(
-                  [
-                    'cau_vang',
-                    'ha_long',
-                    'son_doong',
-                    'hoi_an',
-                    'forest',
-                    'frostpeak',
-                    'autumn',
-                  ] as AgrouMapBiome[]
+                  ['cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]
                 ).map((bId) => {
                   const biome = AGROU_BIOMES[bId];
                   const active = avatarConfig.mapBiome === bId;
@@ -592,22 +654,19 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       type="button"
                       data-testid={`title-biome-btn-${bId}`}
                       title={BIOME_DESCRIPTIONS[bId][lang]}
+                      aria-pressed={active}
                       onClick={() => {
                         sound.playCardFlip();
                         onChangeBiome(bId);
                       }}
-                      className={`px-1.5 py-1.5 rounded-xl border text-left flex items-center gap-1.5 cursor-pointer transition-colors min-w-0 ${
+                      className={`snap-start shrink-0 min-h-[44px] px-2 rounded-xl border flex items-center gap-2 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-[#e86f24]/25 text-[#fff8ed] border-[#fbc266]'
-                          : 'bg-[#2a1c12] text-[#e6d5b8] border-[#6b4a2e] hover:border-[#d9973b]'
+                          ? 'bg-gold-400/15 text-parchment-100 border-wood-border-active'
+                          : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active-active'
                       }`}
                     >
-                      <BiomeThumbSvg biome={bId} className="w-7 h-5 rounded border border-white/15 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[10px] sm:text-[11px] font-extrabold leading-tight line-clamp-2 break-words">
-                          {biome.icon} {biome.name[lang]}
-                        </div>
-                      </div>
+                      <BiomeThumbSvg biome={bId} className="w-8 h-6 rounded border border-white/15 shrink-0" />
+                      <span className="text-xs font-semibold whitespace-nowrap">{biome.name[lang]}</span>
                     </button>
                   );
                 })}
@@ -618,18 +677,18 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             {settingsOpen && (
               <div
                 data-testid="title-match-settings-panel"
-                className="bg-[#1a110a] border border-[#785334] rounded-xl p-3 space-y-3"
+                className="bg-wood-900 border border-wood-border rounded-xl p-3 space-y-3"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#f5b82e] block mb-1">
+                    <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.selectRoleLabel}
                     </label>
                     <select
                       value={preferredRole}
                       onChange={(e) => onChangePreferredRole(e.target.value as RoleId | 'random')}
                       aria-label={t.selectRoleLabel}
-                      className="w-full bg-[#2a1c12] border border-[#785334] rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#f6ebd8]"
+                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100"
                     >
                       <option value="random">{t.randomBalancedRole}</option>
                       {Object.values(ROLES).map((r) => (
@@ -641,7 +700,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#f5b82e] block mb-1">
+                    <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.villageScaleLabel} ({villageSize} {t.peopleUnit})
                     </label>
                     <div className="flex items-center gap-1">
@@ -653,23 +712,23 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                             sound.playCardFlip();
                             onChangeVillageSize(cnt);
                           }}
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                             villageSize === cnt
-                              ? 'bg-[#b84b10] hover:bg-[#9e3f0c] text-[#ffffff] border-[#fbc266]'
-                              : 'bg-[#2a1c12] text-[#d6bfa2] border-[#6b4a2e] hover:border-[#e89c3e]'
+                              ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
+                              : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active'
                           }`}
                         >
                           {cnt}
                         </button>
                       ))}
 
-                      <div className="flex items-center gap-0.5 bg-[#2a1c12] border border-[#9c7248] rounded-lg px-1 py-0.5 shrink-0">
+                      <div className="flex items-center gap-0.5 bg-wood-800 border border-wood-border rounded-lg px-1 py-0.5 shrink-0">
                         <button
                           type="button"
                           data-testid="custom-player-count-dec"
                           disabled={villageSize <= 4}
                           onClick={() => onChangeVillageSize(Math.max(4, villageSize - 1))}
-                          className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-[#3b281a] hover:bg-[#4e3624] disabled:opacity-35 text-[#f6ebd8] cursor-pointer"
+                          className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
                           aria-label={lang === 'vi' ? 'Giảm số người chơi' : 'Decrease player count'}
                         >
                           <Minus className="w-3.5 h-3.5" />
@@ -681,14 +740,14 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           aria-label={lang === 'vi' ? 'Số người chơi' : 'Player count'}
                           value={villageSize}
                           onCommit={onChangeVillageSize}
-                          className="w-9 text-center bg-[#1a110a] border border-[#6b4a2e] rounded py-1 text-xs font-mono font-extrabold text-[#f5b82e]"
+                          className="w-9 text-center bg-wood-900 border border-wood-border rounded py-1 text-xs font-mono font-semibold text-gold-400"
                         />
                         <button
                           type="button"
                           data-testid="custom-player-count-inc"
                           disabled={villageSize >= 20}
                           onClick={() => onChangeVillageSize(Math.min(20, villageSize + 1))}
-                          className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-[#3b281a] hover:bg-[#4e3624] disabled:opacity-35 text-[#f6ebd8] cursor-pointer"
+                          className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
                           aria-label={lang === 'vi' ? 'Tăng số người chơi' : 'Increase player count'}
                         >
                           <Plus className="w-3.5 h-3.5" />
@@ -699,16 +758,16 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 </div>
 
                 {onChangeRolePool && (
-                  <div className="border-t border-[#5a3d25] pt-2.5">
+                  <div className="border-t border-wood-border pt-2.5">
                     <RolePoolPicker value={rolePool} onChange={onChangeRolePool} lang={lang} />
                   </div>
                 )}
 
                 {/* AI Storyline Selector (8 Selectable Dramatic Storylines) */}
                 {onChangePreferredStoryline && (
-                  <div className="border-t border-[#5a3d25] pt-2.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#f5b82e] block mb-1">
-                      🎭 {t.storylineLabel}
+                  <div className="border-t border-wood-border pt-2.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
+                      <Drama className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.storylineLabel}
                     </label>
                     <select
                       data-testid="storyline-select"
@@ -718,7 +777,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         sound.playCardFlip();
                         onChangePreferredStoryline(e.target.value as StorylineId);
                       }}
-                      className="w-full bg-[#2a1c12] border border-[#785334] rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#f6ebd8]"
+                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100"
                     >
                       {STORYLINE_LIST.map((st) => (
                         <option key={st.id} value={st.id}>
@@ -726,7 +785,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         </option>
                       ))}
                     </select>
-                    <p className="text-[10px] text-[#d6bfa2] mt-1 leading-snug">
+                    <p className="text-xs text-parchment-200 mt-1 leading-snug">
                       {STORYLINE_CATALOG[preferredStoryline]?.description[lang] ||
                         STORYLINE_CATALOG[preferredStoryline]?.description.vi}
                     </p>
@@ -734,10 +793,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 )}
 
                 {/* Phase Timers */}
-                <div className="border-t border-[#5a3d25] pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="border-t border-wood-border pt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#f5b82e]">
-                      ⏱️ {t.phaseTimers}:
+                    <span className="text-xs font-semibold uppercase tracking-wider text-gold-400">
+                      <Timer className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.phaseTimers}:
                     </span>
                     <button
                       type="button"
@@ -750,10 +809,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           dayVoteSec: 15,
                         })
                       }
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-xs font-bold border cursor-pointer ${
                         timerConfig.nightActionSec === 12
-                          ? 'bg-[#b84b10] hover:bg-[#9e3f0c] text-[#ffffff] border-[#fbc266]'
-                          : 'bg-[#2a1c12] text-[#d6bfa2] border-[#6b4a2e]'
+                          ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
+                          : 'bg-wood-800 text-parchment-200 border-wood-border'
                       }`}
                     >
                       {lang === 'vi' ? `${t.presetFast} (12s/20s)` : t.presetFast}
@@ -762,10 +821,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       type="button"
                       data-testid="title-timer-preset-standard"
                       onClick={() => onUpdateTimerConfig(DEFAULT_TIMER_CONFIG)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-xs font-bold border cursor-pointer ${
                         timerConfig.nightActionSec === 20
-                          ? 'bg-[#b84b10] hover:bg-[#9e3f0c] text-[#ffffff] border-[#fbc266]'
-                          : 'bg-[#2a1c12] text-[#d6bfa2] border-[#6b4a2e]'
+                          ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
+                          : 'bg-wood-800 text-parchment-200 border-wood-border'
                       }`}
                     >
                       {lang === 'vi' ? `${t.presetStandard} (20s/35s)` : t.presetStandard}
@@ -781,17 +840,17 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           dayVoteSec: 45,
                         })
                       }
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-xs font-bold border cursor-pointer ${
                         timerConfig.nightActionSec === 35
-                          ? 'bg-[#b84b10] hover:bg-[#9e3f0c] text-[#ffffff] border-[#fbc266]'
-                          : 'bg-[#2a1c12] text-[#d6bfa2] border-[#6b4a2e]'
+                          ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
+                          : 'bg-wood-800 text-parchment-200 border-wood-border'
                       }`}
                     >
                       {lang === 'vi' ? `${t.presetRelaxed} (35s/75s)` : t.presetRelaxed}
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-[10px] text-[#d6bfa2]">
+                  <div className="flex items-center gap-1.5 text-xs text-parchment-200">
                     <span>{t.nightLabel}:</span>
                     <NumericDraftInput
                       min={5}
@@ -805,7 +864,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           nightActionSec: v,
                         })
                       }
-                      className="w-11 bg-[#2a1c12] border border-[#6b4a2e] rounded px-1 py-0.5 text-center font-mono font-bold text-[#f5b82e]"
+                      className="w-11 bg-wood-800 border border-wood-border rounded px-1 py-0.5 text-center font-mono font-bold text-gold-400"
                     />
                     <span>{t.debateLabel}:</span>
                     <NumericDraftInput
@@ -820,100 +879,71 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           dayDiscussSec: v,
                         })
                       }
-                      className="w-12 bg-[#2a1c12] border border-[#6b4a2e] rounded px-1 py-0.5 text-center font-mono font-bold text-[#f5b82e]"
+                      className="w-12 bg-wood-800 border border-wood-border rounded px-1 py-0.5 text-center font-mono font-bold text-gold-400"
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center justify-between gap-2 pt-2 border-t border-[#5a3d25] text-[11px] text-[#d6bfa2] cursor-pointer">
-                  <span>{t.practiceHelper}</span>
+                <label className="flex items-center gap-3 pt-2 border-t border-wood-border text-sm text-parchment-100 cursor-pointer">
                   <input
                     type="checkbox"
+                    role="switch"
                     checked={showFactionHints}
                     onChange={onToggleFactionHints}
                     data-testid="toggle-faction-hints-checkbox"
-                    className="accent-[#e86f24] w-4 h-4 cursor-pointer"
+                    className="peer sr-only"
                   />
+                  <span
+                    aria-hidden
+                    className="relative w-10 h-6 shrink-0 rounded-full bg-wood-700 border border-wood-border transition-colors peer-checked:bg-ember-600 peer-focus-visible:ring-2 peer-focus-visible:ring-gold-400 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4.5 after:h-4.5 after:rounded-full after:bg-parchment-100 after:transition-transform peer-checked:after:translate-x-4"
+                  />
+                  <span>{t.practiceHelper}</span>
                 </label>
               </div>
             )}
 
-            {/* Primary Campfire Ember CTA + 2 Warm Secondary CTAs */}
+            {/* One primary CTA (campfire ember) + 2 equal-weight secondary actions */}
             <div className="space-y-2">
               <button
                 type="button"
                 data-start="true"
+                data-cta
                 data-testid="title-quick-play-ai-btn"
                 onClick={onStartAIPractice}
-                className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-[#b84b10] hover:bg-[#9e3f0c] border border-[#fbc266] text-[#ffffff] font-extrabold text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm sm:text-base shadow-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                <Bot className="w-4 h-4 shrink-0" />
+                <Bot className="w-5 h-5 shrink-0" />
                 <span>{t.playCampfireAi}</span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  data-cta
                   data-testid="title-play-online-btn"
                   onClick={() => {
                     sound.playCardFlip();
                     onOpenLobbyModal('online');
                   }}
-                  className="py-2 px-3 rounded-xl bg-[#9e2b25] hover:bg-[#b8362f] border border-[#e67367]/60 text-[#fff5f2] font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[44px] py-2 px-3 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <Globe className="w-4 h-4 shrink-0 text-parchment-200" />
                   <span>{t.playOnline}</span>
                 </button>
 
                 <button
                   type="button"
+                  data-cta
                   data-testid="title-play-gm-btn"
                   onClick={() => {
                     sound.playCardFlip();
                     onOpenLobbyModal('gm');
                   }}
-                  className="py-2 px-3 rounded-xl bg-[#362417] hover:bg-[#49311f] text-[#fde7c3] border border-[#9c7248] font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[44px] py-2 px-3 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Shield className="w-3.5 h-3.5 shrink-0 text-[#f5b82e]" />
+                  <Shield className="w-4 h-4 shrink-0 text-parchment-200" />
                   <span>{t.gmAssistant}</span>
                 </button>
-              </div>
-            </div>
-
-            {/* Account Strip */}
-            <div className="pt-2 border-t border-[#5a3d25] flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-[#bfa586] font-semibold hidden sm:inline">
-                {t.saveEloHint}
-              </span>
-              <div className="flex items-center gap-1.5 w-full sm:w-auto justify-end">
-                <button
-                  type="button"
-                  data-testid="title-login-account-btn"
-                  onClick={() => {
-                    sound.playCardFlip();
-                    onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
-                  }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                    isLoggedIn
-                      ? 'bg-[#1c3621] border-[#6ee7b7] text-[#d1fae5]'
-                      : 'bg-[#1c130c] border-[#785334] text-[#fde7c3] hover:border-[#e89c3e]'
-                  }`}
-                >
-                  {isLoggedIn && currentUser.handle ? `@${currentUser.handle}` : t.signIn}
-                </button>
-                {!isLoggedIn && (
-                  <button
-                    type="button"
-                    data-testid="title-register-account-btn"
-                    onClick={() => {
-                      sound.playCardFlip();
-                      onOpenAccountModal('register');
-                    }}
-                    className="px-2.5 py-1 rounded-lg border bg-[#1c3621] border-[#5cb85c]/70 hover:border-[#86efac] text-[#dcfce7] text-[11px] font-bold cursor-pointer"
-                  >
-                    {t.createAccount}
-                  </button>
-                )}
               </div>
             </div>
           </>
