@@ -76,7 +76,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     return (
       <div
         data-testid="day-discussion-console"
-        className={`pointer-events-auto w-full max-w-lg md:max-w-2xl agrou-wood-panel rounded-2xl px-3 py-2 space-y-1.5 ${
+        className={`pointer-events-auto w-full max-w-lg md:max-w-2xl agrou-wood-panel rounded-2xl px-2.5 py-1.5 space-y-1 ${
           hasDeathInSummary ? '!border-[#dc4c3e]' : '!border-[#e89c3e]'
         }`}
       >
@@ -107,8 +107,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 aria-label={t.briefing}
                 className="px-2 py-1 min-w-[36px] justify-center rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#fde7c3] font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
               >
-                <Megaphone className="w-3 h-3 text-[#f5b82e]" />
-                <span className="hidden sm:inline">{t.briefing}</span>
+                <Megaphone className="w-3.5 h-3.5 text-[#f5b82e]" />
               </button>
             )}
             {canAdvancePhase ? (
@@ -136,7 +135,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 >
                   {isMyDayReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Vote className="w-3.5 h-3.5" />}
                   <span>
-                    {lang === 'vi' ? 'Sẵn sàng' : 'Ready'} ({dayReadyCount}/{dayReadyRequired})
+                    {lang === 'vi' ? 'Sẵn sàng' : 'Ready'} {dayReadyCount}/{dayReadyRequired}
                   </span>
                 </button>
               </div>
@@ -174,14 +173,14 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     return (
       <div
         data-testid="active-day-voting-console"
-        className="pointer-events-auto w-full max-w-lg agrou-wood-panel !border-2 !border-[#dc4c3e] rounded-2xl px-3 py-2 space-y-1.5"
+        className="pointer-events-auto w-full max-w-lg agrou-wood-panel !border-2 !border-[#dc4c3e] rounded-2xl px-2.5 py-1.5 space-y-1"
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="px-1.5 py-0.5 rounded bg-[#b83227] text-white font-black text-[10px] uppercase shrink-0">
               <Scale className="w-3 h-3 inline -mt-0.5 mr-1" />{t.voteAction}
             </span>
-            <span className="text-[11px] font-bold text-[#fde7c3] line-clamp-2">
+            <span className="text-[11px] font-bold text-[#fde7c3] truncate">
               {hasVoted && isAbstaining
                 ? t.youVotedAbstain
                 : hasVoted && chosenName
@@ -199,6 +198,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 data-testid="vote-campfire-abstain-btn"
                 onClick={onVoteCampfireAbstain}
                 title={t.campfireAbstain}
+                aria-label={t.campfireAbstain}
                 className={`px-2 py-1 rounded-xl border text-[10px] font-extrabold flex items-center gap-1 cursor-pointer ${
                   isAbstaining
                     ? 'bg-[#1c3621] border-[#6ee7b7] text-[#d1fae5]'
@@ -206,7 +206,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 }`}
               >
                 <Flame className="w-3 h-3 text-[#f59e0b]" />
-                <span>{t.abstainShort}</span>
+                <span className="hidden sm:inline">{t.abstainShort}</span>
               </button>
             )}
 
@@ -216,6 +216,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 data-testid="voting-console-clear-btn"
                 onClick={onClearVote}
                 title={t.changeVoteBtn}
+                aria-label={t.changeVoteBtn}
                 className="px-2 py-1 min-w-[36px] justify-center rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#e6d5b8] font-bold text-[10px] flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3 text-[#f5b82e]" />
@@ -233,7 +234,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 className="px-2 py-1 min-w-[36px] rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#f5b82e] flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Megaphone className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline text-[10px] font-bold">{t.briefing}</span>
               </button>
             )}
 

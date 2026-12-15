@@ -173,7 +173,7 @@ export function BottomSeatDock({
 
                 <div
                   data-tour-id="bottom-dock"
-                  className="w-full agrou-wood-panel rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5 space-y-1 sm:space-y-1.5"
+                  className="w-full agrou-wood-panel rounded-xl sm:rounded-2xl p-1 sm:p-2 space-y-1"
                 >
                 {(me.loverId ||
                   (me.roleId === 'cupid' && cupidLovers?.[0] && cupidLovers?.[1])) && (

@@ -93,39 +93,25 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
       {/* Top-Left Carved-Wood Phase Dial, Timer, Mayor & Neutral Alive Counter */}
       <div
         data-tour-id="top-left"
-        className="pointer-events-auto flex items-center gap-1 sm:gap-2.5 agrou-wood-panel rounded-xl sm:rounded-2xl px-1.5 py-1 sm:px-3 sm:py-1.5 min-w-0 shrink"
+        className="pointer-events-auto flex items-center gap-1 sm:gap-2 agrou-wood-panel rounded-xl px-1.5 py-1 sm:px-2.5 min-w-0 shrink"
       >
-        {/* Agrou-Style Circular Sun / Moon Dial */}
-        <div
-          className={`w-6 h-6 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border-2 shrink-0 shadow-inner ${
-            phase === 'night'
-              ? 'bg-[#1f1936] border-[#9b7ce8] text-[#ddd6fe]'
-              : 'bg-[#4f2c12] border-[#f5b82e] text-[#fde047]'
-          }`}
-        >
+        <div className="flex items-center gap-1 min-w-0">
           {phase === 'night' ? (
-            <Moon className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ddd6fe] shrink-0" aria-hidden />
           ) : (
-            <Sun className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+            <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fde047] shrink-0" aria-hidden />
           )}
-        </div>
-
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#f5b82e] whitespace-nowrap truncate">
-              {compactPhaseLabel}
+          <span className="text-[10px] sm:text-xs font-extrabold text-[#f5b82e] whitespace-nowrap truncate">
+            {compactPhaseLabel}
+          </span>
+          {gameMode === 'online' && (
+            <span className="hidden sm:inline text-[9px] font-mono px-1.5 rounded bg-[#3b281a] text-[#fde7c3]">
+              {t.roomBadge(roomId)}
             </span>
-            {gameMode === 'online' && (
-              <span className="hidden sm:inline text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#3b281a] text-[#fde7c3]">
-                {t.roomBadge(roomId)}
-              </span>
-            )}
-          </div>
+          )}
           <span
-            className={`block text-sm sm:text-lg font-black font-mono leading-tight ${
-              timerSeconds > 0 && timerSeconds <= 10
-                ? 'text-red-400 animate-pulse'
-                : 'text-[#fff7e8]'
+            className={`text-xs sm:text-sm font-black font-mono ${
+              timerSeconds > 0 && timerSeconds <= 10 ? 'text-red-400 animate-pulse' : 'text-[#fff7e8]'
             }`}
             style={{ fontVariantNumeric: 'tabular-nums' }}
           >
@@ -165,7 +151,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               className="hidden md:inline-flex items-center gap-1 text-[#fef3c7]"
               title={`${t.mayorBadge}: ${mayorName}`}
             >
-              <Crown className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
+              <Crown className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" aria-hidden />
+              <span className="max-w-[72px] truncate">{mayorName}</span>
             </span>
           )}
         </div>
@@ -184,6 +171,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           }}
           className="px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl bg-[#4f2c12] hover:bg-[#663a19] border border-[#e89c3e] text-[#fef3c7] text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer max-w-[92px] sm:max-w-none overflow-hidden"
           title={`${myRole.name[lang]} [C]`}
+          aria-label={`${myRole.name[lang]} [C]`}
         >
           <RoleEmblem roleId={myRole.id} className="w-4 h-4 text-[#f5b82e] shrink-0" />
           <span className="hidden sm:inline max-w-[92px] sm:max-w-none truncate">{myRole.name[lang]}</span>
@@ -269,7 +257,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               aria-label={camTitle}
             >
               <CamIcon className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden lg:inline whitespace-nowrap">{label}</span>
+              <span className="hidden md:inline whitespace-nowrap">{m.idx === 1 ? '360°' : label}</span>
             </button>
           );
         })()}

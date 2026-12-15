@@ -40,6 +40,8 @@ import {
   Lock,
   ChevronsRight,
   ChevronsLeft,
+  Shuffle,
+  SkipForward,
 } from 'lucide-react';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
@@ -6017,59 +6019,49 @@ export default function App() {
           }}
         >
           {/* Compact bottom bar so the glowing campfire embers remain starkly visible in the dark center! */}
-          <div className="max-w-2xl w-full agrou-wood-panel !bg-[#120c08]/92 !border-[#6e4e31] rounded-2xl p-3 sm:p-3.5 shadow-2xl space-y-2 pointer-events-auto">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#1b1420] border border-[#8e6bb5]/60 flex items-center justify-center text-[#d2b3ff] shrink-0">
-                  <EyeOff className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-black text-[#fce8c3] truncate">
-                    {t.sleepingTitle(myRole.name[lang])}
-                  </div>
-                  <div
-                    data-testid="blindfold-wake-guidance"
-                    className="text-[10px] sm:text-[11px] text-[#d6be9c] leading-snug"
-                  >
-                    {myNightStepIdx !== -1 && myNightStepIdx < nightStepIndex
-                      ? tr(lang, { vi: '✅ Lượt của bạn đã xong', en: '✅ Your turn is done' })
-                      : myWakeGuidance.headline}{' '}
-                    · {t.blindfoldEmbersSub}
-                  </div>
-                </div>
+          <div className="max-w-xl w-full agrou-wood-panel !bg-[#120c08]/92 !border-[#6e4e31] rounded-2xl px-2.5 py-1.5 shadow-2xl space-y-1 pointer-events-auto">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Moon className="w-4 h-4 text-[#d2b3ff] shrink-0" aria-hidden />
+                <span className="text-xs sm:text-sm font-black text-[#fce8c3] truncate">
+                  {t.sleepingTitle(myRole.name[lang])}
+                </span>
+                <span
+                  data-testid="blindfold-wake-guidance"
+                  className="text-[10px] sm:text-[11px] text-[#d6be9c] truncate"
+                  title={`${myWakeGuidance.headline} · ${t.blindfoldEmbersSub}`}
+                >
+                  {myNightStepIdx !== -1 && myNightStepIdx < nightStepIndex
+                    ? tr(lang, { vi: '✓ Xong lượt', en: '✓ Done' })
+                    : myWakeGuidance.headline}
+                </span>
               </div>
-
               {currentNightStep && (
                 <span className="px-2 py-0.5 rounded-lg bg-indigo-950/85 border border-indigo-500/50 text-[10px] font-extrabold text-amber-300 whitespace-nowrap">
-                  {`${t.callingProgress} (${currentNightStep.stepIndex + 1}/${currentNightStep.totalSteps}): ${ROLES[currentNightStep.roleId].name[lang]}`}
+                  {`${t.callingProgress}: ${ROLES[currentNightStep.roleId].name[lang]} (${currentNightStep.stepIndex + 1}/${currentNightStep.totalSteps})`}
                 </span>
               )}
             </div>
 
             {currentNightStep && (
-              <div className="flex flex-wrap items-center justify-between gap-1.5 bg-[#0a0812]/80 border border-indigo-500/30 rounded-xl px-2.5 py-1.5">
-                <p className="text-[10px] sm:text-[11px] text-indigo-200 leading-snug max-w-full line-clamp-3">
-                  <em>{stripMarkdownAsterisks(currentNightStep.gmNarration[lang])}</em>
-                </p>
-                <div className="flex flex-wrap items-center gap-1">
-                  {nightSchedulePills.map((st, idx) => (
-                    <span
-                      key={st.key}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                        idx === nightStepIndex
-                          ? 'bg-amber-500 text-slate-950 border-amber-300'
-                          : st.isHumanTurn
-                          ? 'bg-rose-950/90 text-rose-200 border-rose-400'
-                          : idx < nightStepIndex
-                          ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
-                          : 'bg-slate-900 text-slate-400 border-slate-800'
-                      }`}
-                    >
-                      {ROLES[st.roleId].name[lang]}
-                      {st.isHumanTurn ? ` ${t.youSuffix}` : ''}
-                    </span>
-                  ))}
-                </div>
+              <div className="flex flex-wrap items-center gap-1" title={stripMarkdownAsterisks(currentNightStep.gmNarration[lang])}>
+                {nightSchedulePills.map((st, idx) => (
+                  <span
+                    key={st.key}
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                      idx === nightStepIndex
+                        ? 'bg-amber-500 text-slate-950 border-amber-300'
+                        : st.isHumanTurn
+                        ? 'bg-rose-950/90 text-rose-200 border-rose-400'
+                        : idx < nightStepIndex
+                        ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
+                        : 'bg-slate-900 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    {ROLES[st.roleId].name[lang]}
+                    {st.isHumanTurn ? ` ${t.youSuffix}` : ''}
+                  </span>
+                ))}
               </div>
             )}
 
@@ -6079,15 +6071,16 @@ export default function App() {
                   type="button"
                   data-testid="blindfold-switch-active-role-btn"
                   onClick={handleSwitchToActiveNightRole}
-                  className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
+                  title={tr(lang, { vi: 'Đổi sang vai có kỹ năng đêm', en: 'Swap to a night-skill role' })}
+                  className="px-2.5 py-1 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
                 >
-                  <span>🔮</span>
+                  <Shuffle className="w-3.5 h-3.5" aria-hidden />
                   <span>{t.switchToNightRole}</span>
                 </button>
               )}
               {gameMode === 'online' ? (
-                <span className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-300 font-bold text-[11px]">
-                  ⏳ {`${t.waitingNightTurn} (${Math.round(timerSeconds)}s)...`}
+                <span className="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-300 font-bold text-[11px]">
+                  {`${t.waitingNightTurn} ${Math.round(timerSeconds)}s`}
                 </span>
               ) : (
                 <>
@@ -6098,8 +6091,9 @@ export default function App() {
                       clearSkillCutscenes();
                       handleAdvanceNightStep();
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-[#b84b10] hover:bg-[#d15916] border border-[#fbc266]/70 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
+                    className="px-2.5 py-1 rounded-xl bg-[#b84b10] hover:bg-[#d15916] border border-[#fbc266]/70 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
                   >
+                    <SkipForward className="w-3.5 h-3.5" aria-hidden />
                     <span>{t.skipNightStepBtn}</span>
                   </button>
                   {myNightStepIdx > nightStepIndex ? (
@@ -6107,9 +6101,10 @@ export default function App() {
                       type="button"
                       data-testid="blindfold-jump-my-turn-btn"
                       onClick={handleJumpToMyNightTurn}
-                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
+                      title={t.jumpToMyTurn(myRole.name[lang])}
+                      className="px-2.5 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
                     >
-                      <FastForward className="w-3.5 h-3.5 fill-white" />
+                      <FastForward className="w-3.5 h-3.5 fill-white" aria-hidden />
                       <span>{t.jumpToMyTurn(myRole.name[lang])}</span>
                     </button>
                   ) : hasClosedEyesTonight && myNightStepIdx === nightStepIndex ? (
@@ -6117,18 +6112,19 @@ export default function App() {
                       type="button"
                       data-testid="blindfold-open-eyes-btn"
                       onClick={() => setHasClosedEyesTonight(false)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
+                      className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
                     >
-                      <span>{tr(lang, { vi: '👁 Mở mắt', en: '👁 Wake up' })}</span>
+                      <Eye className="w-3.5 h-3.5" aria-hidden />
+                      <span>{tr(lang, { vi: 'Mở mắt', en: 'Wake up' })}</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       data-testid="blindfold-skip-night-btn"
                       onClick={handleAdvancePhaseFast}
-                      className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
+                      className="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"
                     >
-                      <FastForward className="w-3.5 h-3.5 fill-slate-950" />
+                      <Sun className="w-3.5 h-3.5" aria-hidden />
                       <span>{t.skipNightLongBtn}</span>
                     </button>
                   )}
@@ -6346,6 +6342,7 @@ export default function App() {
                     : null
                 }
                 ghostNightState={effectiveGhostNightState}
+                wolfPupFrenzy={wolfPupFrenzy}
                 wakingActors={wakingActors}
                 onSkipStepFast={() => {
                   clearSkillCutscenes();

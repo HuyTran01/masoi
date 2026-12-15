@@ -4,7 +4,6 @@ import {
   Gavel,
   Ghost,
   Lock,
-  Mic,
   Moon,
   ShieldCheck,
   Skull,
@@ -96,10 +95,6 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
               >
                 {announcement.badge}
               </span>
-              <span className="text-[11px] font-bold text-[#d6bfa2] flex items-center gap-1">
-                <Mic className="w-3 h-3" />
-                <span>{t.campfireGm}</span>
-              </span>
             </div>
           </div>
 
@@ -113,7 +108,6 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             className="px-2.5 py-1.5 rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[11px] font-bold text-[#fde7c3] flex items-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
           >
             <Volume2 className="w-3.5 h-3.5 text-[#f5b82e]" />
-            <span className="hidden sm:inline">{t.replayVoice}</span>
           </button>
         </div>
 
@@ -130,12 +124,14 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           </h2>
 
           {/* Parchment Chronicle Narration Quote */}
-          <p
-            data-testid="gm-announcement-quote"
-            className="text-xs sm:text-sm text-[#2c1a0e] font-semibold italic leading-relaxed agrou-parchment-panel rounded-2xl px-3.5 py-2.5 text-left"
-          >
-            {announcement.gmQuote}
-          </p>
+          {isDawn && (
+            <p
+              data-testid="gm-announcement-quote"
+              className="text-xs sm:text-sm text-[#2c1a0e] font-semibold italic leading-relaxed agrou-parchment-panel rounded-2xl px-3.5 py-2.5 text-left"
+            >
+              {announcement.gmQuote}
+            </p>
+          )}
         </div>
 
         {/* Victims Roster OR Peaceful Night / Tied Vote Card */}

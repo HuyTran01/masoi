@@ -1503,7 +1503,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       : isHostSyncing
                       ? t.lbSyncingRoom
                       : isHost
-                      ? t.startOnlineMatchBtn(participants.length, activeRoomCode)
+                      ? t.startOnlineMatchBtn(participants.length, effectiveSize)
                       : t.lbWaitingHostStart}
                   </span>
                 </button>,

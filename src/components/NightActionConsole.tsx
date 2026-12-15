@@ -1,5 +1,5 @@
 import React from 'react';
-import { Ban, Crosshair, CheckCircle2, EyeOff, FastForward, FlaskConical, Moon } from 'lucide-react';
+import { Ban, Crosshair, CheckCircle2, EyeOff, FastForward, FlaskConical, Moon, SkipForward } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { GhostNightSpectatorView, Language, Player, RoleDefinition } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
@@ -28,6 +28,7 @@ interface NightActionConsoleProps {
   ghostNightState?: GhostNightSpectatorView | null;
   wakingActors?: Player[];
   liveNightSummary?: string | null;
+  wolfPupFrenzy?: boolean;
   onSkipStepFast?: () => void;
   onSelectWitchHealTarget: (victimId: string | null) => void;
   onConfirmSeerInspect?: () => void;
@@ -117,6 +118,16 @@ function formatGhostNightLiveAction(
   return null;
 }
 
+const SHORT_INSTRUCTION: Record<AutoGMNightStep['key'], { vi: string; en: string }> = {
+  doppelganger: { vi: 'Chọn 1 mục tiêu', en: 'Pick 1 target' },
+  cupid: { vi: 'Ghép 2 người', en: 'Link 2 players' },
+  bodyguard: { vi: 'Chọn 1 người bảo vệ', en: 'Pick 1 to protect' },
+  hunter: { vi: 'Chọn 1 mục tiêu', en: 'Pick 1 target' },
+  werewolf: { vi: 'Chọn 1 người cắn', en: 'Pick 1 to bite' },
+  witch: { vi: 'Bình cứu / Bình độc', en: 'Heal / Poison' },
+  seer: { vi: 'Chọn 1 người soi', en: 'Pick 1 to inspect' },
+};
+
 export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   lang,
   me,
@@ -139,6 +150,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   ghostNightState = null,
   wakingActors,
   liveNightSummary = null,
+  wolfPupFrenzy = false,
   onSkipStepFast,
   onSelectWitchHealTarget,
   onConfirmSeerInspect,
@@ -248,7 +260,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl agrou-wood-panel text-[10px] sm:text-xs font-bold text-[#f6ebd8] max-w-[94vw]"
       >
         <span className="text-[#f5b82e] font-extrabold whitespace-nowrap">
-          <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}:
+          <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
         </span>
         <span className="truncate font-extrabold text-[#fff8ed]">
           {ROLES[currentNightStep.roleId].name[lang]}
@@ -257,10 +269,12 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           <button
             type="button"
             data-testid="auto-gm-skip-step-btn"
+            title={t.skipNightStepBtn}
+            aria-label={t.skipNightStepBtn}
             onClick={() => (onSkipStepFast ? onSkipStepFast() : onAdvanceBotStep())}
             className="ml-1 px-2 py-0.5 rounded-lg bg-[#b84b10] hover:bg-[#d15916] border border-[#fbc266]/70 text-white text-[10px] sm:text-[11px] font-black cursor-pointer shrink-0 transition-colors"
           >
-            {t.skipNightStepBtn}
+            <SkipForward className="w-3 h-3" aria-hidden />
           </button>
         )}
       </div>
@@ -368,7 +382,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           <button
             type="button"
             onClick={onCloseEyes}
-            className="hidden sm:inline-flex p-1.5 rounded-lg bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#d6bfa2] cursor-pointer"
+            className="inline-flex p-1.5 mr-1 rounded-lg bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#d6bfa2] cursor-pointer"
             title={t.closeEyesSleep}
             aria-label={t.closeEyesSleep}
           >
@@ -440,10 +454,14 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
       {/* Clear 1-Line Instruction (hidden once the seer result is on screen) */}
       {!seerInspectResult && (
         <p
-          className="text-[11px] text-[#e6d5b8] leading-snug line-clamp-2 text-balance"
+          className="text-[11px] text-[#e6d5b8] leading-snug truncate"
           title={currentNightStep.playerInstruction[lang]}
         >
-          {currentNightStep.playerInstruction[lang]}
+          {currentNightStep.key === 'werewolf' && wolfPupFrenzy
+            ? lang === 'vi'
+              ? 'Chọn 2 người cắn'
+              : 'Pick 2 to bite'
+            : SHORT_INSTRUCTION[currentNightStep.key][lang]}
         </p>
       )}
 
@@ -613,10 +631,10 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           <Crosshair className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">
             {selectedSummary
-              ? `${t.selectedPrefix} ${selectedSummary}`
+              ? selectedSummary
               : lang === 'vi'
-              ? 'Mục tiêu: Chưa chọn'
-              : 'Target: none yet'}
+              ? 'Chưa chọn'
+              : 'None'}
           </span>
         </div>
       )}

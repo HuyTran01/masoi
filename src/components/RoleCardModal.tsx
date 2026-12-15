@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, X, Sparkles, Compass, Layers } from 'lucide-react';
+import { Eye, EyeOff, Play, X, Sparkles, Compass, Layers } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
@@ -39,44 +39,44 @@ const ROLE_CARD_TEXT: Record<
   }
 > = {
   vi: {
-    headerBadge: 'Thẻ Bài Định Mệnh 3D',
+    headerBadge: 'Thẻ bài',
     alive: 'Đang Sống',
     dead: 'Đã Ngã Xuống',
     closeAria: 'Đóng Thẻ Vai Trò',
-    factionWolf: 'Phe Ma Sói',
-    factionNeutral: 'Phe Thứ Ba (Độc Lập)',
-    factionVillager: 'Phe Dân Làng',
-    sealTitle: 'Thẻ Bài Đang Úp',
-    sealDesc: 'Thẻ bài đang được úp bảo mật. Bấm nút bên dưới để lật mở!',
-    revealBtn: 'Lật Thẻ Để Xem Vai Trò',
-    wakePassive: 'Ngủ ban đêm (Nội tại)',
-    wakeNight1Only: 'Chỉ thức Đêm 1',
+    factionWolf: 'Ma Sói',
+    factionNeutral: 'Thứ 3',
+    factionVillager: 'Dân Làng',
+    sealTitle: 'Thẻ đang úp',
+    sealDesc: 'Bấm để lật',
+    revealBtn: 'Lật thẻ',
+    wakePassive: 'Nội tại',
+    wakeNight1Only: 'Chỉ Đêm 1',
     wakeEveryNight: 'Thức mỗi đêm',
-    tipsTitle: 'Chiến Thuật & Mẹo Chơi:',
-    hideBtn: 'Úp Thẻ Bảo Mật',
-    enterBtn: 'Vào Trận Ngay',
-    closeCardBtn: 'Đóng Thẻ Bài',
-    tourBtn: 'Hướng dẫn 5 bước',
+    tipsTitle: 'Mẹo chơi',
+    hideBtn: 'Úp thẻ',
+    enterBtn: 'Vào trận',
+    closeCardBtn: 'Đóng',
+    tourBtn: 'Hướng dẫn',
   },
   en: {
-    headerBadge: '3D Secret Role Card',
+    headerBadge: 'Role card',
     alive: 'Alive',
     dead: 'Eliminated',
     closeAria: 'Close Role Card',
-    factionWolf: 'Werewolf Pack',
-    factionNeutral: 'Third Party (Solo)',
-    factionVillager: 'Villager Team',
-    sealTitle: 'Card Sealed',
-    sealDesc: 'Your card is face-down for privacy. Press below to reveal!',
-    revealBtn: 'Reveal Secret Role',
-    wakePassive: 'Sleeps at night (Passive)',
-    wakeNight1Only: 'Wakes Night 1 only',
+    factionWolf: 'Werewolf',
+    factionNeutral: 'Third party',
+    factionVillager: 'Villager',
+    sealTitle: 'Card hidden',
+    sealDesc: 'Tap to reveal',
+    revealBtn: 'Reveal',
+    wakePassive: 'Passive',
+    wakeNight1Only: 'Night 1 only',
     wakeEveryNight: 'Wakes every night',
-    tipsTitle: 'Strategy & Tips:',
+    tipsTitle: 'Tips',
     hideBtn: 'Hide Card',
-    enterBtn: 'Enter Match',
-    closeCardBtn: 'Close Card',
-    tourBtn: '5-Step Guide',
+    enterBtn: 'Play',
+    closeCardBtn: 'Close',
+    tourBtn: 'Guide',
   },
 };
 
@@ -126,7 +126,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       aria-labelledby="role-card-modal-title"
       data-testid="role-card-modal"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto bg-[#0a0705]/[0.97]"
+      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto bg-[#0a0705]"
     >
       <button
         type="button"
@@ -139,7 +139,6 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
 
       <div onClick={(e) => e.stopPropagation()} className="m-auto w-full max-w-sm flex flex-col items-center gap-4 text-parchment-100">
         <div className="text-center">
-          <span className="text-[11px] font-mono uppercase tracking-widest text-gold-400">{ct.headerBadge}</span>
           <h3 id="role-card-modal-title" className="text-xl font-extrabold text-parchment-100 tracking-wide mt-0.5">
             {playerName}
           </h3>
@@ -152,7 +151,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
 
         {/* Tarot card: one frame, faction aura */}
         <div
-          className={`relative w-full max-w-[300px] min-h-[400px] rounded-[1.75rem] border-2 ${aura.ring} ${aura.glow} bg-gradient-to-b ${aura.wash} to-wood-950 flex flex-col items-center justify-center p-6 text-center`}
+          className={`relative w-full max-w-[300px] min-h-[300px] rounded-[1.75rem] border-2 ${aura.ring} ${aura.glow} bg-gradient-to-b ${aura.wash} to-wood-950 flex flex-col items-center justify-center p-4 text-center`}
         >
           <div className="absolute inset-2 rounded-[1.25rem] border border-white/10 pointer-events-none" />
           {!isRevealed ? (
@@ -190,13 +189,14 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
               <p className="mt-3 text-xs text-parchment-100 leading-relaxed px-1 text-balance">
                 {role.description[lang] || role.description.vi}
               </p>
-              <div className="mt-4 w-full bg-black/30 border border-wood-border rounded-xl p-3 text-left">
-                <div className="flex items-center gap-1.5 text-gold-400 font-bold text-xs mb-1">
-                  <Sparkles className="w-3.5 h-3.5" />
+              <details data-testid="role-card-tips" className="mt-3 w-full bg-black/30 border border-wood-border rounded-xl px-3 py-1.5 text-left group">
+                <summary className="flex items-center gap-1.5 min-h-[32px] text-gold-400 font-bold text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden />
                   <span>{ct.tipsTitle}</span>
-                </div>
-                <p className="text-[11px] text-parchment-200 leading-normal">{role.guideForNewbie[lang] || role.guideForNewbie.vi}</p>
-              </div>
+                  <span aria-hidden className="ml-auto transition-transform group-open:rotate-180">▾</span>
+                </summary>
+                <p className="mt-1 text-[11px] text-parchment-200 leading-normal">{role.guideForNewbie[lang] || role.guideForNewbie.vi}</p>
+              </details>
             </div>
           )}
         </div>
@@ -210,7 +210,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
               onClick={onClose}
               className="w-full min-h-[48px] rounded-xl bg-ember-500 hover:bg-ember-600 text-white text-sm font-extrabold shadow-lg cursor-pointer"
             >
-              {isMidMatch ? ct.closeCardBtn : ct.enterBtn}
+              <span className="inline-flex items-center justify-center gap-1.5"><Play className="w-4 h-4 fill-current" aria-hidden />{isMidMatch ? ct.closeCardBtn : ct.enterBtn}</span>
             </button>
             <div className="flex items-center justify-center gap-4">
               <button
