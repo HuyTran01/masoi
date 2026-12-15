@@ -7,6 +7,7 @@ import WebSocket from 'ws';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
+import type { RoleId } from '../types/game.ts';
 
 function tickPhase(mgr: RealtimeRoomManager, code: string): number {
   const nextNow = mgr.getMatchState(code)!.phaseEndsAt + 1;
@@ -196,6 +197,7 @@ test('OnlineMatchEngine enforces strict zero-leak per-viewer projections across 
 
 test('Full multi-human progression: Night (Night-Aim Hunter) -> Dawn -> Day Voting (Mayor x2 & Campfire Abstain) -> Game Over & Rematch', () => {
   const mgr = new RealtimeRoomManager();
+  mgr.rng = () => 0; // first player (host) becomes Mayor
   const t0 = 1_700_100_000_000;
 
   // 5-player all-human village: Host (Mayor) = Villager, 1 Werewolf, 1 Hunter, 1 Seer, 1 Witch
@@ -980,6 +982,7 @@ test('U-2 & 2B: Host unilateral advancePhase is rejected in ALL phases and confi
 test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on night death), day lynch never fires, and night steps have uniform duration', () => {
   const mgr = new RealtimeRoomManager();
   let clock = 1_700_900_000_000;
+  mgr.rng = () => 0; // Mayor = u_host
   mgr.createOrJoinRoom(
     'WAVE0-ONL',
     { id: 'u_host', name: 'Host', avatar: '🧑‍🌾', elo: 1500 },
@@ -1326,6 +1329,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     assert.equal(srv.roomManager.getRoom('W3LIVE')?.hostId, 'u1', 'Reconnecting before grace expiry preserves original Host');
 
     // 3. Start match with deterministic custom roles via roomManager + WS play
+    srv.roomManager.rng = () => 0; // Mayor = u1 (Mayor x2 weight decides the votes below)
     const started = srv.roomManager.startMatch('W3LIVE', 'u1', {
       customRoles: { u1: 'villager', u2: 'werewolf', u3: 'seer', u4: 'villager' },
     });
@@ -2018,4 +2022,169 @@ test('[RolePool] only the host sets the room pool and the server deal respects i
   for (const p of mgr.getMatchState('POOL-01')!.players) {
     assert.ok(pool.includes(p.roleId), `${p.id} got ${p.roleId} outside the pool`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Rare roles through the real online engine: Cursed, Wolf Pup, Traitor
+// ---------------------------------------------------------------------------
+type NightAct = { actionType: string; targetId?: string | null; secondTargetId?: string | null };
+
+function makeRareRoleRoom(code: string, roles: Record<string, RoleId>, t0: number) {
+  const mgr = new RealtimeRoomManager();
+  mgr.rng = () => 0; // Mayor = first player, keeps lynch math deterministic
+  const ids = Object.keys(roles);
+  ids.forEach((id, i) =>
+    mgr.createOrJoinRoom(code, { id, name: id, avatar: '🧑‍🌾', elo: 1500 }, i === 0 ? { villageSize: ids.length } : undefined)
+  );
+  assert.equal(mgr.startMatch(code, ids[0], { now: t0, customRoles: roles }).ok, true);
+  return { mgr, match: mgr.getMatchState(code)!, ids };
+}
+
+/** Submit the given actions (+ confirm) for the current night step without ticking. Returns the step key. */
+function doNightStep(mgr: RealtimeRoomManager, code: string, expectKey: string, acts: Array<[string, NightAct]>): void {
+  const m = mgr.getMatchState(code)!;
+  assert.equal(m.nightSchedule[m.nightStepIndex]?.key, expectKey);
+  const at = m.phaseStartedAt + 100;
+  const actors = new Set<string>();
+  for (const [uid, a] of acts) {
+    assert.equal(mgr.submitNightAction(code, uid, a as Parameters<RealtimeRoomManager['submitNightAction']>[2], at).ok, true, `${uid} ${a.actionType}`);
+    actors.add(uid);
+  }
+  for (const uid of actors) mgr.submitNightAction(code, uid, { actionType: 'confirm_done' }, at + 50);
+}
+
+/** Day with no lynch (everyone ready, nobody votes) -> next night. */
+function skipDayNoLynch(mgr: RealtimeRoomManager, code: string): void {
+  const m = mgr.getMatchState(code)!;
+  const at = m.phaseStartedAt + 100;
+  for (const p of m.players.filter((x) => x.isAlive && !x.isBot)) mgr.submitDayReady(code, p.id, true, at);
+  assert.equal(m.phase, 'day_voting');
+  tickPhase(mgr, code);
+}
+
+test('Cursed (Bán Sói): bitten at night N survives and turns wolf; Seer sees Villager on night N and Werewolf on night N+1', () => {
+  const code = 'RARE-CURSED';
+  const { mgr, match } = makeRareRoleRoom(
+    code,
+    { u_host: 'villager', u_wolf: 'werewolf', u_cursed: 'cursed', u_seer: 'seer', u_v1: 'villager', u_v2: 'villager' },
+    1_702_000_000_000
+  );
+  const seerSees = () => mgr.getMatchViewForUser(code, 'u_seer', match.phaseStartedAt + 150)!;
+
+  // Night 1: wolves bite the Cursed, Seer (acting after the wolves) inspects him in the same night
+  doNightStep(mgr, code, 'werewolf', [['u_wolf', { actionType: 'wolf_bite', targetId: 'u_cursed' }]]);
+  tickPhase(mgr, code);
+  doNightStep(mgr, code, 'seer', [['u_seer', { actionType: 'seer_inspect', targetId: 'u_cursed' }]]);
+  assert.equal(seerSees().mySeerInspection?.isWerewolf, false, 'night N: still a Villager to the Seer');
+  assert.equal(seerSees().mySeerInspection?.roleId, 'villager');
+  tickPhase(mgr, code);
+
+  // Dawn: nobody died, the Cursed silently became a wolf (and is masked from the Seer's roster)
+  assert.equal(match.phase, 'day_discussion');
+  assert.equal(match.players.filter((p) => !p.isAlive).length, 0);
+  assert.equal(match.players.find((p) => p.id === 'u_cursed')?.roleId, 'werewolf');
+  assert.equal(seerSees().players.find((p) => p.id === 'u_cursed')?.roleId, 'villager', 'conversion must not leak to the Seer');
+  assert.equal(mgr.getMatchViewForUser(code, 'u_cursed', match.phaseStartedAt + 150)!.players.find((p) => p.id === 'u_cursed')?.roleId, 'werewolf');
+
+  // Night 2: the Seer now reads Werewolf
+  skipDayNoLynch(mgr, code);
+  assert.equal(match.round, 2);
+  doNightStep(mgr, code, 'werewolf', [['u_wolf', { actionType: 'wolf_bite', targetId: 'u_v1' }]]);
+  tickPhase(mgr, code);
+  doNightStep(mgr, code, 'seer', [['u_seer', { actionType: 'seer_inspect', targetId: 'u_cursed' }]]);
+  assert.equal(seerSees().mySeerInspection?.isWerewolf, true, 'night N+1: reads as Werewolf');
+  tickPhase(mgr, code);
+  assert.equal(match.players.find((p) => p.id === 'u_v1')?.isAlive, false);
+  assert.equal(match.players.find((p) => p.id === 'u_cursed')?.isAlive, true);
+});
+
+test('Wolf Pup: lynching the pup gives the pack a second bite next night only, and the frenzy flag never reaches villagers', () => {
+  const code = 'RARE-PUP';
+  const { mgr, match } = makeRareRoleRoom(
+    code,
+    { u_host: 'villager', u_wolf: 'werewolf', u_pup: 'wolf_pup', u_seer: 'seer', u_v1: 'villager', u_v2: 'villager', u_v3: 'villager' },
+    1_702_100_000_000
+  );
+  // Night 1: plain single bite on a villager who survives the check below (u_v3)
+  doNightStep(mgr, code, 'werewolf', [['u_wolf', { actionType: 'wolf_bite', targetId: 'u_v3' }]]);
+  assert.equal(
+    mgr.submitNightAction(code, 'u_wolf', { actionType: 'wolf_second_bite', targetId: 'u_v2' }, match.phaseStartedAt + 120).ok,
+    false,
+    'no second bite without frenzy'
+  );
+  tickPhase(mgr, code);
+  tickPhase(mgr, code); // seer step times out
+  assert.equal(match.phase, 'day_discussion');
+  assert.equal(match.players.filter((p) => !p.isAlive).map((p) => p.id).join(), 'u_v3');
+  assert.equal(match.wolfPupFrenzy, false);
+
+  // Day 1: village lynches the pup (wolves vote like villagers)
+  const at = match.phaseStartedAt + 100;
+  for (const p of match.players.filter((x) => x.isAlive)) mgr.submitDayReady(code, p.id, true, at);
+  assert.equal(match.phase, 'day_voting');
+  for (const p of match.players.filter((x) => x.isAlive)) {
+    mgr.castVote(code, p.id, p.id === 'u_pup' ? 'u_host' : 'u_pup', at + 10);
+  }
+  tickPhase(mgr, code);
+  assert.equal(match.players.find((p) => p.id === 'u_pup')?.isAlive, false);
+  assert.equal(match.phase, 'night');
+  assert.equal(match.wolfPupFrenzy, true);
+
+  // Zero-leak: wolves know about the frenzy, villagers do not
+  assert.equal(mgr.getMatchViewForUser(code, 'u_wolf', match.phaseStartedAt + 150)!.wolfPupFrenzy, true);
+  assert.equal(mgr.getMatchViewForUser(code, 'u_v1', match.phaseStartedAt + 150)!.wolfPupFrenzy, false);
+
+  // Night 2: two different victims
+  doNightStep(mgr, code, 'werewolf', [
+    ['u_wolf', { actionType: 'wolf_bite', targetId: 'u_v1' }],
+    ['u_wolf', { actionType: 'wolf_second_bite', targetId: 'u_v2' }],
+  ]);
+  for (let i = 0; i < 6 && match.phase === 'night'; i++) tickPhase(mgr, code);
+  const dead = match.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
+  assert.deepEqual(dead, ['u_pup', 'u_v1', 'u_v2', 'u_v3']);
+  assert.equal(match.wolfPupFrenzy, false, 'frenzy lasts a single night');
+});
+
+test('Traitor: never wakes with the pack, cannot bite, reads Villager to the Seer, and shares the wolves win (ELO)', () => {
+  const code = 'RARE-TRAITOR';
+  const { mgr, match } = makeRareRoleRoom(
+    code,
+    { u_wolf: 'werewolf', u_traitor: 'traitor', u_seer: 'seer', u_v1: 'villager' }, // wolf = host = Mayor (rng 0)
+    1_702_200_000_000
+  );
+  // 4+ humans so the ELO table applies
+  assert.equal(match.nightSchedule.some((s) => (s.key as string) === 'traitor'), false, 'no traitor night step');
+  const traitorAtWolves = mgr.getMatchViewForUser(code, 'u_traitor', match.phaseStartedAt + 100)!;
+  assert.equal(traitorAtWolves.isMyNightTurn, false);
+  assert.equal(
+    mgr.submitNightAction(code, 'u_traitor', { actionType: 'wolf_bite', targetId: 'u_v1' }, match.phaseStartedAt + 100).ok,
+    false,
+    'traitor must not bite'
+  );
+  // Pack and Traitor stay hidden from each other's roster (the Traitor does not learn the wolves)
+  const wolfView = mgr.getMatchViewForUser(code, 'u_wolf', match.phaseStartedAt + 100)!;
+  assert.equal(wolfView.players.find((p) => p.id === 'u_traitor')?.roleId, 'villager');
+  assert.equal(traitorAtWolves.players.find((p) => p.id === 'u_wolf')?.roleId, 'villager');
+
+  // Night 1: wolf bites v1, Seer inspects the Traitor -> Villager
+  doNightStep(mgr, code, 'werewolf', [['u_wolf', { actionType: 'wolf_bite', targetId: 'u_v1' }]]);
+  tickPhase(mgr, code);
+  doNightStep(mgr, code, 'seer', [['u_seer', { actionType: 'seer_inspect', targetId: 'u_traitor' }]]);
+  const insp = mgr.getMatchViewForUser(code, 'u_seer', match.phaseStartedAt + 150)!.mySeerInspection;
+  assert.equal(insp?.isWerewolf, false);
+  assert.equal(insp?.roleId, 'villager');
+  tickPhase(mgr, code);
+
+  // Day 1: wolf (Mayor x2) + Traitor lynch the Seer -> 1 biting wolf vs 1 other = parity, wolves win with the Traitor
+  const at = match.phaseStartedAt + 100;
+  for (const uid of ['u_wolf', 'u_traitor', 'u_seer']) mgr.submitDayReady(code, uid, true, at);
+  assert.equal(match.phase, 'day_voting');
+  mgr.castVote(code, 'u_wolf', 'u_seer', at + 10);
+  mgr.castVote(code, 'u_traitor', 'u_seer', at + 10);
+  mgr.castVote(code, 'u_seer', 'u_wolf', at + 10);
+  for (let i = 0; i < 4 && (match.phase as string) !== 'game_over'; i++) tickPhase(mgr, code);
+  assert.equal(match.phase as string, 'game_over');
+  assert.equal(match.gameResult?.winner, 'werewolves');
+  assert.ok((match.eloDeltasByPlayer?.u_traitor ?? 0) > 0, 'Traitor shares the wolves victory');
+  assert.ok((match.eloDeltasByPlayer?.u_seer ?? 0) < 0);
 });

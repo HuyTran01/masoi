@@ -200,6 +200,8 @@ export interface MatchRoomBridge {
   isPlayerConnected?: (userId: string) => boolean;
   /** False once a human left the room for good (not just a dropped connection). */
   isPlayerPresent?: (userId: string) => boolean;
+  /** Deterministic RNG for tests (mayor succession). */
+  rng?: () => number;
   clearLivingPoses?: () => void;
 }
 
@@ -599,6 +601,7 @@ export function createOnlineMatchState(
     now?: number;
     customRoles?: Record<string, RoleId>;
     rolePool?: RoleId[];
+    rng?: () => number;
   }
 ): { matchState: OnlineMatchState; matchRoles: Record<string, RoleId> } {
   const now = options?.now ?? Date.now();
@@ -624,7 +627,7 @@ export function createOnlineMatchState(
     };
   });
 
-  const mayorId = electMayorForVillage(players, ctx.hostId);
+  const mayorId = electMayorForVillage(players, null, options?.rng ?? ctx.rng);
   for (const p of players) {
     p.isMayor = p.id === mayorId;
   }
@@ -759,7 +762,7 @@ function updateMayorAfterDeaths(
   tag: 'dawn' | 'dusk',
   now: number
 ): void {
-  const res = resolveNextMayorIfNeeded(match.players, match.mayorId);
+  const res = resolveNextMayorIfNeeded(match.players, match.mayorId, ctx.rng);
   const changed = res.nextMayorId !== match.mayorId;
   match.mayorId = res.nextMayorId;
   for (const p of match.players) {

@@ -116,10 +116,29 @@ test('Agrou Mayor election and crown succession when Mayor dies', () => {
   const afterMayorDied = samplePlayers.map((p) =>
     p.id === 'p1' ? { ...p, isAlive: false } : p
   );
-  const transfer = resolveNextMayorIfNeeded(afterMayorDied, 'p1');
+  // Only bots left alive besides the dead Mayor: deterministic rng picks by index.
+  const transfer = resolveNextMayorIfNeeded(afterMayorDied, 'p1', () => 0);
   assert.equal(transfer.nextMayorId, 'p2');
   assert.equal(transfer.transferredFromName, 'An');
   assert.equal(transfer.transferredToName, 'Bình');
+  assert.equal(resolveNextMayorIfNeeded(afterMayorDied, 'p1', () => 0.99).nextMayorId, 'p4');
+});
+
+test('Mayor: random initial pick without a preferred candidate, humans preferred as successor', () => {
+  assert.equal(electMayorForVillage(samplePlayers, null, () => 0), 'p1');
+  assert.equal(electMayorForVillage(samplePlayers, null, () => 0.99), 'p4');
+  assert.equal(electMayorForVillage(samplePlayers.map((p) => ({ ...p, isAlive: false }))), null);
+  const withHuman = [
+    { ...samplePlayers[0], isAlive: false },
+    samplePlayers[1],
+    { ...samplePlayers[2], isBot: false },
+    samplePlayers[3],
+  ];
+  for (const r of [0, 0.5, 0.99]) {
+    assert.equal(resolveNextMayorIfNeeded(withHuman, 'p1', () => r).nextMayorId, 'p3');
+  }
+  // Living mayor is never replaced
+  assert.equal(resolveNextMayorIfNeeded(samplePlayers, 'p2', () => 0).nextMayorId, 'p2');
 });
 
 test('Agrou Deduction Notebook records role tags, timeline events, and chat share summary', () => {

@@ -799,10 +799,7 @@ export default function App() {
         return p;
       });
     }
-    const initialMayorId = electMayorForVillage(
-      readyPlayers,
-      readyPlayers[Math.floor(Math.random() * readyPlayers.length)]?.id
-    );
+    const initialMayorId = electMayorForVillage(readyPlayers);
     readyPlayers = readyPlayers.map((p) => ({
       ...p,
       isMayor: Boolean(initialMayorId && p.id === initialMayorId),
@@ -2758,10 +2755,7 @@ export default function App() {
               }),
             ];
 
-      const initialMayorId = electMayorForVillage(
-        rawPlayers,
-        rawPlayers[Math.floor(Math.random() * rawPlayers.length)]?.id
-      );
+      const initialMayorId = electMayorForVillage(rawPlayers);
       const freshPlayers: Player[] = rawPlayers.map((p) => ({
         ...p,
         isMayor: Boolean(initialMayorId && p.id === initialMayorId),
@@ -4647,6 +4641,10 @@ export default function App() {
   ]);
 
   // Persist active AI Practice match snapshot to sessionStorage so F5 reload can offer instant resume (BUG-09)
+  // timerSeconds ticks every second: read it through a ref so it never triggers a full-state JSON.stringify.
+  const snapshotTimerSecondsRef = useRef(timerSeconds);
+  snapshotTimerSecondsRef.current = timerSeconds;
+  const lastSnapshotPhaseKeyRef = useRef('');
   useEffect(() => {
     if (
       shellState !== 'playing' ||
@@ -4658,6 +4656,7 @@ export default function App() {
     ) {
       return;
     }
+    const save = () => {
     try {
       const snap: SavedAIMatchSnapshot = {
         savedAt: Date.now(),
@@ -4667,7 +4666,7 @@ export default function App() {
         phase,
         round,
         nightStepIndex,
-        timerSeconds,
+        timerSeconds: snapshotTimerSecondsRef.current,
         mayorId,
         wolfPupFrenzy,
         elderSealActive,
@@ -4697,6 +4696,16 @@ export default function App() {
     } catch {
       // ignore quota errors
     }
+    };
+    // Phase/round/step changes are saved right away; other state changes are debounced.
+    const phaseKey = `${phase}|${round}|${nightStepIndex}`;
+    if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
+      lastSnapshotPhaseKeyRef.current = phaseKey;
+      save();
+      return;
+    }
+    const tid = window.setTimeout(save, 3000);
+    return () => window.clearTimeout(tid);
   }, [
     shellState,
     gameMode,
@@ -4706,7 +4715,6 @@ export default function App() {
     phase,
     round,
     nightStepIndex,
-    timerSeconds,
     mayorId,
     wolfPupFrenzy,
     elderSealActive,

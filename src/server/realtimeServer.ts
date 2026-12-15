@@ -46,6 +46,42 @@ function rawDataToString(raw: string | Buffer | ArrayBuffer | Buffer[]): string 
   return Buffer.from(raw).toString('utf8');
 }
 
+/**
+ * Client IP behind a trusted proxy (TRUST_PROXY=1). Proxies APPEND to x-forwarded-for, so the first entry is
+ * client-controlled; take the entry added by our own edge instead.
+ * ponytail: TRUST_PROXY_HOPS (default 1) = number of trusted proxies; raise it when a LB sits in front of Cloud Run.
+ */
+export function clientIpFrom(
+  headers: Record<string, string | string[] | undefined>,
+  remoteAddress: string | undefined,
+  env: Record<string, string | undefined> = process.env
+): string {
+  if (env.TRUST_PROXY === '1') {
+    const raw = headers['x-forwarded-for'];
+    const parts = String(Array.isArray(raw) ? raw.join(',') : raw || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const hops = Math.max(1, Number(env.TRUST_PROXY_HOPS) || 1);
+    const ip = parts[Math.max(0, parts.length - hops)];
+    if (ip) return ip;
+  }
+  return remoteAddress || 'unknown';
+}
+
+/** Same rule as the Cloudflare Worker: own host, localhost for dev, or an explicit ALLOWED_ORIGINS entry. */
+export function isAllowedWsOrigin(origin: string, host: string | undefined, allowed: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (host && parsed.host === host) return true;
+  if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+  return allowed.split(',').some((o) => o.trim() === origin);
+}
+
 export async function createRealtimeAppServer(
   options: CreateRealtimeServerOptions = {}
 ): Promise<RealtimeAppServerHandle> {
@@ -120,12 +156,7 @@ export async function createRealtimeAppServer(
 
       const webRes = await core.apiRouter.handleRequest(webReq, {
         // Behind Cloud Run req.ip is the proxy; same TRUST_PROXY rule as the WS handler.
-        clientIp:
-          (process.env.TRUST_PROXY === '1'
-            ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-            : '') ||
-          req.socket.remoteAddress ||
-          'unknown',
+        clientIp: clientIpFrom(req.headers, req.socket.remoteAddress),
       });
 
       res.status(webRes.status);
@@ -166,16 +197,20 @@ export async function createRealtimeAppServer(
   }
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({
+    server: httpServer,
+    path: '/ws',
+    maxPayload: 64 * 1024,
+    // Only enforced when ALLOWED_ORIGINS is set; clients without an Origin header (non-browser) pass.
+    verifyClient: ({ origin, req }: { origin: string; req: http.IncomingMessage }) => {
+      const allowed = process.env.ALLOWED_ORIGINS;
+      return !allowed || !origin || isAllowedWsOrigin(origin, req.headers.host, allowed);
+    },
+  });
 
   wss.on('connection', (ws, req) => {
     // Only trust x-forwarded-for behind a known proxy (Cloud Run): set TRUST_PROXY=1.
-    const clientIp =
-      (process.env.TRUST_PROXY === '1'
-        ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-        : '') ||
-      req.socket.remoteAddress ||
-      'unknown';
+    const clientIp = clientIpFrom(req.headers, req.socket.remoteAddress);
     const handlers = core.onConnection(ws, clientIp);
     ws.on('pong', handlers.onPong);
     ws.on('message', (raw) => {

@@ -327,6 +327,9 @@ export class RealtimeRoomManager {
     }
   }
 
+  /** Random source for mayor election/succession; tests inject a deterministic one. */
+  rng: () => number = Math.random;
+
   private createBridge(room: RealtimeRoomState): MatchRoomBridge {
     return {
       hostId: room.hostId,
@@ -336,6 +339,7 @@ export class RealtimeRoomManager {
       isPlayerConnected: (uid: string) =>
         Boolean(room.participants.find((p) => p.id === uid)?.connected),
       isPlayerPresent: (uid: string) => room.participants.some((p) => p.id === uid),
+      rng: () => this.rng(),
       clearLivingPoses: () => {
         const poseMap = this.playerPoses.get(room.code);
         if (!poseMap) return;

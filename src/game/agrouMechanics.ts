@@ -557,19 +557,21 @@ export function getBotCosmetics(seatIndex: number): { hat: AgrouHatId; cloakColo
 
 export function electMayorForVillage(
   players: Player[],
-  preferredCandidateId?: string | null
+  preferredCandidateId?: string | null,
+  rng: () => number = Math.random
 ): string | null {
   const alive = players.filter((p) => p.isAlive);
   if (alive.length === 0) return null;
   if (preferredCandidateId && alive.some((p) => p.id === preferredCandidateId)) {
     return preferredCandidateId;
   }
-  return alive[0].id;
+  return alive[Math.floor(rng() * alive.length)].id;
 }
 
 export function resolveNextMayorIfNeeded(
   players: Player[],
-  currentMayorId: string | null
+  currentMayorId: string | null,
+  rng: () => number = Math.random
 ): { nextMayorId: string | null; transferredFromName?: string; transferredToName?: string } {
   const alive = players.filter((p) => p.isAlive);
   if (alive.length === 0) return { nextMayorId: null };
@@ -579,7 +581,10 @@ export function resolveNextMayorIfNeeded(
   }
 
   const deadMayor = currentMayorId ? players.find((p) => p.id === currentMayorId) : null;
-  const successor = alive[0];
+  // Random successor, humans first so a bot never inherits while a real player is still alive.
+  const humans = alive.filter((p) => !p.isBot);
+  const pool = humans.length > 0 ? humans : alive;
+  const successor = pool[Math.floor(rng() * pool.length)];
   return {
     nextMayorId: successor.id,
     transferredFromName: deadMayor?.name,
