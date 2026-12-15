@@ -143,6 +143,8 @@ export interface OnlineMatchState {
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;
+  /** Entries to send to the Hub; fixed at game over so retries/ticks reuse exactly the same payload. */
+  eloEntries?: EloUpdateEntry[];
 }
 
 /**
@@ -196,8 +198,13 @@ export interface MatchRoomBridge {
   votes: Record<string, string>;
   appendChat: (msg: RealtimeChatMessage) => void;
   isPlayerConnected?: (userId: string) => boolean;
+  /** False once a human left the room for good (not just a dropped connection). */
+  isPlayerPresent?: (userId: string) => boolean;
   clearLivingPoses?: () => void;
 }
+
+/** Online ELO only counts with enough real people; 1-3 humans + bots is trivially farmable. */
+export const ELO_MIN_HUMAN_PLAYERS = 4;
 
 export interface EloUpdateEntry {
   userId: string;
@@ -717,15 +724,20 @@ function enterGameOver(
 
   const eloDeltasByPlayer: Record<string, number> = {};
   const eloUpdates: EloUpdateEntry[] = [];
+  const eloEligible = match.players.filter((p) => !p.isBot).length >= ELO_MIN_HUMAN_PLAYERS;
   for (const p of match.players) {
     const won = didPlayerWin(p, winner);
-    const delta = winner === 'draw' ? 0 : won ? (p.isAlive ? 24 : 16) : -14;
+    let delta = winner === 'draw' ? 0 : won ? (p.isAlive ? 24 : 16) : -14;
+    // A human who left the room mid-match must not collect their faction's win.
+    const left = !p.isBot && ctx.isPlayerPresent ? !ctx.isPlayerPresent(p.id) : false;
+    if (!eloEligible || (left && won)) delta = 0;
     eloDeltasByPlayer[p.id] = delta;
-    if (!p.isBot) {
+    if (!p.isBot && eloEligible && !(left && won)) {
       eloUpdates.push({ userId: p.id, delta, won });
     }
   }
   match.eloDeltasByPlayer = eloDeltasByPlayer;
+  match.eloEntries = eloUpdates;
 
   ctx.appendChat({
     id: `sys_gameover_${match.matchId}`,

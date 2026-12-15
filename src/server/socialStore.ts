@@ -12,7 +12,6 @@ export type PresenceStatus = 'online' | 'in_lobby' | 'in_match' | 'offline';
 
 export interface PresenceRecord {
   userId: string;
-  username?: string;
   displayName: string;
   avatar: string;
   elo: number;
@@ -121,6 +120,18 @@ export function makeFriendshipId(userA: string, userB: string): string {
  * In-memory real-time presence tracker backed by both WebSocket connections
  * and HTTP heartbeats (for serverless/polling fallback).
  */
+/** Codes of lobbies anyone can still join; running matches are not "public". */
+export function publicRoomCodes(rooms: ReadonlyArray<{ code: string; status?: string }>): Set<string> {
+  return new Set(rooms.filter((r) => r.status === 'waiting').map((r) => r.code));
+}
+
+/** Public view of a presence record: the room code is only kept for public (open) lobbies. */
+export function redactPresence(rec: PresenceRecord, publicRoomCodes: ReadonlySet<string>): PresenceRecord {
+  if (!rec.roomCode || publicRoomCodes.has(rec.roomCode)) return rec;
+  const { roomCode: _r, ...rest } = rec;
+  return rest;
+}
+
 export class PresenceTracker {
   private entries = new Map<
     string,
@@ -134,7 +145,6 @@ export class PresenceTracker {
   markWsConnected(
     user: {
       userId: string;
-      username?: string;
       displayName: string;
       avatar: string;
       elo?: number;
@@ -147,7 +157,6 @@ export class PresenceTracker {
     const nextWs = (existing?.wsConnections ?? 0) + 1;
     const record: PresenceRecord = {
       userId: user.userId,
-      username: user.username ?? existing?.record.username,
       displayName: String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40),
       avatar: String(user.avatar || existing?.record.avatar || '🐺').slice(0, 16),
       elo: Number.isFinite(user.elo) ? Number(user.elo) : existing?.record.elo ?? 1500,
@@ -170,7 +179,6 @@ export class PresenceTracker {
       roomCode?: string | null;
       displayName?: string;
       avatar?: string;
-      username?: string;
       elo?: number;
     },
     now = Date.now()
@@ -179,7 +187,6 @@ export class PresenceTracker {
     if (!entry) return null;
     if (patch.displayName) entry.record.displayName = patch.displayName.slice(0, 40);
     if (patch.avatar) entry.record.avatar = patch.avatar.slice(0, 16);
-    if (patch.username !== undefined) entry.record.username = patch.username;
     if (typeof patch.elo === 'number' && Number.isFinite(patch.elo)) entry.record.elo = patch.elo;
     if (patch.roomCode === null) {
       delete entry.record.roomCode;
@@ -209,7 +216,6 @@ export class PresenceTracker {
   recordHttpHeartbeat(
     user: {
       userId: string;
-      username?: string;
       displayName: string;
       avatar: string;
       elo?: number;
@@ -221,7 +227,6 @@ export class PresenceTracker {
     const existing = this.entries.get(user.userId);
     const record: PresenceRecord = {
       userId: user.userId,
-      username: user.username ?? existing?.record.username,
       displayName: String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40),
       avatar: String(user.avatar || existing?.record.avatar || '🐺').slice(0, 16),
       elo: Number.isFinite(user.elo) ? Number(user.elo) : existing?.record.elo ?? 1500,
@@ -403,7 +408,6 @@ export async function sendFriendRequest(
         .listOnline(now)
         .find(
           (p) =>
-            p.username?.toLowerCase() === cleanUser ||
             p.displayName.toLowerCase() === cleanUser
         );
       if (matchedOnline) {
@@ -411,7 +415,6 @@ export async function sendFriendRequest(
         targetProfile = {
           displayName: matchedOnline.displayName,
           avatar: matchedOnline.avatar,
-          username: matchedOnline.username,
           elo: matchedOnline.elo,
         };
       }
@@ -430,7 +433,6 @@ export async function sendFriendRequest(
       targetProfile = {
         displayName: live.displayName,
         avatar: live.avatar,
-        username: live.username,
         elo: live.elo,
       };
     }
@@ -619,7 +621,7 @@ export async function getSocialOverview(
     const status: PresenceStatus = live?.status ?? 'offline';
     friends.push({
       userId: otherId,
-      username: acc?.username ?? live?.username ?? storedProfile?.username,
+      username: acc?.username ?? storedProfile?.username,
       displayName: live?.displayName ?? acc?.displayName ?? storedProfile?.displayName ?? 'Player',
       avatar: live?.avatar ?? acc?.avatar ?? storedProfile?.avatar ?? '🐺',
       elo: acc?.elo ?? live?.elo ?? storedProfile?.elo ?? 1500,
@@ -666,7 +668,8 @@ export async function searchSocialPlayers(
   viewerId: string,
   rawQuery: string,
   limit = 25,
-  now = Date.now()
+  now = Date.now(),
+  publicRoomCodes: ReadonlySet<string> = new Set()
 ): Promise<SocialSearchCandidate[]> {
   const q = rawQuery.trim().replace(/^@/, '').toLowerCase();
   const cappedLimit = Math.max(1, Math.min(50, Math.round(limit)));
@@ -725,7 +728,6 @@ export async function searchSocialPlayers(
     const rel = toRelation(pub.id);
     byUserId.set(pub.id, {
       userId: pub.id,
-      username: pub.username,
       displayName: pub.displayName,
       avatar: pub.avatar,
       elo: pub.elo,
@@ -743,7 +745,6 @@ export async function searchSocialPlayers(
     const rel = toRelation(live.userId);
     byUserId.set(live.userId, {
       userId: live.userId,
-      username: live.username,
       displayName: live.displayName,
       avatar: live.avatar,
       elo: live.elo,
@@ -760,7 +761,6 @@ export async function searchSocialPlayers(
     candidates = candidates.filter(
       (c) =>
         c.displayName.toLowerCase().includes(q) ||
-        (c.username && c.username.toLowerCase().includes(q)) ||
         c.userId.toLowerCase().includes(q)
     );
   }
@@ -772,7 +772,10 @@ export async function searchSocialPlayers(
     return b.elo - a.elo || b.lastSeenAt - a.lastSeenAt;
   });
 
-  return candidates.slice(0, cappedLimit);
+  // Strangers never learn which private room someone sits in (friends and public lobbies are fine).
+  return candidates.slice(0, cappedLimit).map((c) =>
+    c.roomCode && c.relation !== 'friend' && !publicRoomCodes.has(c.roomCode) ? { ...c, roomCode: undefined } : c
+  );
 }
 
 export async function getFriendUserIds(store: StateStore, userId: string): Promise<string[]> {

@@ -43,6 +43,8 @@ import {
   type MatchHistoryRecord,
   PresenceTracker,
   recordMatchHistory,
+  publicRoomCodes,
+  redactPresence,
   removeFriend,
   respondToFriendRequest,
   searchSocialPlayers,
@@ -467,9 +469,11 @@ export function createApiRouter(options: ApiRouterOptions) {
     let pendingElo: EloUpdateEntry[] | undefined = options?.eloUpdates;
     if (match && match.phase === 'game_over' && !match.eloApplied) {
       match.eloApplied = true;
-      if (!pendingElo && match.eloDeltasByPlayer) {
+      if (!pendingElo && match.eloEntries) {
+        pendingElo = match.eloEntries;
+      } else if (!pendingElo && match.eloDeltasByPlayer) {
         pendingElo = match.players
-          .filter((p) => !p.isBot)
+          .filter((p) => !p.isBot && (match.eloDeltasByPlayer?.[p.id] ?? 0) !== 0)
           .map((p) => ({
             userId: p.id,
             delta: match.eloDeltasByPlayer?.[p.id] ?? 0,
@@ -980,7 +984,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         userId,
         q,
         Number.isFinite(limit) ? limit : 25,
-        now
+        now,
+        publicRoomCodes(await listOnlineRoomSummaries())
       );
       return jsonResponse({ ok: true, players, serverNow: now });
     }
@@ -1092,7 +1097,6 @@ export function createApiRouter(options: ApiRouterOptions) {
       const record = presenceTracker.recordHttpHeartbeat(
         {
           userId: actor.userId,
-          username: typeof body.username === 'string' ? body.username.slice(0, 32) : undefined,
           displayName: String(body.displayName || 'Player').slice(0, 40),
           avatar: String(body.avatar || '🐺').slice(0, 16),
           elo: typeof body.elo === 'number' ? body.elo : undefined,
@@ -1110,6 +1114,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'GET' && pathname === '/api/presence') {
+      // Unauthenticated endpoint: room codes are only shown for public lobbies (friends get them via /api/social/overview).
+      const publicCodes = publicRoomCodes(await listOnlineRoomSummaries());
       const idsParam = url.searchParams.get('ids') || '';
       if (idsParam.trim()) {
         const ids = idsParam
@@ -1119,11 +1125,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           .slice(0, 100);
         const statuses: Record<string, ReturnType<PresenceTracker['getPresence']>> = {};
         for (const id of ids) {
-          statuses[id] = presenceTracker.getPresence(id, now);
+          const p = presenceTracker.getPresence(id, now);
+          statuses[id] = p && redactPresence(p, publicCodes);
         }
         return jsonResponse({ ok: true, statuses, serverNow: now });
       }
-      const online = presenceTracker.listOnline(now);
+      const online = presenceTracker.listOnline(now).map((p) => redactPresence(p, publicCodes));
       return jsonResponse({ ok: true, online, totalOnlineCount: online.length, serverNow: now });
     }
 
@@ -1789,7 +1796,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             return jsonResponse({ ok: false, error: 'Đạo cụ hoặc mục tiêu không hợp lệ.' }, 400);
           }
           const propEvent: RealtimePropEvent = {
-            id: String(ev.id || `prop_${now}_${Math.random().toString(36).slice(2, 6)}`),
+            id: String(ev.id || `prop_${now}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 64),
             propType: ev.propType,
             fromPlayerId: userId,
             targetPlayerId: String(ev.targetPlayerId).slice(0, 64),

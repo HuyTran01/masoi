@@ -191,7 +191,6 @@ class WerewolfRealtimeClient {
   private activeGmSub: ActiveGmSub | null = null;
   private activePresenceIdentity: {
     userId: string;
-    username?: string;
     displayName: string;
     avatar: string;
     elo?: number;
@@ -611,7 +610,6 @@ class WerewolfRealtimeClient {
           type: 'presence:identify',
           user: {
             userId: this.activePresenceIdentity.userId,
-            username: this.activePresenceIdentity.username,
             displayName: this.activePresenceIdentity.displayName,
             avatar: this.activePresenceIdentity.avatar,
             elo: this.activePresenceIdentity.elo,
@@ -1771,7 +1769,6 @@ class WerewolfRealtimeClient {
           type: 'presence:identify',
           user: {
             userId: identity.userId,
-            username: identity.username,
             displayName: identity.displayName,
             avatar: identity.avatar,
             elo: identity.elo,

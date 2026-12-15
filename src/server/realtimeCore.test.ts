@@ -1187,6 +1187,10 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   assert.equal(forwarded.length, 1);
   assert.equal(forwarded[0].to, 'u_friend');
 
+  // ELO needs >= 4 real humans.
+  for (const id of ['u2', 'u3', 'u4']) {
+    roomCore.roomManager.createOrJoinRoom('PIN1', { id, name: id, avatar: '🐺', elo: 1500 });
+  }
   roomCore.roomManager.fillBots('PIN1', 'u1');
   roomCore.roomManager.startMatch('PIN1', 'u1');
   const m = roomCore.roomManager.getMatchState('PIN1')!;
@@ -1395,5 +1399,265 @@ test('room:emote reaches other players for all 6 emotes, forces the real actor, 
   a.sent.length = 0;
   await emote(b, 'dance', 'e_ghost');
   assert.equal(a.sent.some((x) => x.type === 'room:emote'), false, 'ghost emotes never reach the living');
+  core.closeAll();
+});
+
+// ---------------------------------------------------------------------------
+// Security audit batch 1: WS rate limits, snapshot debounce, ELO guards
+// ---------------------------------------------------------------------------
+function makeClosableSocket() {
+  const sent: Array<Record<string, unknown>> = [];
+  const state = { closeCode: undefined as number | undefined };
+  const sock: CoreSocket = {
+    readyState: WS_OPEN,
+    send(raw: string) {
+      sent.push(JSON.parse(raw) as Record<string, unknown>);
+    },
+    close(code?: number) {
+      state.closeCode = code;
+      sock.readyState = 3;
+    },
+  };
+  return { sock, sent, state };
+}
+
+test('WS: per-connection message budget drops light overflow and closes 1008 on sustained flooding', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore() });
+  await core.ready;
+  const light = makeClosableSocket();
+  const hl = core.onConnection(light.sock, '9.9.9.1');
+  // 150 messages at once: the first ~120 (burst) are processed, the rest silently dropped, socket stays open.
+  for (let i = 0; i < 150; i++) hl.onMessage(JSON.stringify({ type: 'noop:x' }));
+  assert.equal(light.sock.readyState, WS_OPEN);
+  assert.equal(light.state.closeCode, undefined);
+
+  const heavy = makeClosableSocket();
+  const hh = core.onConnection(heavy.sock, '9.9.9.2');
+  for (let i = 0; i < 600; i++) hh.onMessage(JSON.stringify({ type: 'noop:x' }));
+  assert.equal(heavy.state.closeCode, 1008);
+  core.closeAll();
+});
+
+test('WS: pose state flips are capped per second, prop ids are length-capped, chat limit follows the socket not the userId', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), poseMinIntervalMs: 75 });
+  await core.ready;
+  const mk = async (id: string, ip: string) => {
+    const m = makeMockSocket();
+    const h = core.onConnection(m.sock, ip);
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'RATE1', user: { id, name: id } }));
+    return { ...m, h, id };
+  };
+  const a = await mk('ua', '2.2.2.1');
+  const b = await mk('ub', '2.2.2.2');
+
+  // Alternating stance on every message used to bypass the throttle completely.
+  b.sent.length = 0;
+  for (let i = 0; i < 40; i++) {
+    await a.h.onMessage(
+      JSON.stringify({ type: 'room:pose', code: 'RATE1', pose: { x: i, y: 0, z: 0, yaw: 0, stance: i % 2 ? 'crouch' : 'stand', isRoaming: false } })
+    );
+  }
+  const poses = b.sent.filter((m) => m.type === 'room:pose').length;
+  assert.ok(poses <= 7, 'flips + first pose only, got ' + poses);
+  assert.ok(poses >= 1);
+
+  // Prop ids are capped like emote ids.
+  await a.h.onMessage(
+    JSON.stringify({ type: 'room:prop', code: 'RATE1', event: { id: 'p'.repeat(500), propType: 'tomato', targetPlayerId: 'ub' } })
+  );
+  const prop = b.sent.find((m) => m.type === 'room:prop');
+  assert.ok(prop, 'prop delivered');
+  assert.equal((prop!.event as { id: string }).id.length, 64);
+
+  // Rate bucket is per socket: swapping the guest userId on the same socket does not reset it.
+  const chat = (c: typeof a, n: number) =>
+    c.h.onMessage(JSON.stringify({ type: 'room:chat', code: 'RATE1', message: { id: 'c' + n, text: 'hi ' + n } }));
+  for (let i = 0; i < 15; i++) await chat(a, i);
+  a.sent.length = 0;
+  await a.h.onMessage(JSON.stringify({ type: 'room:join', code: 'RATE1', user: { id: 'ua2', name: 'ua2' }, createIfMissing: false }));
+  await chat(a, 99);
+  assert.ok(
+    a.sent.some((m) => m.type === 'error' && m.code === 'RATE_LIMITED'),
+    'chat bucket must survive a userId swap'
+  );
+  core.closeAll();
+});
+
+test('Hibernation snapshots: chat/props are flushed lazily by the alarm, structural changes immediately', async () => {
+  let saves = 0;
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    noSnapshotTimer: true,
+    saveSnapshot: () => {
+      saves += 1;
+    },
+  });
+  await core.ready;
+  const m = makeMockSocket();
+  const h = core.onConnection(m.sock, '3.3.3.1');
+  await h.onMessage(JSON.stringify({ type: 'room:join', code: 'LAZY1', user: { id: 'ua', name: 'A' } }));
+  assert.equal(await core.flushSnapshotsNow(true, true), true, 'join is urgent');
+  assert.equal(saves, 1);
+
+  const before = Date.now();
+  await h.onMessage(JSON.stringify({ type: 'room:chat', code: 'LAZY1', message: { id: 'c1', text: 'hello' } }));
+  assert.equal(await core.flushSnapshotsNow(true, true), false, 'plain chat is not flushed per message');
+  assert.equal(saves, 1);
+  const alarmAt = core.getNextAlarmAt();
+  assert.ok(alarmAt !== null && alarmAt >= before + 2900 && alarmAt <= before + 3500, 'alarm armed for ~3s');
+
+  await core.tick(Date.now() + 3500);
+  assert.equal(await core.flushSnapshotsNow(true), true, 'alarm flush picks up the dirty chat');
+  assert.equal(saves, 2);
+  core.closeAll();
+});
+
+async function playToGameOver(
+  core: Awaited<ReturnType<typeof createRealtimeCore>>,
+  code: string,
+  humans: string[],
+  opts?: { bots?: boolean; beforeEnd?: (m: NonNullable<ReturnType<typeof core.roomManager.getMatchState>>) => void }
+) {
+  for (const id of humans) core.roomManager.createOrJoinRoom(code, { id, name: id, avatar: '🐺', elo: 1500 });
+  if (opts?.bots) core.roomManager.fillBots(code, humans[0]);
+  assert.equal(core.roomManager.startMatch(code, humans[0]).ok, true);
+  const m = core.roomManager.getMatchState(code)!;
+  opts?.beforeEnd?.(m);
+  m.phase = 'day_voting';
+  m.phaseEndsAt = Date.now() - 1;
+  m.dayVotes = [];
+  for (const p of m.players) p.isAlive = p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup';
+  await core.tick(Date.now());
+  assert.equal(m.phase, 'game_over');
+  return m;
+}
+
+test('ELO: needs >= 4 real humans (bots do not count) and a human who left does not collect the win', async () => {
+  const calls: Array<{ key: string; ids: string[] }> = [];
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    applyElo: async (_c, key, entries) => {
+      calls.push({ key, ids: entries.map((e) => e.userId) });
+    },
+  });
+  await core.ready;
+
+  // 1 human + bots: no ELO, deltas zeroed so the UI shows nothing
+  const solo = await playToGameOver(core, 'ELO-S', ['h1'], { bots: true });
+  assert.equal(calls.length, 0);
+  assert.equal(solo.eloApplied, true);
+  assert.ok(Object.values(solo.eloDeltasByPlayer ?? {}).every((d) => d === 0));
+
+  // 3 humans + bots: still nothing
+  await playToGameOver(core, 'ELO-3', ['h1', 'h2', 'h3'], { bots: true });
+  assert.equal(calls.length, 0);
+
+  // 4 humans: applied once; a villager who left mid-match is excluded
+  let leaver = '';
+  await playToGameOver(core, 'ELO-4', ['h1', 'h2', 'h3', 'h4'], {
+    beforeEnd: (m) => {
+      leaver = m.players.find((p) => p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup' && p.id !== 'h1')!.id;
+      core.roomManager.leaveRoom('ELO-4', leaver);
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.ok(!calls[0].ids.includes(leaver), 'leaver must not collect the villagers win');
+  assert.equal(calls[0].ids.length, 3);
+  core.closeAll();
+});
+
+test('ELO: a failed Hub RPC keeps the match unapplied and retries with a bounded attempt count', async () => {
+  let attempts = 0;
+  let failFor = 2;
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    applyElo: async () => {
+      attempts += 1;
+      if (failFor-- > 0) throw new Error('hub down');
+    },
+  });
+  await core.ready;
+  const origErr = console.error;
+  console.error = () => {};
+  try {
+    const m = await playToGameOver(core, 'ELO-R', ['h1', 'h2', 'h3', 'h4']);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(attempts, 1);
+    assert.notEqual(m.eloApplied, true, 'failure must not mark ELO as applied');
+    assert.ok(core.getNextAlarmAt() !== null, 'alarm armed for the retry');
+
+    await core.tick(Date.now() + 1000); // still inside the backoff
+    assert.equal(attempts, 1);
+    await core.tick(Date.now() + 6000);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(attempts, 2);
+    assert.notEqual(m.eloApplied, true);
+    await core.tick(Date.now() + 20_000);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(attempts, 3);
+    assert.equal(m.eloApplied, true, 'success finally marks it applied');
+    await core.tick(Date.now() + 60_000);
+    assert.equal(attempts, 3, 'no further retries once applied');
+  } finally {
+    console.error = origErr;
+    core.closeAll();
+  }
+
+  // Permanent failure gives up after the cap instead of hammering the Hub forever
+  let n = 0;
+  const core2 = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    applyElo: async () => {
+      n += 1;
+      throw new Error('down');
+    },
+  });
+  await core2.ready;
+  console.error = () => {};
+  try {
+    await playToGameOver(core2, 'ELO-X', ['h1', 'h2', 'h3', 'h4']);
+    for (let i = 1; i <= 12; i++) {
+      await core2.tick(Date.now() + i * 100_000);
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    assert.equal(n, 5);
+  } finally {
+    console.error = origErr;
+    core2.closeAll();
+  }
+});
+
+test('Presence: broadcasts and /api/presence carry no username and hide private room codes', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const watcher = makeMockSocket();
+  core.onConnection(watcher.sock, '4.4.4.1');
+  const m = makeMockSocket();
+  const h = core.onConnection(m.sock, '4.4.4.2');
+  await h.onMessage(JSON.stringify({ type: 'room:join', code: 'PRIV1', user: { id: 'g_priv', name: 'Priv' } }));
+  core.roomManager.fillBots('PRIV1', 'g_priv');
+  core.roomManager.startMatch('PRIV1', 'g_priv'); // running match = not a public lobby anymore
+  watcher.sent.length = 0;
+  await h.onMessage(
+    JSON.stringify({ type: 'presence:identify', user: { userId: 'g_priv', username: 'secret_login', displayName: 'Priv', avatar: '🐺', status: 'in_match', roomCode: 'PRIV1' } })
+  );
+  const pushed = watcher.sent.filter((x) => x.type === 'presence:update');
+  assert.ok(pushed.length >= 1);
+  for (const p of pushed) {
+    const rec = p.presence as Record<string, unknown>;
+    assert.equal('username' in rec, false);
+    assert.equal(rec.roomCode, undefined);
+  }
+  const body = (await (await core.apiRouter.handleRequest(new Request('http://x/api/presence'))).json()) as {
+    online: Array<Record<string, unknown>>;
+  };
+  const rec = body.online.find((o) => o.userId === 'g_priv');
+  assert.ok(rec);
+  assert.equal('username' in rec!, false);
+  assert.equal(rec!.roomCode, undefined);
   core.closeAll();
 });

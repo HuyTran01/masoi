@@ -1797,7 +1797,6 @@ export default function App() {
 
     const identity = {
       userId: currentUser.id,
-      username: currentUser.handle,
       displayName: currentUser.name,
       avatar: currentUser.avatar,
       elo: currentUser.elo,
@@ -1828,7 +1827,6 @@ export default function App() {
           },
           body: JSON.stringify({
             userId: identity.userId,
-            username: identity.username,
             displayName: identity.displayName,
             avatar: identity.avatar,
             elo: identity.elo,

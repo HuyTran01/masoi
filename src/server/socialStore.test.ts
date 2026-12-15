@@ -6,6 +6,7 @@ import {
   getSocialOverview,
   listMatchHistoryForUser,
   recordMatchHistory,
+  redactPresence,
   removeFriend,
   respondToFriendRequest,
   searchSocialPlayers,
@@ -55,15 +56,15 @@ test('friend requests support send, accept, decline, cancel, reverse auto-accept
   const t0 = 1_700_100_000_000;
 
   presence.markWsConnected(
-    { userId: 'u_alice', username: 'alice', displayName: 'Alice', avatar: '🔮', elo: 1600, status: 'online' },
+    { userId: 'u_alice', displayName: 'Alice', avatar: '🔮', elo: 1600, status: 'online' },
     t0
   );
   presence.markWsConnected(
-    { userId: 'u_bob', username: 'bob', displayName: 'Bob', avatar: '🛡️', elo: 1550, status: 'in_lobby', roomCode: 'LOB-1' },
+    { userId: 'u_bob', displayName: 'Bob', avatar: '🛡️', elo: 1550, status: 'in_lobby', roomCode: 'LOB-1' },
     t0
   );
   presence.markWsConnected(
-    { userId: 'u_carol', username: 'carol', displayName: 'Carol', avatar: '🏹', elo: 1580, status: 'online' },
+    { userId: 'u_carol', displayName: 'Carol', avatar: '🏹', elo: 1580, status: 'online' },
     t0
   );
 
@@ -187,4 +188,24 @@ test('match history records and paginates accurately under concurrent locked wri
     )
   );
   assert.equal(await store.getJSON<number>('counter/test'), 20);
+});
+
+test('presence privacy: redactPresence keeps room codes of public lobbies only; strangers never see private rooms or @handles', async () => {
+  const store = new MemoryStateStore();
+  const presence = new PresenceTracker();
+  const t0 = 1_700_200_000_000;
+  presence.markWsConnected({ userId: 'u_me', displayName: 'Me', avatar: '🔮', status: 'online' }, t0);
+  presence.markWsConnected({ userId: 'u_priv', displayName: 'Priv', avatar: '🐺', status: 'in_match', roomCode: 'PRV-1' }, t0);
+  presence.markWsConnected({ userId: 'u_pub', displayName: 'Pub', avatar: '🦊', status: 'in_lobby', roomCode: 'PUB-1' }, t0);
+
+  const rec = presence.getPresence('u_priv', t0)!;
+  assert.equal('username' in rec, false);
+  assert.equal(redactPresence(rec, new Set()).roomCode, undefined);
+  assert.equal(redactPresence(rec, new Set(['PRV-1'])).roomCode, 'PRV-1');
+
+  const found = await searchSocialPlayers(store, presence, 'u_me', 'p', 10, t0, new Set(['PUB-1']));
+  const byId = Object.fromEntries(found.map((c) => [c.userId, c]));
+  assert.equal(byId.u_priv.roomCode, undefined, 'private room hidden from strangers');
+  assert.equal(byId.u_pub.roomCode, 'PUB-1', 'public lobby stays visible');
+  assert.ok(found.every((c) => c.username === undefined));
 });

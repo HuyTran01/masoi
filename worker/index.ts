@@ -56,7 +56,7 @@ export interface Env {
 const MAX_API_BODY_BYTES = 100_000;
 const ROOM_CODE_META_KEY = 'meta:room_code';
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
-const AUTH_RATE_RE = /^\/api\/accounts\/(?:register|login|update)$/;
+const AUTH_RATE_RE = /^\/api\/accounts\/(?:register|login|update|google)$/;
 const textDecoder = new TextDecoder();
 // A configured secret wins everywhere; no cross-DO RPC or stored copy needed.
 function envSessionSecret(env: Env): string | null {
@@ -216,7 +216,11 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     };
   }
 
+  /** Hook run after every durable mutation, before the alarm is re-synced. */
+  protected async housekeeping(): Promise<void> {}
+
   protected async syncAlarm(fromConstructor: boolean): Promise<void> {
+    if (!fromConstructor) await this.housekeeping();
     if (!this.useHibernation) return;
     const nextAt = this.core.getNextAlarmAt();
     if (nextAt === null) {
@@ -248,7 +252,8 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     const text = decodeWsData(message);
     if (text === null) return;
     await entry.handlers.onMessage(text);
-    const flushed = await this.core.flushSnapshotsNow(true);
+    // Chat/props only mark the snapshot dirty; alarm() flushes them a few seconds later.
+    const flushed = await this.core.flushSnapshotsNow(true, true);
     if (flushed || this.alarmDirty) {
       this.alarmDirty = false;
       await this.syncAlarm(false);
@@ -496,6 +501,8 @@ export class GameHub extends RealtimeDurableObject {
 
 export class GameRoom extends RealtimeDurableObject {
   private pinnedRoomCode: string | null = null;
+  // The pin is only written to storage once a room really exists, so probing random codes never persists a DO.
+  private pinPersisted = false;
   private cachedSessionSecret: string | null = null;
 
   constructor(state: DurableObjectState, env: Env) {
@@ -503,6 +510,7 @@ export class GameRoom extends RealtimeDurableObject {
 
     void this.ctx.blockConcurrencyWhile(async () => {
       this.pinnedRoomCode = (await this.ctx.storage.get<string>(ROOM_CODE_META_KEY)) ?? null;
+      this.pinPersisted = this.pinnedRoomCode !== null;
       await this.initCore(async () => {
         // Per-room DOs hold no account rows; session verification & ELO go through GlobalHub RPC.
         const store = new DoStateStore(this.ctx.storage, { accountsBackend: 'kv', socialBackend: 'kv' });
@@ -563,13 +571,33 @@ export class GameRoom extends RealtimeDurableObject {
     const code = normalizeRoomCode(decodeURIComponent(rawCode));
     if (code.length >= 3) {
       if (!this.pinnedRoomCode) {
-        this.pinnedRoomCode = code;
-        await this.ctx.storage.put(ROOM_CODE_META_KEY, code);
+        this.pinnedRoomCode = code; // in-memory only, see housekeeping()
       } else if (this.pinnedRoomCode !== code) {
         return Response.json({ ok: false, error: 'Sai mã phòng.' }, { status: 400 });
       }
     }
     return this.handleRealtimeFetch(request);
+  }
+
+  protected override async housekeeping(): Promise<void> {
+    const code = this.pinnedRoomCode;
+    if (!code) return;
+    const exists = Boolean(this.core.roomManager.getRoom(code));
+    if (exists && !this.pinPersisted) {
+      await this.ctx.storage.put(ROOM_CODE_META_KEY, code);
+      this.pinPersisted = true;
+    } else if (
+      !exists &&
+      this.pinPersisted &&
+      this.ctx.getWebSockets().every((ws) => ws.readyState !== WS_OPEN) &&
+      this.core.gmRoomManager.listRooms().length === 0
+    ) {
+      // Room is gone and nobody is connected: drop every stored row so the DO stops costing storage.
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.pinPersisted = false;
+      this.cachedSessionSecret = null;
+    }
   }
 }
 

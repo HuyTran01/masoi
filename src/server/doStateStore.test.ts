@@ -482,3 +482,17 @@ test('POST /api/matches/record refuses client-reported online games but accepts 
   const hist = (await (await router.handleRequest(new Request(`http://x/api/matches/history?userId=${account.id}`, { headers: { authorization: `Bearer ${token}` } }))).json()) as { total: number };
   assert.equal(hist.total, 1);
 });
+
+test('SQLite accounts: leaderboard q matches display name only, never the hidden login handle', async () => {
+  const { store } = await makeSqliteStore();
+  const now = Date.now();
+  await store.accounts!.create({
+    id: 'acc_h1', username: 'hiddenhandle', passwordHash: 'x', displayName: 'Visible Name', avatar: '🐺',
+    region: 'VN', elo: 1500, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now, lastSeenAt: now,
+  });
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const total = async (q: string) =>
+    ((await (await router.handleRequest(new Request(`http://x/api/accounts/list?q=${q}`))).json()) as { total: number }).total;
+  assert.equal(await total('hiddenhandle'), 0);
+  assert.equal(await total('visible'), 1);
+});

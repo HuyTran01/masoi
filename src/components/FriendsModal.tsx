@@ -652,8 +652,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={
                     lang === 'vi'
-                      ? 'Tìm theo tên hiển thị hoặc @username...'
-                      : 'Search by display name or @username...'
+                      ? 'Tìm theo tên hiển thị...'
+                      : 'Search by display name...'
                   }
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />

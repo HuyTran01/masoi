@@ -703,7 +703,6 @@ export async function queryPublicAccounts(
     if (query) {
       filtered = filtered.filter(
         (a) =>
-          a.username.toLowerCase().includes(query) ||
           a.displayName.toLowerCase().includes(query) ||
           (options.matchIdSubstring ? a.id.toLowerCase().includes(query) : a.id.toLowerCase() === query)
       );

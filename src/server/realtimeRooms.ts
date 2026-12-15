@@ -335,6 +335,7 @@ export class RealtimeRoomManager {
       votes: room.votes,
       isPlayerConnected: (uid: string) =>
         Boolean(room.participants.find((p) => p.id === uid)?.connected),
+      isPlayerPresent: (uid: string) => room.participants.some((p) => p.id === uid),
       clearLivingPoses: () => {
         const poseMap = this.playerPoses.get(room.code);
         if (!poseMap) return;

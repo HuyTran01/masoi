@@ -22,7 +22,7 @@ import { GMRoomManager, type StoredGMRoomSnapshot } from './gmRooms.ts';
 import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { createApiRouter } from './apiRouter.ts';
-import { isValidSocialUserId, PresenceTracker } from './socialStore.ts';
+import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
 
@@ -46,7 +46,6 @@ export interface PersistedSocketAttachment {
   sfu?: PersistedSfuSession | null;
   presence?: {
     userId: string;
-    username?: string;
     displayName: string;
     avatar: string;
     elo?: number;
@@ -75,6 +74,14 @@ interface SocketMeta {
   presenceUserId: string | null;
   voiceChannel: VoiceChannel | null;
   lastPoseAt: number;
+  /** Per-connection id: rate limits keyed on it cannot be dodged by swapping userId on one socket. */
+  sockKey: number;
+  /** Token bucket over every inbound message + count of dropped ones since the bucket last recovered. */
+  msgTokens: number;
+  msgAt: number;
+  msgDropped: number;
+  poseFlipAt: number;
+  poseFlipCount: number;
   lastInviteAt?: number;
   clientIp: string;
   isAlive: boolean;
@@ -143,7 +150,8 @@ export interface RealtimeCoreHandle {
   tick(now?: number): Promise<void>;
   getNextAlarmAt(now?: number): number | null;
   heartbeat(): void;
-  flushSnapshotsNow(onlyIfDirty?: boolean): Promise<boolean>;
+  /** urgentOnly: skip when only low-value changes (chat/props) are pending; the alarm flushes those later. */
+  flushSnapshotsNow(onlyIfDirty?: boolean, urgentOnly?: boolean): Promise<boolean>;
   broadcastOpenRooms(changedCode?: string): void;
   deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): void;
   closeAll(): void;
@@ -169,6 +177,14 @@ const WS_ROOM_CREATE_WINDOW_MS = 60_000;
 const WS_ROOM_CREATE_LIMIT = 25;
 const WS_CHAT_WINDOW_MS = 10_000;
 const WS_CHAT_LIMIT = 15;
+// Per-connection budget for ALL inbound messages (pose runs ~25Hz, so real gameplay stays far below this).
+const LAZY_SNAPSHOT_MS = 3000;
+const ELO_MAX_ATTEMPTS = 5;
+const ELO_RETRY_BASE_MS = 5000;
+const WS_MSG_RATE_PER_SEC = 60;
+const WS_MSG_BURST = 120;
+const WS_MSG_DROPS_BEFORE_CLOSE = 200;
+const WS_POSE_FLIPS_PER_SEC = 5;
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 const textEncoder = new TextEncoder();
 
@@ -334,9 +350,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   // Debounced atomic snapshot persistence
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   let snapshotDirty = false;
+  // Set by anything except plain chat/props; hibernating DOs flush these immediately, the rest waits for the alarm.
+  let snapshotUrgent = false;
+  let lazyFlushAt: number | null = null;
   // Sync callers (Express fs write, tests) finish before this returns; async savers (DO storage) are awaited via the promise.
-  function flushSnapshotsNow(onlyIfDirty = false): Promise<boolean> {
-    if (onlyIfDirty && !snapshotDirty) return Promise.resolve(false);
+  function flushSnapshotsNow(onlyIfDirty = false, urgentOnly = false): Promise<boolean> {
+    if (onlyIfDirty && (!snapshotDirty || (urgentOnly && !snapshotUrgent))) return Promise.resolve(false);
+    snapshotUrgent = false;
+    lazyFlushAt = null;
     if (snapshotTimer) {
       clearTimeout(snapshotTimer);
       snapshotTimer = null;
@@ -363,11 +384,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  function scheduleSnapshotSave() {
+  function scheduleSnapshotSave(lazy = false) {
     opts.onScheduleAlarm?.();
     if (!opts.saveSnapshot) return;
     snapshotDirty = true;
-    if (opts.noSnapshotTimer || snapshotTimer) return;
+    if (!lazy) snapshotUrgent = true;
+    if (opts.noSnapshotTimer) {
+      if (lazy && lazyFlushAt === null) lazyFlushAt = Date.now() + LAZY_SNAPSHOT_MS;
+      return;
+    }
+    if (snapshotTimer) return;
     snapshotTimer = setTimeout(() => {
       snapshotTimer = null;
       void flushSnapshotsNow();
@@ -496,7 +522,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     ws: CoreSocket,
     user: {
       userId: string;
-      username?: string;
       displayName: string;
       avatar: string;
       elo?: number;
@@ -513,7 +538,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     meta.presenceUserId = user.userId;
     meta.presencePayload = {
       userId: user.userId,
-      username: user.username,
       displayName: user.displayName,
       avatar: user.avatar,
       elo: user.elo,
@@ -529,7 +553,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     set.add(ws);
     const updated = alreadyBoundSameUser
       ? presenceTracker.updateUserStatus(user.userId, {
-          username: user.username,
           displayName: user.displayName,
           avatar: user.avatar,
           elo: user.elo,
@@ -538,7 +561,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         })
       : presenceTracker.markWsConnected(user);
     if (updated) {
-      broadcastToAll({ type: 'presence:update', presence: updated });
+      broadcastPresence(updated);
     }
   }
 
@@ -556,7 +579,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
     const updated = presenceTracker.markWsDisconnected(prevUid);
     if (updated) {
-      broadcastToAll({ type: 'presence:update', presence: updated });
+      broadcastPresence(updated);
     }
   }
 
@@ -567,7 +590,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (p.isBot) continue;
       const updated = presenceTracker.updateUserStatus(p.id, { status, roomCode: code });
       if (updated) {
-        broadcastToAll({ type: 'presence:update', presence: updated });
+        broadcastPresence(updated);
       }
     }
   }
@@ -774,7 +797,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             roomCode: null,
           });
           if (updatedPresence) {
-            broadcastToAll({ type: 'presence:update', presence: updatedPresence });
+            broadcastPresence(updatedPresence);
           }
         }
       }
@@ -834,33 +857,64 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  function applyEloIfNeeded(code: string, eloUpdates?: EloUpdateEntry[]) {
+  // match.eloApplied only flips after the Hub RPC succeeds; failures retry from tick()/alarm with backoff.
+  const eloRetry = new Map<string, { code: string; attempts: number; nextAt: number; inFlight: boolean }>();
+
+  function applyEloIfNeeded(code: string, eloUpdates?: EloUpdateEntry[], now = Date.now()) {
     const room = roomManager.getRoom(code);
     const match = roomManager.getMatchState(code);
     if (!room || !match || match.phase !== 'game_over' || match.eloApplied) return;
-    match.eloApplied = true;
+    const matchKey = `${code}:${room.createdAt}:${match.matchId}`;
+    const st = eloRetry.get(matchKey) ?? { code, attempts: 0, nextAt: 0, inFlight: false };
+    if (st.inFlight || now < st.nextAt) return;
+    // Legacy snapshots (no eloEntries) fall back to the stored deltas.
     const entries =
       eloUpdates ??
+      match.eloEntries ??
       match.players
-        .filter((p) => !p.isBot)
+        .filter((p) => !p.isBot && (match.eloDeltasByPlayer?.[p.id] ?? 0) !== 0)
         .map((p) => ({
           userId: p.id,
           delta: match.eloDeltasByPlayer?.[p.id] ?? 0,
           won: (match.eloDeltasByPlayer?.[p.id] ?? 0) > 0,
         }));
-    if (entries.length > 0) {
-      const matchKey = `${code}:${room.createdAt}:${match.matchId}`;
-      const records = buildOnlineMatchRecords(match, code, entries);
-      const p = opts.applyElo
+    if (entries.length === 0) {
+      match.eloApplied = true;
+      return;
+    }
+    const records = buildOnlineMatchRecords(match, code, entries);
+    st.inFlight = true;
+    st.attempts += 1;
+    eloRetry.set(matchKey, st);
+    let p: Promise<unknown>;
+    try {
+      p = opts.applyElo
         ? opts.applyElo(code, matchKey, entries, records)
         : Promise.all([
             applyOnlineMatchEloUpdates(opts.store, entries),
             ...records.map((r) => recordMatchHistory(opts.store, r)),
-          ]).then(() => undefined);
-      void p.catch((err) => {
-        console.error('ELO update failed', err);
-      });
+          ]);
+    } catch (err) {
+      p = Promise.reject(err);
     }
+    void p.then(
+      () => {
+        match.eloApplied = true;
+        eloRetry.delete(matchKey);
+        scheduleSnapshotSave();
+      },
+      (err) => {
+        console.error('ELO update failed', err);
+        st.inFlight = false;
+        if (st.attempts >= ELO_MAX_ATTEMPTS) {
+          match.eloApplied = true; // give up; the Hub stays idempotent per matchKey if an operator replays it
+          eloRetry.delete(matchKey);
+        } else {
+          st.nextAt = Date.now() + ELO_RETRY_BASE_MS * 2 ** (st.attempts - 1);
+        }
+        opts.onScheduleAlarm?.();
+      }
+    );
   }
 
   function requireBoundSocket(ws: CoreSocket, code: string): SocketMeta | null {
@@ -879,6 +933,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         sock.send(serialized);
       }
     }
+  }
+
+  // Presence goes to every socket: keep room codes of public lobbies only (friends read theirs via /api/social/overview).
+  function broadcastPresence(rec: PresenceRecord) {
+    const codes = publicRoomCodes(listAllOpenRooms());
+    broadcastToAll({ type: 'presence:update', presence: redactPresence(rec, codes) });
   }
 
   function listAllOpenRooms(): OpenRoomSummary[] {
@@ -942,7 +1002,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       roomCode: null,
     });
     if (updatedPresence) {
-      broadcastToAll({ type: 'presence:update', presence: updatedPresence });
+      broadcastPresence(updatedPresence);
     }
   }
 
@@ -984,7 +1044,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           roomCode: null,
         });
         if (updatedPresence) {
-          broadcastToAll({ type: 'presence:update', presence: updatedPresence });
+          broadcastPresence(updatedPresence);
         }
       }
       return withRoomLock(prevCode, () => {
@@ -1188,33 +1248,35 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       };
     }
 
-    socketMeta.set(ws, {
-      roomCode: null,
-      userId: null,
-      authUserId: null,
-      presenceUserId: null,
-      voiceChannel: null,
-      lastPoseAt: 0,
-      clientIp,
-      isAlive: true,
-    });
+    socketMeta.set(ws, newSocketMeta(clientIp));
     ipConnectionCounts.set(clientIp, currentIpCount + 1);
 
     return buildSocketHandlers(ws);
   }
 
-  function rehydrateSocket(ws: CoreSocket, att: PersistedSocketAttachment): CoreConnectionHandlers {
-    const clientIp = att.clientIp || 'unknown';
-    socketMeta.set(ws, {
+  let sockKeySeq = 0;
+  function newSocketMeta(clientIp: string): SocketMeta {
+    return {
       roomCode: null,
       userId: null,
       authUserId: null,
       presenceUserId: null,
       voiceChannel: null,
       lastPoseAt: 0,
+      sockKey: ++sockKeySeq,
+      msgTokens: WS_MSG_BURST,
+      msgAt: Date.now(),
+      msgDropped: 0,
+      poseFlipAt: 0,
+      poseFlipCount: 0,
       clientIp,
       isAlive: true,
-    });
+    };
+  }
+
+  function rehydrateSocket(ws: CoreSocket, att: PersistedSocketAttachment): CoreConnectionHandlers {
+    const clientIp = att.clientIp || 'unknown';
+    socketMeta.set(ws, newSocketMeta(clientIp));
     ipConnectionCounts.set(clientIp, (ipConnectionCounts.get(clientIp) ?? 0) + 1);
     const meta = socketMeta.get(ws)!;
 
@@ -1309,6 +1371,28 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
       currentMeta.isAlive = true;
 
+      if (!opts.disableRateLimits) {
+        const t = Date.now();
+        currentMeta.msgTokens = Math.min(
+          WS_MSG_BURST,
+          currentMeta.msgTokens + ((t - currentMeta.msgAt) / 1000) * WS_MSG_RATE_PER_SEC
+        );
+        currentMeta.msgAt = t;
+        if (currentMeta.msgTokens < 1) {
+          // Light overflow is dropped silently; sustained flooding closes the socket.
+          if (++currentMeta.msgDropped > WS_MSG_DROPS_BEFORE_CLOSE) {
+            try {
+              ws.close(1008, 'Rate limit exceeded');
+            } catch {
+              // ignore close failure
+            }
+          }
+          return;
+        }
+        currentMeta.msgTokens -= 1;
+        if (currentMeta.msgTokens > WS_MSG_BURST / 2) currentMeta.msgDropped = 0;
+      }
+
       let msg: Record<string, unknown>;
       try {
         const parsed = JSON.parse(raw);
@@ -1344,7 +1428,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           !prevPose ||
           prevPose.isRoaming !== Boolean(poseObj.isRoaming) ||
           prevPose.stance !== poseObj.stance;
-        if (!opts.disableRateLimits && !isStateFlip && nowPose - meta.lastPoseAt < poseMinIntervalMs) return;
+        // State flips skip the pose throttle, but only a few per second (otherwise toggling stance bypasses it).
+        let flipAllowed = false;
+        if (isStateFlip) {
+          if (nowPose - meta.poseFlipAt >= 1000) {
+            meta.poseFlipAt = nowPose;
+            meta.poseFlipCount = 0;
+          }
+          flipAllowed = meta.poseFlipCount++ < WS_POSE_FLIPS_PER_SEC;
+        }
+        if (!opts.disableRateLimits && !flipAllowed && nowPose - meta.lastPoseAt < poseMinIntervalMs) return;
         meta.lastPoseAt = nowPose;
         const res = roomManager.updatePlayerPose(code, meta.userId, {
           x: Number(poseObj.x) || 0,
@@ -1823,7 +1916,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             : undefined;
         const presencePayload = {
           userId: uid,
-          username: typeof userObj.username === 'string' ? userObj.username.slice(0, 32) : undefined,
           displayName: String(userObj.displayName || userObj.name || 'Player').slice(0, 40),
           avatar: String(userObj.avatar || '🐺').slice(0, 16),
           elo: typeof userObj.elo === 'number' ? userObj.elo : undefined,
@@ -2354,7 +2446,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (
               !checkWsRateBucket(
                 wsChatRateMap,
-                `${code}:${meta.userId}`,
+                `${code}:s${meta.sockKey}`,
                 WS_CHAT_LIMIT,
                 WS_CHAT_WINDOW_MS
               )
@@ -2386,7 +2478,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             broadcastChatToRoom(code, res.message);
-            scheduleSnapshotSave();
+            scheduleSnapshotSave(true);
             return;
           }
 
@@ -2399,7 +2491,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             const propEvent: RealtimePropEvent = {
-              id: String(ev.id || `prop_${Date.now()}`),
+              id: String(ev.id || `prop_${Date.now()}`).slice(0, 64),
               propType: ev.propType,
               fromPlayerId: meta.userId!,
               targetPlayerId: String(ev.targetPlayerId).slice(0, 64),
@@ -2411,7 +2503,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             broadcastToRoom(code, { type: 'room:prop', code, event: propEvent });
-            scheduleSnapshotSave();
+            scheduleSnapshotSave(true);
             return;
           }
 
@@ -2535,7 +2627,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const tasks = allCodes.map((code) =>
       withRoomLock(code, () => {
         const res = roomManager.tickRoom(code, now);
-        if (!res.changed) return;
+        if (!res.changed) {
+          applyEloIfNeeded(code, undefined, now);
+          return;
+        }
         if (res.deleted) {
           broadcastRoomClosed(
             code,
@@ -2560,14 +2655,17 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       broadcastOpenGMRooms();
     }
     await Promise.all(tasks);
+    for (const [key, st] of eloRetry) {
+      if (!roomManager.getRoom(st.code)) eloRetry.delete(key);
+    }
   }
 
   function getNextAlarmAt(now = Date.now()): number | null {
     const roomAt = roomManager.getNextTickAt(now);
-    const gmAt = gmRoomManager.getNextIdleExpiryAt();
-    if (roomAt === null) return gmAt;
-    if (gmAt === null) return roomAt;
-    return Math.min(roomAt, gmAt);
+    const candidates = [roomAt, gmRoomManager.getNextIdleExpiryAt(), lazyFlushAt, ...Array.from(eloRetry.values(), (s) => (s.inFlight ? null : s.nextAt))].filter(
+      (t): t is number => t !== null
+    );
+    return candidates.length ? Math.min(...candidates) : null;
   }
 
   function heartbeat() {

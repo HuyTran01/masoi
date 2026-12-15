@@ -401,9 +401,9 @@ export class DoSqliteAccountsStore implements AccountsStore {
     const q = String(options.q || '');
     if (q) {
       where.push(
-        `(instr(username,?)>0 OR instr(display_name_lower,?)>0 OR ${options.matchIdSubstring ? 'instr(lower(id),?)>0' : 'lower(id)=?'})`
+        `(instr(display_name_lower,?)>0 OR ${options.matchIdSubstring ? 'instr(lower(id),?)>0' : 'lower(id)=?'})`
       );
-      args.push(q, q, q);
+      args.push(q, q);
     }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const order =
