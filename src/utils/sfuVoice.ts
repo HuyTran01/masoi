@@ -9,7 +9,16 @@ import {
 type SfuResultEvent = Extract<ServerWsEvent, { type: 'room:sfu_result' }>;
 
 const SFU_REQUEST_TIMEOUT_MS = 8000;
-const ICE_GATHERING_TIMEOUT_MS = 1500;
+// Cloudflare SFU is ICE-lite and learns our address from connectivity checks (peer-reflexive), so we never need
+// 'complete' gathering: send the SDP once a srflx/relay candidate exists, or after this short cap.
+const ICE_GATHERING_TIMEOUT_MS = 500;
+const PULL_RETRY_DELAYS_MS = [400, 1000, 2000, 4000];
+
+export function isRoutableCandidate(c: { type?: string | null; candidate?: string } | null | undefined): boolean {
+  if (!c) return false;
+  if (c.type) return c.type === 'srflx' || c.type === 'relay';
+  return /\styp (srflx|relay)\b/.test(c.candidate ?? '');
+}
 
 export function enableOpusDtx(sdp: string): string {
   if (/usedtx=1/i.test(sdp)) return sdp;
@@ -123,6 +132,7 @@ export class SfuVoice {
         if (timer !== null) clearTimeout(timer);
         if (typeof pc.removeEventListener === 'function') {
           pc.removeEventListener('icegatheringstatechange', onStateChange);
+          pc.removeEventListener('icecandidate', onCandidate);
         }
         resolve();
       };
@@ -131,8 +141,12 @@ export class SfuVoice {
           cleanup();
         }
       };
+      const onCandidate = (e: Event) => {
+        if (isRoutableCandidate((e as RTCPeerConnectionIceEvent).candidate)) cleanup();
+      };
       this.pendingWaitCleanups.add(cleanup);
       pc.addEventListener('icegatheringstatechange', onStateChange);
+      pc.addEventListener('icecandidate', onCandidate);
       if (pc.iceGatheringState === 'complete') {
         cleanup();
         return;
@@ -190,7 +204,7 @@ export class SfuVoice {
 
   /** Creates the RTCPeerConnection and the server SFU session (also used to rebuild after the DO lost it). */
   private async openPeer(alreadyInQueue = false): Promise<void> {
-    const pc = new RTCPeerConnection({ iceServers: this.resolvedIceServers });
+    const pc = new RTCPeerConnection({ iceServers: this.resolvedIceServers, iceCandidatePoolSize: 2 }) // pooled candidates: publish later needs no fresh gathering;
     this.pc = pc;
 
     pc.ontrack = (event) => {
@@ -411,7 +425,7 @@ export class SfuVoice {
 
   /** A listener can pull before the speaker finished ICE/DTLS: retry a few times instead of waiting for the next voice_peers. */
   private schedulePullRetries(entries: Array<{ userId: string; pubKey: string }>) {
-    const delays = [900, 1800, 3000, 5000];
+    const delays = PULL_RETRY_DELAYS_MS;
     for (const e of entries) {
       const key = `${e.userId}:${e.pubKey}`;
       if (this.pulledPublishKeys.get(e.userId) === e.pubKey) {

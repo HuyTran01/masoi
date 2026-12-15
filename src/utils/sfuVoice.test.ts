@@ -430,3 +430,29 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
     }
   }
 });
+
+test('isRoutableCandidate: srflx/relay end the ICE wait early, host/null do not', async () => {
+  const { isRoutableCandidate } = await import('./sfuVoice.ts');
+  assert.equal(isRoutableCandidate({ type: 'srflx' }), true);
+  assert.equal(isRoutableCandidate({ type: 'relay' }), true);
+  assert.equal(isRoutableCandidate({ type: 'host' }), false);
+  assert.equal(isRoutableCandidate({ candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ srflx raddr 0.0.0.0' }), true);
+  assert.equal(isRoutableCandidate({ candidate: 'candidate:1 1 udp 1 10.0.0.1 5 typ host' }), false);
+  assert.equal(isRoutableCandidate(null), false);
+});
+
+test('waitForIceGathering resolves as soon as a srflx candidate shows up (not at full gathering)', async () => {
+  const { SfuVoice } = await import('./sfuVoice.ts');
+  const pc = Object.assign(new EventTarget(), { iceGatheringState: 'gathering' });
+  const self = { closed: false, pendingWaitCleanups: new Set<() => void>() };
+  const wait = (SfuVoice.prototype as unknown as {
+    waitForIceGathering(pc: unknown, ms: number): Promise<void>;
+  }).waitForIceGathering.bind(self);
+  const t0 = Date.now();
+  const p = wait(pc, 5000);
+  pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'host' } }));
+  pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'srflx' } }));
+  await p;
+  assert.ok(Date.now() - t0 < 1000, 'resolved long before the cap');
+  assert.equal(self.pendingWaitCleanups.size, 0);
+});

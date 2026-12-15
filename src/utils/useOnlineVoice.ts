@@ -26,6 +26,8 @@ export interface UseOnlineVoiceResult {
   togglePeerMute: (userId: string) => void;
 }
 
+const MUTE_HOLD_MS = 20_000;
+
 export function useOnlineVoice({
   enabled,
   onlineRoomCode,
@@ -96,7 +98,9 @@ export function useOnlineVoice({
       for (const [uid, muted] of Object.entries(mutedPeerIdsRef.current)) {
         if (muted) transport.setPeerMuted(uid, true);
       }
-      void transport.start(mediaStreamRef.current);
+      // A soft-muted (held, disabled) stream must not be published by a freshly built transport.
+      const held = mediaStreamRef.current;
+      void transport.start(held?.getAudioTracks()[0]?.enabled ? held : null);
     })();
 
     return () => {
@@ -110,38 +114,90 @@ export function useOnlineVoice({
     };
   }, [enabled, onlineRoomCode, userPlayerId, channel, isNightMuted, wsStatus, transportMode]);
 
-  // Local mic effect: acquires mic stream when unmuted, mutes sender without tearing down receive transport
+  // Local mic: first unmute acquires the stream; a mute only disables the track for MUTE_HOLD_MS so an
+  // immediate unmute is instant (no getUserMedia, no re-publish). After that, or on night/death/leave, hardware is released.
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+
+  const stopMeter = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const releaseMic = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    stopMeter();
+    setMicLevel(0);
+    mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+    mediaStreamRef.current = null;
+    analyserRef.current = null;
+    audioContextRef.current?.close().catch(() => {});
+    audioContextRef.current = null;
+    voiceMeshRef.current?.setStream(null);
+  }, [stopMeter]);
+
+  const runMeter = useCallback(() => {
+    const analyser = analyserRef.current;
+    if (!analyser) return;
+    stopMeter();
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    const tick = () => {
+      if (analyserRef.current !== analyser) return;
+      analyser.getByteFrequencyData(dataArray);
+      let sum = 0;
+      for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+      const avg = sum / dataArray.length;
+      setMicLevel(Math.min(100, Math.max(18, Math.round((avg / 128) * 100))));
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    tick();
+  }, [stopMeter]);
+
+  useEffect(() => releaseMic, [releaseMic]);
+
   useEffect(() => {
-    if (!enabled || !isMicOn || isNightMuted) {
-      setMicLevel(0);
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
+    if (!enabled || isNightMuted) {
+      releaseMic();
+      return;
+    }
+    const held = mediaStreamRef.current;
+    if (!isMicOn) {
+      if (held) {
+        held.getAudioTracks().forEach((tr) => (tr.enabled = false));
+        stopMeter();
+        setMicLevel(0);
+        if (holdTimerRef.current === null) {
+          holdTimerRef.current = window.setTimeout(releaseMic, MUTE_HOLD_MS);
+        }
+      } else {
+        setMicLevel(0);
       }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
-        mediaStreamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-        audioContextRef.current = null;
-      }
-      voiceMeshRef.current?.setStream(null);
+      return;
+    }
+
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (held) {
+      held.getAudioTracks().forEach((tr) => (tr.enabled = true));
+      runMeter();
       return;
     }
 
     let isCancelled = false;
     let fallbackInterval: ReturnType<typeof setInterval> | null = null;
 
-    const startMic = async () => {
+    void (async () => {
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-            },
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           });
           if (isCancelled) {
             stream.getTracks().forEach((tr) => tr.stop());
@@ -155,56 +211,25 @@ export function useOnlineVoice({
             (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
           const ctx = new AudioCtx();
           audioContextRef.current = ctx;
-          const source = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
           analyser.fftSize = 64;
-          source.connect(analyser);
-          const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-          const updateMeter = () => {
-            if (isCancelled) return;
-            analyser.getByteFrequencyData(dataArray);
-            let sum = 0;
-            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-            const avg = sum / dataArray.length;
-            const normalized = Math.min(100, Math.max(18, Math.round((avg / 128) * 100)));
-            setMicLevel(normalized);
-            rafRef.current = requestAnimationFrame(updateMeter);
-          };
-          updateMeter();
+          ctx.createMediaStreamSource(stream).connect(analyser);
+          analyserRef.current = analyser;
+          runMeter();
           return;
         }
       } catch {
         // Fallback to simulated mic meter when no hardware mic or permission denied
       }
-
       if (isCancelled) return;
-      fallbackInterval = setInterval(() => {
-        setMicLevel(Math.floor(35 + Math.random() * 60));
-      }, 180);
-    };
-
-    void startMic();
+      fallbackInterval = setInterval(() => setMicLevel(Math.floor(35 + Math.random() * 60)), 180);
+    })();
 
     return () => {
       isCancelled = true;
       if (fallbackInterval !== null) clearInterval(fallbackInterval);
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
-        mediaStreamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-        audioContextRef.current = null;
-      }
-      setMicLevel(0);
-      voiceMeshRef.current?.setStream(null);
     };
-  }, [enabled, isMicOn, isNightMuted]);
+  }, [enabled, isMicOn, isNightMuted, releaseMic, runMeter, stopMeter]);
 
   const unlockAudio = useCallback(() => {
     voiceMeshRef.current?.unlockAudio();
