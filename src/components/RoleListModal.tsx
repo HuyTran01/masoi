@@ -46,11 +46,10 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onC
           <h2 className="text-sm sm:text-base font-extrabold text-[#f5b82e]">{t.rolesInPlay}</h2>
           <button
             type="button"
-            autoFocus
             onClick={onClose}
             aria-label={t.closeAction}
             title={t.closeAction}
-            className="p-2 min-w-[36px] min-h-[36px] rounded-xl bg-[#1c130c] border border-[#6b4a2e] text-[#f6ebd8] cursor-pointer"
+            className="p-2 min-w-[36px] min-h-[36px] rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 bg-[#1c130c] border border-[#6b4a2e] text-[#f6ebd8] cursor-pointer"
           >
             <X className="w-4 h-4 mx-auto" aria-hidden />
           </button>

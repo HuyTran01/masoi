@@ -1730,7 +1730,10 @@ export default function App() {
     isNightMuted: onlineVoiceNightMuted,
     onMicFailed: (reason) => {
       setIsMicOn(false);
-      setEventBanner(
+      // Floating notice: visible in every phase (eventBanner is hidden outside the day bar).
+      setRoomStatusNotice({
+        tone: 'host',
+        text:
         reason === 'denied'
           ? lang === 'vi'
             ? '🎙️ Chưa được cấp quyền micro — hãy cho phép micro trong trình duyệt rồi bật lại.'
@@ -1738,7 +1741,7 @@ export default function App() {
           : lang === 'vi'
           ? '🎙️ Không mở được micro (đang bận hoặc không có thiết bị). Thử bật lại.'
           : '🎙️ Could not open the microphone (busy or missing). Try again.'
-      );
+      });
     },
   });
 
@@ -5214,6 +5217,7 @@ export default function App() {
     isNotebookOpen,
     showProfileModal,
     showMyRoleModal,
+    showRoleList,
     freeLook360,
     nightDeathCinematic,
     handleDismissNightDeathCinematic,
