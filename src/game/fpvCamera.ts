@@ -873,17 +873,8 @@ export function getContextualInteractionPrompt(params: {
     }
   }
 
-  // Day discussion default interaction
-  return {
-    icon: '🔍',
-    actionLabel: isVi ? `Chọn & đánh dấu nghi vấn ${target.name}` : `Focus & inspect ${target.name}`,
-    targetName: target.name,
-    detail: isVi
-      ? 'Nhấn [E]/Click để chọn · Bấm [T] lấy đạo cụ ném'
-      : 'Press [E]/Click to select · Press [T] to throw props',
-    canInteract: true,
-    tone: 'info',
-  };
+  // Day discussion: no centre-screen pill (it blocked the view); [E] select / [T] props keys still work.
+  return null;
 }
 
 /**

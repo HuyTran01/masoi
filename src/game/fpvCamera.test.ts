@@ -268,6 +268,12 @@ test('getContextualInteractionPrompt returns exact phase/role/tool labels instea
   assert.ok(propPrompt?.actionLabel.includes('Ném Cà Chua'));
   assert.equal(propPrompt?.tone, 'prop');
 
+  // Plain day discussion aiming at a player shows no centre-screen hint pill
+  assert.equal(
+    getContextualInteractionPrompt({ phase: 'day_discussion', me: meAlive, target, activePropTool: null, currentNightStep: null, isPlayerAwakeAtNight: false, lang: 'vi' }),
+    null
+  );
+
   const seerNightPrompt = getContextualInteractionPrompt({
     phase: 'night',
     me: meAlive,
