@@ -23,6 +23,7 @@ export interface VietnamMapSharedResources {
   trackMat: <T extends THREE.Material>(m: T) => T;
   trackTex: <T extends THREE.Texture>(t: T) => T;
   isSoftwareGl: boolean;
+  quality?: 'low' | 'normal' | 'high';
 }
 
 export interface VietnamMapHandle {
@@ -818,7 +819,7 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     group.add(jungleTree);
   }
 
-  const REAL_TREE_COUNT = 54;
+  const REAL_TREE_COUNT = res.quality === 'low' ? 27 : 54;
   for (let i = 0; i < REAL_TREE_COUNT; i++) {
     const ang = (i / REAL_TREE_COUNT) * Math.PI * 2 + (hash2(i, 1.7) - 0.5) * 0.14;
     const band = i % 3;

@@ -738,8 +738,25 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     trackMat,
     trackTex,
     isSoftwareGl,
+    softSmokeTex,
+    quality = 'normal',
   } = res;
+  const isLow = quality === 'low';
   const group = new THREE.Group();
+  // 'high': one shared additive glow material for lanterns (cheap; no post-processing).
+  const lanternGlowSpriteMat =
+    quality === 'high' && !isSoftwareGl
+      ? trackMat(
+          new THREE.SpriteMaterial({
+            map: softSmokeTex,
+            color: 0xffb04a,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+      : null;
 
   // Calibrated real-world Hội An materials (weathered marigold-ochre limewash & UNESCO granite flagstones!)
   const flagstoneTex = trackTex(createHoiAnFlagstoneTexture());
@@ -1205,10 +1222,11 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
   group.add(chuaCauWarmLight);
   const streetWarmLightL = new THREE.PointLight(0xffaa44, 8.5, 32, 1.35);
   streetWarmLightL.position.set(-14, 5.2, 3.5);
-  group.add(streetWarmLightL);
+  // Low quality keeps only the main Chùa Cầu light (fewer dynamic lights).
+  if (!isLow) group.add(streetWarmLightL);
   const streetWarmLightR = new THREE.PointLight(0xffaa44, 8.5, 32, 1.35);
   streetWarmLightR.position.set(14, 5.2, 3.5);
-  group.add(streetWarmLightR);
+  if (!isLow) group.add(streetWarmLightR);
 
   const lanternGarlands: Array<{ a: THREE.Vector3; b: THREE.Vector3; count: number }> = [
     { a: new THREE.Vector3(-23, 6.45, -8.8), b: new THREE.Vector3(24, 6.45, -8.8), count: 14 },
@@ -1232,7 +1250,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     }
     group.add(new THREE.Line(trackGeo(new THREE.BufferGeometry().setFromPoints(pts)), cordMat));
 
-    const actualCount = isSoftwareGl ? Math.max(6, Math.round(gSpec.count * 0.72)) : gSpec.count;
+    const actualCount = isLow ? Math.max(5, Math.round(gSpec.count * 0.5)) : isSoftwareGl ? Math.max(6, Math.round(gSpec.count * 0.72)) : gSpec.count;
     for (let i = 1; i < actualCount; i++) {
       const u = i / actualCount;
       const pos = new THREE.Vector3().lerpVectors(gSpec.a, gSpec.b, u);
@@ -1256,6 +1274,12 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
       const tassel = new THREE.Mesh(tasselGeo, crimsonLacquerMat);
       tassel.position.y = -0.82;
       lGroup.add(body, topCap, botCap, tassel);
+      if (lanternGlowSpriteMat) {
+        const glow = new THREE.Sprite(lanternGlowSpriteMat);
+        glow.position.y = -0.36;
+        glow.scale.setScalar(1.5);
+        lGroup.add(glow);
+      }
       group.add(lGroup);
       swayingLanterns.push({ group: lGroup, phase: lanternSeed * 0.75 });
       lanternSeed++;
@@ -1282,7 +1306,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
   }
 
   // Floating lotus Hoa Đăng river candles drifting slowly downstream along Hoài River!
-  const HOA_DANG_COUNT = isSoftwareGl ? 24 : 38;
+  const HOA_DANG_COUNT = isLow ? 16 : isSoftwareGl ? 24 : 38;
   const hoaDangGeo = trackGeo(new THREE.ConeGeometry(0.24, 0.16, 6));
   hoaDangGeo.rotateX(Math.PI);
   const hoaDangMat = trackMat(
@@ -1322,6 +1346,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     chuaCauWarmLight.intensity = isDay ? 3.0 : 14.5;
     streetWarmLightL.intensity = isDay ? 1.5 : 10.5;
     streetWarmLightR.intensity = isDay ? 1.5 : 10.5;
+    if (lanternGlowSpriteMat) lanternGlowSpriteMat.opacity = isDay ? 0 : 0.32;
 
     for (const sl of swayingLanterns) {
       sl.group.rotation.z = Math.sin(elapsed * 1.45 + sl.phase) * 0.08;

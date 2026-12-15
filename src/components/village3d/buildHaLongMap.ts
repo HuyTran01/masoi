@@ -592,7 +592,7 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
     })
   );
   bayWaterMat.uniforms.uFogDensity.value = 0.0029;
-  const baySegs = isSoftwareGl ? 42 : 68;
+  const baySegs = res.quality === 'low' ? 28 : isSoftwareGl ? 42 : 68;
   const bayGeo = trackGeo(new THREE.PlaneGeometry(440, 440, baySegs, baySegs));
   bayGeo.rotateX(-Math.PI / 2);
   const bayWater = new THREE.Mesh(bayGeo, bayWaterMat);

@@ -367,7 +367,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
 
   const riverGlowLight = new THREE.PointLight(0x3ce6d4, 11.5, 48, 1.2);
   riverGlowLight.position.set(0.0, 4.2, -13.5);
-  group.add(riverGlowLight);
+  if (res.quality !== 'low') group.add(riverGlowLight);
 
   const campTentLight = new THREE.PointLight(0xffa73b, 8.5, 26, 1.35);
   campTentLight.position.set(-17.8, 3.2, 10.6);
@@ -399,7 +399,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   }
 
   // Instanced hanging ceiling stalactites ringing the cavern vault!
-  const STALACTITE_COUNT = isSoftwareGl ? 72 : 108;
+  const STALACTITE_COUNT = res.quality === 'low' ? 54 : isSoftwareGl ? 72 : 108;
   const stalactiteGeo = trackGeo(new THREE.ConeGeometry(0.85, 5.8, 6));
   stalactiteGeo.rotateX(Math.PI);
   const stalactiteInst = new THREE.InstancedMesh(stalactiteGeo, calciteMat, STALACTITE_COUNT);
@@ -675,13 +675,13 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   // =========================================================================
   // 7. FLOATING LUMINOUS MIST MOTES DRIFTING IN THE DOLINE SUNBEAM
   // =========================================================================
-  const MOTE_COUNT = isSoftwareGl ? 36 : 64;
+  const MOTE_COUNT = res.quality === 'low' ? 32 : isSoftwareGl ? 36 : 64;
   const moteGeo = trackGeo(new THREE.OctahedronGeometry(0.11, 0));
   const moteMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xe6ffe6,
       transparent: true,
-      opacity: 0.72,
+      opacity: res.quality === 'high' ? 0.95 : 0.72,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
