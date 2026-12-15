@@ -98,6 +98,7 @@
 }
 
 /* Touch ergonomics: keep normal controls >= 36px on touch/phones with zero specificity so compact chips can opt out. */
+@layer base {
 @media (max-width: 639px), (pointer: coarse) {
   :where(
     button,
@@ -111,6 +112,7 @@
   :where(button:has(> svg:only-child)):not([data-compact-touch]) {
     min-width: 36px;
   }
+}
 }
 
 /* Notch / home-indicator aware full-screen overlays (needs viewport-fit=cover). */

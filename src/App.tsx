@@ -6262,7 +6262,7 @@ export default function App() {
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
           <div
             data-tour-id="action-console"
-            className={`mb-auto mt-1 max-w-lg w-full flex flex-col items-center gap-1 ${isNotebookOpen ? 'mx-auto lg:ml-2 lg:mr-auto' : 'mx-auto'}`}
+            className={`mb-auto mt-1 max-w-lg md:max-w-2xl w-full flex flex-col items-center gap-1 ${isNotebookOpen ? 'mx-auto lg:ml-2 lg:mr-auto' : 'mx-auto'}`}
           >
             {phase === 'night' && currentNightStep && !nightDeathCinematic && !isNightBlindfolded && (
               <NightActionConsole
@@ -6549,7 +6549,7 @@ export default function App() {
               lang={lang}
               isAlive={me.isAlive}
               isDockCollapsed={isDockCollapsed}
-              showLivingActions={isDirectLookCam || isUserRoaming}
+              showLivingActions={isDirectLookCam || isUserRoaming || phase !== 'night'}
               onMoveVector={setMoveVector}
               onJump={() => setJumpTriggerSeq((n) => n + 1)}
               onReturnToSeat={handleReturnToSeat}

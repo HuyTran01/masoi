@@ -146,7 +146,7 @@ export function GameOverModal({
                     type="button"
                     data-testid="gameover-online-rematch-btn"
                     onClick={() => realtimeClient.restartMatch(roomId)}
-                    className="flex-1 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Play className="w-4 h-4 fill-white" />
                     <span>{t.playAgainBtn}</span>
@@ -163,7 +163,7 @@ export function GameOverModal({
                 <button
                   type="button"
                   onClick={() => handleStartMatch()}
-                  className="flex-1 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-white" />
                   <span>{t.playAgainBtn}</span>

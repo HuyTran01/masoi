@@ -2579,6 +2579,7 @@ export function buildAgrouEnvironment(
       iceBlockMat.color.setHex(isDay ? 0xc2e2f7 : 0x5c85a6);
       glacierCrystalMat.emissiveIntensity = isDay ? 0.52 : 1.05;
       warmWindowMat.emissiveIntensity = isDay ? 0.04 : 2.15; // cabin windows are dark in daylight
+      warmWindowMat.color.setHex(isDay ? 0x4a3b2a : 0xffd166);
 
       riverMat.uniforms.uShallowColor.value.setHex(isDay ? 0x4dbde8 : 0x1b4566);
       riverMat.uniforms.uDeepColor.value.setHex(isDay ? 0x16547c : 0x0a1c30);

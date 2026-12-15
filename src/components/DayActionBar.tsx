@@ -76,19 +76,19 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     return (
       <div
         data-testid="day-discussion-console"
-        className={`pointer-events-auto w-full max-w-lg agrou-wood-panel rounded-2xl px-3 py-2 space-y-1.5 ${
+        className={`pointer-events-auto w-full max-w-lg md:max-w-2xl agrou-wood-panel rounded-2xl px-3 py-2 space-y-1.5 ${
           hasDeathInSummary ? '!border-[#dc4c3e]' : '!border-[#e89c3e]'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
             <span className="px-1.5 py-0.5 rounded bg-[#b84b10] text-white font-black text-[10px] uppercase shrink-0 inline-flex items-center gap-1">
               <Sun className="w-3 h-3" /> {t.dayDiscussTitle(round)}
             </span>
             <span
               data-testid="day-morning-summary-text"
               title={displaySummary}
-              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-1 sm:whitespace-nowrap text-pretty min-w-0 ${
+              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-1 sm:truncate text-pretty min-w-0 ${
                 hasDeathInSummary ? 'text-[#fecaca]' : 'text-[#d1fae5]'
               }`}
             >

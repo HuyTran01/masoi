@@ -3139,7 +3139,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         const fallbackCosm = getBotCosmetics(i);
         const activeHat: AgrouHatId = p.hat ?? fallbackCosm.hat;
         (Object.keys(seat.hatVariants) as AgrouHatId[]).forEach((hk) => {
-          seat.hatVariants[hk].visible = hk === activeHat;
+          seat.hatVariants[hk].visible = p.isAlive && hk === activeHat;
         });
         seat.cloakMat.color.setHex(p.cloakColor ?? fallbackCosm.cloakColor);
         if (seat.isSwimming && p.isAlive) {
@@ -3195,7 +3195,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.syncTombstonePortrait(tombCloakHex, activeHat);
           const tombHat: AgrouHatId = activeHat === 'none' ? 'witch' : activeHat;
           (Object.keys(seat.tombstoneHatVariants) as AgrouHatId[]).forEach((hk) => {
-            seat.tombstoneHatVariants[hk].visible = hk === tombHat;
+            // Dead seats show no hat on the tombstone (it overhung the neighbouring nameplate).
+            seat.tombstoneHatVariants[hk].visible = false;
           });
           seat.tombstoneRuneRing.visible = false;
           seat.tombstoneMistMesh.visible = false;

@@ -126,7 +126,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       aria-labelledby="role-card-modal-title"
       data-testid="role-card-modal"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto bg-[#0a0705]/92"
+      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto bg-[#0a0705]/[0.97]"
     >
       <button
         type="button"

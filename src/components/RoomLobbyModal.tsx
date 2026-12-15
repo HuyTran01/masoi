@@ -960,7 +960,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-wood-border pb-3">
-            {!isInJoinedOnlineRoom ? (
+            {!(isInJoinedOnlineRoom && (!isHost || participants.length >= 2)) ? (
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
