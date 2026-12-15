@@ -1067,9 +1067,10 @@ export function buildAgrouAdventurerPool(
 
     // Playful Tilted Hat Perched on Top-Right Corner of Arched Tombstone (Matches reference!)
     const tombHatAnchor = new THREE.Group();
-    tombHatAnchor.position.set(0.22, 0.96, 0.18);
-    tombHatAnchor.rotation.set(0.14, 0.32, -0.34);
-    tombHatAnchor.scale.setScalar(0.92);
+    // Kept close to the slab (small tilt/scale) so it never overhangs the neighbouring seat's nameplate.
+    tombHatAnchor.position.set(0.12, 0.93, 0.18);
+    tombHatAnchor.rotation.set(0.1, 0.2, -0.2);
+    tombHatAnchor.scale.setScalar(0.78);
     const tombstoneHatVariants: Record<AgrouHatId, THREE.Group> = {
       none: new THREE.Group(),
       witch: new THREE.Group(),

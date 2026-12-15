@@ -1,0 +1,370 @@
+import React from 'react';
+import type { Dispatch, SetStateAction, RefObject } from 'react';
+import { GMAssistantView } from './GMAssistantView';
+import { LeaderboardView } from './LeaderboardView';
+import { MatchHistoryView } from './MatchHistoryView';
+import { RoleEncyclopediaView } from './RoleEncyclopediaView';
+import { UserProfileData } from './SocialLoginModal';
+import { VirtualCardPlayerView } from './VirtualCardPlayerView';
+import { VoiceChatBar } from './VoiceChatBar';
+import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
+import { stripMarkdownAsterisks } from '../game/autoGM';
+import { GMDeckMode } from '../server/gmRooms';
+import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../types/game';
+import { UITranslationSchema } from '../utils/i18n';
+import { tr } from '../utils/tr';
+import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
+import { Ghost, Lock, Send, Skull, X } from 'lucide-react';
+
+export interface ChatDrawerModalProps {
+  activeDrawer: DrawerTool;
+  activeSpeakers: string[];
+  chatBottomRef: RefObject<HTMLDivElement | null>;
+  chatInput: string;
+  chatNotice: string;
+  chatTab: "ghost" | "main";
+  currentUser: UserProfileData;
+  gameMode: GameMode;
+  gmDeckMode: GMDeckMode;
+  handleSendMessage: () => void;
+  handleToggleMicSafe: () => void;
+  handleTriggerUserSpeech: (transcript: string) => void;
+  isMicOn: boolean;
+  isPlayerAwakeAtNight: boolean;
+  lang: Language;
+  me: Player;
+  messages: ChatMessage[];
+  onlineVoice: UseOnlineVoiceResult;
+  phase: Phase;
+  players: Player[];
+  roomId: string;
+  setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
+  setChatInput: Dispatch<SetStateAction<string>>;
+  setChatTab: Dispatch<SetStateAction<"ghost" | "main">>;
+  setLobbyResetKey: Dispatch<SetStateAction<number>>;
+  setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
+  setVirtualCardRoomId: Dispatch<SetStateAction<string>>;
+  t: UITranslationSchema;
+  villageSize: number;
+  virtualCardRoomId: string;
+}
+
+export function ChatDrawerModal({
+  activeDrawer,
+  activeSpeakers,
+  chatBottomRef,
+  chatInput,
+  chatNotice,
+  chatTab,
+  currentUser,
+  gameMode,
+  gmDeckMode,
+  handleSendMessage,
+  handleToggleMicSafe,
+  handleTriggerUserSpeech,
+  isMicOn,
+  isPlayerAwakeAtNight,
+  lang,
+  me,
+  messages,
+  onlineVoice,
+  phase,
+  players,
+  roomId,
+  setActiveDrawer,
+  setChatInput,
+  setChatTab,
+  setLobbyResetKey,
+  setShellState,
+  setVirtualCardRoomId,
+  t,
+  villageSize,
+  virtualCardRoomId,
+}: ChatDrawerModalProps) {
+  return (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            activeDrawer === 'chat'
+              ? t.drawerChatTitle
+              : activeDrawer === 'gm'
+              ? t.drawerGMTitle
+              : activeDrawer === 'cards'
+              ? t.drawerCardsTitle
+              : activeDrawer === 'leaderboard'
+              ? t.drawerLeaderboardTitle
+              : activeDrawer === 'history'
+              ? t.drawerHistoryTitle
+              : t.drawerRulesTitle
+          }
+          onClick={() => {
+            if (gameMode === 'gm' && (activeDrawer === 'gm' || activeDrawer === 'cards')) {
+              setActiveDrawer('none');
+              setLobbyResetKey((k) => k + 1);
+              setShellState('title');
+            } else {
+              setActiveDrawer('none');
+            }
+          }}
+          className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 pointer-events-auto"
+          style={{ backgroundColor: 'rgba(12, 8, 5, 0.84)' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-5xl max-h-[88dvh] agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
+          >
+            <div className="sticky top-0 z-20 bg-[#231810]/95 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
+              <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
+                {activeDrawer === 'chat'
+                  ? t.drawerChatTitle
+                  : activeDrawer === 'gm'
+                  ? t.drawerGMTitle
+                  : activeDrawer === 'cards'
+                  ? t.drawerCardsTitle
+                  : activeDrawer === 'leaderboard'
+                  ? t.drawerLeaderboardTitle
+                  : activeDrawer === 'history'
+                  ? t.drawerHistoryTitle
+                  : t.drawerRulesTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (gameMode === 'gm' && (activeDrawer === 'gm' || activeDrawer === 'cards')) {
+                    setActiveDrawer('none');
+                    setLobbyResetKey((k) => k + 1);
+                    setShellState('title');
+                  } else {
+                    setActiveDrawer('none');
+                  }
+                }}
+                className="px-3 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+                <span>
+                  {gameMode === 'gm' && (activeDrawer === 'gm' || activeDrawer === 'cards')
+                    ? t.backToTitleEsc
+                    : t.closeEsc}
+                </span>
+              </button>
+            </div>
+
+            {activeDrawer === 'chat' && (
+              <div className="flex flex-col h-[430px] sm:h-[460px]">
+                <VoiceChatBar
+                  players={players}
+                  userPlayerId={me.id}
+                  phase={phase}
+                  isPlayerAwakeAtNight={isPlayerAwakeAtNight}
+                  isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
+                  onlineRoomCode={gameMode === 'online' ? roomId : null}
+                  voicePeers={onlineVoice.voicePeers}
+                  micLevel={onlineVoice.micLevel}
+                  audioBlocked={onlineVoice.audioBlocked}
+                  onUnlockAudio={onlineVoice.unlockAudio}
+                  mutedPeerIds={onlineVoice.mutedPeerIds}
+                  onTogglePeerMute={onlineVoice.togglePeerMute}
+                  onToggleMic={handleToggleMicSafe}
+                  activeSpeakers={activeSpeakers}
+                  onTriggerUserSpeech={handleTriggerUserSpeech}
+                  lang={lang}
+                  compact={false}
+                />
+                <div className="flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-wood-border gap-2">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      data-testid="chat-main-tab-btn"
+                      onClick={() => setChatTab('main')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                        chatTab === 'main'
+                          ? 'bg-rose-800 text-white'
+                          : 'bg-wood-900 text-parchment-200'
+                      }`}
+                    >
+                      {t.chatMainTab}
+                    </button>
+                    {!me.isAlive && (
+                      <button
+                        type="button"
+                        data-testid="chat-ghost-tab-btn"
+                        onClick={() => setChatTab('ghost')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                          chatTab === 'ghost'
+                            ? 'bg-purple-800 text-white'
+                            : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
+                        }`}
+                      >
+                        <Skull className="w-3.5 h-3.5" />
+                        <span>{t.chatGhostTab}</span>
+                      </button>
+                    )}
+                  </div>
+                  {chatNotice && (
+                    <span className="text-xs text-amber-400 font-semibold">
+                      {chatNotice}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1 text-xs">
+                  {messages
+                    .filter((m) =>
+                      !me.isAlive && chatTab === 'ghost' ? Boolean(m.isGhost) : !m.isGhost
+                    )
+                    .map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={`p-2.5 rounded-xl border ${
+                          msg.isSystem
+                            ? 'bg-rose-950/40 border-rose-800/50 text-rose-200'
+                            : msg.isGhost
+                            ? 'bg-purple-950/45 border-purple-700/60 text-purple-100'
+                            : 'bg-wood-900 border-wood-border text-parchment-100'
+                        }`}
+                      >
+                        <div className="flex justify-between text-xs text-amber-400 font-bold mb-0.5">
+                          <span>{msg.senderId === 'sys' ? t.autoGmSenderName : msg.senderName}</span>
+                          <span>
+                            {new Date(msg.timestamp).toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <p className="whitespace-pre-line">
+                          {msg.isSystem
+                            ? stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')
+                            : msg.text}
+                        </p>
+                      </div>
+                    ))}
+                  <div ref={chatBottomRef} />
+                </div>
+
+                {!me.isAlive && chatTab === 'main' ? (
+                  <div
+                    data-testid="dead-chat-locked-banner"
+                    className="mt-3 rounded-xl bg-rose-950/75 border border-rose-500/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200 font-bold"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Lock className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>{t.deadChatLockedBanner}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setChatTab('ghost')}
+                      className="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-xs font-extrabold cursor-pointer shrink-0"
+                    >
+                      👻 {t.openGhostRealmBtn}
+                    </button>
+                  </div>
+                ) : !me.isAlive && chatTab === 'ghost' ? (
+                  <div
+                    data-testid="ghost-chat-isolated-banner"
+                    className="mt-3 rounded-xl bg-purple-950/75 border border-purple-500/60 px-3 py-2 flex items-center gap-2 text-xs text-purple-200 font-bold"
+                  >
+                    <Ghost className="w-4 h-4 text-purple-300 shrink-0" />
+                    <span>{t.ghostChatIsolatedBanner}</span>
+                  </div>
+                ) : null}
+
+                {(() => {
+                  const isNightChatLocked =
+                    gameMode === 'online' && phase === 'night' && me.isAlive && chatTab === 'main';
+                  const isChatInputLocked = (!me.isAlive && chatTab === 'main') || isNightChatLocked;
+                  return (
+                    <div className="pt-3 flex gap-2">
+                      <input
+                        type="text"
+                        data-testid="chat-message-input"
+                        disabled={isChatInputLocked}
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            handleSendMessage();
+                          }
+                        }}
+                        placeholder={
+                          isNightChatLocked
+                            ? lang === 'vi'
+                              ? '🌙 Ban đêm tắt chat công khai...'
+                              : '🌙 Public chat locked at night...'
+                            : isChatInputLocked
+                            ? tr(lang, { vi: '👻 Hồn ma: chat ở Khu Vực Ma', en: '👻 Ghost: chat in the Ghost channel' })
+                            : !me.isAlive
+                            ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
+                            : t.chatPlaceholder
+                        }
+                        className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                          isChatInputLocked
+                            ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
+                            : !me.isAlive
+                            ? 'border-purple-600/80 text-purple-100 focus:border-purple-400'
+                            : 'border-wood-border text-parchment-100 focus:border-amber-500'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        data-testid="chat-send-btn"
+                        disabled={isChatInputLocked}
+                        onClick={handleSendMessage}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 ${
+                          isChatInputLocked
+                            ? 'bg-wood-800 border border-wood-border text-parchment-muted cursor-not-allowed'
+                            : !me.isAlive
+                            ? 'bg-purple-700 hover:bg-purple-600 text-white cursor-pointer'
+                            : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
+                        }`}
+                      >
+                        {isChatInputLocked ? (
+                          <Lock className="w-3.5 h-3.5" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isChatInputLocked ? t.lockedBtn : t.sendBtn}</span>
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {activeDrawer === 'gm' && (
+              <GMAssistantView
+                lang={lang}
+                hostId={currentUser.id}
+                initialRoomId={virtualCardRoomId || (roomId.startsWith('GM-') ? roomId : undefined)}
+                initialPlayerCount={villageSize}
+                initialDeckMode={gmDeckMode}
+                onOpenVirtualCards={(code) => {
+                  setVirtualCardRoomId(code);
+                  setActiveDrawer('none');
+                  setShellState('gm_player');
+                  try {
+                    window.history.replaceState(null, '', `?gm=${encodeURIComponent(code)}`);
+                  } catch {
+                    // ignore
+                  }
+                }}
+              />
+            )}
+
+            {activeDrawer === 'cards' && (
+              <VirtualCardPlayerView
+                initialRoomId={virtualCardRoomId}
+                currentUser={currentUser}
+                lang={lang}
+              />
+            )}
+
+            {activeDrawer === 'leaderboard' && <LeaderboardView lang={lang} />}
+            {activeDrawer === 'history' && <MatchHistoryView lang={lang} />}
+            {activeDrawer === 'encyclopedia' && <RoleEncyclopediaView lang={lang} />}
+          </div>
+        </div>
+  );
+}

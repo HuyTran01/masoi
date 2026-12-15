@@ -812,7 +812,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
     // 5. Build Modular Agrou Environment, Night Action Director & Seated Adventurer Pool
     const clickables: THREE.Object3D[] = [];
-    const envHandle = buildAgrouEnvironment(scene, clickables, initialBiome, isSoftwareGl);
+    const envHandle = buildAgrouEnvironment(
+      scene,
+      clickables,
+      initialBiome,
+      isSoftwareGl,
+      graphicsQuality === 'high' ? 'high' : isLowQuality ? 'low' : 'normal'
+    );
     const adventurerPool = buildAgrouAdventurerPool(scene, clickables, MAX_SEATS, isSoftwareGl);
     const seats = adventurerPool.seats;
     const remoteSmoothers = Array.from({ length: MAX_SEATS }, () => ({
@@ -1992,9 +1998,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Biome-Aware Atmospheric Sky, Fog & Lighting Interpolation
       const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'forest';
       const biome = AGROU_BIOMES[activeBiomeKey];
+      // Title/Home scene is lit as a warm campfire dusk (night lighting) so the fire pit glows on the cast; in-match lighting is unchanged.
       const isDay =
         !activeDeathCinematic &&
-        (st.isTitleScreen || st.phase === 'day_discussion' || st.phase === 'day_voting');
+        !st.isTitleScreen &&
+        (st.phase === 'day_discussion' || st.phase === 'day_voting');
       const isVotingPhase = st.phase === 'day_voting' && !st.isTitleScreen;
       const isAbstaining = st.selectedTargetId === CAMPFIRE_ABSTAIN_ID;
 
@@ -2075,9 +2083,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         : activeDeathCinematic
         ? 0.18
         : 0.58;
+      // Slightly brighter, warmer daylight to separate day from night.
+      const hemiGoal = isDay ? targetHemi * 1.06 : targetHemi;
       hemiLight.intensity = isSoftwareGl
-        ? targetHemi
-        : THREE.MathUtils.damp(hemiLight.intensity, targetHemi, 5.5, dt);
+        ? hemiGoal
+        : THREE.MathUtils.damp(hemiLight.intensity, hemiGoal, 5.5, dt);
       dirLight.intensity = isSoftwareGl
         ? targetDir
         : THREE.MathUtils.damp(dirLight.intensity, targetDir, 5.5, dt);
@@ -2098,6 +2108,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         simDt,
         dt,
         isSoftwareGl,
+        isPortrait: (container && container.clientHeight > 0 ? container.clientWidth / container.clientHeight : window.innerWidth / Math.max(1, window.innerHeight)) < 0.75,
       });
 
       // Trigger New 3D Agrou Campfire Emotes
@@ -3128,7 +3139,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         const fallbackCosm = getBotCosmetics(i);
         const activeHat: AgrouHatId = p.hat ?? fallbackCosm.hat;
         (Object.keys(seat.hatVariants) as AgrouHatId[]).forEach((hk) => {
-          seat.hatVariants[hk].visible = hk === activeHat;
+          seat.hatVariants[hk].visible = p.isAlive && hk === activeHat;
         });
         seat.cloakMat.color.setHex(p.cloakColor ?? fallbackCosm.cloakColor);
         if (seat.isSwimming && p.isAlive) {
@@ -3184,7 +3195,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.syncTombstonePortrait(tombCloakHex, activeHat);
           const tombHat: AgrouHatId = activeHat === 'none' ? 'witch' : activeHat;
           (Object.keys(seat.tombstoneHatVariants) as AgrouHatId[]).forEach((hk) => {
-            seat.tombstoneHatVariants[hk].visible = hk === tombHat;
+            // Dead seats show no hat on the tombstone (it overhung the neighbouring nameplate).
+            seat.tombstoneHatVariants[hk].visible = false;
           });
           seat.tombstoneRuneRing.visible = false;
           seat.tombstoneMistMesh.visible = false;
@@ -3842,8 +3854,23 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         const isHovered =
           st.hoveredPlayerId === p.id || (isDirectLook && st.aimedPlayerId === p.id);
 
+        // Night target-picking: only what this client already knows (own role / own pack / alive flag).
+        const isMyNightPick =
+          st.phase === 'night' &&
+          !st.isTitleScreen &&
+          !activeDeathCinematic &&
+          !isNightBlindfolded &&
+          Boolean(me?.isAlive) &&
+          st.isPlayerAwakeAtNight;
+        const myIsWolf = me?.roleId === 'werewolf' || me?.roleId === 'wolf_pup';
+        const isNightPickInvalid =
+          isMyNightPick &&
+          (p.id === me?.id
+            ? ['werewolf', 'wolf_pup', 'seer', 'hunter'].includes(me?.roleId ?? '')
+            : myIsWolf && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'));
+
         seat.haloRing.visible = p.isAlive && !isNightBlindfolded && !seat.isSwimming;
-        if (!p.isAlive || isNightBlindfolded || seat.isSwimming) {
+        if (!p.isAlive || isNightBlindfolded || seat.isSwimming || (isNightPickInvalid && !isSelected)) {
           seat.haloMat.opacity = 0.0;
         } else if (isSelected) {
           seat.haloMat.color.setHex(isVotingPhase ? 0xffe478 : 0xff9b35);
@@ -3851,6 +3878,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         } else if (isHovered) {
           seat.haloMat.color.setHex(0xffe066);
           seat.haloMat.opacity = 0.78;
+        } else if (isMyNightPick) {
+          seat.haloMat.color.setHex(0xffd24c);
+          seat.haloMat.opacity = 0.7 + Math.sin(elapsedTotal * 3.2 + i) * 0.1;
         } else if (isWakingActor) {
           seat.haloMat.color.setHex(0xfef08a);
           seat.haloMat.opacity = 0.62 + Math.sin(elapsedTotal * 3.6 + i) * 0.12;
@@ -3867,6 +3897,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           seat.haloMat.color.setHex(0xf5b83d);
           seat.haloMat.opacity = 0.42;
         }
+        // Daylight: soften the foot rings so they read as night-only cues.
+        if (isDay && !isSelected && !isHovered) seat.haloMat.opacity *= 0.55;
       }
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
@@ -4053,7 +4085,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
       // Camera Choreography: Night Death Cinematic vs Blindfold Campfire vs Title vs FPV vs Campfire Orbit
       // responsiveFraming.distMultiplier already scales for portrait & circle radius; avoid double-multiplying.
-      const portraitDistMultiplier = responsiveFraming.distMultiplier;
+      // Phones in portrait: pull back ~10% so edge nameplates (#3, #7) clear the 390px bezel.
+      const portraitDistMultiplier = responsiveFraming.distMultiplier * (viewportAspect < 0.75 ? 1.1 : 1);
       const clampCaveDist = (d: number) =>
         activeBiomeKey === 'son_doong' ? Math.min(d, 31.0) : d;
       let fpvHeadRoll = 0;
@@ -4523,7 +4556,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           uy: _earUp.y,
           uz: _earUp.z,
           biome: activeBiomeKey,
-          isDay,
+          isDay: isDay || st.isTitleScreen, // ambient audio keeps its daytime bed on the title screen
           isNightBlindfolded,
         });
       }
@@ -4754,10 +4787,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       {/* Agrou Cinematic Soft Edge Vignette (Zero backdrop-blur!) */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none z-[5]"
+        className="fixed inset-0 pointer-events-none z-[5] transition-opacity duration-700"
         style={{
+          // Night: deeper 4-corner vignette (pure CSS, no GPU cost); day keeps the light edge.
           background:
-            'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.44) 100%)',
+            phase === 'night' && !isTitleScreen
+              ? 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 42%, rgba(6,5,12,0.62) 100%)'
+              : 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.44) 100%)',
         }}
       />
 
@@ -4817,6 +4853,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
             phase === 'game_over' ||
             isMe ||
             (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf);
+
+          // Crowded rooms (>12): idle labels collapse to a short pill so they don't hide characters behind.
+          const isCompactPlate = players.length > 12 && !isMe && !isSelected && !isSpeaking && !isMayor && !showRole;
+          const plateName = isCompactPlate && p.name.length > 7 ? `${p.name.slice(0, 6)}…` : p.name;
 
           const recentProp = [...thrownProps]
             .reverse()
@@ -4888,15 +4928,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
                     : isMayor
                     ? 'bg-[#332111]/95 border-[#ffd15c] text-[#fef3c7]'
                     : isMe
-                    ? 'bg-[#1b2d3c]/95 border-[#60a5fa] text-[#eff6ff]'
+                    ? 'bg-[#33220f]/95 border-[#f5b82e] text-[#fff1d4]'
                     : 'bg-[#221710]/92 border-[#b5874c]/65 text-[#f7ecd9]'
                 }`}
               >
                 <div className="flex items-center gap-0.5 sm:gap-1 text-[9px] sm:text-[11px] font-bold whitespace-nowrap leading-tight">
                   {isMayor && <span title="Mayor">👑</span>}
                   <span className="text-[#f5b82e] font-mono">#{idx + 1}</span>
-                  <span className="max-w-[120px] sm:max-w-none truncate">{p.name}</span>
-                  {isMe && <span className="text-[#7dd3fc] hidden sm:inline">{t.youSuffix}</span>}
+                  <span className="max-w-[120px] sm:max-w-none truncate">{plateName}</span>
+                  {isMe && <span className="text-[#f5c879] hidden sm:inline">{t.youSuffix}</span>}
                   {isSpeaking && <span className="text-[#4ade80]">🔊</span>}
                 </div>
                 {showRole && (

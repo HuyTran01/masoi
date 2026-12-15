@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   Mic,
-  MicOff,
   Radio,
   ShieldCheck,
   Volume2,
@@ -229,12 +228,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     : phase === 'night'
     ? {
         label: vt.nightAwakeChannel,
-        borderClass: 'border-indigo-500/50 bg-[#0b1024]/95',
-        badgeClass: 'bg-indigo-950 text-indigo-300 border-indigo-500/40',
+        borderClass: 'border-wood-border bg-wood-900/95',
+        badgeClass: 'bg-wood-800 text-parchment-200 border-wood-border',
       }
     : {
         label: vt.dayChannel,
-        borderClass: 'border-amber-500/50 bg-[#090d18]/95',
+        borderClass: 'border-amber-500/40 bg-wood-900/95',
         badgeClass: 'bg-amber-950 text-amber-300 border-amber-500/40',
       };
 
@@ -342,8 +341,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 onClick={() => onTogglePeerMute(p.userId)}
                 className={`px-2 py-0.5 rounded-full border text-[10px] font-bold flex items-center gap-1 cursor-pointer max-w-[120px] ${
                   muted
-                    ? 'bg-slate-800 border-slate-600 text-slate-400 line-through'
-                    : 'bg-slate-900/80 border-emerald-500/40 text-emerald-200'
+                    ? 'bg-wood-800 border-wood-border text-parchment-muted line-through'
+                    : 'bg-wood-900 border-emerald-500/40 text-emerald-200'
                 }`}
               >
                 {muted ? <VolumeX className="w-3 h-3 shrink-0" /> : <Volume2 className="w-3 h-3 shrink-0" />}
@@ -410,7 +409,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                         : 'bg-cyan-400'
                       : active
                       ? 'bg-amber-400'
-                      : 'bg-slate-600'
+                      : 'bg-wood-800'
                   }`}
                 />
               );
@@ -418,7 +417,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </div>
 
           <span
-            className={`text-[9px] sm:text-[10px] text-slate-200 font-semibold line-clamp-2 break-words max-w-[180px] sm:max-w-[320px] ${
+            className={`text-[9px] sm:text-[10px] text-parchment-100 font-semibold line-clamp-2 break-words max-w-[180px] sm:max-w-[320px] ${
               !liveTranscript && speakerNames.length === 0 ? 'hidden md:inline' : ''
             }`}
           >
@@ -439,7 +438,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               type="button"
               data-testid="voice-bar-unlock-audio-btn"
               onClick={onUnlockAudio}
-              className="px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap cursor-pointer shadow-sm"
+              className="px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-wood-950 text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap cursor-pointer shadow-sm"
             >
               {unlockAudioLabel}
             </button>
@@ -454,13 +453,13 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             }}
             className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 transition-all ${
               isNightMuted
-                ? 'bg-slate-800 text-slate-400 opacity-50 cursor-not-allowed'
+                ? 'bg-wood-800 text-parchment-muted opacity-50 cursor-not-allowed'
                 : !isUserAlive
                 ? isMicOn
-                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-sm cursor-pointer'
+                  ? 'bg-cyan-400 hover:bg-cyan-300 text-wood-950 shadow-sm cursor-pointer'
                   : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100 cursor-pointer'
                 : isMicOn
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm cursor-pointer'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-wood-950 shadow-sm cursor-pointer'
                 : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm cursor-pointer'
             }`}
           >
@@ -471,7 +470,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               </>
             ) : (
               <>
-                <MicOff className="w-3 h-3" />
+                <Mic className="w-3 h-3" />
                 <span>{isUserAlive ? vt.micOffBtn : vt.ghostMicOffBtn}</span>
               </>
             )}
@@ -484,7 +483,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             onClick={handlePushToSpeak}
             className={`hidden sm:flex px-2 py-0.5 rounded-full border text-[10px] font-extrabold items-center gap-1 ${
               isQuickSpeechDisabled
-                ? 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
+                ? 'bg-wood-800 border-wood-border text-parchment-muted opacity-50 cursor-not-allowed'
                 : !isUserAlive
                 ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 cursor-pointer'
                 : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200 cursor-pointer'
@@ -500,7 +499,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               data-testid="close-voice-popover-btn"
               onClick={onClose}
               aria-label={t.closeEsc}
-              className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-600/80 text-slate-200 flex items-center justify-center cursor-pointer"
+              className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1 rounded-full bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 flex items-center justify-center cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -516,17 +515,17 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     <div
       data-testid="drawer-voice-chat-panel"
       data-voice-channel={voiceChannel}
-      className={`border rounded-2xl p-3 mb-2.5 shadow-lg ${channelInfo.borderClass}`}
+      className={`border rounded-2xl p-2 sm:p-3 mb-2 sm:mb-2.5 shadow-lg ${channelInfo.borderClass}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex flex-nowrap sm:flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div
             className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
               isMicOn
                 ? isUserAlive
                   ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
                   : 'bg-cyan-950 border-cyan-400 text-cyan-200'
-                : 'bg-slate-900 border-slate-700 text-slate-400'
+                : 'bg-wood-900 border-wood-border text-parchment-muted'
             }`}
           >
             <Radio className="w-4 h-4" />
@@ -542,7 +541,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 {channelInfo.label} {peerCountLabel}
               </span>
               <span
-                className={`text-[10px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 font-mono flex items-center gap-1 ${
+                className={`hidden sm:flex text-[10px] px-2 py-0.5 rounded-md bg-wood-900 border border-wood-border font-mono items-center gap-1 ${
                   !isUserAlive ? 'text-cyan-300' : 'text-emerald-300'
                 }`}
               >
@@ -550,7 +549,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 {!isUserAlive ? vt.antiCheatGhostTag : vt.antiCheatEncryptedTag}
               </span>
             </div>
-            <p className="text-[11px] text-slate-300 line-clamp-2 mt-0.5">
+            <p className="text-[11px] text-parchment-100 line-clamp-1 sm:line-clamp-2 mt-0.5">
               {liveTranscript
                 ? `🎙️ ${liveTranscript}`
                 : speakerNames.length > 0
@@ -562,13 +561,13 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 shrink-0">
           {audioBlocked && onUnlockAudio && (
             <button
               type="button"
               data-testid="drawer-voice-unlock-audio-btn"
               onClick={onUnlockAudio}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer shadow-md"
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 text-xs font-extrabold cursor-pointer shadow-md"
             >
               {unlockAudioLabel}
             </button>
@@ -576,10 +575,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             onClick={() => setTtsEnabled(!ttsEnabled)}
-            className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
+            className={`hidden sm:flex px-2.5 py-1.5 rounded-xl text-[10px] font-bold border flex items-center gap-1 cursor-pointer ${
               ttsEnabled
                 ? 'bg-sky-900/80 border-sky-400 text-sky-100'
-                : 'bg-slate-900 border-slate-700 text-slate-400'
+                : 'bg-wood-900 border-wood-border text-parchment-muted'
             }`}
           >
             {ttsEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
@@ -590,9 +589,9 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             type="button"
             disabled={isQuickSpeechDisabled}
             onClick={handlePushToSpeak}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 ${
+            className={`hidden sm:flex px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 ${
               isQuickSpeechDisabled
-                ? 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-50 cursor-not-allowed'
+                ? 'bg-wood-800 border-wood-border text-parchment-muted opacity-50 cursor-not-allowed'
                 : !isUserAlive
                 ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 cursor-pointer'
                 : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200 cursor-pointer'
@@ -610,15 +609,15 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md ${
+            className={`px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md ${
               isNightMuted
-                ? 'bg-slate-800 text-slate-400 opacity-50 cursor-not-allowed'
+                ? 'bg-wood-800 text-parchment-muted opacity-50 cursor-not-allowed'
                 : !isUserAlive
                 ? isMicOn
-                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 cursor-pointer'
+                  ? 'bg-cyan-400 hover:bg-cyan-300 text-wood-950 cursor-pointer'
                   : 'bg-cyan-950 hover:bg-cyan-900 border border-cyan-400/60 text-cyan-100 cursor-pointer'
                 : isMicOn
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-wood-950 cursor-pointer'
                 : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
             }`}
           >
@@ -629,7 +628,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               </>
             ) : (
               <>
-                <MicOff className="w-3.5 h-3.5" />
+                <Mic className="w-3.5 h-3.5" />
                 <span>{isUserAlive ? vt.micOffBtn : vt.ghostMicOffBtn}</span>
               </>
             )}

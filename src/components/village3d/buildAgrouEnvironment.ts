@@ -59,6 +59,7 @@ export interface AgrouEnvironmentHandle {
     simDt: number;
     dt: number;
     isSoftwareGl: boolean;
+    isPortrait?: boolean;
   }) => void;
   dispose: () => void;
 }
@@ -640,8 +641,11 @@ export function buildAgrouEnvironment(
   scene: THREE.Scene,
   clickables: THREE.Object3D[],
   initialBiome: AgrouMapBiome,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  quality: 'low' | 'normal' | 'high' = 'normal'
 ): AgrouEnvironmentHandle {
+  // Decorative density: 'low' halves grass/flower/leaf/fern/reed instances.
+  const qd = (n: number) => (quality === 'low' ? Math.max(4, Math.round(n * 0.5)) : n);
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
   const disposableTex: THREE.Texture[] = [];
@@ -690,7 +694,7 @@ export function buildAgrouEnvironment(
   // =========================================================================
   // 1. PHOTOREALISTIC 360m ATMOSPHERIC SKY DOME (RAYLEIGH/MIE + VOLUMETRIC CLOUDS + STARS)
   // =========================================================================
-  const skyGeo = trackGeo(new THREE.SphereGeometry(360, 40, 24));
+  const skyGeo = trackGeo(new THREE.SphereGeometry(360, quality === 'low' ? 24 : 40, quality === 'low' ? 14 : 24));
   const skyMat = trackMat(createPhotorealSkyShaderMaterial());
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.renderOrder = -10;
@@ -1005,7 +1009,7 @@ export function buildAgrouEnvironment(
   scene.add(pebbleInst);
 
   // Scattered Fallen Warm Leaves & Twigs across the earthy clearing (rich foreground detail from reference!)
-  const LEAF_COUNT = 160;
+  const LEAF_COUNT = qd(160);
   const leafGeo = trackGeo(new THREE.CircleGeometry(0.11, 5));
   leafGeo.rotateX(-Math.PI / 2);
   const leafMat = trackMat(
@@ -1037,7 +1041,7 @@ export function buildAgrouEnvironment(
   scene.add(leafInst);
 
   // Instanced Lush Curved Multi-Blade Grass Tufts carpeting the clearing rim, riverbank & hills!
-  const GRASS_COUNT = isSoftwareGl ? 620 : 980;
+  const GRASS_COUNT = qd(isSoftwareGl ? 620 : 980);
   const grassGeo = trackGeo(createGrassTuftGeometry());
   const grassMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1073,7 +1077,7 @@ export function buildAgrouEnvironment(
   scene.add(grassInst);
 
   // Instanced Charming Meadow Wildflowers (daisies, yellow buttercups, rose petals tucked into the grass!)
-  const FLOWER_COUNT = isSoftwareGl ? 150 : 240;
+  const FLOWER_COUNT = qd(isSoftwareGl ? 150 : 240);
   const flowerGeo = trackGeo(new THREE.DodecahedronGeometry(0.055, 0));
   const flowerMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1106,10 +1110,10 @@ export function buildAgrouEnvironment(
     const hideAllMeadowGrass =
       biome === 'frostpeak' || biome === 'ha_long' || biome === 'son_doong' || biome === 'hoi_an';
     const cG1 = new THREE.Color(
-      biome === 'frostpeak' ? (isDay ? 0x9cb5c7 : 0x506880) : isDay ? 0x3b631e : 0x1c3318
+      biome === 'frostpeak' ? (isDay ? 0x9cb5c7 : 0x506880) : isDay ? 0x3b631e : 0x1b2a1a
     );
     const cG2 = new THREE.Color(
-      biome === 'frostpeak' ? (isDay ? 0x7b96aa : 0x3d5369) : isDay ? 0x638a2b : 0x294a20
+      biome === 'frostpeak' ? (isDay ? 0x7b96aa : 0x3d5369) : isDay ? 0x638a2b : 0x253a1f
     );
 
     for (let i = 0; i < GRASS_COUNT; i++) {
@@ -1451,6 +1455,26 @@ export function buildAgrouEnvironment(
   fireLight.position.set(0, 1.55, 0);
   scene.add(fireLight);
 
+  // 'high': cheap additive glow sprite around the fire (no post-processing, safe on every GPU).
+  let fireGlowSprite: THREE.Sprite | null = null;
+  if (quality === 'high' && !isSoftwareGl) {
+    fireGlowSprite = new THREE.Sprite(
+      trackMat(
+        new THREE.SpriteMaterial({
+          map: softSmokeTex,
+          color: 0xff9a3c,
+          transparent: true,
+          opacity: 0.3,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+    fireGlowSprite.position.set(0, 1.5, 0);
+    fireGlowSprite.scale.setScalar(5.2);
+    scene.add(fireGlowSprite);
+  }
+
   // =========================================================================
   // 5. REDWOOD FOREST CAMP LAYER ('forest' & 'frostpeak' — Matches Images 2 & 4!)
   // =========================================================================
@@ -1756,7 +1780,7 @@ export function buildAgrouEnvironment(
   redwoodObstacles.push({ kind: 'obb', x: -18.2, z: -12.5, hx: 4.6, hz: 0.78, rotY: 0.4, baseY: -0.5, topY: 1.32 });
 
   // 5f. Instanced Lush Oversized Forest Ferns (~80 clusters around tents, logs, and rocks!)
-  const FERN_COUNT = isSoftwareGl ? 56 : 82;
+  const FERN_COUNT = qd(isSoftwareGl ? 56 : 82);
   const fernGeo = trackGeo(createFernClusterGeometry());
   const fernMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -2344,7 +2368,7 @@ export function buildAgrouEnvironment(
   }
 
   // Instanced Cattail Reeds along riverbanks
-  const REED_COUNT = 82;
+  const REED_COUNT = qd(82);
   const reedStalkGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.032, 1.45, 5));
   const reedStalkMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x3b6624, roughness: 0.86 })
@@ -2417,6 +2441,7 @@ export function buildAgrouEnvironment(
     trackMat,
     trackTex,
     isSoftwareGl,
+    quality,
   };
   type VietnamBiomeKey = 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an';
   type VietnamMapHandle = ReturnType<typeof buildCauVangMap>;
@@ -2501,6 +2526,7 @@ export function buildAgrouEnvironment(
     simDt: number;
     dt: number;
     isSoftwareGl: boolean;
+    isPortrait?: boolean;
   }) => {
     const {
       biomeKey,
@@ -2512,7 +2538,12 @@ export function buildAgrouEnvironment(
       hoveredCampfire,
       elapsed,
       simDt,
+      isPortrait = false,
     } = params;
+
+    // Portrait phones: thin out grass so tufts hugging the lens don't cover 3D labels / the thumbstick.
+    const grassCountTarget = isPortrait ? Math.ceil(GRASS_COUNT * 0.55) : GRASS_COUNT;
+    if (grassInst.count !== grassCountTarget) grassInst.count = grassCountTarget;
 
     // Rebuild vertex-colored terrain, grass height/colors & sky dome only on biome or day/night transitions
     if (
@@ -2540,14 +2571,15 @@ export function buildAgrouEnvironment(
       frostpeakHearthGroup.visible = biomeKey === 'frostpeak';
 
       // Day/Night shading on Redwood & Frostpeak materials
-      redwoodCanopyMat.color.setHex(isDay ? 0x22462d : 0x102218);
-      redwoodCanopyHiMat.color.setHex(isDay ? 0x33633c : 0x1b3624);
-      mossCapMat.color.setHex(isDay ? 0x4c7c32 : 0x233c1b);
+      redwoodCanopyMat.color.setHex(isDay ? 0x22462d : 0x0f1d16);
+      redwoodCanopyHiMat.color.setHex(isDay ? 0x33633c : 0x192a21);
+      mossCapMat.color.setHex(isDay ? 0x4c7c32 : 0x1e2f19);
       alpineSpruceMat.color.setHex(isDay ? 0x245158 : 0x10262b);
       snowMat.color.setHex(isDay ? 0xe2eef8 : 0x7a96b2);
       iceBlockMat.color.setHex(isDay ? 0xc2e2f7 : 0x5c85a6);
       glacierCrystalMat.emissiveIntensity = isDay ? 0.52 : 1.05;
-      warmWindowMat.emissiveIntensity = isDay ? 1.15 : 2.15;
+      warmWindowMat.emissiveIntensity = isDay ? 0.04 : 2.15; // cabin windows are dark in daylight
+      warmWindowMat.color.setHex(isDay ? 0x4a3b2a : 0xffd166);
 
       riverMat.uniforms.uShallowColor.value.setHex(isDay ? 0x4dbde8 : 0x1b4566);
       riverMat.uniforms.uDeepColor.value.setHex(isDay ? 0x16547c : 0x0a1c30);
@@ -2673,6 +2705,11 @@ export function buildAgrouEnvironment(
       (isNightBlindfolded ? 8.5 : isDay ? 10.5 : 13.5) +
       flicker * (isNightBlindfolded ? 1.8 : 2.8);
     fireLight.distance = isNightBlindfolded ? 10.5 : 32;
+    if (fireGlowSprite) {
+      // Dimmer by day so the fire doesn't haze the characters sitting opposite.
+      fireGlowSprite.material.opacity = (isDay ? 0.1 : isNightBlindfolded ? 0.22 : 0.34) + flicker * 0.06;
+      fireGlowSprite.scale.setScalar(5.2 * (1 + flicker * 0.25));
+    }
 
     // Flutter expedition tent entrance flaps with the shared wind
     if (redwoodCampGroup.visible) {

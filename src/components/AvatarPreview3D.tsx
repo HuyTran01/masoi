@@ -287,8 +287,8 @@ export const AvatarPreview3D: React.FC<AvatarPreview3DProps> = ({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 40);
-    camera.position.set(0, 1.45, 3.6);
-    camera.lookAt(0, 1.0, 0);
+    camera.position.set(0, 1.5, 4.3); // pulled back ~20% so the full body + cloak fits with floor padding
+    camera.lookAt(0, 0.9, 0);
 
     const initTheme = BIOME_PREVIEW_THEMES[biomeRef.current] || BIOME_PREVIEW_THEMES.forest;
     const hemiLight = new THREE.HemisphereLight(initTheme.hemiSky, initTheme.hemiGround, 1.35);

@@ -153,7 +153,7 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
   <>
     <div
       data-testid="virtual-dpad"
-      className={`lg:hidden fixed left-3 ${bottomCls} z-30 pointer-events-auto touch-none select-none`}
+      className={`lg:hidden fixed left-3 ${bottomCls} mb-[env(safe-area-inset-bottom)] z-30 pointer-events-auto touch-none select-none`}
     >
       {/* 360° Football-Style Analog Joystick Ring */}
       <div
@@ -172,18 +172,18 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
           }
           updateFromClientPos(e.clientX, e.clientY);
         }}
-        className={`relative w-[84px] h-[84px] rounded-full border backdrop-blur-[1px] flex items-center justify-center transition-opacity shadow-[0_6px_20px_rgba(0,0,0,0.45)] cursor-grab active:cursor-grabbing ${
+        className={`relative w-[84px] h-[84px] rounded-full border-2 flex items-center justify-center transition-opacity shadow-[0_6px_20px_rgba(0,0,0,0.45)] cursor-grab active:cursor-grabbing ${
           isActive
             ? isAlive
               ? 'opacity-100 bg-[#18100a]/70 border-[#f5b82e]/90'
               : 'opacity-100 bg-[#0b1b24]/75 border-cyan-300/90'
             : isAlive
-            ? 'opacity-55 hover:opacity-90 bg-[#120c08]/45 border-[#f5c879]/35'
-            : 'opacity-55 hover:opacity-90 bg-[#08151d]/45 border-cyan-400/35'
+            ? 'opacity-80 hover:opacity-100 bg-[#100c09]/55 border-[#f2b84b]/70'
+            : 'opacity-80 hover:opacity-100 bg-[#08151d]/55 border-cyan-400/60'
         } ${isSprinting ? (isAlive ? 'ring-2 ring-[#f5b82e]/40' : 'ring-2 ring-cyan-300/40') : ''}`}
       >
         {/* Subtle cardinal dots */}
-        <span className="absolute top-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
+        <span className="absolute top-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#f5c879]/60 pointer-events-none" />
         <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
         <span className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
         <span className="absolute right-1.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
@@ -214,7 +214,7 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
     {showRightPad && (
       <div
         data-testid="virtual-action-pad"
-        className={`lg:hidden fixed right-3 ${bottomCls} z-30 pointer-events-auto touch-none select-none flex items-end gap-2`}
+        className={`lg:hidden fixed right-3 ${bottomCls} mb-[env(safe-area-inset-bottom)] z-30 pointer-events-auto touch-none select-none flex items-end gap-2`}
       >
         {isAlive ? (
           <>
@@ -225,7 +225,7 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
               {...tapProps(onReturnToSeat)}
               aria-label={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
               title={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
-              className={`${btnBase} w-11 h-11 mb-10 bg-[#2b1a0d]/80 border-[#f5b82e]/70 text-[#fde68a] active:bg-[#b84b10] active:text-white`}
+              className={`${btnBase} w-12 h-12 mb-10 bg-[#2b1a0d]/85 border-[#f5b82e]/80 text-[#fde68a] active:bg-[#b84b10] active:text-white`}
             >
               <CornerDownLeft className="w-4 h-4" />
             </button>
@@ -250,7 +250,7 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
               {...tapProps(onReturnToSeat)}
               aria-label={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
               title={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
-              className={`${btnBase} w-10 h-10 mb-10 bg-[#1f142b]/80 border-purple-400/65 text-purple-200 active:bg-purple-500 active:text-white`}
+              className={`${btnBase} w-12 h-12 mb-10 bg-[#1f142b]/85 border-purple-400/65 text-purple-200 active:bg-purple-500 active:text-white`}
             >
               <RotateCcw className="w-4 h-4" />
             </button>

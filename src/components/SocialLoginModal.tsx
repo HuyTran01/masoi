@@ -552,18 +552,18 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       style={{ backgroundColor: 'rgba(4, 7, 15, 0.9)' }}
       data-testid="account-auth-modal"
     >
-      <div className="w-full max-w-md bg-[#0b1120] border-2 border-amber-500/60 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-md bg-[#100c09] border border-wood-border rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between border-b border-wood-border pb-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-xl shrink-0">
               {selectedAvatar}
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black text-amber-100 truncate">
+              <h3 className="text-sm sm:text-base font-bold text-parchment-100 truncate">
                 {st.modalTitle}
               </h3>
-              <span className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1 truncate">
+              <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1 truncate">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 {isLoggedInAccount && currentUser.handle
                   ? st.loggedInBadge(currentUser.handle)
@@ -574,7 +574,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer shrink-0"
+            className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 cursor-pointer shrink-0"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
@@ -583,15 +583,15 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
 
         {/* Navigation Tabs (Hide Login/Register tabs once user is logged in) */}
         {!isLoggedInAccount && (
-          <div className="grid grid-cols-3 gap-1.5 bg-[#070a14] p-1 rounded-2xl border border-slate-800">
+          <div className="grid grid-cols-3 gap-1.5 bg-[#18110d] p-1 rounded-2xl border border-wood-border">
             <button
               type="button"
               data-testid="account-tab-login"
               onClick={() => handleSwitchTab('login')}
               className={`py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'login'
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-amber-500 text-wood-950'
+                  : 'text-parchment-200 hover:text-parchment-100'
               }`}
             >
               <LogIn className="w-3.5 h-3.5" />
@@ -603,8 +603,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               onClick={() => handleSwitchTab('register')}
               className={`py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'register'
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-emerald-500 text-wood-950'
+                  : 'text-parchment-200 hover:text-parchment-100'
               }`}
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -616,8 +616,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               onClick={() => handleSwitchTab('profile')}
               className={`py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'profile'
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-sky-500 text-wood-950'
+                  : 'text-parchment-200 hover:text-parchment-100'
               }`}
             >
               <User className="w-3.5 h-3.5" />
@@ -642,12 +642,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           <form onSubmit={handleLoginSubmit} className="space-y-3">
             <div className={googleReady ? 'space-y-2' : 'hidden'}>
               <div ref={googleBtnRef} data-testid="google-signin-btn" className="flex justify-center" />
-              <div className="text-center text-[10px] uppercase tracking-wider text-slate-500">
+              <div className="text-center text-xs uppercase tracking-wider text-parchment-muted">
                 {lang === 'vi' ? 'hoặc' : 'or'}
               </div>
             </div>
             <div>
-              <label className="text-[11px] font-bold text-amber-300 block mb-1">
+              <label className="text-xs font-bold text-amber-300 block mb-1">
                 {st.usernameLabel}
               </label>
               <input
@@ -657,12 +657,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder={st.usernamePlaceholder}
-                className="w-full bg-[#070a14] border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:outline-none"
+                className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl px-3 py-2.5 text-xs text-parchment-100 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-amber-300 block mb-1">
+              <label className="text-xs font-bold text-amber-300 block mb-1">
                 {st.passwordLabel}
               </label>
               <div className="relative">
@@ -673,12 +673,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={st.passwordPlaceholder}
-                  className="w-full bg-[#070a14] border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2.5 pr-10 text-xs text-slate-100 focus:outline-none"
+                  className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl px-3 py-2.5 pr-10 text-xs text-parchment-100 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 [transform:translateY(-50%)] text-parchment-200 hover:text-parchment-100 cursor-pointer"
                   aria-label={lang === 'vi' ? 'Hiện/ẩn mật khẩu' : 'Toggle password visibility'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -690,13 +690,13 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               type="submit"
               disabled={isSubmitting}
               data-testid="login-submit-btn"
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-wood-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <KeyRound className="w-4 h-4" />
               <span>{isSubmitting ? st.submittingText : st.loginSubmitBtn}</span>
             </button>
 
-            <div className="text-center text-xs text-slate-400 pt-1">
+            <div className="text-center text-xs text-parchment-200 pt-1">
               {st.noAccountYet}{' '}
               <button
                 type="button"
@@ -714,7 +714,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           <form onSubmit={handleRegisterSubmit} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[11px] font-bold text-emerald-300 block mb-1">
+                <label className="text-xs font-bold text-emerald-300 block mb-1">
                   {st.usernameLabel}
                 </label>
                 <input
@@ -724,11 +724,11 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder={st.usernamePlaceholder}
-                  className="w-full bg-[#070a14] border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none"
+                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-emerald-300 block mb-1">
+                <label className="text-xs font-bold text-emerald-300 block mb-1">
                   {st.displayNameLabel}
                 </label>
                 <input
@@ -737,14 +737,14 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder={st.displayNamePlaceholder}
-                  className="w-full bg-[#070a14] border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none"
+                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[11px] font-bold text-emerald-300 block mb-1">
+                <label className="text-xs font-bold text-emerald-300 block mb-1">
                   {st.passwordLabel}
                 </label>
                 <input
@@ -754,11 +754,11 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={st.passwordPlaceholder}
-                  className="w-full bg-[#070a14] border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none"
+                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-emerald-300 block mb-1">
+                <label className="text-xs font-bold text-emerald-300 block mb-1">
                   {st.confirmPasswordLabel}
                 </label>
                 <input
@@ -768,13 +768,13 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder={st.confirmPasswordPlaceholder}
-                  className="w-full bg-[#070a14] border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none"
+                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-slate-300 block mb-1">
+              <label className="text-xs font-bold text-parchment-200 block mb-1">
                 {st.avatarLabel}
               </label>
               <div className="grid grid-cols-6 gap-1.5">
@@ -786,7 +786,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                     className={`py-1.5 rounded-lg border text-base cursor-pointer ${
                       selectedAvatar === av
                         ? 'bg-emerald-900/70 border-emerald-400'
-                        : 'bg-[#070a14] border-slate-800 hover:border-slate-600'
+                        : 'bg-[#18110d] border-wood-border hover:border-wood-border'
                     }`}
                   >
                     {av}
@@ -799,13 +799,13 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               type="submit"
               disabled={isSubmitting}
               data-testid="register-submit-btn"
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-wood-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>{isSubmitting ? st.submittingText : st.registerSubmitBtn}</span>
             </button>
 
-            <div className="text-center text-xs text-slate-400">
+            <div className="text-center text-xs text-parchment-200">
               {st.alreadyHaveAccount}{' '}
               <button
                 type="button"
@@ -821,46 +821,46 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         {/* TAB 3: PROFILE */}
         {activeTab === 'profile' && (
           <form onSubmit={handleUpdateProfileSubmit} className="space-y-3">
-            <div className="grid grid-cols-3 gap-2 bg-[#070a14] border border-slate-800 rounded-2xl p-3 text-center">
+            <div className="grid grid-cols-3 gap-2 bg-[#18110d] border border-wood-border rounded-2xl p-3 text-center">
               <div>
-                <div className="text-[10px] uppercase text-slate-400 font-bold">ELO</div>
-                <div className="text-base font-black text-amber-300 font-mono flex items-center justify-center gap-1">
+                <div className="text-xs uppercase text-parchment-200 font-bold">ELO</div>
+                <div className="text-base font-bold text-amber-300 font-mono flex items-center justify-center gap-1">
                   <Trophy className="w-3.5 h-3.5" />
                   {currentUser.elo}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase text-slate-400 font-bold">
+                <div className="text-xs uppercase text-parchment-200 font-bold">
                   {lang === 'vi' ? 'Số trận' : 'Matches'}
                 </div>
-                <div className="text-base font-black text-sky-300 font-mono">
+                <div className="text-base font-bold text-sky-300 font-mono">
                   {currentUser.matchesPlayed || 0}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] uppercase text-slate-400 font-bold">
+                <div className="text-xs uppercase text-parchment-200 font-bold">
                   {lang === 'vi' ? 'Thắng' : 'Wins'}
                 </div>
-                <div className="text-base font-black text-emerald-300 font-mono">
+                <div className="text-base font-bold text-emerald-300 font-mono">
                   {currentUser.wins || 0}
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-sky-300 block mb-1">
+              <label className="text-xs font-bold text-sky-300 block mb-1">
                 {st.displayNameLabel}
               </label>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full bg-[#070a14] border border-slate-700 focus:border-sky-400 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none"
+                className="w-full bg-[#18110d] border border-wood-border focus:border-sky-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-sky-300 block mb-1 flex items-center gap-1">
+              <label className="text-xs font-bold text-sky-300 block mb-1 flex items-center gap-1">
                 <Globe className="w-3.5 h-3.5" />
                 {st.regionLabel}
               </label>
@@ -873,7 +873,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                     className={`py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
                       region === r
                         ? 'bg-sky-600 border-sky-300 text-white'
-                        : 'bg-[#070a14] border-slate-800 text-slate-400'
+                        : 'bg-[#18110d] border-wood-border text-parchment-200'
                     }`}
                   >
                     {r}
@@ -883,7 +883,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-slate-300 block mb-1">
+              <label className="text-xs font-bold text-parchment-200 block mb-1">
                 {st.avatarLabel}
               </label>
               <div className="grid grid-cols-6 gap-1.5">
@@ -895,7 +895,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                     className={`py-1.5 rounded-lg border text-base cursor-pointer ${
                       selectedAvatar === av
                         ? 'bg-sky-900/70 border-sky-400'
-                        : 'bg-[#070a14] border-slate-800 hover:border-slate-600'
+                        : 'bg-[#18110d] border-wood-border hover:border-wood-border'
                     }`}
                   >
                     {av}
@@ -908,7 +908,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-wood-950 font-bold text-xs cursor-pointer"
               >
                 {isSubmitting ? st.submittingText : st.saveProfileBtn}
               </button>
@@ -926,7 +926,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           </form>
         )}
 
-        <p className="text-[10px] text-slate-400 text-center leading-relaxed border-t border-slate-800/80 pt-2.5">
+        <p className="text-xs text-parchment-200 text-center leading-relaxed border-t border-wood-border/80 pt-2.5">
           {st.syncNotice}
         </p>
       </div>

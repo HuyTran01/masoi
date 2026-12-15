@@ -119,15 +119,15 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 pointer-events-auto"
       style={{ backgroundColor: 'rgba(10, 7, 4, 0.72)' }}
     >
-      <div className="agrou-wood-panel w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl p-3.5 sm:p-5 pb-0 sm:pb-0 shadow-2xl flex flex-col">
+      <div className="agrou-wood-panel w-full max-w-4xl max-h-[92dvh] overflow-y-auto md:overflow-hidden rounded-2xl p-3.5 sm:p-5 pb-0 sm:pb-0 shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#6b4728]/70 pb-2.5 mb-3 gap-2">
+        <div className="flex items-center justify-between border-b border-wood-border pb-2.5 mb-3 gap-2">
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-extrabold text-[#fce8c3] flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#f59e0b] shrink-0" />
+            <h2 className="text-sm sm:text-base font-bold text-parchment-100 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-gold-400 shrink-0" />
               <span>{L.lockerTitle}</span>
             </h2>
-            <p className="text-[11px] text-[#c7ae8e]">
+            <p className="text-xs text-parchment-200">
               {L.lockerSubtitle}
             </p>
           </div>
@@ -136,17 +136,17 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
             data-testid="close-avatar-locker-btn"
             onClick={handleDiscardAndClose}
             aria-label={L.lockerClose}
-            className="p-1.5 rounded-xl bg-[#2f2117] hover:bg-[#422f20] border border-[#7c532e] text-[#f6ebd8] cursor-pointer shrink-0"
+            className="p-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* 2-Column Side-by-Side Layout: Left = Standing 3D Character Preview, Right = Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-[290px_1fr] lg:grid-cols-[330px_1fr] gap-3.5 sm:gap-4 items-stretch pb-3">
+        <div className="grid grid-cols-1 md:grid-cols-[290px_1fr] lg:grid-cols-[330px_1fr] gap-3.5 sm:gap-4 items-stretch pb-3 md:min-h-0 md:flex-1">
           {/* LEFT COLUMN: Live Standing 3D Character Turntable */}
-          <div className="flex flex-col gap-2 bg-[#1c130c]/90 border border-[#6a482b] rounded-2xl p-2">
-            <div className="relative h-44 sm:h-56 md:h-full md:min-h-[340px]">
+          <div className="flex flex-col gap-2 mb-2 bg-wood-950 border border-wood-border rounded-2xl p-2">
+            <div className="relative h-52 sm:h-64 md:h-full md:min-h-[340px] pb-1">
               <AvatarPreview3D
                 hat={draftHat}
                 cloakColor={draftCloak}
@@ -154,37 +154,37 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                 playerName={playerName}
                 lang={lang}
               />
-              <div className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-[#160f09]/85 border border-[#8e6338]/70 text-[10px] font-bold text-[#fde7c3] flex items-center gap-1">
-                <RotateCw className="w-3 h-3 text-[#f59e0b]" />
+              <div className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-[#160f09]/85 border border-[#8e6338]/70 text-xs font-bold text-[#fde7c3] flex items-center gap-1">
+                <RotateCw className="w-3 h-3 text-gold-400" />
                 <span>{L.lockerDrag}</span>
               </div>
               <div className="pointer-events-none absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-[#160f09]/90 border border-[#7c532e]/80 text-center">
-                <div className="text-xs font-extrabold text-[#fff4de] truncate">{playerName}</div>
-                <div className="text-[10px] font-bold text-[#f2be6b] truncate">{activeTitle}</div>
+                <div className="text-xs font-bold text-[#fff4de] truncate">{playerName}</div>
+                <div className="text-xs font-bold text-gold-400 truncate">{activeTitle}</div>
               </div>
             </div>
 
             {/* Active Outfit Summary Pills */}
-            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-              <div className="px-2 py-1 rounded-xl bg-[#261a11] border border-[#5a3d24] flex items-center gap-1.5 min-w-0">
+            <div className="grid grid-cols-2 gap-1.5 text-xs">
+              <div className="px-2 py-1 rounded-xl bg-wood-800 border border-wood-border flex items-center gap-1.5 min-w-0">
                 <span>{activeHat.icon}</span>
-                <span className="font-bold text-[#f3dfc0] truncate">{activeHat.label[lang]}</span>
+                <span className="font-bold text-parchment-100 truncate">{activeHat.label[lang]}</span>
               </div>
-              <div className="px-2 py-1 rounded-xl bg-[#261a11] border border-[#5a3d24] flex items-center gap-1.5 min-w-0">
+              <div className="px-2 py-1 rounded-xl bg-wood-800 border border-wood-border flex items-center gap-1.5 min-w-0">
                 <span
                   className="w-3.5 h-3.5 rounded-full border border-[#f6ebd8]/60 shrink-0"
                   style={{ backgroundColor: activeCloak.cssHex }}
                 />
-                <span className="font-bold text-[#f3dfc0] truncate">{activeCloak.label[lang]}</span>
+                <span className="font-bold text-parchment-100 truncate">{activeCloak.label[lang]}</span>
               </div>
             </div>
           </div>
 
           {/* RIGHT COLUMN: Customization Controls */}
-          <div className="space-y-3">
+          <div className="relative md:min-h-0 md:overflow-y-auto md:pr-2 pb-6 md:max-h-[calc(92dvh-190px)] space-y-2.5 locker-scroll">
             {/* 1. 3D Low-Poly Hat Selector */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-extrabold text-[#f2be6b]">
+              <div className="text-xs font-bold text-gold-400">
                 {L.lockerHats}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -199,14 +199,15 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftHat(hat.id);
                       }}
-                      className={`px-2 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`relative px-2 py-1.5 pr-6 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isSelected
-                          ? 'bg-[#d96b27] border-[#ffd089] text-[#1a0f08]'
-                          : 'bg-[#221710] border-[#593c23] text-[#e8d5b9] hover:border-[#a87238]'
+                          ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                          : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
                       }`}
                     >
                       <span>{hat.icon}</span>
-                      <span className="truncate">{hat.label[lang]}</span>
+                      <span className="truncate flex-1">{hat.label[lang]}</span>
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
@@ -214,8 +215,8 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
             </div>
 
             {/* 2. Medieval Cloak Color Swatches */}
-            <div className="space-y-1.5 pt-2 border-t border-[#593c23]/70">
-              <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#f2be6b]">
+            <div className="space-y-1.5 pt-2.5 border-t border-wood-border">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-gold-400">
                 <Palette className="w-3.5 h-3.5" />
                 <span>{L.lockerCloak}</span>
               </div>
@@ -231,19 +232,20 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftCloak(swatch.hex);
                       }}
-                      className={`p-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                      className={`relative p-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-all ${
                         isSelected
-                          ? 'bg-[#3d2817] border-[#f59e0b]'
-                          : 'bg-[#221710] border-[#593c23] hover:border-[#a87238]'
+                          ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                          : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
                       }`}
                     >
                       <span
                         className="w-5 h-5 rounded-full border-2 border-[#f6ebd8]/60 shadow-inner"
                         style={{ backgroundColor: swatch.cssHex }}
                       />
-                      <span className="text-[9px] font-bold text-[#e8d5b9] line-clamp-2 max-w-full">
+                      <span className="text-xs font-medium line-clamp-2 max-w-full">
                         {swatch.label[lang]}
                       </span>
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
@@ -251,8 +253,8 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
             </div>
 
             {/* 3. Map Biome Selector (Live 3D Preview) */}
-            <div className="space-y-1.5 pt-2 border-t border-[#593c23]/70">
-              <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#f2be6b]">
+            <div className="space-y-1.5 pt-2.5 border-t border-wood-border">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-gold-400">
                 <Map className="w-3.5 h-3.5" />
                 <span>{L.lockerMap}</span>
               </div>
@@ -269,10 +271,10 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftBiome(bKey);
                       }}
-                      className={`w-full text-left p-2 rounded-xl border transition-all flex sm:flex-col items-center sm:items-stretch justify-between gap-2 cursor-pointer ${
+                      className={`relative w-full text-left p-2 rounded-xl border transition-all flex sm:flex-col items-center sm:items-stretch justify-between gap-2 cursor-pointer ${
                         isSelected
-                          ? 'bg-[#462d18] border-[#f59e0b] text-[#fff6e5]'
-                          : 'bg-[#221710] border-[#593c23] text-[#e6d5b8] hover:border-[#a87238]'
+                          ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                          : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
                       }`}
                     >
                       <div className="flex sm:w-full items-center justify-between gap-2 shrink-0">
@@ -280,17 +282,16 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                           biome={bKey}
                           className="w-11 h-7 sm:w-12 sm:h-7 rounded-md border border-white/15 shrink-0"
                         />
-                        {isSelected && <Check className="w-3.5 h-3.5 text-[#f59e0b] shrink-0 hidden sm:block" />}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-extrabold leading-snug whitespace-normal break-words">
-                          {biome.icon} {biome.name[lang]}
+                        <div className="text-xs font-bold leading-snug whitespace-normal break-words">
+                          {biome.name[lang]}
                         </div>
-                        <div className="text-[10px] text-[#d6bfa2] leading-snug break-words mt-0.5">
+                        <div className="text-xs text-parchment-muted leading-snug break-words mt-0.5 line-clamp-2 sm:hidden xl:block">
                           {BIOME_DESCRIPTIONS[bKey][lang]}
                         </div>
                       </div>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-[#f59e0b] shrink-0 sm:hidden" />}
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
@@ -298,8 +299,8 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
             </div>
 
             {/* 4. Campfire Title */}
-            <div className="space-y-1.5 pt-2 border-t border-[#593c23]/70">
-              <div className="text-[11px] font-extrabold text-[#f2be6b]">
+            <div className="space-y-1.5 pt-2.5 border-t border-wood-border">
+              <div className="text-xs font-bold text-gold-400">
                 {L.lockerTitles}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -313,28 +314,31 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         sound.playCardFlip();
                         setDraftTitle(title.id);
                       }}
-                      className={`px-2 py-1 rounded-xl border text-[10px] font-bold text-left truncate cursor-pointer ${
+                      className={`relative px-2 py-1.5 pr-6 rounded-xl border text-xs font-semibold text-left truncate cursor-pointer flex items-center gap-1 ${
                         isSelected
-                          ? 'bg-[#462d18] border-[#f59e0b] text-[#fde68a]'
-                          : 'bg-[#221710] border-[#593c23] text-[#d9c3a5] hover:border-[#a87238]'
+                          ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                          : 'bg-wood-800 border-wood-border text-parchment-200 hover:border-wood-border-active'
                       }`}
                     >
-                      {title.label[lang]}
+                      <span className="truncate flex-1">{title.label[lang]}</span>
+                      {isSelected && <Check className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-gold-400" aria-hidden />}
                     </button>
                   );
                 })}
               </div>
             </div>
+            <div aria-hidden className="pointer-events-none sticky bottom-0 -mt-6 h-8 bg-gradient-to-t from-wood-900 to-transparent hidden md:block" />
           </div>
         </div>
 
         {/* Sticky Save CTA Bar (Always reachable on mobile 390×844) */}
-        <div className="sticky bottom-0 z-10 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 py-3 bg-[#1d130c]/95 backdrop-blur-sm border-t border-[#6b4728]/80">
+        <div className="sticky bottom-0 z-10 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 py-3 bg-wood-900 border-t border-wood-border flex justify-end">
           <button
             type="button"
             data-testid="save-avatar-locker-btn"
             onClick={handleSaveAndClose}
-            className="w-full py-2.5 rounded-xl bg-[#e86f24] hover:bg-[#f28038] text-[#1a0f08] font-extrabold text-xs sm:text-sm shadow-lg cursor-pointer transition-colors"
+            data-cta
+            className="w-full sm:w-auto sm:min-w-[260px] px-6 py-2.5 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm shadow-lg cursor-pointer transition-colors"
           >
             {L.lockerSave}
           </button>

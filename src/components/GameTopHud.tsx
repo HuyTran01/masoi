@@ -2,10 +2,9 @@ import React from 'react';
 import {
   Compass,
   Crown,
-  Eye,
   Layers,
-  Mic,
-  MicOff,
+  Heart,
+  Home,
   Moon,
   Sparkles,
   Sun,
@@ -17,7 +16,7 @@ import {
 } from 'lucide-react';
 import { GameMode, Language, Phase, RoleDefinition } from '../types/game';
 import { CameraViewPreset } from '../game/fpvCamera';
-import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { UI_TEXT } from '../utils/i18n';
 
 interface GameTopHudProps {
@@ -39,12 +38,10 @@ interface GameTopHudProps {
   mayorName?: string | null;
   cameraPreset: CameraViewPreset;
   freeLook360: boolean;
-  isMicOn: boolean;
   isDead?: boolean;
   isMuted: boolean;
   onOpenRoleCard: () => void;
   onCycleCameraPreset: () => void;
-  onToggleMic: () => void;
   onToggleMute: () => void;
   onPause: () => void;
 }
@@ -68,12 +65,10 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   mayorName,
   cameraPreset,
   freeLook360,
-  isMicOn,
   isDead = false,
   isMuted,
   onOpenRoleCard,
   onCycleCameraPreset,
-  onToggleMic,
   onToggleMute,
   onPause,
 }) => {
@@ -146,15 +141,15 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         >
           {showFactionHints ? (
             <>
-              <span data-testid="hud-wolves-count" title={t.wolvesAlive}>
-                🐺 {aliveWolvesCount}
+              <span data-testid="hud-wolves-count" title={t.wolvesAlive} className="inline-flex items-center gap-0.5">
+                <RoleEmblem roleId="werewolf" className="w-3.5 h-3.5 text-red-400 shrink-0" /> {aliveWolvesCount}
               </span>
-              <span data-testid="hud-villagers-count" title={t.villagersAlive}>
-                🏡 {aliveVillagersCount}
+              <span data-testid="hud-villagers-count" title={t.villagersAlive} className="inline-flex items-center gap-0.5">
+                <Home className="w-3.5 h-3.5 text-amber-300 shrink-0" /> {aliveVillagersCount}
               </span>
               {hasThirdPartyInMatch && (
-                <span data-testid="hud-third-party-count" title={t.thirdPartyAlive}>
-                  🃏 {aliveThirdPartyCount}
+                <span data-testid="hud-third-party-count" title={t.thirdPartyAlive} className="inline-flex items-center gap-0.5">
+                  <Layers className="w-3.5 h-3.5 text-purple-300 shrink-0" /> {aliveThirdPartyCount}
                 </span>
               )}
             </>
@@ -190,7 +185,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           className="px-2 py-2 min-h-[36px] min-w-[36px] justify-center rounded-xl bg-[#4f2c12] hover:bg-[#663a19] border border-[#e89c3e] text-[#fef3c7] text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer max-w-[92px] sm:max-w-none overflow-hidden"
           title={`${myRole.name[lang]} [C]`}
         >
-          <Eye className="w-3.5 h-3.5 text-[#f5b82e] shrink-0" />
+          <RoleEmblem roleId={myRole.id} className="w-4 h-4 text-[#f5b82e] shrink-0" />
           <span className="hidden sm:inline max-w-[92px] sm:max-w-none truncate">{myRole.name[lang]}</span>
           {myRole.id === 'elder' && !isDead && typeof myElderLives === 'number' && (
             <span
@@ -198,7 +193,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               className="ml-0.5 px-1 py-0.2 rounded bg-rose-950/90 border border-rose-400/60 text-rose-200 text-[9px] sm:text-[10px] font-mono font-black shrink-0"
               title={lang === 'vi' ? `Số mạng Già Làng còn lại: ${myElderLives}/2` : `Elder lives remaining: ${myElderLives}/2`}
             >
-              ❤️{myElderLives}/2
+              <Heart className="w-2.5 h-2.5 fill-current inline -mt-0.5" />{myElderLives}/2
             </span>
           )}
         </button>
@@ -275,58 +270,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             >
               <CamIcon className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden lg:inline whitespace-nowrap">{label}</span>
-            </button>
-          );
-        })()}
-
-        {(() => {
-          const isMicLockedAtNight = isVoiceMicLockedAtNight(!isDead, phase, myRole.id);
-          const isWolfNightVoice =
-            !isDead && phase === 'night' && (myRole.id === 'werewolf' || myRole.id === 'wolf_pup');
-          const voiceChannelAttr = isDead ? 'ghost' : isWolfNightVoice ? 'wolf' : 'living';
-          const effectiveMicOn = isMicOn && !isMicLockedAtNight;
-          const micLabel = isMicLockedAtNight
-            ? lang === 'vi'
-              ? '🌙 Ban đêm tắt Mic người sống'
-              : '🌙 Living mic locked at night'
-            : isDead
-            ? lang === 'vi'
-              ? '👻 Kênh Voice Hồn Ma (Riêng)'
-              : '👻 Private Ghost Voice Channel'
-            : isWolfNightVoice
-            ? lang === 'vi'
-              ? '🐺 Kênh Voice Bầy Sói (Riêng)'
-              : '🐺 Private Wolf Pack voice'
-            : t.toggleMic;
-          return (
-            <button
-              type="button"
-              data-testid="hud-mic-toggle-btn"
-              data-voice-channel={voiceChannelAttr}
-              disabled={isMicLockedAtNight}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (!isMicLockedAtNight) onToggleMic();
-              }}
-              className={`flex p-2 min-w-[36px] min-h-[36px] justify-center items-center rounded-xl border ${
-                isMicLockedAtNight
-                  ? 'bg-[#1c130c] border-[#5c4028] text-[#a38b70] cursor-not-allowed'
-                  : isDead
-                  ? effectiveMicOn
-                    ? 'bg-cyan-500 border-cyan-200 text-slate-950 cursor-pointer'
-                    : 'bg-[#0b1f2a] border-cyan-500/60 text-cyan-200 hover:bg-[#102d3d] cursor-pointer'
-                  : effectiveMicOn
-                  ? 'bg-[#9e2b25] border-[#fca5a5] text-white cursor-pointer'
-                  : 'bg-[#1c130c] border-[#6b4a2e] text-[#d6bfa2] hover:bg-[#312115] cursor-pointer'
-              }`}
-              title={micLabel}
-              aria-label={micLabel}
-            >
-              {effectiveMicOn ? (
-                <Mic className="w-4 h-4" />
-              ) : (
-                <MicOff className="w-4 h-4" />
-              )}
             </button>
           );
         })()}

@@ -19,6 +19,11 @@ import {
   Play,
   RotateCcw,
   Smartphone,
+  Layers,
+  Crosshair,
+  FlaskConical,
+  PawPrint,
+  type LucideIcon,
   Sparkles,
   Minus,
   CheckCircle2,
@@ -1155,15 +1160,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-4 text-slate-100">
+    <div className="max-w-5xl mx-auto space-y-4 text-parchment-100">
       {/* Header Banner */}
-      <div className="bg-[#0f172a] border border-amber-700/50 rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-wood-900 border border-wood-border rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="p-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">
               <Shield className="w-5 h-5" />
             </span>
-            <h2 className="text-lg sm:text-xl font-extrabold text-amber-200">
+            <h2 className="text-lg sm:text-xl font-extrabold text-parchment-100">
               {t.gmAssistant}
             </h2>
             <button
@@ -1182,7 +1187,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
                 hideRolesForPrivacy
                   ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
-                  : 'bg-slate-800 hover:bg-slate-700 border-amber-500/50 text-amber-200'
+                  : 'bg-wood-800 hover:bg-wood-700 border-amber-500/50 text-parchment-100'
               }`}
             >
               {hideRolesForPrivacy ? (
@@ -1198,12 +1203,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               )}
             </button>
           </div>
-          <p className="text-xs text-slate-300 max-w-xl">
+          <p className="text-xs text-parchment-200 max-w-xl">
             {t.gmAssistantDesc}
           </p>
         </div>
 
-        <div className="bg-[#090d18] border border-amber-600/40 rounded-xl px-4 py-2.5 flex items-center gap-3.5">
+        <div className="bg-wood-950 border border-wood-border rounded-xl px-4 py-2.5 flex items-center gap-3.5">
           {/* BUG-16: Real scannable offline QR code pointing directly to ?gm=ROOM_CODE */}
           <button
             type="button"
@@ -1240,7 +1245,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       y={y + 1}
                       width={1}
                       height={1}
-                      fill="#0f172a"
+                      fill="#18110d"
                     />
                   ) : null
                 )
@@ -1249,7 +1254,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </button>
 
           <div className="text-left space-y-1.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
+            <span className="text-xs uppercase font-bold text-parchment-200 tracking-wider block">
               {t.gmRoomCodeQrLabel}
             </span>
             <div className="flex items-center gap-2 flex-wrap">
@@ -1262,7 +1267,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyRoomCode}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-amber-200 flex items-center gap-1 cursor-pointer"
+                className="px-2 py-0.5 rounded bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
               >
                 {copiedType === 'code' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedType === 'code' ? t.gmCopied : t.gmCopyCode}</span>
@@ -1274,7 +1279,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   sound.playCardFlip();
                   setShowQrModal(true);
                 }}
-                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[10px] font-bold text-amber-200 flex items-center gap-1 cursor-pointer"
+                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
               >
                 <ZoomIn className="w-3 h-3" />
                 <span>{t.gmZoomQr.replace(/^🔍\s*/, '')}</span>
@@ -1285,18 +1290,18 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 type="button"
                 data-testid="gm-copy-join-link-btn"
                 onClick={handleCopyJoinLink}
-                className="text-[11px] text-sky-300 hover:text-sky-200 flex items-center gap-1 font-semibold cursor-pointer"
+                className="text-xs text-sky-300 hover:text-sky-200 flex items-center gap-1 font-semibold cursor-pointer"
               >
                 {copiedType === 'link' ? <Check className="w-3 h-3 text-emerald-400" /> : <Link2 className="w-3 h-3" />}
                 <span>{copiedType === 'link' ? t.gmCopiedLink : t.gmCopyLink}</span>
               </button>
-              <span className="text-slate-700">·</span>
+              <span className="text-parchment-muted">·</span>
               <a
                 href={joinUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="gm-open-player-view-btn"
-                className="text-[11px] text-amber-400 hover:text-amber-300 underline flex items-center gap-1 font-semibold cursor-pointer"
+                className="text-xs text-amber-400 hover:text-gold-400 underline flex items-center gap-1 font-semibold cursor-pointer"
               >
                 <Smartphone className="w-3 h-3" />
                 <span>{t.gmPlayerViewBtn}</span>
@@ -1310,7 +1315,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <div
           role="status"
           data-testid="gm-copy-toast"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-emerald-950/95 border border-emerald-400/70 text-xs font-extrabold text-emerald-100 shadow-2xl flex items-center gap-2 max-w-[92vw]"
+          className="fixed top-4 left-1/2 [transform:translateX(-50%)] z-50 px-4 py-2.5 rounded-xl bg-emerald-950/95 border border-emerald-400/70 text-xs font-extrabold text-emerald-100 shadow-2xl flex items-center gap-2 max-w-[92vw]"
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{copyToast}</span>
@@ -1349,15 +1354,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       )}
 
       {/* Soundboard & Role Voice Callouts Bar for Real-Life GM */}
-      <div className="bg-[#090d18] border border-amber-600/40 rounded-2xl p-3.5 space-y-2.5">
+      <div className="bg-wood-950 border border-wood-border rounded-2xl p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
             <Volume2 className="w-4 h-4 text-rose-400" />
             {t.gmSoundboardTitle}
           </span>
         </div>
 
-        <div className="px-3 py-2 rounded-xl bg-rose-950/40 border border-rose-800/50 text-xs text-amber-200 font-medium flex items-center gap-2">
+        <div className="px-3 py-2 rounded-xl bg-rose-950/40 border border-rose-800/50 text-xs text-parchment-100 font-medium flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
           <span>{activeCalloutBanner || defaultCalloutHint}</span>
         </div>
@@ -1365,23 +1370,22 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <div className="flex flex-wrap gap-1.5">
           {(
             [
-              { role: 'werewolf', icon: '🐺', viLabel: '🐺 Gọi Sói Hú' },
-              { role: 'witch', icon: '🧪', viLabel: '🧪 Gọi Phù Thủy Ma Mị' },
-              { role: 'hunter', icon: '🎯', viLabel: '🎯 Thợ Săn: "Tao có súng!"' },
-              { role: 'seer', icon: '🔮', viLabel: '🔮 Gọi Tiên Tri' },
-              { role: 'bodyguard', icon: '🛡️', viLabel: '🛡️ Gọi Bảo Vệ' },
-              { role: 'cupid', icon: '💘', viLabel: '💘 Gọi Cupid' },
-            ] as { role: RoleId; icon: string; viLabel: string }[]
+              { role: 'werewolf', Icon: PawPrint, viLabel: 'Gọi Sói Hú' },
+              { role: 'witch', Icon: FlaskConical, viLabel: 'Gọi Phù Thủy Ma Mị' },
+              { role: 'hunter', Icon: Crosshair, viLabel: 'Thợ Săn: "Tao có súng!"' },
+              { role: 'seer', Icon: Eye, viLabel: 'Gọi Tiên Tri' },
+              { role: 'bodyguard', Icon: Shield, viLabel: 'Gọi Bảo Vệ' },
+              { role: 'cupid', Icon: Heart, viLabel: 'Gọi Cupid' },
+            ] as { role: RoleId; Icon: LucideIcon; viLabel: string }[]
           ).map((item) => (
             <button
               key={item.role}
               type="button"
               onClick={() => triggerRoleVoice(item.role)}
-              className="px-3 py-1.5 rounded-xl bg-[#131c31] hover:bg-amber-500/20 border border-slate-700 hover:border-amber-400 text-xs font-bold text-amber-100 transition-all cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border hover:border-wood-border-active text-xs font-semibold text-parchment-100 transition-all cursor-pointer inline-flex items-center gap-1.5"
             >
-              {lang === 'vi'
-                ? item.viLabel
-                : `${item.icon} ${ROLES[item.role].name[lang] || ROLES[item.role].name.en}`}
+              <item.Icon className="w-3.5 h-3.5 text-gold-400" aria-hidden />
+              {lang === 'vi' ? item.viLabel : ROLES[item.role].name[lang] || ROLES[item.role].name.en}
             </button>
           ))}
         </div>
@@ -1390,25 +1394,25 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       {!isGameStarted ? (
         <div
           data-testid="gm-setup-panel"
-          className="bg-[#0f172a] border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5"
+          className="bg-wood-900 border border-wood-border rounded-2xl p-5 shadow-xl space-y-5"
         >
           {/* Real-Life Deck Mode Switcher */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-[#090d18] border border-slate-800 rounded-2xl p-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3 bg-wood-950 border border-wood-border rounded-2xl p-2">
             <button
               type="button"
               data-testid="gm-mode-virtual-deck-btn"
               onClick={() => handleSwitchDeckMode('virtual_deck')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 deckMode === 'virtual_deck'
-                  ? 'bg-amber-500/15 border-amber-400 text-amber-100 shadow'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                  : 'bg-wood-900/60 border-wood-border text-parchment-200 hover:text-parchment-100'
               }`}
             >
-              <div className="text-xs font-black flex items-center gap-1.5">
-                <span>🃏</span>
+              <div className="text-xs font-bold flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-gold-400" aria-hidden />
                 <span>{t.gmVirtualDeckTitle}</span>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+              <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
                 {t.virtualCardsDesc} (<strong className="text-amber-300 font-mono">{roomId}</strong>)
               </p>
             </button>
@@ -1419,27 +1423,27 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               onClick={() => handleSwitchDeckMode('physical_cards')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 deckMode === 'physical_cards'
-                  ? 'bg-emerald-500/15 border-emerald-400 text-emerald-100 shadow'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                  : 'bg-wood-900/60 border-wood-border text-parchment-200 hover:text-parchment-100'
               }`}
             >
-              <div className="text-xs font-black flex items-center gap-1.5">
-                <span>🎴</span>
+              <div className="text-xs font-bold flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-forest-500" aria-hidden />
                 <span>{t.gmPhysicalCardsTitle}</span>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+              <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
                 {t.roomId}: <strong className="text-emerald-300 font-mono">{roomId}</strong>
               </p>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-3 gap-3">
+          <div className="flex flex-wrap items-center justify-between border-b border-wood-border pb-3 gap-3">
             <div>
-              <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+              <h3 className="text-base font-bold text-parchment-100 flex items-center gap-2">
                 <Users className="w-5 h-5 text-amber-400" />
                 <span>{t.gmPlayerListTitle} ({seats.length})</span>
-                <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-lg">
-                  📱 {seats.filter((s) => Boolean(s.claimedByUserId)).length}/{seats.length}
+                <span className="text-xs font-mono text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-lg">
+                  <Smartphone className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{seats.filter((s) => Boolean(s.claimedByUserId)).length}/{seats.length}
                 </span>
               </h3>
             </div>
@@ -1447,7 +1451,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} />)}
             {/* Quick Presets + Custom Player Count Selector (4..20 players) */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-[#090d18] border border-slate-800 rounded-xl p-1">
+              <div className="flex items-center gap-1 bg-wood-950 border border-wood-border rounded-xl p-1">
                 {[6, 8, 10, 12].map((cnt) => (
                   <button
                     key={cnt}
@@ -1455,8 +1459,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     onClick={() => handleSetCustomPlayerCount(cnt)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
                       seats.length === cnt
-                        ? 'bg-amber-500 text-slate-950 shadow'
-                        : 'text-slate-300 hover:text-amber-300'
+                        ? 'bg-amber-500 text-wood-950 shadow'
+                        : 'text-parchment-200 hover:text-gold-400'
                     }`}
                   >
                     {cnt}
@@ -1465,8 +1469,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </div>
 
               {/* Custom Number Stepper & Input */}
-              <div className="flex items-center gap-1 bg-[#090d18] border border-amber-500/40 rounded-xl px-2 py-1">
-                <span className="text-[10px] font-bold uppercase text-amber-400 mr-1">
+              <div className="flex items-center gap-1 bg-wood-950 border border-amber-500/40 rounded-xl px-2 py-1">
+                <span className="text-xs font-bold uppercase text-amber-400 mr-1">
                   {t.gmCustomCount}
                 </span>
                 <button
@@ -1474,7 +1478,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   data-testid="gm-custom-count-dec"
                   onClick={() => handleSetCustomPlayerCount(seats.length - 1)}
                   disabled={seats.length <= 4}
-                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                  className="p-1 rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
                   aria-label="-1"
                 >
                   <Minus className="w-3 h-3" />
@@ -1486,14 +1490,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   aria-label={t.gmPlayerListTitle}
                   value={seats.length}
                   onCommit={handleSetCustomPlayerCount}
-                  className="w-11 text-center bg-slate-950 border border-slate-700 rounded-lg py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus:border-amber-400"
+                  className="w-11 text-center bg-wood-950 border border-wood-border rounded-lg py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus:border-wood-border-active"
                 />
                 <button
                   type="button"
                   data-testid="gm-custom-count-inc"
                   onClick={() => handleSetCustomPlayerCount(seats.length + 1)}
                   disabled={seats.length >= 20}
-                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                  className="p-1 rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
                   aria-label="+1"
                 >
                   <Plus className="w-3 h-3" />
@@ -1514,7 +1518,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   <span
                     data-testid="gm-balance-score"
                     aria-live="polite"
-                    className={`px-2.5 py-1.5 rounded-xl bg-[#090d18] border text-xs font-bold ${cls}`}
+                    className={`px-2.5 py-1.5 rounded-xl bg-wood-950 border text-xs font-bold ${cls}`}
                   >
                     ⚖️ {vi ? 'Cân bằng' : 'Balance'}: {sc > 0 ? '+' : ''}{sc} · {label}
                     {assigned.length < seats.length ? (vi ? ' (chưa đủ vai)' : ' (incomplete)') : ''}
@@ -1526,7 +1530,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 <button
                   type="button"
                   onClick={handleRegenerateRoles}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300 border border-slate-700 flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-amber-300 border border-wood-border flex items-center gap-1.5 cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
                   <span>{t.gmReshuffleRoles}</span>
@@ -1535,7 +1539,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 <button
                   type="button"
                   onClick={handleFillEmptyAsVillager}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 border border-slate-700 flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-emerald-300 border border-wood-border flex items-center gap-1.5 cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{t.gmFillVillagers}</span>
@@ -1551,12 +1555,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               onChange={(e) => setNewNameInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddPlayer()}
               placeholder={t.gmAddPlayerPlaceholder}
-              className="flex-1 bg-[#090d18] border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+              className="flex-1 bg-wood-950 border border-wood-border rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none focus:border-amber-500"
             />
             <button
               type="button"
               onClick={handleAddPlayer}
-              className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1 cursor-pointer"
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-wood-950 font-bold rounded-xl text-xs flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{t.gmAddBtn}</span>
@@ -1567,7 +1571,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             <div
               role="alert"
               data-testid="gm-duplicate-names-warning"
-              className="px-3 py-2 rounded-xl bg-amber-950/75 border border-amber-400/70 text-xs text-amber-200 font-bold"
+              className="px-3 py-2 rounded-xl bg-amber-950/75 border border-amber-400/70 text-xs text-parchment-100 font-bold"
             >
               {lang === 'vi'
                 ? `⚠️ Tên trùng lặp: ${duplicateNames.join(', ')} — Hãy đổi tên để tránh nhầm lẫn khi gọi vai & treo cổ.`
@@ -1585,14 +1589,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 <div
                   key={seat.id}
                   data-testid={`gm-seat-card-${idx + 1}`}
-                  className={`bg-[#090d18] border rounded-xl p-3 flex flex-col justify-between gap-2 ${
+                  className={`bg-wood-950 border rounded-xl p-3 flex flex-col justify-between gap-2 ${
                     isDuplicateName
                       ? 'border-amber-400/80'
                       : seat.roleId === null
                       ? 'border-amber-500/40'
                       : isJoined
                       ? 'border-emerald-500/45'
-                      : 'border-slate-800'
+                      : 'border-wood-border'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -1600,18 +1604,18 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       <span className="text-xs font-bold font-mono text-amber-400">#{idx + 1}</span>
                       {isJoined && (
                         <span
-                          className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/50 font-bold"
+                          className="text-xs px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/50 font-bold"
                           title={
                             lang === 'vi'
                               ? 'Người chơi đã mở thẻ trên điện thoại'
                               : 'Player has opened their card on mobile'
                           }
                         >
-                          {lang === 'vi' ? '📱 Đã vào' : '📱 Joined'}
+                          <Smartphone className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{lang === 'vi' ? 'Đã vào' : 'Joined'}
                         </span>
                       )}
                       {seat.roleSource === 'self_input' && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-600/50 font-bold">
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-600/50 font-bold">
                           {lang === 'vi' ? '✍️ Tự nhập' : '✍️ Self-pick'}
                         </span>
                       )}
@@ -1623,7 +1627,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                           releaseSeatIdsRef.current.add(seat.id);
                           setSeats((prev) => prev.map((x) => (x.id === seat.id ? { ...x, claimedByUserId: null, ...(x.roleSource === 'self_input' ? { roleId: null, roleSource: 'unassigned' as GMRoleSource, elderLives: undefined } : {}) } : x)));
                         }}
-                        className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-600 font-bold cursor-pointer"
+                        className="text-xs px-1.5 py-0.5 rounded bg-wood-900 text-parchment-200 border border-wood-border font-bold cursor-pointer"
                       >
                         {lang === 'vi' ? 'Gỡ ghế' : 'Free seat'}
                       </button>
@@ -1632,7 +1636,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       type="button"
                       onClick={() => handleRemovePlayer(idx)}
                       disabled={seats.length <= 4}
-                      className="text-slate-500 hover:text-rose-400 disabled:opacity-30 p-1 rounded cursor-pointer"
+                      className="text-parchment-muted hover:text-rose-400 disabled:opacity-30 p-1 rounded cursor-pointer"
                       title={lang === 'vi' ? 'Xóa người này' : 'Remove player'}
                       aria-label={lang === 'vi' ? `Xóa ${seat.name}` : `Remove ${seat.name}`}
                     >
@@ -1648,12 +1652,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       aria-label={
                         lang === 'vi' ? `Tên người chơi #${idx + 1}` : `Player #${idx + 1} name`
                       }
-                      className={`w-full bg-slate-950/90 border focus:border-amber-500 rounded-lg px-2 py-1 font-semibold text-xs text-slate-100 focus:outline-none ${
-                        isDuplicateName ? 'border-amber-400' : 'border-slate-800'
+                      className={`w-full bg-wood-950/90 border focus:border-amber-500 rounded-lg px-2 py-1 font-semibold text-xs text-parchment-100 focus:outline-none ${
+                        isDuplicateName ? 'border-amber-400' : 'border-wood-border'
                       }`}
                     />
                     {hideRolesForPrivacy ? (
-                      <div className="w-full bg-slate-900/90 border border-slate-700 text-xs font-mono font-bold text-slate-400 rounded-lg px-2 py-1.5">
+                      <div className="w-full bg-wood-900/90 border border-wood-border text-xs font-mono font-bold text-parchment-200 rounded-lg px-2 py-1.5">
                         {t.gmHiddenMask}
                       </div>
                     ) : (
@@ -1661,10 +1665,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         value={seat.roleId || ''}
                         onChange={(e) => handleUpdateRole(idx, e.target.value as RoleId | '')}
                         aria-label={`${seat.name}`}
-                        className={`w-full bg-slate-900 border text-xs font-bold rounded-lg px-2 py-1.5 focus:outline-none ${
+                        className={`w-full bg-wood-900 border text-xs font-bold rounded-lg px-2 py-1.5 focus:outline-none ${
                           seat.roleId
-                            ? 'border-slate-700 text-amber-300'
-                            : 'border-amber-500/60 text-slate-400'
+                            ? 'border-wood-border text-amber-300'
+                            : 'border-amber-500/60 text-parchment-200'
                         }`}
                       >
                         <option value="">{t.gmSelectRolePlaceholder}</option>
@@ -1677,7 +1681,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     )}
                   </div>
 
-                  <span className="text-[10px] text-slate-400 font-mono">
+                  <span className="text-xs text-parchment-200 font-mono">
                     {hideRolesForPrivacy
                       ? t.gmHiddenMask
                       : roleDef
@@ -1692,7 +1696,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           {setupWarning && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/60 text-xs text-amber-200 font-semibold flex items-center gap-2"
+              className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/60 text-xs text-parchment-100 font-semibold flex items-center gap-2"
             >
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
               <span>{setupWarning}</span>
@@ -1702,8 +1706,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           {/* Spacer so fixed mobile CTA bar never hides the last player card */}
           <div className="h-20 sm:hidden" aria-hidden="true" />
 
-          <div className="fixed bottom-2 inset-x-3 z-30 px-3 py-2.5 rounded-2xl bg-[#0f172a]/95 backdrop-blur-sm border border-amber-500/40 shadow-2xl sm:static sm:inset-auto sm:mx-0 sm:px-0 sm:py-0 sm:pt-3 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-slate-800 sm:shadow-none flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-            <div className="text-xs text-slate-400">
+          <div className="fixed bottom-2 inset-x-3 z-30 px-3 py-2.5 rounded-2xl bg-wood-900/95 backdrop-blur-sm border border-amber-500/40 shadow-2xl sm:static sm:inset-auto sm:mx-0 sm:px-0 sm:py-0 sm:pt-3 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-wood-border sm:shadow-none flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <div className="text-xs text-parchment-200">
               {t.roomId}: <strong className="text-amber-300 font-mono">{roomId}</strong>
             </div>
 
@@ -1711,16 +1715,16 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               type="button"
               data-testid="gm-start-match-btn"
               onClick={handleStartGame}
-              className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg flex items-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-extrabold text-xs shadow-lg flex items-center gap-2 cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-slate-950" />
+              <Play className="w-4 h-4 fill-wood-950" />
               <span>{t.gmStartMatchBtn}</span>
             </button>
           </div>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-wood-900 border border-wood-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
@@ -1734,13 +1738,13 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-base text-slate-100">
+                  <span className="font-bold text-base text-parchment-100">
                     {currentPhase === 'night'
                       ? `${t.gmNightTitlePrefix} ${roundNumber}`
                       : `${t.gmDayTitlePrefix} ${roundNumber}`}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-parchment-200">
                   {currentPhase === 'night' ? t.gmNightOrderHint : t.gmDayPhaseHint}
                 </p>
               </div>
@@ -1753,7 +1757,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   data-testid="gm-undo-btn"
                   onClick={handleUndoLastStep}
                   title={t.gmUndoBtn}
-                  className="px-3 py-1.5 rounded-lg bg-amber-950/80 hover:bg-amber-900/80 border border-amber-500/50 text-xs font-bold text-amber-200 flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-amber-950/80 hover:bg-amber-900/80 border border-amber-500/50 text-xs font-bold text-parchment-100 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
                   <span>
@@ -1778,7 +1782,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     type="button"
                     data-testid="gm-cancel-reset-btn"
                     onClick={() => setConfirmReset(false)}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-parchment-200 cursor-pointer"
                   >
                     {t.gmCancelBtn}
                   </button>
@@ -1788,7 +1792,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   type="button"
                   data-testid="gm-reset-match-btn"
                   onClick={() => setConfirmReset(true)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs text-parchment-200 hover:text-white flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   {t.gmResetMatchBtn}
@@ -1798,7 +1802,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </div>
 
           {currentPhase === 'night' && (
-            <div className="bg-[#0f172a] border border-rose-950/80 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="bg-wood-900 border border-rose-950/80 rounded-2xl p-5 shadow-xl space-y-4">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {nightSteps.map((step, idx) => (
                   <button
@@ -1810,7 +1814,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
                       safeNightStepIndex === idx
                         ? 'bg-rose-700 text-white'
-                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                        : 'bg-wood-800 text-parchment-200 hover:text-white'
                     }`}
                   >
                     <span>#{idx + 1}</span>
@@ -1820,13 +1824,13 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </div>
 
               {activeNightStep && (
-                <div className="bg-[#090d18] border border-slate-800 rounded-xl p-4 space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div className="bg-wood-950 border border-wood-border rounded-xl p-4 space-y-4">
+                  <div className="flex items-center justify-between border-b border-wood-border pb-3">
                     <div>
                       <span className="text-xs font-bold text-rose-400 uppercase tracking-widest">
                         {t.gmStepLabel} {safeNightStepIndex + 1} / {nightSteps.length}
                       </span>
-                      <h4 className="text-base font-bold text-slate-100">
+                      <h4 className="text-base font-bold text-parchment-100">
                         {lang === 'vi'
                           ? activeNightStep.title
                           : ROLES[activeNightStep.roleId].name[lang] || activeNightStep.title}
@@ -1851,7 +1855,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         ROLE_CALLOUT_LINES[activeNightStep.roleId]?.quote}
                       &rdquo;
                     </p>
-                    <p className="text-slate-300 mt-1">{activeNightStep.prompt}</p>
+                    <p className="text-parchment-200 mt-1">{activeNightStep.prompt}</p>
                   </div>
 
                   {activeNightStep.isFakeCallout && !hideRolesForPrivacy && (
@@ -1859,8 +1863,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       data-testid="gm-fake-callout-banner"
                       className={`rounded-xl p-3 text-xs font-semibold border ${
                         hideRolesForPrivacy
-                          ? 'bg-slate-900/80 border-slate-700 text-slate-300'
-                          : 'bg-amber-950/60 border-amber-500/60 text-amber-200'
+                          ? 'bg-wood-900/80 border-wood-border text-parchment-200'
+                          : 'bg-amber-950/60 border-amber-500/60 text-parchment-100'
                       }`}
                     >
                       {hideRolesForPrivacy
@@ -1904,7 +1908,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
                               isSelected
                                 ? 'bg-rose-900/70 border-rose-500 text-rose-100'
-                                : 'bg-slate-900 border-slate-800 text-slate-300'
+                                : 'bg-wood-900 border-wood-border text-parchment-200'
                             }`}
                           >
                             <Heart className="w-3.5 h-3.5 text-rose-400" />
@@ -1941,7 +1945,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                                 isSelected
                                   ? 'bg-purple-950 border-purple-500 text-purple-200'
-                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                                  : 'bg-wood-900 border-wood-border text-parchment-200'
                               }`}
                             >
                               {p.name}
@@ -1993,7 +1997,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
                                 isPrimary || isSecondary
                                   ? 'bg-red-950 border-red-500 text-red-200'
-                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                                  : 'bg-wood-900 border-wood-border text-parchment-200'
                               }`}
                             >
                               <span className="flex items-center gap-1.5">
@@ -2044,7 +2048,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               (maskFake ? decoyKey === 'heal' : nightActions.witchHealTargetId === nightActions.wolfTargetId &&
                               nightActions.wolfTargetId)
                                 ? 'bg-emerald-950 border-emerald-500 text-emerald-300'
-                                : 'bg-slate-900 border-slate-800 text-slate-300'
+                                : 'bg-wood-900 border-wood-border text-parchment-200'
                             }`}
                           >
                             {healUsed
@@ -2067,7 +2071,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                                 nightActions.witchHealTargetId === secondaryVictim.id
                                   ? 'bg-emerald-950 border-emerald-500 text-emerald-300'
-                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                                  : 'bg-wood-900 border-wood-border text-parchment-200'
                               }`}
                             >
                               {nightActions.witchHealTargetId === secondaryVictim.id
@@ -2113,7 +2117,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 witchPoisonTargetId: targetId,
                               });
                             }}
-                            className="bg-slate-900 border border-slate-700 text-xs rounded-lg px-3 py-1.5 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="bg-wood-900 border border-wood-border text-xs rounded-lg px-3 py-1.5 text-parchment-100 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <option value="">
                               {poisonUsed
@@ -2166,7 +2170,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                                   isSelected || (isFake && hideRolesForPrivacy && decoyKey === p.id)
                                     ? 'bg-purple-950 border-purple-500 text-purple-200'
-                                    : 'bg-slate-900 border-slate-800 text-slate-300'
+                                    : 'bg-wood-900 border-wood-border text-parchment-200'
                                 }`}
                               >
                                 <span className="flex items-center gap-1.5">
@@ -2174,7 +2178,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                   {p.name}
                                 </span>
                                 {((isSelected && activeSeer) || (isFake && hideRolesForPrivacy && decoyKey === p.id)) && (
-                                  <span className="text-[10px] font-bold">
+                                  <span className="text-xs font-bold">
                                     {hideRolesForPrivacy
                                       ? t.gmHiddenMask
                                       : isWolf
@@ -2223,12 +2227,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                                   isSelected || (isFake && hideRolesForPrivacy && decoyKey === p.id)
                                     ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
-                                    : 'bg-slate-900 border-slate-800 text-slate-300'
+                                    : 'bg-wood-900 border-wood-border text-parchment-200'
                                 }`}
                               >
                                 <span>{p.name}</span>
                                 {wasGuarded && !hideRolesForPrivacy && (
-                                  <span className="text-[10px] text-amber-400">
+                                  <span className="text-xs text-amber-400">
                                     {lang === 'vi' ? 'Đêm trước' : 'Last night'}
                                   </span>
                                 )}
@@ -2273,7 +2277,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                   className={`p-2.5 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                                     isSelected || (isFake && hideRolesForPrivacy && decoyKey === p.id)
                                       ? 'bg-yellow-950 border-yellow-500 text-yellow-200'
-                                      : 'bg-slate-900 border-slate-800 text-slate-300'
+                                      : 'bg-wood-900 border-wood-border text-parchment-200'
                                   }`}
                                 >
                                   🎯 {p.name}
@@ -2289,7 +2293,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             if (isFake) return;
                             setNightActions({ ...nightActions, hunterTargetId: null });
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="px-3 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-parchment-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           {lang === 'vi' ? '🚫 Không ghim' : '🚫 No Mark'}
                         </button>
@@ -2297,14 +2301,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     );
                   })()}
 
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                  <div className="flex items-center justify-between pt-3 border-t border-wood-border">
                     <button
                       type="button"
                       disabled={safeNightStepIndex === 0}
                       onClick={() => {
                         setNightStep(Math.max(0, safeNightStepIndex - 1));
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold text-slate-300 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-wood-800 text-xs font-semibold text-parchment-200 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                       {t.gmPrevStep}
@@ -2327,7 +2331,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         onClick={handleResolveNight}
                         disabled={hasCupid && !(nightActions.cupidLovers?.[0] && nightActions.cupidLovers?.[1])}
                         title={hasCupid && !(nightActions.cupidLovers?.[0] && nightActions.cupidLovers?.[1]) ? (lang === 'vi' ? 'Cupid chưa chọn đủ 2 tình nhân' : 'Cupid has not linked 2 lovers yet') : undefined}
-                        className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
+                        className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-wood-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
                       >
                         <Sun className="w-4 h-4" />
                         {t.gmResolveNight}
@@ -2340,11 +2344,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           )}
 
           {currentPhase === 'day' && (
-            <div className="bg-[#0f172a] border border-amber-950/60 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+            <div className="bg-wood-900 border border-amber-950/60 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
               {/* TWO-TIER MORNING RESOLUTION CARD FOR GAME MASTER */}
               <div
                 data-testid="gm-morning-resolution-card"
-                className="bg-[#090d18] border-2 border-amber-500/40 rounded-2xl p-4 space-y-4"
+                className="bg-wood-950 border border-wood-border rounded-2xl p-4 space-y-4"
               >
                 {/* TIER 1: CLEAR PUBLIC ANNOUNCEMENT OF WHO DIED LAST NIGHT */}
                 <div
@@ -2356,7 +2360,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
-                    <span className="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black">
+                    <span className="text-xs font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-amber-500 text-wood-950 font-bold">
                       {lang === 'vi'
                         ? '📢 Phần 1: Lời Quản Trò Đọc To Cho Cả Làng Khi Thức Dậy'
                         : '📢 Part 1: Game Master Dawn Announcement (Read Aloud)'}
@@ -2370,7 +2374,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   lastNightResult.killedDetails &&
                   lastNightResult.killedDetails.length > 0 ? (
                     <div className="space-y-3">
-                      <h4 className="text-sm sm:text-base font-black text-rose-200 leading-snug">
+                      <h4 className="text-sm sm:text-base font-bold text-rose-200 leading-snug">
                         {lang === 'vi' ? (
                           <>
                             🌅 &ldquo;Trời đã sáng, cả làng thức dậy! Đêm qua có{' '}
@@ -2425,14 +2429,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             return (
                               <div
                                 key={victim.playerId}
-                                className="p-3 rounded-xl bg-[#070a14] border border-rose-500/50 flex items-center justify-between gap-2"
+                                className="p-3 rounded-xl bg-wood-900 border border-rose-500/50 flex items-center justify-between gap-2"
                               >
-                                <span className="text-sm font-black text-rose-200 flex items-center gap-1.5">
+                                <span className="text-sm font-bold text-rose-200 flex items-center gap-1.5">
                                   <Skull className="w-4 h-4 text-rose-400 shrink-0" />
                                   <span className="text-amber-400 font-mono">#{seatIdx}</span>
                                   <span>{victim.name}</span>
                                 </span>
-                                <span className="px-2 py-0.5 rounded-md bg-rose-950/90 border border-rose-700/60 text-[10px] font-extrabold text-rose-200">
+                                <span className="px-2 py-0.5 rounded-md bg-rose-950/90 border border-rose-700/60 text-xs font-extrabold text-rose-200">
                                   {lang === 'vi' ? '💀 Tử trận đêm qua' : '💀 Fallen last night'}
                                 </span>
                               </div>
@@ -2440,7 +2444,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                           })}
                       </div>
 
-                      <p className="text-[11px] text-amber-200/90 font-semibold">
+                      <p className="text-xs text-parchment-100/90 font-semibold">
                         {lang === 'vi'
                           ? '🔒 Đúng luật Ma Sói: Quản Trò chỉ công bố tên người chết, KHÔNG công bố nguyên nhân chết (Sói cắn, Bình Độc, Cupid...) hay vai trò!'
                           : '🔒 Official Werewolf Rule: Only announce who died — NEVER reveal the hidden cause of death (Wolf bite, Poison, Cupid...) or secret roles!'}
@@ -2449,7 +2453,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   ) : (
                     <div className="flex items-center gap-2.5 text-emerald-300">
                       <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                      <h4 className="text-sm sm:text-base font-black">
+                      <h4 className="text-sm sm:text-base font-bold">
                         {lang === 'vi'
                           ? '🌅 "Trời đã sáng, cả làng thức dậy! Đêm qua là một đêm bình yên — KHÔNG AI CHẾT!"'
                           : '🌅 "Dawn breaks — everyone wake up! Last night was peaceful — NOBODY DIED!"'}
@@ -2461,9 +2465,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 {/* TIER 2: DETAILED CAUSAL LOGIC EXPLANATION FOR THE GAME MASTER (SPOILER-GUARDED) */}
                 <div
                   data-testid="gm-night-logic-explanation"
-                  className="p-3.5 sm:p-4 rounded-xl bg-[#070a14] border border-slate-800 space-y-3"
+                  className="p-3.5 sm:p-4 rounded-xl bg-wood-900 border border-wood-border space-y-3"
                 >
-                  <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-800 pb-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2 border-b border-wood-border pb-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
                       <Info className="w-4 h-4 text-amber-400" />
                       <span>
@@ -2476,7 +2480,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       type="button"
                       data-testid="gm-toggle-secret-log-btn"
                       onClick={() => setShowSecretGMLog((v) => !v)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-[11px] font-bold text-amber-200 flex items-center gap-1.5 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 border border-amber-500/40 text-xs font-bold text-parchment-100 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5 text-amber-400" />
                       <span>
@@ -2492,7 +2496,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   </div>
 
                   {!showSecretGMLog || hideRolesForPrivacy ? (
-                    <p className="text-xs text-slate-400 italic">
+                    <p className="text-xs text-parchment-200 italic">
                       {hideRolesForPrivacy
                         ? lang === 'vi'
                           ? '••• (Đã ẩn — Chế độ chống nhìn trộm đang bật)'
@@ -2511,11 +2515,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                             return (
                               <div
                                 key={victim.playerId}
-                                className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-700 space-y-1"
+                                className="p-2.5 rounded-xl bg-wood-900/90 border border-wood-border space-y-1"
                               >
                                 <div className="flex items-center justify-between gap-2 text-xs font-bold">
                                   <span className="text-rose-200">{victim.name}</span>
-                                  <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] text-amber-300">
+                                  <span className="px-1.5 py-0.5 rounded bg-wood-950 border border-wood-border text-xs text-amber-300">
                                     {lang === 'vi' ? 'Vai' : 'Role'}: {roleDef.name[lang] || roleDef.name.en}
                                   </span>
                                 </div>
@@ -2523,7 +2527,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                   {victim.causes.map((c, idx) => (
                                     <span
                                       key={idx}
-                                      className="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-700/60 text-[10px] font-bold text-rose-200"
+                                      className="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-700/60 text-xs font-bold text-rose-200"
                                     >
                                       {c}
                                     </span>
@@ -2546,8 +2550,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                               saved:
                                 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100',
                               special:
-                                'bg-amber-950/35 border-amber-500/40 text-amber-100',
-                              info: 'bg-slate-900/90 border-slate-700 text-slate-200',
+                                'bg-amber-950/35 border-amber-500/40 text-parchment-100',
+                              info: 'bg-wood-900/90 border-wood-border text-parchment-100',
                             }[step.category];
 
                             return (
@@ -2556,24 +2560,24 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                                 className={`p-2.5 sm:p-3 rounded-xl border text-xs space-y-1 ${styleMap}`}
                               >
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="px-2 py-0.5 rounded bg-black/50 border border-white/15 text-[10px] font-mono font-extrabold text-amber-300">
+                                  <span className="px-2 py-0.5 rounded bg-black/50 border border-white/15 text-xs font-mono font-extrabold text-amber-300">
                                     {lang === 'vi' ? `Bước logic #${idx + 1}` : `Logic step #${idx + 1}`} · {step.badge}
                                   </span>
                                   <span className="font-extrabold text-white">{step.title}</span>
                                 </div>
-                                <p className="text-slate-300 leading-relaxed pl-1">{step.detail}</p>
+                                <p className="text-parchment-200 leading-relaxed pl-1">{step.detail}</p>
                               </div>
                             );
                           })}
                         </div>
                       ) : lastNightSummary.length > 0 ? (
-                        <ul className="space-y-1 text-xs text-slate-200">
+                        <ul className="space-y-1 text-xs text-parchment-100">
                           {lastNightSummary.map((msg, i) => (
                             <li key={i}>• {msg}</li>
                           ))}
                         </ul>
                       ) : (
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-parchment-200">
                           {lang === 'vi'
                             ? 'Không có hành động đặc biệt nào được ghi nhận trong đêm qua.'
                             : 'No special night actions were recorded last night.'}
@@ -2582,11 +2586,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
                       {/* Extra Cascade Messages from Day / Hunter Shot if any */}
                       {lastNightSummary.length > 0 && (
-                        <div className="pt-2 border-t border-slate-800/80">
-                          <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                        <div className="pt-2 border-t border-wood-border/80">
+                          <span className="text-xs font-bold uppercase text-parchment-200 block mb-1">
                             {lang === 'vi' ? 'Tóm tắt nhật ký hệ thống:' : 'System log summary:'}
                           </span>
-                          <ul className="space-y-0.5 text-[11px] text-slate-300">
+                          <ul className="space-y-0.5 text-xs text-parchment-200">
                             {lastNightSummary.map((msg, i) => (
                               <li key={i}>• {msg}</li>
                             ))}
@@ -2598,16 +2602,16 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 </div>
               </div>
 
-              <div className="bg-[#090d18] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-wood-950 border border-wood-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <Timer className="w-5 h-5 text-amber-400" />
                   <div>
-                    <span className="text-xs font-bold text-slate-300 block">
+                    <span className="text-xs font-bold text-parchment-200 block">
                       {t.gmDiscussTimerTitle}
                     </span>
                     <span className="text-xl font-mono font-extrabold text-amber-300">
                       {Math.floor(timerSeconds / 60)}:{(timerSeconds % 60).toString().padStart(2, '0')}{' '}
-                      <span className="text-xs text-slate-400">({timerSeconds}s)</span>
+                      <span className="text-xs text-parchment-200">({timerSeconds}s)</span>
                     </span>
                   </div>
                 </div>
@@ -2623,14 +2627,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setTimerSeconds((s) => Math.max(5, s - 15))}
-                    className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 font-mono text-xs font-bold cursor-pointer"
+                    className="px-2 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 text-rose-300 font-mono text-xs font-bold cursor-pointer"
                   >
                     -15s
                   </button>
                   <button
                     type="button"
                     onClick={() => setTimerSeconds((s) => Math.min(600, s + 15))}
-                    className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-mono text-xs font-bold cursor-pointer"
+                    className="px-2 py-1.5 rounded-lg bg-wood-800 hover:bg-wood-700 text-emerald-300 font-mono text-xs font-bold cursor-pointer"
                   >
                     +15s
                   </button>
@@ -2645,8 +2649,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       }}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                         customDiscussDefaultSec === presetSec
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-800 text-slate-300 hover:text-amber-300'
+                          ? 'bg-amber-500 text-wood-950'
+                          : 'bg-wood-800 text-parchment-200 hover:text-gold-400'
                       }`}
                     >
                       {presetSec}s
@@ -2661,13 +2665,13 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       setCustomDiscussDefaultSec(clamped);
                     }}
                     aria-label={lang === 'vi' ? 'Số giây hẹn giờ Quản Trò' : 'Custom GM timer seconds'}
-                    className="w-16 text-center bg-slate-950 border border-amber-500/40 rounded-lg py-1 text-xs font-mono font-extrabold text-amber-300"
+                    className="w-16 text-center bg-wood-950 border border-amber-500/40 rounded-lg py-1 text-xs font-mono font-extrabold text-amber-300"
                   />
                 </div>
               </div>
 
-              <div className="bg-[#090d18] border border-slate-800 rounded-xl p-4 space-y-3">
-                <h4 className="text-xs font-bold text-slate-200">
+              <div className="bg-wood-950 border border-wood-border rounded-xl p-4 space-y-3">
+                <h4 className="text-xs font-bold text-parchment-100">
                   {t.gmLynchPrompt}
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -2682,7 +2686,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                           className={`p-2.5 rounded-xl border text-xs font-semibold text-left cursor-pointer ${
                             isSelected
                               ? 'bg-rose-950 border-rose-500 text-rose-200'
-                              : 'bg-slate-900 border-slate-800 text-slate-300'
+                              : 'bg-wood-900 border-wood-border text-parchment-200'
                           }`}
                         >
                           <span>{p.name}</span>
@@ -2697,7 +2701,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     pushUndoSnapshot(lang === 'vi' ? `Bỏ qua treo cổ (Ngày ${roundNumber})` : `Skip lynch (Day ${roundNumber})`);
                     handleNextNight();
                   }}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-parchment-200 cursor-pointer"
                 >
                   {t.gmSkipLynchBtn}
                 </button>
@@ -2722,10 +2726,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           aria-label={lang === 'vi' ? 'Kết Quả Ván Đấu' : 'Match Result'}
           data-testid="gm-victory-modal"
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(5, 8, 17, 0.92)' }}
+          style={{ backgroundColor: 'rgba(12, 8, 5, 0.92)' }}
         >
-          <div className="w-full max-w-2xl bg-[#0f172a] border-2 border-amber-500/60 rounded-2xl p-6 text-center space-y-4 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-xl font-extrabold text-amber-200">
+          <div className="w-full max-w-2xl bg-wood-900 border border-wood-border rounded-2xl p-6 text-center space-y-4 max-h-[90dvh] overflow-y-auto">
+            <h3 className="text-xl font-extrabold text-parchment-100">
               {gameResult.winner === 'draw'
                 ? `🤝 ${ut.winDraw}`
                 : gameResult.winner === 'werewolves'
@@ -2736,7 +2740,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 ? `🎭 ${ut.winTanner}`
                 : `🏆 ${ut.winVillagers}`}
             </h3>
-            <p className="text-xs text-slate-300">{gameResult.reason}</p>
+            <p className="text-xs text-parchment-200">{gameResult.reason}</p>
 
             {/* BUG-24: Full role reveal roster at match end */}
             <RoleRevealRoster players={players} lang={lang} />
@@ -2746,7 +2750,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 <button
                   type="button"
                   onClick={handleUndoLastStep}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-amber-500/40 text-parchment-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
                   <span>
@@ -2759,7 +2763,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 type="button"
                 data-testid="gm-play-new-match-btn"
                 onClick={handleResetForNewMatch}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-extrabold text-xs cursor-pointer"
               >
                 {t.gmPlayNewMatchBtn}
               </button>
@@ -2778,26 +2782,26 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             if (e.target === e.currentTarget) setShowQrModal(false);
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: '#050811' }}
+          style={{ backgroundColor: '#100c09' }}
         >
-          <div className="w-full max-w-md bg-[#0f172a] border-2 border-amber-500/60 rounded-3xl p-6 text-center space-y-5 shadow-2xl relative">
+          <div className="w-full max-w-md bg-wood-900 border border-wood-border rounded-3xl p-6 text-center space-y-5 shadow-2xl relative">
             <button
               type="button"
               data-testid="gm-qr-modal-close-btn"
               aria-label={ut.closeEsc}
               onClick={() => setShowQrModal(false)}
-              className="absolute top-4 right-4 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+              className="absolute top-4 right-4 p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-100 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
             <div className="space-y-1 px-10">
-              <span className="text-[11px] font-mono uppercase tracking-widest text-amber-400 font-bold block">
+              <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold block">
                 {t.gmScanQrTitle}
               </span>
               <div
                 data-testid="gm-qr-modal-room-code"
-                className="text-4xl sm:text-5xl font-mono font-black text-amber-300 tracking-widest"
+                className="text-4xl sm:text-5xl font-mono font-bold text-amber-300 tracking-widest"
               >
                 {roomId}
               </div>
@@ -2828,7 +2832,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         y={y + 1}
                         width={1}
                         height={1}
-                        fill="#0f172a"
+                        fill="#18110d"
                       />
                     ) : null
                   )
@@ -2836,7 +2840,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </svg>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-xs text-parchment-200 leading-relaxed">
               {lang === 'vi' ? (
                 <>
                   Màn hình này che kín hoàn toàn danh sách vai trò. Người chơi có thể giơ camera quét trực tiếp hoặc nhập mã{' '}
@@ -2854,7 +2858,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyRoomCode}
-                className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>{t.gmCopyCode}</span>
@@ -2862,7 +2866,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyJoinLink}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Link2 className="w-3.5 h-3.5" />
                 <span>{t.gmCopyLink}</span>

@@ -1,5 +1,6 @@
 import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
+import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Users,
@@ -10,6 +11,13 @@ import {
   Check,
   Shield,
   Smartphone,
+  Zap,
+  Turtle,
+  Timer,
+  Scale,
+  Moon,
+  Sun,
+  Layers,
   Play,
   X,
   Sparkles,
@@ -200,6 +208,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>('virtual_deck');
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
+  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
 
@@ -832,28 +841,29 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         }
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 pointer-events-auto"
-      style={{ backgroundColor: 'rgba(4, 7, 15, 0.9)' }}
+      style={{ backgroundColor: 'rgba(12, 8, 5, 0.9)' }}
       data-testid="room-lobby-modal"
     >
-      <div className="w-full max-w-2xl bg-[#0b1120] border-2 border-amber-500/60 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden`}>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-3.5">
         {/* Header (sticky so Close × stays reachable on 390×844 mobile) */}
-        <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 bg-[#0b1120]/95 backdrop-blur-sm flex items-center justify-between border-b border-slate-800 gap-2">
+        <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-400 shrink-0">
+            <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-wood-border text-amber-400 shrink-0">
               {modeTab === 'online' ? <Globe className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold">
+                <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold">
                   {t.lobbyBadge}
                 </span>
                 {modeTab === 'online' && (
                   <span
                     data-testid="ws-connection-badge"
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 ${
+                    className={`px-1.5 py-0.5 rounded text-xs font-bold flex items-center gap-1 whitespace-nowrap ${
                       wsStatus === 'connected'
                         ? 'bg-emerald-950 border border-emerald-500/50 text-emerald-300'
-                        : 'bg-slate-900 border border-slate-700 text-slate-400'
+                        : 'bg-wood-900 border border-wood-border text-parchment-200'
                     }`}
                   >
                     {wsStatus === 'connected' ? (
@@ -869,7 +879,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   </span>
                 )}
               </div>
-              <h3 className="text-sm sm:text-lg font-black text-slate-100 line-clamp-2">
+              <h3 className="text-sm sm:text-lg font-bold text-parchment-100 line-clamp-2">
                 {modeTab === 'online' ? t.lobbyOnlineTitle : t.lobbyGMTitle}
               </h3>
             </div>
@@ -879,7 +889,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             type="button"
             disabled={isStarting}
             onClick={handleCloseModal}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 cursor-pointer shrink-0"
+            className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-200 cursor-pointer shrink-0"
             aria-label={t.closeAria}
           >
             <X className="w-4 h-4" />
@@ -887,7 +897,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-[#070a14] p-1 sm:p-1.5 rounded-2xl border border-slate-800">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-5 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
           <button
             type="button"
             onClick={() => {
@@ -899,10 +909,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               setJoinError('');
               setLobbyNotice('');
             }}
-            className={`py-2 px-2 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
+            className={`min-h-[44px] sm:min-h-[36px] py-2 px-2 sm:py-2.5 sm:px-3 rounded-xl text-xs sm:text-xs font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
               modeTab === 'online'
-                ? 'bg-rose-600 text-white shadow-lg'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
+                : 'text-parchment-200 hover:text-parchment-100'
             }`}
           >
             <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -922,10 +932,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               setLobbyNotice('');
               fetchOpenGMRooms();
             }}
-            className={`py-2 px-2 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
+            className={`min-h-[44px] sm:min-h-[36px] py-2 px-2 sm:py-2.5 sm:px-3 rounded-xl text-xs sm:text-xs font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
               modeTab === 'gm'
-                ? 'bg-amber-500 text-slate-950 shadow-lg'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
+                : 'text-parchment-200 hover:text-parchment-100'
             }`}
           >
             <Shield className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -936,7 +946,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
         {/* Action Sub-Tabs (Hidden when Guest is inside a joined room; replaced by Guest Status + Leave button) */}
         {isGuestInOnlineRoom ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-wood-border pb-3">
             <div
               data-testid="lobby-guest-readonly-badge"
               className="px-3 py-1.5 rounded-xl bg-sky-950/70 border border-sky-500/50 text-xs font-bold text-sky-200 flex items-center gap-1.5"
@@ -951,14 +961,15 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               type="button"
               data-testid="lobby-leave-room-btn"
               onClick={handleLeaveJoinedRoom}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{t.lbLeaveRoom}</span>
             </button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-wood-border pb-3">
+            {!(isInJoinedOnlineRoom && (!isHost || participants.length >= 2)) ? (
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
@@ -975,10 +986,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   setJoinError('');
                   setLobbyNotice('');
                 }}
-                className={`px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                   actionTab === 'create'
-                    ? 'bg-amber-500/20 border border-amber-400 text-amber-200'
-                    : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200'
+                    ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
+                    : 'bg-wood-900 border border-wood-border text-parchment-200 hover:text-parchment-100'
                 }`}
               >
                 <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -1012,22 +1023,23 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   realtimeClient.requestRoomList();
                   fetchOpenGMRooms();
                 }}
-                className={`px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                   actionTab === 'join'
-                    ? 'bg-sky-500/20 border border-sky-400 text-sky-200'
-                    : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200'
+                    ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
+                    : 'bg-wood-900 border border-wood-border text-parchment-200 hover:text-parchment-100'
                 }`}
               >
                 <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>{t.subTabJoin}</span>
               </button>
             </div>
+            ) : null}
 
             {isInJoinedOnlineRoom && isHost && actionTab === 'create' && (
               <div className="flex items-center gap-1.5">
                 <span
                   data-testid="lobby-host-badge"
-                  className="px-2.5 py-1 rounded-lg bg-amber-950/70 border border-amber-500/40 text-[11px] font-bold text-amber-300 flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg bg-amber-950/70 border border-wood-border text-xs font-bold text-amber-300 flex items-center gap-1"
                 >
                   <Crown className="w-3.5 h-3.5" />
                   <span>{t.lbRoomHost}</span>
@@ -1037,7 +1049,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   data-testid="lobby-leave-room-btn"
                   disabled={isStarting}
                   onClick={handleLeaveJoinedRoom}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
                 >
                   <LogOut className="w-3 h-3" />
                   <span>{t.lbLeaveRoom}</span>
@@ -1049,11 +1061,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
         {/* CREATE / ACTIVE ROOM LOBBY CONTENT */}
         {actionTab === 'create' ? (
-          <div className="space-y-3.5">
-            {/* Room Code + Size Banner */}
-            <div className="bg-[#070a14] border border-amber-500/40 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+          <div className={modeTab === 'online' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start' : 'space-y-3.5'}>
+            {/* Room Code + Size Banner (online: two cards, code left / size right on desktop) */}
+            <div className={modeTab === 'online' ? 'contents' : 'bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3'}>
+              <div className={modeTab === 'online' ? 'bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-1 lg:row-start-1' : undefined}>
+                <span className="text-xs font-bold uppercase tracking-wider text-parchment-200 block">
                   {isGuestInOnlineRoom
                     ? t.lbJoinedRoomCode
                     : t.yourRoomCodeLabel}
@@ -1061,14 +1073,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 <div className="flex items-center gap-2.5 mt-1">
                   <span
                     data-testid="lobby-room-code"
-                    className="text-xl sm:text-2xl font-mono font-black text-amber-300 tracking-widest"
+                    className="text-xl sm:text-2xl font-mono font-bold text-amber-300 tracking-widest"
                   >
                     {activeRoomCode}
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyCode}
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-200 flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
                   >
                     {copied ? (
                       <>
@@ -1086,8 +1098,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </div>
 
               {isHost ? (
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block mb-1">
+                <div className={modeTab === 'online' ? 'bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-1' : undefined}>
+                  <span className="text-xs font-bold uppercase tracking-wider text-parchment-200 block mb-1">
                     {t.maxSeatsLabel(effectiveSize)}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1096,23 +1108,23 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         key={cnt}
                         type="button"
                         onClick={() => handleChangeSize(cnt)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
                           effectiveSize === cnt
-                            ? 'bg-amber-500 text-slate-950 border-amber-400'
-                            : 'bg-slate-900 text-slate-300 border-slate-700'
+                            ? 'bg-amber-500 text-wood-950 border-amber-400'
+                            : 'bg-wood-900 text-parchment-200 border-wood-border'
                         }`}
                       >
                         {cnt}
                       </button>
                     ))}
 
-                    <div className="flex items-center gap-1 bg-slate-900 border border-amber-500/40 rounded-lg px-1.5 py-1">
+                    <div className="flex items-center gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
                       <button
                         type="button"
                         data-testid="lobby-custom-size-dec"
                         disabled={effectiveSize <= Math.max(4, modeTab === 'online' ? humanCount : 4)}
                         onClick={() => handleChangeSize(latestSizeRef.current - 1)}
-                        className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
                         aria-label={t.decreasePlayersAria}
                       >
                         <Minus className="w-3 h-3" />
@@ -1124,14 +1136,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         aria-label={t.lbMaxSeats}
                         value={effectiveSize}
                         onCommit={handleChangeSize}
-                        className="w-10 text-center bg-slate-950 border border-slate-700 rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none"
+                        className="w-10 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none"
                       />
                       <button
                         type="button"
                         data-testid="lobby-custom-size-inc"
                         disabled={effectiveSize >= 20}
                         onClick={() => handleChangeSize(latestSizeRef.current + 1)}
-                        className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
                         aria-label={t.increasePlayersAria}
                       >
                         <Plus className="w-3 h-3" />
@@ -1142,49 +1154,40 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               ) : (
                 <div
                   data-testid="lobby-guest-room-settings-summary"
-                  className="bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2 text-right space-y-0.5"
+                  className="bg-wood-950/80 border border-wood-border rounded-xl px-3.5 py-2 text-right space-y-0.5 lg:col-start-2 lg:row-start-1"
                 >
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="text-xs font-bold uppercase tracking-wider text-parchment-200">
                     {t.lbRoomHost}
                   </div>
                   <div className="text-xs font-extrabold text-amber-300">
-                    {effectiveSize} {t.lbSeats} · 🌙 {effectiveTimer.nightActionSec}s (🐺 {effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · ☀️ {effectiveTimer.dayDiscussSec}s · ⚖️ {effectiveTimer.dayVoteSec}s
+                    {effectiveSize} {t.lbSeats} · <Moon className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{effectiveTimer.nightActionSec}s ({effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · <Sun className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{effectiveTimer.dayDiscussSec}s · <Scale className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{effectiveTimer.dayVoteSec}s
                   </div>
                 </div>
               )}
             </div>
 
-            {modeTab === 'online' && liveRoom && (
-              <RolePoolPicker
-                value={liveRoom.rolePool}
-                disabled={!isHost}
-                lang={lang}
-                // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.
-                onChange={(p) => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { rolePool: p ?? ALL_ROLE_IDS })}
-              />
-            )}
 
 
             {modeTab === 'online' ? (
               <>
-                <div className="bg-[#070a14] border border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3">
+                <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 space-y-3 lg:col-start-1 lg:row-start-2 lg:row-span-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
                       data-testid="lobby-participant-summary"
-                      className="text-xs font-bold text-slate-200 flex flex-wrap items-center gap-1.5"
+                      className="text-xs font-bold text-parchment-100 flex flex-wrap items-center gap-1.5"
                     >
                       <Users className="w-4 h-4 text-rose-400" />
                       <span>{t.roomListHeader(participants.length, effectiveSize)}</span>
                       <span
                         data-testid="lobby-human-count"
-                        className="px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/40 text-[10px] text-emerald-300"
+                        className="px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/40 text-xs text-emerald-300"
                       >
                         {t.humanCountBadge(humanCount)}
                       </span>
                       {botCount > 0 && (
                         <span
                           data-testid="lobby-bot-count"
-                          className="px-2 py-0.5 rounded-md bg-sky-950/90 border border-sky-500/40 text-[10px] text-sky-300"
+                          className="px-2 py-0.5 rounded-md bg-sky-950/90 border border-sky-500/40 text-xs text-sky-300"
                         >
                           {t.botCountBadge(botCount)}
                         </span>
@@ -1198,7 +1201,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                           data-testid="lobby-add-bot-btn"
                           onClick={handleAddOneBot}
                           disabled={participants.length >= effectiveSize}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[11px] font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-xs font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
                         >
                           <Bot className="w-3.5 h-3.5" />
                           <span>{t.addOneBotBtn}</span>
@@ -1208,7 +1211,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                           data-testid="lobby-fill-bots-btn"
                           onClick={handleFillRemainingWithBots}
                           disabled={participants.length >= effectiveSize}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[11px] font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-xs font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>{t.fillBotsBtn}</span>
@@ -1217,7 +1220,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     )}
                   </div>
 
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-parchment-200">
                     {isHost
                       ? t.lbShareCode(activeRoomCode)
                       : t.lbRoomHost}
@@ -1235,7 +1238,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       <button
                         type="button"
                         onClick={handleRetryOnlineConnect}
-                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3 h-3" />
                         <span>{t.lbRetry}</span>
@@ -1244,13 +1247,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   )}
 
                   {lobbyNotice && (
-                    <div className="px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-500/50 text-xs text-amber-200 font-semibold">
+                    <div className="px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-500/50 text-xs text-parchment-100 font-semibold">
                       {lobbyNotice}
                     </div>
                   )}
 
                   {/* Real-time Synchronized Seats Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="lobby-seats-grid">
+                  <div className="grid grid-cols-2 gap-2 auto-rows-fr" data-testid="lobby-seats-grid">
                     {Array.from({ length: effectiveSize }).map((_, i) => {
                       const peer = participants[i];
                       const isSelf = peer?.id === currentUser.id;
@@ -1258,33 +1261,33 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         <div
                           key={peer ? peer.id : `empty_${i}`}
                           data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
-                          className={`p-2 rounded-xl border text-xs flex items-center justify-between gap-1.5 ${
+                          className={`p-2 min-h-[60px] rounded-xl border text-xs flex items-center justify-between gap-1.5 ${
                             peer
                               ? peer.isBot
-                                ? 'bg-[#0f172a] border-sky-500/40 text-slate-100 font-bold'
+                                ? 'bg-wood-800/50 border-sky-500/40 text-parchment-100 font-bold'
                                 : isSelf
-                                ? 'bg-[#122620] border-emerald-400 text-emerald-100 font-bold'
-                                : 'bg-[#0f1f1c] border-emerald-500/50 text-emerald-100 font-bold'
-                              : 'bg-slate-950/60 border-slate-800/80 text-slate-500 border-dashed'
+                                ? 'bg-[#261b14] border-emerald-400 text-emerald-100 font-bold'
+                                : 'bg-[#261b14] border-emerald-500/50 text-emerald-100 font-bold'
+                              : 'bg-wood-950/60 border-wood-border/80 text-parchment-muted border-dashed'
                           }`}
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-amber-400 font-mono text-[10px] shrink-0">
+                            <span className="text-amber-400 font-mono text-xs shrink-0">
                               #{i + 1}
                             </span>
                             {peer ? (
                               <>
                                 <span className="shrink-0">{peer.avatar}</span>
                                 <div className="min-w-0">
-                                  <div className="line-clamp-2 break-words text-[11px] leading-tight">
+                                  <div className="line-clamp-2 break-words text-xs leading-tight">
                                     {peer.name}
                                     {isSelf && (
-                                      <span className="ml-1 text-[9px] text-amber-300">
+                                      <span className="ml-1 text-xs text-amber-300">
                                         ({t.lbYou})
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-[9px] font-normal text-slate-400">
+                                  <div className="text-xs font-normal text-parchment-200">
                                     {peer.isHost
                                       ? t.hostRoleLabel
                                       : peer.isBot
@@ -1294,7 +1297,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                                 </div>
                               </>
                             ) : (
-                              <span className="truncate text-[11px]">{t.emptySeat}</span>
+                              <span className="truncate text-xs">{t.emptySeat}</span>
                             )}
                           </div>
 
@@ -1315,8 +1318,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
                   {/* Quick Invite Online Friends Strip */}
                   {onInviteFriend && onlineFriends.length > 0 && liveRoom && (
-                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                    <div className="pt-2 border-t border-wood-border space-y-1.5">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
                         {lang === 'vi'
                           ? `Mời bạn đang online (${onlineFriends.length})`
                           : `Invite Online Friends (${onlineFriends.length})`}
@@ -1335,11 +1338,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                                 onInviteFriend(fr.userId, liveRoom.code);
                                 setInvitedFriendIds((prev) => ({ ...prev, [fr.userId]: true }));
                               }}
-                              className="px-2.5 py-1 rounded-xl bg-emerald-950/70 hover:bg-emerald-900 disabled:opacity-45 border border-emerald-500/40 text-[11px] font-bold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
+                              className="px-2.5 py-1 rounded-xl bg-emerald-950/70 hover:bg-emerald-900 disabled:opacity-45 border border-emerald-500/40 text-xs font-bold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
                             >
                               <span>{fr.avatar}</span>
                               <span className="max-w-[90px] truncate">{fr.displayName}</span>
-                              <span className="text-[10px] text-emerald-400">
+                              <span className="text-xs text-emerald-400">
                                 {alreadyInRoom
                                   ? '✓'
                                   : invited
@@ -1355,64 +1358,70 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     </div>
                   )}
 
+                </div>
+
+            {liveRoom && (
+              <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-2">
+              <RolePoolPicker
+                value={liveRoom.rolePool}
+                disabled={!isHost}
+                lang={lang}
+                // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.
+                onChange={(p) => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { rolePool: p ?? ALL_ROLE_IDS })}
+              />
+              </div>
+            )}
+
                   {/* Host-Only Phase Timers (Guests never see editable controls) */}
                   {onChangeTimerConfig && isHost && (
                     <div
                       data-testid="lobby-host-timer-controls"
-                      className="pt-2 border-t border-slate-800"
+                      className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-3"
                     >
-                      <div className="bg-slate-950/80 border border-amber-500/35 rounded-xl p-2.5 space-y-2">
+                      <div className="space-y-2">
                         <div className="flex items-center justify-between flex-wrap gap-1">
-                          <span className="text-[11px] font-extrabold text-amber-300">
-                            ⏱️ {t.lbPhaseTimers}
+                          <span className="text-xs font-extrabold text-amber-300">
+                            <Timer className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbPhaseTimers}
                           </span>
                           <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleChangeTimers({
-                                  ...timerConfig,
-                                  nightActionSec: 15,
-                                  botStepSec: 3,
-                                  dayDiscussSec: 25,
-                                  dayVoteSec: 15,
-                                })
-                              }
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-sky-300 cursor-pointer"
-                            >
-                              ⚡ {t.lbTimerFast}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleChangeTimers(DEFAULT_TIMER_CONFIG)}
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-amber-300 cursor-pointer"
-                            >
-                              ⚖️ {t.lbTimerStandard}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleChangeTimers({
-                                  ...timerConfig,
-                                  nightActionSec: 45,
-                                  botStepSec: 6,
-                                  dayDiscussSec: 75,
-                                  dayVoteSec: 45,
-                                })
-                              }
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-emerald-300 cursor-pointer"
-                            >
-                              🐢 {t.lbTimerRelaxed}
-                            </button>
+                            {(
+                              [
+                                { id: 'fast', label: t.lbTimerFast, Icon: Zap, cfg: { ...timerConfig, nightActionSec: 15, botStepSec: 3, dayDiscussSec: 25, dayVoteSec: 15 } },
+                                { id: 'standard', label: t.lbTimerStandard, Icon: Scale, cfg: DEFAULT_TIMER_CONFIG },
+                                { id: 'relaxed', label: t.lbTimerRelaxed, Icon: Turtle, cfg: { ...timerConfig, nightActionSec: 45, botStepSec: 6, dayDiscussSec: 75, dayVoteSec: 45 } },
+                              ] as const
+                            ).map((p) => {
+                              const active =
+                                effectiveTimer.nightActionSec === p.cfg.nightActionSec &&
+                                effectiveTimer.dayDiscussSec === p.cfg.dayDiscussSec &&
+                                effectiveTimer.dayVoteSec === p.cfg.dayVoteSec;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  data-testid={`lobby-timer-preset-${p.id}`}
+                                  aria-pressed={active}
+                                  onClick={() => handleChangeTimers(p.cfg)}
+                                  className={`px-2 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg border text-xs font-semibold cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${
+                                    active
+                                      ? 'bg-gold-400/15 border-wood-border-active text-gold-400'
+                                      : 'bg-wood-800 border-wood-border text-parchment-200 hover:text-parchment-100'
+                                  }`}
+                                >
+                                  <p.Icon className="w-3.5 h-3.5" aria-hidden />
+                                  {p.label}
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                          <label className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-2 py-1">
-                            <span className="text-slate-300 font-semibold">
-                              🌙 {t.lbTimerNight}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
+                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
+                              <Moon className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerNight}
                             </span>
-                            <NumericDraftInput
+                            <span className="inline-flex items-center gap-0.5"><NumericDraftInput
                               min={15}
                               max={120}
                               value={effectiveTimer.nightActionSec}
@@ -1422,14 +1431,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                                   nightActionSec: v,
                                 })
                               }
-                              className="w-12 text-center bg-slate-950 border border-slate-700 rounded py-0.5 font-mono font-bold text-amber-300"
-                            />
+                              className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
+                            /><span className="text-parchment-200">s</span></span>
                           </label>
-                          <label className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-2 py-1">
-                            <span className="text-slate-300 font-semibold">
-                              ☀️ {t.lbTimerDebate}
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
+                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
+                              <Sun className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerDebate}
                             </span>
-                            <NumericDraftInput
+                            <span className="inline-flex items-center gap-0.5"><NumericDraftInput
                               min={20}
                               max={300}
                               value={effectiveTimer.dayDiscussSec}
@@ -1439,14 +1448,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                                   dayDiscussSec: v,
                                 })
                               }
-                              className="w-12 text-center bg-slate-950 border border-slate-700 rounded py-0.5 font-mono font-bold text-amber-300"
-                            />
+                              className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
+                            /><span className="text-parchment-200">s</span></span>
                           </label>
-                          <label className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-2 py-1">
-                            <span className="text-slate-300 font-semibold">
-                              ⚖️ {t.lbTimerVote}
+                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
+                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
+                              <Scale className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerVote}
                             </span>
-                            <NumericDraftInput
+                            <span className="inline-flex items-center gap-0.5"><NumericDraftInput
                               min={15}
                               max={180}
                               value={effectiveTimer.dayVoteSec}
@@ -1456,24 +1465,25 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                                   dayVoteSec: v,
                                 })
                               }
-                              className="w-12 text-center bg-slate-950 border border-slate-700 rounded py-0.5 font-mono font-bold text-amber-300"
-                            />
+                              className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
+                            /><span className="text-parchment-200">s</span></span>
                           </label>
                         </div>
                       </div>
                     </div>
                   )}
-                </div>
 
+                {footerEl && createPortal(
                 <button
                   type="button"
+                  data-cta
                   data-testid="lobby-start-online-btn"
                   disabled={!isHost || isHostSyncing || isStarting}
                   onClick={handleStartOnlineClick}
-                  className={`w-full py-3.5 rounded-2xl font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 ${
+                  className={`w-full min-h-[44px] py-3.5 rounded-2xl font-bold text-sm shadow-xl flex items-center justify-center gap-2 ${
                     isHost && !isHostSyncing && !isStarting
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
-                      : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
+                      ? 'bg-ember-600 hover:bg-ember-500 text-parchment-100 cursor-pointer'
+                      : 'bg-wood-800 text-parchment-200 border border-wood-border cursor-not-allowed'
                   }`}
                 >
                   {isHost && !isHostSyncing && !isStarting ? (
@@ -1492,7 +1502,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       ? t.startOnlineMatchBtn(participants.length, activeRoomCode)
                       : t.lbWaitingHostStart}
                   </span>
-                </button>
+                </button>,
+                footerEl
+                )}
               </>
             ) : (
               <div className="space-y-3.5">
@@ -1506,14 +1518,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     }}
                     className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                       gmDeckMode === 'virtual_deck'
-                        ? 'bg-amber-500/15 border-amber-400 text-amber-100'
-                        : 'bg-[#070a14] border-slate-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                        : 'bg-wood-800/50 border-wood-border text-parchment-200 hover:text-parchment-100'
                     }`}
                   >
-                    <div className="text-xs font-black">
-                      🃏 {t.lbNoPhysicalDeck}
+                    <div className="text-xs font-bold">
+                      <Smartphone className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbNoPhysicalDeck}
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                    <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
                       {t.lbNoPhysicalDeckDesc}
                     </p>
                   </button>
@@ -1527,20 +1539,20 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     }}
                     className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                       gmDeckMode === 'physical_cards'
-                        ? 'bg-emerald-500/15 border-emerald-400 text-emerald-100'
-                        : 'bg-[#070a14] border-slate-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
+                        : 'bg-wood-800/50 border-wood-border text-parchment-200 hover:text-parchment-100'
                     }`}
                   >
-                    <div className="text-xs font-black">
-                      🎴 {t.lbHavePhysicalDeck}
+                    <div className="text-xs font-bold">
+                      <Layers className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbHavePhysicalDeck}
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                    <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
                       {t.lbHavePhysicalDeckDesc}
                     </p>
                   </button>
                 </div>
 
-                <div className="bg-[#070a14] border border-slate-800 rounded-2xl p-3.5 text-xs text-slate-300 space-y-1.5 leading-relaxed">
+                <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 text-xs text-parchment-200 space-y-1.5 leading-relaxed">
                   <p className="font-bold text-amber-300">
                     {t.lbCompanionTitle}
                   </p>
@@ -1556,7 +1568,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   type="button"
                   data-testid="lobby-open-gm-panel-btn"
                   onClick={() => onLaunchGMHost(createdRoomId, villageSize, gmDeckMode)}
-                  className="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full min-h-[44px] py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Shield className="w-4 h-4" />
                   <span>{t.openGMPanelBtn(createdRoomId)}</span>
@@ -1567,7 +1579,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         ) : (
           /* JOIN EXISTING ROOM */
           <div className="space-y-4">
-            <div className="bg-[#070a14] border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-4 space-y-3">
               <label
                 htmlFor="lobby-join-code-input"
                 className="text-xs font-bold text-amber-300 block"
@@ -1585,7 +1597,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && handleJoinRoomSubmit()}
                 placeholder={modeTab === 'online' ? 'ONL-4829' : 'GM-7391'}
-                className="w-full bg-slate-950 border-2 border-slate-700 focus:border-amber-400 rounded-xl px-4 py-3 text-base font-mono font-extrabold text-amber-200 uppercase tracking-widest focus:outline-none"
+                className="w-full bg-wood-950 border-2 border-wood-border focus:border-amber-400 rounded-xl px-4 py-3 text-base font-mono font-extrabold text-parchment-100 uppercase tracking-widest focus:outline-none"
               />
               {joinError && (
                 <p role="alert" data-testid="lobby-join-error" className="text-xs text-rose-400 font-semibold">
@@ -1595,9 +1607,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </div>
 
             {modeTab === 'online' ? (
-              <div className="bg-[#070a14] border border-slate-800 rounded-2xl p-3.5 space-y-2">
+              <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-300">
+                  <span className="text-xs font-bold text-parchment-200">
                     {t.lbOpenOnlineRooms}
                   </span>
                   <button
@@ -1606,7 +1618,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       realtimeClient.requestRoomList();
                       fetchOpenOnlineRooms();
                     }}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>{t.lbRefresh}</span>
@@ -1614,7 +1626,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 </div>
 
                 {openRooms.length === 0 ? (
-                  <p className="text-[11px] text-slate-500 py-2 text-center">
+                  <p className="text-xs text-parchment-muted py-2 text-center">
                     {t.lbNoOpenRooms}
                   </p>
                 ) : (
@@ -1622,11 +1634,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     {openRooms.map((r) => (
                       <div
                         key={r.code}
-                        className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs"
+                        className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-xl px-3 py-2 text-xs"
                       >
                         <div>
-                          <span className="font-mono font-black text-amber-300">{r.code}</span>
-                          <span className="text-slate-400 ml-2">
+                          <span className="font-mono font-bold text-amber-300">{r.code}</span>
+                          <span className="text-parchment-200 ml-2">
                             {r.hostName} · {r.playerCount}/{r.villageSize}
                             {r.status === 'in_match' && (
                               <span className="ml-1.5 text-rose-400 font-bold">
@@ -1639,7 +1651,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                           type="button"
                           disabled={isJoining || r.status === 'in_match'}
                           onClick={() => handleJoinRoomSubmit(r.code)}
-                          className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-[11px] cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-xs cursor-pointer"
                         >
                           {t.lbJoin}
                         </button>
@@ -1649,15 +1661,15 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="bg-[#070a14] border border-slate-800 rounded-2xl p-3.5 space-y-2">
+              <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-300">
+                  <span className="text-xs font-bold text-parchment-200">
                     {t.lbOpenGMRooms}
                   </span>
                   <button
                     type="button"
                     onClick={fetchOpenGMRooms}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>{t.lbRefresh}</span>
@@ -1665,7 +1677,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 </div>
 
                 {openGMRooms.length === 0 ? (
-                  <p className="text-[11px] text-slate-500 py-2 text-center">
+                  <p className="text-xs text-parchment-muted py-2 text-center">
                     {t.lbNoGMRooms}
                   </p>
                 ) : (
@@ -1673,11 +1685,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     {openGMRooms.map((r) => (
                       <div
                         key={r.code}
-                        className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs"
+                        className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-xl px-3 py-2 text-xs"
                       >
                         <div>
-                          <span className="font-mono font-black text-amber-300">{r.code}</span>
-                          <span className="text-slate-400 ml-2">
+                          <span className="font-mono font-bold text-amber-300">{r.code}</span>
+                          <span className="text-parchment-200 ml-2">
                             {r.deckMode === 'physical_cards'
                               ? t.lbPhysical
                               : t.lbVirtual}{' '}
@@ -1688,7 +1700,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                           type="button"
                           disabled={isJoining}
                           onClick={() => handleJoinRoomSubmit(r.code)}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-[11px] cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-wood-950 font-bold text-xs cursor-pointer"
                         >
                           {t.lbJoin}
                         </button>
@@ -1704,7 +1716,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               data-testid="lobby-join-submit-btn"
               disabled={isJoining}
               onClick={() => handleJoinRoomSubmit()}
-              className="w-full py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-wood-950 font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer"
             >
               {modeTab === 'online' ? (
                 <>
@@ -1728,6 +1740,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </button>
           </div>
         )}
+        </div>
+        <div ref={setFooterEl} className="shrink-0 bg-[#18110d] border-t border-[rgba(232,188,128,0.16)] px-4 sm:px-6 py-3 empty:hidden" />
       </div>
     </div>
   );

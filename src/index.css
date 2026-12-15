@@ -1,5 +1,37 @@
 @import "tailwindcss";
 
+/* "Ánh Lửa & Trăng Đêm" design tokens: warm wood surfaces, parchment ink, one meaning per accent. */
+@theme static {
+  --color-wood-950: #100c09;
+  --color-wood-900: #18110d;
+  --color-wood-800: #261b14;
+  --color-wood-700: #36251a;
+  --color-wood-border: rgba(232, 188, 128, 0.16);
+  --color-wood-border-active: rgba(245, 184, 46, 0.65);
+
+  --color-parchment-100: #f7efe2;
+  --color-parchment-200: #cbb99f;
+  --color-parchment-muted: #8e7b64;
+
+  --color-ember-500: #e06d22;
+  --color-ember-600: #c65310; /* primary CTA */
+  --color-gold-400: #f2b84b; /* highlight / active / mayor / ELO */
+  --color-blood-500: #dc4c3e; /* werewolf / vote / danger */
+  --color-forest-500: #34a867; /* villagers / online / ready */
+  --color-spirit-400: #38bdf8; /* ghost / seer */
+  --color-mystic-400: #a855f7; /* third faction */
+
+  --z-scene: 0;
+  --z-nameplates: 10;
+  --z-hud: 20;
+  --z-controls: 30;
+  --z-drawer: 40;
+  --z-title: 45;
+  --z-modal: 50;
+  --z-tour: 60;
+  --z-toast: 70;
+}
+
 @layer base {
   body {
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -20,7 +52,7 @@
 /* Warm Agrou carved-wood & parchment surfaces (zero backdrop-blur over WebGL) */
 .agrou-wood-panel {
   background-color: rgba(28, 20, 14, 0.95);
-  border: 2px solid rgba(180, 128, 62, 0.55);
+  border: 1px solid rgba(232, 188, 128, 0.28);
   box-shadow:
     0 12px 28px rgba(8, 5, 3, 0.65),
     inset 0 1px 0 rgba(255, 224, 174, 0.14);
@@ -66,6 +98,7 @@
 }
 
 /* Touch ergonomics: keep normal controls >= 36px on touch/phones with zero specificity so compact chips can opt out. */
+@layer base {
 @media (max-width: 639px), (pointer: coarse) {
   :where(
     button,
@@ -80,3 +113,33 @@
     min-width: 36px;
   }
 }
+}
+
+/* Notch / home-indicator aware full-screen overlays (needs viewport-fit=cover). */
+.fixed-safe {
+  position: fixed;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+/* No 300ms tap delay / double-tap zoom on controls. */
+:where(button, summary, [role='button'], select) {
+  touch-action: manipulation;
+}
+
+/* Primary actions get the full 44px touch target on touch screens. */
+@media (pointer: coarse) {
+  :where([data-cta]) {
+    min-height: 44px;
+  }
+}
+
+/* Always-visible thin wood scrollbar (WebKit + Firefox) */
+.locker-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(242, 184, 75, 0.55) rgba(16, 12, 9, 0.6);
+}
+.locker-scroll::-webkit-scrollbar { width: 8px; }
+.locker-scroll::-webkit-scrollbar-track { background: rgba(16, 12, 9, 0.6); border-radius: 999px; }
+.locker-scroll::-webkit-scrollbar-thumb { background: rgba(242, 184, 75, 0.55); border-radius: 999px; }

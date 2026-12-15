@@ -461,20 +461,20 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   return (
     <div
       data-testid="gm-player-card-view"
-      className="max-w-xl mx-auto space-y-5 text-slate-100 pb-8"
+      className="max-w-xl mx-auto space-y-5 text-parchment-100 pb-8"
     >
       {/* JOIN FORM (Before entering a GM room) */}
       {!playerView ? (
-        <div className="bg-[#0f172a] border border-amber-500/40 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5">
+        <div className="bg-[#18110d] border border-amber-500/40 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5">
           <div className="flex items-start gap-3">
             <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 shrink-0">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg sm:text-xl font-black text-amber-200">
+              <h2 className="text-lg sm:text-xl font-bold text-parchment-100">
                 {isVi ? 'Thẻ Bài Cá Nhân — Phòng Quản Trò' : 'Personal Card — GM Room'}
               </h2>
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+              <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
                 {isVi
                   ? 'Chỉ hiển thị duy nhất vai trò của riêng bạn. Nếu chơi ngoài đời không có bộ bài, Quản Trò sẽ chia bài về máy bạn; nếu đã có bài giấy, bạn có thể tự nhập lá bài mình bốc trước khi ván đấu bắt đầu.'
                   : 'Displays ONLY your own secret role. Play offline without a physical deck, or enter the physical card you drew before the match starts.'}
@@ -486,12 +486,12 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             <div>
               <label
                 htmlFor="gm-player-name-input"
-                className="text-[11px] font-bold uppercase tracking-wider text-amber-300 block mb-1.5"
+                className="text-xs font-bold uppercase tracking-wider text-amber-300 block mb-1.5"
               >
                 {isVi ? '1. Tên của bạn ngoài đời' : '1. Your Name'}
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <User className="w-4 h-4 text-parchment-200 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   ref={nameInputRef}
                   id="gm-player-name-input"
@@ -502,7 +502,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   value={playerNameInput}
                   onChange={(e) => setPlayerNameInput(e.target.value)}
                   placeholder={isVi ? 'VD: Đức Huy, Thảo My...' : 'e.g. Alex'}
-                  className="w-full bg-[#070a14] border border-slate-700 focus:border-amber-400 rounded-xl pl-9 pr-3 py-2.5 text-sm font-semibold text-slate-100 focus:outline-none"
+                  className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl pl-9 pr-3 py-2.5 text-sm font-semibold text-parchment-100 focus:outline-none"
                 />
               </div>
             </div>
@@ -510,7 +510,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             <div>
               <label
                 htmlFor="gm-player-room-code-input"
-                className="text-[11px] font-bold uppercase tracking-wider text-amber-300 block mb-1.5"
+                className="text-xs font-bold uppercase tracking-wider text-amber-300 block mb-1.5"
               >
                 {isVi ? '2. Mã Phòng từ Quản Trò' : '2. GM Room Code'}
               </label>
@@ -526,7 +526,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && joinRoom(roomIdInput)}
                 placeholder="GM-4821"
-                className="w-full bg-[#070a14] border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-2.5 text-base font-mono font-black text-amber-200 uppercase tracking-widest focus:outline-none"
+                className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl px-4 py-2.5 text-base font-mono font-bold text-parchment-100 uppercase tracking-widest focus:outline-none"
               />
             </div>
 
@@ -545,7 +545,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               data-testid="gm-player-join-btn"
               disabled={isLoading}
               onClick={() => joinRoom(roomIdInput)}
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition-colors"
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-wood-950 font-bold text-sm shadow-lg cursor-pointer transition-colors"
             >
               {isLoading
                 ? isVi
@@ -559,15 +559,15 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
 
           {/* Open GM Rooms List (Names/Codes ONLY, zero role info) */}
           {openGMRooms.length > 0 && (
-            <div className="pt-3 border-t border-slate-800 space-y-2">
+            <div className="pt-3 border-t border-wood-border space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-xs font-bold text-parchment-200 uppercase tracking-wider">
                   {isVi ? 'Phòng Quản Trò đang mở:' : 'Active GM Rooms:'}
                 </span>
                 <button
                   type="button"
                   onClick={fetchOpenRooms}
-                  className="text-[11px] font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-amber-300 hover:text-parchment-100 flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
@@ -577,11 +577,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 {openGMRooms.map((room) => (
                   <div
                     key={room.code}
-                    className="flex items-center justify-between bg-[#070a14] border border-slate-800 rounded-xl px-3 py-2 text-xs"
+                    className="flex items-center justify-between bg-[#18110d] border border-wood-border rounded-xl px-3 py-2 text-xs"
                   >
                     <div>
-                      <span className="font-mono font-black text-amber-300">{room.code}</span>
-                      <span className="text-slate-400 ml-2">
+                      <span className="font-mono font-bold text-amber-300">{room.code}</span>
+                      <span className="text-parchment-200 ml-2">
                         {room.deckMode === 'physical_cards'
                           ? isVi
                             ? '🎴 Có bài giấy (Tự nhập)'
@@ -598,7 +598,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                         setRoomIdInput(room.code);
                         joinRoom(room.code);
                       }}
-                      className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 hover:text-slate-950 border border-amber-500/40 text-amber-200 font-bold text-[11px] cursor-pointer transition-colors"
+                      className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 hover:text-wood-950 border border-amber-500/40 text-parchment-100 font-bold text-xs cursor-pointer transition-colors"
                     >
                       {isVi ? 'Vào' : 'Join'}
                     </button>
@@ -612,7 +612,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         /* JOINED GM ROOM — STRICTLY SINGLE-PLAYER OWN ROLE VIEW */
         <div className="space-y-4">
           {/* Compact Room & Seat Status Bar */}
-          <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#18110d] border border-wood-border rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-lg">
                 {/* neutral icon: a wolf avatar here made players think they were dealt Werewolf */}
@@ -622,15 +622,15 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 <div className="flex items-center gap-2">
                   <span
                     data-testid="gm-player-seat-name"
-                    className="text-sm font-black text-slate-100"
+                    className="text-sm font-bold text-parchment-100"
                   >
                     {mySeat ? `#${mySeat.seatNumber} ${mySeat.name}` : playerNameInput}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-900 border border-amber-500/40 font-mono text-[10px] font-bold text-amber-300">
+                  <span className="px-2 py-0.5 rounded bg-wood-900 border border-amber-500/40 font-mono text-xs font-bold text-amber-300">
                     {playerView.code}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                <div className="text-xs text-parchment-200 flex items-center gap-1.5 mt-0.5">
                   <Clock className="w-3 h-3 text-amber-400" />
                   <span>
                     {playerView.status === 'setup'
@@ -658,7 +658,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               <button
                 type="button"
                 onClick={handleRefreshMyCard}
-                className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                className="p-2 rounded-lg bg-wood-900 hover:bg-wood-800 border border-wood-border text-parchment-200 cursor-pointer"
                 title={isVi ? 'Đồng bộ lại thẻ bài' : 'Refresh my card'}
                 aria-label={isVi ? 'Đồng bộ lại thẻ bài' : 'Refresh my card'}
               >
@@ -675,7 +675,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       : 'Seats are locked during an active match to prevent role leaks'
                     : undefined
                 }
-                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="px-2.5 py-1.5 rounded-lg bg-wood-900 hover:bg-wood-800 border border-wood-border text-xs font-bold text-parchment-200 flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{isVi ? 'Rời phòng' : 'Leave'}</span>
@@ -687,7 +687,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             <div
               data-testid="gm-player-result-banner"
               role="status"
-              className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/50 text-sm text-amber-200 font-black text-center"
+              className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/50 text-sm text-parchment-100 font-bold text-center"
             >
               🏆 {isVi ? 'Ván kết thúc: ' : 'Game over: '}
               {{
@@ -721,18 +721,18 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           {showRoleInputUI ? (
             <div
               data-testid="gm-self-role-input-panel"
-              className="bg-[#0f172a] border-2 border-amber-500/50 rounded-2xl p-5 shadow-2xl space-y-4"
+              className="bg-[#18110d] border border-wood-border rounded-2xl p-5 shadow-2xl space-y-4"
             >
               <div className="space-y-1">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold block">
+                <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold block">
                   {isVi ? '🎴 ĐÃ CÓ BÀI GIẤY NGOÀI ĐỜI' : '🎴 PHYSICAL DECK MODE'}
                 </span>
-                <h3 className="text-base sm:text-lg font-black text-slate-100">
+                <h3 className="text-base sm:text-lg font-bold text-parchment-100">
                   {isVi
                     ? 'Nhập Lá Bài Bạn Vừa Bốc Trước Trận Đấu'
                     : 'Select the Physical Card You Drew'}
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-parchment-200">
                   {isVi
                     ? 'Chọn đúng vai trò trên lá bài giấy của bạn để đồng bộ về bảng Quản Trò (hoặc nhờ Quản Trò nhập hộ). Sau khi trận đấu bắt đầu sẽ khóa chỉnh sửa.'
                     : 'Choose the role on your physical card to sync with the Game Master (or let the GM enter it for you). Locked once the game starts.'}
@@ -753,8 +753,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
                         isSelected
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-100 shadow-md'
-                          : 'bg-[#070a14] border-slate-800 text-slate-300 hover:border-slate-600'
+                          ? 'bg-amber-500/20 border-amber-400 text-parchment-100 shadow-md'
+                          : 'bg-[#18110d] border-wood-border text-parchment-200 hover:border-wood-border'
                       }`}
                     >
                       <span className="text-lg shrink-0">{ROLE_ICONS[role.id]}</span>
@@ -762,7 +762,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                         <div className="text-xs font-bold whitespace-normal leading-snug break-words">
                           {role.name[lang] || role.name.vi}
                         </div>
-                        <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                        <div className="text-xs text-parchment-200 leading-tight mt-0.5">
                           {role.faction === 'werewolf'
                             ? isVi
                               ? 'Phe Sói'
@@ -786,7 +786,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsEditingOwnRole(false)}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                    className="px-4 py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-100 text-xs font-bold cursor-pointer"
                   >
                     {isVi ? 'Hủy' : 'Cancel'}
                   </button>
@@ -796,7 +796,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   data-testid="gm-submit-self-role-btn"
                   disabled={isSavingRole || !selectedSelfRole}
                   onClick={handleSubmitSelfRole}
-                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-xs sm:text-sm shadow-lg cursor-pointer"
+                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-wood-950 font-bold text-xs sm:text-sm shadow-lg cursor-pointer"
                 >
                   {isSavingRole
                     ? isVi
@@ -817,7 +817,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             <div className="flex flex-col items-center">
               <div
                 data-testid="gm-private-role-card"
-                className="w-full max-w-sm rounded-2xl border-2 border-amber-500/45 bg-gradient-to-b from-[#0d1424] via-[#0a101e] to-[#070b15] shadow-2xl p-6 text-center min-h-[410px] flex flex-col justify-between relative overflow-hidden"
+                className="w-full max-w-sm rounded-2xl border border-wood-border bg-gradient-to-b from-[#100c09] via-[#100c09] to-[#100c09] shadow-2xl p-6 text-center min-h-[410px] flex flex-col justify-between relative overflow-hidden"
               >
                 {!myRoleDef ? (
                   playerView.status === 'setup' && playerView.deckMode === 'virtual_deck' ? (
@@ -826,15 +826,15 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       data-testid="gm-waiting-for-deal-card"
                       className="my-auto space-y-4 py-8"
                     >
-                      <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
+                      <div className="w-20 h-20 rounded-2xl bg-wood-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
                         <Lock className="w-9 h-9" />
                       </div>
-                      <h3 className="text-lg font-black text-amber-100">
+                      <h3 className="text-lg font-bold text-parchment-100">
                         {isVi
                           ? '🔒 Đã Giữ Chỗ — Chờ Phát Bài'
                           : '🔒 Seat Reserved — Waiting for Deal'}
                       </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-xs text-parchment-200 leading-relaxed">
                         {isVi
                           ? `Bạn đang giữ Ghế #${mySeat?.seatNumber ?? '?'}. Để chống nhảy ghế soi bài, lá bài bí mật chỉ được mở khi Quản Trò bấm "Bắt Đầu Đêm 1"!`
                           : `You hold Seat #${mySeat?.seatNumber ?? '?'}. To prevent seat-hopping leaks, your secret card will be dealt once the Game Master starts Night 1!`}
@@ -842,7 +842,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       <button
                         type="button"
                         onClick={handleRefreshMyCard}
-                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>{isVi ? 'Kiểm tra cập nhật' : 'Check Updates'}</span>
@@ -851,13 +851,13 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   ) : (
                     /* WAITING FOR GM TO ASSIGN ROLE */
                     <div className="my-auto space-y-4 py-8">
-                      <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
+                      <div className="w-20 h-20 rounded-2xl bg-wood-900 border border-amber-500/40 mx-auto flex items-center justify-center text-amber-400">
                         <Shield className="w-9 h-9" />
                       </div>
-                      <h3 className="text-lg font-black text-amber-100">
+                      <h3 className="text-lg font-bold text-parchment-100">
                         {isVi ? 'Đang Chờ Vai Trò Của Bạn' : 'Waiting for Your Role'}
                       </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-xs text-parchment-200 leading-relaxed">
                         {isVi
                           ? 'Quản Trò chưa nhập hoặc chia vai trò cho ghế của bạn. Hãy chờ Quản Trò cập nhật hoặc tự nhập lá bài nếu bạn có bài giấy.'
                           : 'The Game Master has not assigned your role yet. Wait for the GM or refresh.'}
@@ -865,7 +865,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       <button
                         type="button"
                         onClick={handleRefreshMyCard}
-                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>{isVi ? 'Kiểm tra cập nhật' : 'Check Updates'}</span>
@@ -875,18 +875,18 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 ) : !isRevealed ? (
                   /* CONCEALED PRIVACY LOCK SCREEN */
                   <div className="my-auto space-y-5 py-6">
-                    <div className="w-24 h-24 rounded-full bg-slate-900 border-2 border-amber-500/45 mx-auto flex items-center justify-center shadow-inner">
+                    <div className="w-24 h-24 rounded-full bg-wood-900 border border-wood-border mx-auto flex items-center justify-center shadow-inner">
                       <Lock className="w-10 h-10 text-amber-300" />
                     </div>
 
                     <div className="space-y-1.5">
-                      <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold block">
+                      <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold block">
                         {isVi ? '🔒 BẢO MẬT VAI TRÒ CÁ NHÂN' : '🔒 PERSONAL ROLE PRIVACY'}
                       </span>
-                      <h3 className="text-xl font-black text-slate-100">
+                      <h3 className="text-xl font-bold text-parchment-100">
                         {isVi ? 'Thẻ Bài Của Bạn Đang Ẩn' : 'Your Secret Card Is Hidden'}
                       </h3>
-                      <p className="text-xs text-slate-400 max-w-[260px] mx-auto leading-relaxed">
+                      <p className="text-xs text-parchment-200 max-w-[260px] mx-auto leading-relaxed">
                         {isVi
                           ? 'Chỉ duy nhất bạn biết vai trò này. Hãy che màn hình trước khi bấm lật thẻ!'
                           : 'Only your own role is shown here. Shield your screen before revealing.'}
@@ -901,7 +901,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                           sound.playCardFlip();
                           setIsRevealed(true);
                         }}
-                        className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-bold text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Eye className="w-4 h-4" />
                         <span>{isVi ? 'Nhấn Để Xem Vai Trò Của Tôi' : 'Tap to Reveal My Role'}</span>
@@ -915,7 +915,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                             setSelectedSelfRole(mySeat?.roleId ?? null);
                             setIsEditingOwnRole(true);
                           }}
-                          className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2 rounded-xl bg-wood-900 hover:bg-wood-800 border border-wood-border text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>
@@ -930,16 +930,16 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 ) : (
                   /* REVEALED OWN ROLE ONLY */
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-                      <span className="text-[11px] font-mono text-slate-400">
+                    <div className="flex items-center justify-between border-b border-wood-border pb-2.5">
+                      <span className="text-xs font-mono text-parchment-200">
                         {mySeat?.name}
                       </span>
                       <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
+                        className={`text-xs font-extrabold px-2 py-0.5 rounded-md border ${
                           myRoleDef.faction === 'werewolf'
                             ? 'bg-rose-950/90 border-rose-600 text-rose-200'
                             : myRoleDef.faction === 'neutral'
-                            ? 'bg-amber-950/90 border-amber-600 text-amber-200'
+                            ? 'bg-amber-950/90 border-amber-600 text-parchment-100'
                             : 'bg-sky-950/90 border-sky-600 text-sky-200'
                         }`}
                       >
@@ -957,40 +957,40 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="w-20 h-20 rounded-2xl bg-slate-900 border-2 border-amber-500/45 mx-auto flex items-center justify-center text-4xl shadow-lg">
+                    <div className="w-20 h-20 rounded-2xl bg-wood-900 border border-wood-border mx-auto flex items-center justify-center text-4xl shadow-lg">
                       {ROLE_ICONS[myRoleDef.id]}
                     </div>
 
                     <div>
                       <h3
                         data-testid="gm-revealed-role-name"
-                        className="text-2xl font-black text-amber-100"
+                        className="text-2xl font-bold text-parchment-100"
                       >
                         {myRoleDef.name[lang] || myRoleDef.name.vi}
                       </h3>
                       {myRoleDef.wakeOrder > 0 ? (
-                        <span className="text-[11px] text-amber-400/90 font-mono">
+                        <span className="text-xs text-amber-400/90 font-mono">
                           {isVi
                             ? `Thức dậy ban đêm · Thứ tự gọi #${myRoleDef.wakeOrder}`
                             : `Wakes at night · Order #${myRoleDef.wakeOrder}`}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-400 font-mono">
+                        <span className="text-xs text-parchment-200 font-mono">
                           {isVi ? 'Ngủ suốt ban đêm' : 'Sleeps through the night'}
                         </span>
                       )}
                     </div>
 
-                    <p className="text-xs text-slate-200 leading-relaxed">
+                    <p className="text-xs text-parchment-100 leading-relaxed">
                       {myRoleDef.description[lang] || myRoleDef.description.vi}
                     </p>
 
-                    <div className="bg-[#070a14] border border-amber-500/30 rounded-xl p-3 text-left">
+                    <div className="bg-[#18110d] border border-amber-500/30 rounded-xl p-3 text-left">
                       <div className="flex items-center gap-1.5 text-amber-300 font-bold text-xs mb-1">
                         <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                         <span>{isVi ? 'Mẹo Chơi Vai Này:' : 'Role Tip:'}</span>
                       </div>
-                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                      <p className="text-xs text-parchment-200 leading-relaxed">
                         {myRoleDef.guideForNewbie[lang] || myRoleDef.guideForNewbie.vi}
                       </p>
                     </div>
@@ -1003,7 +1003,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                           sound.playCardFlip();
                           setIsRevealed(false);
                         }}
-                        className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="w-full py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-100 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <EyeOff className="w-4 h-4" />
                         <span>{isVi ? 'Đã Xem Xong — Ẩn Thẻ Ngay' : 'Hide Card Now'}</span>
@@ -1016,7 +1016,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                             setSelectedSelfRole(myRoleDef.id);
                             setIsEditingOwnRole(true);
                           }}
-                          className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2 rounded-xl bg-wood-900 hover:bg-wood-800 border border-wood-border text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>{isVi ? 'Đổi lại lá bài đã nhập' : 'Change my entered card'}</span>
@@ -1026,7 +1026,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   </div>
                 )}
 
-                <div className="pt-3 mt-3 border-t border-slate-800/80 text-[10px] text-slate-400">
+                <div className="pt-3 mt-3 border-t border-wood-border/80 text-xs text-parchment-200">
                   {mySeat?.roleSource === 'self_input'
                     ? isVi
                       ? 'Nguồn vai trò: Bạn đã tự nhập từ bài giấy'

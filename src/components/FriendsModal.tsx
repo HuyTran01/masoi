@@ -60,7 +60,7 @@ function renderStatusBadge(
 ) {
   if (status === 'in_match') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-amber-300">
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
         <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
         <span>
           {lang === 'vi' ? 'Đang trong ván' : 'In match'}
@@ -71,7 +71,7 @@ function renderStatusBadge(
   }
   if (status === 'in_lobby') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-sky-300">
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-300">
         <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
         <span>
           {lang === 'vi' ? 'Đang chờ phòng' : 'In lobby'}
@@ -82,15 +82,15 @@ function renderStatusBadge(
   }
   if (status === 'online') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-emerald-300">
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
         <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
         <span>{lang === 'vi' ? 'Đang online' : 'Online'}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
-      <span className="w-2 h-2 rounded-full bg-slate-500 shrink-0" />
+    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-parchment-200">
+      <span className="w-2 h-2 rounded-full bg-parchment-muted shrink-0" />
       <span>{formatRelativeOffline(lastSeenAt, lang)}</span>
     </span>
   );
@@ -322,23 +322,23 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 pointer-events-auto"
       style={{ backgroundColor: 'rgba(5, 8, 16, 0.88)' }}
     >
-      <div className="w-full max-w-xl bg-[#0c1220] border-2 border-amber-500/60 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-xl bg-[#100c09] border border-wood-border rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-[#11192b] border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#18110d] border-b border-wood-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 shrink-0">
               <Users className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black text-amber-100 truncate">
+              <h3 className="text-sm sm:text-base font-bold text-parchment-100 truncate">
                 {lang === 'vi' ? 'Bạn Bè & Trạng Thái Online' : 'Friends & Online Status'}
               </h3>
-              <p className="text-[11px] text-slate-400 flex items-center gap-2">
+              <p className="text-xs text-parchment-200 flex items-center gap-2">
                 <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
                   <span className="w-2 h-2 rounded-full bg-emerald-400" />
                   {onlineCount}/{friends.length} {lang === 'vi' ? 'bạn đang online' : 'friends online'}
                 </span>
-                <span className="text-slate-600">·</span>
+                <span className="text-parchment-muted">·</span>
                 <span>
                   {totalOnlineCount} {lang === 'vi' ? 'người trong server' : 'online on server'}
                 </span>
@@ -355,7 +355,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 if (activeTab === 'search') void runSearch(searchQuery);
               }}
               aria-label={lang === 'vi' ? 'Làm mới' : 'Refresh'}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+              className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-sky-300 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -364,7 +364,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               data-testid="close-friends-modal-btn"
               onClick={onClose}
               aria-label={lang === 'vi' ? 'Đóng' : 'Close'}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -372,15 +372,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="px-4 pt-3 pb-2 bg-[#0b101d] border-b border-slate-800/80 grid grid-cols-3 gap-1.5">
+        <div className="px-4 pt-3 pb-2 bg-[#100c09] border-b border-wood-border/80 grid grid-cols-3 gap-1.5">
           <button
             type="button"
             data-testid="friends-tab-list"
             onClick={() => setActiveTab('friends')}
             className={`py-2 px-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
               activeTab === 'friends'
-                ? 'bg-amber-500 text-slate-950'
-                : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                ? 'bg-amber-500 text-wood-950'
+                : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
             }`}
           >
             {lang === 'vi' ? `Bạn bè (${friends.length})` : `Friends (${friends.length})`}
@@ -391,13 +391,13 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             onClick={() => setActiveTab('requests')}
             className={`py-2 px-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
               activeTab === 'requests'
-                ? 'bg-amber-500 text-slate-950'
-                : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                ? 'bg-amber-500 text-wood-950'
+                : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
             }`}
           >
             <span>{lang === 'vi' ? 'Lời mời' : 'Requests'}</span>
             {incomingRequests.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-xs font-bold">
                 {incomingRequests.length}
               </span>
             )}
@@ -408,8 +408,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             onClick={() => setActiveTab('search')}
             className={`py-2 px-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors flex items-center justify-center gap-1 ${
               activeTab === 'search'
-                ? 'bg-amber-500 text-slate-950'
-                : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                ? 'bg-amber-500 text-wood-950'
+                : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -438,7 +438,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               {friends.length === 0 ? (
                 <div className="py-10 text-center space-y-2.5">
                   <div className="text-3xl">🐺</div>
-                  <p className="text-xs font-bold text-slate-300">
+                  <p className="text-xs font-bold text-parchment-200">
                     {lang === 'vi'
                       ? 'Bạn chưa có bạn bè nào trong danh sách.'
                       : 'You have no friends added yet.'}
@@ -446,7 +446,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('search')}
-                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>{lang === 'vi' ? 'Tìm người chơi ngay' : 'Find players now'}</span>
@@ -457,34 +457,34 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   <div
                     key={f.userId}
                     data-testid={`friend-row-${f.userId}`}
-                    className="flex items-center justify-between gap-2 bg-[#131b2e] border border-slate-800 rounded-2xl px-3 py-2.5"
+                    className="flex items-center justify-between gap-2 bg-[#261b14] border border-wood-border rounded-2xl px-3 py-2.5"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="relative text-xl shrink-0 w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center">
+                      <div className="relative text-xl shrink-0 w-9 h-9 rounded-xl bg-wood-900 border border-wood-border flex items-center justify-center">
                         <span>{f.avatar}</span>
                         <span
-                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#131b2e] ${
+                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#261b14] ${
                             f.status === 'online'
                               ? 'bg-emerald-400'
                               : f.status === 'in_lobby'
                               ? 'bg-sky-400'
                               : f.status === 'in_match'
                               ? 'bg-amber-400'
-                              : 'bg-slate-500'
+                              : 'bg-parchment-muted'
                           }`}
                         />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-extrabold text-slate-100 truncate">
+                          <span className="text-xs font-extrabold text-parchment-100 truncate">
                             {f.displayName}
                           </span>
                           {f.username && (
-                            <span className="text-[10px] font-mono text-slate-400 truncate">
+                            <span className="text-xs font-mono text-parchment-200 truncate">
                               @{f.username}
                             </span>
                           )}
-                          <span className="text-[10px] font-mono text-amber-300">
+                          <span className="text-xs font-mono text-amber-300">
                             ELO {f.elo}
                           </span>
                         </div>
@@ -503,7 +503,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                             onJoinFriendRoom(f.roomCode!);
                             onClose();
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                         >
                           <LogIn className="w-3 h-3" />
                           <span>{lang === 'vi' ? 'Vào phòng' : 'Join'}</span>
@@ -514,7 +514,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                           type="button"
                           disabled={Boolean(invitedIds[f.userId])}
                           onClick={() => handleInviteFriend(f.userId)}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                         >
                           <Send className="w-3 h-3" />
                           <span>
@@ -534,7 +534,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                         onClick={() => void handleRemoveFriend(f.userId)}
                         title={lang === 'vi' ? 'Hủy kết bạn' : 'Unfriend'}
                         aria-label={lang === 'vi' ? 'Hủy kết bạn' : 'Unfriend'}
-                        className="p-1.5 rounded-xl bg-slate-800 hover:bg-rose-700 text-slate-300 hover:text-white cursor-pointer"
+                        className="p-1.5 rounded-xl bg-wood-800 hover:bg-rose-700 text-parchment-200 hover:text-white cursor-pointer"
                       >
                         <UserMinus className="w-3.5 h-3.5" />
                       </button>
@@ -548,13 +548,13 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           {activeTab === 'requests' && (
             <div className="space-y-4">
               <div className="space-y-2">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
                   {lang === 'vi'
                     ? `Lời mời đến (${incomingRequests.length})`
                     : `Incoming Requests (${incomingRequests.length})`}
                 </div>
                 {incomingRequests.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-2">
+                  <p className="text-xs text-parchment-muted py-2">
                     {lang === 'vi' ? 'Không có lời mời kết bạn mới.' : 'No incoming friend requests.'}
                   </p>
                 ) : (
@@ -562,15 +562,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                     <div
                       key={req.id}
                       data-testid={`incoming-req-${req.id}`}
-                      className="flex items-center justify-between gap-2 bg-[#131b2e] border border-amber-500/35 rounded-2xl px-3 py-2.5"
+                      className="flex items-center justify-between gap-2 bg-[#261b14] border border-amber-500/35 rounded-2xl px-3 py-2.5"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-xl">{req.senderAvatar}</span>
                         <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-slate-100 truncate">
+                          <div className="text-xs font-extrabold text-parchment-100 truncate">
                             {req.senderName}
                           </div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-xs text-parchment-200">
                             {lang === 'vi' ? 'Muốn kết bạn với bạn' : 'Wants to be your friend'}
                           </div>
                         </div>
@@ -580,7 +580,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                           type="button"
                           disabled={busyKey === `resp:${req.id}`}
                           onClick={() => void handleRespondRequest(req.id, 'accept')}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>{lang === 'vi' ? 'Chấp nhận' : 'Accept'}</span>
@@ -589,7 +589,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                           type="button"
                           disabled={busyKey === `resp:${req.id}`}
                           onClick={() => void handleRespondRequest(req.id, 'decline')}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-700 text-slate-200 text-[11px] font-bold cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-wood-800 hover:bg-rose-700 text-parchment-100 text-xs font-bold cursor-pointer"
                         >
                           {lang === 'vi' ? 'Từ chối' : 'Decline'}
                         </button>
@@ -599,29 +599,29 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 )}
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-slate-800">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              <div className="space-y-2 pt-2 border-t border-wood-border">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-parchment-200">
                   {lang === 'vi'
                     ? `Đã gửi (${outgoingRequests.length})`
                     : `Sent Requests (${outgoingRequests.length})`}
                 </div>
                 {outgoingRequests.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-1">
+                  <p className="text-xs text-parchment-muted py-1">
                     {lang === 'vi' ? 'Chưa có lời mời đang chờ.' : 'No pending sent requests.'}
                   </p>
                 ) : (
                   outgoingRequests.map((req) => (
                     <div
                       key={req.id}
-                      className="flex items-center justify-between gap-2 bg-[#111728] border border-slate-800 rounded-2xl px-3 py-2"
+                      className="flex items-center justify-between gap-2 bg-[#261b14] border border-wood-border rounded-2xl px-3 py-2"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-lg">{req.receiverAvatar}</span>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-200 truncate">
+                          <div className="text-xs font-bold text-parchment-100 truncate">
                             {req.receiverName}
                           </div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-xs text-parchment-200">
                             {lang === 'vi' ? 'Đang chờ phản hồi...' : 'Pending response...'}
                           </div>
                         </div>
@@ -630,7 +630,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                         type="button"
                         disabled={busyKey === `resp:${req.id}`}
                         onClick={() => void handleRespondRequest(req.id, 'cancel')}
-                        className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold cursor-pointer"
+                        className="px-2.5 py-1 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 text-xs font-bold cursor-pointer"
                       >
                         {lang === 'vi' ? 'Thu hồi' : 'Cancel'}
                       </button>
@@ -644,7 +644,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           {activeTab === 'search' && (
             <div className="space-y-3">
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-parchment-200 absolute left-3 top-1/2 [transform:translateY(-50%)]" />
                 <input
                   type="text"
                   data-testid="friends-search-input"
@@ -655,16 +655,16 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                       ? 'Tìm theo tên hiển thị...'
                       : 'Search by display name...'
                   }
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-wood-950 border border-wood-border focus:border-amber-400 text-xs font-semibold text-parchment-100 placeholder:text-parchment-muted focus:outline-none"
                 />
               </div>
 
               {isSearching ? (
-                <p className="text-xs text-slate-400 text-center py-6">
+                <p className="text-xs text-parchment-200 text-center py-6">
                   {lang === 'vi' ? 'Đang tìm người chơi...' : 'Searching players...'}
                 </p>
               ) : searchResults.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">
+                <p className="text-xs text-parchment-muted text-center py-6">
                   {lang === 'vi'
                     ? 'Không tìm thấy người chơi phù hợp.'
                     : 'No matching players found.'}
@@ -675,23 +675,23 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                     <div
                       key={p.userId}
                       data-testid={`social-search-row-${p.userId}`}
-                      className="flex items-center justify-between gap-2 bg-[#131b2e] border border-slate-800 rounded-2xl px-3 py-2.5"
+                      className="flex items-center justify-between gap-2 bg-[#261b14] border border-wood-border rounded-2xl px-3 py-2.5"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-xl w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
+                        <span className="text-xl w-9 h-9 rounded-xl bg-wood-900 border border-wood-border flex items-center justify-center shrink-0">
                           {p.avatar}
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-extrabold text-slate-100 truncate">
+                            <span className="text-xs font-extrabold text-parchment-100 truncate">
                               {p.displayName}
                             </span>
                             {p.username && (
-                              <span className="text-[10px] font-mono text-slate-400">
+                              <span className="text-xs font-mono text-parchment-200">
                                 @{p.username}
                               </span>
                             )}
-                            <span className="text-[10px] font-mono text-amber-300">
+                            <span className="text-xs font-mono text-amber-300">
                               ELO {p.elo}
                             </span>
                           </div>
@@ -703,11 +703,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
                       <div className="shrink-0">
                         {p.relation === 'friend' ? (
-                          <span className="px-2.5 py-1 rounded-xl bg-emerald-950 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">
+                          <span className="px-2.5 py-1 rounded-xl bg-emerald-950 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
                             ✓ {lang === 'vi' ? 'Bạn bè' : 'Friends'}
                           </span>
                         ) : p.relation === 'outgoing_pending' ? (
-                          <span className="px-2.5 py-1 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold">
+                          <span className="px-2.5 py-1 rounded-xl bg-wood-800 border border-wood-border text-parchment-200 text-xs font-bold">
                             {lang === 'vi' ? 'Đã gửi' : 'Pending'}
                           </span>
                         ) : p.relation === 'incoming_pending' ? (
@@ -715,7 +715,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                             type="button"
                             disabled={busyKey === `req:${p.userId}`}
                             onClick={() => void handleSendRequest(p.userId)}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
                           >
                             {lang === 'vi' ? 'Chấp nhận' : 'Accept'}
                           </button>
@@ -725,7 +725,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                             data-testid={`add-friend-btn-${p.userId}`}
                             disabled={busyKey === `req:${p.userId}`}
                             onClick={() => void handleSendRequest(p.userId)}
-                            className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                           >
                             <UserPlus className="w-3.5 h-3.5" />
                             <span>{lang === 'vi' ? 'Kết bạn' : 'Add'}</span>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Layers } from 'lucide-react';
 import { Language, Player, RoleId } from '../types/game';
 import { ROLES } from '../game/roles';
 import { UI_TEXT } from '../utils/i18n';
@@ -43,8 +44,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
       className="text-left space-y-2"
     >
       <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center justify-between">
-        <span>
-          🃏 {UI_TEXT[lang].roleRevealRosterTitle}
+        <span className="inline-flex items-center gap-1.5">
+          <Layers className="w-4 h-4" /> {UI_TEXT[lang].roleRevealRosterTitle}
         </span>
         <span className="text-[11px] font-mono text-slate-300">
           {entries.filter((p) => p.isAlive).length}/{entries.length}{' '}
@@ -54,7 +55,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
       <div
         className={`grid ${
           compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-1 sm:grid-cols-2 gap-2'
-        } max-h-[40vh] overflow-y-auto pr-1 pb-2`}
+        } max-h-[40dvh] overflow-y-auto pr-1 pb-2`}
       >
         {entries.map((player, idx) => {
           const role = ROLES[player.roleId];
@@ -66,7 +67,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
               className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
                 player.isAlive
                   ? 'bg-[#17110d] border-[#6a4c32] text-[#f7ebd8]'
-                  : 'bg-[#1b1012]/80 border-rose-900/50 text-[#cbb9a6]'
+                  : 'bg-[#1b1012]/80 border-rose-900/50 text-[#e6d5bf]'
               }`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
