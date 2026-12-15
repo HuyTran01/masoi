@@ -8,7 +8,7 @@ import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '..
 import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
-import { Play } from 'lucide-react';
+import { Play, Skull, Trophy } from 'lucide-react';
 
 export interface GameOverModalProps {
   currentUser: UserProfileData;
@@ -53,8 +53,8 @@ export function GameOverModal({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.9)' }}
         >
-          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-[#18110d] border border-wood-border rounded-2xl p-5 sm:p-6 text-center space-y-4 shadow-2xl">
-            <div className="w-20 h-20 rounded-2xl bg-rose-950 border-2 border-amber-400 mx-auto flex items-center justify-center text-5xl shadow-xl">
+          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-[#18110d] border border-wood-border rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
+            <div className="w-16 h-16 rounded-2xl bg-rose-950 border-2 border-amber-400 mx-auto flex items-center justify-center text-4xl shadow-xl">
               {gameResult.winner === 'werewolves'
                 ? '🐺'
                 : gameResult.winner === 'lovers'
@@ -64,15 +64,12 @@ export function GameOverModal({
                 : gameResult.winner === 'draw'
                 ? '🤝'
                 : gameResult.eloDelta < 0
-                ? '💀'
-                : '🏆'}
+                ? <Skull className="w-9 h-9 text-rose-300" aria-hidden />
+                : <Trophy className="w-9 h-9 text-amber-300" aria-hidden />}
             </div>
 
             <div>
-              <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold">
-                {t.finalResultBadge}
-              </span>
-              <h3 className="text-2xl font-bold text-parchment-100 mt-1">
+              <h3 className="text-2xl font-bold text-parchment-100">
                 {gameResult.winner === 'werewolves'
                   ? t.winWerewolves
                   : gameResult.winner === 'lovers'
@@ -83,7 +80,7 @@ export function GameOverModal({
                   ? t.winDraw
                   : t.winVillagers}
               </h3>
-              <p className="text-xs text-parchment-200 mt-2 leading-relaxed">
+              <p className="text-xs text-parchment-200 mt-1 leading-snug line-clamp-2" title={gameResult.reason}>
                 {lang === 'vi'
                   ? gameResult.reason
                   : gameResult.winner === 'werewolves'

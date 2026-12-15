@@ -3,6 +3,7 @@ import {
   Bot,
   BookOpen,
   ChevronDown,
+  Eye,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -28,7 +29,7 @@ import {
 import { Language, RoleId, StorylineId } from '../types/game';
 import { getRoleBadge, ROLES } from '../game/roles';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
-import { STORYLINE_CATALOG, STORYLINE_LIST } from '../game/smartAI';
+import { STORYLINE_LIST } from '../game/smartAI';
 import {
   AGROU_BIOMES,
   AGROU_HATS,
@@ -487,8 +488,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <Users className={`w-4 h-4 shrink-0 ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`} />
               <span className="hidden md:inline whitespace-nowrap">{lang === 'vi' ? 'Bạn bè' : 'Friends'}</span>
               <span className={`text-xs font-sans tabular-nums whitespace-nowrap ${onlineFriendCount > 0 ? 'text-forest-500' : 'text-parchment-200'}`}>
-                {onlineFriendCount}
-                <span className="hidden min-[430px]:inline">{' online'}</span>
+                {onlineFriendCount > 0 ? onlineFriendCount : null}
               </span>
               {pendingFriendRequestCount > 0 && (
                 <span className="px-1.5 rounded-full bg-blood-500 text-parchment-100 text-xs font-bold leading-tight">
@@ -542,7 +542,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   >
                     <span className={`w-2 h-2 rounded-full ${onlineFriendCount > 0 ? 'bg-forest-500' : 'bg-parchment-muted'}`} />
                     <span className="flex-1">{lang === 'vi' ? 'Bạn bè' : 'Friends'}</span>
-                    <span className="text-xs tabular-nums text-parchment-200">{onlineFriendCount} online</span>
+                    <span className="text-xs tabular-nums text-parchment-200">{onlineFriendCount > 0 ? onlineFriendCount : ''}</span>
                     {pendingFriendRequestCount > 0 && (
                       <span className="px-1.5 rounded-full bg-blood-500 text-parchment-100 text-xs font-bold">+{pendingFriendRequestCount}</span>
                     )}
@@ -627,9 +627,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   {villageSize} {t.peopleUnit} · {selectedRoleLabel} · {timerPresetLabel}
                 </span>
               </div>
-              <p className="text-xs text-parchment-200 truncate hidden sm:block mt-0.5">
-                {t.appSubtitle}
-              </p>
             </div>
           </div>
 
@@ -651,7 +648,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t.matchSettings}</span>
+                <span className="hidden sm:inline">{lang === 'vi' ? 'Cài đặt' : 'Settings'}</span>
               </button>
             )}
 
@@ -669,8 +666,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 </>
               ) : (
                 <>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.view3dBtn}</span>
+                  <Eye className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">3D</span>
                 </>
               )}
             </button>
@@ -686,9 +683,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <span className="text-xs font-semibold text-parchment-200 inline-flex items-center gap-1.5">
                   <Map className="w-3.5 h-3.5 text-gold-400" aria-hidden />
                   {t.campfireMapLabel}
-                </span>
-                <span className="text-xs text-parchment-200 truncate hidden sm:inline pr-3">
-                  {BIOME_DESCRIPTIONS[avatarConfig.mapBiome][lang]}
                 </span>
               </div>
               <div className="relative">
@@ -726,6 +720,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       type="button"
                       data-testid={`title-biome-btn-${bId}`}
                       title={BIOME_DESCRIPTIONS[bId][lang]}
+                      aria-label={AGROU_BIOMES[bId].name[lang]}
                       aria-pressed={active}
                       onClick={() => {
                         sound.playCardFlip();
@@ -859,10 +854,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         </option>
                       ))}
                     </select>
-                    <p className="text-xs text-parchment-200 mt-1 leading-snug">
-                      {STORYLINE_CATALOG[preferredStoryline]?.description[lang] ||
-                        STORYLINE_CATALOG[preferredStoryline]?.description.vi}
-                    </p>
                   </div>
                 )}
 
@@ -870,7 +861,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <div className="border-t border-wood-border pt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-semibold uppercase tracking-wider text-gold-400">
-                      <Timer className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.phaseTimers}:
+                      <Timer className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.phaseTimers}
                     </span>
                     <button
                       type="button"
@@ -925,7 +916,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 text-xs text-parchment-200">
-                    <span>{t.nightLabel}:</span>
+                    <span>{t.nightLabel}</span>
                     <NumericDraftInput
                       min={5}
                       max={180}
@@ -940,7 +931,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       }
                       className="w-11 bg-wood-800 border border-wood-border rounded px-1 py-0.5 text-center font-mono font-bold text-gold-400"
                     />
-                    <span>{t.debateLabel}:</span>
+                    <span>{t.debateLabel}</span>
                     <NumericDraftInput
                       min={10}
                       max={600}

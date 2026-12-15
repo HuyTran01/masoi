@@ -856,7 +856,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold">
+                <span className="text-sm font-bold text-amber-400">
                   {t.lobbyBadge}
                 </span>
                 {modeTab === 'online' && (
@@ -881,7 +881,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   </span>
                 )}
               </div>
-              <h3 className="text-sm sm:text-lg font-bold text-parchment-100 line-clamp-2">
+              <h3 className="sr-only">
                 {modeTab === 'online' ? t.lobbyOnlineTitle : t.lobbyGMTitle}
               </h3>
             </div>
@@ -1222,11 +1222,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     )}
                   </div>
 
-                  <p className="text-xs text-parchment-200">
-                    {isHost
-                      ? t.lbShareCode(activeRoomCode)
-                      : t.lbRoomHost}
-                  </p>
+                  {!isHost && <p className="text-xs text-parchment-200">{t.lbRoomHost}</p>}
 
                   {connectTimedOut && isHostSyncing && (
                     <div

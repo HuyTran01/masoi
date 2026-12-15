@@ -16,26 +16,24 @@ import { BIOME_DESCRIPTIONS, BiomeThumbSvg } from './BiomeThumbSvg';
 
 const LOCKER_TEXT = {
   vi: {
-    lockerTitle: 'Tủ Đồ Nhân Vật & Bản Đồ 3D',
-    lockerSubtitle: 'Xem trực tiếp nhân vật 3D đứng bên cạnh khi đổi mũ, áo choàng và bản đồ',
-    lockerClose: 'Đóng Tủ Đồ',
+    lockerTitle: 'Tủ Đồ & Bản Đồ',
+    lockerClose: 'Đóng',
     lockerDrag: 'Kéo để xoay 360°',
-    lockerHats: '1. Mũ & Phụ Kiện Đầu 3D',
-    lockerCloak: '2. Màu Áo Choàng',
-    lockerMap: '3. Bản Đồ Lửa Trại 3D',
-    lockerTitles: '4. Danh Hiệu Lửa Trại',
-    lockerSave: 'Lưu & Quay Lại Lửa Trại',
+    lockerHats: 'Mũ 3D',
+    lockerCloak: 'Áo choàng',
+    lockerMap: 'Bản đồ',
+    lockerTitles: 'Danh hiệu',
+    lockerSave: 'Lưu',
   },
   en: {
-    lockerTitle: '3D Character Locker & Maps',
-    lockerSubtitle: 'Preview your standing 3D character live as you customize hat, cloak & map',
-    lockerClose: 'Close Locker',
+    lockerTitle: 'Locker & Maps',
+    lockerClose: 'Close',
     lockerDrag: 'Drag to spin 360°',
-    lockerHats: '1. 3D Headgear & Hats',
-    lockerCloak: '2. Cloak Color',
-    lockerMap: '3. 3D Campfire Map',
-    lockerTitles: '4. Campfire Title',
-    lockerSave: 'Save & Return to Campfire',
+    lockerHats: '3D hats',
+    lockerCloak: 'Cloak',
+    lockerMap: 'Map',
+    lockerTitles: 'Title',
+    lockerSave: 'Save',
   },
 } as const;
 
@@ -127,9 +125,6 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
               <Sparkles className="w-4 h-4 text-gold-400 shrink-0" />
               <span>{L.lockerTitle}</span>
             </h2>
-            <p className="text-xs text-parchment-200">
-              {L.lockerSubtitle}
-            </p>
           </div>
           <button
             type="button"
@@ -284,10 +279,10 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold leading-snug whitespace-normal break-words">
+                        <div className="text-xs font-bold leading-snug truncate">
                           {biome.name[lang]}
                         </div>
-                        <div className="text-xs text-parchment-muted leading-snug break-words mt-0.5 line-clamp-2 sm:hidden xl:block">
+                        <div className="text-xs text-parchment-muted leading-snug truncate mt-0.5" title={BIOME_DESCRIPTIONS[bKey][lang]}>
                           {BIOME_DESCRIPTIONS[bKey][lang]}
                         </div>
                       </div>

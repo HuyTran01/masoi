@@ -10,7 +10,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
-import { BookOpen, Camera, Compass, HelpCircle, History, Music, Timer, Trophy, UserRound, View, Volume2, VolumeX } from 'lucide-react';
+import { Keyboard, BookOpen, Camera, Compass, HelpCircle, History, Music, Timer, Trophy, UserRound, View, Volume2, VolumeX } from 'lucide-react';
 
 export interface PauseModalProps {
   cameraPreset: CameraViewPreset;
@@ -295,18 +295,18 @@ export function PauseModal({
 
             <div className="space-y-3">
 
-            <p className="hidden md:flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-parchment-200 leading-snug">
-              {tr(lang, {
-                vi: 'WASD đi · Kéo chuột xoay · Shift chạy · Space nhảy · X về ghế · V/B góc nhìn · N sổ tay · H thu gọn · M âm thanh',
-                en: 'WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',
-              })
-                .split(' · ')
-                .map((k) => (
-                  <span key={k} className="whitespace-nowrap">
-                    {k}
-                  </span>
-                ))}
-            </p>
+            <details className="hidden md:block text-xs text-parchment-200 leading-snug">
+              <summary className="cursor-pointer select-none inline-flex items-center gap-1 min-h-[32px]">
+                <Keyboard className="w-3.5 h-3.5" aria-hidden />
+                {tr(lang, { vi: 'Phím tắt', en: 'Shortcuts' })}
+              </summary>
+              <p className="mt-1">
+                {tr(lang, {
+                  vi: 'WASD đi · Chuột xoay · Shift chạy · Space nhảy · X ghế · V/B góc · N sổ tay · H thu gọn · M âm thanh',
+                  en: 'WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',
+                })}
+              </p>
+            </details>
 
             {/* Phase Timers inside Pause Modal (Local AI Practice only) */}
             {gameMode !== 'online' && (
@@ -413,7 +413,7 @@ export function PauseModal({
                 data-cta
                 className="w-full min-h-[44px] py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
               >
-                {t.resumeBtn}<span className="hidden sm:inline"> [Esc / P]</span>
+                {t.resumeBtn}<span className="hidden [@media(pointer:fine)]:inline"> [Esc]</span>
               </button>
               {gameMode !== 'online' && (
                 <button
