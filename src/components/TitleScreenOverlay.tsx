@@ -257,7 +257,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // shortcut: Netlify free-tier badge (~64px, bottom-right) can't be hidden; reserve space on phones. Remove if plan upgraded or host moved.
   return (
-    <div className={`fixed inset-0 z-[45] pointer-events-none flex flex-col justify-between gap-2 p-2 ${
+    <div className={`fixed-safe z-[45] pointer-events-none flex flex-col justify-between gap-2 p-2 ${
       typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app') ? 'pb-[72px]' : ''
     } sm:p-4`}>
       {/* Top Bar: Carved-Wood Profile + Quick Utilities */}

@@ -54,7 +54,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
       <div
         className={`grid ${
           compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-1 sm:grid-cols-2 gap-2'
-        } max-h-[40vh] overflow-y-auto pr-1 pb-2`}
+        } max-h-[40dvh] overflow-y-auto pr-1 pb-2`}
       >
         {entries.map((player, idx) => {
           const role = ROLES[player.roleId];

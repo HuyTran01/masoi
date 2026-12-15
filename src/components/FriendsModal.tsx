@@ -322,7 +322,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 pointer-events-auto"
       style={{ backgroundColor: 'rgba(5, 8, 16, 0.88)' }}
     >
-      <div className="w-full max-w-xl bg-[#0c1220] border-2 border-amber-500/60 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-xl bg-[#0c1220] border-2 border-amber-500/60 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 bg-[#11192b] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

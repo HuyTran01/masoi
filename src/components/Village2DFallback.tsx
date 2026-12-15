@@ -255,7 +255,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
           </button>
 
           {!isBlindfolded && (
-            <div className="w-full grid grid-cols-2 gap-2 max-h-[54vh] overflow-y-auto pr-0.5">
+            <div className="w-full grid grid-cols-2 gap-2 max-h-[54dvh] overflow-y-auto pr-0.5">
               {players.map((p, idx) => {
                 const isMe = p.id === userPlayerId;
                 const isMayor = Boolean(mayorId && p.id === mayorId && p.isAlive);

@@ -2724,7 +2724,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(5, 8, 17, 0.92)' }}
         >
-          <div className="w-full max-w-2xl bg-[#0f172a] border-2 border-amber-500/60 rounded-2xl p-6 text-center space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-2xl bg-[#0f172a] border-2 border-amber-500/60 rounded-2xl p-6 text-center space-y-4 max-h-[90dvh] overflow-y-auto">
             <h3 className="text-xl font-extrabold text-amber-200">
               {gameResult.winner === 'draw'
                 ? `🤝 ${ut.winDraw}`

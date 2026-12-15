@@ -826,7 +826,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       style={{ backgroundColor: 'rgba(4, 7, 15, 0.9)' }}
       data-testid="room-lobby-modal"
     >
-      <div className="w-full max-w-2xl bg-[#0b1120] border-2 border-amber-500/60 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-2xl bg-[#0b1120] border-2 border-amber-500/60 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-3.5 max-h-[92dvh] overflow-y-auto">
         {/* Header (sticky so Close × stays reachable on 390×844 mobile) */}
         <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 bg-[#0b1120]/95 backdrop-blur-sm flex items-center justify-between border-b border-slate-800 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

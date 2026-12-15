@@ -51,7 +51,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       }}
     >
       <div
-        className={`w-full max-w-lg max-h-[88vh] flex flex-col rounded-3xl agrou-wood-panel p-4 sm:p-6 gap-3 ${
+        className={`w-full max-w-lg max-h-[88dvh] flex flex-col rounded-3xl agrou-wood-panel p-4 sm:p-6 gap-3 ${
           isDawn
             ? hasVictims
               ? '!border-2 !border-[#dc4c3e]'

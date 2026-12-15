@@ -241,3 +241,12 @@ export interface PublicRoleClaim {
   targetId?: string;
   checkResult?: 'wolf' | 'good';
 }
+
+export type DrawerTool =
+  | 'none'
+  | 'chat'
+  | 'gm'
+  | 'cards'
+  | 'leaderboard'
+  | 'history'
+  | 'encyclopedia';
