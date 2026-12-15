@@ -1661,3 +1661,38 @@ test('Presence: broadcasts and /api/presence carry no username and hide private 
   assert.equal(rec!.roomCode, undefined);
   core.closeAll();
 });
+
+test('Presence: guest usr_* identifies over WS without room:join, counts online, drops on close; acc_* without token is refused; hibernation rehydrate restores count', async () => {
+  const count = async (c: ReturnType<typeof createRealtimeCore>) =>
+    ((await (await c.apiRouter.handleRequest(new Request('http://x/api/presence'))).json()) as { totalOnlineCount: number })
+      .totalOnlineCount;
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const g = makeMockSocket();
+  let att = null as import('./realtimeCore.ts').PersistedSocketAttachment | null;
+  g.sock.onAttachmentChange = (a) => { att = a; };
+  const h = core.onConnection(g.sock, '5.5.5.1');
+  const ident = { type: 'presence:identify', user: { userId: 'usr_guest1', displayName: 'G', avatar: '🐺' } };
+  await h.onMessage(JSON.stringify(ident));
+  assert.equal(await count(core), 1);
+  // Identical re-identify must not fan out another presence:update.
+  const watcher = makeMockSocket();
+  core.onConnection(watcher.sock, '5.5.5.9');
+  await h.onMessage(JSON.stringify(ident));
+  assert.equal(watcher.sent.filter((x) => x.type === 'presence:update').length, 0);
+  // acc_* needs a valid token
+  const a = makeMockSocket();
+  const ha = core.onConnection(a.sock, '5.5.5.2');
+  await ha.onMessage(JSON.stringify({ type: 'presence:identify', user: { userId: 'acc_fake', displayName: 'A', avatar: '🐺' } }));
+  await ha.onMessage(JSON.stringify({ type: 'presence:identify', authToken: 'bad.token', user: { userId: 'acc_fake', displayName: 'A', avatar: '🐺' } }));
+  assert.equal(await count(core), 1);
+  // Hibernation: a fresh core rebuilt from the saved attachment keeps the guest counted
+  const core2 = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core2.ready;
+  core2.rehydrateSocket(makeMockSocket().sock, structuredClone(att!));
+  assert.equal(await count(core2), 1);
+  h.onClose?.();
+  assert.equal(await count(core), 0);
+  core.closeAll();
+  core2.closeAll();
+});

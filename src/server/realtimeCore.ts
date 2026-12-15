@@ -551,6 +551,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       userSockets.set(user.userId, set);
     }
     set.add(ws);
+    const prev = alreadyBoundSameUser ? presenceTracker.getPresence(user.userId) : null;
+    const unchanged =
+      !!prev &&
+      prev.status === (user.status ?? prev.status) &&
+      prev.roomCode === user.roomCode &&
+      prev.displayName === user.displayName &&
+      prev.avatar === user.avatar;
+    // Re-identify with identical data (reconnect/effect re-run) must not fan out to every socket.
+    if (unchanged) return;
     const updated = alreadyBoundSameUser
       ? presenceTracker.updateUserStatus(user.userId, {
           displayName: user.displayName,
@@ -1941,10 +1950,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           return;
         }
 
-        if (socketMeta.get(ws)?.userId !== uid) {
-          // Guests have no token: only trust a guest id the socket already proved via room:join + playerSecret.
-          return;
-        }
+        // Guests have no token: accept a client-generated usr_* id (presence only, grants nothing),
+        // or a guest id the socket already proved via room:join + playerSecret.
+        if (!uid.startsWith('usr_') && socketMeta.get(ws)?.userId !== uid) return;
         bindSocketPresence(ws, presencePayload);
         return;
       }
