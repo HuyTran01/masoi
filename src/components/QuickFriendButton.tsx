@@ -73,6 +73,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
   return (
     <span
       role="button"
+      data-compact-touch
       tabIndex={0}
       data-testid={`quick-friend-${targetId}`}
       data-state={incoming ? 'incoming' : outgoing ? 'sent' : 'none'}
@@ -84,7 +85,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`w-[18px] h-[18px] rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+      className={`w-[18px] h-[18px] min-w-[18px] min-h-[18px] aspect-square self-center rounded-full border flex items-center justify-center shrink-0 transition-colors ${
         outgoing
           ? 'bg-slate-800/90 border-slate-500/60 text-slate-300 opacity-70 cursor-default'
           : incoming
