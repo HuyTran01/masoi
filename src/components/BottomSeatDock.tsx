@@ -14,6 +14,7 @@ import { BookMarked, ChevronDown, ChevronUp, ChevronsLeft, ChevronsRight, Crossh
 import { RoleEmblem } from './icons/RoleEmblems';
 
 export interface BottomSeatDockProps {
+  renderQuickFriend?: (userId: string) => React.ReactNode;
   activeDrawer: DrawerTool;
   activePropTool: PropType | null;
   activeSpeakers: string[];
@@ -66,6 +67,7 @@ export function BottomSeatDock({
   activePropTool,
   activeSpeakers,
   activeToolPopover,
+  renderQuickFriend,
   cupidLovers,
   currentNightStep,
   doppelgangerTargetId,
@@ -422,6 +424,10 @@ export function BottomSeatDock({
                             >
                               <Crown className="w-2.5 h-2.5" />
                             </span>
+                          )}
+                          {/* Quick add-friend (Online, real players only; hidden when it would collide with the mayor+votes badge) */}
+                          {renderQuickFriend && gameMode === 'online' && !p.isBot && p.id !== me.id && !(isMayorSeat && vCount > 0) && (
+                            <span className="absolute -bottom-1 -right-1.5 z-10">{renderQuickFriend(p.id)}</span>
                           )}
                           {/* Micro Status Badge */}
                           {microStatusNode && (

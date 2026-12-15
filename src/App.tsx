@@ -107,6 +107,7 @@ import type {
 import type { OnlinePlayerMatchView } from './server/onlineMatchEngine';
 import type { GMDeckMode } from './server/gmRooms';
 import type { SocialOverviewResponse } from './server/socialStore';
+import QuickFriendButton from './components/QuickFriendButton';
 import {
   Player,
   RoleId,
@@ -1778,6 +1779,25 @@ export default function App() {
       prev?.tone === 'closed' && prev.text === text ? prev : { tone: 'closed', text }
     );
   }, []);
+
+  const renderQuickFriend = useCallback(
+    (userId: string) => (
+      <QuickFriendButton
+        targetId={userId}
+        ctx={{
+          overview: friendsOverview,
+          currentUser,
+          authToken,
+          lang,
+          onChanged: refreshFriendsOverview,
+          onNotice: (text) => {
+            setRoomStatusNotice({ tone: 'host', text });
+          },
+        }}
+      />
+    ),
+    [friendsOverview, currentUser, authToken, lang, refreshFriendsOverview]
+  );
 
   // Identify live presence to server via WS + periodic HTTP heartbeat fallback
   useEffect(() => {
@@ -6575,7 +6595,7 @@ export default function App() {
 
           {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
-        <BottomSeatDock activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
+        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
           )}
         </div>
       )}
@@ -6603,6 +6623,7 @@ export default function App() {
         initialMode={lobbyModalState.mode}
         initialJoinCode={lobbyJoinCode}
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
+        renderQuickFriend={renderQuickFriend}
         onLiveRoomCodeChange={setLobbyRoomCode}
         onInviteFriend={(friendId, code) =>
           realtimeClient.sendFriendInvite(friendId, code, {

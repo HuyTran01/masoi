@@ -59,6 +59,7 @@ interface RoomLobbyModalProps {
   initialMode: 'online' | 'gm';
   initialJoinCode?: string | null;
   onlineFriends?: FriendWithPresence[];
+  renderQuickFriend?: (userId: string) => React.ReactNode;
   onInviteFriend?: (friendUserId: string, roomCode: string) => void;
   /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
   onLiveRoomCodeChange?: (code: string | null) => void;
@@ -180,6 +181,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   initialMode,
   initialJoinCode = null,
   onlineFriends = [],
+  renderQuickFriend,
   onInviteFriend,
   onLiveRoomCodeChange,
   currentUser,
@@ -1300,6 +1302,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               <span className="truncate text-xs">{t.emptySeat}</span>
                             )}
                           </div>
+
+                          {peer && !peer.isBot && !isSelf && renderQuickFriend?.(peer.id)}
 
                           {peer && isHost && !peer.isHost && (
                             <button
