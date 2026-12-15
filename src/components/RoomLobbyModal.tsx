@@ -31,6 +31,7 @@ import {
   Crown,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
+import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG, WOLF_PACK_BONUS_SEC } from '../game/autoGM';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
@@ -63,6 +64,10 @@ interface RoomLobbyModalProps {
   onInviteFriend?: (friendUserId: string, roomCode: string) => void;
   /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
   onLiveRoomCodeChange?: (code: string | null) => void;
+  /** Host's own Title-screen map: used only when CREATING a room; the room's map then wins for everyone. */
+  mapBiome?: AgrouMapBiome;
+  /** Reports the joined room's server-side map so the 3D scene matches the host. */
+  onRoomBiomeChange?: (biome: AgrouMapBiome) => void;
   currentUser: { id: string; name: string; avatar: string; elo: number };
   villageSize: number;
   preferredRole: RoleId | 'random';
@@ -184,6 +189,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   renderQuickFriend,
   onInviteFriend,
   onLiveRoomCodeChange,
+  mapBiome,
+  onRoomBiomeChange,
   currentUser,
   villageSize,
   timerConfig = DEFAULT_TIMER_CONFIG,
@@ -231,6 +238,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     return () => onLiveRoomCodeChange?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveWaitingCode]);
+  const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'forest';
+  useEffect(() => {
+    if (liveRoom) onRoomBiomeChange?.(liveBiome);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveRoom?.code, liveBiome]);
   const preservedCodesRef = useRef<{ online: string; gm: string }>({
     online: initialMode === 'online' ? createdRoomId : generateRoomCode('ONL-'),
     gm: initialMode === 'gm' ? createdRoomId : generateRoomCode('GM-'),
@@ -541,6 +553,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         elo: currentUser.elo,
       },
       villageSize,
+      mapBiome,
       timerConfig,
       createIfMissing: true,
       authToken: getStoredAuthToken(),
@@ -673,6 +686,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         elo: currentUser.elo,
       },
       villageSize,
+      mapBiome,
       timerConfig,
       createIfMissing: true,
       authToken: getStoredAuthToken(),
@@ -1362,6 +1376,27 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
             {liveRoom && (
               <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-2">
+              <div data-testid="room-map-picker" className="mb-3 space-y-1.5">
+                <div className="text-xs font-bold text-parchment-100">{lang === 'vi' ? 'Bản đồ' : 'Map'}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_MAP_BIOMES.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      aria-pressed={liveBiome === b}
+                      disabled={!isHost}
+                      data-testid={`room-map-${b}`}
+                      data-compact-touch
+                      onClick={() => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { mapBiome: b })}
+                      className={`px-2 py-1 rounded-lg border text-xs font-semibold cursor-pointer disabled:cursor-default ${
+                        liveBiome === b ? 'bg-wood-800 border-gold-400 text-parchment-100' : 'bg-wood-950 border-wood-border text-parchment-muted opacity-70'
+                      }`}
+                    >
+                      {AGROU_BIOMES[b].icon} {AGROU_BIOMES[b].name[lang]}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <RolePoolPicker
                 value={liveRoom.rolePool}
                 disabled={!isHost}

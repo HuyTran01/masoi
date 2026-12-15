@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
+import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import {
   applyHostAdvancePhase,
   applyOnlineDayReady,
@@ -108,6 +109,8 @@ export interface RealtimeRoomState {
   matchRoles?: Record<string, RoleId>;
   /** Roles the random dealer may use (undefined = all). Host-set in the waiting lobby. */
   rolePool?: RoleId[];
+  /** Host-chosen map; the single source of truth for every client in the room (undefined = forest). */
+  mapBiome?: AgrouMapBiome;
   version?: number;
   lastHostChange?: HostChangeInfo;
   /** Last host action in the waiting lobby; drives AFK host transfer. */
@@ -713,6 +716,7 @@ export class RealtimeRoomManager {
     user: { id: string; name: string; avatar: string; elo: number; lang?: Language },
     options?: {
       villageSize?: number;
+      mapBiome?: unknown;
       timerConfig?: Partial<RealtimeTimerConfig>;
       createIfMissing?: boolean;
       lang?: Language;
@@ -743,6 +747,7 @@ export class RealtimeRoomManager {
         hostId: user.id,
         villageSize,
         timerConfig,
+        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'forest',
         status: 'waiting',
         participants: [
           {
@@ -998,7 +1003,7 @@ export class RealtimeRoomManager {
   updateConfig(
     rawCode: string,
     requesterId: string,
-    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: unknown }
+    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: unknown; mapBiome?: unknown }
   ): { ok: true; room: RealtimeRoomState } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -1012,6 +1017,7 @@ export class RealtimeRoomManager {
         error: 'Không thể thay đổi hoặc bắt đầu lại khi ván đấu đang diễn ra.',
       };
     }
+    if (isValidMapBiome(config.mapBiome)) room.mapBiome = config.mapBiome;
     if ('rolePool' in config) room.rolePool = sanitizeRolePool(config.rolePool);
     if (typeof config.villageSize === 'number') {
       const humanCount = room.participants.filter((p) => !p.isBot).length;

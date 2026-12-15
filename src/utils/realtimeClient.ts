@@ -14,6 +14,7 @@ import type {
   OnlinePlayerMatchView,
 } from '../server/onlineMatchEngine';
 import type { Language, RoleId } from '../types/game';
+import type { AgrouMapBiome } from '../game/agrouMechanics';
 import type { VoiceChannelKind } from './ghostVoiceMesh';
 
 export type TransportMode = 'ws' | 'http';
@@ -93,6 +94,7 @@ interface RoomJoinParams {
   code: string;
   user: { id: string; name: string; avatar: string; elo: number };
   villageSize?: number;
+  mapBiome?: AgrouMapBiome;
   timerConfig?: Partial<RealtimeTimerConfig>;
   createIfMissing?: boolean;
   authToken?: string;
@@ -1662,7 +1664,7 @@ class WerewolfRealtimeClient {
   updateConfig(
     code: string,
     requesterId: string,
-    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: RoleId[] }
+    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: RoleId[]; mapBiome?: AgrouMapBiome }
   ) {
     this.send({ type: 'room:config', code, requesterId, config });
   }

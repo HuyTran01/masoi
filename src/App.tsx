@@ -146,6 +146,7 @@ import {
   AgrouEmoteId,
   AgrouMapBiome,
   AgrouNotebookState,
+  isValidMapBiome,
   CAMPFIRE_ABSTAIN_ID,
   PlayerNotebookNote,
   appendNotebookTimelineEvent,
@@ -504,6 +505,8 @@ export default function App() {
   // Fun Day Discussion Props (Tomatoes, Rotten Eggs, Roses, Water) & Agrou 3D Emotes
   const [activePropTool, setActivePropTool] = useState<PropType | null>(null);
   const [thrownProps, setThrownProps] = useState<ThrownPropEvent[]>([]);
+  // Online: the room's server-side map wins over this device's Title-screen pick (host and guests must see the same map).
+  const [roomBiome, setRoomBiome] = useState<AgrouMapBiome | null>(null);
   const [avatarConfig, setAvatarConfig] = useState<AgrouAvatarConfig>(() =>
     loadAgrouAvatarConfig()
   );
@@ -1321,9 +1324,11 @@ export default function App() {
   }, [shellState, phase]);
 
   // Sync spatial biome audio soundscape whenever mapBiome changes (Title, Locker, live matches)
+  const activeBiome: AgrouMapBiome =
+    gameMode === 'online' && shellState !== 'title' && roomBiome ? roomBiome : avatarConfig.mapBiome;
   useEffect(() => {
-    sound.setBiome(avatarConfig.mapBiome);
-  }, [avatarConfig.mapBiome]);
+    sound.setBiome(activeBiome);
+  }, [activeBiome]);
 
   // Check URL query parameters on mount (?gm=GM-XXXX, ?gmroom=GM-XXXX, or ?room=GM-XXXX opens standalone GM Player Card view)
   useEffect(() => {
@@ -5220,6 +5225,7 @@ export default function App() {
           applyOnlineMatchView(evt.view, evt.serverNow);
         }
       } else if (evt.type === 'room:match_started' && targetCode && evt.room.code === targetCode) {
+        setRoomBiome(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest');
         if (isOnlineSessionActive) {
           // Rematch started by Host while players are on Game Over / Playing
           remotePlayerPosesRef.current = {};
@@ -5227,6 +5233,7 @@ export default function App() {
           setShellState('playing');
         }
       } else if (evt.type === 'room:state' && targetCode && evt.room.code === targetCode) {
+        setRoomBiome(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest');
         if (isOnlineSessionActive) {
           mergeOnlineChatMessages(evt.room.chatMessages);
           setPlayers((prev) =>
@@ -5920,7 +5927,7 @@ export default function App() {
         ghostVerticalRate={ghostVerticalRate}
         jumpTriggerSeq={jumpTriggerSeq}
         returnToSeatSeq={returnToSeatSeq}
-        mapBiome={avatarConfig.mapBiome}
+        mapBiome={activeBiome}
         mayorId={shellState === 'title' ? null : mayorId}
         emoteEvents={emoteEvents}
         deathCinematic={nightDeathCinematic}
@@ -6606,6 +6613,8 @@ export default function App() {
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
         renderQuickFriend={renderQuickFriend}
         onLiveRoomCodeChange={setLobbyRoomCode}
+        mapBiome={avatarConfig.mapBiome}
+        onRoomBiomeChange={setRoomBiome}
         onInviteFriend={(friendId, code) =>
           realtimeClient.sendFriendInvite(friendId, code, {
             name: currentUser.name,

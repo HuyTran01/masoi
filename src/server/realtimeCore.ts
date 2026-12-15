@@ -2132,6 +2132,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               },
               {
                 villageSize: typeof msg.villageSize === 'number' ? msg.villageSize : undefined,
+                mapBiome: msg.mapBiome,
                 timerConfig:
                   msg.timerConfig && typeof msg.timerConfig === 'object'
                     ? (msg.timerConfig as {
@@ -2281,6 +2282,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               villageSize?: number;
               timerConfig?: { nightActionSec?: number; dayDiscussSec?: number; dayVoteSec?: number };
               rolePool?: unknown;
+              mapBiome?: unknown;
             };
             const res = roomManager.updateConfig(code, meta.userId!, config);
             if (!res.ok) {

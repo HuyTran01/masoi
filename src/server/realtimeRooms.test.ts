@@ -707,3 +707,31 @@ test('C-4/H-4 mid-match mutations rejected, H-3 voluntary leave excluded from co
   assert.equal(mgr.getPlayerPose('GUARD-1', 'p1', tCur + 10), null, 'U-1: living pose cleared on beginNewNight');
   assert.ok(mgr.getPlayerPose('GUARD-1', 'p4', tCur + 10), 'Ghost pose preserved across night transition');
 });
+
+test('room map is host-owned: stored on create, ignored from guests, broadcast to every viewer and kept through match start', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('MAP-1', { id: 'host', name: 'Host', avatar: '🐺', elo: 1500 }, { villageSize: 4, mapBiome: 'hoi_an' });
+  // Guest brings its own (different) Title-screen map; the room's map must win.
+  mgr.createOrJoinRoom('MAP-1', { id: 'g1', name: 'G1', avatar: '🛡️', elo: 1500 }, { mapBiome: 'ha_long' });
+  assert.equal(mgr.getRoom('MAP-1')?.mapBiome, 'hoi_an');
+  assert.equal(mgr.getSanitizedRoomForUser('MAP-1', 'g1')?.mapBiome, 'hoi_an');
+
+  assert.equal(mgr.updateConfig('MAP-1', 'g1', { mapBiome: 'cau_vang' }).ok, false);
+  assert.equal(mgr.getRoom('MAP-1')?.mapBiome, 'hoi_an');
+  mgr.updateConfig('MAP-1', 'host', { mapBiome: 'nope' });
+  assert.equal(mgr.getRoom('MAP-1')?.mapBiome, 'hoi_an');
+  mgr.updateConfig('MAP-1', 'host', { mapBiome: 'cau_vang' });
+  assert.equal(mgr.getSanitizedRoomForUser('MAP-1', 'host')?.mapBiome, 'cau_vang');
+
+  mgr.fillBots('MAP-1', 'host');
+  assert.equal(mgr.startMatch('MAP-1', 'host').ok, true);
+  const guestView = mgr.getSanitizedRoomForUser('MAP-1', 'g1')!;
+  assert.equal(guestView.mapBiome, 'cau_vang');
+  assert.equal(mgr.updateConfig('MAP-1', 'host', { mapBiome: 'ha_long' }).ok, false);
+});
+
+test('rooms default to forest and reject invalid create-time maps', () => {
+  const mgr = new RealtimeRoomManager();
+  assert.equal(mgr.createOrJoinRoom('MAP-2', { id: 'h', name: 'H', avatar: '🐺', elo: 1500 }, { mapBiome: 'bogus' }).ok, true);
+  assert.equal(mgr.getRoom('MAP-2')?.mapBiome, 'forest');
+});

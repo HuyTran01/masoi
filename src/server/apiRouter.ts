@@ -1469,6 +1469,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           },
           {
             villageSize: typeof body.villageSize === 'number' ? body.villageSize : undefined,
+            mapBiome: body.mapBiome,
             timerConfig:
               body.timerConfig && typeof body.timerConfig === 'object'
                 ? (body.timerConfig as {
@@ -1748,6 +1749,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             villageSize?: number;
             timerConfig?: { nightActionSec?: number; dayDiscussSec?: number; dayVoteSec?: number };
             rolePool?: unknown;
+            mapBiome?: unknown;
           };
           const res = mgr.updateConfig(code, userId, cfg);
           if (!res.ok) return jsonResponse(res, 400);
