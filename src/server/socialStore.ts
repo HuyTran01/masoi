@@ -132,6 +132,12 @@ export function redactPresence(rec: PresenceRecord, publicRoomCodes: ReadonlySet
   return rest;
 }
 
+/** Strips login handles from a friend request before it leaves the server (usernames stay in storage for accept). */
+export function toPublicFriendRequest(r: FriendRequestRecord): FriendRequestRecord {
+  const { senderUsername: _s, receiverUsername: _r, ...rest } = r;
+  return rest;
+}
+
 export class PresenceTracker {
   private entries = new Map<
     string,
@@ -654,8 +660,8 @@ export async function getSocialOverview(
 
   return {
     friends,
-    incomingRequests,
-    outgoingRequests,
+    incomingRequests: incomingRequests.map(toPublicFriendRequest),
+    outgoingRequests: outgoingRequests.map(toPublicFriendRequest),
     onlinePlayers,
     onlineFriendCount,
     totalOnlineCount: onlinePlayers.length,

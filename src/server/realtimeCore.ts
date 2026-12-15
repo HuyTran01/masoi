@@ -942,10 +942,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function listAllOpenRooms(): OpenRoomSummary[] {
+    // Public lobby list: running matches (including those from the Hub directory) stay hidden.
     return mergeOpenRoomSummaries(
       roomManager.listOpenRooms(),
       opts.extraOpenRoomsProvider?.() ?? []
-    );
+    ).filter((r) => r.status === 'waiting');
   }
 
   // Each directory sync is a cross-DO RPC + SQLite write on the Hub: skip it when the summary did not change.

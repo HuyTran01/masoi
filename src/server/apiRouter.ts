@@ -49,6 +49,7 @@ import {
   respondToFriendRequest,
   searchSocialPlayers,
   sendFriendRequest,
+  toPublicFriendRequest,
 } from './socialStore.ts';
 import {
   GMRoomManager,
@@ -1025,7 +1026,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         type: 'friend:updated',
         reason: res.status === 'accepted' ? 'accepted' : 'request_received',
       });
-      return jsonResponse(res);
+      return jsonResponse({ ...res, request: toPublicFriendRequest(res.request) });
     }
 
     if (method === 'POST' && pathname === '/api/social/friends/respond') {
@@ -1057,7 +1058,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         type: 'friend:updated',
         reason: decision,
       });
-      return jsonResponse(res);
+      return jsonResponse({ ...res, request: toPublicFriendRequest(res.request) });
     }
 
     if (method === 'POST' && pathname === '/api/social/friends/remove') {
@@ -1378,7 +1379,8 @@ export function createApiRouter(options: ApiRouterOptions) {
 
     // 4. Online Rooms API (HTTP dual-transport & serverless match state)
     if (method === 'GET' && pathname === '/api/rooms') {
-      const rooms = await listOnlineRoomSummaries();
+      // Public list: only joinable lobbies; running matches (in_match) stay hidden (persisted snapshots included).
+      const rooms = (await listOnlineRoomSummaries()).filter((r) => r.status === 'waiting');
       return jsonResponse({ ok: true, rooms });
     }
 

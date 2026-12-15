@@ -492,6 +492,9 @@ export default function App() {
     mode: 'online' | 'gm';
   }>(() => ({ isOpen: Boolean(readActiveOnlineRoomCode()), mode: 'online' }));
 
+  // Code of the Online lobby the user currently sits in (reported by RoomLobbyModal), advertised so friends can join.
+  const [lobbyRoomCode, setLobbyRoomCode] = useState<string | null>(null);
+
   // Interactive Spotlight Onboarding Guide ("Guild hướng dẫn")
   const [showOnboardingTour, setShowOnboardingTour] = useState<boolean>(false);
 
@@ -845,6 +848,10 @@ export default function App() {
   );
   const [seerInspectResult, setSeerInspectResult] = useState<string | null>(null);
   const [showMyRoleModal, setShowMyRoleModal] = useState<boolean>(false);
+  // The role-card modal must not cover the game_over result screen (Solo and Online).
+  useEffect(() => {
+    if (phase === 'game_over') setShowMyRoleModal(false);
+  }, [phase]);
 
   // Automated Game Master ("Quản Trò Máy") Sequential Night & Rule State
   const [nightStepIndex, setNightStepIndex] = useState<number>(
@@ -1790,6 +1797,8 @@ export default function App() {
       gameMode === 'online' &&
       (shellState === 'playing' || shellState === 'paused' || shellState === 'gameover')
         ? activeOnlineRoomCodeRef.current || roomId
+        : status === 'in_lobby'
+        ? lobbyRoomCode ?? undefined
         : undefined;
 
     const identity = {
@@ -1860,6 +1869,7 @@ export default function App() {
     roomId,
     lobbyModalState.isOpen,
     lobbyModalState.mode,
+    lobbyRoomCode,
     authToken,
     refreshFriendsOverview,
   ]);
@@ -7855,6 +7865,7 @@ export default function App() {
         initialMode={lobbyModalState.mode}
         initialJoinCode={lobbyJoinCode}
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
+        onLiveRoomCodeChange={setLobbyRoomCode}
         onInviteFriend={(friendId, code) =>
           realtimeClient.sendFriendInvite(friendId, code, {
             name: currentUser.name,

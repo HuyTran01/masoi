@@ -845,3 +845,81 @@ test('GET /state with unconfirmed night shard returns unchanged on second poll (
   const savedAfter = await store.getJSON<{ room: { version: number } }>('rooms/NET-SHARD/state');
   assert.equal(savedAfter?.room.version, savedBeforePoll?.room.version);
 });
+
+test('Public/social privacy: /api/rooms hides in_match, friend requests hide logins, friends see lobby roomCode, strangers do not see in_match roomCode', async () => {
+  resetNetlifyApiTestStore();
+  const reg = async (username: string) => {
+    const r = await (
+      await netlifyApiHandler(
+        req('/api/accounts/register', { body: { username, password: 'password123', displayName: `Dn${username.length}`, avatar: '🐺', region: 'VN' } })
+      )
+    ).json();
+    return { id: r.account.id as string, auth: { authorization: `Bearer ${r.token}` } };
+  };
+  const a = await reg('login_alice');
+  const b = await reg('login_bob');
+  const c = await reg('login_carol');
+
+  // Friend request: neither the response nor either overview may carry login handles.
+  const fr = await (
+    await netlifyApiHandler(
+      req('/api/social/friends/request', {
+        headers: a.auth,
+        body: { userId: a.id, sender: { userId: a.id, displayName: 'Dn11', avatar: '🐺', username: 'login_alice' }, targetUserId: b.id },
+      })
+    )
+  ).json();
+  assert.equal(fr.ok, true);
+  assert.equal(fr.status, 'pending');
+  const overview = async (u: { id: string; auth: Record<string, string> }) =>
+    (await (await netlifyApiHandler(req(`/api/social/overview?userId=${u.id}`, { headers: u.auth }))).json()) as {
+      friends: { roomCode?: string }[];
+      incomingRequests: { id: string }[];
+      outgoingRequests: unknown[];
+    };
+  const bobPending = await overview(b);
+  const alicePending = await overview(a);
+  assert.equal(bobPending.incomingRequests.length, 1);
+  assert.equal(alicePending.outgoingRequests.length, 1);
+  for (const blob of [fr, bobPending, alicePending]) {
+    assert.doesNotMatch(JSON.stringify(blob), /login_alice|login_bob|Username/);
+  }
+
+  // Accept, then bob waits in an Online lobby: friend alice sees the roomCode, stranger carol does not (private in_match).
+  const acc = await netlifyApiHandler(
+    req('/api/social/friends/respond', { headers: b.auth, body: { userId: b.id, requestId: bobPending.incomingRequests[0].id, decision: 'accept' } })
+  );
+  assert.equal(acc.status, 200);
+  assert.doesNotMatch(JSON.stringify(await acc.json()), /"(sender|receiver)Username"/);
+
+  const join = (code: string, id: string) =>
+    netlifyApiHandler(req(`/api/rooms/${code}/join`, { body: { user: { id, name: id, avatar: '🐺', elo: 1500 }, villageSize: 6 } }));
+  const hb = (user: { id: string; auth: Record<string, string> }, status: string, roomCode: string) =>
+    netlifyApiHandler(
+      req('/api/presence/heartbeat', { headers: user.auth, body: { userId: user.id, displayName: 'X', avatar: '🐺', status, roomCode } })
+    );
+  const hostSecret = (await (await join('PRV-WAIT', 'u_wait_host')).json()).playerSecret as string;
+  assert.ok(hostSecret);
+  await hb(b, 'in_lobby', 'PRV-WAIT');
+  assert.equal((await overview(a)).friends[0].roomCode, 'PRV-WAIT');
+
+  // Running match: hidden from /api/rooms and from the anonymous /api/presence.
+  const j = await (await join('PRV-PLAY', 'u_play_host')).json();
+  await netlifyApiHandler(
+    req('/api/rooms/PRV-PLAY/action', { headers: { 'x-room-player-secret': j.playerSecret }, body: { userId: 'u_play_host', action: 'fill_bots' } })
+  );
+  const st = await netlifyApiHandler(
+    req('/api/rooms/PRV-PLAY/action', { headers: { 'x-room-player-secret': j.playerSecret }, body: { userId: 'u_play_host', action: 'start' } })
+  );
+  assert.equal((await st.json()).room.status, 'in_match');
+  const codes = ((await (await netlifyApiHandler(req('/api/rooms'))).json()).rooms as { code: string }[]).map((r) => r.code);
+  assert.ok(codes.includes('PRV-WAIT'), 'waiting lobby stays listed');
+  assert.ok(!codes.includes('PRV-PLAY'), 'in_match room must not be listed');
+
+  await hb(c, 'in_match', 'PRV-PLAY');
+  const pres = await (await netlifyApiHandler(req('/api/presence'))).json();
+  const carol = (pres.online as { userId: string; roomCode?: string }[]).find((p) => p.userId === c.id);
+  assert.ok(carol);
+  assert.equal(carol.roomCode, undefined);
+  assert.doesNotMatch(JSON.stringify(pres), /login_|"username"/);
+});

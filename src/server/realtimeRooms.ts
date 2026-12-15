@@ -702,7 +702,8 @@ export class RealtimeRoomManager {
     const summaries: OpenRoomSummary[] = [];
     for (const code of this.rooms.keys()) {
       const s = this.getOpenRoomSummary(code);
-      if (s) summaries.push(s);
+      // Public list: only joinable lobbies; running matches stay hidden.
+      if (s && s.status === 'waiting') summaries.push(s);
     }
     return mergeOpenRoomSummaries(summaries);
   }

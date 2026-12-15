@@ -52,6 +52,8 @@ interface RoomLobbyModalProps {
   initialJoinCode?: string | null;
   onlineFriends?: FriendWithPresence[];
   onInviteFriend?: (friendUserId: string, roomCode: string) => void;
+  /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
+  onLiveRoomCodeChange?: (code: string | null) => void;
   currentUser: { id: string; name: string; avatar: string; elo: number };
   villageSize: number;
   preferredRole: RoleId | 'random';
@@ -171,6 +173,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   initialJoinCode = null,
   onlineFriends = [],
   onInviteFriend,
+  onLiveRoomCodeChange,
   currentUser,
   villageSize,
   timerConfig = DEFAULT_TIMER_CONFIG,
@@ -211,6 +214,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   modeTabRef.current = modeTab;
   const liveRoomRef = useRef<RealtimeRoomState | null>(null);
   liveRoomRef.current = liveRoom;
+  const liveWaitingCode = liveRoom && liveRoom.status === 'waiting' ? liveRoom.code : null;
+  useEffect(() => {
+    onLiveRoomCodeChange?.(liveWaitingCode);
+    return () => onLiveRoomCodeChange?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveWaitingCode]);
   const preservedCodesRef = useRef<{ online: string; gm: string }>({
     online: initialMode === 'online' ? createdRoomId : generateRoomCode('ONL-'),
     gm: initialMode === 'gm' ? createdRoomId : generateRoomCode('GM-'),
