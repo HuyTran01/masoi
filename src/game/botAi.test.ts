@@ -526,6 +526,96 @@ test('chat prompt: uses names (no P# labels), keeps GM events visible under heav
   assert.equal(sanitizeBotAiView({ ...raw, kind: 'vote' })!.replyTo, undefined);
 });
 
+async function toDay(code: string, mgr: RealtimeRoomManager, ai: ReturnType<typeof fakeAi>, roles: Record<string, RoleId>) {
+  mgr.startMatch(code, 'u_h', { now: 1_700_000_000_000, customRoles: roles });
+  const m = () => mgr.getMatchState(code)!;
+  for (let guard = 0; guard < 12 && m().phase === 'night'; guard++) {
+    await settle();
+    for (const p of ai.pending.splice(0)) p.resolve(null);
+    mgr.tickRoom(code, m().phaseEndsAt);
+  }
+  await settle();
+  assert.equal(m().phase, 'day_discussion');
+  // the random night kill may have hit the human: the reply path needs a living human speaker
+  m().players.find((p) => p.id === 'u_h')!.isAlive = true;
+  // drop the held-back scripted lines so only the reply path is under test
+  m().botDayLines = undefined;
+  ai.pending.splice(0);
+  return m;
+}
+
+test('online: a human accusing a bot gets an LLM answer from THAT bot, to that message; bots never answer bots; capped per round', async () => {
+  const { mgr, ai, bots } = newRoom('AI-REPLY');
+  const [wolf, a, b, c] = bots;
+  const roles = { u_h: 'villager', [wolf]: 'werewolf', [a]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>;
+  const m = await toDay('AI-REPLY', mgr, ai, roles);
+  const livingBots = m().players.filter((p) => p.isBot && p.isAlive).map((p) => p.id);
+  assert.ok(livingBots.length >= 2);
+  const [a2, b2] = livingBots; // the night may have killed a villager bot: talk to living ones only
+  const botName = (id: string) => mgr.getRoom('AI-REPLY')!.participants.find((p) => p.id === id)!.name.replace(' (Bot)', '');
+  const say = (text: string, id = `h_${Math.random()}`) => mgr.postChat('AI-REPLY', { id, senderId: 'u_h', senderName: 'Human', text, timestamp: Date.now() });
+
+  say(`${botName(a2)} ơi, tao nghi mày là sói, sao đêm qua mày im thế?`);
+  await settle();
+  const call = ai.pending.find((p) => p.view.kind === 'chat')!;
+  assert.ok(call, 'a chat call was made');
+  assert.equal(call.view.self.id, a2, 'the named bot answers');
+  assert.deepEqual(call.view.replyTo, { from: 'Human', text: `${botName(a2)} ơi, tao nghi mày là sói, sao đêm qua mày im thế?`, toMe: true });
+  assert.equal(call.view.lang, 'both');
+  assert.ok(call.view.players.every((p) => !p.name.includes('(Bot)')) && !call.view.self.name.includes('(Bot)'), 'the model never sees the "(Bot)" lobby suffix');
+  call.resolve({ kind: 'chat', vi: 'Tôi ngủ say cả đêm, bạn có bằng chứng gì không?', en: 'I slept all night, got any proof?' });
+  await settle();
+  const posted = mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === a2).pop()!;
+  assert.equal(posted.text, 'Tôi ngủ say cả đêm, bạn có bằng chứng gì không?');
+  assert.equal(posted.textEn, 'I slept all night, got any proof?');
+
+  // the bot's own line does not trigger another answer
+  await settle();
+  assert.equal(ai.pending.filter((p) => p.view.kind === 'chat').length, 1);
+
+  // a remark that names nobody and asks nothing is not answered
+  ai.pending.splice(0);
+  say('ok mình hiểu rồi');
+  await settle();
+  assert.equal(ai.pending.length, 0);
+
+  // a general question is answered by some living bot; the LLM failing posts nothing (no scripted filler)
+  say('Mọi người nghĩ ai là sói?');
+  await settle();
+  const q = ai.pending.find((p) => p.view.kind === 'chat')!;
+  assert.ok(q);
+  const before = mgr.getRoom('AI-REPLY')!.chatMessages.length;
+  q.resolve(null);
+  await settle();
+  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.length, before);
+
+  // cap per round
+  for (let i = 0; i < 10; i++) {
+    say(`${botName(b2)} ơi, mày nghĩ sao?`);
+    await settle();
+    for (const p of ai.pending.splice(0)) p.resolve({ kind: 'chat', vi: `Câu ${i}`, en: `Line ${i}` });
+    await settle();
+  }
+  assert.ok(mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === b2).length <= 6);
+
+  // phase moved on while the LLM was thinking: the answer is dropped
+  mgr.tickRoom('AI-REPLY', m().phaseEndsAt);
+  assert.notEqual(m().phase, 'day_discussion');
+  assert.deepEqual(ai.fallbacks.filter((f) => f.startsWith('chat')), []);
+});
+
+test('online: replies only when AI is on for online (AI off = classic bots, no calls)', async () => {
+  const { mgr, ai, bots } = newRoom('AI-OFFR');
+  const [wolf, a, b, c] = bots;
+  const m = await toDay('AI-OFFR', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  void m;
+  (ai as unknown as { peek: () => boolean }).peek = () => false;
+  const name = mgr.getRoom('AI-OFFR')!.participants.find((p) => p.id === a)!.name;
+  mgr.postChat('AI-OFFR', { id: 'h1', senderId: 'u_h', senderName: 'Human', text: `${name} ơi mày là sói à?`, timestamp: Date.now() });
+  await settle();
+  assert.equal(ai.pending.length, 0);
+});
+
 test('config reaches a running service within seconds: TTL 5s, invalidate() on a new match, no stale "off"', async () => {
   let t = 1_000_000;
   let enabled = false;

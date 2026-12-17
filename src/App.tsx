@@ -198,6 +198,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
+import { replyFrom } from './game/botAi';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -982,7 +983,7 @@ export default function App() {
   };
 
   const scheduleBotBeats = useCallback(
-    (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number) => {
+    (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }) => {
       for (const beat of beats) {
         const tid = window.setTimeout(async () => {
           botChatTimeoutsRef.current = botChatTimeoutsRef.current.filter((x) => x !== tid);
@@ -995,17 +996,18 @@ export default function App() {
           if (soloAiOn()) {
             // LLM line for this speaker; the scripted line is the fallback (error, timeout, no quota).
             const c = aiCtxRef.current;
-            const d = await askSoloAi(
-              buildSoloView('chat', {
-                lang: c.lang,
-                round: c.round,
-                bot: speakerNow,
-                players: playersRef.current,
-                messages: messagesRef.current,
-                brain: aiBrainRef.current,
-                mayorId: c.mayorId,
-              })
-            );
+            const view = buildSoloView('chat', {
+              lang: c.lang,
+              round: c.round,
+              bot: speakerNow,
+              players: playersRef.current,
+              messages: messagesRef.current,
+              brain: aiBrainRef.current,
+              mayorId: c.mayorId,
+            });
+            // The human just addressed the table: the bot must answer that message, not make small talk.
+            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speakerNow.name);
+            const d = await askSoloAi(view);
             if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
             if (d?.kind === 'chat') text = d[c.lang] ?? text;
           }
@@ -2162,9 +2164,9 @@ export default function App() {
       const replies = generateHumanChatResponses(brain, text, snapshotPlayers, round, lang);
       if (replies.length === 0) return;
 
-      scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInstanceIdRef.current);
+      scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInstanceIdRef.current, { from: me.name, text });
     },
-    [gameMode, me.isAlive, round, lang, scheduleBotBeats]
+    [gameMode, me.isAlive, me.name, round, lang, scheduleBotBeats]
   );
 
   const handleShareNotebookToChat = useCallback(() => {
@@ -2816,6 +2818,8 @@ export default function App() {
       }
       const nextMode = modeOverride || gameMode;
       setGameMode(nextMode);
+      // A new Solo match always re-reads the admin switch (never a cached answer from the title screen).
+      if (nextMode !== 'online') void refreshSoloAi(true);
       const count =
         customParticipants && customParticipants.length >= 4
           ? customParticipants.length

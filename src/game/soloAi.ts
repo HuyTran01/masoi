@@ -12,7 +12,7 @@ import { getDyingWolfVictimsForWitch } from './rules.ts';
 import type { AIMatchBrain } from './smartAI.ts';
 import type { ChatMessage, Language, NightActions, Player } from '../types/game.ts';
 
-const STATUS_TTL_MS = 60_000;
+const STATUS_TTL_MS = 15_000;
 const CALL_TIMEOUT_MS = 9_000;
 let status = { at: 0, on: false };
 let inflight: Promise<boolean> | null = null;
@@ -20,9 +20,9 @@ let inflight: Promise<boolean> | null = null;
 /** Sync read of the last known server flag (false until the first refresh answers). */
 export const soloAiOn = (): boolean => status.on;
 
-/** Asks the server whether Solo bots may use the LLM (cached 60s). Any error = off. */
-export function refreshSoloAi(): Promise<boolean> {
-  if (Date.now() - status.at < STATUS_TTL_MS) return Promise.resolve(status.on);
+/** Asks the server whether Solo bots may use the LLM (cached 15s; force = a new match, always ask). Any error = off. */
+export function refreshSoloAi(force = false): Promise<boolean> {
+  if (!force && Date.now() - status.at < STATUS_TTL_MS) return Promise.resolve(status.on);
   inflight ??= fetch('/api/ai/status', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => Boolean(j?.solo))
