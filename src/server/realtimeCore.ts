@@ -22,6 +22,9 @@ import { GMRoomManager, type StoredGMRoomSnapshot } from './gmRooms.ts';
 import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { createApiRouter } from './apiRouter.ts';
+import type { AdminEnv } from './adminApi.ts';
+import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
+import { createOnlineBotAi } from './onlineBotAi.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
@@ -132,6 +135,8 @@ export interface RealtimeCoreOptions {
   extraOpenRoomsProvider?: () => OpenRoomSummary[];
   pinnedRoomCode?: () => string | null;
   rejectDirectRoomJoin?: boolean;
+  /** Bot AI: budget source (defaults to the store; per-room DOs claim from the Hub), Workers AI binding, admin secrets. */
+  ai?: { source?: AiBudgetSource; runWorkersAi?: WorkersAiRun; adminEnv?: () => AdminEnv };
 }
 
 export interface CoreConnectionHandlers {
@@ -150,6 +155,8 @@ export interface RealtimeCoreHandle {
   tick(now?: number): Promise<void>;
   getNextAlarmAt(now?: number): number | null;
   heartbeat(): void;
+  /** Store-backed AI settings/usage (Hub RPC for per-room DOs, admin API). */
+  aiSource: LocalAiSource;
   /** urgentOnly: skip when only low-value changes (chat/props) are pending; the alarm flushes those later. */
   flushSnapshotsNow(onlyIfDirty?: boolean, urgentOnly?: boolean): Promise<boolean>;
   broadcastOpenRooms(changedCode?: string): void;
@@ -303,6 +310,17 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   });
   const gmRoomManager = new GMRoomManager();
   const presenceTracker = new PresenceTracker();
+  const aiSource = createLocalAiSource(opts.store);
+  const aiService = createAiService({ source: opts.ai?.source ?? aiSource, runWorkersAi: opts.ai?.runWorkersAi });
+  roomManager.botAi = createOnlineBotAi({
+    ai: aiService,
+    rooms: roomManager,
+    onChange(code, what) {
+      scheduleSnapshotSave(true);
+      if (what.chat) broadcastChatToRoom(code, what.chat);
+      else if (what.state) broadcastRoomState(code, 'room:state');
+    },
+  });
 
   if (opts.initialSnapshot && opts.initialSnapshot.version === 1) {
     if (Array.isArray(opts.initialSnapshot.onlineRooms)) {
@@ -1170,6 +1188,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     resolveSessionSecret: opts.sessionSecretProvider,
     applyElo: opts.applyElo,
     listExternalOpenRooms: opts.extraOpenRoomsProvider,
+    aiSource,
+    ai: aiService,
+    workersAiAvailable: Boolean(opts.ai?.runWorkersAi),
+    adminEnv: opts.ai?.adminEnv,
     hooks: {
       onRoomMutated(code, kind, extra) {
         scheduleSnapshotSave();
@@ -2722,6 +2744,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   return {
     apiRouter,
+    aiSource,
     roomManager,
     gmRoomManager,
     presenceTracker,

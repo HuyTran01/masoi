@@ -202,7 +202,16 @@ export function localizeChatMessage(m: RealtimeChatMessage, lang: Language): Rea
   return lang === 'en' && textEn ? { ...rest, text: textEn } : rest;
 }
 
+/** Hooks of the LLM bot director (onlineBotAi.ts); the manager stays free of any AI knowledge. */
+export interface BotAiHooks {
+  poke(code: string): void;
+  wantsChat(): boolean;
+  busy(code: string): boolean;
+}
+
 export class RealtimeRoomManager {
+  /** Set by the realtime core when AI bots are available; null = classic rule-based bots only. */
+  botAi: BotAiHooks | null = null;
   private rooms = new Map<string, RealtimeRoomState>();
   private matchStates = new Map<string, OnlineMatchState>();
   private playerSecrets = new Map<string, Map<string, string>>();
@@ -244,6 +253,18 @@ export class RealtimeRoomManager {
   private touchRoom(room: RealtimeRoomState, now = Date.now()) {
     room.version = (room.version ?? 0) + 1;
     room.updatedAt = Math.max(now, (room.updatedAt || 0) + 1);
+    this.botAi?.poke(room.code);
+  }
+
+  /** Live room + match + bridge for async bot-AI results; fn returns true when it changed something. */
+  withLive(rawCode: string, fn: (room: RealtimeRoomState, match: OnlineMatchState, bridge: MatchRoomBridge) => boolean): boolean {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    const match = this.matchStates.get(code);
+    if (!room || !match) return false;
+    const changed = fn(room, match, this.createBridge(room));
+    if (changed) this.touchRoom(room);
+    return changed;
   }
 
   private promoteNextHost(
@@ -343,6 +364,8 @@ export class RealtimeRoomManager {
         Boolean(room.participants.find((p) => p.id === uid)?.connected),
       isPlayerPresent: (uid: string) => room.participants.some((p) => p.id === uid),
       rng: () => this.rng(),
+      deferBotDayLines: () => Boolean(this.botAi?.wantsChat()),
+      aiBusy: () => Boolean(this.botAi?.busy(room.code)),
       clearLivingPoses: () => {
         const poseMap = this.playerPoses.get(room.code);
         if (!poseMap) return;

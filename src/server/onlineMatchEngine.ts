@@ -142,6 +142,15 @@ export interface OnlineMatchState {
   dayVotingBaseEndsAt?: number;
   dayVotes: VoteRecord[];
   dayBotVotesComputed?: boolean;
+  /** Scripted bot day lines held back while the LLM director decides whether to replace them (server-only). */
+  botDayLines?: Array<{
+    id: string;
+    senderId: string;
+    senderName: string;
+    text: string;
+    textEn?: string;
+    timestamp: number;
+  }>;
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;
@@ -207,6 +216,10 @@ export interface MatchRoomBridge {
   /** Deterministic RNG for tests (mayor succession). */
   rng?: () => number;
   clearLivingPoses?: () => void;
+  /** LLM bots: true = hold scripted bot day lines in match.botDayLines for the director (see onlineBotAi.ts). */
+  deferBotDayLines?: () => boolean;
+  /** LLM bots: true while an AI vote is still in flight, so voting is not closed early under it. */
+  aiBusy?: () => boolean;
 }
 
 /** Online ELO only counts with enough real people; 1-3 humans + bots is trivially farmable. */
@@ -575,6 +588,7 @@ export function beginNewNight(
   match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
   match.dayBotVotesComputed = false;
+  match.botDayLines = undefined;
   match.dawnAnnouncement = null;
   match.dawnAnnouncementByLang = undefined;
   if (!options?.keepDuskAnnouncement) {
@@ -889,19 +903,22 @@ function finalizeDawn(
   const botLinesEn = withSeededRandom(match.round * 7919 + now, () =>
     buildBotDayDiscussionLines(botArgs[0], botArgs[1], 'en', botSeerClue, match.round)
   );
-  botLines.forEach((line, idx) => {
+  const dayLines = botLines.map((line, idx) => {
     const en = botLinesEn[idx];
-    ctx.appendChat({
+    return {
       id: `bot_day_${match.matchId}_${match.round}_${idx}`,
       senderId: line.senderId,
       senderName: line.senderName,
       text: line.text,
       textEn: en && en.senderId === line.senderId ? en.text : undefined,
       timestamp: now + (idx + 1) * 10,
-      isSystem: false,
-      isGhost: false,
-    });
+    };
   });
+  if (ctx.deferBotDayLines?.()) {
+    match.botDayLines = dayLines;
+  } else {
+    for (const l of dayLines) ctx.appendChat({ ...l, isSystem: false, isGhost: false });
+  }
 
   const timers = toCustomTimerConfig(ctx.timerConfig);
   const dawnGraceMs = ANNOUNCEMENT_GRACE_MS + (dawnAnn.victims.length > 0 ? 5000 : 0);
@@ -1146,6 +1163,7 @@ function transitionToDayVoting(
   now: number
 ): void {
   const timers = toCustomTimerConfig(ctx.timerConfig);
+  match.botDayLines = undefined;
   match.phase = 'day_voting';
   match.phaseStartedAt = now;
   match.phaseEndsAt = now + timers.dayVoteSec * 1000;
@@ -1223,6 +1241,89 @@ function resolveDayVotingToDusk(
   return finalizeDusk(match, ctx, now);
 }
 
+// ---------- LLM bot hooks (see onlineBotAi.ts) ----------
+
+/** The current night step when only bots wake for it (humans keep full control of their own step). */
+export function getBotOnlyNightStep(match: OnlineMatchState): { step: AutoGMNightStep; actors: Player[] } | null {
+  if (match.phase !== 'night') return null;
+  const step = match.nightSchedule[match.nightStepIndex] ?? null;
+  if (!step || getLivingHumanActorsForStep(match, step).length > 0) return null;
+  const actors = getLivingBotActorsForStep(match, step);
+  return actors.length > 0 ? { step, actors } : null;
+}
+
+/**
+ * Overrides the rule-based pick of the current bot-only night step with a validated LLM decision.
+ * Returns false (and changes nothing) when the match moved on, so a late answer can never leak into a later step.
+ */
+export function applyBotAiNightDecision(
+  match: OnlineMatchState,
+  ctx: MatchRoomBridge,
+  expect: { matchId: number; round: number; stepIndex: number },
+  d: { step: NightStepKey; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null }
+): boolean {
+  if (match.matchId !== expect.matchId || match.round !== expect.round || match.nightStepIndex !== expect.stepIndex) return false;
+  const job = getBotOnlyNightStep(match);
+  if (!job || job.step.key !== d.step) return false;
+  const a = match.nightActions;
+  switch (d.step) {
+    case 'werewolf': {
+      if (!d.target) return false;
+      a.wolfTargetId = d.target;
+      if (match.wolfPupFrenzy && d.second) a.secondWolfTargetId = d.second;
+      for (const w of job.actors) {
+        match.wolfPackPicks[w.id] = { primary: a.wolfTargetId ?? undefined, secondary: a.secondWolfTargetId ?? undefined };
+      }
+      break;
+    }
+    case 'seer':
+      if (!d.target) return false;
+      a.seerTargetId = d.target;
+      break;
+    case 'bodyguard':
+      if (!d.target) return false;
+      a.guardTargetId = d.target;
+      break;
+    case 'hunter':
+      a.hunterTargetId = d.target ?? null;
+      break;
+    case 'doppelganger':
+      if (!d.target) return false;
+      a.doppelgangerTargetId = d.target;
+      break;
+    case 'cupid':
+      if (!d.lovers) return false;
+      a.cupidLovers = d.lovers;
+      break;
+    case 'witch':
+      a.witchHealTargetId = d.heal ?? undefined;
+      a.witchPoisonTargetId = d.poison ?? undefined;
+      break;
+  }
+  // Replace the cutscene recorded for the rule-based pick (ids embed the target).
+  const prefix = `nsc_${match.matchId}_r${match.round}_${d.step}_`;
+  match.nightSkillEvents = (match.nightSkillEvents ?? []).filter((e) => !e.id.startsWith(prefix));
+  recordStepSkillCutscenes(match, job.step);
+  return true;
+}
+
+/** Replaces one living bot's vote with a validated LLM vote while voting is open. */
+export function applyBotAiVote(
+  match: OnlineMatchState,
+  ctx: MatchRoomBridge,
+  expect: { matchId: number; round: number },
+  botId: string,
+  targetId: string
+): boolean {
+  if (match.phase !== 'day_voting' || match.matchId !== expect.matchId || match.round !== expect.round) return false;
+  const bot = match.players.find((p) => p.id === botId);
+  if (!bot || !bot.isBot || !bot.isAlive) return false;
+  if (targetId !== CAMPFIRE_ABSTAIN_ID && !match.players.some((p) => p.id === targetId && p.isAlive && p.id !== botId)) return false;
+  match.dayVotes = castSingleDayVote(match.dayVotes, botId, targetId);
+  syncVotesMap(match, ctx);
+  return true;
+}
+
 /**
  * Lazy deadline tick — works identically on 1s setInterval (Node) or per-request HTTP poll (Netlify).
  */
@@ -1257,6 +1358,7 @@ export function tickOnlineMatchIfDue(
     if (
       connectedLivingHumans.length > 0 &&
       connectedLivingHumans.every((h) => votedSet.has(h.id)) &&
+      !ctx.aiBusy?.() &&
       match.phaseEndsAt > now + 1500
     ) {
       match.phaseEndsAt = now + 1500;

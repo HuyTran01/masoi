@@ -23,6 +23,9 @@ import {
   verifySessionToken,
 } from './auth.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
+import { createAdminApi, type AdminEnv } from './adminApi.ts';
+import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
+import { readEnv } from './stateStore.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -111,6 +114,12 @@ export interface ApiRouterOptions {
   verifyGoogleToken?: typeof verifyGoogleIdToken;
   /** Extra open rooms held elsewhere (e.g., GlobalHub directory for per-room DOs). */
   listExternalOpenRooms?: () => OpenRoomSummary[];
+  /** Bot AI (shared with the online room engine). Defaults to a store-backed service without Workers AI. */
+  aiSource?: LocalAiSource;
+  ai?: AiService;
+  workersAiAvailable?: boolean;
+  /** Emergency admin password / recovery email (Worker secrets; Node falls back to process.env). */
+  adminEnv?: () => AdminEnv;
 }
 
 interface VoteShard {
@@ -220,6 +229,16 @@ export function createApiRouter(options: ApiRouterOptions) {
     options.rateState ?? createApiRateState();
   const getSessionSecret = () =>
     options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
+  const aiSource = options.aiSource ?? createLocalAiSource(store);
+  const admin = createAdminApi({
+    store,
+    getSessionSecret,
+    aiSource,
+    ai: options.ai ?? createAiService({ source: aiSource }),
+    workersAiAvailable: Boolean(options.workersAiAvailable),
+    verifyGoogleToken: options.verifyGoogleToken ?? verifyGoogleIdToken,
+    env: options.adminEnv ?? (() => ({ password: readEnv('ADMIN_PASSWORD'), recoveryEmail: readEnv('ADMIN_RECOVERY_EMAIL') })),
+  });
 
   async function verifyActorUserId(
     req: Request,
@@ -617,6 +636,11 @@ export function createApiRouter(options: ApiRouterOptions) {
         : undefined) ||
       'unknown';
     const now = meta?.now ?? Date.now();
+
+    if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/ai/')) {
+      const res = await admin.handle(req, pathname, method, clientIp);
+      if (res) return res;
+    }
 
     // 1. Health
     if (method === 'GET' && pathname === '/api/health') {

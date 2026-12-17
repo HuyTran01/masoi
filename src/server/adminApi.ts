@@ -1,0 +1,255 @@
+// /admin API (password + Google recovery + AI settings) and the public bot-AI endpoints.
+// Secrets rule: the admin password exists only as a scrypt hash in the store (or the ADMIN_PASSWORD secret);
+// the AI API key is write-only (see toPublicSettings).
+import crypto from 'node:crypto';
+import { hashPasswordAsync, signSessionToken, verifyPasswordAsync, verifySessionToken, extractBearerToken } from './auth.ts';
+import type { StateStore } from './stateStore.ts';
+import type { verifyGoogleIdToken } from './googleAuth.ts';
+import { sanitizeBotAiView } from '../game/botAi.ts';
+import {
+  applyAiSettingsPatch,
+  type AiService,
+  type AiSettings,
+  type LocalAiSource,
+} from './aiService.ts';
+import { ADMIN_RECOVERY_EMAIL } from '../config/admin.ts';
+
+export interface AdminEnv {
+  /** Emergency password (Cloudflare secret ADMIN_PASSWORD) that works without Google. */
+  password?: string;
+  recoveryEmail?: string;
+}
+
+const AUTH_KEY = 'admin/auth';
+const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const ADMIN_USER_ID = 'admin_root';
+const ADMIN_USERNAME = '__admin__';
+const IP_MAX_FAILS = 5;
+const IP_LOCK_MS = 15 * 60 * 1000;
+const GLOBAL_MAX_FAILS = 30;
+const GLOBAL_WINDOW_MS = 10 * 60 * 1000;
+const GLOBAL_LOCK_MS = 10 * 60 * 1000;
+const SOLO_RATE_LIMIT = 40;
+const SOLO_RATE_WINDOW_MS = 60_000;
+const MAX_BODY = 16 * 1024;
+const MIN_PASSWORD = 10;
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+
+async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await req.text();
+    if (raw.length > MAX_BODY) return null;
+    const v = raw.trim() ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Constant-time string compare (hashes both sides first so lengths never leak). */
+export function safeEqual(a: string, b: string): boolean {
+  const k = crypto.randomBytes(16);
+  const ha = crypto.createHmac('sha256', k).update(a).digest();
+  const hb = crypto.createHmac('sha256', k).update(b).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+export function maskEmail(email: string): string {
+  const [u = '', d = ''] = email.split('@');
+  return `${u.slice(0, 1)}***${u.slice(-1)}@${d}`;
+}
+
+/** What the browser may see: the key is never returned, only whether one is stored. */
+export function toPublicSettings(s: AiSettings) {
+  const { apiKey, ...rest } = s;
+  return { ...rest, apiKeySet: apiKey.length > 0 };
+}
+
+export function createAdminApi(o: {
+  store: StateStore;
+  getSessionSecret: () => Promise<string>;
+  aiSource: LocalAiSource;
+  ai: AiService;
+  /** Workers AI binding present (AI Studio / Netlify: false, so the UI can say so). */
+  workersAiAvailable: boolean;
+  verifyGoogleToken: typeof verifyGoogleIdToken;
+  env?: () => AdminEnv;
+  now?: () => number;
+}) {
+  const now = o.now ?? Date.now;
+  const env = () => o.env?.() ?? {};
+  const recoveryEmail = () => (env().recoveryEmail || ADMIN_RECOVERY_EMAIL).trim().toLowerCase();
+  // ponytail: lock state is per instance memory; on Netlify (serverless) it is per warm lambda. Move to the store if abuse shows up.
+  const ipFails = new Map<string, { n: number; until: number }>();
+  const global = { n: 0, since: 0, until: 0 };
+  const soloRate = new Map<string, { n: number; reset: number }>();
+
+  const adminSecret = async () =>
+    crypto.createHmac('sha256', await o.getSessionSecret()).update('masoi-admin-token-v1').digest('hex');
+
+  async function issueToken(): Promise<string> {
+    return signSessionToken({ userId: ADMIN_USER_ID, username: ADMIN_USERNAME }, await adminSecret(), TOKEN_TTL_MS);
+  }
+
+  async function authed(req: Request): Promise<boolean> {
+    const tok = extractBearerToken(req.headers.get('authorization') ?? undefined);
+    if (!tok) return false;
+    const p = verifySessionToken(tok, await adminSecret());
+    if (!p || p.userId !== ADMIN_USER_ID || p.username !== ADMIN_USERNAME) return false;
+    const auth = await o.store.getJSON<{ changedAt?: number }>(AUTH_KEY);
+    return p.iat >= (auth?.changedAt ?? 0); // password change revokes older tokens
+  }
+
+  function lockedFor(ip: string): number {
+    const t = now();
+    const a = ipFails.get(ip);
+    const waits = [a && a.until > t ? a.until - t : 0, global.until > t ? global.until - t : 0];
+    return Math.max(...waits);
+  }
+  function noteFail(ip: string): void {
+    const t = now();
+    if (ipFails.size > 500) for (const [k, v] of ipFails) if (v.until < t && v.n === 0) ipFails.delete(k);
+    const a = ipFails.get(ip) ?? { n: 0, until: 0 };
+    a.n += 1;
+    if (a.n >= IP_MAX_FAILS) {
+      a.until = t + IP_LOCK_MS;
+      a.n = 0;
+    }
+    ipFails.set(ip, a);
+    if (t - global.since > GLOBAL_WINDOW_MS) {
+      global.n = 0;
+      global.since = t;
+    }
+    global.n += 1;
+    if (global.n >= GLOBAL_MAX_FAILS) {
+      global.until = t + GLOBAL_LOCK_MS;
+      global.n = 0;
+    }
+  }
+  const lockedResponse = (ms: number) =>
+    json({ ok: false, code: 'LOCKED', error: 'Bị khóa tạm thời.', retryAfterSec: Math.ceil(ms / 1000) }, 429);
+
+  async function checkPassword(pw: string): Promise<boolean> {
+    if (!pw || pw.length > 128) return false;
+    const auth = await o.store.getJSON<{ hash?: string }>(AUTH_KEY);
+    let ok = false;
+    if (auth?.hash) ok = await verifyPasswordAsync(pw, auth.hash);
+    const emergency = env().password;
+    if (emergency && emergency.length >= 8 && safeEqual(pw, emergency)) ok = true;
+    return ok;
+  }
+
+  async function setPassword(pw: string): Promise<void> {
+    await o.store.setJSON(AUTH_KEY, { hash: await hashPasswordAsync(pw), changedAt: now() });
+  }
+  const okSession = async () => json({ ok: true, token: await issueToken(), expiresInSec: TOKEN_TTL_MS / 1000 });
+  const validNewPassword = (p: unknown): p is string => typeof p === 'string' && p.length >= MIN_PASSWORD && p.length <= 128;
+
+  async function handle(req: Request, pathname: string, method: string, ip: string): Promise<Response | null> {
+    // ---- public bot-AI endpoints ----
+    if (pathname === '/api/ai/status' && method === 'GET') {
+      const s = await o.aiSource.getSettings();
+      return json({ ok: true, solo: s.enabled && s.solo });
+    }
+    if (pathname === '/api/ai/solo' && method === 'POST') {
+      const t = now();
+      const b = soloRate.get(ip);
+      if (soloRate.size > 500) for (const [k, v] of soloRate) if (v.reset < t) soloRate.delete(k);
+      if (!b || b.reset < t) soloRate.set(ip, { n: 1, reset: t + SOLO_RATE_WINDOW_MS });
+      else if (++b.n > SOLO_RATE_LIMIT) return json({ ok: false, code: 'RATE_LIMITED' }, 429);
+      const body = await readJson(req);
+      const view = body ? sanitizeBotAiView(body.view) : null;
+      if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);
+      const decision = await o.ai.decide(view, 'solo');
+      return decision ? json({ ok: true, decision }) : json({ ok: false, code: 'AI_UNAVAILABLE' });
+    }
+
+    if (!pathname.startsWith('/api/admin/')) return null;
+
+    // ---- unauthenticated bootstrap routes ----
+    if (pathname === '/api/admin/status' && method === 'GET') {
+      const auth = await o.store.getJSON<{ hash?: string }>(AUTH_KEY);
+      return json({ ok: true, configured: Boolean(auth?.hash || env().password), recoveryHint: maskEmail(recoveryEmail()) });
+    }
+    if (pathname === '/api/admin/login' && method === 'POST') {
+      const wait = lockedFor(ip);
+      if (wait > 0) return lockedResponse(wait);
+      const body = await readJson(req);
+      if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      if (await checkPassword(String(body.password ?? ''))) {
+        ipFails.delete(ip);
+        return okSession();
+      }
+      noteFail(ip);
+      return json({ ok: false, code: 'BAD_CREDENTIALS', error: 'Sai mật khẩu.' }, 401);
+    }
+    if (pathname === '/api/admin/recover' && method === 'POST') {
+      const wait = lockedFor(ip);
+      if (wait > 0) return lockedResponse(wait);
+      const body = await readJson(req);
+      if (!body || !validNewPassword(body.newPassword)) {
+        return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu tối thiểu ${MIN_PASSWORD} ký tự.` }, 400);
+      }
+      const id = typeof body.idToken === 'string' ? await o.verifyGoogleToken(body.idToken) : null;
+      if (!id || id.emailVerified !== true || !id.email || id.email.toLowerCase() !== recoveryEmail()) {
+        noteFail(ip);
+        return json({ ok: false, code: 'NOT_OWNER', error: 'Tài khoản Google không phải email khôi phục.' }, 403);
+      }
+      await setPassword(body.newPassword);
+      ipFails.delete(ip);
+      return okSession();
+    }
+
+    // ---- everything else needs an admin token ----
+    if (!(await authed(req))) return json({ ok: false, code: 'UNAUTHORIZED', error: 'Cần đăng nhập admin.' }, 401);
+
+    if (pathname === '/api/admin/password' && method === 'POST') {
+      const wait = lockedFor(ip);
+      if (wait > 0) return lockedResponse(wait);
+      const body = await readJson(req);
+      if (!body || !validNewPassword(body.newPassword)) {
+        return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu tối thiểu ${MIN_PASSWORD} ký tự.` }, 400);
+      }
+      if (!(await checkPassword(String(body.oldPassword ?? '')))) {
+        noteFail(ip);
+        return json({ ok: false, code: 'BAD_CREDENTIALS', error: 'Mật khẩu cũ không đúng.' }, 401);
+      }
+      await setPassword(body.newPassword);
+      return okSession();
+    }
+    if (pathname === '/api/admin/ai' && method === 'GET') {
+      const [settings, usage] = await Promise.all([o.aiSource.getSettings(), o.aiSource.getUsage()]);
+      return json({ ok: true, settings: toPublicSettings(settings), usage, workersAiAvailable: o.workersAiAvailable });
+    }
+    if (pathname === '/api/admin/ai' && method === 'PUT') {
+      const body = await readJson(req);
+      if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      const next = applyAiSettingsPatch(await o.aiSource.getSettings(), body);
+      if (typeof next === 'string') return json({ ok: false, code: 'BAD_FIELD', field: next }, 400);
+      await o.aiSource.saveSettings(next);
+      return json({ ok: true, settings: toPublicSettings(next) });
+    }
+    if (pathname === '/api/admin/ai/test' && method === 'POST') {
+      const s = await o.aiSource.getSettings();
+      const t0 = now();
+      try {
+        const r = await o.ai.complete(s, 'Reply with the JSON {"ok":true} only.', 'ping', 20);
+        await o.aiSource.countCall({ in: r.tin, out: r.tout });
+        return json({ ok: true, ms: now() - t0 });
+      } catch (err) {
+        const msg = (err instanceof Error ? err.message : String(err)).split(s.apiKey || '\u0000').join('***');
+        await o.aiSource.countCall({ in: 0, out: 0 });
+        o.aiSource.reportError(msg);
+        return json({ ok: false, ms: now() - t0, error: msg.slice(0, 200) });
+      }
+    }
+    return json({ ok: false, error: 'API endpoint not found.' }, 404);
+  }
+
+  return { handle };
+}

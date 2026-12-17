@@ -49,6 +49,11 @@ export interface Env {
   /** Rollback to the legacy KV social blobs when set to 'kv'. */
   SOCIAL_BACKEND?: string;
   SESSION_SECRET?: string;
+  /** Workers AI binding (free 10k neurons/day). */
+  AI?: Ai;
+  /** Emergency admin password + recovery mailbox override (set with `wrangler secret put`). */
+  ADMIN_PASSWORD?: string;
+  ADMIN_RECOVERY_EMAIL?: string;
   RL_AUTH?: RateLimit;
   RL_API?: RateLimit;
 }
@@ -56,12 +61,14 @@ export interface Env {
 const MAX_API_BODY_BYTES = 100_000;
 const ROOM_CODE_META_KEY = 'meta:room_code';
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
-const AUTH_RATE_RE = /^\/api\/accounts\/(?:register|login|update|google)$/;
+const AUTH_RATE_RE = /^\/api\/(?:accounts\/(?:register|login|update|google)|admin\/(?:login|recover|password))$/;
 const textDecoder = new TextDecoder();
 // A configured secret wins everywhere; no cross-DO RPC or stored copy needed.
 function envSessionSecret(env: Env): string | null {
   return typeof env.SESSION_SECRET === 'string' && env.SESSION_SECRET.length >= 16 ? env.SESSION_SECRET : null;
 }
+const workersAiRunner = (env: Env) =>
+  env.AI ? (model: string, input: Record<string, unknown>) => (env.AI as any).run(model, input) : undefined;
 const QUOTA_ERR_RE = /exceeded|quota|limit|overload/i;
 
 // A cross-site page must not be able to burn our free-tier quota through a browser's WebSocket.
@@ -441,6 +448,10 @@ export class GameHub extends RealtimeDurableObject {
           maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           rejectDirectRoomJoin: useRoomDo,
+          ai: {
+            runWorkersAi: workersAiRunner(this.env),
+            adminEnv: () => ({ password: this.env.ADMIN_PASSWORD, recoveryEmail: this.env.ADMIN_RECOVERY_EMAIL }),
+          },
           sessionSecretProvider: async () => envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore),
         };
       });
@@ -450,6 +461,17 @@ export class GameHub extends RealtimeDurableObject {
   async getSessionSecret(): Promise<string> {
     await this.core.ready;
     return envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore);
+  }
+
+  /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
+  async aiClaim(want: number, tokens: { in: number; out: number }) {
+    await this.core.ready;
+    return this.core.aiSource.claim(want, tokens);
+  }
+
+  async aiReportError(msg: string): Promise<void> {
+    await this.core.ready;
+    this.core.aiSource.reportError(msg);
   }
 
   async upsertOpenRoom(summary: OpenRoomSummary): Promise<void> {
@@ -525,6 +547,13 @@ export class GameRoom extends RealtimeDurableObject {
           maxConnections: 30,
           maxConnectionsPerIp: 25,
           poseMinIntervalMs: 75,
+          ai: {
+            runWorkersAi: workersAiRunner(this.env),
+            source: {
+              claim: (want, tokens) => hubStub().aiClaim(want, tokens),
+              reportError: (msg) => this.ctx.waitUntil(hubStub().aiReportError(msg).catch(() => undefined)),
+            },
+          },
           pinnedRoomCode: () => this.pinnedRoomCode,
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);

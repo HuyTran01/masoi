@@ -32,6 +32,7 @@
       "new_sqlite_classes": ["GameRoom"]
     }
   ],
+  "ai": { "binding": "AI" },
   "observability": { "enabled": true, "head_sampling_rate": 0.1 },
   "ratelimits": [
     {

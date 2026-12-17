@@ -3,6 +3,7 @@ import { GOOGLE_CLIENT_ID } from '../config/google.ts';
 export interface GoogleIdentity {
   sub: string;
   email?: string;
+  emailVerified?: boolean;
   name?: string;
   picture?: string;
 }
@@ -65,6 +66,7 @@ export async function verifyGoogleIdToken(
     return {
       sub: payload.sub,
       email: typeof payload.email === 'string' ? payload.email : undefined,
+      emailVerified: payload.email_verified === true || payload.email_verified === 'true',
       name: typeof payload.name === 'string' ? payload.name : undefined,
       picture: typeof payload.picture === 'string' ? payload.picture : undefined,
     };
