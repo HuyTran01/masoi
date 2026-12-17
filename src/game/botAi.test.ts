@@ -9,6 +9,7 @@ import {
   parseBotAiDecision,
   sanitizeBotAiView,
   toViewChat,
+  replyFrom,
   type BotAiView,
 } from './botAi.ts';
 import { buildOnlineBotView } from '../server/onlineBotAi.ts';
@@ -55,6 +56,8 @@ function viewsFor(botRole: RoleId): BotAiView[] {
     const v = buildOnlineBotView(kind, room, match, bot);
     v.chat = chat;
     out.push(v);
+    // a chat reply carries the human's message too: still nothing about other roles
+    if (kind === 'chat') out.push({ ...v, replyTo: { from: 'Zq3x', text: 'Zq0x ơi, mày là sói đúng không?', toMe: true } });
   }
   for (const step of ['werewolf', 'seer', 'bodyguard', 'hunter', 'cupid', 'doppelganger', 'witch'] as const) {
     const v = buildOnlineBotView('night', room, match, bot, step);
@@ -120,7 +123,7 @@ test('sanitizeBotAiView drops smuggled roles/packs and enforces bounds (Solo end
   const v = sanitizeBotAiView(raw)!;
   assert.ok(v);
   assert.equal(v.pack, undefined);
-  assert.ok(v.chat.length <= 12 && v.chat.every((c) => c.text.length <= 200 && c.from.length <= 24));
+  assert.ok(v.chat.length <= 16 && v.chat.every((c) => c.text.length <= 200 && c.from.length <= 24));
   assert.ok(v.players.every((p) => !('roleId' in p) && !p.name.includes('\n')));
   const { user } = buildBotAiPrompt(v);
   assert.ok(!/werewolf/i.test(user.replace(/Role ability:.*\n/, '').replace(/Goal:[^\n]*/, '')), 'smuggled role not in prompt');
@@ -172,7 +175,8 @@ test('chat lines are cleaned: no markdown, links, labels or newlines; both-langu
   const d = parseBotAiDecision(view, '{"say":"**Tôi** nghĩ P3 hơi lạ\\nxem https://evil.com/x và `code`"}') as { vi: string };
   assert.equal(d.vi, 'Tôi nghĩ N2 hơi lạ xem và code');
   assert.equal(parseBotAiDecision(view, '{"say":"  "}'), null);
-  assert.equal(parseBotAiDecision(view, '{"vi":"xin chào"}'), null, 'wrong shape for single language');
+  assert.equal(parseBotAiDecision(view, '{"foo":"xin chào"}'), null, 'unknown shape');
+  assert.deepEqual(parseBotAiDecision(view, '{"vi":"xin chào"}'), { kind: 'chat', vi: 'xin chào' }, 'model drift between say/vi is tolerated');
   const both = mk('chat', 'villager', { lang: 'both' });
   assert.deepEqual(parseBotAiDecision(both, '{"vi":"Chào cả nhà","en":"Hi all"}'), { kind: 'chat', vi: 'Chào cả nhà', en: 'Hi all' });
   assert.deepEqual(parseBotAiDecision(both, '{"vi":"Chào cả nhà"}'), { kind: 'chat', vi: 'Chào cả nhà', en: 'Chào cả nhà' });
@@ -250,6 +254,11 @@ function fakeAi(coldStart = false) {
   let loaded = !coldStart;
   return {
     pending,
+    fallbacks: [] as string[],
+    invalidate() {},
+    noteFallback(_m: string, kind: string, why: string) {
+      this.fallbacks.push(`${kind}:${why}`);
+    },
     peek: () => (loaded ? true : undefined) as boolean | undefined,
     warm() {
       return new Promise<void>((r) => setTimeout(() => { loaded = true; r(); }, 3));
@@ -478,4 +487,41 @@ test('online: cold start at dawn holds botDayLines until config loads, then asks
   assert.ok((m().botDayLines?.length ?? 0) > 0, 'botDayLines must be held back while config is warming');
   await new Promise((r) => setTimeout(r, 25));
   assert.ok(ai.pending.some((p) => p.view.kind === 'chat'), 'LLM chat call fired once config loaded');
+});
+
+
+// ---------- bots talk like players: events, replies, fresh config ----------
+
+test('chat prompt: uses names (no P# labels), keeps GM events visible under heavy chatter, tells the bot whom to answer', () => {
+  const msgs = [
+    { senderId: 'gm', senderName: 'GM', text: 'Đêm qua Zq5x bị sói cắn chết.', isSystem: true },
+    ...Array.from({ length: 30 }, (_, i) => ({ senderId: 'p3', senderName: 'Zq3x', text: `tán gẫu số ${i}` })),
+  ];
+  const chat = toViewChat(msgs);
+  assert.ok(chat.some((c) => c.sys && c.text.includes('Zq5x')), 'old GM announcement survives 30 later messages');
+  assert.ok(chat.filter((c) => !c.sys).length <= 8);
+  const ps = roster('villager');
+  const view = buildBaseView('chat', 'vi', 2, ps[0], ps, chat);
+  view.replyTo = replyFrom('Zq3x', 'Zq0x ơi, tao nghi mày là sói, sao đêm qua im thế?', 'Zq0x');
+  const { user, maxTokens } = buildBotAiPrompt(view);
+  assert.ok(!/\bP\d+\b/.test(user), 'chat prompt must not contain P# labels');
+  assert.match(user, /What happened \(game master, true\):.*Zq5x bị sói cắn chết/);
+  assert.match(user, /Zq3x just said to you: "Zq0x ơi, tao nghi mày là sói/);
+  assert.match(user, /said to you/);
+  assert.match(user, /defend yourself/);
+  // not named: the bot reacts instead of defending itself
+  const other = buildBotAiPrompt({ ...view, replyTo: replyFrom('Zq3x', 'Zq0x ơi, tao nghi mày là sói', 'Zq9x') }).user;
+  assert.match(other, /said to the table/);
+  assert.match(other, /not the one addressed/);
+  assert.ok(!/said to you/.test(other));
+  assert.match(user, /Vietnamese/);
+  assert.ok(maxTokens >= 100);
+  // without a reply the bot adds a new point instead
+  assert.match(buildBotAiPrompt({ ...view, replyTo: undefined }).user, /Say one new thing/);
+  // untrusted Solo input: replyTo only for chat, bounded
+  const raw = { kind: 'chat', lang: 'vi', round: 1, self: { id: 'u0', roleId: 'villager' }, players: Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, name: `N${i}`, alive: true })), replyTo: { from: 'x'.repeat(99), text: 'y'.repeat(999), toMe: 1 } };
+  const sv = sanitizeBotAiView(raw)!;
+  assert.ok(sv.replyTo!.text.length <= 200 && sv.replyTo!.from.length <= 24);
+  assert.equal(sv.replyTo!.toMe, true);
+  assert.equal(sanitizeBotAiView({ ...raw, kind: 'vote' })!.replyTo, undefined);
 });
