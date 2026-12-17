@@ -32,18 +32,38 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   perMatchLimit: 120,
 };
 
+/** One row of the admin call log. Never carries prompts, keys or roles. */
+export interface AiCallLog {
+  at: number;
+  mode: 'solo' | 'online';
+  kind: 'night' | 'vote' | 'chat';
+  ok: boolean;
+  ms: number;
+  /** Why the rule-based fallback ran (only when !ok), e.g. "timeout 6000ms", "invalid model output". */
+  reason?: string;
+}
+
 export interface AiUsage {
   day: string;
+  /** Budget units claimed today (enforces dailyLimit; chunked, so slightly above real calls). */
   count: number;
   tokIn: number;
   tokOut: number;
+  /** Real bot calls today and how many answered / fell back to the rule-based bot (the Thử button is not counted). */
+  calls?: number;
+  ok?: number;
+  fail?: number;
+  log?: AiCallLog[];
   lastError?: { at: number; msg: string };
 }
 
+const LOG_MAX = 20;
+
 const SETTINGS_KEY = 'admin/ai';
 const USAGE_KEY = 'admin/ai_usage';
-const SETTINGS_TTL_MS = 10_000;
-const CFG_TTL_MS = 30_000;
+const SETTINGS_TTL_MS = 3_000;
+// Room DOs re-read the shared settings this often, so an admin change reaches a running match within seconds.
+const CFG_TTL_MS = 5_000;
 const CLAIM_CHUNK = 5;
 
 const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -70,6 +90,8 @@ export function applyAiSettingsPatch(prev: AiSettings, patch: Record<string, unk
     if (patch.provider !== 'workers_ai' && patch.provider !== 'openai') return 'provider';
     next.provider = patch.provider;
   }
+  // Switching provider without naming a model must not keep the other provider's model id.
+  if (patch.provider !== undefined && patch.provider !== prev.provider && typeof patch.model !== 'string') next.model = '';
   if (typeof patch.model === 'string') next.model = patch.model.trim().slice(0, 120);
   if (typeof patch.baseUrl === 'string') next.baseUrl = patch.baseUrl.trim().replace(/\/+$/, '').slice(0, 300);
   if (typeof patch.apiKey === 'string') next.apiKey = patch.apiKey.trim().slice(0, 300);
@@ -77,10 +99,9 @@ export function applyAiSettingsPatch(prev: AiSettings, patch: Record<string, unk
   if (patch.dailyLimit !== undefined) next.dailyLimit = intIn(patch.dailyLimit, 0, 100000, prev.dailyLimit);
   if (patch.perMatchLimit !== undefined) next.perMatchLimit = intIn(patch.perMatchLimit, 0, 10000, prev.perMatchLimit);
   if (!next.model) next.model = next.provider === 'workers_ai' ? DEFAULT_WORKERS_AI_MODEL : '';
-  if (next.provider === 'openai') {
-    if (!isSafeBaseUrl(next.baseUrl)) return 'baseUrl';
-    if (!next.model) return 'model';
-  }
+  // A stored URL is always checked, even when Workers AI is selected (it would silently come back on switching provider).
+  if ((next.provider === 'openai' || next.baseUrl) && !isSafeBaseUrl(next.baseUrl)) return 'baseUrl';
+  if (next.provider === 'openai' && !next.model) return 'model';
   return next;
 }
 
@@ -93,6 +114,8 @@ export interface AiClaim {
 export interface AiBudgetSource {
   claim(want: number, tokens: { in: number; out: number }): Promise<AiClaim>;
   reportError(msg: string): void;
+  /** Optional: one finished call for the admin log (Hub: direct, per-room DO: RPC). */
+  reportCall?: (e: AiCallLog) => void;
   /** Optional immediate token flush (used by per-room DOs so tokens survive hibernation). */
   reportTokens?: (tokens: { in: number; out: number }) => void;
 }
@@ -103,6 +126,7 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
   let settingsAt = 0;
   let usage: AiUsage | null = null;
   let errWriteAt = 0;
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function getSettings(): Promise<AiSettings> {
     if (settings && now() - settingsAt < SETTINGS_TTL_MS) return settings;
@@ -114,8 +138,17 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
   async function getUsage(): Promise<AiUsage> {
     const day = utcDay(now());
     if (!usage) usage = (await store.getJSON<AiUsage>(USAGE_KEY)) ?? { day, count: 0, tokIn: 0, tokOut: 0 };
-    if (usage.day !== day) usage = { day, count: 0, tokIn: 0, tokOut: 0, lastError: usage.lastError };
+    // New UTC day: counters reset, the last log rows stay visible.
+    if (usage.day !== day) usage = { day, count: 0, tokIn: 0, tokOut: 0, log: usage.log, lastError: usage.lastError };
     return usage;
+  }
+  function scheduleFlush(): void {
+    if (flushTimer) return;
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      if (usage) void store.setJSON(USAGE_KEY, usage).catch(() => undefined);
+    }, 2000);
+    (flushTimer as { unref?: () => void }).unref?.();
   }
   return {
     getSettings,
@@ -135,13 +168,22 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
       if (granted > 0 || tokens.in > 0 || tokens.out > 0) await store.setJSON(USAGE_KEY, u);
       return { settings: s, granted };
     },
-    /** Counts one out-of-budget call (admin connection test). */
-    async countCall(tokens: { in: number; out: number }): Promise<void> {
-      const u = await getUsage();
-      u.count += 1;
-      u.tokIn += tokens.in;
-      u.tokOut += tokens.out;
-      await store.setJSON(USAGE_KEY, u);
+    /** Tokens and log rows are persisted at most every 2s (one SQLite write for a burst of calls). */
+    reportTokens(tokens: { in: number; out: number }): void {
+      void getUsage().then((u) => {
+        u.tokIn += tokens.in;
+        u.tokOut += tokens.out;
+        scheduleFlush();
+      });
+    },
+    reportCall(e: AiCallLog): void {
+      void getUsage().then((u) => {
+        u.calls = (u.calls ?? 0) + 1;
+        if (e.ok) u.ok = (u.ok ?? 0) + 1;
+        else u.fail = (u.fail ?? 0) + 1;
+        u.log = [...(u.log ?? []), e].slice(-LOG_MAX);
+        scheduleFlush();
+      });
     },
     reportError(msg: string): void {
       void (async () => {
@@ -161,6 +203,7 @@ export type LocalAiSource = ReturnType<typeof createLocalAiSource>;
 
 export type WorkersAiRun = (model: string, input: Record<string, unknown>) => Promise<unknown>;
 
+/** Error whose message is already a short human reason (shown in /admin and the call log). */
 export class AiCallError extends Error {}
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -171,19 +214,53 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, timeout]).finally(() => clearTimeout(t));
 }
 
+const firstString = (...v: unknown[]): string => v.find((x): x is string => typeof x === 'string') ?? '';
+
+/** Pulls the model text out of a Workers AI or OpenAI-style response. '' = no text found. */
 function pickText(res: any): { text: string; tin: number; tout: number } {
+  const msg = res?.choices?.[0]?.message;
   const text =
     typeof res?.response === 'string'
       ? res.response
       : res?.response && typeof res.response === 'object'
         ? JSON.stringify(res.response)
-        : typeof res?.choices?.[0]?.message?.content === 'string'
-          ? res.choices[0].message.content
-          : typeof res?.result === 'string'
-            ? res.result
-            : '';
+        : firstString(msg?.content, res?.choices?.[0]?.text, res?.result?.response, res?.result);
   const u = res?.usage ?? {};
   return { text, tin: Number(u.prompt_tokens) || 0, tout: Number(u.completion_tokens) || 0 };
+}
+
+/** Short reason for an HTTP error from an OpenAI-style endpoint (never echoes the key). */
+function httpReason(status: number, body: string): string {
+  let detail = '';
+  try {
+    const j = JSON.parse(body);
+    detail = firstString(j?.error?.message, j?.error, j?.message).slice(0, 120);
+  } catch {
+    // not JSON: the endpoint is probably not an LLM API at all
+  }
+  const base =
+    status === 401 || status === 403
+      ? `Key sai hoặc không có quyền (HTTP ${status})`
+      : status === 404
+        ? `Không có endpoint /chat/completions hoặc model không tồn tại (HTTP 404)`
+        : status === 405
+          ? 'Endpoint không phải API LLM (HTTP 405)'
+          : status === 429
+            ? 'Hết hạn mức hoặc bị giới hạn tốc độ (HTTP 429)'
+            : status === 530 || status === 502 || status === 503 || status === 504
+              ? `Không kết nối được tới endpoint (HTTP ${status})`
+              : `HTTP ${status}`;
+  return detail ? `${base}: ${detail}` : base;
+}
+
+/** Workers AI errors are cryptic codes; keep the code but say what it means. */
+function workersReason(err: unknown, model: string): Error {
+  if (err instanceof AiCallError) return err;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/5007|No such model/i.test(msg)) return new AiCallError(`Model không tồn tại trên Workers AI: ${model}`);
+  if (/5018|not allowed|agree|restricted/i.test(msg)) return new AiCallError(`Tài khoản chưa được dùng model này (${msg.slice(0, 80)})`);
+  if (/4006|neurons|daily|limit/i.test(msg)) return new AiCallError(`Hết hạn mức Workers AI trong ngày (${msg.slice(0, 80)})`);
+  return new AiCallError(msg.slice(0, 160));
 }
 
 export interface AiTextResult {
@@ -192,8 +269,34 @@ export interface AiTextResult {
   tout: number;
 }
 
+export interface AiProbeResult {
+  provider: AiSettings['provider'];
+  model: string;
+  ms: number;
+  sample: string;
+}
+
+/** Fixed, role-free scene used by the admin "Thử" button: the exact chat path a bot uses. */
+const PROBE_VIEW: BotAiView = {
+  kind: 'chat',
+  lang: 'vi',
+  round: 1,
+  self: { id: 'p1', name: 'An', roleId: 'villager' },
+  players: [
+    { id: 'p1', name: 'An', alive: true },
+    { id: 'p2', name: 'Bình', alive: true },
+    { id: 'p3', name: 'Chi', alive: true },
+    { id: 'p4', name: 'Dũng', alive: false },
+  ],
+  chat: [
+    { from: 'GM', text: 'Đêm qua Dũng bị sói cắn chết.', sys: true },
+    { from: 'Bình', text: 'An ơi, tôi thấy bạn đáng ngờ đấy, sao đêm qua im thế?' },
+  ],
+  replyTo: { from: 'Bình', text: 'An ơi, tôi thấy bạn đáng ngờ đấy, sao đêm qua im thế?', toMe: true },
+};
+
 export function createAiService(o: {
-  source: Pick<AiBudgetSource, 'claim' | 'reportError' | 'reportTokens'>;
+  source: Pick<AiBudgetSource, 'claim' | 'reportError' | 'reportTokens' | 'reportCall'>;
   runWorkersAi?: WorkersAiRun;
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -233,16 +336,17 @@ export function createAiService(o: {
     return inflight;
   }
 
-  async function acquire(mode: 'solo' | 'online', matchKey?: string): Promise<AiSettings | null> {
+  /** Settings if a call may go out now; otherwise why not ('off' is silent, the others are logged as fallbacks). */
+  async function acquire(mode: 'solo' | 'online', matchKey?: string): Promise<{ c: AiSettings } | { why: string }> {
     if (!cfg || now() - cfgAt > CFG_TTL_MS) await refresh(0);
-    if (!cfg || !cfg.enabled || !cfg[mode]) return null;
-    if (matchKey && cfg.perMatchLimit > 0 && (perMatch.get(matchKey) ?? 0) >= cfg.perMatchLimit) return null;
+    if (!cfg || !cfg.enabled || !cfg[mode]) return { why: 'off' };
+    if (matchKey && cfg.perMatchLimit > 0 && (perMatch.get(matchKey) ?? 0) >= cfg.perMatchLimit) return { why: 'giới hạn mỗi ván' };
     if (left <= 0) {
-      if (now() < exhaustedUntil) return null;
+      if (now() < exhaustedUntil) return { why: 'hết hạn mức ngày' };
       await refresh(CLAIM_CHUNK);
       if (!cfg || left <= 0) {
         exhaustedUntil = now() + 30_000;
-        return null;
+        return { why: 'hết hạn mức ngày' };
       }
     }
     left--;
@@ -250,7 +354,7 @@ export function createAiService(o: {
       if (perMatch.size > 200) perMatch.clear();
       perMatch.set(matchKey, (perMatch.get(matchKey) ?? 0) + 1);
     }
-    return cfg;
+    return { c: cfg };
   }
 
   async function complete(c: AiSettings, system: string, user: string, maxTokens: number, temperature = 0.7): Promise<AiTextResult> {
@@ -260,22 +364,38 @@ export function createAiService(o: {
     ];
     let res: any;
     if (c.provider === 'workers_ai') {
-      if (!o.runWorkersAi) throw new AiCallError('Workers AI binding missing');
-      res = await withTimeout(o.runWorkersAi(c.model, { messages, max_tokens: maxTokens, temperature }), c.timeoutMs);
+      if (!o.runWorkersAi) throw new AiCallError('Server này không có Workers AI');
+      try {
+        res = await withTimeout(o.runWorkersAi(c.model, { messages, max_tokens: maxTokens, temperature }), c.timeoutMs);
+      } catch (err) {
+        throw workersReason(err, c.model);
+      }
     } else {
       const f = o.fetchImpl ?? fetch;
       const doFetch = async () => {
-        const r = await f(`${c.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
-          body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature }),
-        });
-        if (!r.ok) throw new AiCallError(`HTTP ${r.status}`);
-        return r.json();
+        let r: Response;
+        try {
+          r = await f(`${c.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
+            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature }),
+          });
+        } catch {
+          throw new AiCallError(`Không kết nối được tới ${new URL(c.baseUrl).host}`);
+        }
+        if (!r.ok) throw new AiCallError(httpReason(r.status, await r.text().catch(() => '')));
+        try {
+          return await r.json();
+        } catch {
+          throw new AiCallError('Endpoint không phải API LLM (phản hồi không phải JSON)');
+        }
       };
       res = await withTimeout(doFetch(), c.timeoutMs);
     }
     const out = pickText(res);
+    if (c.provider === 'openai' && !out.text) {
+      throw new AiCallError('Endpoint không phải API LLM chuẩn OpenAI (thiếu choices[0].message.content)');
+    }
     if (out.tin > 0 || out.tout > 0) {
       if (o.source.reportTokens) o.source.reportTokens({ in: out.tin, out: out.tout });
       else {
@@ -286,13 +406,16 @@ export function createAiService(o: {
     return out;
   }
 
-  const scrub = (msg: string, key: string) => (key ? msg.split(key).join('***') : msg);
+  // A tiny "key" would shred ordinary words; real keys are long.
+  const scrub = (msg: string, key: string) => (key.length >= 6 ? msg.split(key).join('***') : msg);
+  const reasonOf = (err: unknown, key: string) => scrub(err instanceof Error ? err.message : String(err), key).slice(0, 160);
+  const logCall = (e: AiCallLog) => o.source.reportCall?.(e);
 
   return {
     acquire,
     complete,
     metrics,
-    /** Drops the cached config so the next call re-reads it (admin just saved new settings). */
+    /** Drops the cached config so the next call re-reads it (admin just saved new settings / a new match starts). */
     invalidate(): void {
       cfg = null;
       left = 0;
@@ -302,25 +425,56 @@ export function createAiService(o: {
     peek(mode: 'solo' | 'online'): boolean | undefined {
       return cfg ? cfg.enabled && cfg[mode] : undefined;
     },
-    /** Kicks a config refresh when the cache is stale (disabled configs are re-read less often). */
+    /** Kicks a config refresh when the cache is stale. */
     warm(): Promise<void> {
-      return !cfg || now() - cfgAt > (cfg.enabled ? CFG_TTL_MS : CFG_TTL_MS * 4) ? refresh(0) : Promise.resolve();
+      return !cfg || now() - cfgAt > CFG_TTL_MS ? refresh(0) : Promise.resolve();
+    },
+    /** Records a fallback decided outside decide() (late answer, illegal target, phase moved on). */
+    noteFallback(mode: 'solo' | 'online', kind: AiCallLog['kind'], reason: string): void {
+      logCall({ at: now(), mode, kind, ok: false, ms: 0, reason });
+    },
+    /**
+     * Admin "Thử": ONE real chat call with the exact settings given (not necessarily saved), through the same
+     * prompt builder, transport and JSON parser the bots use. Throws AiCallError with a human reason.
+     */
+    async probe(c: AiSettings): Promise<AiProbeResult> {
+      const t0 = now();
+      const cc = { ...c, timeoutMs: Math.max(c.timeoutMs, 10_000) };
+      try {
+        const p = buildBotAiPrompt(PROBE_VIEW);
+        const r = await complete(cc, p.system, p.user, p.maxTokens, p.temperature);
+        const d = parseBotAiDecision(PROBE_VIEW, r.text);
+        if (!d || d.kind !== 'chat' || !d.vi) {
+          throw new AiCallError(`Model trả lời không đúng JSON bot cần: "${r.text.replace(/\s+/g, ' ').slice(0, 80)}"`);
+        }
+        return { provider: c.provider, model: c.model, ms: now() - t0, sample: d.vi };
+      } catch (err) {
+        throw new AiCallError(reasonOf(err, c.apiKey));
+      }
     },
     /** One bot decision: null on any failure / illegal output / no budget (caller uses rule-based fallback). */
     async decide(view: BotAiView, mode: 'solo' | 'online', matchKey?: string): Promise<BotAiDecision | null> {
-      const c = await acquire(mode, matchKey);
-      if (!c) return null;
+      const got = await acquire(mode, matchKey);
+      if ('why' in got) {
+        if (got.why !== 'off') logCall({ at: now(), mode, kind: view.kind, ok: false, ms: 0, reason: got.why });
+        return null;
+      }
+      const c = got.c;
       metrics.calls++;
+      const t0 = now();
       try {
         const p = buildBotAiPrompt(view);
         const r = await complete(c, p.system, p.user, p.maxTokens, p.temperature);
         const d = parseBotAiDecision(view, r.text);
         if (!d) throw new AiCallError('invalid model output');
         metrics.ok++;
+        logCall({ at: now(), mode, kind: view.kind, ok: true, ms: now() - t0 });
         return d;
       } catch (err) {
         metrics.failed++;
-        o.source.reportError(scrub(err instanceof Error ? err.message : String(err), c.apiKey));
+        const msg = reasonOf(err, c.apiKey);
+        o.source.reportError(msg);
+        logCall({ at: now(), mode, kind: view.kind, ok: false, ms: now() - t0, reason: msg });
         return null;
       }
     },

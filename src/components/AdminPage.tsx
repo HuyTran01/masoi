@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, Save, Shield, Zap, Trash2, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, RefreshCw, Save, Shield, Zap, Trash2, Loader2 } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 
 // Lazy-loaded page for /admin (no 3D bundle). Texts are Vietnamese-only on purpose: owner-only tool.
 
 const TOKEN_KEY = 'masoi_admin_token';
-const WORKERS_AI_DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
+const WORKERS_AI_DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast'; // keep equal to DEFAULT_WORKERS_AI_MODEL (adminApi.test checks)
 
 interface PublicSettings {
   enabled: boolean;
@@ -19,13 +19,36 @@ interface PublicSettings {
   dailyLimit: number;
   perMatchLimit: number;
 }
+interface CallLog {
+  at: number;
+  mode: 'solo' | 'online';
+  kind: 'night' | 'vote' | 'chat';
+  ok: boolean;
+  ms: number;
+  reason?: string;
+}
 interface Usage {
   day: string;
   count: number;
   tokIn: number;
   tokOut: number;
+  calls?: number;
+  ok?: number;
+  fail?: number;
+  log?: CallLog[];
   lastError?: { at: number; msg: string };
 }
+interface TestResult {
+  ok: boolean;
+  ms?: number;
+  provider?: string;
+  model?: string;
+  sample?: string;
+  error?: string;
+}
+const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
+const KIND_LABEL = { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const;
+const clock = (t: number) => new Date(t).toLocaleTimeString('vi-VN', { hour12: false });
 
 async function api<T = any>(path: string, token: string | null, method = 'GET', body?: unknown): Promise<{ status: number; data: T }> {
   const res = await fetch(path, {
@@ -295,7 +318,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
   const [note, setNote] = useState('');
-  const [test, setTest] = useState<{ ok: boolean; ms: number; error?: string } | null>(null);
+  const [test, setTest] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState('');
   const [pw, setPw] = useState({ open: false, old: '', next: '' });
 
@@ -309,15 +332,29 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
     }
   }, [token, onLogout]);
   useEffect(() => void load(), [load]);
+  // Live view of the call log: refresh only the usage block so unsaved form edits are never overwritten.
+  const loadUsage = useCallback(async () => {
+    const r = await api('/api/admin/ai', token);
+    if (r.data?.usage) setUsage(r.data.usage);
+  }, [token]);
+  useEffect(() => {
+    const id = window.setInterval(() => void loadUsage(), 8000);
+    return () => window.clearInterval(id);
+  }, [loadUsage]);
 
   if (!s) return <main className="min-h-dvh grid place-items-center bg-wood-950 text-parchment-muted">…</main>;
   const set = <K extends keyof PublicSettings>(k: K, v: PublicSettings[K]) => setS({ ...s, [k]: v });
 
+  // Exactly what Save sends; Thử sends the same, so it always tests what is on screen.
+  const formPayload = () => {
+    const { apiKeySet: _k, ...rest } = s;
+    return { ...rest, ...(clearKey ? { apiKey: '' } : apiKey ? { apiKey } : {}) };
+  };
+
   const save = async () => {
     setBusy('save');
     setNote('');
-    const { apiKeySet: _k, ...rest } = s;
-    const r = await api('/api/admin/ai', token, 'PUT', { ...rest, ...(clearKey ? { apiKey: '' } : apiKey ? { apiKey } : {}) });
+    const r = await api('/api/admin/ai', token, 'PUT', formPayload());
     setBusy('');
     if (r.status === 401) return onLogout();
     if (r.data?.ok) {
@@ -326,13 +363,13 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
       setClearKey(false);
       setNote('Đã lưu');
       void load();
-    } else setNote(r.data?.field ? `Sai: ${r.data.field}` : 'Lỗi');
+    } else setNote(r.data?.error ? `Sai: ${r.data.error}` : 'Lỗi');
   };
 
   const runTest = async () => {
     setBusy('test');
     setTest(null);
-    const r = await api('/api/admin/ai/test', token, 'POST', {});
+    const r = await api('/api/admin/ai/test', token, 'POST', formPayload());
     setBusy('');
     if (r.status === 401) return onLogout();
     setTest(r.data);
@@ -499,7 +536,9 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                     data-testid="admin-test-result"
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${test.ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                    {test.ok ? `OK · ${test.ms}ms` : `Lỗi · ${test.error}`}
+                    {test.ok
+                      ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${test.ms}ms · “${test.sample}”`
+                      : `Lỗi · ${test.error}`}
                   </span>
                 )}
               </div>
@@ -510,8 +549,8 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-usage">
               <dt className="whitespace-nowrap">Hôm nay ({usage.day})</dt>
               <dd className="text-parchment-100">
-                {usage.count}
-                {s.dailyLimit > 0 ? ` / ${s.dailyLimit}` : ''} lượt · {usage.tokIn}+{usage.tokOut} token
+                {usage.calls ?? 0} lượt gọi ({usage.ok ?? 0} OK · {usage.fail ?? 0} lỗi) · {usage.tokIn}+{usage.tokOut} token · hạn mức {usage.count}
+                {s.dailyLimit > 0 ? ` / ${s.dailyLimit}` : ''}
               </dd>
               <dt className="whitespace-nowrap">Lỗi gần nhất</dt>
               <dd
@@ -521,6 +560,38 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                 {usage.lastError ? `${new Date(usage.lastError.at).toLocaleTimeString('vi-VN', { hour12: false })} · ${usage.lastError.msg}` : '—'}
               </dd>
             </dl>
+          )}
+
+          {usage && (
+            <div className="border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-call-log">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span>Nhật ký {Math.min(20, usage.log?.length ?? 0)} lượt gần nhất</span>
+                <button className={iconBtn} onClick={() => void loadUsage()} title="Làm mới" aria-label="Làm mới" data-testid="admin-log-refresh">
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {usage.log?.length ? (
+                <ul className="space-y-1">
+                  {[...usage.log].reverse().map((e, i) => (
+                    <li key={`${e.at}-${i}`} className="flex items-start gap-2" data-testid="admin-log-row" data-ok={e.ok ? '1' : '0'}>
+                      {e.ok ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-label="OK" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" aria-label="Rơi về logic cũ" />
+                      )}
+                      <span className="tabular-nums text-parchment-200/75">{clock(e.at)}</span>
+                      <span className="text-parchment-100">
+                        {MODE_LABEL[e.mode]} · {KIND_LABEL[e.kind]}
+                      </span>
+                      <span className="tabular-nums text-parchment-200/75">{e.ms}ms</span>
+                      {!e.ok && <span className="min-w-0 break-words text-amber-300/90">{e.reason}</span>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-parchment-200/75">—</p>
+              )}
+            </div>
           )}
         </section>
       </div>

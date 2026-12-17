@@ -4,6 +4,7 @@ import {
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
+import type { AiCallLog } from '../src/server/aiService.ts';
 import {
   buildMatchHistoryEntry,
   recordMatchHistory,
@@ -475,6 +476,11 @@ export class GameHub extends RealtimeDurableObject {
     if (tokens.in > 0 || tokens.out > 0) await this.core.aiSource.claim(0, tokens);
   }
 
+  async aiReportCall(e: AiCallLog): Promise<void> {
+    await this.core.ready;
+    this.core.aiSource.reportCall(e);
+  }
+
   async aiReportError(msg: string): Promise<void> {
     await this.core.ready;
     this.core.aiSource.reportError(msg);
@@ -567,6 +573,13 @@ export class GameRoom extends RealtimeDurableObject {
               reportError: (msg) => {
                 try {
                   this.ctx.waitUntil(hubStub().aiReportError(msg).catch(() => undefined));
+                } catch {
+                  // ignored when called outside a request context
+                }
+              },
+              reportCall: (e) => {
+                try {
+                  this.ctx.waitUntil(hubStub().aiReportCall(e).catch(() => undefined));
                 } catch {
                   // ignored when called outside a request context
                 }

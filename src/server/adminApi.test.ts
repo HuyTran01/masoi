@@ -136,44 +136,130 @@ test('AI settings: API key is write-only and never appears in any response', asy
   assert.equal((await call('PUT', '/api/admin/ai', { provider: 'openai', baseUrl: 'http://evil.example.com' }, { token })).status, 400);
 });
 
-test('connection test hits an OpenAI-compatible endpoint, sends the key, reports errors without leaking it', async () => {
+// Mock OpenAI-style server: behaviour switches per test, every request is recorded.
+async function mockLlm() {
   const seen: { auth?: string; body?: any }[] = [];
-  let mode: 'ok' | 'fail' = 'ok';
+  const state = { mode: 'ok' as 'ok' | 'http500' | 'html' | 'no-choices' | 'bad-json' | 'unauthorized' };
   const srv = http.createServer((req, res) => {
     let b = '';
     req.on('data', (c) => (b += c));
     req.on('end', () => {
       seen.push({ auth: req.headers.authorization, body: JSON.parse(b || '{}') });
-      if (mode === 'fail') {
-        res.writeHead(500).end('boom sk-leaky-KEY-999');
-        return;
-      }
-      res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }], usage: { prompt_tokens: 11, completion_tokens: 4 } }));
+      const json = (o: unknown, code = 200) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
+      const chat = (content: string) => json({ choices: [{ message: { content } }], usage: { prompt_tokens: 11, completion_tokens: 4 } });
+      if (state.mode === 'http500') return void res.writeHead(500).end('boom');
+      if (state.mode === 'html') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Example Domain</html>');
+      if (state.mode === 'no-choices') return json({ hello: 'world' });
+      if (state.mode === 'bad-json') return chat('Xin chào, tôi là AI, không phải JSON');
+      if (state.mode === 'unauthorized') return json({ error: { message: 'Incorrect API key provided' } }, 401);
+      chat('{"say":"Mình ở nhà cả đêm, đừng vu oan."}');
     });
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  return { seen, state, srv, url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1` };
+}
+
+type TestOut = { ok: boolean; error?: string; field?: string; sample?: string; model?: string; provider?: string; ms?: number };
+
+test('Thử tests the FORM values (not the saved ones): real call, same JSON parser as bots, reasons for every failure, key never leaks', async () => {
+  const llm = await mockLlm();
   try {
     const { call } = setup();
     const token = await recoverToken(call);
-    const KEY = 'sk-leaky-KEY-999';
-    await call('PUT', '/api/admin/ai', { provider: 'openai', baseUrl: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1`, model: 'x', apiKey: KEY }, { token });
-    const ok = (await (await call('POST', '/api/admin/ai/test', {}, { token })).json()) as { ok: boolean };
-    assert.equal(ok.ok, true);
-    assert.equal(seen[0].auth, `Bearer ${KEY}`);
-    assert.equal(seen[0].body.model, 'x');
-    mode = 'fail';
-    const bad = await (await call('POST', '/api/admin/ai/test', {}, { token })).text();
-    assert.ok(!bad.includes(KEY));
-    assert.equal(JSON.parse(bad).ok, false);
-    await new Promise((r) => setTimeout(r, 20));
+    const KEY = 'k-test-0123456789';
+    const test = async (form: Record<string, unknown>) =>
+      (await (await call('POST', '/api/admin/ai/test', form, { token })).json()) as TestOut;
+
+    // nothing saved yet (Workers AI default, no binding in unit tests): form values still decide the outcome
+    const good = await test({ provider: 'openai', baseUrl: llm.url, model: 'm-form', apiKey: KEY });
+    assert.equal(good.ok, true);
+    assert.equal(good.sample, 'Mình ở nhà cả đêm, đừng vu oan.');
+    assert.equal(good.model, 'm-form');
+    assert.equal(good.provider, 'openai');
+    assert.equal(llm.seen.length, 1, 'exactly one real call');
+    assert.equal(llm.seen[0].auth, `Bearer ${KEY}`);
+    assert.equal(llm.seen[0].body.model, 'm-form');
+    assert.match(JSON.stringify(llm.seen[0].body.messages), /Bình/, 'the real bot chat prompt is used');
+
+    // invalid URLs are refused before any call, with the reason
+    for (const baseUrl of ['not a url', 'http://evil.example/v1', 'ftp://x/v1']) {
+      const r = await test({ provider: 'openai', baseUrl, model: 'm' });
+      assert.equal(r.ok, false, baseUrl);
+      assert.equal(r.field, 'baseUrl');
+      assert.match(r.error ?? '', /URL/);
+    }
+    // host that does not exist: connection error, not a pass
+    const down = await test({ provider: 'openai', baseUrl: 'http://127.0.0.1:1/v1', model: 'm' });
+    assert.equal(down.ok, false);
+    assert.match(down.error ?? '', /Không kết nối được/);
+    assert.equal(llm.seen.length, 1);
+
+    for (const [mode, re] of [
+      ['http500', /HTTP 500/],
+      ['html', /không phải API LLM/],
+      ['no-choices', /không phải API LLM chuẩn OpenAI/],
+      ['bad-json', /không đúng JSON/],
+      ['unauthorized', /Key sai.*401.*Incorrect API key/],
+    ] as const) {
+      llm.state.mode = mode;
+      const r = await test({ provider: 'openai', baseUrl: llm.url, model: 'm', apiKey: KEY });
+      assert.equal(r.ok, false, mode);
+      assert.match(r.error ?? '', re, mode);
+      assert.ok(!JSON.stringify(r).includes(KEY), 'key leaked');
+    }
+
+    // nothing was saved by testing
+    const saved = (await (await call('GET', '/api/admin/ai', undefined, { token })).json()) as { settings: { provider: string; baseUrl: string; apiKeySet: boolean } };
+    assert.equal(saved.settings.provider, 'workers_ai');
+    assert.equal(saved.settings.baseUrl, '');
+    assert.equal(saved.settings.apiKeySet, false);
+
+    // Workers AI selected but this server has no binding: Lỗi, not OK
+    const wa = await test({ provider: 'workers_ai', model: '@cf/x/y' });
+    assert.equal(wa.ok, false);
+    assert.match(wa.error ?? '', /Workers AI/);
+
+    // testing never pollutes the bot call log / counters (that log is for real bot calls), but its tokens are counted
     const info = await (await call('GET', '/api/admin/ai', undefined, { token })).text();
     assert.ok(!info.includes(KEY));
-    const parsed = JSON.parse(info) as { usage: { count: number; tokIn: number; lastError?: { msg: string } } };
-    assert.equal(parsed.usage.count, 2);
-    assert.equal(parsed.usage.tokIn, 11);
-    assert.match(parsed.usage.lastError?.msg ?? '', /HTTP 500/);
+    const u = (JSON.parse(info) as { usage: { calls?: number; log?: unknown[]; tokIn: number } }).usage;
+    assert.equal(u.calls ?? 0, 0);
+    assert.equal((u.log ?? []).length, 0);
+    assert.ok(u.tokIn >= 11);
   } finally {
-    srv.close();
+    llm.srv.close();
   }
+});
+
+test('Lưu refuses an invalid URL for any provider (a junk URL cannot hide behind Workers AI)', async () => {
+  const { call } = setup();
+  const token = await recoverToken(call);
+  for (const body of [
+    { provider: 'openai', baseUrl: 'https://', model: 'm' },
+    { provider: 'openai', baseUrl: 'http://evil.example/v1', model: 'm' },
+    { provider: 'workers_ai', baseUrl: 'javascript:alert(1)' },
+  ]) {
+    const r = await call('PUT', '/api/admin/ai', body, { token });
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(((await r.json()) as { field: string }).field, 'baseUrl');
+  }
+  const ok = await call('PUT', '/api/admin/ai', { provider: 'openai', baseUrl: 'http://localhost:11434/v1/', model: 'm' }, { token });
+  assert.equal(ok.status, 200);
+});
+
+test('the admin form default model equals the server default (one source of truth by test)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { DEFAULT_WORKERS_AI_MODEL } = await import('./aiService.ts');
+  const ui = readFileSync(new URL('../components/AdminPage.tsx', import.meta.url), 'utf8');
+  assert.ok(ui.includes(`WORKERS_AI_DEFAULT_MODEL = '${DEFAULT_WORKERS_AI_MODEL}'`));
+});
+
+test('switching provider without a model does not keep the other provider\'s model id', async () => {
+  const { call } = setup();
+  const token = await recoverToken(call);
+  await call('PUT', '/api/admin/ai', { provider: 'openai', baseUrl: 'http://localhost:11434/v1', model: 'gpt-x' }, { token });
+  const back = (await (await call('PUT', '/api/admin/ai', { provider: 'workers_ai', baseUrl: '' }, { token })).json()) as { settings: { model: string } };
+  const { DEFAULT_WORKERS_AI_MODEL } = await import('./aiService.ts');
+  assert.equal(back.settings.model, DEFAULT_WORKERS_AI_MODEL);
+  assert.equal((await call('PUT', '/api/admin/ai', { provider: 'openai', baseUrl: 'http://localhost:11434/v1' }, { token })).status, 400, 'openai needs a model');
 });

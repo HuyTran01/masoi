@@ -34,6 +34,12 @@ const SOLO_RATE_WINDOW_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const MIN_PASSWORD = 10;
 
+const FIELD_ERRORS: Record<string, string> = {
+  baseUrl: 'URL không hợp lệ (cần https://… hoặc http://localhost).',
+  model: 'Thiếu tên model.',
+  provider: 'Provider không hợp lệ.',
+};
+
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
     status,
@@ -230,23 +236,24 @@ export function createAdminApi(o: {
       const body = await readJson(req);
       if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
       const next = applyAiSettingsPatch(await o.aiSource.getSettings(), body);
-      if (typeof next === 'string') return json({ ok: false, code: 'BAD_FIELD', field: next }, 400);
+      if (typeof next === 'string') return json({ ok: false, code: 'BAD_FIELD', field: next, error: FIELD_ERRORS[next] }, 400);
       await o.aiSource.saveSettings(next);
       o.ai.invalidate();
       return json({ ok: true, settings: toPublicSettings(next) });
     }
     if (pathname === '/api/admin/ai/test' && method === 'POST') {
-      const s = await o.aiSource.getSettings();
+      // Tests the values on the form (same patch rules as Save), not whatever was saved before.
+      const body = await readJson(req);
+      if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      const s = applyAiSettingsPatch(await o.aiSource.getSettings(), body);
+      if (typeof s === 'string') return json({ ok: false, error: FIELD_ERRORS[s] ?? 'Cấu hình không hợp lệ.', field: s });
       const t0 = now();
       try {
-        const r = await o.ai.complete(s, 'Reply with the JSON {"ok":true} only.', 'ping', 20);
-        await o.aiSource.countCall({ in: r.tin, out: r.tout });
-        return json({ ok: true, ms: now() - t0 });
+        const r = await o.ai.probe(s);
+        return json({ ok: true, ...r });
       } catch (err) {
-        const msg = (err instanceof Error ? err.message : String(err)).split(s.apiKey || '\u0000').join('***');
-        await o.aiSource.countCall({ in: 0, out: 0 });
-        o.aiSource.reportError(msg);
-        return json({ ok: false, ms: now() - t0, error: msg.slice(0, 200) });
+        o.aiSource.reportError(err instanceof Error ? err.message : String(err));
+        return json({ ok: false, provider: s.provider, model: s.model, ms: now() - t0, error: err instanceof Error ? err.message : String(err) });
       }
     }
     return json({ ok: false, error: 'API endpoint not found.' }, 404);

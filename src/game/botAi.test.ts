@@ -525,3 +525,60 @@ test('chat prompt: uses names (no P# labels), keeps GM events visible under heav
   assert.equal(sv.replyTo!.toMe, true);
   assert.equal(sanitizeBotAiView({ ...raw, kind: 'vote' })!.replyTo, undefined);
 });
+
+test('config reaches a running service within seconds: TTL 5s, invalidate() on a new match, no stale "off"', async () => {
+  let t = 1_000_000;
+  let enabled = false;
+  const svc = createAiService({
+    now: () => t,
+    source: {
+      claim: async (want) => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled }, granted: enabled ? want : 0 }),
+      reportError() {},
+    },
+    runWorkersAi: okRun('{"target":"P3"}'),
+  });
+  assert.equal(await svc.decide(voteView(), 'solo'), null, 'off');
+  enabled = true; // admin switches it on
+  t += 3_000;
+  assert.equal(await svc.decide(voteView(), 'solo'), null, 'cache still fresh (< 5s)');
+  t += 3_000;
+  assert.ok(await svc.decide(voteView(), 'solo'), 'picked up after the 5s TTL, no reload needed');
+  enabled = false;
+  svc.invalidate(); // a new match starts: no waiting at all
+  assert.equal(await svc.decide(voteView(), 'solo'), null);
+});
+
+test('call log: ok rows, fallback rows with a reason, budget exhaustion, no prompt/key/role in any row', async () => {
+  const log: Array<Record<string, unknown>> = [];
+  const mk2 = (run: Parameters<typeof service>[1], grant: number) => {
+    let remaining = grant;
+    return createAiService({
+      source: {
+        claim: async (w) => {
+          const granted = Math.min(w, remaining);
+          remaining -= granted;
+          return { settings: { ...DEFAULT_AI_SETTINGS, enabled: true, timeoutMs: 40, apiKey: 'sk-secret-abc' }, granted };
+        },
+        reportError() {},
+        reportCall: (e) => log.push({ ...e }),
+      },
+      runWorkersAi: run,
+    });
+  };
+  const okSvc = mk2(okRun('{"target":"P3"}'), 1);
+  await okSvc.decide(voteView(), 'solo');
+  await okSvc.decide(voteView(), 'solo'); // budget of 1 is gone
+  const bad = mk2(okRun('Tôi bỏ phiếu cho P3 nhé'), 5);
+  await bad.decide(mk('chat', 'werewolf'), 'online', 'R:1');
+  const down = mk2(async () => { throw new Error('boom sk-secret-abc'); }, 5);
+  await down.decide(voteView(), 'solo');
+  assert.deepEqual(log.map((e) => [e.mode, e.kind, e.ok, e.reason ?? '']).map((r) => r.join('|')), [
+    'solo|vote|true|',
+    'solo|vote|false|hết hạn mức ngày',
+    'online|chat|false|invalid model output',
+    'solo|vote|false|boom ***',
+  ]);
+  const text = JSON.stringify(log);
+  assert.ok(!text.includes('sk-secret') && !/werewolf|villager/i.test(text), 'log rows carry no key / role / prompt');
+  assert.ok(log.every((e) => typeof e.ms === 'number' && typeof e.at === 'number'));
+});
