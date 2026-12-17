@@ -373,7 +373,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
     setBusy('');
     if (r.status === 401) return onLogout();
     setTest(r.data);
-    void load();
+    void loadUsage(); // usage only: reloading the settings would wipe the unsaved form that was just tested
   };
 
   const changePassword = async (e: React.FormEvent) => {
