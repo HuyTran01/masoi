@@ -29,7 +29,7 @@ const IP_LOCK_MS = 15 * 60 * 1000;
 const GLOBAL_MAX_FAILS = 30;
 const GLOBAL_WINDOW_MS = 10 * 60 * 1000;
 const GLOBAL_LOCK_MS = 10 * 60 * 1000;
-const SOLO_RATE_LIMIT = 40;
+const SOLO_RATE_LIMIT = 60;
 const SOLO_RATE_WINDOW_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const MIN_PASSWORD = 10;
@@ -232,6 +232,7 @@ export function createAdminApi(o: {
       const next = applyAiSettingsPatch(await o.aiSource.getSettings(), body);
       if (typeof next === 'string') return json({ ok: false, code: 'BAD_FIELD', field: next }, 400);
       await o.aiSource.saveSettings(next);
+      o.ai.invalidate();
       return json({ ok: true, settings: toPublicSettings(next) });
     }
     if (pathname === '/api/admin/ai/test' && method === 'POST') {

@@ -198,6 +198,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
+import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
@@ -966,26 +967,55 @@ export default function App() {
     botChatTimeoutsRef.current = [];
   }, []);
 
+  // LLM bots (Solo): latest values for async callbacks, plus per-step/round bookkeeping.
+  const aiCtxRef = useRef({ lang, round, mayorId });
+  aiCtxRef.current = { lang, round, mayorId };
+  const nightAiTokenRef = useRef('');
+  const aiVotesRef = useRef<{ key: string; byBot: Map<string, string> }>({ key: '', byBot: new Map() });
+
+  /** Rule-based bot votes with this round's LLM votes layered on top. */
+  const withAiVotes = (botVotes: VoteRecord[]): VoteRecord[] => {
+    const ai = aiVotesRef.current.byBot;
+    return ai.size === 0
+      ? botVotes
+      : botVotes.map((v) => (ai.has(v.voterId) ? { voterId: v.voterId, targetId: ai.get(v.voterId)! } : v));
+  };
+
   const scheduleBotBeats = useCallback(
     (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number) => {
       for (const beat of beats) {
-        const tid = window.setTimeout(() => {
+        const tid = window.setTimeout(async () => {
           botChatTimeoutsRef.current = botChatTimeoutsRef.current.filter((x) => x !== tid);
-          if (
-            matchInstanceIdRef.current !== scheduledMatchId ||
-            !allowedPhases.includes(phaseRef.current)
-          ) {
-            return;
-          }
+          const stillValid = () =>
+            matchInstanceIdRef.current === scheduledMatchId && allowedPhases.includes(phaseRef.current);
+          if (!stillValid()) return;
           const speakerNow = playersRef.current.find((p) => p.id === beat.speakerId);
           if (!speakerNow || !speakerNow.isAlive) return;
+          let text = beat.text;
+          if (soloAiOn()) {
+            // LLM line for this speaker; the scripted line is the fallback (error, timeout, no quota).
+            const c = aiCtxRef.current;
+            const d = await askSoloAi(
+              buildSoloView('chat', {
+                lang: c.lang,
+                round: c.round,
+                bot: speakerNow,
+                players: playersRef.current,
+                messages: messagesRef.current,
+                brain: aiBrainRef.current,
+                mayorId: c.mayorId,
+              })
+            );
+            if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
+            if (d?.kind === 'chat') text = d[c.lang] ?? text;
+          }
           setMessages((prev) => [
             ...prev,
             {
               id: `bot_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               senderId: beat.speakerId,
               senderName: beat.speakerName,
-              text: beat.text,
+              text,
               timestamp: Date.now(),
             },
           ]);
@@ -1527,6 +1557,16 @@ export default function App() {
     ]
   );
 
+  // Warm the Solo-AI flag while the player is still on the title screen, so night 1 already knows it.
+  useEffect(() => {
+    void refreshSoloAi();
+  }, []);
+
+  // Ask the server once per phase whether Solo bots may use the LLM (cached 60s; off on any error).
+  useEffect(() => {
+    if (shellState === 'playing' && gameMode !== 'online') void refreshSoloAi();
+  }, [shellState, gameMode, phase]);
+
   // Automated Game Master ("Quản Trò Máy") sequential night step orchestrator
   // STRICTLY ONLY runs when shellState === 'playing' in local modes (NEVER in server-authoritative Online mode!)
   useEffect(() => {
@@ -1624,6 +1664,54 @@ export default function App() {
       }
       if (botUpdates.hunterTargetId !== undefined) {
         setHunterTargetTonightId(botUpdates.hunterTargetId);
+      }
+
+      // LLM bots: the rule-based pick above is the fallback. A legal answer that lands while this very step is
+      // still current replaces it (late answers are dropped via the token).
+      if (soloAiOn()) {
+        const stepKey = currentNightStep.key;
+        const aiToken = `${matchInstanceIdRef.current}:${round}:${stepKey}`;
+        nightAiTokenRef.current = aiToken;
+        const actors = players.filter((p) => p.isBot && isPlayerAwakeForNightStep(p, stepKey, round));
+        // the wolf pack is one decision (one call); other roles have a single actor
+        for (const bot of stepKey === 'werewolf' ? actors.slice(0, 1) : actors) {
+          const view = buildSoloView(
+            'night',
+            {
+              lang,
+              round,
+              bot,
+              players,
+              messages: messagesRef.current,
+              brain: aiBrainRef.current,
+              mayorId,
+              wolfPupFrenzy,
+              actions: { ...currentActions, ...botUpdates },
+            },
+            stepKey
+          );
+          void askSoloAi(view).then((d) => {
+            if (!d || d.kind !== 'night' || nightAiTokenRef.current !== aiToken || phaseRef.current !== 'night') return;
+            const u = nightDecisionToActions(d);
+            if (u.doppelgangerTargetId) setDoppelgangerTargetId(u.doppelgangerTargetId);
+            if (u.cupidLovers) {
+              const [l1, l2] = u.cupidLovers;
+              setCupidLovers([l1, l2]);
+              setPlayers((prev) =>
+                prev.map((p) => (p.id === l1 ? { ...p, loverId: l2 } : p.id === l2 ? { ...p, loverId: l1 } : p))
+              );
+            }
+            if (u.wolfTargetId) setTonightWolfVictimId(u.wolfTargetId);
+            if (u.secondWolfTargetId) setSecondWolfTargetId(u.secondWolfTargetId);
+            if (d.step === 'witch') {
+              setWitchHealTargetTonightId(u.witchHealTargetId ?? null);
+              setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
+            }
+            if (u.seerTargetId) setSeerTargetTonightId(u.seerTargetId);
+            if (u.guardTargetId) setGuardTargetTonightId(u.guardTargetId);
+            if (u.hunterTargetId !== undefined) setHunterTargetTonightId(u.hunterTargetId);
+          });
+        }
       }
 
       // Omniscient Ghost Spectator: enqueue every AI role's 3D skill cast cutscene!
@@ -3653,6 +3741,34 @@ export default function App() {
   const scheduleBotDayVotes = useCallback(
     (mayor: string | null, wolfIds: string[]) => {
       const scheduledMatchId = matchInstanceIdRef.current;
+      // LLM bots: one call per living bot, each with its own view. Answers are kept per round and win over the
+      // rule-based votes below (also when the human locks early and the rule-based votes get recomputed).
+      const aiKey = `${scheduledMatchId}:${round}`;
+      if (soloAiOn() && aiVotesRef.current.key !== aiKey) {
+        aiVotesRef.current = { key: aiKey, byBot: new Map() };
+        for (const bot of playersRef.current.filter((p) => p.isBot && p.isAlive)) {
+          const c = aiCtxRef.current;
+          void askSoloAi(
+            buildSoloView('vote', {
+              lang: c.lang,
+              round: c.round,
+              bot,
+              players: playersRef.current,
+              messages: messagesRef.current,
+              brain: aiBrainRef.current,
+              mayorId: mayor,
+              votes: votesRef.current,
+            })
+          ).then((d) => {
+            if (d?.kind !== 'vote' || phaseRef.current !== 'day_voting' || aiVotesRef.current.key !== aiKey) return;
+            const alive = playersRef.current.find((p) => p.id === bot.id)?.isAlive;
+            const targetOk = d.target === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === d.target && p.isAlive);
+            if (!alive || !targetOk) return;
+            aiVotesRef.current.byBot.set(bot.id, d.target);
+            setVotes((prev) => [...prev.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId: d.target }]);
+          });
+        }
+      }
       if (botVoteTimeoutRef.current !== null) {
         window.clearTimeout(botVoteTimeoutRef.current);
       }
@@ -3679,7 +3795,7 @@ export default function App() {
         const botIdSet = new Set(currentPlayers.filter((p) => p.isBot).map((p) => p.id));
         const mergedVotes = [
           ...existingVotes.filter((v) => !botIdSet.has(v.voterId)),
-          ...botVotes,
+          ...withAiVotes(botVotes),
         ];
         setVotes(mergedVotes);
 
@@ -3820,7 +3936,7 @@ export default function App() {
         const botIdSet = new Set(beforeVotePlayers.filter((p) => p.isBot).map((p) => p.id));
         activeVotes = [
           ...activeVotes.filter((v) => !botIdSet.has(v.voterId)),
-          ...botVotes,
+          ...withAiVotes(botVotes),
         ];
         setVotes(activeVotes);
       }

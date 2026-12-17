@@ -466,12 +466,20 @@ export class GameHub extends RealtimeDurableObject {
   /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
   async aiClaim(want: number, tokens: { in: number; out: number }) {
     await this.core.ready;
-    return this.core.aiSource.claim(want, tokens);
+    const r = await this.core.aiSource.claim(want, tokens);
+    return JSON.parse(JSON.stringify(r)) as typeof r;
   }
 
   async aiReportError(msg: string): Promise<void> {
     await this.core.ready;
     this.core.aiSource.reportError(msg);
+  }
+
+  /** Workers AI runs from the Hub (its RPC keeps the AI call inside an active request context). */
+  async aiRun(model: string, input: Record<string, unknown>): Promise<unknown> {
+    if (!this.env.AI) throw new Error('Workers AI binding missing');
+    const res = await (this.env.AI as any).run(model, input);
+    return JSON.parse(JSON.stringify(res));
   }
 
   async upsertOpenRoom(summary: OpenRoomSummary): Promise<void> {
@@ -548,10 +556,16 @@ export class GameRoom extends RealtimeDurableObject {
           maxConnectionsPerIp: 25,
           poseMinIntervalMs: 75,
           ai: {
-            runWorkersAi: workersAiRunner(this.env),
+            runWorkersAi: this.env.AI ? (model, input) => hubStub().aiRun(model, input) : undefined,
             source: {
               claim: (want, tokens) => hubStub().aiClaim(want, tokens),
-              reportError: (msg) => this.ctx.waitUntil(hubStub().aiReportError(msg).catch(() => undefined)),
+              reportError: (msg) => {
+                try {
+                  this.ctx.waitUntil(hubStub().aiReportError(msg).catch(() => undefined));
+                } catch {
+                  // ignored when called outside a request context
+                }
+              },
             },
           },
           pinnedRoomCode: () => this.pinnedRoomCode,

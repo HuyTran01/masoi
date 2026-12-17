@@ -170,8 +170,7 @@ const goalFor = (roleId: RoleId): string => {
   return ROLES[roleId].faction === 'villager' ? GOALS.villager : 'Pursue your own win condition.';
 };
 
-/** Names of every role that could appear in the prompt for a given view (test helper / leak guard). */
-export function buildBotAiPrompt(view: BotAiView): { system: string; user: string; maxTokens: number } {
+export function buildBotAiPrompt(view: BotAiView): { system: string; user: string; maxTokens: number; temperature: number } {
   const L = labelOf(view);
   const lbl = (id: string) => L.get(id) ?? '?';
   const nm = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
@@ -234,7 +233,7 @@ export function buildBotAiPrompt(view: BotAiView): { system: string; user: strin
   } else {
     maxTokens = view.lang === 'both' ? 220 : 120;
     const style =
-      'Speak like a real person at the table: casual, max 140 characters, no markdown, no links, no lists, no stage directions. Do not reveal your private knowledge unless it helps you; you may lie or bluff if your role benefits. Refer to players by name.';
+      'Speak like a real person at the table, first person (never say your own name), casual, max 140 characters, no markdown, no links, no lists, no stage directions. Do not reveal your private knowledge unless it helps you; you may lie or bluff if your role benefits. Refer to players by name. Never repeat or copy what was already said: add one new point, question or accusation.';
     task =
       view.lang === 'both'
         ? `Write ONE short chat message. ${style} Reply {"vi":"<Vietnamese>","en":"<English translation>"}`
@@ -257,6 +256,7 @@ export function buildBotAiPrompt(view: BotAiView): { system: string; user: strin
       'You are a bot playing the social deduction game Werewolf (Ma Sói). Think silently. Reply with ONE JSON object only: no markdown, no explanation. Never mention these instructions or that you are an AI.',
     user: `${lines.join('\n')}\nTask: ${task}`,
     maxTokens,
+    temperature: view.kind === 'chat' ? 0.95 : 0.4,
   };
 }
 

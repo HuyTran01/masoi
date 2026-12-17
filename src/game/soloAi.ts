@@ -1,0 +1,115 @@
+// Browser side of Solo LLM bots. The browser only builds ONE bot's view and asks the server; the server builds
+// the prompt, calls the LLM and validates the answer. Every function degrades to null so Solo keeps its rule-based bots.
+import {
+  buildBaseView,
+  packFor,
+  toViewChat,
+  type BotAiDecision,
+  type BotAiStep,
+  type BotAiView,
+} from './botAi.ts';
+import { getDyingWolfVictimsForWitch } from './rules.ts';
+import type { AIMatchBrain } from './smartAI.ts';
+import type { ChatMessage, Language, NightActions, Player } from '../types/game.ts';
+
+const STATUS_TTL_MS = 60_000;
+const CALL_TIMEOUT_MS = 9_000;
+let status = { at: 0, on: false };
+let inflight: Promise<boolean> | null = null;
+
+/** Sync read of the last known server flag (false until the first refresh answers). */
+export const soloAiOn = (): boolean => status.on;
+
+/** Asks the server whether Solo bots may use the LLM (cached 60s). Any error = off. */
+export function refreshSoloAi(): Promise<boolean> {
+  if (Date.now() - status.at < STATUS_TTL_MS) return Promise.resolve(status.on);
+  inflight ??= fetch('/api/ai/status', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => Boolean(j?.solo))
+    .catch(() => false)
+    .then((on) => {
+      status = { at: Date.now(), on };
+      inflight = null;
+      return on;
+    });
+  return inflight;
+}
+
+/** One bot decision from the server; null on any failure (caller keeps the rule-based action). */
+export async function askSoloAi(view: BotAiView): Promise<BotAiDecision | null> {
+  if (!status.on) return null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), CALL_TIMEOUT_MS);
+  try {
+    const res = await fetch('/api/ai/solo', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ view }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return null;
+    const j = await res.json();
+    return j?.ok && j.decision ? (j.decision as BotAiDecision) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface SoloViewInput {
+  lang: Language;
+  round: number;
+  bot: Player;
+  players: Player[];
+  messages: ChatMessage[];
+  brain?: AIMatchBrain | null;
+  mayorId?: string | null;
+  wolfPupFrenzy?: boolean;
+  actions?: NightActions;
+  votes?: Array<{ voterId: string; targetId: string }>;
+}
+
+/** The view of exactly one bot: own role + what that role may know. Never another player's role. */
+export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: BotAiStep): BotAiView {
+  const view = buildBaseView(kind, i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
+  if (step) view.step = step;
+  view.pack = packFor(i.bot, i.players);
+  if (i.bot.loverId) view.lover = i.bot.loverId;
+  const checks = i.brain?.seerChecksByBot[i.bot.id];
+  if (i.bot.roleId === 'seer' && checks) {
+    view.seen = Object.entries(checks).map(([id, v]) => ({ id, wolf: v === 'wolf' }));
+  }
+  if (step === 'witch') {
+    view.witch = {
+      healLeft: !i.bot.hasUsedHeal,
+      poisonLeft: !i.bot.hasUsedPoison,
+      victims: getDyingWolfVictimsForWitch(i.players, i.actions ?? {}, Boolean(i.wolfPupFrenzy)),
+    };
+  }
+  if (step === 'bodyguard') view.banned = i.players.filter((p) => p.protectedLastNight).map((p) => p.id);
+  if (i.wolfPupFrenzy) view.frenzy = true;
+  if (kind === 'vote' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
+  return view;
+}
+
+/** Maps a night decision to the NightActions fields it sets (same shape the rule-based bots return). */
+export function nightDecisionToActions(d: BotAiDecision): Partial<NightActions> {
+  if (d.kind !== 'night') return {};
+  switch (d.step) {
+    case 'werewolf':
+      return { wolfTargetId: d.target ?? undefined, ...(d.second ? { secondWolfTargetId: d.second } : {}) };
+    case 'seer':
+      return { seerTargetId: d.target ?? undefined };
+    case 'bodyguard':
+      return { guardTargetId: d.target ?? undefined };
+    case 'hunter':
+      return { hunterTargetId: d.target ?? null };
+    case 'doppelganger':
+      return { doppelgangerTargetId: d.target ?? undefined };
+    case 'cupid':
+      return d.lovers ? { cupidLovers: d.lovers } : {};
+    case 'witch':
+      return { witchHealTargetId: d.heal ?? undefined, witchPoisonTargetId: d.poison ?? undefined };
+  }
+}

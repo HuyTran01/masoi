@@ -18,3 +18,4 @@ package-lock.json
 playwright-report/
 test-results/
 .masoi_state_db.json
+.dev.vars

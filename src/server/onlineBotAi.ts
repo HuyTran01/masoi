@@ -167,15 +167,21 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       });
   }
 
-  return {
+  const hooks: BotAiHooks = {
     wantsChat: () => ai.peek('online') === true,
     busy: (code) => (voteInflight.get(code) ?? 0) > 0,
     poke(code) {
+      const self = hooks;
       // Deferred: poke is called from inside room mutations; never act on a half-updated room.
       queueMicrotask(() => {
         rooms.withLive(code, (room, match) => {
           if (match.phase === 'game_over' || match.phase === 'lobby') return false;
-          ai.warm();
+          const warmed = ai.warm();
+          if (ai.peek('online') === undefined) {
+            // Config not loaded yet (cold start / DO wake-up): act as soon as it is, never wait for the next room event.
+            void warmed.then(() => self.poke(code));
+            return false;
+          }
           forget(code, match.matchId);
           launchNight(code, match, room);
           launchVotes(code, match, room);
@@ -185,4 +191,5 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       });
     },
   };
+  return hooks;
 }

@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
-import App from './App.tsx';
+
+// Code-split: /admin must not download the 3D game bundle (and the game does not carry the admin page).
+const isAdminRoute = /^\/admin\/?$/.test(window.location.pathname);
+const Root = lazy(() => (isAdminRoute ? import('./components/AdminPage.tsx') : import('./App.tsx')));
 
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -86,6 +89,8 @@ class RootErrorBoundary extends React.Component<
 
 createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
-    <App />
+    <Suspense fallback={null}>
+      <Root />
+    </Suspense>
   </RootErrorBoundary>
 );

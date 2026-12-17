@@ -217,11 +217,12 @@ export function createAiService(o: {
         cfgAt = now();
         left += r.granted;
       })
-      .catch(() => {
+      .catch((err) => {
+        console.warn('ai config refresh failed:', err instanceof Error ? err.message : String(err));
         // Source unreachable (DO RPC failed): behave as AI off for a while rather than blocking the game.
         pendingTokens.in += tokens.in;
         pendingTokens.out += tokens.out;
-        cfg = null;
+        cfg = { ...DEFAULT_AI_SETTINGS, enabled: false };
         cfgAt = now();
       })
       .finally(() => {
@@ -250,7 +251,7 @@ export function createAiService(o: {
     return cfg;
   }
 
-  async function complete(c: AiSettings, system: string, user: string, maxTokens: number): Promise<AiTextResult> {
+  async function complete(c: AiSettings, system: string, user: string, maxTokens: number, temperature = 0.7): Promise<AiTextResult> {
     const messages = [
       { role: 'system', content: system },
       { role: 'user', content: user },
@@ -258,14 +259,14 @@ export function createAiService(o: {
     let res: any;
     if (c.provider === 'workers_ai') {
       if (!o.runWorkersAi) throw new AiCallError('Workers AI binding missing');
-      res = await withTimeout(o.runWorkersAi(c.model, { messages, max_tokens: maxTokens, temperature: 0.7 }), c.timeoutMs);
+      res = await withTimeout(o.runWorkersAi(c.model, { messages, max_tokens: maxTokens, temperature }), c.timeoutMs);
     } else {
       const f = o.fetchImpl ?? fetch;
       const doFetch = async () => {
         const r = await f(`${c.baseUrl}/chat/completions`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
-          body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature: 0.7 }),
+          body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature }),
         });
         if (!r.ok) throw new AiCallError(`HTTP ${r.status}`);
         return r.json();
@@ -284,13 +285,19 @@ export function createAiService(o: {
     acquire,
     complete,
     metrics,
+    /** Drops the cached config so the next call re-reads it (admin just saved new settings). */
+    invalidate(): void {
+      cfg = null;
+      left = 0;
+      exhaustedUntil = 0;
+    },
     /** Sync, cache-only: undefined until the first config load. */
     peek(mode: 'solo' | 'online'): boolean | undefined {
       return cfg ? cfg.enabled && cfg[mode] : undefined;
     },
     /** Kicks a config refresh when the cache is stale (disabled configs are re-read less often). */
-    warm(): void {
-      if (!cfg || now() - cfgAt > (cfg.enabled ? CFG_TTL_MS : CFG_TTL_MS * 4)) void refresh(0);
+    warm(): Promise<void> {
+      return !cfg || now() - cfgAt > (cfg.enabled ? CFG_TTL_MS : CFG_TTL_MS * 4) ? refresh(0) : Promise.resolve();
     },
     /** One bot decision: null on any failure / illegal output / no budget (caller uses rule-based fallback). */
     async decide(view: BotAiView, mode: 'solo' | 'online', matchKey?: string): Promise<BotAiDecision | null> {
@@ -299,7 +306,7 @@ export function createAiService(o: {
       metrics.calls++;
       try {
         const p = buildBotAiPrompt(view);
-        const r = await complete(c, p.system, p.user, p.maxTokens);
+        const r = await complete(c, p.system, p.user, p.maxTokens, p.temperature);
         const d = parseBotAiDecision(view, r.text);
         if (!d) throw new AiCallError('invalid model output');
         metrics.ok++;

@@ -245,12 +245,15 @@ test('service: config and budget are cached (claims are chunked, not per call)',
 
 // ---------- online room integration (real manager + director, fake LLM) ----------
 
-function fakeAi() {
+function fakeAi(coldStart = false) {
   const pending: Array<{ view: BotAiView; resolve: (d: unknown) => void }> = [];
+  let loaded = !coldStart;
   return {
     pending,
-    peek: () => true as boolean | undefined,
-    warm() {},
+    peek: () => (loaded ? true : undefined) as boolean | undefined,
+    warm() {
+      return new Promise<void>((r) => setTimeout(() => { loaded = true; r(); }, 3));
+    },
     decide(view: BotAiView) {
       return new Promise<unknown>((resolve) => pending.push({ view, resolve }));
     },
@@ -258,10 +261,10 @@ function fakeAi() {
 }
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
-function newRoom(code: string, rng: () => number = () => 0) {
+function newRoom(code: string, rng: () => number = () => 0, coldStart = false) {
   const mgr = new RealtimeRoomManager();
   mgr.rng = rng;
-  const ai = fakeAi();
+  const ai = fakeAi(coldStart);
   const changes: string[] = [];
   mgr.botAi = createOnlineBotAi({
     ai: ai as never,
@@ -394,4 +397,13 @@ test('buildBaseView/packFor basics', () => {
   assert.ok(packFor(ps[0], ps)!.includes('p0'));
   assert.equal(packFor(ps[1], ps), undefined);
   assert.equal(buildBaseView('vote', 'vi', 1, ps[1], ps, []).self.roleId, ps[1].roleId);
+});
+
+test('online: cold start (config not loaded when the step begins) still asks the LLM once it loads', async () => {
+  const { mgr, ai, bots } = newRoom('AI-COLD', () => 0, true);
+  const [wolf, witch, seer, vil] = bots;
+  mgr.startMatch('AI-COLD', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ai.pending.length, 1, 'night-1 wolf call fired after the config finished loading');
+  assert.equal(ai.pending[0].view.step, 'werewolf');
 });
