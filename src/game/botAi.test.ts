@@ -407,3 +407,75 @@ test('online: cold start (config not loaded when the step begins) still asks the
   assert.equal(ai.pending.length, 1, 'night-1 wolf call fired after the config finished loading');
   assert.equal(ai.pending[0].view.step, 'werewolf');
 });
+
+test('parseBotAiDecision tolerates markdown fences, trailing text, say-fallback in both mode, and name/prefixed targets', () => {
+  const ps = roster('werewolf');
+  const viewVote = buildBaseView('vote', 'vi', 1, ps[0], ps, []);
+  assert.deepEqual(
+    parseBotAiDecision(viewVote, '```json\n{"target":"P2 (Zq1x)"}\n```\nReason: {suspicious}'),
+    { kind: 'vote', target: 'p1' }
+  );
+  assert.deepEqual(parseBotAiDecision(viewVote, '{"target":"Zq2x"}'), { kind: 'vote', target: 'p2' });
+
+  const viewChatBoth = buildBaseView('chat', 'both', 1, ps[0], ps, []);
+  assert.deepEqual(parseBotAiDecision(viewChatBoth, '{"say":"Tôi nghi Zq1x lắm"}'), {
+    kind: 'chat',
+    vi: 'Tôi nghi Zq1x lắm',
+    en: 'Tôi nghi Zq1x lắm',
+  });
+
+  const viewHunter = buildBaseView('night', 'vi', 1, ps[0], ps, []);
+  viewHunter.step = 'hunter';
+  assert.deepEqual(parseBotAiDecision(viewHunter, '{"target":"none"}'), {
+    kind: 'night',
+    step: 'hunter',
+    target: null,
+  });
+});
+
+test('service: reportTokens flushes tokens immediately without waiting for next chunk', async () => {
+  const flushed: Array<{ in: number; out: number }> = [];
+  const svc = createAiService({
+    source: {
+      claim: async (want) => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'openai', baseUrl: 'https://x/v1', model: 'm' }, granted: want }),
+      reportError: () => {},
+      reportTokens: (t) => flushed.push(t),
+    },
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: '{"target":"P2"}' } }], usage: { prompt_tokens: 120, completion_tokens: 8 } }), { status: 200 })) as typeof fetch,
+  });
+  const ps = roster('werewolf');
+  const v = buildBaseView('vote', 'vi', 1, ps[0], ps, []);
+  const d = await svc.decide(v, 'online', 'R1:1');
+  assert.deepEqual(d, { kind: 'vote', target: 'p1' });
+  assert.deepEqual(flushed, [{ in: 120, out: 8 }]);
+});
+
+test('online: persisted botAiNightKey/botAiVoteKey prevent duplicate LLM calls after DO hibernation', async () => {
+  const { mgr, ai, bots } = newRoom('AI-HIB');
+  const [wolf, witch, seer, vil] = bots;
+  mgr.startMatch('AI-HIB', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  await settle();
+  assert.equal(ai.pending.length, 1);
+  ai.pending.splice(0);
+  // Simulate DO hibernation + wake-up: new onlineBotAi instance with empty in-memory `started` Set.
+  mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {} });
+  mgr.botAi.poke('AI-HIB');
+  await settle();
+  assert.equal(ai.pending.length, 0, 'already-launched night step must not re-fire after wake-up');
+});
+
+test('online: cold start at dawn holds botDayLines until config loads, then asks LLM for chat', async () => {
+  const { mgr, ai, bots } = newRoom('AI-CHAT-COLD', () => 0, true);
+  const [wolf, witch, seer, vil] = bots;
+  mgr.startMatch('AI-CHAT-COLD', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'villager', [seer]: 'villager', [vil]: 'villager' } });
+  const m = () => mgr.getMatchState('AI-CHAT-COLD')!;
+  // Drive night to day_discussion while config is still unloaded (simulating DO wake-up at dawn)
+  for (let guard = 0; guard < 12 && m().phase === 'night'; guard++) {
+    mgr.tickRoom('AI-CHAT-COLD', m().phaseEndsAt);
+  }
+  assert.equal(m().phase, 'day_discussion');
+  assert.ok((m().botDayLines?.length ?? 0) > 0, 'botDayLines must be held back while config is warming');
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(ai.pending.some((p) => p.view.kind === 'chat'), 'LLM chat call fired once config loaded');
+});

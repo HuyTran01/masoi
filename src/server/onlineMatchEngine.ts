@@ -151,6 +151,9 @@ export interface OnlineMatchState {
     textEn?: string;
     timestamp: number;
   }>;
+  /** Last night/vote keys already sent to the LLM (persisted in snapshot so DO hibernation never re-triggers them). */
+  botAiNightKey?: string;
+  botAiVoteKey?: string;
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;

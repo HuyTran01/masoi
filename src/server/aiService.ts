@@ -93,6 +93,8 @@ export interface AiClaim {
 export interface AiBudgetSource {
   claim(want: number, tokens: { in: number; out: number }): Promise<AiClaim>;
   reportError(msg: string): void;
+  /** Optional immediate token flush (used by per-room DOs so tokens survive hibernation). */
+  reportTokens?: (tokens: { in: number; out: number }) => void;
 }
 
 /** Settings + usage straight from a StateStore (Hub DO, Express, Netlify). One store write per claim. */
@@ -191,7 +193,7 @@ export interface AiTextResult {
 }
 
 export function createAiService(o: {
-  source: Pick<AiBudgetSource, 'claim' | 'reportError'>;
+  source: Pick<AiBudgetSource, 'claim' | 'reportError' | 'reportTokens'>;
   runWorkersAi?: WorkersAiRun;
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -274,8 +276,13 @@ export function createAiService(o: {
       res = await withTimeout(doFetch(), c.timeoutMs);
     }
     const out = pickText(res);
-    pendingTokens.in += out.tin;
-    pendingTokens.out += out.tout;
+    if (out.tin > 0 || out.tout > 0) {
+      if (o.source.reportTokens) o.source.reportTokens({ in: out.tin, out: out.tout });
+      else {
+        pendingTokens.in += out.tin;
+        pendingTokens.out += out.tout;
+      }
+    }
     return out;
   }
 

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, LogIn, LogOut, Save, Shield, Zap, Trash2, Loader2 } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, Save, Shield, Zap, Trash2, Loader2 } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 
 // Lazy-loaded page for /admin (no 3D bundle). Texts are Vietnamese-only on purpose: owner-only tool.
 
 const TOKEN_KEY = 'masoi_admin_token';
+const WORKERS_AI_DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
 
 interface PublicSettings {
   enabled: boolean;
@@ -42,10 +43,10 @@ async function api<T = any>(path: string, token: string | null, method = 'GET', 
 }
 
 const input =
-  'w-full rounded-lg bg-wood-950 border border-wood-border px-3 py-2 text-sm text-parchment-100 outline-none focus:border-wood-border-active';
+  'w-full rounded-lg bg-wood-950 border border-wood-border px-3 py-2 text-sm text-parchment-100 placeholder:text-parchment-200/75 outline-none focus:border-wood-border-active';
 const iconBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold border border-wood-border bg-wood-800 text-parchment-100 hover:border-wood-border-active disabled:opacity-50';
-const primaryBtn = `${iconBtn} !bg-ember-600 !border-transparent`;
+const primaryBtn = `${iconBtn} !bg-ember-600 !text-white !border-transparent disabled:opacity-75`;
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -63,6 +64,90 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <span>{label}</span>
       {children}
     </label>
+  );
+}
+
+function PasswordInput({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  autoComplete,
+  testId,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  ariaLabel: string;
+  autoComplete?: string;
+  testId?: string;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        className={`${input} pr-10`}
+        type={show ? 'text' : 'password'}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        data-testid={testId}
+      />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        aria-label={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+        title={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+        className="absolute right-1 top-1/2 -translate-y-1/2 grid place-items-center h-9 w-9 rounded-md text-parchment-200/80 hover:text-parchment-100"
+      >
+        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}
+
+function NumInput({
+  value,
+  min = 0,
+  max,
+  onChange,
+  testId,
+}: {
+  value: number;
+  min?: number;
+  max?: number;
+  onChange: (n: number) => void;
+  testId?: string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+  return (
+    <input
+      className={input}
+      style={{ colorScheme: 'dark' }}
+      type="text"
+      inputMode="numeric"
+      value={draft}
+      onChange={(e) => {
+        const cleaned = e.target.value.replace(/\D+/g, '').replace(/^0+(?=\d)/, '');
+        setDraft(cleaned);
+        if (cleaned !== '') {
+          let n = Number(cleaned);
+          if (max !== undefined) n = Math.min(max, n);
+          onChange(Math.max(min, n));
+        }
+      }}
+      onBlur={() => {
+        const n = draft === '' ? min : Math.max(min, max !== undefined ? Math.min(max, Number(draft)) : Number(draft));
+        setDraft(String(n));
+        onChange(n);
+      }}
+      data-testid={testId}
+    />
   );
 }
 
@@ -157,15 +242,13 @@ export default function AdminPage() {
         </h1>
         <form onSubmit={login} className="space-y-3">
           <input className={input} value="admin" readOnly aria-label="Tên đăng nhập" autoComplete="username" />
-          <input
-            className={input}
-            type="password"
+          <PasswordInput
             placeholder="Mật khẩu"
-            aria-label="Mật khẩu"
+            ariaLabel="Mật khẩu"
             autoComplete="current-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            data-testid="admin-password"
+            onChange={setPassword}
+            testId="admin-password"
           />
           <button className={`${primaryBtn} w-full`} disabled={busy || !password} title="Đăng nhập" aria-label="Đăng nhập" data-testid="admin-login-btn">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />} Đăng nhập
@@ -178,7 +261,7 @@ export default function AdminPage() {
         )}
         <button
           type="button"
-          className="flex items-center gap-2 text-xs text-parchment-200 hover:text-parchment-100 min-h-11"
+          className="inline-flex items-center gap-2 text-xs text-parchment-100/90 hover:text-gold-400 underline-offset-4 hover:underline min-h-[44px]"
           onClick={() => setShowRecover((v) => !v)}
           title={status?.configured ? 'Quên mật khẩu' : 'Đặt mật khẩu'}
           aria-label={status?.configured ? 'Quên mật khẩu' : 'Đặt mật khẩu'}
@@ -188,17 +271,15 @@ export default function AdminPage() {
         </button>
         {showRecover && (
           <div className="space-y-3 border-t border-wood-border pt-3">
-            <input
-              className={input}
-              type="password"
+            <PasswordInput
               placeholder="Mật khẩu mới (≥ 10 ký tự)"
-              aria-label="Mật khẩu mới"
+              ariaLabel="Mật khẩu mới"
               autoComplete="new-password"
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              data-testid="admin-new-password"
+              onChange={setNewPassword}
+              testId="admin-new-password"
             />
-            <p className="text-xs text-parchment-muted">Google: {status?.recoveryHint ?? '…'}</p>
+            <p className="text-xs text-parchment-200/80">Google: {status?.recoveryHint ?? '…'}</p>
             <div ref={googleRef} className="min-h-10" data-testid="admin-google-btn" />
           </div>
         )}
@@ -285,8 +366,20 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
 
         {pw.open && (
           <form onSubmit={changePassword} className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3">
-            <input className={input} type="password" placeholder="Mật khẩu cũ" aria-label="Mật khẩu cũ" autoComplete="current-password" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} />
-            <input className={input} type="password" placeholder="Mật khẩu mới (≥ 10 ký tự)" aria-label="Mật khẩu mới" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+            <PasswordInput
+              placeholder="Mật khẩu cũ"
+              ariaLabel="Mật khẩu cũ"
+              autoComplete="current-password"
+              value={pw.old}
+              onChange={(v) => setPw({ ...pw, old: v })}
+            />
+            <PasswordInput
+              placeholder="Mật khẩu mới (≥ 10 ký tự)"
+              ariaLabel="Mật khẩu mới"
+              autoComplete="new-password"
+              value={pw.next}
+              onChange={(v) => setPw({ ...pw, next: v })}
+            />
             <button className={primaryBtn} title="Lưu mật khẩu" aria-label="Lưu mật khẩu" disabled={pw.next.length < 10 || !pw.old}>
               <Save className="h-4 w-4" /> Lưu
             </button>
@@ -302,19 +395,39 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
           </div>
 
           <Field label="Nhà cung cấp">
-            <select
-              className={input}
-              value={s.provider}
-              onChange={(e) => set('provider', e.target.value as PublicSettings['provider'])}
-              data-testid="admin-provider"
-            >
-              <option value="workers_ai">Cloudflare Workers AI (free)</option>
-              <option value="openai">Endpoint chuẩn OpenAI</option>
-            </select>
+            <div className="relative">
+              <select
+                className={`${input} appearance-none pr-9 truncate`}
+                value={s.provider}
+                onChange={(e) => {
+                  const next = e.target.value as PublicSettings['provider'];
+                  const nextModel =
+                    next === 'openai'
+                      ? s.model === WORKERS_AI_DEFAULT_MODEL
+                        ? ''
+                        : s.model
+                      : !s.model || s.model === 'gpt-4o-mini'
+                        ? WORKERS_AI_DEFAULT_MODEL
+                        : s.model;
+                  setS({ ...s, provider: next, model: nextModel });
+                }}
+                data-testid="admin-provider"
+              >
+                <option value="workers_ai">Cloudflare Workers AI (Free 10k/ngày)</option>
+                <option value="openai">Endpoint chuẩn OpenAI</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-parchment-200" aria-hidden />
+            </div>
           </Field>
           {s.provider === 'workers_ai' && !workersAi && <p className="text-xs text-gold-400">Chưa có binding AI ở server này.</p>}
           <Field label="Model">
-            <input className={input} value={s.model} onChange={(e) => set('model', e.target.value)} data-testid="admin-model" />
+            <input
+              className={input}
+              value={s.model}
+              placeholder={s.provider === 'openai' ? 'gpt-4o-mini' : WORKERS_AI_DEFAULT_MODEL}
+              onChange={(e) => set('model', e.target.value)}
+              data-testid="admin-model"
+            />
           </Field>
           {s.provider === 'openai' && (
             <>
@@ -343,13 +456,13 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
           )}
           <div className="grid grid-cols-3 gap-2">
             <Field label="Timeout (s)">
-              <input className={input} type="number" min={1} max={15} value={s.timeoutMs / 1000} onChange={(e) => set('timeoutMs', Math.round(Number(e.target.value) * 1000))} data-testid="admin-timeout" />
+              <NumInput value={Math.round(s.timeoutMs / 1000)} min={1} max={15} onChange={(n) => set('timeoutMs', n * 1000)} testId="admin-timeout" />
             </Field>
             <Field label="Lượt/ngày">
-              <input className={input} type="number" min={0} value={s.dailyLimit} onChange={(e) => set('dailyLimit', Number(e.target.value))} data-testid="admin-daily" />
+              <NumInput value={s.dailyLimit} min={0} max={100000} onChange={(n) => set('dailyLimit', n)} testId="admin-daily" />
             </Field>
             <Field label="Lượt/ván">
-              <input className={input} type="number" min={0} value={s.perMatchLimit} onChange={(e) => set('perMatchLimit', Number(e.target.value))} data-testid="admin-permatch" />
+              <NumInput value={s.perMatchLimit} min={0} max={10000} onChange={(n) => set('perMatchLimit', n)} testId="admin-permatch" />
             </Field>
           </div>
 
@@ -360,24 +473,52 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
             <button className={iconBtn} onClick={runTest} disabled={busy !== ''} title="Thử kết nối" aria-label="Thử kết nối" data-testid="admin-test-btn">
               {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />} Thử
             </button>
-            {note && <span className="text-sm text-forest-500" data-testid="admin-note">{note}</span>}
-            {test && (
-              <span className={`text-sm ${test.ok ? 'text-forest-500' : 'text-blood-500'}`} role="status" data-testid="admin-test-result">
-                {test.ok ? `OK · ${test.ms}ms` : `Lỗi · ${test.error}`}
-              </span>
+            {(note || test) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {note && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      note.startsWith('Sai:') || note === 'Lỗi'
+                        ? 'border-blood-500/40 bg-blood-500/10 text-rose-300'
+                        : 'border-forest-500/40 bg-forest-500/15 text-emerald-300'
+                    }`}
+                    data-testid="admin-note"
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${note.startsWith('Sai:') || note === 'Lỗi' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+                    {note}
+                  </span>
+                )}
+                {test && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      test.ok
+                        ? 'border-forest-500/40 bg-forest-500/15 text-emerald-300'
+                        : 'border-blood-500/40 bg-blood-500/10 text-rose-300'
+                    }`}
+                    role="status"
+                    data-testid="admin-test-result"
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${test.ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                    {test.ok ? `OK · ${test.ms}ms` : `Lỗi · ${test.error}`}
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
           {usage && (
-            <dl className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-usage">
-              <dt>Hôm nay ({usage.day})</dt>
-              <dd className="text-parchment-100 mb-2 sm:mb-0">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-usage">
+              <dt className="whitespace-nowrap">Hôm nay ({usage.day})</dt>
+              <dd className="text-parchment-100">
                 {usage.count}
                 {s.dailyLimit > 0 ? ` / ${s.dailyLimit}` : ''} lượt · {usage.tokIn}+{usage.tokOut} token
               </dd>
-              <dt>Lỗi gần nhất</dt>
-              <dd className="text-parchment-100 break-words" data-testid="admin-last-error">
-                {usage.lastError ? `${new Date(usage.lastError.at).toLocaleTimeString('vi-VN')} · ${usage.lastError.msg}` : '—'}
+              <dt className="whitespace-nowrap">Lỗi gần nhất</dt>
+              <dd
+                className={`break-words ${usage.lastError ? 'text-amber-300/90' : 'text-parchment-200/75'}`}
+                data-testid="admin-last-error"
+              >
+                {usage.lastError ? `${new Date(usage.lastError.at).toLocaleTimeString('vi-VN', { hour12: false })} · ${usage.lastError.msg}` : '—'}
               </dd>
             </dl>
           )}

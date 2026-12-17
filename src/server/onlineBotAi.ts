@@ -70,9 +70,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const job = getBotOnlyNightStep(match);
     if (!job) return;
     const key = `${code}:${match.matchId}:${match.round}:n${match.nightStepIndex}`;
-    if (started.has(key)) return;
+    if (started.has(key) || match.botAiNightKey === key) return;
     if (ai.peek('online') === undefined) return; // config not loaded yet: retry on the next poke
     started.add(key);
+    match.botAiNightKey = key;
     if (!ai.peek('online')) return;
     const expect = { matchId: match.matchId, round: match.round, stepIndex: match.nightStepIndex };
     const stepKey = job.step.key;
@@ -91,9 +92,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   function launchVotes(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     if (match.phase !== 'day_voting') return;
     const key = `${code}:${match.matchId}:${match.round}:v`;
-    if (started.has(key)) return;
+    if (started.has(key) || match.botAiVoteKey === key) return;
     if (ai.peek('online') === undefined) return;
     started.add(key);
+    match.botAiVoteKey = key;
     if (!ai.peek('online')) return;
     const expect = { matchId: match.matchId, round: match.round };
     for (const bot of match.players.filter((p) => p.isBot && p.isAlive)) {
@@ -168,17 +170,20 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   const hooks: BotAiHooks = {
-    wantsChat: () => ai.peek('online') === true,
+    // Hold scripted lines while config is still loading (undefined after DO hibernation); if AI turns out to be off, pumpChat posts them immediately.
+    wantsChat: () => ai.peek('online') !== false,
     busy: (code) => (voteInflight.get(code) ?? 0) > 0,
     poke(code) {
       const self = hooks;
       // Deferred: poke is called from inside room mutations; never act on a half-updated room.
       queueMicrotask(() => {
+        let warming = false;
         rooms.withLive(code, (room, match) => {
           if (match.phase === 'game_over' || match.phase === 'lobby') return false;
           const warmed = ai.warm();
           if (ai.peek('online') === undefined) {
             // Config not loaded yet (cold start / DO wake-up): act as soon as it is, never wait for the next room event.
+            warming = true;
             void warmed.then(() => self.poke(code));
             return false;
           }
@@ -187,7 +192,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           launchVotes(code, match, room);
           return false;
         });
-        pumpChat(code);
+        if (!warming) pumpChat(code);
       });
     },
   };

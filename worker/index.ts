@@ -470,6 +470,11 @@ export class GameHub extends RealtimeDurableObject {
     return JSON.parse(JSON.stringify(r)) as typeof r;
   }
 
+  async aiReportTokens(tokens: { in: number; out: number }): Promise<void> {
+    await this.core.ready;
+    if (tokens.in > 0 || tokens.out > 0) await this.core.aiSource.claim(0, tokens);
+  }
+
   async aiReportError(msg: string): Promise<void> {
     await this.core.ready;
     this.core.aiSource.reportError(msg);
@@ -562,6 +567,13 @@ export class GameRoom extends RealtimeDurableObject {
               reportError: (msg) => {
                 try {
                   this.ctx.waitUntil(hubStub().aiReportError(msg).catch(() => undefined));
+                } catch {
+                  // ignored when called outside a request context
+                }
+              },
+              reportTokens: (tokens) => {
+                try {
+                  this.ctx.waitUntil(hubStub().aiReportTokens(tokens).catch(() => undefined));
                 } catch {
                   // ignored when called outside a request context
                 }
