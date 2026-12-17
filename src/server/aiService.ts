@@ -3,7 +3,8 @@
 import { buildBotAiPrompt, parseBotAiDecision, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
 import type { StateStore } from './stateStore.ts';
 
-export const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
+// Picked by a live bench on the bot prompts (natural Vietnamese, 12/12 valid JSON, ~1s, ~13 neurons/call): see docs in the commit.
+export const DEFAULT_WORKERS_AI_MODEL = '@cf/aisingapore/gemma-sea-lion-v4-27b-it';
 
 export interface AiSettings {
   enabled: boolean;

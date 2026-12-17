@@ -5,7 +5,7 @@ import { GOOGLE_CLIENT_ID } from '../config/google';
 // Lazy-loaded page for /admin (no 3D bundle). Texts are Vietnamese-only on purpose: owner-only tool.
 
 const TOKEN_KEY = 'masoi_admin_token';
-const WORKERS_AI_DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast'; // keep equal to DEFAULT_WORKERS_AI_MODEL (adminApi.test checks)
+const WORKERS_AI_DEFAULT_MODEL = '@cf/aisingapore/gemma-sea-lion-v4-27b-it'; // keep equal to DEFAULT_WORKERS_AI_MODEL (adminApi.test checks)
 
 interface PublicSettings {
   enabled: boolean;
