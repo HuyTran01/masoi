@@ -396,6 +396,9 @@ export function revoteLine(speaker: string, target: string | null): { vi: string
     : { vi: `Nghe ${speaker} nói xong mình thấy chưa chắc, mình bỏ phiếu trắng vậy.`, en: `After ${speaker}'s argument I'm not sure anymore, I'll abstain.` };
 }
 
+/** A bot that just changed its vote keeps it at least this long before it may change again (still max 2 changes per round). */
+export const REVOTE_COOLDOWN_MS = 20_000;
+
 /** Plain "I vote X" line for a bot that had no vote yet (also the fix for a sentence that says "chuyển" when nothing was switched). */
 export function firstVoteLine(target: string | null): { vi: string; en: string } {
   return target ? { vi: `Mình vote ${target} nhé.`, en: `I'll vote for ${target}.` } : { vi: 'Mình bỏ phiếu trắng vậy.', en: "I'll abstain." };
@@ -607,7 +610,11 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
         normal: 'You are open-minded but not a pushover: switch or abstain if the argument sounds reasonable or moving, otherwise keep your vote (about half of the time you stay put).',
         stubborn: 'You are stubborn: you almost always keep your vote, even when the argument is decent. Switch only if it truly overturns what you thought.',
       };
-      again = `You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${arg.text}")` : ''}. Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
+      const sw = view.revote.switched;
+      const swNote = sw
+        ? `You JUST changed your vote from ${sw.from === ABSTAIN ? 'abstain' : lbl(sw.from)} to ${sw.to === ABSTAIN ? 'abstain' : lbl(sw.to)} about ${sw.agoSec} seconds ago. Flipping back so soon looks fickle: only go back if the table gave a NEW reason that is clearly stronger than the one that moved you; otherwise keep your vote. `
+        : '';
+      again = `${swNote}You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${arg.text}")` : ''}. Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
     }
     const sayKey = view.lang === 'both' ? '"vi":"<spoken Vietnamese>","en":"<English>"' : `"say":"<spoken ${view.lang === 'vi' ? 'Vietnamese' : 'English'}>"`;
     const reply = view.revote

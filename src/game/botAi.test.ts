@@ -1479,3 +1479,49 @@ test('R2-2 online: a re-vote sentence that disagrees with the real vote is repla
   assert.ok(line!.text.includes(target.name.replace(/\s*\(Bot\)\s*$/, '')), `names the real target: ${line!.text}`);
   assert.equal(m().dayVotes.find((v) => v.voterId === a)?.targetId, target.id);
 });
+
+test('R2-3: a bot that just changed its vote is not asked again for 20 s; later the prompt says it just switched and demands a stronger reason', async () => {
+  const { mgr, ai, bots } = newRoom('R2-COOL');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('R2-COOL', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  const a = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!;
+  mgr.tickRoom('R2-COOL', m().phaseEndsAt);
+  await new Promise((r) => setTimeout(r, 1700));
+  ai.pending.splice(0);
+  mgr.tickRoom('R2-COOL', m().phaseEndsAt - 1);
+  const other = m().players.find((p) => p.isAlive && p.id !== a && p.id !== 'u_h')!;
+  const name = mgr.getRoom('R2-COOL')!.participants.find((p) => p.id === a)!.name;
+  m().dayVotes = m().dayVotes.filter((v) => v.voterId !== a).concat({ voterId: a, targetId: 'u_h' });
+  const say = (id: string, text: string) => mgr.postChat('R2-COOL', { id, senderId: 'u_h', senderName: 'Human', text, timestamp: Date.now() });
+  say('c1', `${name} ơi, tôi là dân, đừng vote tôi!`);
+  await settle();
+  const first = ai.pending.find((p) => p.view.kind === 'vote' && p.view.self.id === a && p.view.revote)!;
+  assert.equal(first.view.revote?.switched, undefined, 'never switched yet');
+  first.resolve({ kind: 'vote', target: other.id });
+  await settle();
+  assert.equal(m().botVoteSwitch?.[a]?.to, other.id);
+  ai.pending.splice(0);
+  say('c2', `${name} ơi, tôi thề tôi không phải sói, nghĩ lại đi!`);
+  await settle();
+  assert.equal(ai.pending.filter((p) => p.view.self.id === a && p.view.revote).length, 0, 'cooldown: not asked again right away');
+  m().botVoteSwitch![a].at -= 25_000; // 25 s later
+  say('c3', `${name} ơi, tôi vẫn là dân mà, đừng vote tôi!`);
+  await settle();
+  const again = ai.pending.find((p) => p.view.self.id === a && p.view.revote);
+  if (again) { // may be skipped by the per-bot cap of 2 only when already used twice; here it is the 2nd time
+    assert.equal(again.view.revote?.switched?.from, 'u_h');
+    assert.equal(again.view.revote?.switched?.to, other.id);
+    assert.match(buildBotAiPrompt(again.view).user, /JUST changed your vote from .* to .* about 25 seconds ago.*NEW reason that is clearly stronger/);
+  } else assert.fail('after the cooldown the bot may reconsider again');
+});
+
+test('R2-3 prompt: the switched line is only present when the bot switched, and sanitize keeps/validates it', () => {
+  const ps = roster('villager');
+  const base = buildBaseView('vote', 'vi', 2, ps[0], ps, [{ from: 'Zq3x', text: 'đừng vote mình' }]);
+  assert.ok(!/JUST changed/.test(buildBotAiPrompt({ ...base, revote: { current: 'p3' } }).user));
+  const u = buildBotAiPrompt({ ...base, revote: { current: 'p4', switched: { from: 'p3', to: 'p4', agoSec: 12 } } }).user;
+  assert.match(u, /JUST changed your vote from P4 to P5 about 12 seconds ago/);
+  const raw = { kind: 'vote', lang: 'vi', round: 2, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: p.isAlive })), chat: [] };
+  assert.deepEqual(sanitizeBotAiView({ ...raw, revote: { current: 'p4', switched: { from: 'p3', to: 'p4', agoSec: 12 } } })!.revote?.switched, { from: 'p3', to: 'p4', agoSec: 12 });
+  assert.equal(sanitizeBotAiView({ ...raw, revote: { current: 'p4', switched: { from: 'zzz', to: 'p4', agoSec: 12 } } })!.revote?.switched, undefined);
+});

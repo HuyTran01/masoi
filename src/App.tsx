@@ -197,7 +197,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
-import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from './game/chatChannels';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -976,6 +976,7 @@ export default function App() {
   const botActLogRef = useRef(new Map<string, { n: number; at: number }>());
   const botPropReplyRef = useRef(new Map<string, Set<string>>());
   const revoteCountRef = useRef(new Map<string, number>());
+  const revoteLastRef = useRef(new Map<string, { at: number; from: string; to: string }>());
   const botActRef = useRef<(botId: string, act: BotAct) => void>(() => undefined);
   const soloRevoteRef = useRef<(botId: string, matchId: number) => Promise<void>>(async () => undefined);
   const botDefendRef = useRef(new Map<string, string[]>());
@@ -2370,6 +2371,8 @@ export default function App() {
     const cur = votesRef.current.find((v) => v.voterId === botId)?.targetId;
     const bot = playersRef.current.find((p) => p.id === botId && p.isBot && p.isAlive);
     if (!bot || !cur || (revoteCountRef.current.get(rk) ?? 0) >= 2) return;
+    const lastSw = revoteLastRef.current.get(rk);
+    if (lastSw && Date.now() - lastSw.at < REVOTE_COOLDOWN_MS) return; // just changed: hold the vote for a while
     const roundKey = `${mid}:${c.round}`;
     if ((revoteTotalRef.current.get(roundKey) ?? 0) >= 10) return; // per-round cost cap
     revoteTotalRef.current.set(roundKey, (revoteTotalRef.current.get(roundKey) ?? 0) + 1);
@@ -2385,7 +2388,7 @@ export default function App() {
         mayorId: c.mayorId,
         votes: votesRef.current,
         mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botId] : undefined,
-        revote: { current: cur, temper: temperOf(botId) },
+        revote: { current: cur, temper: temperOf(botId), ...(lastSw ? { switched: { from: lastSw.from, to: lastSw.to, agoSec: Math.round((Date.now() - lastSw.at) / 1000) } } : {}) },
       });
     const d2 = await askSoloAi(rview);
     if (
@@ -2399,6 +2402,7 @@ export default function App() {
       return;
     }
     aiVotesRef.current.byBot.set(botId, d2.target);
+    revoteLastRef.current.set(rk, { at: Date.now(), from: cur, to: d2.target });
     setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId: d2.target }]);
     // A bot that changes its mind says why in one short line; the sentence is checked against the vote that was really cast.
     const lastTalk = [...messagesRef.current].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf && m.senderId !== botId);

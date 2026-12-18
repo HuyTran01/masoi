@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
 import type { Player } from '../types/game.ts';
 import {
@@ -317,7 +317,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (!match.players.some((p) => p.id === last.senderId && !p.isBot && p.isAlive)) return false;
       }
       const voters = match.players.filter(
-        (p) => p.isBot && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id) && (!only || only.voterIds.includes(p.id))
+        (p) =>
+          p.isBot && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id) && (!only || only.voterIds.includes(p.id)) &&
+          // a bot that just changed its vote holds it for a while (no flip-flopping within seconds)
+          !(match.botVoteSwitch?.[p.id]?.round === match.round && Date.now() - match.botVoteSwitch[p.id].at < REVOTE_COOLDOWN_MS)
       );
       const named = voters.filter((b) => !only && last && mentionsName(last.text, b.name));
       const pool = pickRevoters(voters, named, 3);
@@ -327,7 +330,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         st.per.set(bot.id, (st.per.get(bot.id) ?? 0) + 1);
         const current = match.dayVotes.find((v) => v.voterId === bot.id)!.targetId;
         const view = buildOnlineBotView('vote', room, match, bot);
-        view.revote = { current, temper: temperOf(bot.id) };
+        const lastSw = match.botVoteSwitch?.[bot.id];
+        view.revote = {
+          current,
+          temper: temperOf(bot.id),
+          ...(lastSw && lastSw.round === match.round ? { switched: { from: lastSw.from, to: lastSw.to, agoSec: Math.round((Date.now() - lastSw.at) / 1000) } } : {}),
+        };
         const spokeLast = last ? match.players.find((p) => p.id === last.senderId) : undefined;
         jobs.push({ view, bot, current, expect: { matchId: match.matchId, round: match.round }, arguer: spokeLast ? plainName(spokeLast.name) : '' });
       }
@@ -343,8 +351,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (!d || d.kind !== 'vote' || d.target === j.current) return;
           let hadVote = true;
           const changed = rooms.withLive(code, (_r, m, bridge) => {
-            hadVote = m.dayVotes.some((v) => v.voterId === j.bot.id && v.targetId);
-            return applyBotAiVote(m, bridge, j.expect, j.bot.id, d.target);
+            const prev = m.dayVotes.find((v) => v.voterId === j.bot.id && v.targetId)?.targetId;
+            hadVote = Boolean(prev);
+            const done = applyBotAiVote(m, bridge, j.expect, j.bot.id, d.target);
+            if (done && prev) (m.botVoteSwitch ??= {})[j.bot.id] = { round: m.round, at: Date.now(), from: prev, to: d.target };
+            return done;
           });
           if (!changed) return;
           o.onChange(code, { state: true });

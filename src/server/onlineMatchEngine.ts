@@ -162,6 +162,8 @@ export interface OnlineMatchState {
    * Persisted so a hibernating DO keeps the schedule; an entry is removed once that bot has voted.
    */
   botVotePlan?: Array<{ botId: string; askAt: number; at: number; asked?: boolean }>;
+  /** When a bot last CHANGED its day vote (this round only): feeds the re-vote cooldown and the "you just switched" prompt line. */
+  botVoteSwitch?: Record<string, { round: number; at: number; from: string; to: string }>;
   /** Bot-to-bot cross-examination threads started this round (persisted: hibernation must not repeat/reset the cap). */
   botGrill?: { round: number; threads: number; calls: number };
   /** Last human vote / table talk while voting is open (early end waits for a quiet moment) and how often the vote was extended for talk. */
