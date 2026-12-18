@@ -197,7 +197,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
-import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from './game/chatChannels';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -4362,7 +4362,7 @@ export default function App() {
         }
       };
       // One bot decides: LLM answer if it arrives within waitMs (the table talk as it is NOW), else the scripted pick.
-      const decideAndCast = async (botId: string, waitMs: number) => {
+      const decideAndCast = async (botId: string, waitMs: number, via: 'slot' | 'chot' = 'slot') => {
         if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
         const botNow = playersRef.current.find((p) => p.id === botId && p.isAlive);
         if (!botNow) return void botVoteSlotsRef.current.pending.delete(botId);
@@ -4388,6 +4388,11 @@ export default function App() {
             aiVotesRef.current.byBot.set(botId, d.target);
           }
         }
+        if (target === null && aiOn) {
+          // QA trace: the LLM answer did not arrive in time (or was unusable), so the scripted pick votes instead.
+          const w = window as unknown as { __voteFallback?: Array<{ round: number; bot: string; via: string; waitMs: number }> };
+          (w.__voteFallback ??= []).push({ round, bot: botId, via, waitMs });
+        }
         target ??= scriptedPick(botId);
         if (target && !stale()) cast(botId, target);
       };
@@ -4408,11 +4413,11 @@ export default function App() {
             let at = 0;
             for (const id of ids) {
               botVoteTimersRef.current.push(
-                window.setTimeout(() => void decideAndCast(id, 5000).finally(() => --left <= 0 && resolve()), at)
+                window.setTimeout(() => void decideAndCast(id, CHOT_AI_WAIT_MS, 'chot').finally(() => --left <= 0 && resolve()), at)
               );
               at += 700 + Math.random() * 900;
             }
-            window.setTimeout(resolve, 12_000); // never hang the end of the vote
+            window.setTimeout(resolve, CHOT_AI_WAIT_MS + at + 1500); // never hang the end of the vote
           }),
       };
     },

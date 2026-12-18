@@ -315,6 +315,11 @@ export function temperOf(botId: string): Temper {
   return r < 0.4 ? 'easy' : r < 0.8 ? 'normal' : 'stubborn';
 }
 
+/** Longest a bot's LLM vote may take before the scripted pick votes instead (a normal vote slot). */
+export const VOTE_AI_WAIT_MAX_MS = 8000;
+/** The same wait for each undecided bot when the Solo player locks the vote ("Chốt"): never shorter than a normal slot. */
+export const CHOT_AI_WAIT_MS = VOTE_AI_WAIT_MAX_MS;
+
 /**
  * Staggered day-vote schedule: one slot per bot, spread over the first half of the vote (capped), so bots decide one by
  * one like people. askAt = when its AI call starts, castAt = scripted fallback moment (askAt + wait when AI is on).
@@ -323,7 +328,7 @@ export function planBotVoteSlots(n: number, voteSec: number, aiOn: boolean, rng:
   if (n <= 0) return [];
   const startMs = 1500;
   const windowMs = Math.max(startMs + 600, Math.min(voteSec * 500, 25_000));
-  const waitMs = aiOn ? Math.min(8000, Math.floor(voteSec * 350)) : 0;
+  const waitMs = aiOn ? Math.min(VOTE_AI_WAIT_MAX_MS, Math.floor(voteSec * 350)) : 0;
   const step = (windowMs - startMs) / n;
   const slots = Array.from({ length: n }, (_, i) => {
     const askAt = Math.round(startMs + (i + rng()) * step);

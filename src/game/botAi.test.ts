@@ -15,6 +15,8 @@ import {
   buildPublicFacts,
   voteSayFor,
   firstVoteLine,
+  CHOT_AI_WAIT_MS,
+  VOTE_AI_WAIT_MAX_MS,
   pickGrillTarget,
   pickRevoters,
   planBotVoteSlots,
@@ -1524,4 +1526,12 @@ test('R2-3 prompt: the switched line is only present when the bot switched, and 
   const raw = { kind: 'vote', lang: 'vi', round: 2, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: p.isAlive })), chat: [] };
   assert.deepEqual(sanitizeBotAiView({ ...raw, revote: { current: 'p4', switched: { from: 'p3', to: 'p4', agoSec: 12 } } })!.revote?.switched, { from: 'p3', to: 'p4', agoSec: 12 });
   assert.equal(sanitizeBotAiView({ ...raw, revote: { current: 'p4', switched: { from: 'zzz', to: 'p4', agoSec: 12 } } })!.revote?.switched, undefined);
+});
+
+test('R2-4: the Chốt wait per bot is 8 s (a normal vote slot), longer than the 6.3 s tail of the free model, never shorter than any slot wait', () => {
+  assert.equal(CHOT_AI_WAIT_MS, 8000);
+  assert.ok(CHOT_AI_WAIT_MS > 6300);
+  for (const sec of [15, 25, 45, 120]) for (const sl of planBotVoteSlots(6, sec, true)) assert.ok(sl.castAt - sl.askAt <= CHOT_AI_WAIT_MS && sl.castAt - sl.askAt <= VOTE_AI_WAIT_MAX_MS);
+  const long = planBotVoteSlots(6, 120, true);
+  assert.equal(long[0].castAt - long[0].askAt, 8000, 'long votes use the full 8 s window');
 });
