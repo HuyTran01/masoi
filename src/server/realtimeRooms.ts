@@ -1128,6 +1128,8 @@ export class RealtimeRoomManager {
     room.status = 'in_match';
     room.matchRoles = matchRoles;
     room.votes = {};
+    // A new match starts with an empty log: old public/ghost chat and Dawn/Dusk lines must not carry over (same as restartMatch).
+    room.chatMessages = [];
     this.touchRoom(room, now);
     this.playerPoses.delete(code);
     this.matchStates.set(code, matchState);

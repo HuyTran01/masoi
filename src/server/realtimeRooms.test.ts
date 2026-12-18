@@ -735,3 +735,17 @@ test('rooms default to forest and reject invalid create-time maps', () => {
   assert.equal(mgr.createOrJoinRoom('MAP-2', { id: 'h', name: 'H', avatar: '🐺', elo: 1500 }, { mapBiome: 'bogus' }).ok, true);
   assert.equal(mgr.getRoom('MAP-2')?.mapBiome, 'forest');
 });
+
+test('startMatch clears the previous match chat (public and ghost)', () => {
+  const mgr = new RealtimeRoomManager();
+  for (let i = 0; i < 5; i++) mgr.createOrJoinRoom('CLR-1', { id: `u${i}`, name: `N${i}`, avatar: 'x', elo: 1 }, i === 0 ? { villageSize: 5 } : undefined);
+  assert.equal(mgr.startMatch('CLR-1', 'u0', { now: 1e12 }).ok, true);
+  const m = mgr.getMatchState('CLR-1')!;
+  m.players[3].isAlive = false;
+  assert.equal(mgr.postChat('CLR-1', { id: 'g1', senderId: 'u3', senderName: 'N3', text: 'ghost old', timestamp: 1, isGhost: true }).ok, true);
+  m.phase = 'day_discussion';
+  assert.equal(mgr.postChat('CLR-1', { id: 'p1', senderId: 'u1', senderName: 'N1', text: 'public old', timestamp: 2 }).ok, true);
+  m.phase = 'game_over';
+  assert.equal(mgr.startMatch('CLR-1', 'u0', { now: 2e12 }).ok, true);
+  for (const id of ['u1', 'u3']) assert.deepEqual(mgr.getSanitizedRoomForUser('CLR-1', id)!.chatMessages, []);
+});
