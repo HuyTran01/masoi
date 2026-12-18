@@ -751,7 +751,7 @@ export interface BotChatVoteSignals {
 }
 
 /** Whole-word name match so short names ("An") do not hit inside other names ("Thanh"). */
-function mentionsPlayer(text: string, name: string): boolean {
+export function mentionsPlayer(text: string, name: string): boolean {
   const esc = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'u').test(text.toLowerCase());
 }
@@ -761,7 +761,7 @@ function mentionsPlayer(text: string, name: string): boolean {
  * so bots vote consistently with whom they accused/defended and avoid voting for allies who defended them.
  */
 export function extractChatVoteSignals(
-  messages: Array<{ id?: string; senderId: string; text: string; isSystem?: boolean; isGhost?: boolean }>,
+  messages: Array<{ id?: string; senderId: string; text: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>,
   players: Player[]
 ): BotChatVoteSignals {
   const suspectsByVoter: Record<string, Set<string>> = {};
@@ -791,7 +791,8 @@ export function extractChatVoteSignals(
   const silentAccusePattern = /(im lặng|ít nói|không nói|silent|quiet|n'a rien dit|callado|黙って)/i;
 
   for (const msg of scopedMessages) {
-    if (!msg || msg.isSystem || msg.isGhost || !msg.senderId || msg.senderId === 'sys') continue;
+    // The wolf pack channel is secret: scripted bots must never read it (no accusing the speaker).
+    if (!msg || msg.isSystem || msg.isGhost || msg.isWolf || !msg.senderId || msg.senderId === 'sys') continue;
     speakers.add(msg.senderId);
     const text = (msg.text || '').trim();
     const isSilentAccuse = silentAccusePattern.test(text);

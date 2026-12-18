@@ -13,6 +13,7 @@ import type {
   VoteRecord,
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
+import { canSeeWolfChat, namedPrey } from '../game/chatChannels.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import {
   applyDayLynch,
@@ -161,6 +162,8 @@ export interface OnlineMatchState {
   botReply?: { round: number; n: number; lastId?: string };
   /** Bots that already defended themselves while leading the lynch vote this round (persisted: DO hibernation must not repeat it). */
   botDefend?: { round: number; ids: string[] };
+  /** Wolf-channel replies by bots this night (persisted: DO hibernation must not reset the per-night cap). */
+  botWolfChat?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;
@@ -490,6 +493,19 @@ function computeWolfConsensus(
   return { primary, secondary };
 }
 
+/** Latest victim a living HUMAN wolf proposed in the pack channel during this night (null if none). */
+export function humanWolfWish(match: OnlineMatchState, chat: RealtimeChatMessage[]): string | null {
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const m = chat[i];
+    if (!m.isWolf || m.timestamp < match.phaseStartedAt) continue;
+    const sender = match.players.find((p) => p.id === m.senderId);
+    if (!sender || sender.isBot || !canSeeWolfChat(sender)) continue;
+    const prey = namedPrey(m.text, match.players);
+    if (prey) return prey.id;
+  }
+  return null;
+}
+
 function runBotActionsForCurrentNightStep(
   match: OnlineMatchState,
   ctx: MatchRoomBridge,
@@ -536,6 +552,12 @@ function runBotActionsForCurrentNightStep(
   }
 
   Object.assign(match.nightActions, botUpdates);
+
+  // A living human wolf named a victim in the pack channel tonight: the bots follow their teammate.
+  if (step.key === 'werewolf') {
+    const wish = humanWolfWish(match, ctx.chatMessages);
+    if (wish) match.nightActions.wolfTargetId = wish;
+  }
 
   if (
     step.key === 'werewolf' &&

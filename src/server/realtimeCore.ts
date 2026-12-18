@@ -21,6 +21,7 @@ import {
 import { GMRoomManager, type StoredGMRoomSnapshot } from './gmRooms.ts';
 import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
+import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { createApiRouter } from './apiRouter.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
@@ -750,6 +751,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (message.isGhost && match && match.phase !== 'game_over') {
         const viewer = uid ? match.players.find((p) => p.id === uid) : undefined;
         if (!viewer || viewer.isAlive) continue;
+      }
+      // Wolf pack channel: fan-out only to living wolves of an active match.
+      if (message.isWolf) {
+        const viewer = uid && match && match.phase !== 'game_over' ? match.players.find((p) => p.id === uid) : undefined;
+        if (!canSeeWolfChat(viewer)) continue;
       }
       const lang: Language = room?.participants.find((p) => p.id === uid)?.lang === 'en' ? 'en' : 'vi';
       cache[lang] ??= JSON.stringify({ type: 'room:chat', code, message: localizeChatMessage(message, lang) });
@@ -2507,6 +2513,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               text: String(rawMsg.text || ''),
               timestamp: Date.now(),
               isGhost: Boolean(rawMsg.isGhost),
+              isWolf: Boolean(rawMsg.isWolf),
               isSystem: false,
             });
             if (!res.ok) {

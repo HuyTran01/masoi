@@ -3,7 +3,8 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, buildBaseView, inferAct, mentionsName, packFor, replyFrom, toViewChat, type BotAct, type BotAiView } from '../game/botAi.ts';
+import { ABSTAIN, JOKE_RE, buildBaseView, inferAct, mentionsName, packFor, replyFrom, toViewChat, toWolfTalk, type BotAct, type BotAiView } from '../game/botAi.ts';
+import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
 import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
@@ -60,6 +61,11 @@ export function buildOnlineBotView(
   }
   if (step === 'bodyguard') view.banned = match.players.filter((p) => p.protectedLastNight).map((p) => p.id);
   if (match.wolfPupFrenzy) view.frenzy = true;
+  // Pack chat feeds only the wolves' own victim choice (never day prompts, never other roles).
+  if (kind === 'night' && step === 'werewolf' && view.pack) {
+    const wt = toWolfTalk(room.chatMessages);
+    if (wt.length) view.wolfTalk = wt;
+  }
   if (kind === 'vote') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
   return view;
 }
@@ -199,7 +205,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       // Budget + last answered message live on the match, so a hibernating DO cannot reset the per-round cap.
       if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
       const br = match.botReply;
-      const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost);
+      const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf);
       if (!last || last.id === br.lastId) return false;
       const human = match.players.find((p) => p.id === last.senderId && !p.isBot && p.isAlive);
       if (!human) {
@@ -252,7 +258,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     rooms.withLive(code, (room, match) => {
       if (match.phase !== 'day_voting') return false;
       const key = `${match.matchId}:${match.round}`;
-      const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost);
+      const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf);
       let st = revoteState.get(code);
       // First look at this vote round: whatever was said during the discussion is old news and must not trigger a re-think.
       if (!st || st.key !== key) revoteState.set(code, (st = { key, total: 0, per: new Map(), lastId: last?.id }));
@@ -341,6 +347,71 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       });
   }
 
+  /**
+   * A living human wolf wrote in the pack channel at night: 1-2 living bot wolves answer inside that channel only
+   * (LLM from the pack's view, else a scripted line). Max WOLF_CHAT_BOT_CAP bot lines per night, persisted on the match.
+   */
+  function maybeWolfReply(code: string): void {
+    type Job = { view: BotAiView | null; bot: Player; humanText: string; prey: Player | null; players: Player[]; expect: { matchId: number; round: number }; id: string };
+    const jobs: Job[] = [];
+    rooms.withLive(code, (room, match) => {
+      if (match.phase !== 'night') return false;
+      if (match.botWolfChat?.round !== match.round) match.botWolfChat = { round: match.round, n: 0 };
+      const wc = match.botWolfChat;
+      const last = [...room.chatMessages].reverse().find((m) => m.isWolf);
+      if (!last || last.id === wc.lastId) return false;
+      wc.lastId = last.id;
+      const human = match.players.find((p) => p.id === last.senderId && !p.isBot && canSeeWolfChat(p));
+      if (!human) return false; // bots' own pack lines never trigger replies
+      const bots = match.players.filter((p) => p.isBot && canSeeWolfChat(p)).sort(() => Math.random() - 0.5);
+      const preyPool = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
+      const useAi = ai.peek('online') === true;
+      for (const bot of bots.slice(0, 2)) {
+        if (wc.n >= WOLF_CHAT_BOT_CAP) break;
+        wc.n++;
+        let view: BotAiView | null = null;
+        if (useAi) {
+          view = buildOnlineBotView('chat', room, match, bot);
+          view.wolfChannel = true;
+          view.wolfTalk = toWolfTalk(room.chatMessages);
+        }
+        jobs.push({
+          view,
+          bot,
+          humanText: last.text,
+          prey: preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null,
+          players: match.players,
+          expect: { matchId: match.matchId, round: match.round },
+          id: `bot_wolf_${match.matchId}_${match.round}_${wc.n}_${bot.id}`,
+        });
+      }
+      return false;
+    });
+    jobs.forEach((j, i) => {
+      const post = (vi: string, en: string | undefined) => {
+        let msg: RealtimeChatMessage | null = null;
+        rooms.withLive(code, (_r, m, bridge) => {
+          if (m.matchId !== j.expect.matchId || m.round !== j.expect.round || m.phase !== 'night') return false;
+          if (!m.players.some((p) => p.id === j.bot.id && canSeeWolfChat(p))) return false;
+          msg = { id: j.id, senderId: j.bot.id, senderName: j.bot.name, text: vi, textEn: en, timestamp: Date.now(), isSystem: false, isGhost: false, isWolf: true };
+          bridge.appendChat(msg);
+          return true;
+        });
+        if (msg) o.onChange(code, { chat: msg });
+      };
+      const scripted = () => {
+        const r = scriptedWolfReply(j.humanText, j.players, j.prey);
+        post(r.vi, r.en);
+      };
+      const after = (fn: () => void) => setTimeout(fn, 1200 + i * 1800 + Math.floor(Math.random() * 1200));
+      if (!j.view) return void after(scripted);
+      void ai
+        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+        .then((d) => (d && d.kind === 'chat' && d.vi ? post(d.vi, d.en) : scripted()))
+        .catch(scripted);
+    });
+  }
+
   /** Posts held-back scripted day lines one at a time: LLM line if available, else the scripted one. */
   function pumpChat(code: string): void {
     if (chatInflight.has(code)) return;
@@ -414,6 +485,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (!warming) {
           pumpChat(code);
           maybeReply(code);
+          maybeWolfReply(code);
           maybeRevote(code);
           maybeDefend(code);
         }

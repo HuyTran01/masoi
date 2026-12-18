@@ -1812,6 +1812,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             text: String(rawMsg.text || ''),
             timestamp: now,
             isGhost: Boolean(rawMsg.isGhost),
+            isWolf: Boolean(rawMsg.isWolf),
             isSystem: false,
           });
           if (!res.ok) return jsonResponse(res, 400);

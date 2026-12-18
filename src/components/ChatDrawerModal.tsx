@@ -9,6 +9,7 @@ import { VirtualCardPlayerView } from './VirtualCardPlayerView';
 import { VoiceChatBar } from './VoiceChatBar';
 import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
 import { stripMarkdownAsterisks } from '../game/autoGM';
+import { canSeeWolfChat } from '../game/chatChannels';
 import { GMDeckMode } from '../server/gmRooms';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
@@ -22,7 +23,7 @@ export interface ChatDrawerModalProps {
   chatBottomRef: RefObject<HTMLDivElement | null>;
   chatInput: string;
   chatNotice: string;
-  chatTab: "ghost" | "main";
+  chatTab: "ghost" | "main" | "wolf";
   currentUser: UserProfileData;
   gameMode: GameMode;
   gmDeckMode: GMDeckMode;
@@ -40,7 +41,7 @@ export interface ChatDrawerModalProps {
   roomId: string;
   setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
   setChatInput: Dispatch<SetStateAction<string>>;
-  setChatTab: Dispatch<SetStateAction<"ghost" | "main">>;
+  setChatTab: Dispatch<SetStateAction<"ghost" | "main" | "wolf">>;
   setLobbyResetKey: Dispatch<SetStateAction<number>>;
   setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
   setVirtualCardRoomId: Dispatch<SetStateAction<string>>;
@@ -185,6 +186,20 @@ export function ChatDrawerModal({
                     >
                       {t.chatMainTab}
                     </button>
+                    {canSeeWolfChat(me) && (
+                      <button
+                        type="button"
+                        data-testid="chat-wolf-tab-btn"
+                        onClick={() => setChatTab('wolf')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                          chatTab === 'wolf'
+                            ? 'bg-red-900 text-white'
+                            : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
+                        }`}
+                      >
+                        <span>🐺 {tr(lang, { vi: 'Kênh Sói', en: 'Wolf Pack' })}</span>
+                      </button>
+                    )}
                     {!me.isAlive && (
                       <button
                         type="button"
@@ -211,7 +226,11 @@ export function ChatDrawerModal({
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1 text-xs">
                   {messages
                     .filter((m) =>
-                      !me.isAlive && chatTab === 'ghost' ? Boolean(m.isGhost) : !m.isGhost
+                      chatTab === 'wolf'
+                        ? Boolean(m.isWolf) && canSeeWolfChat(me)
+                        : !me.isAlive && chatTab === 'ghost'
+                        ? Boolean(m.isGhost)
+                        : !m.isGhost && !m.isWolf
                     )
                     .map((msg) => (
                       <div
@@ -221,6 +240,8 @@ export function ChatDrawerModal({
                             ? 'bg-rose-950/40 border-rose-800/50 text-rose-200'
                             : msg.isGhost
                             ? 'bg-purple-950/45 border-purple-700/60 text-purple-100'
+                            : msg.isWolf
+                            ? 'bg-red-950/50 border-red-800/60 text-red-100'
                             : 'bg-wood-900 border-wood-border text-parchment-100'
                         }`}
                       >
@@ -271,9 +292,12 @@ export function ChatDrawerModal({
                 ) : null}
 
                 {(() => {
-                  const isNightChatLocked =
-                    gameMode === 'online' && phase === 'night' && me.isAlive && chatTab === 'main';
-                  const isChatInputLocked = (!me.isAlive && chatTab === 'main') || isNightChatLocked;
+                  // Main room is closed at night (all modes); the wolf channel is open at night only.
+                  const isNightChatLocked = phase === 'night' && me.isAlive && chatTab === 'main';
+                  const isWolfTab = chatTab === 'wolf';
+                  const isWolfChannelClosed = isWolfTab && phase !== 'night';
+                  const isChatInputLocked =
+                    (!me.isAlive && chatTab === 'main') || isNightChatLocked || isWolfChannelClosed;
                   return (
                     <div className="pt-3 flex gap-2">
                       <input
@@ -289,7 +313,11 @@ export function ChatDrawerModal({
                           }
                         }}
                         placeholder={
-                          isNightChatLocked
+                          isWolfChannelClosed
+                            ? tr(lang, { vi: '🐺 Kênh Sói chỉ mở ban đêm', en: '🐺 Wolf channel opens at night' })
+                            : isWolfTab
+                            ? tr(lang, { vi: '🐺 Chat bí mật với bầy Sói...', en: '🐺 Secret pack chat...' })
+                            : isNightChatLocked
                             ? lang === 'vi'
                               ? '🌙 Ban đêm tắt chat công khai...'
                               : '🌙 Public chat locked at night...'

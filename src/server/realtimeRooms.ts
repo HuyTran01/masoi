@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
+import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { safeName } from './names.ts';
 import {
   applyHostAdvancePhase,
@@ -55,6 +56,8 @@ export interface RealtimeChatMessage {
   textEn?: string;
   timestamp: number;
   isGhost?: boolean;
+  /** Wolf pack night channel: delivered only to living wolves (see game/chatChannels.ts). */
+  isWolf?: boolean;
   isSystem?: boolean;
 }
 
@@ -390,6 +393,7 @@ export class RealtimeRoomManager {
           text: String(msg.text || '').slice(0, msg.isSystem ? 1500 : 400),
           textEn: msg.textEn ? String(msg.textEn).slice(0, msg.isSystem ? 1500 : 400) : undefined,
           isGhost: Boolean(msg.isGhost),
+          isWolf: msg.isWolf ? true : undefined,
           isSystem: Boolean(msg.isSystem),
         });
         if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
@@ -427,6 +431,10 @@ export class RealtimeRoomManager {
 
     if (!canSeeAll) {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isGhost);
+    }
+    // Wolf pack channel: living wolves of an active match only (never ghosts, never lobby/post-game snapshots).
+    if (!match || match.phase === 'game_over' || !canSeeWolfChat(viewer)) {
+      cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isWolf);
     }
     const viewerLang: Language =
       room.participants.find((p) => p.id === viewerId)?.lang === 'en' ? 'en' : 'vi';
@@ -1500,9 +1508,15 @@ export class RealtimeRoomManager {
 
     const existing = room.chatMessages.find((m) => m.id === msg.id);
     const isGhostIn = Boolean(msg.isGhost);
+    const isWolfIn = Boolean(msg.isWolf) && !msg.isSystem;
     const match = this.matchStates.get(code);
     // Phase/ghost gates run before the dedupe replay so a re-sent id cannot bypass them.
-    if (match && match.phase !== 'game_over' && !msg.isSystem) {
+    if (isWolfIn) {
+      const sender = match && match.phase === 'night' ? match.players.find((p) => p.id === msg.senderId) : undefined;
+      if (!sender || !canSeeWolfChat(sender)) {
+        return { ok: false, error: 'Kênh Sói chỉ dành cho Sói còn sống, vào ban đêm.' };
+      }
+    } else if (match && match.phase !== 'game_over' && !msg.isSystem) {
       const sender = match.players.find((p) => p.id === msg.senderId);
       if (sender && !sender.isAlive) {
         if (!isGhostIn) {
@@ -1522,7 +1536,7 @@ export class RealtimeRoomManager {
       return { ok: true, message: existing };
     }
 
-    let isGhost = isGhostIn;
+    let isGhost = isGhostIn && !isWolfIn;
     if (match && match.phase !== 'game_over' && !msg.isSystem) {
       const sender = match.players.find((p) => p.id === msg.senderId);
       // Living players cannot post to Ghost realm
@@ -1542,6 +1556,7 @@ export class RealtimeRoomManager {
       text: cleanText,
       timestamp: typeof msg.timestamp === 'number' ? msg.timestamp : Date.now(),
       isGhost,
+      ...(isWolfIn ? { isWolf: true } : {}),
       isSystem: Boolean(msg.isSystem),
     };
     room.chatMessages.push(safeMsg);

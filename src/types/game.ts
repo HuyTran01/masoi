@@ -152,6 +152,8 @@ export interface ChatMessage {
   text: string;
   timestamp: number;
   isGhost?: boolean; // ghost chat anti-cheat
+  /** Wolf pack night channel: only living wolves may see, send or feed it to AI/scripted bots (see game/chatChannels.ts). */
+  isWolf?: boolean;
   isSystem?: boolean;
 }
 

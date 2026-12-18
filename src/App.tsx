@@ -198,7 +198,8 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
-import { buildNightMemory, inferAct, plainName, replyFrom, type BotAct } from './game/botAi';
+import { buildNightMemory, inferAct, plainName, replyFrom, toWolfTalk, type BotAct } from './game/botAi';
+import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from './game/chatChannels';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -924,7 +925,7 @@ export default function App() {
   const t = UI_TEXT[lang];
 
   // Chat & Anti-cheat Ghost Channel
-  const [chatTab, setChatTab] = useState<'main' | 'ghost'>('main');
+  const [chatTab, setChatTab] = useState<'main' | 'ghost' | 'wolf'>('main');
   const [chatInput, setChatInput] = useState<string>('');
   const [chatNotice, setChatNotice] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
@@ -1333,7 +1334,19 @@ export default function App() {
     if (me.isAlive && chatTab === 'ghost') {
       setChatTab('main');
     }
-  }, [me.isAlive, chatTab]);
+    // The wolf pack channel exists only for living wolves.
+    if (chatTab === 'wolf' && !canSeeWolfChat(me)) {
+      setChatTab('main');
+    }
+  }, [me, chatTab]);
+
+  // Living wolves land in the pack channel when night falls and back in the main room at day.
+  useEffect(() => {
+    if (shellState !== 'playing') return;
+    if (phase === 'night' && canSeeWolfChat(me)) setChatTab('wolf');
+    else if (phase !== 'night') setChatTab((t) => (t === 'wolf' ? 'main' : t));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, shellState, me.isAlive, me.roleId]);
 
   // Cancel pending delayed bot vote / prop / chat timers & cutscenes whenever phase, match, or shell changes
   useEffect(() => {
@@ -2376,6 +2389,68 @@ export default function App() {
       }
     },
     [gameMode, me.isAlive, me.name, round, lang, scheduleBotBeats]
+  );
+
+  // Solo: a living bot wolf or two answer the human wolf inside the pack channel (night only, capped per night).
+  const wolfChatCapRef = useRef({ key: '', n: 0 });
+  const triggerWolfPackReplies = useCallback(
+    (text: string) => {
+      if (gameMode === 'online' || phaseRef.current !== 'night' || !canSeeWolfChat(me)) return;
+      const mid = matchInstanceIdRef.current;
+      const key = `${mid}:${aiCtxRef.current.round}`;
+      if (wolfChatCapRef.current.key !== key) wolfChatCapRef.current = { key, n: 0 };
+      const bots = playersRef.current
+        .filter((p) => p.isBot && canSeeWolfChat(p))
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 2);
+      bots.forEach((bot, i) => {
+        if (wolfChatCapRef.current.n >= WOLF_CHAT_BOT_CAP) return;
+        wolfChatCapRef.current.n++;
+        const tid = window.setTimeout(async () => {
+          const stale = () =>
+            matchInstanceIdRef.current !== mid ||
+            phaseRef.current !== 'night' ||
+            !playersRef.current.find((p) => p.id === bot.id && canSeeWolfChat(p));
+          if (stale()) return;
+          const c = aiCtxRef.current;
+          let line: string | undefined;
+          if (soloAiOn()) {
+            const view = buildSoloView('chat', {
+              lang: c.lang,
+              round: c.round,
+              bot,
+              players: playersRef.current,
+              messages: messagesRef.current,
+              brain: aiBrainRef.current,
+              mayorId: c.mayorId,
+            });
+            view.wolfChannel = true;
+            view.wolfTalk = toWolfTalk(messagesRef.current);
+            const d = await askSoloAi(view);
+            if (stale()) return;
+            line = d?.kind === 'chat' ? d[c.lang] : undefined;
+          }
+          if (!line) {
+            const preyPool = playersRef.current.filter((p) => p.isAlive && !canSeeWolfChat(p));
+            const prey = preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null;
+            line = scriptedWolfReply(text, playersRef.current, prey)[c.lang];
+          }
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `bot_wolf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              senderId: bot.id,
+              senderName: bot.name,
+              text: line!,
+              timestamp: Date.now(),
+              isWolf: true,
+            },
+          ]);
+        }, 1200 + i * 1800);
+        botChatTimeoutsRef.current.push(tid);
+      });
+    },
+    [gameMode, me]
   );
 
   const handleShareNotebookToChat = useCallback(() => {
@@ -5755,12 +5830,33 @@ export default function App() {
 
   // Send Chat Message (Strict Dead Ghost Isolation + Online Living Night Chat Lock!)
   const handleSendMessage = () => {
-    if (gameMode === 'online' && phase === 'night' && me.isAlive) {
+    // Wolf pack channel: living wolves, night only. Everything else at night is locked (Solo and Online alike).
+    const toWolfChannel = chatTab === 'wolf' && canSeeWolfChat(me) && phase === 'night';
+    if (phase === 'night' && me.isAlive && !toWolfChannel) {
       setChatNotice(
         lang === 'vi'
           ? '🌙 Ban đêm người sống không thể gửi chat công khai.'
           : '🌙 Living players cannot send public chat at night.'
       );
+      setChatInput('');
+      return;
+    }
+    if (toWolfChannel) {
+      const text = chatInput.trim();
+      if (!text) return;
+      setChatNotice('');
+      const wolfMsg: ChatMessage = {
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        senderId: me.id,
+        senderName: me.name,
+        text,
+        timestamp: Date.now(),
+        isGhost: false,
+        isWolf: true,
+      };
+      setMessages((prev) => [...prev, wolfMsg]);
+      if (gameMode === 'online') realtimeClient.sendChat(roomId, wolfMsg);
+      else triggerWolfPackReplies(text);
       setChatInput('');
       return;
     }
@@ -5797,7 +5893,23 @@ export default function App() {
   };
 
   const handleTriggerUserSpeech = (transcript: string) => {
-    if (gameMode === 'online' && phase === 'night' && me.isAlive) return;
+    if (phase === 'night' && me.isAlive) {
+      // Night speech is never public: a wolf's transcript goes to the pack channel, anyone else's is dropped.
+      if (!canSeeWolfChat(me)) return;
+      const wolfMsg: ChatMessage = {
+        id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        senderId: me.id,
+        senderName: `🎙️ ${me.name}`,
+        text: transcript,
+        timestamp: Date.now(),
+        isGhost: false,
+        isWolf: true,
+      };
+      setMessages((prev) => [...prev, wolfMsg]);
+      if (gameMode === 'online') realtimeClient.sendChat(roomId, wolfMsg);
+      else triggerWolfPackReplies(transcript);
+      return;
+    }
     const isGhostSpeech = !me.isAlive;
     setActiveSpeakers((prev) => {
       const label = isGhostSpeech ? `👻 ${me.name}` : me.name;
