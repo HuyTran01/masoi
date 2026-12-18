@@ -1133,7 +1133,8 @@ test('revote prompt: persuasion by feeling counts, no proof needed, temper chang
   assert.match(easy.user, /gut feeling/);
   assert.match(easy.user, /heartfelt plea/);
   assert.match(easy.user, /easily swayed/);
-  assert.match(stub.user, /rarely change your mind/);
+  assert.match(stub.user, /almost always keep your vote/);
+  assert.match(stub.user, /Keeping your vote is normal/);
   assert.match(easy.user, /"say"/);
   assert.ok(easy.maxTokens > buildBotAiPrompt(base).maxTokens);
   const v = { ...base, revote: { current: 'p3', temper: 'easy' as const } };
