@@ -529,7 +529,7 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
     }
     const sayKey = view.lang === 'both' ? '"vi":"<spoken Vietnamese>","en":"<English>"' : `"say":"<spoken ${view.lang === 'vi' ? 'Vietnamese' : 'English'}>"`;
     const reply = view.revote
-      ? `Reply {"target":"P#"|"abstain",${sayKey}} where the spoken text is ONE short first-person sentence giving your reason ONLY if you change your vote, in your own words, naming who convinced you and who you now pick (shape only, do not copy: "Nghe Bình nói cũng có lý, mình chuyển sang An."); leave it out if you keep.`
+      ? `Reply {"target":"P#"|"abstain",${sayKey}} where the spoken text is ONE short first-person sentence ONLY if you change your vote: say who convinced you and who you now pick (or that you abstain) in your own words, without repeating who you voted before (shape only, do not copy: "Nghe Bình nói cũng có lý, mình chuyển sang An."); leave it out if you keep.`
       : 'Reply {"target":"P#"|"abstain"}';
     task = `${again}Day vote: choose who to lynch among ${cands.map(lbl).join(', ')} or "abstain". Weigh what was said like a person would (arguments, pleas, gut feeling, who talked or stayed quiet), not only hard evidence. ${reply}`;
   }

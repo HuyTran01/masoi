@@ -983,6 +983,11 @@ export default function App() {
   // Human-like day votes: each bot has its own slot; `pending` = bots that have not voted yet (a fast-forward fills them with the scripted pick).
   const botVoteSlotsRef = useRef<{ key: string; pending: Set<string> }>({ key: '', pending: new Set() });
   const botVoteTimersRef = useRef<number[]>([]);
+  // Set by scheduleBotDayVotes for the current vote: lets a "Chốt" (lock + end the vote) hurry the bots that have not voted yet.
+  const botVoteCtrlRef = useRef<{ fastForward: () => Promise<void> } | null>(null);
+  const voteFastForwardingRef = useRef(false);
+  // Human arguments being answered (bot reply beats / re-think calls not finished yet): "Chốt" waits for them (bounded) so a plea is heard.
+  const pendingHumanReplyRef = useRef(0);
   const revoteTotalRef = useRef(new Map<string, number>());
   const voteExtendRef = useRef({ key: '', n: 0 });
   const dayStartedAtRef = useRef(0);
@@ -1006,7 +1011,10 @@ export default function App() {
   const scheduleBotBeats = useCallback(
     (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }) => {
       for (const beat of beats) {
+        // a reply to a human argument counts as "being answered" until the bot has spoken (and maybe re-thought its vote)
+        if (replyTo) pendingHumanReplyRef.current++;
         const tid = window.setTimeout(async () => {
+          try {
           botChatTimeoutsRef.current = botChatTimeoutsRef.current.filter((x) => x !== tid);
           const stillValid = () =>
             matchInstanceIdRef.current === scheduledMatchId && allowedPhases.includes(phaseRef.current);
@@ -1057,7 +1065,10 @@ export default function App() {
             }
           }
           // A human argued while votes are open: the bot that answered may change its vote (or abstain).
-          if (replyTo) void soloRevoteRef.current(beat.speakerId, scheduledMatchId);
+          if (replyTo) await soloRevoteRef.current(beat.speakerId, scheduledMatchId);
+          } finally {
+            if (replyTo) pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1);
+          }
         }, Math.max(0, beat.delayMs));
         botChatTimeoutsRef.current.push(tid);
       }
@@ -1366,6 +1377,11 @@ export default function App() {
     if (phase !== 'day_voting' && botVoteTimeoutRef.current !== null) {
       window.clearTimeout(botVoteTimeoutRef.current);
       botVoteTimeoutRef.current = null;
+    }
+    if (phase !== 'day_voting') {
+      pendingHumanReplyRef.current = 0;
+      voteFastForwardingRef.current = false;
+      botVoteCtrlRef.current = null;
     }
     if (phase !== 'day_voting' && botVoteTimersRef.current.length > 0) {
       for (const t of botVoteTimersRef.current) window.clearTimeout(t);
@@ -2448,7 +2464,11 @@ export default function App() {
       }
       // Its voters hear the defence (staggered, max 3) and may switch or abstain.
       by.slice(0, 3).forEach((vid, i) => {
-        const t2 = window.setTimeout(() => void soloRevoteRef.current(vid, mid), 1200 + i * 700);
+        pendingHumanReplyRef.current++;
+        const t2 = window.setTimeout(
+          () => void soloRevoteRef.current(vid, mid).finally(() => (pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1))),
+          1500 + i * (1500 + Math.random() * 1000)
+        );
         botChatTimeoutsRef.current.push(t2);
       });
     }, 900);
@@ -2502,7 +2522,11 @@ export default function App() {
         const voters = playersRef.current.filter((p) => p.isBot && p.isAlive && !replied.has(p.id) && votesRef.current.some((v) => v.voterId === p.id && v.targetId));
         const named = voters.filter((b) => mentionsName(text, b.name) || votesRef.current.some((v) => v.voterId === b.id && v.targetId === me.id));
         pickRevoters(voters, named, 3).forEach((b, i) => {
-          const t = window.setTimeout(() => void soloRevoteRef.current(b.id, mid), 2000 + i * (1800 + Math.random() * 1700));
+          pendingHumanReplyRef.current++;
+          const t = window.setTimeout(
+            () => void soloRevoteRef.current(b.id, mid).finally(() => (pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1))),
+            2000 + i * (1800 + Math.random() * 1700)
+          );
           botChatTimeoutsRef.current.push(t);
         });
       }
@@ -4335,39 +4359,60 @@ export default function App() {
           if (defenseBeat) scheduleBotBeats([{ ...defenseBeat, delayMs: 2200 }], ['day_voting'], mid);
         }
       };
+      // One bot decides: LLM answer if it arrives within waitMs (the table talk as it is NOW), else the scripted pick.
+      const decideAndCast = async (botId: string, waitMs: number) => {
+        if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
+        const botNow = playersRef.current.find((p) => p.id === botId && p.isAlive);
+        if (!botNow) return void botVoteSlotsRef.current.pending.delete(botId);
+        let target: string | null = null;
+        if (aiOn) {
+          const c = aiCtxRef.current;
+          const view = buildSoloView('vote', {
+            ...factCtx(),
+            lang: c.lang,
+            round: c.round,
+            bot: botNow,
+            players: playersRef.current,
+            messages: messagesRef.current,
+            brain: aiBrainRef.current,
+            mayorId: mayor,
+            votes: votesRef.current,
+            mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botId] : undefined,
+          });
+          const d = await Promise.race([askSoloAi(view), new Promise<null>((r) => window.setTimeout(() => r(null), Math.max(500, waitMs)))]);
+          if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
+          if (d?.kind === 'vote' && (d.target === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === d.target && p.isAlive && p.id !== botId))) {
+            target = d.target;
+            aiVotesRef.current.byBot.set(botId, d.target);
+          }
+        }
+        target ??= scriptedPick(botId);
+        if (target && !stale()) cast(botId, target);
+      };
       bots.forEach((bot, i) => {
         const { askAt, castAt } = slots[i];
-        const tid = window.setTimeout(async () => {
-          if (stale() || !botVoteSlotsRef.current.pending.has(bot.id)) return;
-          const botNow = playersRef.current.find((p) => p.id === bot.id && p.isAlive);
-          if (!botNow) return void botVoteSlotsRef.current.pending.delete(bot.id);
-          let target: string | null = null;
-          if (aiOn) {
-            const c = aiCtxRef.current;
-            const view = buildSoloView('vote', {
-              ...factCtx(),
-              lang: c.lang,
-              round: c.round,
-              bot: botNow,
-              players: playersRef.current,
-              messages: messagesRef.current,
-              brain: aiBrainRef.current,
-              mayorId: mayor,
-              votes: votesRef.current,
-              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[bot.id] : undefined,
-            });
-            const d = await Promise.race([askSoloAi(view), new Promise<null>((r) => window.setTimeout(() => r(null), Math.max(500, castAt - askAt)))]);
-            if (stale() || !botVoteSlotsRef.current.pending.has(bot.id)) return;
-            if (d?.kind === 'vote' && (d.target === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === d.target && p.isAlive && p.id !== bot.id))) {
-              target = d.target;
-              aiVotesRef.current.byBot.set(bot.id, d.target);
-            }
-          }
-          target ??= scriptedPick(bot.id);
-          if (target && !stale()) cast(bot.id, target);
-        }, askAt);
-        botVoteTimersRef.current.push(tid);
+        botVoteTimersRef.current.push(window.setTimeout(() => void decideAndCast(bot.id, castAt - askAt), askAt));
       });
+      // "Chốt": the player ends the vote. Bots that have not voted yet still decide (AI first, a few seconds at most, then the script),
+      // one after another instead of all at once.
+      botVoteCtrlRef.current = {
+        fastForward: () =>
+          new Promise<void>((resolve) => {
+            const ids = [...botVoteSlotsRef.current.pending].sort(() => Math.random() - 0.5);
+            for (const t of botVoteTimersRef.current) window.clearTimeout(t);
+            botVoteTimersRef.current = [];
+            if (ids.length === 0 || stale()) return resolve();
+            let left = ids.length;
+            let at = 0;
+            for (const id of ids) {
+              botVoteTimersRef.current.push(
+                window.setTimeout(() => void decideAndCast(id, 5000).finally(() => --left <= 0 && resolve()), at)
+              );
+              at += 700 + Math.random() * 900;
+            }
+            window.setTimeout(resolve, 12_000); // never hang the end of the vote
+          }),
+      };
     },
     [round, lang, scheduleBotBeats, me.id, timerConfig.dayVoteSec]
   );
@@ -4704,6 +4749,25 @@ export default function App() {
       lang,
     ]
   );
+
+  // "Chốt" / fast-forward of the vote (Solo): the player is done, but the table is not. Wait (bounded) for bots still answering the player's
+  // plea, let the bots that have not voted yet decide one after another (AI first, script after a few seconds), then end the vote.
+  const handleConfirmVoteEarly = useCallback(async () => {
+    if (gameMode === 'online' || phaseRef.current !== 'day_voting' || voteFastForwardingRef.current) return;
+    const mid = matchInstanceIdRef.current;
+    const live = () => phaseRef.current === 'day_voting' && matchInstanceIdRef.current === mid;
+    voteFastForwardingRef.current = true;
+    try {
+      if (soloAiOn() || botVoteSlotsRef.current.pending.size > 0) {
+        for (let i = 0; i < 30 && pendingHumanReplyRef.current > 0 && live(); i++) await new Promise((r) => window.setTimeout(r, 300));
+        if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
+        if (live()) await new Promise((r) => window.setTimeout(r, 1200)); // let the table see the final board
+      }
+    } finally {
+      voteFastForwardingRef.current = false;
+    }
+    if (live()) handleResolveDayVoting();
+  }, [gameMode, handleResolveDayVoting]);
 
   // Dismiss Active GM Announcement (and trigger pending transition to next Night if Dusk in local mode)
   const handleDismissGMAnnouncement = useCallback(() => {
@@ -5185,7 +5249,7 @@ export default function App() {
     } else if (phase === 'day_discussion') {
       handleStartDayVoting();
     } else if (phase === 'day_voting') {
-      handleResolveDayVoting();
+      void handleConfirmVoteEarly();
     }
   }, [
     phase,
@@ -5194,7 +5258,7 @@ export default function App() {
     handleJumpToMyNightTurn,
     handleResolveNight,
     handleStartDayVoting,
-    handleResolveDayVoting,
+    handleConfirmVoteEarly,
     gameMode,
     me.isHost,
     roomId,
@@ -7162,7 +7226,7 @@ export default function App() {
                   }
                   dayVotedHumanCount={dayVotedHumanCount}
                   onStartDayVoting={handleStartDayVoting}
-                  onResolveDayVoting={() => handleResolveDayVoting()}
+                  onResolveDayVoting={() => void handleConfirmVoteEarly()}
                   onVoteCampfireAbstain={handleVoteCampfireAbstain}
                   onSelectPlayer={handleSelect3DPlayer}
                   onClearVote={handleClearMyVote}
