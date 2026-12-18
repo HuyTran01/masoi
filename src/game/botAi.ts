@@ -134,7 +134,7 @@ export function toWolfTalk(
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
 export function replyFrom(from: string, text: string, botName: string): BotAiView['replyTo'] {
-  return { from: clean(from, 24) || '?', text: clean(text, 200), toMe: mentionsName(text, botName) };
+  return { from: clean(from, 24) || '?', text: clean(stripBotTag(text), 200), toMe: mentionsName(text, botName) };
 }
 
 /** True when a chat line names this player (full name, or the last word of a name with 3+ letters). */
