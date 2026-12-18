@@ -20,6 +20,7 @@ import {
   temperOf,
 } from './botAi.ts';
 import { buildOnlineBotView } from '../server/onlineBotAi.ts';
+import { buildSoloView } from './soloAi.ts';
 import { createAiService, type AiSettings } from '../server/aiService.ts';
 import { DEFAULT_AI_SETTINGS } from '../server/aiService.ts';
 import { RealtimeRoomManager, type RealtimeChatMessage } from '../server/realtimeRooms.ts';
@@ -1378,4 +1379,44 @@ test('online: bots question each other (grill thread: question -> answer from th
   hooks.poke('HV-4');
   await settle();
   assert.equal(ai.pending.filter((p) => p.view.grill).length, 0);
+});
+
+// ---------------- round 2: own vote, vote sentences, switch cooldown, Chốt window, grill dedupe ----------------
+
+test('R2-1: while voting is open EVERY prompt kind carries the bot\'s own current vote and the order not to deny it (Solo + Online)', () => {
+  const ps = roster('villager');
+  const bot = ps[0];
+  const votes = [{ voterId: 'p0', targetId: 'p3' }, { voterId: 'p2', targetId: 'p0' }];
+  const room = { chatMessages: [] as RealtimeChatMessage[] };
+  const match = { round: 2, mayorId: null, players: ps, wolfPupFrenzy: false, nightActions: {}, knownWolfIdsByBotSeer: [], checkedIdsByBotSeer: [], phase: 'day_voting', dayStartedAt: 0, publicLog: { deaths: [], rounds: [] },
+    dayVotes: votes } as unknown as OnlineMatchState;
+  const mk = (kind: 'chat' | 'vote') => buildOnlineBotView(kind, room, match, bot);
+  const online = [mk('chat'), { ...mk('chat'), replyTo: { from: 'Zq3x', text: 'sao bạn vote mình?', toMe: true } }, { ...mk('chat'), defend: { votes: 2, by: ['p2'] } }, { ...mk('chat'), grill: { to: 'p3', why: 'silent' as const } }, { ...mk('vote'), revote: { current: 'p3' } }];
+  for (const v of online) {
+    assert.equal(v.myVote, 'p3');
+    const u = buildBotAiPrompt(v).user;
+    assert.match(u, /YOUR OWN current vote is (Zq3x|P4)\b/);
+    assert.match(u, /Never deny, hide or misstate your own vote/);
+  }
+  // not voted yet / abstain
+  const noVote = { ...match, dayVotes: [] } as unknown as OnlineMatchState;
+  assert.match(buildBotAiPrompt(buildOnlineBotView('chat', room, noVote, bot)).user, /YOU have not voted yet/);
+  const abst = { ...match, dayVotes: [{ voterId: 'p0', targetId: ABSTAIN }] } as unknown as OnlineMatchState;
+  assert.match(buildBotAiPrompt(buildOnlineBotView('chat', room, abst, bot)).user, /YOUR OWN current vote is abstain/);
+  // outside the vote phase there is no such line
+  const disc = { ...match, phase: 'day_discussion' } as unknown as OnlineMatchState;
+  const dv = buildOnlineBotView('chat', room, disc, bot);
+  assert.equal(dv.myVote, undefined);
+  assert.ok(!/YOUR OWN current vote/.test(buildBotAiPrompt(dv).user));
+  // night prompts never carry it
+  assert.equal(buildOnlineBotView('night', room, match, bot, 'seer').myVote, undefined);
+  // Solo builder: same fact, only from the votes it is given while voting
+  const sv = buildSoloView('chat', { lang: 'vi', round: 2, bot, players: ps, messages: [], votes, phase: 'day_voting' });
+  assert.equal(sv.myVote, 'p3');
+  assert.equal(buildSoloView('chat', { lang: 'vi', round: 2, bot, players: ps, messages: [], votes, phase: 'day_discussion' }).myVote, undefined);
+  // a forged client view cannot smuggle an unknown id; a known one survives sanitize
+  const raw = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: p.isAlive })), chat: [] };
+  assert.equal(sanitizeBotAiView({ ...raw, myVote: 'zzz' })!.myVote, undefined);
+  assert.equal(sanitizeBotAiView({ ...raw, myVote: 'p3' })!.myVote, 'p3');
+  assert.equal(sanitizeBotAiView({ ...raw, myVote: null })!.myVote, null);
 });

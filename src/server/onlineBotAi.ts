@@ -72,6 +72,8 @@ export function buildOnlineBotView(
   }
   if (kind === 'vote') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
   if (kind !== 'night') view.facts = onlineFacts(room, match);
+  // Own vote while voting is open: public on the board, so the bot never denies or misstates it.
+  if (kind !== 'night' && match.phase === 'day_voting') view.myVote = match.dayVotes.find((v) => v.voterId === bot.id && v.targetId)?.targetId ?? null;
   return view;
 }
 

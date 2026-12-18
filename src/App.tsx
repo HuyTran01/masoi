@@ -998,7 +998,7 @@ export default function App() {
   const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string> }>({ key: '', calls: new Map(), done: new Map(), settled: new Set() });
   const nightAiWaitedRef = useRef(false);
   const nightAiWaitingRef = useRef(false);
-  const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current });
+  const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
   /** Rule-based bot votes with this round's LLM votes layered on top. */
   const withAiVotes = (botVotes: VoteRecord[]): VoteRecord[] => {

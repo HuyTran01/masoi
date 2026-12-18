@@ -39,11 +39,13 @@ export interface BotAiView {
   /** The bot's OWN secret night actions (so it can justify them / reason about them in day talk). Never other players'. */
   mem?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued. temper = how easily THIS bot is swayed. */
-  revote?: { current: string; temper?: Temper };
+  revote?: { current: string; temper?: Temper; /** This bot switched its vote `agoSec` seconds ago (from -> to). */ switched?: { from: string; to: string; agoSec: number } };
   /** Structured PUBLIC facts (deaths, vote history, who spoke how much). Same for every viewer, never a role. */
   facts?: PublicFacts;
+  /** While voting is open: THIS bot's own current vote (a player id, ABSTAIN, or null = not voted yet). It is on the public board; undefined = not voting. */
+  myVote?: string | null;
   /** Chat only: this bot starts a pointed question to another living player (bot-to-bot or bot-to-human cross-examination). */
-  grill?: { to: string; why: GrillWhy };
+  grill?: { to: string; why: GrillWhy; /** Cross-examination questions already asked today (public lines), so the bot never repeats one. */ asked?: string[] };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -263,13 +265,19 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (kind === 'vote' && r.revote && typeof r.revote === 'object') {
     const cur = String(r.revote.current ?? '');
     const temper = r.revote.temper === 'easy' || r.revote.temper === 'stubborn' ? r.revote.temper : 'normal';
-    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur, temper };
+    const sw = r.revote.switched;
+    const okSw = sw && typeof sw === 'object' && (sw.from === ABSTAIN || ids.has(String(sw.from))) && (sw.to === ABSTAIN || ids.has(String(sw.to)));
+    if (cur === ABSTAIN || ids.has(cur)) {
+      view.revote = { current: cur, temper, ...(okSw ? { switched: { from: String(sw.from), to: String(sw.to), agoSec: Math.max(0, Math.min(600, Math.floor(Number(sw.agoSec) || 0))) } } : {}) };
+    }
   }
   if (kind === 'chat' && r.grill && typeof r.grill === 'object') {
     const to = String(r.grill.to ?? '');
     const why = r.grill.why === 'vote' || r.grill.why === 'claim' ? r.grill.why : 'silent';
-    if (ids.has(to) && to !== selfId && players.find((p) => p.id === to)!.alive) view.grill = { to, why };
+    const asked = Array.isArray(r.grill.asked) ? r.grill.asked.slice(-4).map((x: unknown) => clean(stripBotTag(String(x ?? '')), 200)).filter(Boolean) : [];
+    if (ids.has(to) && to !== selfId && players.find((p) => p.id === to)!.alive) view.grill = { to, why, ...(asked.length ? { asked } : {}) };
   }
+  if (kind !== 'night' && (r.myVote === null || r.myVote === ABSTAIN || ids.has(String(r.myVote)))) view.myVote = r.myVote === undefined ? undefined : r.myVote;
   if (r.facts && typeof r.facts === 'object') {
     const f = r.facts as Record<string, any>;
     const okId = (x: unknown) => ids.has(String(x));
@@ -437,6 +445,13 @@ function renderFacts(view: BotAiView, nm: (id: string) => string): string[] {
   for (const r of f.rounds) {
     const v = r.votes.map((x) => `${nm(x.voter)}->${x.target === ABSTAIN ? 'abstain' : nm(x.target)}`).join(', ');
     out.push(`Day ${r.round} vote: ${v || 'no votes'}; ${r.lynched ? `${nm(r.lynched)} was lynched` : 'nobody was lynched'}.`);
+  }
+  if (view.myVote !== undefined) {
+    out.push(
+      view.myVote === null
+        ? 'Voting is open and YOU have not voted yet.'
+        : `Voting is open and YOUR OWN current vote is ${view.myVote === ABSTAIN ? 'abstain (campfire)' : nm(view.myVote)} (it is public on the board). Never deny, hide or misstate your own vote; if someone asks, say it plainly.`
+    );
   }
   if (f.said.length) {
     out.push(`Table-talk lines per living player this day: ${f.said.map((x) => `${nm(x.id)} ${x.n}`).join(', ')}.${f.last ? ` Spoke last: ${nm(f.last)}.` : ''} Anyone with 1+ lines is NOT silent; never call the last speaker silent.`);

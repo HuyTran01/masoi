@@ -111,6 +111,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
   if (kind === 'chat' && i.grill) view.grill = i.grill;
   if (kind !== 'night') view.facts = soloFacts(i);
+  if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;
   if (kind === 'chat' && i.defend) view.defend = i.defend;
   return view;
 }
