@@ -26,6 +26,7 @@ import { AGROU_CLOAK_COLORS, migrateAgrouAvatarPayload } from './agrouMechanics.
 import { generateQrMatrix } from '../utils/qrSvg.ts';
 import { UI_TEXT } from '../utils/i18n.ts';
 import { ROLES } from './roles.ts';
+import { countWolfSeats } from '../components/RoleListModal.tsx';
 import { ChatMessage, Language, Player, PropType, RoleId } from '../types/game.ts';
 import { PROP_REACTION_META, ROLE_CALLOUT_LINES } from '../utils/sound.ts';
 import {
@@ -1770,4 +1771,9 @@ test('End-of-night cinematic fallback for a dead human never names a guessed wol
   assert.equal(c!.killerName, null);
   assert.equal(c!.revealKiller, false);
   assert.ok(!c!.reasonText.includes('Sói Một') && !c!.reasonText.includes('Sói Hai'));
+});
+
+test('Role list "Tổng Sói" counts wolf-faction seats of the public deck only', () => {
+  assert.equal(countWolfSeats(['werewolf', 'werewolf', 'wolf_pup', 'seer', 'villager', 'tanner']), 3);
+  assert.equal(countWolfSeats(['seer', 'villager']), 0);
 });

@@ -55,7 +55,6 @@ interface TitleScreenOverlayProps {
   onChangeRolePool?: (next: RoleId[] | undefined) => void;
   preferredStoryline?: StorylineId;
   timerConfig: CustomTimerConfig;
-  showFactionHints: boolean;
   isTitleMenuMinimized: boolean;
   avatarConfig: AgrouAvatarConfig;
   onChangeBiome: (biome: AgrouMapBiome) => void;
@@ -69,7 +68,6 @@ interface TitleScreenOverlayProps {
   onChangePreferredRole: (role: RoleId | 'random') => void;
   onChangePreferredStoryline?: (id: StorylineId) => void;
   onUpdateTimerConfig: (next: CustomTimerConfig) => void;
-  onToggleFactionHints: () => void;
   onOpenAccountModal: (tab: AccountModalTab) => void;
   onOpenLobbyModal: (mode: 'online' | 'gm') => void;
   onStartAIPractice: () => void;
@@ -171,7 +169,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onChangeRolePool,
   preferredStoryline = 'random_dramatic',
   timerConfig,
-  showFactionHints,
   isTitleMenuMinimized,
   avatarConfig,
   onChangeBiome,
@@ -185,7 +182,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onChangePreferredRole,
   onChangePreferredStoryline,
   onUpdateTimerConfig,
-  onToggleFactionHints,
   onOpenAccountModal,
   onOpenLobbyModal,
   onStartAIPractice,
@@ -942,22 +938,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     />
                   </div>
                 </div>
-
-                <label className="flex items-center gap-3 pt-2 border-t border-wood-border text-sm text-parchment-100 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={showFactionHints}
-                    onChange={onToggleFactionHints}
-                    data-testid="toggle-faction-hints-checkbox"
-                    className="peer sr-only"
-                  />
-                  <span
-                    aria-hidden
-                    className="relative w-10 h-6 shrink-0 rounded-full bg-wood-700 border border-wood-border transition-colors peer-checked:bg-ember-600 peer-focus-visible:ring-2 peer-focus-visible:ring-gold-400 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4.5 after:h-4.5 after:rounded-full after:bg-parchment-100 after:transition-transform peer-checked:after:translate-x-4"
-                  />
-                  <span>{t.practiceHelper}</span>
-                </label>
               </div>
             )}
 

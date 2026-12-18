@@ -29,11 +29,6 @@ interface GameTopHudProps {
   roomId: string;
   aliveTotal: number;
   totalPlayers: number;
-  aliveWolvesCount: number;
-  aliveVillagersCount: number;
-  aliveThirdPartyCount?: number;
-  hasThirdPartyInMatch?: boolean;
-  showFactionHints: boolean;
   myRole: RoleDefinition;
   myElderLives?: number | null;
   mayorName?: string | null;
@@ -59,11 +54,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   roomId,
   aliveTotal,
   totalPlayers,
-  aliveWolvesCount,
-  aliveVillagersCount,
-  aliveThirdPartyCount = 0,
-  hasThirdPartyInMatch = false,
-  showFactionHints,
   myRole,
   myElderLives = null,
   mayorName,
@@ -131,26 +121,10 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           className="flex items-center gap-1.5 text-[11px] sm:text-xs font-black font-mono text-[#fff7e8] pl-1.5 sm:pl-2.5 border-l border-[#634329]"
           style={{ fontVariantNumeric: 'tabular-nums' }}
         >
-          {showFactionHints ? (
-            <>
-              <span data-testid="hud-wolves-count" title={t.wolvesAlive} className="inline-flex items-center gap-0.5">
-                <RoleEmblem roleId="werewolf" className="w-3.5 h-3.5 text-red-400 shrink-0" /> {aliveWolvesCount}
-              </span>
-              <span data-testid="hud-villagers-count" title={t.villagersAlive} className="inline-flex items-center gap-0.5">
-                <Home className="w-3.5 h-3.5 text-amber-300 shrink-0" /> {aliveVillagersCount}
-              </span>
-              {hasThirdPartyInMatch && (
-                <span data-testid="hud-third-party-count" title={t.thirdPartyAlive} className="inline-flex items-center gap-0.5">
-                  <Layers className="w-3.5 h-3.5 text-purple-300 shrink-0" /> {aliveThirdPartyCount}
-                </span>
-              )}
-            </>
-          ) : (
-            <span data-testid="hud-mobile-alive-pill" className="inline-flex items-center gap-1" title={t.aliveStatus}>
-              <Users className="w-3.5 h-3.5 text-[#7dd3fc] shrink-0" />
-              <span>{aliveTotal}/{totalPlayers}</span>
-            </span>
-          )}
+          <span data-testid="hud-mobile-alive-pill" className="inline-flex items-center gap-1" title={t.aliveStatus}>
+            <Users className="w-3.5 h-3.5 text-[#7dd3fc] shrink-0" />
+            <span>{aliveTotal}/{totalPlayers}</span>
+          </span>
           {mayorName && (
             <span
               data-testid="hud-mayor-chip"

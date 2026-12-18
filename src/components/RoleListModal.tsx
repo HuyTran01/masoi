@@ -24,10 +24,16 @@ function firstSentence(text: string): string {
   return (m ? m[0] : text).trim();
 }
 
+/** Fixed for the whole match: counts the public deck only, never who is alive or who holds what. */
+export function countWolfSeats(roleIds: RoleId[]): number {
+  return roleIds.filter((id) => ROLES[id]?.faction === 'werewolf').length;
+}
+
 export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onClose }) => {
   const t = UI_TEXT[lang];
   const counts = new Map<RoleId, number>();
   for (const id of roleIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const wolfTotal = countWolfSeats(roleIds);
 
   return (
     <div
@@ -54,7 +60,18 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onC
             <X className="w-4 h-4 mx-auto" aria-hidden />
           </button>
         </div>
-        <p className="text-[11px] text-parchment-muted mb-2">{t.rolesInPlayNote}</p>
+        <p className="text-[11px] text-parchment-muted mb-1">{t.rolesInPlayNote}</p>
+        {wolfTotal > 0 && (
+          <div
+            data-testid="role-list-wolf-total"
+            title={`${t.rolesWolfTotal}: ${wolfTotal}`}
+            aria-label={`${t.rolesWolfTotal}: ${wolfTotal}`}
+            className="mb-2 inline-flex items-center gap-1.5 text-xs font-black text-red-300"
+          >
+            <RoleEmblem roleId="werewolf" className="w-4 h-4 shrink-0" />
+            <span>{t.rolesWolfTotal}: <span className="font-mono text-gold-400">{wolfTotal}</span></span>
+          </div>
+        )}
         {FACTIONS.map((f) => {
           const rows = [...counts.keys()].filter((id) => ROLES[id]?.faction === f.key);
           if (rows.length === 0) return null;

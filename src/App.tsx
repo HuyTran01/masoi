@@ -140,7 +140,6 @@ import {
   castSingleDayVote,
   buildVoteTallyEntries,
   checkWinCondition,
-  computeFactionAliveCounts,
 } from './game/rules';
 import {
   AgrouAvatarConfig,
@@ -456,7 +455,6 @@ export default function App() {
       return null;
     }
   });
-  const [showFactionHints, setShowFactionHints] = useState<boolean>(false);
   const [activeToolPopover, setActiveToolPopover] = useState<'none' | 'props' | 'voice'>('none');
   const [virtualCardRoomId, setVirtualCardRoomId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -5950,9 +5948,6 @@ export default function App() {
     votesMap[CAMPFIRE_ABSTAIN_ID] = weightedVoteTally.abstainCount;
   }
 
-  const factionCounts = computeFactionAliveCounts(players);
-  const aliveWolvesCount = factionCounts.wolves;
-  const aliveVillagersCount = factionCounts.villagers;
 
   const dyingWolfVictimIds =
     gameMode === 'online' && onlineMatchView
@@ -6626,7 +6621,6 @@ export default function App() {
           preferredRole={preferredRole}
           preferredStoryline={preferredStoryline}
           timerConfig={timerConfig}
-          showFactionHints={showFactionHints}
           isTitleMenuMinimized={isTitleMenuMinimized}
           avatarConfig={avatarConfig}
           onChangeBiome={handleChangeBiome}
@@ -6670,7 +6664,6 @@ export default function App() {
           onChangePreferredRole={setPreferredRole}
           onChangePreferredStoryline={setPreferredStoryline}
           onUpdateTimerConfig={handleUpdateTimerConfig}
-          onToggleFactionHints={() => setShowFactionHints((v) => !v)}
           onOpenAccountModal={(tab) => {
             setInitialAccountTab(tab);
             setShowProfileModal(true);
@@ -6747,11 +6740,6 @@ export default function App() {
             roomId={roomId}
             aliveTotal={players.filter((p) => p.isAlive).length}
             totalPlayers={players.length}
-            aliveWolvesCount={aliveWolvesCount}
-            aliveVillagersCount={aliveVillagersCount}
-            aliveThirdPartyCount={factionCounts.thirdParty}
-            hasThirdPartyInMatch={factionCounts.hasThirdPartyInMatch}
-            showFactionHints={showFactionHints}
             myRole={myRole}
             myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
             mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}

@@ -97,6 +97,7 @@ export interface UITranslationSchema {
   rolesInPlayNote: string;
   rolesFactionVillage: string;
   rolesFactionWolf: string;
+  rolesWolfTotal: string;
   rolesFactionThird: string;
   closeAction: string;
   ghostStatus: string;
@@ -492,6 +493,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     rolesInPlayNote: 'Bộ vai chủ phòng đã bật. Không cho biết ai giữ vai nào.',
     rolesFactionVillage: 'Phe Dân',
     rolesFactionWolf: 'Phe Sói',
+    rolesWolfTotal: 'Tổng Sói',
     rolesFactionThird: 'Phe thứ 3',
     closeAction: 'Đóng',
     ghostStatus: 'Hồn ma',
@@ -924,6 +926,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     rolesInPlayNote: 'Roles enabled for this match. Never shows who holds which role.',
     rolesFactionVillage: 'Village',
     rolesFactionWolf: 'Wolves',
+    rolesWolfTotal: 'Total wolves',
     rolesFactionThird: 'Third party',
     closeAction: 'Close',
     ghostStatus: 'Ghost',
