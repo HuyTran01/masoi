@@ -70,8 +70,8 @@ export const STORYLINE_CATALOG: Record<StorylineId, StorylineMeta> = {
       en: '💘 Forbidden Lovers — Wolf & Villager',
     },
     description: {
-      vi: 'Cupid se duyên 1 Ma Sói + 1 Dân Làng tạo nên phe thứ 3 đầy kịch tính.',
-      en: 'Cupid binds 1 Werewolf + 1 Villager into a razor-edge 3rd-faction romance.',
+      vi: 'Cupid se duyên hai người bất kỳ; nếu khác phe, họ lập thành phe thứ 3 đầy kịch tính.',
+      en: 'Cupid binds two players blind; if they are on opposite sides they form a razor-edge 3rd faction.',
     },
     requiredRoles: ['cupid'],
   },
@@ -163,7 +163,6 @@ export interface AIMatchBrain {
   witchHealedByBot: Record<string, string[]>;
   witchPoisonedByBot: Record<string, string | null>;
   wolfBluffPlan: WolfBluffPlan;
-  cupidBiasApplied: boolean;
 
   // Wave 2: Conversational memory & anti-repetition
   usedChatLinesByRound: Record<number, string[]>;
@@ -468,7 +467,6 @@ export function createAIMatchBrain(
       vouchedAllyId: null,
       hasClaimed: false,
     },
-    cupidBiasApplied: false,
     usedChatLinesByRound: {},
     recentChatHistory: [],
     statedVoteTargetByBot: {},
@@ -716,30 +714,7 @@ export function computeSmartBotNightAction(
         !currentActions.cupidLovers[0] ||
         !currentActions.cupidLovers[1])
     ) {
-      if (brain.activeStoryline === 'forbidden_lovers') {
-        const wolves = alivePlayers.filter((p) => isBitingWolf(p.roleId));
-        const villagers = alivePlayers.filter(
-          (p) => ROLES[p.roleId].faction === 'villager' && p.id !== botCupid.id
-        );
-        const fallbackVillagers = alivePlayers.filter(
-          (p) => ROLES[p.roleId].faction === 'villager'
-        );
-        const goodPool = villagers.length > 0 ? villagers : fallbackVillagers;
-        if (wolves.length > 0 && goodPool.length > 0) {
-          // Include human preferentially ~55% when human is in either pool for electric drama
-          const humanWolf = wolves.find((p) => p.id === options.humanPlayerId);
-          const humanGood = goodPool.find((p) => p.id === options.humanPlayerId);
-          const wolfPick =
-            humanWolf && rng() < 0.55 ? humanWolf : pickFrom(wolves, rng);
-          const goodPick =
-            humanGood && !humanWolf && rng() < 0.55
-              ? humanGood
-              : pickFrom(goodPool, rng);
-          brain.cupidBiasApplied = true;
-          return { cupidLovers: [wolfPick.id, goodPick.id] };
-        }
-      }
-
+      // Bots pair by public info only: a Cupid cannot know who is a Wolf, so the pick is role-blind.
       if (alivePlayers.length >= 2) {
         const pool = [...alivePlayers];
         for (let i = pool.length - 1; i > 0; i--) {

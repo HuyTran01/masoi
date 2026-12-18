@@ -326,39 +326,37 @@ test('[SmartAI #5] twin_seers storyline triggers a real vs fake Seer counter-cla
   );
 });
 
-test('[SmartAI #6] forbidden_lovers Cupid pairs 1 Werewolf + 1 Villager', () => {
-  const players = makeRoster([
-    ['u1', 'Bạn', 'villager'],
-    ['cp', 'Cupid', 'cupid'],
-    ['w1', 'Sói Một', 'werewolf'],
-    ['w2', 'Sói Hai', 'wolf_pup'],
-    ['v1', 'Dân 1', 'seer'],
-    ['v2', 'Dân 2', 'bodyguard'],
-  ]);
-
-  for (let i = 0; i < 30; i++) {
-    const rng = makeSeededRng(900 + i);
+test('[SmartAI #6] bot Cupid is role-blind: same seed gives the same pair whatever the hidden roles are (also in forbidden_lovers)', () => {
+  const mk = (roles: RoleId[]) =>
+    makeRoster([
+      ['u1', 'Bạn', roles[0]],
+      ['cp', 'Cupid', 'cupid'],
+      ['a', 'A', roles[1]],
+      ['b', 'B', roles[2]],
+      ['c', 'C', roles[3]],
+      ['d', 'D', roles[4]],
+    ]);
+  const pair = (players: Player[], seed: number) => {
+    const rng = makeSeededRng(seed);
     const brain = createAIMatchBrain(players, 'forbidden_lovers', 'u1', rng);
-    assert.equal(brain.activeStoryline, 'forbidden_lovers');
-
-    const act = computeAutoGMBotNightStepAction('cupid', players, {}, {
+    const act = computeSmartBotNightAction(brain, 'cupid', players, {}, {
       round: 1,
       wolfPupFrenzy: false,
       humanPlayerId: 'u1',
-      brain,
+      rng: makeSeededRng(seed + 1000),
     });
-    assert.ok(act.cupidLovers && act.cupidLovers.length === 2);
-    const p1 = players.find((p) => p.id === act.cupidLovers![0])!;
-    const p2 = players.find((p) => p.id === act.cupidLovers![1])!;
-    const isWolf1 = p1.roleId === 'werewolf' || p1.roleId === 'wolf_pup';
-    const isWolf2 = p2.roleId === 'werewolf' || p2.roleId === 'wolf_pup';
-    assert.notEqual(
-      isWolf1,
-      isWolf2,
-      `forbidden_lovers must pair 1 Wolf + 1 Villager, got ${p1.roleId} + ${p2.roleId}`
-    );
-    assert.equal(brain.cupidBiasApplied, true);
+    return JSON.stringify(act.cupidLovers);
+  };
+  let wolfWolfOrNoWolf = 0;
+  for (let i = 0; i < 40; i++) {
+    const A = mk(['villager', 'werewolf', 'seer', 'bodyguard', 'villager']);
+    const B = mk(['werewolf', 'villager', 'villager', 'villager', 'seer']);
+    assert.equal(pair(A, 900 + i), pair(B, 900 + i));
+    const ids = JSON.parse(pair(A, 900 + i)) as string[];
+    const wolves = ids.filter((id) => A.find((p) => p.id === id)!.roleId === 'werewolf').length;
+    if (wolves !== 1) wolfWolfOrNoWolf++;
   }
+  assert.ok(wolfWolfOrNoWolf > 0, 'pairs must not always be exactly 1 wolf + 1 villager');
 });
 
 test('[SmartAI #7] generateHumanChatResponses responds to Vietnamese accusation, role claim & vouch and updates publicSuspicion & publicClaims', () => {
