@@ -835,3 +835,11 @@ test('Thử on a reasoning model (empty content, finish_reason length) names the
     /max_tokens.*reasoning/
   );
 });
+
+test('a burst of concurrent bot calls larger than one claim chunk is NOT mistaken for an exhausted daily budget', async () => {
+  const { svc } = service({}, async () => ({ response: '{"target":"P2"}' }), 1000);
+  const ps = roster('villager');
+  const v = buildBaseView('vote', 'vi', 1, ps[0], ps, []);
+  const res = await Promise.all(Array.from({ length: 14 }, () => svc.decide(v, 'online', 'm')));
+  assert.equal(res.filter(Boolean).length, 14);
+});

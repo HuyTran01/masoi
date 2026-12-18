@@ -347,7 +347,7 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
   }
   const style = `Speak like a real person: ${vi ? 'natural spoken Vietnamese (xưng "mình/tôi/tớ", casual, like a Vietnamese friend on a game night)' : 'casual spoken English'}, first person, never say your own name, 1-2 short sentences, max 140 characters, no markdown, no lists, no stage directions, no emoji spam. Use facts above only; never invent deaths or votes. You may lie or bluff only if your role benefits; never reveal secret knowledge unless it helps you.`;
   const body =
-    ' Optional body language, add "act" ONLY when you genuinely feel it (most lines need none): {"emote":"accuse"} when you suspect someone, or "laugh"|"clap"|"panic"|"wave"|"dance" for mood; {"prop":"tomato"|"egg"|"water"|"rose","to":"<exact player name>"} to throw something at someone you dislike or who accused you unfairly (rose = thanks to an ally).';
+    ' Optional body language, add "act" ONLY when you genuinely feel it (most lines need none): {"emote":"accuse"} when you suspect someone, or "laugh"|"clap"|"panic"|"wave"|"dance" for mood; {"prop":"tomato"|"egg"|"water"|"rose","to":"<exact player name>"} to throw something at someone you dislike (they accused you unfairly, insulted you or keep pestering you: throwing at them is natural; rose = thanks to an ally).';
   const reply = both
     ? 'Reply ONE JSON object {"vi":"<Vietnamese message>","en":"<English translation>","act":<optional>}'
     : `Reply ONE JSON object {"say":"<message in ${vi ? 'Vietnamese' : 'English'}>","act":<optional>}`;

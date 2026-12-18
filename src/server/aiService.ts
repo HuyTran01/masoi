@@ -309,6 +309,7 @@ export function createAiService(o: {
   let cfgAt = 0;
   let left = 0;
   let exhaustedUntil = 0;
+  let grants = 0; // counts claims that granted something (lets a burst tell "chunk eaten by others" from "budget gone")
   let pendingTokens = { in: 0, out: 0 };
   let inflight: Promise<void> | null = null;
   const perMatch = new Map<string, number>();
@@ -324,6 +325,7 @@ export function createAiService(o: {
         cfg = r.settings;
         cfgAt = now();
         left += r.granted;
+        if (r.granted > 0) grants++;
       })
       .catch((err) => {
         console.warn('ai config refresh failed:', err instanceof Error ? err.message : String(err));
@@ -346,11 +348,18 @@ export function createAiService(o: {
     if (matchKey && cfg.perMatchLimit > 0 && (perMatch.get(matchKey) ?? 0) >= cfg.perMatchLimit) return { why: 'giới hạn mỗi ván' };
     if (left <= 0) {
       if (now() < exhaustedUntil) return { why: 'hết hạn mức ngày' };
-      await refresh(CLAIM_CHUNK);
-      if (!cfg || left <= 0) {
-        exhaustedUntil = now() + 30_000;
-        return { why: 'hết hạn mức ngày' };
+      // A burst of callers shares one in-flight claim (a chunk of CLAIM_CHUNK): the others must claim again,
+      // and only a claim that grants nothing means the daily budget is really gone.
+      for (let i = 0; i < 6 && left <= 0; i++) {
+        const seen = grants;
+        await refresh(CLAIM_CHUNK);
+        if (!cfg || !cfg.enabled || !cfg[mode]) return { why: 'off' };
+        if (left <= 0 && grants === seen) {
+          exhaustedUntil = now() + 30_000;
+          return { why: 'hết hạn mức ngày' };
+        }
       }
+      if (left <= 0) return { why: 'hết hạn mức ngày' };
     }
     left--;
     if (matchKey) {
