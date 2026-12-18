@@ -4360,7 +4360,6 @@ export default function App() {
           votes: playerTargetVotes,
           isTie: false,
           elderLynchedPenalty,
-          hunterShots: [],
           humanPlayerId: me.id,
           lang,
         }),

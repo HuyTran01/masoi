@@ -540,6 +540,9 @@ test('[Authentic AI GM Announcements] Dawn/Dusk briefings announce casualties cl
     humanPlayerId: 'u1',
     lang: 'vi',
   });
+  // A lynched Hunter takes nobody along: Dusk text and tags must never mention the Hunter.
+  const duskTxt = [duskLynch.headline, duskLynch.chatMessageText, ...duskLynch.publicEvents, ...duskLynch.victims.map((v) => v.tag)].join(' ');
+  assert.ok(!/Thợ Săn|Hunter/i.test(duskTxt), duskTxt);
   // Mayor's vote is weighted x2 and the chat tally must say so (otherwise a tie looks like a miscount)
   const mayorBefore = beforePlayers.map((p) => (p.id === 'b1' ? { ...p, isMayor: true } : p));
   const duskMayor = buildDuskGMAnnouncement({

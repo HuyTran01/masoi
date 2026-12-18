@@ -1019,7 +1019,6 @@ function finalizeDusk(
       votes: playerTargetVotes,
       isTie: Boolean(match.pendingDuskIsTie),
       elderLynchedPenalty: Boolean(match.pendingDuskElderPenalty),
-      hunterShots: [],
       humanPlayerId: '__PUBLIC__',
       lang,
     });

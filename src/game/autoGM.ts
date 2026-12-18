@@ -1787,7 +1787,6 @@ export function buildDuskGMAnnouncement(params: {
   votes?: VoteRecord[];
   isTie: boolean;
   elderLynchedPenalty?: boolean;
-  hunterShots?: HunterShotRecord[];
   humanPlayerId: string;
   lang: Language;
 }): GMAnnouncementData {
@@ -1800,12 +1799,9 @@ export function buildDuskGMAnnouncement(params: {
     votes,
     isTie,
     elderLynchedPenalty,
-    hunterShots,
     humanPlayerId,
     lang,
   } = params;
-
-  const hunterShotTargetIds = new Set((hunterShots || []).map((s) => s.targetId));
 
   const nextRound = round + 1;
   const aliveCount = afterPlayers.filter((p) => p.isAlive).length;
@@ -1846,11 +1842,6 @@ export function buildDuskGMAnnouncement(params: {
           lang === 'vi'
             ? `⚖️ Bị treo cổ (${vCnt} phiếu)`
             : `⚖️ Executed (${vCnt} votes)`;
-      } else if (hunterShotTargetIds.has(ap.id)) {
-        tag =
-          lang === 'vi'
-            ? '🎯 Bị Thợ Săn bắn'
-            : '🎯 Shot by Hunter';
       } else {
         // Strict Werewolf zero-leak rule: never announce Cupid/Lover as the cause of death publicly
         tag = lang === 'vi' ? '💀 Đã tử trận' : '💀 Eliminated';
@@ -1871,23 +1862,6 @@ export function buildDuskGMAnnouncement(params: {
         vi: '⚠️ Cảnh báo từ Quản Trò: Dân làng đã treo cổ nhầm Già Làng! Toàn bộ quyền năng đặc biệt của phe Dân Làng bị phong ấn!',
         en: '⚠️ GM Warning: The village executed the Elder! All Villager special powers are now sealed!',
       })
-    );
-  }
-
-  for (const shot of hunterShots || []) {
-    const hunterP =
-      beforePlayers.find((p) => p.id === shot.hunterId) ||
-      afterPlayers.find((p) => p.id === shot.hunterId);
-    const targetP =
-      afterPlayers.find((p) => p.id === shot.targetId) ||
-      beforePlayers.find((p) => p.id === shot.targetId);
-    if (!hunterP || !targetP) continue;
-    const hunterSeat = getSeatNumber(beforePlayers, hunterP.id);
-    const targetSeat = getSeatNumber(beforePlayers, targetP.id);
-    publicEvents.push(
-      lang === 'vi'
-        ? `🎯 Trước khi lên giá treo cổ, Thợ Săn ${hunterP.name} (#${hunterSeat}) đã kích hoạt phát đạn ghim kéo theo ${targetP.name} (#${targetSeat})!`
-        : `🎯 Before facing the gallows, Hunter ${hunterP.name} (#${hunterSeat})’s Night-Aim shot felled ${targetP.name} (#${targetSeat})!`
     );
   }
 
