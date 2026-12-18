@@ -1,6 +1,7 @@
 import express from 'express';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
@@ -9,6 +10,48 @@ import type { RealtimeRoomManager } from './realtimeRooms.ts';
 import type { GMRoomManager } from './gmRooms.ts';
 import type { PresenceTracker } from './socialStore.ts';
 import { createRealtimeCore, type DiskSnapshotPayload } from './realtimeCore.ts';
+
+/** Paths that must never be served to the browser: dotfiles and the local state/snapshot/account stores. */
+const PRIVATE_PATH_RE = /(^|\/)\.|snapshot|state_db|accounts_db/i;
+
+export function isPrivateRequestPath(rawUrl: string): boolean {
+  let p = (rawUrl.split('?')[0] ?? '').replace(/\\/g, '/');
+  // Decode repeatedly so %2e / double-encoding cannot hide a dotfile; undecodable paths are refused.
+  for (let i = 0; i < 3; i++) {
+    try {
+      const d = decodeURIComponent(p);
+      if (d === p) break;
+      p = d;
+    } catch {
+      return true;
+    }
+  }
+  return PRIVATE_PATH_RE.test(p);
+}
+
+/** Directory for accounts DB, durable state and room snapshots: DATA_DIR, else a private dir outside the served tree. */
+export function resolveDataDir(env: NodeJS.ProcessEnv = process.env): string {
+  const dir = env.DATA_DIR?.trim() || path.join(os.homedir(), '.masoi-data');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'masoi-data');
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+/** Moves a pre-DATA_DIR file from the old location (cwd) into the new one; never overwrites an existing target. */
+export function migrateLegacyFile(legacyPath: string, newPath: string): void {
+  try {
+    if (legacyPath === newPath || !fs.existsSync(legacyPath) || fs.existsSync(newPath)) return;
+    fs.copyFileSync(legacyPath, newPath);
+    fs.unlinkSync(legacyPath);
+  } catch {
+    // keep the legacy file if the move fails
+  }
+}
 
 export interface CreateRealtimeServerOptions {
   port?: number;
@@ -88,10 +131,15 @@ export async function createRealtimeAppServer(
   const app = express();
   const port = options.port ?? (Number(process.env.PORT) || 3000);
   const host = options.host ?? '0.0.0.0';
-  const accountsDbPath =
-    options.accountsDbPath ?? path.resolve(process.cwd(), '.accounts_db.json');
-  const snapshotPath =
-    options.snapshotPath ?? path.resolve(process.cwd(), '.masoi-rooms-snapshot.json');
+  const needsDataDir = !options.accountsDbPath || !options.snapshotPath;
+  const dataDir = needsDataDir ? resolveDataDir() : '';
+  const accountsDbPath = options.accountsDbPath ?? path.join(dataDir, '.accounts_db.json');
+  const snapshotPath = options.snapshotPath ?? path.join(dataDir, '.masoi-rooms-snapshot.json');
+  if (needsDataDir) {
+    for (const f of ['.accounts_db.json', '.masoi_state_db.json', '.masoi-rooms-snapshot.json']) {
+      migrateLegacyFile(path.resolve(process.cwd(), f), path.join(dataDir, f));
+    }
+  }
   const enableSnapshots = options.enableSnapshots ?? false;
   const tickIntervalMs = Math.max(50, options.tickIntervalMs ?? 1000);
 
@@ -177,6 +225,17 @@ export async function createRealtimeAppServer(
     const distPath = path.resolve(process.cwd(), 'dist');
     const hasDistBuild = fs.existsSync(path.join(distPath, 'index.html'));
     const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
+    if (process.env.NODE_ENV === 'production' && !hasDistBuild) {
+      // Never fall back to the Vite dev server in production: it serves the whole project tree.
+      throw new Error(`NODE_ENV=production but ${path.join(distPath, 'index.html')} is missing. Run "npm run build" first.`);
+    }
+    app.use((req, res, next) => {
+      if (isPrivateRequestPath(req.originalUrl || req.url)) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
+      next();
+    });
     const shouldServeStatic =
       hasDistBuild && (!isDevLifecycle || process.env.NODE_ENV === 'production');
 

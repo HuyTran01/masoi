@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
-import { clientIpFrom, createRealtimeAppServer, isAllowedWsOrigin } from './realtimeServer.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  clientIpFrom,
+  createRealtimeAppServer,
+  isAllowedWsOrigin,
+  isPrivateRequestPath,
+  migrateLegacyFile,
+  resolveDataDir,
+} from './realtimeServer.ts';
 
 test('clientIpFrom ignores x-forwarded-for unless TRUST_PROXY=1 and never trusts the client-supplied first hop', () => {
   const h = { 'x-forwarded-for': '6.6.6.6, 203.0.113.9' };
@@ -45,5 +55,54 @@ test('Express WS upgrade enforces ALLOWED_ORIGINS only when it is configured', a
     if (prev === undefined) delete process.env.ALLOWED_ORIGINS;
     else process.env.ALLOWED_ORIGINS = prev;
     await srv.close();
+  }
+});
+
+test('isPrivateRequestPath blocks dotfiles and state stores, incl. encoded forms; normal assets pass', () => {
+  for (const u of ['/.env', '/.masoi-rooms-snapshot.json', '/.masoi_state_db.json', '/.accounts_db.json', '/a/.git/config',
+    '/%2emasoi_state_db.json', '/%252e%252emasoi', '/x/state_db.json', '/Snapshot.json?x=1', '/%E0%A4%A']) {
+    assert.equal(isPrivateRequestPath(u), true, u);
+  }
+  for (const u of ['/', '/assets/index-abc.js', '/src/App.tsx?t=1', '/api/health', '/@vite/client']) {
+    assert.equal(isPrivateRequestPath(u), false, u);
+  }
+});
+
+test('data dir: DATA_DIR wins, legacy files move once and never overwrite', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-dd-'));
+  try {
+    assert.equal(resolveDataDir({ DATA_DIR: path.join(tmp, 'd') } as NodeJS.ProcessEnv), path.join(tmp, 'd'));
+    assert.ok(fs.existsSync(path.join(tmp, 'd')));
+    const legacy = path.join(tmp, 'old.json');
+    const next = path.join(tmp, 'd', 'new.json');
+    fs.writeFileSync(legacy, 'A');
+    migrateLegacyFile(legacy, next);
+    assert.equal(fs.readFileSync(next, 'utf-8'), 'A');
+    assert.equal(fs.existsSync(legacy), false);
+    fs.writeFileSync(legacy, 'B');
+    migrateLegacyFile(legacy, next);
+    assert.equal(fs.readFileSync(next, 'utf-8'), 'A', 'existing target is kept');
+    assert.equal(fs.existsSync(legacy), true, 'legacy kept when target exists');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('production without dist/ fails loudly instead of falling back to Vite dev', async () => {
+  const prev = process.env.NODE_ENV;
+  const cwd = process.cwd();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-nodist-'));
+  process.env.NODE_ENV = 'production';
+  process.chdir(tmp);
+  try {
+    await assert.rejects(
+      createRealtimeAppServer({ port: 0, host: '127.0.0.1', attachVite: true, quiet: true, accountsDbPath: path.join(tmp, 'a.json'), snapshotPath: path.join(tmp, 's.json') }),
+      /dist.*missing/
+    );
+  } finally {
+    process.chdir(cwd);
+    if (prev === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prev;
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
