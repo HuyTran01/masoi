@@ -1,3 +1,4 @@
+import { buildNightMemory } from '../game/botAi.ts';
 import type {
   GhostNightSpectatorView,
   HunterShotRecord,
@@ -154,6 +155,10 @@ export interface OnlineMatchState {
   /** Last night/vote keys already sent to the LLM (persisted in snapshot so DO hibernation never re-triggers them). */
   botAiNightKey?: string;
   botAiVoteKey?: string;
+  /** What each living bot secretly did in the night that just ended (own actions only; see buildNightMemory). */
+  botNightMemory?: Record<string, string[]>;
+  /** Chat-reply budget of the LLM bots for the current round (persisted so DO hibernation cannot reset the cap). */
+  botReply?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;
@@ -1116,6 +1121,7 @@ function advanceNightStepOrResolveDawn(
   }
 
   // Last night step finished -> Resolve Dawn authoritatively via rules.ts (including Night-Aim Hunter shots)
+  match.botNightMemory = buildNightMemory(match.players, match.nightActions);
   const beforePlayers = match.players.map((p) => ({ ...p }));
   const { updatedPlayers, result } = resolveNightActions(match.players, match.nightActions, {
     wolfPupTriggered: match.wolfPupFrenzy,

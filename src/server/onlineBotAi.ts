@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { buildBaseView, mentionsName, packFor, replyFrom, toViewChat, type BotAiView } from '../game/botAi.ts';
+import { buildBaseView, inferAct, mentionsName, packFor, replyFrom, toViewChat, type BotAct, type BotAiView } from '../game/botAi.ts';
 import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
@@ -11,15 +11,23 @@ import {
   getBotOnlyNightStep,
   type OnlineMatchState,
 } from './onlineMatchEngine.ts';
-import type { BotAiHooks, RealtimeChatMessage, RealtimeRoomManager, RealtimeRoomState } from './realtimeRooms.ts';
+import type { BotAiHooks, RealtimeChatMessage, RealtimeEmoteEvent, RealtimePropEvent, RealtimeRoomManager, RealtimeRoomState } from './realtimeRooms.ts';
 import type { AiService } from './aiService.ts';
 
 export interface OnlineBotAiOptions {
   ai: AiService;
   rooms: RealtimeRoomManager;
   /** Called after an async result changed a room: chat → broadcast that message, state → broadcast room state. */
-  onChange: (code: string, what: { chat?: RealtimeChatMessage; state?: boolean }) => void;
+  onChange: (code: string, what: { chat?: RealtimeChatMessage; state?: boolean; emote?: RealtimeEmoteEvent; prop?: RealtimePropEvent }) => void;
+  /**
+   * Online players cannot skip a night step, so a bot "thinks" for part of the step like a person would:
+   * given the time left in its step, how long to wait before asking the LLM. Default 0 (ask at once).
+   */
+  nightThinkMs?: (stepRemainingMs: number) => number;
 }
+
+/** Human-like pause: somewhere between a quarter and ~60% of the step, so the choice lands mid-step. */
+export const humanNightThinkMs = (stepRemainingMs: number): number => Math.floor(stepRemainingMs * (0.25 + 0.35 * Math.random()));
 
 
 /** Everything a night/vote/chat view may carry for ONE bot: own role + what that role legitimately knows. */
@@ -35,6 +43,7 @@ export function buildOnlineBotView(
   if (step) view.step = step;
   view.pack = packFor(bot, match.players);
   if (bot.loverId) view.lover = bot.loverId;
+  if (kind !== 'night' && match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
   if (bot.roleId === 'seer') {
     const wolves = new Set(match.knownWolfIdsByBotSeer);
     const seen = new Map<string, boolean>();
@@ -80,14 +89,28 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const stepKey = job.step.key;
     // The wolf pack is one decision; every other role has one actor.
     const actors = stepKey === 'werewolf' ? job.actors.slice(0, 1) : job.actors;
-    for (const bot of actors) {
-      const view = buildOnlineBotView('night', room, match, bot, stepKey);
+    const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
+    const ask = (view: BotAiView) =>
       void ai.decide(view, 'online', `${code}:${match.matchId}`).then((d) => {
         if (!d || d.kind !== 'night') return;
         const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiNightDecision(m, bridge, expect, d));
         if (changed) o.onChange(code, {}); // hidden from clients; only marks the snapshot dirty
         else ai.noteFallback('online', 'night', 'đã qua bước này / không hợp lệ');
       });
+    for (const bot of actors) {
+      if (wait <= 0) {
+        ask(buildOnlineBotView('night', room, match, bot, stepKey));
+        continue;
+      }
+      // The rule-based pick is already in place; the bot's own reasoning arrives after a human-like pause, with fresh chat.
+      setTimeout(() => {
+        let view: BotAiView | null = null;
+        rooms.withLive(code, (r, m) => {
+          if (m.matchId === expect.matchId && m.round === expect.round && m.nightStepIndex === expect.stepIndex) view = buildOnlineBotView('night', r, m, bot, stepKey);
+          return false;
+        });
+        if (view) ask(view);
+      }, wait + Math.floor(Math.random() * 1500));
     }
   }
 
@@ -121,7 +144,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   function postLine(code: string, expect: { matchId: number; round: number }, line: Speaker, vi: string, en: string | undefined, queued: boolean): void {
     let msg: RealtimeChatMessage | null = null;
     rooms.withLive(code, (_r, m, bridge) => {
-      if (m.phase !== 'day_discussion' || m.matchId !== expect.matchId || m.round !== expect.round) return false;
+      if (m.matchId !== expect.matchId || m.round !== expect.round) return false;
+      if (queued ? m.phase !== 'day_discussion' : m.phase !== 'day_discussion' && m.phase !== 'day_voting') return false;
       if (queued) {
         const idx = m.botDayLines?.findIndex((l) => l.id === line.id) ?? -1;
         if (idx < 0) return false;
@@ -145,26 +169,44 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   const REPLY_PER_ROUND = 6;
-  const replyState = new Map<string, { lastId?: string; matchId: number; round: number; n: number; busy: boolean }>();
+  const replyState = new Map<string, { busy: boolean }>();
+  const actLog = new Map<string, { n: number; at: number }>();
+  const revoteState = new Map<string, { key: string; lastId?: string; total: number; per: Map<string, number> }>();
+
+  /** Body language of a bot line: validated, rate-limited (2 per bot per round, 15 s apart), then broadcast like a human's. */
+  function doAct(code: string, expect: { matchId: number; round: number }, botId: string, act: BotAct | null | undefined, text: string): void {
+    const a = act ?? inferAct(text);
+    if (!a) return;
+    const key = `${code}:${expect.matchId}:${expect.round}:${botId}`;
+    const log = actLog.get(key) ?? { n: 0, at: 0 };
+    if (log.n >= 2 || Date.now() - log.at < 15_000) return;
+    if (actLog.size > 400) actLog.clear();
+    const res = rooms.recordBotAct(code, botId, a);
+    if (!res) return;
+    actLog.set(key, { n: log.n + 1, at: Date.now() });
+    o.onChange(code, { emote: res.emote, prop: res.prop });
+  }
 
   /** A living human spoke in the day discussion: one bot answers (the one named in the message, else a random one). */
   function maybeReply(code: string): void {
     if (ai.peek('online') !== true) return;
     const jobs: Array<{ view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } }> = [];
     rooms.withLive(code, (room, match) => {
-      if (match.phase !== 'day_discussion') return false;
-      const st = replyState.get(code) ?? { matchId: match.matchId, round: match.round, n: 0, busy: false };
-      if (st.matchId !== match.matchId || st.round !== match.round) Object.assign(st, { matchId: match.matchId, round: match.round, n: 0 });
+      if (match.phase !== 'day_discussion' && match.phase !== 'day_voting') return false;
+      const st = replyState.get(code) ?? { busy: false };
       replyState.set(code, st);
+      // Budget + last answered message live on the match, so a hibernating DO cannot reset the per-round cap.
+      if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
+      const br = match.botReply;
       const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost);
-      if (!last || last.id === st.lastId) return false;
+      if (!last || last.id === br.lastId) return false;
       const human = match.players.find((p) => p.id === last.senderId && !p.isBot && p.isAlive);
       if (!human) {
-        if (last.senderId.startsWith('bot_')) st.lastId = last.id; // bots' own lines never trigger replies
+        if (last.senderId.startsWith('bot_')) br.lastId = last.id; // bots' own lines never trigger replies
         return false;
       }
-      st.lastId = last.id;
-      if (st.busy || st.n >= REPLY_PER_ROUND) return false;
+      br.lastId = last.id;
+      if (st.busy || br.n >= REPLY_PER_ROUND) return false;
       const bots = match.players.filter((p) => p.isBot && p.isAlive);
       if (!bots.length) return false;
       const named = bots.filter((b) => mentionsName(last.text, b.name));
@@ -175,10 +217,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const view = buildOnlineBotView('chat', room, match, bot);
       view.replyTo = replyFrom(human.name, last.text, bot.name);
       st.busy = true;
-      st.n++;
+      br.n++;
       jobs.push({
         view,
-        speaker: { id: `bot_reply_${match.matchId}_${match.round}_${st.n}_${bot.id}`, senderId: bot.id, senderName: bot.name },
+        speaker: { id: `bot_reply_${match.matchId}_${match.round}_${br.n}_${bot.id}`, senderId: bot.id, senderName: bot.name },
         expect: { matchId: match.matchId, round: match.round },
       });
       return false;
@@ -188,12 +230,58 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     void ai
       .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
       .then((d) => {
-        if (d && d.kind === 'chat' && d.vi) postLine(code, j.expect, j.speaker, d.vi, d.en, false);
+        if (d && d.kind === 'chat' && d.vi) {
+          postLine(code, j.expect, j.speaker, d.vi, d.en, false);
+          doAct(code, j.expect, j.speaker.senderId, d.act, d.vi);
+        }
       })
       .finally(() => {
         const st = replyState.get(code);
         if (st) st.busy = false;
       });
+  }
+
+  /**
+   * While voting is open a living human argued: up to 3 bots (named ones first) with a vote on record may reconsider it
+   * (keep, switch target, or abstain). Max 2 reconsiderations per bot and 8 calls per round.
+   */
+  function maybeRevote(code: string): void {
+    if (ai.peek('online') !== true) return;
+    const jobs: Array<{ view: BotAiView; bot: Player; current: string; expect: { matchId: number; round: number } }> = [];
+    rooms.withLive(code, (room, match) => {
+      if (match.phase !== 'day_voting') return false;
+      const key = `${match.matchId}:${match.round}`;
+      let st = revoteState.get(code);
+      if (!st || st.key !== key) revoteState.set(code, (st = { key, total: 0, per: new Map() }));
+      const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost);
+      if (!last || last.id === st.lastId) return false;
+      st.lastId = last.id;
+      if (!match.players.some((p) => p.id === last.senderId && !p.isBot && p.isAlive)) return false;
+      const voters = match.players.filter((p) => p.isBot && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id));
+      const named = voters.filter((b) => mentionsName(last.text, b.name));
+      const pool = [...named, ...voters.filter((b) => !named.includes(b)).sort(() => Math.random() - 0.5)].slice(0, 3);
+      for (const bot of pool) {
+        if (st.total >= 8) break;
+        st.total++;
+        st.per.set(bot.id, (st.per.get(bot.id) ?? 0) + 1);
+        const current = match.dayVotes.find((v) => v.voterId === bot.id)!.targetId;
+        const view = buildOnlineBotView('vote', room, match, bot);
+        view.revote = { current };
+        jobs.push({ view, bot, current, expect: { matchId: match.matchId, round: match.round } });
+      }
+      return false;
+    });
+    for (const j of jobs) {
+      voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
+      void ai
+        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+        .then((d) => {
+          if (!d || d.kind !== 'vote' || d.target === j.current) return;
+          const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiVote(m, bridge, j.expect, j.bot.id, d.target));
+          if (changed) o.onChange(code, { state: true });
+        })
+        .finally(() => voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1)));
+    }
   }
 
   /** Posts held-back scripted day lines one at a time: LLM line if available, else the scripted one. */
@@ -225,7 +313,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     chatInflight.add(code);
     void ai
       .decide(view, 'online', `${code}:${expect.matchId}`)
-      .then((d) => (d && d.kind === 'chat' && d.vi ? post(d.vi, d.en) : post(line.text, line.textEn)))
+      .then((d) => {
+        if (d && d.kind === 'chat' && d.vi) {
+          post(d.vi, d.en);
+          doAct(code, expect, line.senderId, d.act, d.vi);
+        } else post(line.text, line.textEn);
+      })
       .finally(() => {
         chatInflight.delete(code);
         pumpChat(code);
@@ -264,6 +357,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (!warming) {
           pumpChat(code);
           maybeReply(code);
+          maybeRevote(code);
         }
       });
     },

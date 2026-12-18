@@ -218,7 +218,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const firstString = (...v: unknown[]): string => v.find((x): x is string => typeof x === 'string') ?? '';
 
 /** Pulls the model text out of a Workers AI or OpenAI-style response. '' = no text found. */
-function pickText(res: any): { text: string; tin: number; tout: number } {
+function pickText(res: any): { text: string; tin: number; tout: number; cut: boolean } {
   const msg = res?.choices?.[0]?.message;
   const text =
     typeof res?.response === 'string'
@@ -227,7 +227,8 @@ function pickText(res: any): { text: string; tin: number; tout: number } {
         ? JSON.stringify(res.response)
         : firstString(msg?.content, res?.choices?.[0]?.text, res?.result?.response, res?.result);
   const u = res?.usage ?? {};
-  return { text, tin: Number(u.prompt_tokens) || 0, tout: Number(u.completion_tokens) || 0 };
+  const fin = res?.choices?.[0]?.finish_reason;
+  return { text, tin: Number(u.prompt_tokens) || 0, tout: Number(u.completion_tokens) || 0, cut: fin === 'length' || fin === 'max_tokens' };
 }
 
 /** Short reason for an HTTP error from an OpenAI-style endpoint (never echoes the key). */
@@ -268,6 +269,7 @@ export interface AiTextResult {
   text: string;
   tin: number;
   tout: number;
+  cut?: boolean;
 }
 
 export interface AiProbeResult {
@@ -394,6 +396,9 @@ export function createAiService(o: {
       res = await withTimeout(doFetch(), c.timeoutMs);
     }
     const out = pickText(res);
+    if (c.provider === 'openai' && !out.text && out.cut) {
+      throw new AiCallError('Model chạy hết max_tokens mà chưa trả chữ nào (thường là model suy luận/reasoning). Chọn model không-reasoning.');
+    }
     if (c.provider === 'openai' && !out.text) {
       throw new AiCallError('Endpoint không phải API LLM chuẩn OpenAI (thiếu choices[0].message.content)');
     }

@@ -68,6 +68,10 @@ export interface SoloViewInput {
   wolfPupFrenzy?: boolean;
   actions?: NightActions;
   votes?: Array<{ voterId: string; targetId: string }>;
+  /** This bot's own secret night actions (see buildNightMemory). */
+  mem?: string[];
+  /** Vote only: the bot's current vote, to let it change its mind after more talk. */
+  revote?: { current: string };
 }
 
 /** The view of exactly one bot: own role + what that role may know. Never another player's role. */
@@ -90,6 +94,8 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (step === 'bodyguard') view.banned = i.players.filter((p) => p.protectedLastNight).map((p) => p.id);
   if (i.wolfPupFrenzy) view.frenzy = true;
   if (kind === 'vote' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
+  if (kind !== 'night' && i.mem?.length) view.mem = i.mem;
+  if (kind === 'vote' && i.revote) view.revote = i.revote;
   return view;
 }
 

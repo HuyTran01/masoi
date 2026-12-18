@@ -24,7 +24,7 @@ import type { Language } from '../types/game.ts';
 import { createApiRouter } from './apiRouter.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
-import { createOnlineBotAi } from './onlineBotAi.ts';
+import { createOnlineBotAi, humanNightThinkMs } from './onlineBotAi.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
@@ -315,9 +315,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   roomManager.botAi = createOnlineBotAi({
     ai: aiService,
     rooms: roomManager,
+    nightThinkMs: humanNightThinkMs,
     onChange(code, what) {
       scheduleSnapshotSave(true);
       if (what.chat) broadcastChatToRoom(code, what.chat);
+      else if (what.emote) broadcastToRoom(code, { type: 'room:emote', code, event: what.emote });
+      else if (what.prop) broadcastToRoom(code, { type: 'room:prop', code, event: what.prop });
       else if (what.state) broadcastRoomState(code, 'room:state');
     },
   });

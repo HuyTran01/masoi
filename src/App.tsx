@@ -198,7 +198,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
-import { replyFrom } from './game/botAi';
+import { buildNightMemory, inferAct, replyFrom, type BotAct } from './game/botAi';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -972,6 +972,11 @@ export default function App() {
   const aiCtxRef = useRef({ lang, round, mayorId });
   aiCtxRef.current = { lang, round, mayorId };
   const nightAiTokenRef = useRef('');
+  // LLM bots: own secret night actions of the night that just ended, body-language throttle, vote re-think budget.
+  const botNightMemRef = useRef<{ round: number; byBot: Record<string, string[]> }>({ round: 0, byBot: {} });
+  const botActLogRef = useRef(new Map<string, { n: number; at: number }>());
+  const revoteCountRef = useRef(new Map<string, number>());
+  const botActRef = useRef<(botId: string, act: BotAct) => void>(() => undefined);
   const aiVotesRef = useRef<{ key: string; byBot: Map<string, string> }>({ key: '', byBot: new Map() });
 
   /** Rule-based bot votes with this round's LLM votes layered on top. */
@@ -993,6 +998,7 @@ export default function App() {
           const speakerNow = playersRef.current.find((p) => p.id === beat.speakerId);
           if (!speakerNow || !speakerNow.isAlive) return;
           let text = beat.text;
+          let act: BotAct | null = null;
           if (soloAiOn()) {
             // LLM line for this speaker; the scripted line is the fallback (error, timeout, no quota).
             const c = aiCtxRef.current;
@@ -1004,12 +1010,16 @@ export default function App() {
               messages: messagesRef.current,
               brain: aiBrainRef.current,
               mayorId: c.mayorId,
+              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[speakerNow.id] : undefined,
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
             if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speakerNow.name);
             const d = await askSoloAi(view);
             if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
-            if (d?.kind === 'chat') text = d[c.lang] ?? text;
+            if (d?.kind === 'chat') {
+              text = d[c.lang] ?? text;
+              act = d.act ?? inferAct(text);
+            }
           }
           setMessages((prev) => [
             ...prev,
@@ -1021,6 +1031,47 @@ export default function App() {
               timestamp: Date.now(),
             },
           ]);
+          if (act) {
+            const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${beat.speakerId}`;
+            const lg = botActLogRef.current.get(k) ?? { n: 0, at: 0 };
+            if (lg.n < 2 && Date.now() - lg.at > 15_000) {
+              botActLogRef.current.set(k, { n: lg.n + 1, at: Date.now() });
+              botActRef.current(beat.speakerId, act);
+            }
+          }
+          // A human argued while votes are open: the bot that answered may change its vote (or abstain).
+          if (replyTo && soloAiOn() && phaseRef.current === 'day_voting') {
+            const rk = `${scheduledMatchId}:${aiCtxRef.current.round}:${beat.speakerId}`;
+            const cur = votesRef.current.find((v) => v.voterId === beat.speakerId)?.targetId;
+            if (cur && (revoteCountRef.current.get(rk) ?? 0) < 2) {
+              revoteCountRef.current.set(rk, (revoteCountRef.current.get(rk) ?? 0) + 1);
+              const c2 = aiCtxRef.current;
+              const d2 = await askSoloAi(
+                buildSoloView('vote', {
+                  lang: c2.lang,
+                  round: c2.round,
+                  bot: playersRef.current.find((p) => p.id === beat.speakerId) ?? speakerNow,
+                  players: playersRef.current,
+                  messages: messagesRef.current,
+                  brain: aiBrainRef.current,
+                  mayorId: c2.mayorId,
+                  votes: votesRef.current,
+                  mem: botNightMemRef.current.round === c2.round ? botNightMemRef.current.byBot[beat.speakerId] : undefined,
+                  revote: { current: cur },
+                })
+              );
+              const ok =
+                d2?.kind === 'vote' &&
+                d2.target !== cur &&
+                phaseRef.current === 'day_voting' &&
+                matchInstanceIdRef.current === scheduledMatchId &&
+                (d2.target === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === d2.target && p.isAlive));
+              if (ok && d2?.kind === 'vote') {
+                aiVotesRef.current.byBot.set(beat.speakerId, d2.target);
+                setVotes((prev) => [...prev.filter((v) => v.voterId !== beat.speakerId), { voterId: beat.speakerId, targetId: d2.target }]);
+              }
+            }
+          }
         }, Math.max(0, beat.delayMs));
         botChatTimeoutsRef.current.push(tid);
       }
@@ -1692,8 +1743,16 @@ export default function App() {
             },
             stepKey
           );
-          void askSoloAi(view).then((d) => {
-            if (!d || d.kind !== 'night' || nightAiTokenRef.current !== aiToken || phaseRef.current !== 'night') return;
+          // Human-like pause: the bot's reasoning lands mid-step. If the player skips the night the step (token) is gone,
+          // the answer is dropped and the rule-based pick stands (it is also what feeds the bot's night memory).
+          const stepSec = getStepInitialTimerSeconds(currentNightStep, myNightStepIdx, nightStepIndex, !me.isAlive);
+          const thinkMs = Math.floor(Math.min(stepSec * 0.5, 8) * 1000 * (0.4 + 0.5 * Math.random()));
+          const asked = Date.now();
+          void askSoloAi(view).then((d0) => {
+            if (!d0) return;
+            window.setTimeout(() => {
+            const d = d0;
+            if (d.kind !== 'night' || nightAiTokenRef.current !== aiToken || phaseRef.current !== 'night') return;
             const u = nightDecisionToActions(d);
             if (u.doppelgangerTargetId) setDoppelgangerTargetId(u.doppelgangerTargetId);
             if (u.cupidLovers) {
@@ -1712,6 +1771,7 @@ export default function App() {
             if (u.seerTargetId) setSeerTargetTonightId(u.seerTargetId);
             if (u.guardTargetId) setGuardTargetTonightId(u.guardTargetId);
             if (u.hunterTargetId !== undefined) setHunterTargetTonightId(u.hunterTargetId);
+            }, Math.max(0, thinkMs - (Date.now() - asked)));
           });
         }
       }
@@ -2130,6 +2190,14 @@ export default function App() {
     },
     [currentUser.id, gameMode, roomId, shellState, phase, me.isAlive]
   );
+
+  // Solo LLM bots: body language chosen with their chat line (day only; bots never act at night or when dead).
+  botActRef.current = (botId, act) => {
+    if (gameMode === 'online' || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
+    if (!playersRef.current.find((p) => p.id === botId)?.isAlive) return;
+    if (act.kind === 'emote') handleTriggerEmote(act.emote, botId);
+    else handleThrowProp(botId, act.to, act.prop);
+  };
 
   const handleUpdateNotebookPlayer = useCallback(
     (playerId: string, patch: Partial<PlayerNotebookNote>) => {
@@ -3220,6 +3288,9 @@ export default function App() {
       doppelgangerTargetId: resolvedDoppelTarget,
     };
 
+    // What every bot actually did tonight (own actions only): feeds their day talk, also when the human skipped the night.
+    botNightMemRef.current = { round, byBot: buildNightMemory(players, actions) };
+
     const { updatedPlayers, result } = resolveNightActions(players, actions, {
       wolfPupTriggered: wolfPupFrenzy,
       roundNumber: round,
@@ -3762,6 +3833,7 @@ export default function App() {
               brain: aiBrainRef.current,
               mayorId: mayor,
               votes: votesRef.current,
+              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[bot.id] : undefined,
             })
           ).then((d) => {
             if (d?.kind !== 'vote' || phaseRef.current !== 'day_voting' || aiVotesRef.current.key !== aiKey) return;

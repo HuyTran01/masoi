@@ -26,6 +26,7 @@ import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv } from './stateStore.ts';
+import { isReservedName } from './names.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -734,12 +735,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           400
         );
       }
-      if (displayName.length < 2 || displayName.length > 40) {
+      if (displayName.length < 2 || displayName.length > 40 || isReservedName(displayName)) {
         return jsonResponse(
           {
             ok: false,
             code: 'INVALID_DISPLAY_NAME',
-            error: 'Tên hiển thị trong Làng 3D phải từ 2–40 ký tự.',
+            error: 'Tên hiển thị phải từ 2–40 ký tự và không được giả làm Quản Trò / hệ thống.',
           },
           400
         );
@@ -938,7 +939,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const updatedAccount = await withAccountsLock(() =>
         updateAccountByUsername(store, session.username, (current) => {
-          if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2) {
+          if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2 && !isReservedName(body.displayName)) {
             current.displayName = body.displayName.trim().slice(0, 40);
           }
           if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {

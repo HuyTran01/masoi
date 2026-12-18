@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
+import { safeName } from './names.ts';
 import {
   applyHostAdvancePhase,
   applyOnlineDayReady,
@@ -775,7 +776,7 @@ export class RealtimeRoomManager {
         participants: [
           {
             id: user.id,
-            name: user.name.slice(0, 40),
+            name: safeName(user.name.slice(0, 40)),
             avatar: user.avatar.slice(0, 16) || '🐺',
             isHost: true,
             isBot: false,
@@ -806,7 +807,7 @@ export class RealtimeRoomManager {
     if (alreadyIdx !== -1) {
       existing.participants[alreadyIdx] = {
         ...existing.participants[alreadyIdx],
-        name: user.name.slice(0, 40),
+        name: safeName(user.name.slice(0, 40)),
         avatar: user.avatar.slice(0, 16) || existing.participants[alreadyIdx].avatar,
         elo: Number(user.elo) || existing.participants[alreadyIdx].elo,
         connected: true,
@@ -840,7 +841,7 @@ export class RealtimeRoomManager {
 
     existing.participants.push({
       id: user.id,
-      name: user.name.slice(0, 40),
+      name: safeName(user.name.slice(0, 40)),
       avatar: user.avatar.slice(0, 16) || '🐺',
       isHost: false,
       isBot: false,
@@ -1607,12 +1608,13 @@ export class RealtimeRoomManager {
 
   recordEmote(
     rawCode: string,
-    event: RealtimeEmoteEvent
+    event: RealtimeEmoteEvent,
+    opts?: { bot?: boolean }
   ): { ok: true; event: RealtimeEmoteEvent } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Phòng không tồn tại.' };
-    if (!room.participants.some((p) => !p.isBot && p.id === event.playerId)) {
+    if (!room.participants.some((p) => Boolean(p.isBot) === Boolean(opts?.bot) && p.id === event.playerId)) {
       return { ok: false, error: 'Người chơi không có trong phòng.' };
     }
     const match = this.matchStates.get(code);
@@ -1630,6 +1632,22 @@ export class RealtimeRoomManager {
     list.push({ ...event, timestamp: nowMs });
     this.recentEmotes.set(code, list.slice(-16));
     return { ok: true, event };
+  }
+
+  /** A bot's body language (emote, or a prop thrown at a living player). Same day-only / alive-only rules as humans. */
+  recordBotAct(
+    rawCode: string,
+    botId: string,
+    act: { kind: 'emote'; emote: RealtimeEmoteEvent['emote'] } | { kind: 'prop'; prop: RealtimePropEvent['propType']; to: string }
+  ): { emote?: RealtimeEmoteEvent; prop?: RealtimePropEvent } | null {
+    const now = Date.now();
+    const id = `bot_act_${now}_${Math.random().toString(36).slice(2, 6)}`;
+    if (act.kind === 'emote') {
+      const r = this.recordEmote(rawCode, { id, playerId: botId, emote: act.emote, timestamp: now }, { bot: true });
+      return r.ok ? { emote: r.event } : null;
+    }
+    const r = this.recordProp(rawCode, { id, propType: act.prop, fromPlayerId: botId, targetPlayerId: act.to, timestamp: now });
+    return r.ok ? { prop: r.event } : null;
   }
 
   getRecentEmotes(rawCode: string): RealtimeEmoteEvent[] {

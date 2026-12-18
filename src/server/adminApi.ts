@@ -29,7 +29,8 @@ const IP_LOCK_MS = 15 * 60 * 1000;
 const GLOBAL_MAX_FAILS = 30;
 const GLOBAL_WINDOW_MS = 10 * 60 * 1000;
 const GLOBAL_LOCK_MS = 10 * 60 * 1000;
-const SOLO_RATE_LIMIT = 60;
+const SOLO_RATE_LIMIT = 30;
+const SOLO_DAILY_PER_IP = 500;
 const SOLO_RATE_WINDOW_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const MIN_PASSWORD = 10;
@@ -94,6 +95,7 @@ export function createAdminApi(o: {
   const ipFails = new Map<string, { n: number; until: number }>();
   const global = { n: 0, since: 0, until: 0 };
   const soloRate = new Map<string, { n: number; reset: number }>();
+  const soloDaily = new Map<string, { n: number; day: string }>();
 
   const adminSecret = async () =>
     crypto.createHmac('sha256', await o.getSessionSecret()).update('masoi-admin-token-v1').digest('hex');
@@ -168,6 +170,13 @@ export function createAdminApi(o: {
       if (soloRate.size > 500) for (const [k, v] of soloRate) if (v.reset < t) soloRate.delete(k);
       if (!b || b.reset < t) soloRate.set(ip, { n: 1, reset: t + SOLO_RATE_WINDOW_MS });
       else if (++b.n > SOLO_RATE_LIMIT) return json({ ok: false, code: 'RATE_LIMITED' }, 429);
+      // Per-IP daily ceiling: one client must not be able to burn the shared daily AI budget alone.
+      const day = new Date(t).toISOString().slice(0, 10);
+      const dd = soloDaily.get(ip);
+      if (soloDaily.size > 2000) soloDaily.clear();
+      if (!dd || dd.day !== day) soloDaily.set(ip, { n: 1, day });
+      else if (++dd.n > SOLO_DAILY_PER_IP) return json({ ok: false, code: 'RATE_LIMITED' }, 429);
+      if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return json({ ok: false, code: 'BAD_INPUT' }, 413);
       const body = await readJson(req);
       const view = body ? sanitizeBotAiView(body.view) : null;
       if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);

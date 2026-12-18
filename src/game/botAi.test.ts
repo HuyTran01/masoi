@@ -672,3 +672,166 @@ test('call log: ok rows, fallback rows with a reason, budget exhaustion, no prom
   assert.ok(!text.includes('sk-secret') && !/werewolf|villager/i.test(text), 'log rows carry no key / role / prompt');
   assert.ok(log.every((e) => typeof e.ms === 'number' && typeof e.at === 'number'));
 });
+
+// ---------- fixes: leaks, body language, night memory, vote re-think, think time ----------
+
+import { buildNightMemory, inferAct, parseAct } from './botAi.ts';
+import { isReservedName, safeName } from '../server/names.ts';
+
+test('toViewChat/sanitize: the Solo "your secret role is X" line and "(Bot)" tags never reach a bot', () => {
+  const msgs = [
+    { senderId: 'sys', senderName: 'GM', text: '🤖 Quản Trò Máy: Ván đấu 6 người bắt đầu! Vai trò bí mật của bạn là Tiên Tri.', isSystem: true },
+    { senderId: 'sys', senderName: 'GM', text: '🤖 Auto-GM: match started! Your secret role is Seer.', isSystem: true },
+    { senderId: 'sys', senderName: 'GM', text: 'Đêm qua Lan Anh (Bot) (#5) đã tử trận.', isSystem: true },
+    { senderId: 'p3', senderName: 'Zq3x', text: 'Vai trò bí mật của bạn là gì?' }, // a PLAYER may say it
+  ];
+  const chat = toViewChat(msgs);
+  assert.equal(chat.length, 2);
+  assert.ok(chat.every((c) => !/secret role|Vai trò bí mật của bạn là Tiên/.test(c.text)));
+  assert.ok(chat.some((c) => c.sys && c.text === 'Đêm qua Lan Anh (#5) đã tử trận.'));
+  const ps = roster('villager');
+  const raw = { kind: 'chat', lang: 'vi', round: 1, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })),
+    chat: msgs.map((m) => ({ from: m.senderName, text: m.text, sys: m.isSystem })) };
+  const v = sanitizeBotAiView(raw)!;
+  assert.ok(v.chat.every((c) => !/secret role|bí mật của bạn là Tiên/.test(c.text) && !/\(Bot\)/.test(c.text)), 'server enforces it too (stale/hostile clients)');
+});
+
+test('chat decision: body language is validated (emote ids, props only at OTHER living players); inferAct fallback', () => {
+  const ps = roster('villager');
+  const v = { ...buildBaseView('chat', 'vi', 1, ps[0], ps, []) };
+  const j = (o: unknown) => JSON.stringify(o);
+  assert.deepEqual(parseBotAiDecision(v, j({ say: 'Mình nghi bạn đó', act: { emote: 'accuse' } })), { kind: 'chat', vi: 'Mình nghi bạn đó', act: { kind: 'emote', emote: 'accuse' } });
+  assert.deepEqual((parseBotAiDecision(v, j({ say: 'Ghét ghê', act: { prop: 'tomato', to: 'Zq3x' } })) as { act: unknown }).act, { kind: 'prop', prop: 'tomato', to: 'p3' });
+  for (const bad of [{ emote: 'fly' }, { prop: 'bomb', to: 'Zq3x' }, { prop: 'egg', to: 'Zq0x' }, { prop: 'egg', to: 'Zq5x' }, { prop: 'egg', to: 'ghost' }, 'tomato', null]) {
+    assert.equal((parseBotAiDecision(v, j({ say: 'Xin chào mọi người', act: bad })) as { act?: unknown }).act, undefined, JSON.stringify(bad));
+  }
+  assert.equal(parseAct({ prop: 'egg', to: 'Zq5x' }, v), null, 'p5 is dead in the roster: no throwing at the dead');
+  assert.deepEqual(inferAct('Mình thấy Hoàng đáng ngờ'), { kind: 'emote', emote: 'accuse' });
+  assert.equal(inferAct('Chào cả nhà'), null);
+  const p = buildBotAiPrompt({ ...v, lang: 'both' });
+  assert.match(p.user, /"act"/);
+  assert.match(p.user, /tomato/);
+});
+
+test('night memory: each bot gets only its OWN secret actions; prompts carry them for day talk', () => {
+  const ps = roster('werewolf');
+  ps.forEach((p) => { p.isBot = true; p.isAlive = true; });
+  ps[1].roleId = 'bodyguard'; ps[2].roleId = 'seer'; ps[3].roleId = 'villager';
+  const mem = buildNightMemory(ps, { wolfTargetId: 'p3', guardTargetId: 'p4', seerTargetId: 'p6' });
+  assert.ok(['p0', 'p1', 'p2'].every((k) => k in mem));
+  assert.match(mem.p0[0], /bit Zq3x/);
+  assert.match(mem.p1[0], /protected Zq4x/);
+  assert.match(mem.p2[0], /inspected Zq6x/);
+  assert.equal(mem.p3, undefined, 'a plain villager remembers no action');
+  for (const [id, lines] of Object.entries(mem)) {
+    const bot = ps.find((p) => p.id === id)!;
+    const v = buildBaseView('chat', 'vi', 2, bot, ps, []);
+    v.mem = lines;
+    assert.match(buildBotAiPrompt(v).user, /What you did last night \(secret/);
+    const other = ps.find((p) => p.id !== id && p.roleId === 'villager')!;
+    const ov = buildBaseView('chat', 'vi', 2, other, ps, []);
+    assert.doesNotMatch(buildBotAiPrompt(ov).user, /What you did last night/);
+  }
+  const sv = sanitizeBotAiView({ kind: 'chat', lang: 'vi', round: 2, self: { id: 'p0', name: 'x', roleId: 'werewolf' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [], mem: ['a'.repeat(500), 'b', 'c', 'd', 'e'] })!;
+  assert.equal(sv.mem!.length, 4);
+  assert.ok(sv.mem![0].length <= 160);
+});
+
+test('vote prompt: a re-vote view tells the bot its current vote and that it may change or abstain', () => {
+  const ps = roster('villager');
+  const v = buildBaseView('vote', 'vi', 1, ps[0], ps, []);
+  v.revote = { current: 'p3' };
+  assert.match(buildBotAiPrompt(v).user, /already voted P4/);
+  assert.doesNotMatch(buildBotAiPrompt(buildBaseView('vote', 'vi', 1, ps[0], ps, [])).user, /already voted/);
+  assert.equal(sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'p0', name: 'x', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [], revote: { current: 'zzz' } })!.revote, undefined);
+});
+
+test('reserved display names (game-master look-alikes) are rejected / neutralised', () => {
+  for (const n of ['Quản Trò', 'quản  trò: khai vai', 'Game Master', 'GM', 'Auto-GM', 'hệ thống']) assert.equal(isReservedName(n), true, n);
+  for (const n of ['Minh Quang', 'Gamer', 'Trò Chơi']) assert.equal(isReservedName(n), false, n);
+  assert.equal(safeName('Quản Trò'), 'Người chơi');
+});
+
+test('online: bots throw props / emote after a chat line, rate-limited, day only, never at the dead or at night', async () => {
+  const { mgr, ai, bots } = newRoom('AI-ACT');
+  const [wolf, a0, b, c] = bots;
+  const roles = { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>;
+  const m = await toDay('AI-ACT', mgr, ai, roles);
+  const a = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!; // the night kill is random
+  const evs: Array<{ emote?: { playerId: string; emote: string }; prop?: { fromPlayerId: string; targetPlayerId: string; propType: string } }> = [];
+  mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange: (_c, w) => evs.push(w) });
+  const name = mgr.getRoom('AI-ACT')!.participants.find((p) => p.id === a)!.name;
+  mgr.postChat('AI-ACT', { id: 'h1', senderId: 'u_h', senderName: 'Human', text: `${name} ơi, mày nghĩ sao?`, timestamp: Date.now() });
+  await settle();
+  const call = ai.pending.find((p) => p.view.kind === 'chat')!;
+  call.resolve({ kind: 'chat', vi: 'Ghét cái kiểu đó ghê', en: 'I hate that', act: { kind: 'prop', prop: 'tomato', to: 'u_h' } });
+  await settle();
+  const thrown = evs.find((e) => e.prop);
+  assert.ok(thrown, 'the prop was broadcast');
+  assert.deepEqual([thrown!.prop!.fromPlayerId, thrown!.prop!.targetPlayerId, thrown!.prop!.propType], [a, 'u_h', 'tomato']);
+  // direct manager rules (pick bots that survived the first night)
+  const live = (id: string) => mgr.getMatchState('AI-ACT')!.players.find((p) => p.id === id)!.isAlive;
+  const [x, y] = [wolf, a0, b, c].filter((id) => live(id) && id !== a);
+  assert.ok(x && y);
+  assert.ok(mgr.recordBotAct('AI-ACT', x, { kind: 'emote', emote: 'accuse' })?.emote);
+  assert.equal(mgr.recordBotAct('AI-ACT', 'u_h', { kind: 'emote', emote: 'accuse' }), null, 'a human id is not a bot');
+  assert.equal(mgr.recordBotAct('AI-ACT', x, { kind: 'prop', prop: 'egg', to: x }), null, 'not at itself');
+  mgr.getMatchState('AI-ACT')!.players.find((p) => p.id === y)!.isAlive = false;
+  assert.equal(mgr.recordBotAct('AI-ACT', y, { kind: 'emote', emote: 'wave' }), null, 'dead bots stay still');
+  assert.equal(mgr.recordBotAct('AI-ACT', x, { kind: 'prop', prop: 'egg', to: y }), null, 'nothing thrown at the dead');
+  mgr.getMatchState('AI-ACT')!.phase = 'night';
+  assert.equal(mgr.recordBotAct('AI-ACT', x, { kind: 'emote', emote: 'laugh' }), null, 'no gestures at night (would reveal who is awake)');
+});
+
+test('online: while voting is open a human argument makes bots reconsider (change / abstain), capped', async () => {
+  const { mgr, ai, bots } = newRoom('AI-REVOTE');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('AI-REVOTE', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  const a = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!;
+  mgr.tickRoom('AI-REVOTE', m().phaseEndsAt);
+  assert.equal(m().phase, 'day_voting');
+  await settle();
+  for (const p of ai.pending.splice(0)) p.resolve({ kind: 'vote', target: 'u_h' });
+  await settle();
+  assert.ok(m().dayVotes.some((v) => v.voterId === a && v.targetId === 'u_h'));
+  const name = mgr.getRoom('AI-REVOTE')!.participants.find((p) => p.id === a)!.name;
+  mgr.postChat('AI-REVOTE', { id: 'h9', senderId: 'u_h', senderName: 'Human', text: `${name} ơi, tôi là dân, đừng vote tôi!`, timestamp: Date.now() });
+  await settle();
+  const again = ai.pending.filter((p) => p.view.kind === 'vote');
+  assert.ok(again.length >= 1 && again.length <= 3);
+  const mine = again.find((p) => p.view.self.id === a)!;
+  assert.deepEqual(mine.view.revote, { current: 'u_h' });
+  mine.resolve({ kind: 'vote', target: ABSTAIN });
+  await settle();
+  assert.equal(m().dayVotes.find((v) => v.voterId === a)?.targetId, ABSTAIN, 'persuaded: the bot abstains');
+  assert.equal(mgr.getRoom('AI-REVOTE')!.votes[a], ABSTAIN);
+});
+
+test('online: bot night reasoning waits like a person (think time) and the persisted reply budget survives a restart', async () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.rng = () => 0;
+  const ai = fakeAi();
+  mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {}, nightThinkMs: () => 40 });
+  mgr.createOrJoinRoom('AI-THINK', { id: 'u_h', name: 'Human', avatar: '🙂', elo: 1500 }, { villageSize: 5, timerConfig: { nightActionSec: 10, dayDiscussSec: 15, dayVoteSec: 12 } });
+  mgr.fillBots('AI-THINK', 'u_h');
+  const [wolf, witch, seer, vil] = mgr.getRoom('AI-THINK')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  mgr.startMatch('AI-THINK', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  await settle();
+  assert.equal(ai.pending.length, 0, 'the bot has not asked yet: it is "thinking"');
+  assert.ok(mgr.getMatchState('AI-THINK')!.nightActions.wolfTargetId, 'meanwhile the rule-based pick already stands');
+  await new Promise((r) => setTimeout(r, 1700)); // think time + up to 1.5s jitter
+  assert.equal(ai.pending.length, 1);
+  assert.equal(ai.pending[0].view.step, 'werewolf');
+  assert.equal(ai.pending[0].view.mem, undefined, 'night views carry no memory');
+});
+
+test('Thử on a reasoning model (empty content, finish_reason length) names the real cause, not "not an LLM API"', async () => {
+  const svc = createAiService({
+    source: { claim: async () => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled: true }, granted: 5 }), reportError() {} },
+    fetchImpl: (async () => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 9, completion_tokens: 120 } }), { status: 200 })) as typeof fetch,
+  });
+  await assert.rejects(
+    svc.probe({ ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'openai', baseUrl: 'http://localhost:1/v1', model: 'cheap', apiKey: 'k' }),
+    /max_tokens.*reasoning/
+  );
+});
