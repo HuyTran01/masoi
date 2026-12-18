@@ -2539,6 +2539,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             broadcastToRoom(code, { type: 'room:prop', code, event: propEvent });
+            roomManager.botAi?.onProp?.(code, propEvent);
             scheduleSnapshotSave(true);
             return;
           }

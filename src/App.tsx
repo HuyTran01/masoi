@@ -198,7 +198,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
-import { buildNightMemory, inferAct, replyFrom, type BotAct } from './game/botAi';
+import { buildNightMemory, inferAct, plainName, replyFrom, type BotAct } from './game/botAi';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -975,6 +975,7 @@ export default function App() {
   // LLM bots: own secret night actions of the night that just ended, body-language throttle, vote re-think budget.
   const botNightMemRef = useRef<{ round: number; byBot: Record<string, string[]> }>({ round: 0, byBot: {} });
   const botActLogRef = useRef(new Map<string, { n: number; at: number }>());
+  const botPropReplyRef = useRef(new Map<string, Set<string>>());
   const revoteCountRef = useRef(new Map<string, number>());
   const botActRef = useRef<(botId: string, act: BotAct) => void>(() => undefined);
   const aiVotesRef = useRef<{ key: string; byBot: Map<string, string> }>({ key: '', byBot: new Map() });
@@ -2141,8 +2142,71 @@ export default function App() {
           timestamp: newEv.timestamp,
         });
       }
+      if (
+        gameMode !== 'online' &&
+        fromId === currentUser.id &&
+        soloAiOn() &&
+        (phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting') &&
+        (propType === 'tomato' || propType === 'egg' || propType === 'water' || propType === 'rose')
+      ) {
+        const bot = playersRef.current.find((p) => p.id === toId && p.isBot && p.isAlive);
+        const human = playersRef.current.find((p) => p.id === fromId && p.isAlive);
+        const c0 = aiCtxRef.current;
+        const mid = matchInstanceIdRef.current;
+        const pk = `${mid}:${c0.round}`;
+        let seen = botPropReplyRef.current.get(pk);
+        if (!seen) {
+          if (botPropReplyRef.current.size > 30) botPropReplyRef.current.clear();
+          botPropReplyRef.current.set(pk, (seen = new Set()));
+        }
+        if (bot && human && seen.size < 3 && !seen.has(bot.id)) {
+          seen.add(bot.id);
+          const tid = window.setTimeout(async () => {
+            if (matchInstanceIdRef.current !== mid || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
+            const botNow = playersRef.current.find((p) => p.id === bot.id && p.isAlive);
+            if (!botNow) return;
+            const c = aiCtxRef.current;
+            const view = buildSoloView('chat', {
+              lang: c.lang,
+              round: c.round,
+              bot: botNow,
+              players: playersRef.current,
+              messages: messagesRef.current,
+              brain: aiBrainRef.current,
+              mayorId: c.mayorId,
+              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botNow.id] : undefined,
+              hitBy: { from: plainName(human.name), prop: propType },
+            });
+            const d = await askSoloAi(view);
+            if (matchInstanceIdRef.current !== mid || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
+            if (!playersRef.current.find((p) => p.id === bot.id && p.isAlive)) return;
+            const text = d?.kind === 'chat' ? d[c.lang] : undefined;
+            if (!text) return;
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `bot_prop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                senderId: botNow.id,
+                senderName: botNow.name,
+                text,
+                timestamp: Date.now(),
+              },
+            ]);
+            const act = (d?.kind === 'chat' ? d.act : undefined) ?? inferAct(text);
+            if (act) {
+              const ak = `${mid}:${c.round}:${botNow.id}`;
+              const lg = botActLogRef.current.get(ak) ?? { n: 0, at: 0 };
+              if (lg.n < 2 && Date.now() - lg.at > 15_000) {
+                botActLogRef.current.set(ak, { n: lg.n + 1, at: Date.now() });
+                botActRef.current(botNow.id, act);
+              }
+            }
+          }, 700);
+          botChatTimeoutsRef.current.push(tid);
+        }
+      }
     },
-    [gameMode, roomId]
+    [gameMode, roomId, currentUser.id]
   );
 
   // Agrou Cosmetic Locker & Map Biome Persistence + Live 3D Avatar Sync

@@ -32,6 +32,8 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   replyTo?: { from: string; text: string; toMe: boolean };
+  /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
+  hitBy?: { from: string; prop: (typeof BOT_PROPS)[number] };
   /** The bot's OWN secret night actions (so it can justify them / reason about them in day talk). Never other players'. */
   mem?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued. */
@@ -147,7 +149,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const id = String(p?.id ?? '');
     if (!ID_RE.test(id) || ids.has(id)) return null;
     ids.add(id);
-    players.push({ id, name: clean(p?.name, 24) || 'Player', alive: Boolean(p?.alive) });
+    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), 24) || 'Player', alive: Boolean(p?.alive) });
   }
   const selfId = String(r.self?.id ?? '');
   const roleId = String(r.self?.roleId ?? '') as RoleId;
@@ -186,8 +188,12 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (kind === 'chat' && r.replyTo && typeof r.replyTo === 'object') {
-    const text = clean(r.replyTo.text, 200);
-    if (text) view.replyTo = { from: clean(r.replyTo.from, 24) || '?', text, toMe: Boolean(r.replyTo.toMe) };
+    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 200);
+    if (text) view.replyTo = { from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?', text, toMe: Boolean(r.replyTo.toMe) };
+  }
+  if (kind === 'chat' && r.hitBy && typeof r.hitBy === 'object' && (BOT_PROPS as readonly string[]).includes(String(r.hitBy.prop))) {
+    const from = clean(stripBotTag(String(r.hitBy.from ?? '')), 24);
+    if (from) view.hitBy = { from, prop: r.hitBy.prop as (typeof BOT_PROPS)[number] };
   }
   if (Array.isArray(r.chat)) {
     view.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({
@@ -323,7 +329,7 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
         .join(', ')
   );
   const priv: string[] = [];
-  if (view.pack && view.pack.length > 1) priv.push(`your wolf pack (allies, never accuse them): ${view.pack.filter((id) => id !== view.self.id).map(nm).join(', ')}`);
+  if (view.pack && view.pack.length > 1) priv.push(`your wolf pack (allies, never accuse them or send rose to them): ${view.pack.filter((id) => id !== view.self.id).map(nm).join(', ')}`);
   if (view.lover) priv.push(`you are lovers with ${nm(view.lover)}; protect them`);
   if (view.seen?.length) priv.push('your seer checks: ' + view.seen.map((s) => `${nm(s.id)}=${s.wolf ? 'WEREWOLF' : 'villager'}`).join(', '));
   if (priv.length) lines.push('Private knowledge (secret): ' + priv.join('; ') + '.');
@@ -336,18 +342,27 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
     for (const c of talk) lines.push(`${c.from}: "${c.text}"`);
   }
   let task: string;
-  if (view.replyTo) {
+  if (view.hitBy) {
+    const propAction: Record<string, string> = {
+      tomato: 'threw a rotten tomato at you',
+      egg: 'threw an egg at you',
+      water: 'splashed water on you',
+      rose: 'gave you a rose',
+    };
+    task = `${view.hitBy.from} just ${propAction[view.hitBy.prop] ?? 'threw a prop at you'}. React naturally to ${view.hitBy.from} by name about that ${view.hitBy.prop} (annoyed/defensive for tomato/egg/water, or grateful/playfully suspicious for rose).`;
+  } else if (view.replyTo) {
     const r = view.replyTo;
+    const casual = ' If it is casual small talk or a joke request (not about the game), answer naturally in 1 short sentence (tell one quick 1-line joke if asked) without falsely accusing them.';
     task = r.toMe
-      ? `${r.from} just said to you: "${r.text}". Answer ${r.from} directly, by name. If they accuse you, defend yourself with a concrete reason (or, if you are a wolf, deflect and counter-accuse someone else); if they ask you a question, answer it.`
-      : `${r.from} just said to the table: "${r.text}". React in your own words: agree or disagree with a reason, or answer if it is a question. You were not the one addressed, so do not defend yourself unless you are accused.`;
+      ? `${r.from} just said to you: "${r.text}". Answer ${r.from} directly, by name. If they accuse you, defend yourself with a concrete reason (or, if you are a wolf, deflect and counter-accuse someone else); if they ask you a game question, answer it.${casual}`
+      : `${r.from} just said to the table: "${r.text}". React in your own words: agree or disagree with a reason, or answer if it is a question. You were not the one addressed, so do not defend yourself unless you are accused.${casual}`;
   } else {
     task =
       'Say one new thing to the table: react to what happened (who died, who acts suspicious, what people said) and name a suspect or a defence with a reason. Do not repeat earlier lines.';
   }
-  const style = `Speak like a real person: ${vi ? 'natural spoken Vietnamese (xưng "mình/tôi/tớ", casual, like a Vietnamese friend on a game night)' : 'casual spoken English'}, first person, never say your own name, 1-2 short sentences, max 140 characters, no markdown, no lists, no stage directions, no emoji spam. Use facts above only; never invent deaths or votes. You may lie or bluff only if your role benefits; never reveal secret knowledge unless it helps you.`;
+  const style = `Speak like a real person: ${vi ? 'natural spoken Vietnamese (xưng "mình/tôi/tớ", casual, like a Vietnamese friend on a game night)' : 'casual spoken English'}, first person, never say your own name, 1-2 short sentences, max 140 characters, no markdown, no lists, no stage directions, no emoji spam, never repeat earlier phrases. Use facts above only; never invent deaths or votes. You may lie or bluff only if your role benefits; never reveal secret knowledge unless it helps you.`;
   const body =
-    ' Optional body language, add "act" ONLY when you genuinely feel it (most lines need none): {"emote":"accuse"} when you suspect someone, or "laugh"|"clap"|"panic"|"wave"|"dance" for mood; {"prop":"tomato"|"egg"|"water"|"rose","to":"<exact player name>"} to throw something at someone you dislike (they accused you unfairly, insulted you or keep pestering you: throwing at them is natural; rose = thanks to an ally).';
+    ' Body language (optional "act" field): use {"prop":"tomato"|"egg"|"water","to":"<exact living player name>"} when strongly accusing, annoyed at, or clapping back at someone, or {"prop":"rose","to":"<exact living player name>"} to thank/back up someone you trust; otherwise use {"emote":"accuse"|"laugh"|"clap"|"panic"|"wave"|"dance"} when it fits the mood (omit "act" for plain talk).';
   const reply = both
     ? 'Reply ONE JSON object {"vi":"<Vietnamese message>","en":"<English translation>","act":<optional>}'
     : `Reply ONE JSON object {"say":"<message in ${vi ? 'Vietnamese' : 'English'}>","act":<optional>}`;
@@ -413,7 +428,8 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
   s = s.replace(/\bP(\d+)\b/g, (m) => byLabel.get(m) ?? m);
   s = s
     .replace(/https?:\/\/\S+|www\.\S+/gi, '')
-    .replace(/[*_`~#>\[\]{}|\\]/g, '')
+    .replace(/^#+\s+/gm, '')
+    .replace(/[*_`~>\[\]{}|\\]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^["'“”«»\s]+|["'“”«»\s]+$/g, '')
     .trim()
@@ -424,12 +440,14 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
 /** Validates the optional body language of a chat answer: emote id, or a prop thrown at another LIVING player. */
 export function parseAct(raw: unknown, view: BotAiView): BotAct | null {
   if (!raw || typeof raw !== 'object') return null;
+  if (!view.players.find((p) => p.id === view.self.id)?.alive) return null;
   const a = raw as Record<string, unknown>;
   if (typeof a.emote === 'string' && (BOT_EMOTES as readonly string[]).includes(a.emote)) return { kind: 'emote', emote: a.emote as AgrouEmoteId };
   if (typeof a.prop === 'string' && (BOT_PROPS as readonly string[]).includes(a.prop) && typeof a.to === 'string') {
     const want = a.to.trim().toLowerCase();
     const t = view.players.find((p) => p.alive && p.id !== view.self.id && p.name.trim().toLowerCase() === want);
-    if (t) return { kind: 'prop', prop: a.prop as (typeof BOT_PROPS)[number], to: t.id };
+    // Wolves must not send roses to packmates (would leak pack alignment).
+    if (t && !(a.prop === 'rose' && view.pack?.includes(t.id))) return { kind: 'prop', prop: a.prop as (typeof BOT_PROPS)[number], to: t.id };
   }
   return null;
 }

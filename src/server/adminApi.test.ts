@@ -263,3 +263,34 @@ test('switching provider without a model does not keep the other provider\'s mod
   assert.equal(back.settings.model, DEFAULT_WORKERS_AI_MODEL);
   assert.equal((await call('PUT', '/api/admin/ai', { provider: 'openai', baseUrl: 'http://localhost:11434/v1' }, { token })).status, 400, 'openai needs a model');
 });
+
+test('/api/ai/solo enforces per-IP daily ceiling (150/day) so one IP cannot drain shared quota', async () => {
+  const { createAdminApi } = await import('./adminApi.ts');
+  const { createAiService, createLocalAiSource } = await import('./aiService.ts');
+  const store = new MemoryStateStore();
+  const aiSource = createLocalAiSource(store);
+  const ai = createAiService({ source: aiSource });
+  let t = 1_700_000_000_000;
+  const admin = createAdminApi({
+    store,
+    getSessionSecret: async () => 'test-secret-0123456789abcdef',
+    aiSource,
+    ai,
+    workersAiAvailable: false,
+    verifyGoogleToken: async () => null,
+    now: () => t,
+  });
+  let got429 = false;
+  for (let i = 0; i < 155; i++) {
+    if (i > 0 && i % 25 === 0) t += 65_000; // stay in same UTC day, reset 1-min window
+    const r = await admin.handle(new Request('http://x/api/ai/solo', { method: 'POST', body: '{}' }), '/api/ai/solo', 'POST', '1.1.1.1');
+    assert.ok(r);
+    if (r.status === 429) {
+      got429 = true;
+      assert.equal(i, 150, `expected 429 on 151st call, got at ${i}`);
+      break;
+    }
+    assert.equal(r.status, 400);
+  }
+  assert.equal(got429, true, 'expected 429 after 150 solo calls from one IP in a day');
+});

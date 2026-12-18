@@ -72,6 +72,8 @@ export interface SoloViewInput {
   mem?: string[];
   /** Vote only: the bot's current vote, to let it change its mind after more talk. */
   revote?: { current: string };
+  /** Chat only: a player just threw a prop at this bot. */
+  hitBy?: BotAiView['hitBy'];
 }
 
 /** The view of exactly one bot: own role + what that role may know. Never another player's role. */
@@ -96,6 +98,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (kind === 'vote' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
   if (kind !== 'night' && i.mem?.length) view.mem = i.mem;
   if (kind === 'vote' && i.revote) view.revote = i.revote;
+  if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
   return view;
 }
 

@@ -171,6 +171,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const REPLY_PER_ROUND = 6;
   const replyState = new Map<string, { busy: boolean }>();
   const actLog = new Map<string, { n: number; at: number }>();
+  const propReply = new Map<string, Set<string>>();
   const revoteState = new Map<string, { key: string; lastId?: string; total: number; per: Map<string, number> }>();
 
   /** Body language of a bot line: validated, rate-limited (2 per bot per round, 15 s apart), then broadcast like a human's. */
@@ -360,6 +361,54 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           maybeRevote(code);
         }
       });
+    },
+    onProp(code, ev) {
+      if (ai.peek('online') !== true) return;
+      if (ev.propType !== 'tomato' && ev.propType !== 'egg' && ev.propType !== 'water' && ev.propType !== 'rose') return;
+      let job: { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } } | null = null;
+      rooms.withLive(code, (room, match) => {
+        if (match.phase !== 'day_discussion' && match.phase !== 'day_voting') return false;
+        const human = match.players.find((p) => p.id === ev.fromPlayerId && !p.isBot && p.isAlive);
+        const bot = match.players.find((p) => p.id === ev.targetPlayerId && p.isBot && p.isAlive);
+        if (!human || !bot) return false;
+        const st = replyState.get(code) ?? { busy: false };
+        replyState.set(code, st);
+        if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
+        const br = match.botReply;
+        if (st.busy || br.n >= REPLY_PER_ROUND) return false;
+        const pk = `${code}:${match.matchId}:${match.round}`;
+        let seen = propReply.get(pk);
+        if (!seen) {
+          if (propReply.size > 200) propReply.clear();
+          propReply.set(pk, (seen = new Set()));
+        }
+        if (seen.has(bot.id)) return false;
+        seen.add(bot.id);
+        const view = buildOnlineBotView('chat', room, match, bot);
+        view.hitBy = { from: human.name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').trim(), prop: ev.propType };
+        st.busy = true;
+        br.n++;
+        job = {
+          view,
+          speaker: { id: `bot_prop_${match.matchId}_${match.round}_${br.n}_${bot.id}`, senderId: bot.id, senderName: bot.name },
+          expect: { matchId: match.matchId, round: match.round },
+        };
+        return false;
+      });
+      if (!job) return;
+      const j = job as { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } };
+      void ai
+        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+        .then((d) => {
+          if (d && d.kind === 'chat' && d.vi) {
+            postLine(code, j.expect, j.speaker, d.vi, d.en, false);
+            doAct(code, j.expect, j.speaker.senderId, d.act, d.vi);
+          }
+        })
+        .finally(() => {
+          const st = replyState.get(code);
+          if (st) st.busy = false;
+        });
     },
   };
   return hooks;

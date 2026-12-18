@@ -8,6 +8,7 @@ import {
   packFor,
   parseBotAiDecision,
   sanitizeBotAiView,
+  sanitizeChatLine,
   toViewChat,
   replyFrom,
   type BotAiView,
@@ -15,7 +16,7 @@ import {
 import { buildOnlineBotView } from '../server/onlineBotAi.ts';
 import { createAiService, type AiSettings } from '../server/aiService.ts';
 import { DEFAULT_AI_SETTINGS } from '../server/aiService.ts';
-import { RealtimeRoomManager } from '../server/realtimeRooms.ts';
+import { RealtimeRoomManager, type RealtimeChatMessage } from '../server/realtimeRooms.ts';
 import { createOnlineBotAi } from '../server/onlineBotAi.ts';
 import type { OnlineMatchState } from '../server/onlineMatchEngine.ts';
 import type { Player, RoleId } from '../types/game.ts';
@@ -842,4 +843,58 @@ test('a burst of concurrent bot calls larger than one claim chunk is NOT mistake
   const v = buildBaseView('vote', 'vi', 1, ps[0], ps, []);
   const res = await Promise.all(Array.from({ length: 14 }, () => svc.decide(v, 'online', 'm')));
   assert.equal(res.filter(Boolean).length, 14);
+});
+
+test('chat: keeps # in player names (Người Chơi #429), blocks wolf rose to packmate, strips (Bot) from sanitized views', () => {
+  const ps = roster('werewolf');
+  ps[1].roleId = 'werewolf';
+  const v = { ...buildBaseView('chat', 'vi', 1, ps[0], ps, []), pack: [ps[0].id, ps[1].id] };
+  assert.equal(sanitizeChatLine('Mình nghi Người Chơi #429 lắm!', v), 'Mình nghi Người Chơi #429 lắm!');
+  assert.equal(sanitizeChatLine('# Tiêu đề\nMình nghi Người Chơi #429', v), 'Tiêu đề Mình nghi Người Chơi #429');
+  assert.equal(parseAct({ prop: 'rose', to: ps[1].name }, v), null, 'wolf cannot send rose to a packmate');
+  assert.ok(parseAct({ prop: 'rose', to: ps[2].name }, v), 'wolf can send rose to a non-packmate');
+  assert.ok(parseAct({ prop: 'tomato', to: ps[1].name }, v), 'wolf may throw tomato at a packmate to blend in');
+
+  const sv = sanitizeBotAiView({
+    kind: 'chat',
+    lang: 'vi',
+    round: 1,
+    self: { id: 'p0', name: 'A', roleId: 'villager' },
+    players: ps.map((p, i) => ({ id: p.id, name: i === 1 ? `${p.name} (Bot)` : p.name, alive: true })),
+    chat: [],
+    replyTo: { from: 'Minh (Bot)', text: 'Lan (Bot) ơi?', toMe: false },
+    hitBy: { from: 'Lan (Bot)', prop: 'tomato' },
+  })!;
+  assert.ok(!sv.players.some((p) => p.name.includes('(Bot)')));
+  assert.equal(sv.replyTo?.from, 'Minh');
+  assert.equal(sv.replyTo?.text, 'Lan ơi?');
+  assert.deepEqual(sv.hitBy, { from: 'Lan', prop: 'tomato' });
+  const p = buildBotAiPrompt(sv);
+  assert.match(p.user, /threw a rotten tomato/);
+  assert.match(p.user, /Lan/);
+});
+
+test('online: bot hit by a human-thrown prop replies via AI (once per bot per round, shares reply budget)', async () => {
+  const { mgr, ai, bots } = newRoom('AI-PROP');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('AI-PROP', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  const target = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!;
+  const chats: RealtimeChatMessage[] = [];
+  const hooks = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange: (_c, w) => { if (w.chat) chats.push(w.chat); } });
+  mgr.botAi = hooks;
+  const ev = { id: 'pr1', propType: 'tomato' as const, fromPlayerId: 'u_h', targetPlayerId: target, timestamp: Date.now() };
+  assert.equal(mgr.recordProp('AI-PROP', ev).ok, true);
+  hooks.onProp?.('AI-PROP', ev);
+  await settle();
+  const call = ai.pending.find((p) => p.view.kind === 'chat' && p.view.hitBy?.prop === 'tomato');
+  assert.ok(call, 'bot hit by tomato asks AI to reply');
+  assert.equal(call!.view.self.id, target);
+  call!.resolve({ kind: 'chat', vi: 'Sao ném cà chua vào tôi vậy!', en: 'Why throw a tomato at me!' });
+  await settle();
+  assert.ok(chats.some((x) => x.senderId === target && x.text.includes('cà chua')));
+  // Second throw at the SAME bot in the SAME round does not trigger a second AI reply.
+  const ev2 = { id: 'pr2', propType: 'egg' as const, fromPlayerId: 'u_h', targetPlayerId: target, timestamp: Date.now() + 100 };
+  hooks.onProp?.('AI-PROP', ev2);
+  await settle();
+  assert.equal(ai.pending.filter((p) => p.view.hitBy).length, 1, 'capped at 1 prop reply per bot per round (only the first call)');
 });
