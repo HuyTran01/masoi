@@ -261,7 +261,7 @@ export function createAdminApi(o: {
         const r = await o.ai.probe(s);
         return json({ ok: true, ...r });
       } catch (err) {
-        o.aiSource.reportError(err instanceof Error ? err.message : String(err));
+        // Not recorded as the bots' "last error": the Thử result box already shows it.
         return json({ ok: false, provider: s.provider, model: s.model, ms: now() - t0, error: err instanceof Error ? err.message : String(err) });
       }
     }

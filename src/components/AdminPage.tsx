@@ -528,8 +528,8 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                   </span>
                 )}
                 {test && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                  <div
+                    className={`min-w-0 max-w-full rounded-md border px-3 py-1.5 text-xs ${
                       test.ok
                         ? 'border-forest-500/40 bg-forest-500/15 text-emerald-300'
                         : 'border-blood-500/40 bg-blood-500/10 text-rose-300'
@@ -537,11 +537,13 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                     role="status"
                     data-testid="admin-test-result"
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${test.ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                    {test.ok
-                      ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${((test.ms ?? 0) / 1000).toFixed(1)}s · ${test.tin ?? 0}/${test.tout ?? 0} tok · “${test.sample}”`
-                      : `Lỗi · ${test.error}`}
-                  </span>
+                    <div className="font-medium">
+                      {test.ok
+                        ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${((test.ms ?? 0) / 1000).toFixed(1)}s · ${test.tin ?? 0}/${test.tout ?? 0} token`
+                        : `Lỗi · ${test.model ?? ''} · ${((test.ms ?? 0) / 1000).toFixed(1)}s`}
+                    </div>
+                    <div className="mt-0.5 break-words text-parchment-100/90">{test.ok ? `“${test.sample}”` : test.error}</div>
+                  </div>
                 )}
               </div>
             )}
@@ -551,8 +553,10 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-usage">
               <dt className="whitespace-nowrap">Hôm nay ({usage.day})</dt>
               <dd className="text-parchment-100">
-                {usage.calls ?? 0} lượt gọi ({usage.ok ?? 0} OK · {usage.fail ?? 0} lỗi) · {usage.tokIn}+{usage.tokOut} token · hạn mức {usage.count}
-                {s.dailyLimit > 0 ? ` / ${s.dailyLimit}` : ''}
+                {usage.calls ?? 0} lượt gọi ({usage.ok ?? 0} OK · {usage.fail ?? 0} lỗi) · {usage.tokIn}+{usage.tokOut} token
+                <div className="text-parchment-200/75" data-testid="admin-quota-note">
+                  Hạn mức {usage.count}{s.dailyLimit > 0 ? ` / ${s.dailyLimit}` : ''} đếm theo lô 5 lượt giữ chỗ nên thường cao hơn số lượt gọi thật.
+                </div>
               </dd>
               <dt className="whitespace-nowrap">Lỗi gần nhất</dt>
               <dd

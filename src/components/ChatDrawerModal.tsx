@@ -113,7 +113,7 @@ export function ChatDrawerModal({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-5xl max-h-[88dvh] agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
+            className="relative w-full max-w-5xl max-h-[88dvh] scroll-pt-16 agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
           >
             <div className="sticky top-0 z-20 bg-[#231810]/95 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
               <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
@@ -152,7 +152,7 @@ export function ChatDrawerModal({
             </div>
 
             {activeDrawer === 'chat' && (
-              <div className="flex flex-col h-[430px] sm:h-[460px]">
+              <div className="flex flex-col h-[430px] sm:h-[460px] max-h-[calc(88dvh-6.5rem)]">
                 <VoiceChatBar
                   players={players}
                   userPlayerId={me.id}
@@ -223,7 +223,7 @@ export function ChatDrawerModal({
                   )}
                 </div>
 
-                <div className="flex-1 overflow-y-auto space-y-2 pr-1 text-xs">
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs">
                   {messages
                     .filter((m) =>
                       chatTab === 'wolf'

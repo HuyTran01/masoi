@@ -222,7 +222,8 @@ test('Thử tests the FORM values (not the saved ones): real call, same JSON par
     // testing never pollutes the bot call log / counters (that log is for real bot calls), but its tokens are counted
     const info = await (await call('GET', '/api/admin/ai', undefined, { token })).text();
     assert.ok(!info.includes(KEY));
-    const u = (JSON.parse(info) as { usage: { calls?: number; log?: unknown[]; tokIn: number } }).usage;
+    const u = (JSON.parse(info) as { usage: { calls?: number; log?: unknown[]; tokIn: number; lastError?: unknown } }).usage;
+    assert.equal(u.lastError, undefined, 'failed Thử runs show in the result box, not as the bots\' last error');
     assert.equal(u.calls ?? 0, 0);
     assert.equal((u.log ?? []).length, 0);
     assert.ok(u.tokIn >= 11);

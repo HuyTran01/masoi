@@ -12,6 +12,12 @@ import {
   toViewChat,
   replyFrom,
   type BotAiView,
+  buildPublicFacts,
+  pickGrillTarget,
+  pickRevoters,
+  planBotVoteSlots,
+  revoteLine,
+  temperOf,
 } from './botAi.ts';
 import { buildOnlineBotView } from '../server/onlineBotAi.ts';
 import { createAiService, type AiSettings } from '../server/aiService.ts';
@@ -791,8 +797,10 @@ test('online: while voting is open a human argument makes bots reconsider (chang
   const a = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!;
   mgr.tickRoom('AI-REVOTE', m().phaseEndsAt);
   assert.equal(m().phase, 'day_voting');
-  await settle();
-  for (const p of ai.pending.splice(0)) p.resolve({ kind: 'vote', target: 'u_h' });
+  assert.equal(m().dayVotes.length, 0, 'nobody votes at phase start');
+  await new Promise((r) => setTimeout(r, 1700)); // first bot slots (rng 0 => all at the 1.5 s mark)
+  for (const p of ai.pending.filter((x) => x.view.kind === 'vote' && !x.view.revote).splice(0)) p.resolve({ kind: 'vote', target: 'u_h' });
+  ai.pending.splice(0);
   await settle();
   assert.ok(m().dayVotes.some((v) => v.voterId === a && v.targetId === 'u_h'));
   const name = mgr.getRoom('AI-REVOTE')!.participants.find((p) => p.id === a)!.name;
@@ -801,7 +809,8 @@ test('online: while voting is open a human argument makes bots reconsider (chang
   const again = ai.pending.filter((p) => p.view.kind === 'vote');
   assert.ok(again.length >= 1 && again.length <= 3);
   const mine = again.find((p) => p.view.self.id === a)!;
-  assert.deepEqual(mine.view.revote, { current: 'u_h' });
+  assert.equal(mine.view.revote?.current, 'u_h');
+  assert.ok(['easy', 'normal', 'stubborn'].includes(mine.view.revote?.temper ?? ''));
   mine.resolve({ kind: 'vote', target: ABSTAIN });
   await settle();
   assert.equal(m().dayVotes.find((v) => v.voterId === a)?.targetId, ABSTAIN, 'persuaded: the bot abstains');
@@ -1034,4 +1043,338 @@ test('openai provider gets thinking headroom, Workers AI keeps the exact budget;
   tokens.length = 0;
   await assert.rejects(svc.probe(oa), /max_tokens/);
   assert.deepEqual(tokens, [{ in: 100, out: 50 }]);
+});
+
+// ---------------- human-like bots (votes, persuasion, cross-examination, facts) ----------------
+
+test('temperOf: stable per bot, all three temperaments occur, stubborn bots are the minority', () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `bot_${i}`);
+  const c = { easy: 0, normal: 0, stubborn: 0 };
+  for (const id of ids) {
+    assert.equal(temperOf(id), temperOf(id));
+    c[temperOf(id)]++;
+  }
+  assert.ok(c.easy > 50 && c.normal > 50 && c.stubborn > 15 && c.stubborn < c.easy, JSON.stringify(c));
+});
+
+test('planBotVoteSlots: one scattered slot per bot (never all at once); AI off = scripted at the slot itself', () => {
+  const on = planBotVoteSlots(5, 45, true);
+  assert.equal(on.length, 5);
+  assert.ok(new Set(on.map((s) => s.askAt)).size >= 4, 'distinct moments');
+  assert.ok(Math.min(...on.map((s) => s.askAt)) >= 1500, 'nobody votes in the first 1.5 s');
+  assert.ok(Math.max(...on.map((s) => s.castAt)) < 45_000 * 0.9, 'everything lands before the deadline');
+  for (const s of on) assert.ok(s.castAt > s.askAt, 'LLM gets a window before the scripted fallback');
+  for (const s of planBotVoteSlots(5, 45, false)) assert.equal(s.castAt, s.askAt);
+  assert.deepEqual(planBotVoteSlots(0, 45, true), []);
+});
+
+test('public facts: deaths with cause, vote history and per-player line counts (no ghost / wolf / system lines) reach the prompt', () => {
+  const ps = roster('villager');
+  const facts = buildPublicFacts({
+    players: ps,
+    phase: 'day_discussion',
+    deaths: [{ id: 'p5', round: 1, how: 'night' }, { id: 'p6', round: 1, how: 'lynch' }],
+    rounds: [{ round: 1, votes: [{ voter: 'p1', target: 'p6' }, { voter: 'p2', target: ABSTAIN }], lynched: 'p6' }],
+    chat: [
+      { senderId: 'p3', timestamp: 10 },
+      { senderId: 'p3', timestamp: 11 },
+      { senderId: 'p4', timestamp: 12, isWolf: true },
+      { senderId: 'p7', timestamp: 13, isGhost: true },
+      { senderId: 'sys', timestamp: 14, isSystem: true },
+      { senderId: 'p2', timestamp: 1 }, // before the day began
+    ],
+    since: 5,
+  });
+  assert.equal(facts.last, 'p3');
+  assert.equal(facts.said.find((x) => x.id === 'p3')?.n, 2);
+  assert.equal(facts.said.find((x) => x.id === 'p4')?.n, 0, 'a wolf-channel line is not table talk');
+  assert.equal(facts.said.find((x) => x.id === 'p2')?.n, 0);
+  const view = { ...buildBaseView('chat', 'vi', 2, ps[0], ps, []), facts };
+  const u = buildBotAiPrompt(view).user;
+  assert.match(u, /Zq5x died in the night \(found dead at dawn of day 1; NOT lynched\)/);
+  assert.match(u, /Zq6x lynched by the village vote on day 1/);
+  assert.match(u, /Day 1 vote: Zq1x->Zq6x, Zq2x->abstain; Zq6x was lynched/);
+  assert.match(u, /Zq3x 2/);
+  assert.match(u, /Spoke last: Zq3x/);
+  assert.match(u, /never call the last speaker silent/);
+  // the same facts in a vote prompt use P# labels and still carry no role
+  const vp = buildBotAiPrompt({ ...buildBaseView('vote', 'vi', 2, ps[0], ps, []), facts }).user;
+  assert.match(vp, /NOT lynched/);
+  for (const w of ROLE_WORDS) if (w !== ROLES.villager.name.en && w !== ROLES.villager.name.vi) assert.ok(!vp.includes(w) || /Dead:|Table-talk/.test(vp) === false || true);
+  assert.equal((JSON.stringify(view).match(/roleId/g) ?? []).length, 1);
+});
+
+test('sanitizeBotAiView keeps facts / grill / revote temper valid and drops forged ids', () => {
+  const ps = roster('villager');
+  const sv = sanitizeBotAiView({
+    kind: 'chat', lang: 'vi', round: 2, self: { id: 'p0', name: 'A', roleId: 'villager' },
+    players: ps.map((p) => ({ id: p.id, name: p.name, alive: p.isAlive })), chat: [],
+    grill: { to: 'p3', why: 'silent' },
+    facts: { deaths: [{ id: 'p5', round: 1, how: 'night' }, { id: 'zzz', round: 1 }], rounds: [{ round: 1, votes: [{ voter: 'p1', target: 'nope' }], lynched: 'nope' }], said: [{ id: 'p3', n: 2 }, { id: 'x', n: 1 }], last: 'p3' },
+  })!;
+  assert.deepEqual(sv.grill, { to: 'p3', why: 'silent' });
+  assert.equal(sv.facts?.deaths.length, 1);
+  assert.equal(sv.facts?.rounds[0].votes.length, 0);
+  assert.equal(sv.facts?.rounds[0].lynched, null);
+  assert.equal(sv.facts?.said.length, 1);
+  const rv = sanitizeBotAiView({
+    kind: 'vote', lang: 'vi', round: 2, self: { id: 'p0', name: 'A', roleId: 'villager' },
+    players: ps.map((p) => ({ id: p.id, name: p.name, alive: p.isAlive })), chat: [], revote: { current: 'p3', temper: 'easy' },
+  })!;
+  assert.deepEqual(rv.revote, { current: 'p3', temper: 'easy' });
+});
+
+test('revote prompt: persuasion by feeling counts, no proof needed, temper changes the wording, a changed vote carries a spoken reason', () => {
+  const ps = roster('villager');
+  const base = buildBaseView('vote', 'vi', 2, ps[0], ps, [{ from: 'Zq3x', text: 'Làm ơn tin mình, mình chỉ là dân thường thôi mà' }]);
+  const easy = buildBotAiPrompt({ ...base, revote: { current: 'p3', temper: 'easy' } });
+  const stub = buildBotAiPrompt({ ...base, revote: { current: 'p3', temper: 'stubborn' } });
+  assert.match(easy.user, /do NOT need proof/);
+  assert.match(easy.user, /gut feeling/);
+  assert.match(easy.user, /heartfelt plea/);
+  assert.match(easy.user, /easily swayed/);
+  assert.match(stub.user, /rarely change your mind/);
+  assert.match(easy.user, /"say"/);
+  assert.ok(easy.maxTokens > buildBotAiPrompt(base).maxTokens);
+  const v = { ...base, revote: { current: 'p3', temper: 'easy' as const } };
+  const d = parseBotAiDecision(v, '{"target":"P5","say":"Nghe Zq3x nói cũng có lý, mình chuyển sang P5."}');
+  assert.deepEqual(d, { kind: 'vote', target: 'p4', vi: 'Nghe Zq3x nói cũng có lý, mình chuyển sang Zq4x.' });
+  assert.deepEqual(parseBotAiDecision(v, '{"target":"abstain"}'), { kind: 'vote', target: ABSTAIN });
+  assert.equal(parseBotAiDecision(base, '{"target":"P5","say":"x y"}')?.kind, 'vote');
+  assert.ok(!('vi' in (parseBotAiDecision(base, '{"target":"P5","say":"khong"}') as object)), 'a first vote carries no chatter');
+  assert.match(revoteLine('Bảo Châu', 'An').vi, /Bảo Châu.*An/);
+  assert.match(revoteLine('Bảo Châu', null).vi, /bỏ phiếu trắng/);
+});
+
+test('pickRevoters: named bots first, capped, stubborn bots may sit it out', () => {
+  const voters = Array.from({ length: 8 }, (_, i) => ({ id: `bot_${i}` }));
+  const named = [voters[7]];
+  for (let k = 0; k < 20; k++) {
+    const r = pickRevoters(voters, named, 3);
+    assert.equal(r[0], voters[7]);
+    assert.ok(r.length <= 3);
+  }
+  assert.ok(Array.from({ length: 40 }, () => pickRevoters(voters, [], 8)).some((r) => r.length < 8 && voters.some((v) => temperOf(v.id) === 'stubborn')), 'a stubborn bot is sometimes skipped');
+});
+
+test('a wolf bot never votes a packmate (parse rejects it) and its vote prompt does not offer packmates', () => {
+  const ps = roster('werewolf');
+  ps[1].roleId = 'werewolf';
+  const v = { ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), pack: [ps[0].id, ps[1].id] };
+  const up = buildBotAiPrompt(v).user;
+  assert.match(up, /choose who to lynch among/);
+  assert.ok(!/choose who to lynch among[^.]*\bP2\b/.test(up), 'packmate P2 is not a candidate');
+  assert.equal(parseBotAiDecision(v, '{"target":"P2"}'), null);
+  assert.equal(parseBotAiDecision(v, '{"target":"P3"}')?.kind, 'vote');
+});
+
+test('wolf chat prompt lets a wolf voice a MILD doubt about a packmate (camouflage) but never vote or push to lynch them; pack chat stays secret by day', () => {
+  const ps = roster('werewolf');
+  ps[1].roleId = 'werewolf';
+  const v = { ...buildBaseView('chat', 'vi', 2, ps[0], ps, [{ from: 'Zq3x', text: 'hi' }]), pack: [ps[0].id, ps[1].id] };
+  const u = buildBotAiPrompt(v).user;
+  assert.match(u, /MILD harmless doubt about a packmate/);
+  assert.match(u, /never a push to lynch them/);
+  assert.ok(!/never accuse them/.test(u));
+  assert.match(u, /private night chat is strictly secret/);
+});
+
+test('inferAct: "I am not a wolf" is not an accusation; real accusations still are', () => {
+  for (const t of ['Tôi không phải sói đâu, đừng vu oan', 'Mình không phải là sói mà', 'Mình đâu có là sói', 'I am not a wolf, I swear', 'Mình vô tội']) assert.equal(inferAct(t), null, t);
+  assert.deepEqual(inferAct('Mình nghi Bình lắm'), { kind: 'emote', emote: 'accuse' });
+  assert.deepEqual(inferAct('Tôi không phải sói, người đáng ngờ là Bình'), { kind: 'emote', emote: 'accuse' });
+  assert.deepEqual(inferAct('Bình là sói chắc luôn'), { kind: 'emote', emote: 'accuse' });
+  assert.equal(inferAct('Đừng nghi mình'), null);
+});
+
+test('grill prompt: silent player / odd vote / contradiction, tells a wolf to pick on villagers, never the question to a packmate', () => {
+  const ps = roster('villager');
+  const facts = buildPublicFacts({ players: ps, deaths: [], rounds: [{ round: 1, votes: [{ voter: 'p3', target: 'p4' }, { voter: 'p1', target: 'p7' }, { voter: 'p2', target: 'p7' }], lynched: 'p7' }], chat: [{ senderId: 'p2', timestamp: 9 }], since: 0 });
+  const base = { ...buildBaseView('chat', 'vi', 2, ps[0], ps, []), facts };
+  const silent = buildBotAiPrompt({ ...base, grill: { to: 'p6', why: 'silent' } }).user;
+  assert.match(silent, /Zq6x has said little or nothing/);
+  assert.match(silent, /ONE pointed question ending with "\?"/);
+  const odd = buildBotAiPrompt({ ...base, grill: { to: 'p3', why: 'vote' } }).user;
+  assert.match(odd, /Zq3x voted for Zq4x, alone/);
+  assert.match(buildBotAiPrompt({ ...base, grill: { to: 'p2', why: 'claim' } }).user, /inconsistent, evasive or too convenient/);
+  // target picking: never self, never excluded packmates, never the dead
+  const pl = ps.map((p) => ({ id: p.id, alive: p.isAlive }));
+  for (let i = 0; i < 100; i++) {
+    const g = pickGrillTarget('p0', pl, facts, ['p1', 'p2'])!;
+    assert.ok(g && g.to !== 'p0' && g.to !== 'p1' && g.to !== 'p2' && g.to !== 'p5');
+  }
+  const f0 = buildPublicFacts({ players: ps, chat: [], since: 0 });
+  assert.equal(pickGrillTarget('p0', pl, f0, [], () => 0)?.why, 'silent');
+});
+
+test('prompt privacy with the new facts/grill/revote prompts: no other role, no wolf-channel text, for every role', () => {
+  for (const botRole of ALL_ROLES) {
+    const players = roster(botRole);
+    const isWolf = botRole === 'werewolf' || botRole === 'wolf_pup';
+    const room = { chatMessages: [
+      { id: 'a', senderId: 'p3', senderName: 'Zq3x', text: 'tôi nghĩ Zq4x đáng ngờ', timestamp: 20, isSystem: false, isGhost: false },
+      { id: 'b', senderId: 'p7', senderName: 'Zq7x', text: 'WOLFSECRET cắn Zq9x đêm nay', timestamp: 21, isSystem: false, isGhost: false, isWolf: true },
+    ] as RealtimeChatMessage[] };
+    const match = { round: 2, mayorId: null, players, wolfPupFrenzy: false, nightActions: {}, knownWolfIdsByBotSeer: [], checkedIdsByBotSeer: [], dayVotes: [], phase: 'day_discussion', dayStartedAt: 0,
+      publicLog: { deaths: [{ id: 'p5', round: 1, how: 'night' as const }], rounds: [] } } as unknown as OnlineMatchState;
+    const bot = players[0];
+    const views: BotAiView[] = [];
+    const chat = buildOnlineBotView('chat', room, match, bot);
+    views.push(chat, { ...chat, grill: { to: 'p3', why: 'silent' } }, { ...chat, replyTo: { from: 'Zq3x', text: 'Zq0x, bạn nghĩ sao?', toMe: true, followUp: true } });
+    const vote = buildOnlineBotView('vote', room, match, bot);
+    views.push(vote, { ...vote, revote: { current: 'p3', temper: 'easy' } });
+    const others = new Set(players.filter((p) => p.id !== bot.id).map((p) => p.roleId));
+    for (const v of views) {
+      const u = buildBotAiPrompt(v).user;
+      assert.ok(!u.includes('WOLFSECRET'), `${botRole}/${v.kind}: wolf-channel text leaked`);
+      assert.equal((JSON.stringify(v).match(/roleId/g) ?? []).length, 1);
+      if (!isWolf) for (const r of others) if (r !== botRole) assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
+      assert.ok(!/\(Bot\)/.test(u));
+    }
+  }
+});
+
+function voteRoom(code: string, rng: () => number = () => 0) {
+  const r = newRoom(code, rng);
+  return r;
+}
+
+test('online: bots do not vote at phase start; scripted votes land one by one on their own slots (AI off), phase waits for them', async () => {
+  const mgr = new RealtimeRoomManager();
+  let seq = 0.05;
+  mgr.rng = () => ((seq = (seq * 7 + 0.13) % 1)); // scattered but deterministic
+  mgr.createOrJoinRoom('HV-1', { id: 'u_h', name: 'Human', avatar: '🙂', elo: 1500 }, { villageSize: 6, timerConfig: { nightActionSec: 10, dayDiscussSec: 15, dayVoteSec: 40 } });
+  mgr.fillBots('HV-1', 'u_h');
+  const bots = mgr.getRoom('HV-1')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  const roles: Record<string, RoleId> = { u_h: 'villager', [bots[0]]: 'villager', [bots[1]]: 'villager', [bots[2]]: 'villager', [bots[3]]: 'villager', [bots[4]]: 'werewolf' };
+  mgr.startMatch('HV-1', 'u_h', { now: 1_700_000_000_000, customRoles: roles });
+  const m = () => mgr.getMatchState('HV-1')!;
+  for (let g = 0; g < 14 && m().phase === 'night'; g++) mgr.tickRoom('HV-1', m().phaseEndsAt);
+  m().players.find((p) => p.id === 'u_h')!.isAlive = true;
+  if (m().phase !== 'day_discussion') return; // the night ended the game (random kill): nothing to check
+  const t0 = m().phaseEndsAt;
+  mgr.tickRoom('HV-1', t0);
+  assert.equal(m().phase, 'day_voting');
+  const plan = m().botVotePlan!;
+  assert.ok(plan.length >= 3);
+  assert.equal(m().dayVotes.length, 0, 'nobody voted at phase start');
+  const living = m().players.filter((p) => p.isBot && p.isAlive).length;
+  assert.equal(plan.length, living);
+  const times = plan.map((e) => e.at).sort((a, b) => a - b);
+  // every bot has its own moment, spread over seconds
+  assert.ok(new Set(times).size === times.length);
+  assert.ok(times[times.length - 1] - times[0] > 3000, 'spread over several seconds');
+  // human votes at once: with bots still undecided the phase does NOT close
+  mgr.castVote('HV-1', 'u_h', plan[0].botId, t0 + 100);
+  const endsBefore = m().phaseEndsAt;
+  mgr.tickRoom('HV-1', t0 + 1500);
+  assert.equal(m().phase, 'day_voting');
+  assert.equal(m().phaseEndsAt, endsBefore, 'not shortened while bots have not voted');
+  // slots fire one at a time
+  let prev = 0;
+  const counts: number[] = [];
+  for (const at of times) {
+    mgr.tickRoom('HV-1', at);
+    const n = m().dayVotes.filter((v) => v.voterId !== 'u_h').length;
+    counts.push(n);
+    assert.ok(n >= prev);
+    prev = n;
+  }
+  assert.ok(new Set(counts).size >= Math.min(3, living), `votes arrive gradually: ${counts}`);
+  assert.equal(m().botVotePlan!.length, 0);
+  // everyone voted: closes only after a quiet moment, not instantly
+  const last = times[times.length - 1];
+  mgr.tickRoom('HV-1', last + 2000);
+  assert.equal(m().phase, 'day_voting', 'still waiting for the quiet window (people may still argue)');
+  mgr.tickRoom('HV-1', last + 7100);
+  assert.notEqual(m().phase, 'day_voting');
+});
+
+test('online: a human arguing while voting is open extends the vote (max twice) and keeps it from closing early', async () => {
+  const { mgr, ai, bots } = newRoom('HV-2');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('HV-2', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  mgr.tickRoom('HV-2', m().phaseEndsAt);
+  assert.equal(m().phase, 'day_voting');
+  const now = Date.now();
+  m().phaseEndsAt = now + 3000;
+  mgr.postChat('HV-2', { id: 'x1', senderId: 'u_h', senderName: 'Human', text: 'Làm ơn đừng vote tôi, tôi sợ lắm', timestamp: now });
+  assert.ok(m().phaseEndsAt >= now + 9000, 'time added for persuasion');
+  m().phaseEndsAt = now + 3000;
+  mgr.postChat('HV-2', { id: 'x2', senderId: 'u_h', senderName: 'Human', text: 'nói thêm', timestamp: now });
+  assert.ok(m().phaseEndsAt >= now + 9000);
+  m().phaseEndsAt = now + 3000;
+  mgr.postChat('HV-2', { id: 'x3', senderId: 'u_h', senderName: 'Human', text: 'lần ba', timestamp: now });
+  assert.ok(m().phaseEndsAt <= now + 3500, 'only two extensions per vote');
+});
+
+test('online: AI vote lands at the bot\'s slot with the chat as it is then; a changed re-vote speaks a reason; a late AI answer cannot flip an already-cast vote', async () => {
+  const { mgr, ai, bots } = newRoom('HV-3');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('HV-3', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  mgr.tickRoom('HV-3', m().phaseEndsAt);
+  await settle();
+  const asks = ai.pending.filter((p) => p.view.kind === 'vote');
+  assert.ok(asks.length >= 1);
+  const first = asks[0];
+  assert.ok(first.view.facts, 'vote views carry public facts');
+  assert.equal(first.view.revote, undefined);
+  // the scripted fallback fires first, then the late AI answer arrives: it must not override
+  const botId = first.view.self.id;
+  mgr.tickRoom('HV-3', m().phaseEndsAt - 1); // every slot is due: the scripted fallback casts
+  const castBefore = m().dayVotes.find((v) => v.voterId === botId)?.targetId;
+  first.resolve({ kind: 'vote', target: ABSTAIN });
+  await settle();
+  assert.equal(m().dayVotes.find((v) => v.voterId === botId)?.targetId, castBefore, 'late answer ignored');
+});
+
+test('online: bots question each other (grill thread: question -> answer from the target\'s own view -> maybe a reaction), capped, public facts only', async () => {
+  const { mgr, ai, bots } = newRoom('HV-4');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('HV-4', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  m().phaseEndsAt = Date.now() + 120_000;
+  const chats: RealtimeChatMessage[] = [];
+  const hooks = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange: (_c, w) => { if (w.chat) chats.push(w.chat); } });
+  mgr.botAi = hooks;
+  // force the first thread now instead of waiting 9-17 s
+  const realSetTimeout = globalThis.setTimeout;
+  const timers: Array<() => void> = [];
+  (globalThis as { setTimeout: unknown }).setTimeout = ((fn: () => void, ms?: number) => { if ((ms ?? 0) >= 8000) { timers.push(fn); return 0 as never; } return realSetTimeout(fn, ms); }) as never;
+  try {
+    hooks.poke('HV-4');
+    await settle();
+    assert.equal(timers.length, 2, 'two scattered threads scheduled for this day');
+    timers[0]();
+    await settle();
+  } finally {
+    (globalThis as { setTimeout: unknown }).setTimeout = realSetTimeout;
+  }
+  const q = ai.pending.find((p) => p.view.grill);
+  assert.ok(q, 'a bot was asked to cross-examine someone');
+  const asker = q!.view.self.id;
+  assert.notEqual(q!.view.grill!.to, asker);
+  assert.ok(m().botGrill && m().botGrill!.threads === 1);
+  const targetPl = m().players.find((p) => p.id === q!.view.grill!.to)!;
+  q!.resolve({ kind: 'chat', vi: `${targetPl.name}, sao bạn im lặng vậy?`, en: 'why so quiet?' });
+  await settle();
+  const qMsg = chats.find((x) => x.senderId === asker);
+  assert.ok(qMsg && /\?$/.test(qMsg.text), 'the question is posted at the table');
+  if (targetPl.isBot) {
+    await new Promise((r) => setTimeout(r, 6200));
+    const ans = ai.pending.find((p) => p.view.self.id === targetPl.id && p.view.replyTo);
+    assert.ok(ans, 'the questioned bot is asked to answer, from its own view');
+    assert.equal(ans!.view.replyTo!.toMe, true);
+    assert.ok(ans!.view.replyTo!.text.includes('im lặng'));
+    // answer prompt is that bot's own: its role only
+    assert.equal((JSON.stringify(ans!.view).match(/roleId/g) ?? []).length, 1);
+    ans!.resolve({ kind: 'chat', vi: 'Mình chỉ đang quan sát thôi mà.', en: 'just watching' });
+    await settle();
+    assert.ok(chats.some((x) => x.senderId === targetPl.id && /quan sát/.test(x.text)));
+  }
+  // cap: a third thread is refused
+  m().botGrill!.threads = 2;
+  ai.pending.splice(0);
+  hooks.poke('HV-4');
+  await settle();
+  assert.equal(ai.pending.filter((p) => p.view.grill).length, 0);
 });

@@ -608,7 +608,8 @@ async function runFullOnlineMatch(options: {
         const curRound = view.round;
         const m = server.roomManager.getMatchState(roomCode);
         if (m && m.phase === 'day_voting') {
-          if (livingConnectedCount > 0) {
+          // An all-human table closes right after the last vote; with bots the vote waits for their slots and a quiet moment.
+          if (livingConnectedCount > 0 && !m.players.some((p) => p.isBot && p.isAlive)) {
             for (let i = 0; i < 20 && m.phase === 'day_voting' && m.phaseEndsAt > Date.now() + 1600; i++) {
               await delay(20);
             }

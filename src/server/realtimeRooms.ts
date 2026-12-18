@@ -17,6 +17,8 @@ import {
   type OnlineNightActionPayload,
   type OnlinePlayerMatchView,
   tickOnlineMatchIfDue,
+  nextVotingEventAt,
+  noteVotingTalk,
 } from './onlineMatchEngine.ts';
 
 export interface RealtimeParticipant {
@@ -720,17 +722,13 @@ export class RealtimeRoomManager {
           livingConnected.every((h) => Boolean(match.dayReadyByPlayer?.[h.id]))
         ) {
           consider(now);
-        } else if (
-          match.phase === 'day_voting' &&
-          now < match.phaseEndsAt &&
-          match.phaseEndsAt > now + 1500 &&
-          livingConnected.length > 0 &&
-          (() => {
-            const voted = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
-            return livingConnected.every((h) => voted.has(h.id));
-          })()
-        ) {
-          consider(now);
+        } else if (match.phase === 'day_voting') {
+          consider(
+            nextVotingEventAt(match, {
+              isPlayerConnected: (uid) => room.participants.find((rp) => rp.id === uid)?.connected !== false,
+              aiBusy: () => Boolean(this.botAi?.busy(code)),
+            })
+          );
         } else {
           consider(match.phaseEndsAt);
         }
@@ -1569,6 +1567,10 @@ export class RealtimeRoomManager {
     room.chatMessages.push(safeMsg);
     if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
       room.chatMessages = room.chatMessages.slice(-MAX_CHAT_MESSAGES);
+    }
+    // A living human arguing while the vote is open: bots may still be persuaded, so the vote must not close under them.
+    if (match && match.phase === 'day_voting' && !safeMsg.isSystem && !safeMsg.isGhost && !safeMsg.isWolf && match.players.some((p) => p.id === safeMsg.senderId && !p.isBot && p.isAlive)) {
+      noteVotingTalk(match, Date.now());
     }
     this.touchRoom(room);
     return { ok: true, message: safeMsg };

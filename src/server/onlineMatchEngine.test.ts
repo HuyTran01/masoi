@@ -402,7 +402,9 @@ test('Lazy deadline tick (tickRoom) advances phases deterministically without se
     assert.equal(mgr.tickRoom('TICK-03', clock).changed, true);
     const votingState = mgr.getMatchState('TICK-03')!;
     assert.equal(votingState.phase, 'day_voting');
-    assert.ok(votingState.dayVotes.length > 0, 'Bot votes must be computed once on server when day_voting starts');
+    // Bots no longer vote all at once at phase start: each has its own slot, the scripted pick lands at that moment.
+    assert.equal(votingState.dayVotes.length, 0, 'no bot votes at phase start');
+    assert.ok((votingState.botVotePlan?.length ?? 0) > 0, 'a staggered vote plan is made once when day_voting starts');
 
     // Advance voting deadline -> Dusk resolves cleanly to Night 2 or game_over
     clock = votingState.phaseEndsAt;

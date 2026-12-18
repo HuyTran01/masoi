@@ -1,4 +1,4 @@
-import { buildNightMemory } from '../game/botAi.ts';
+import { buildNightMemory, planBotVoteSlots } from '../game/botAi.ts';
 import type {
   GhostNightSpectatorView,
   HunterShotRecord,
@@ -153,6 +153,20 @@ export interface OnlineMatchState {
     textEn?: string;
     timestamp: number;
   }>;
+  /** Public record for bot prompts: who died how, earlier vote rounds (nothing private). */
+  publicLog?: { deaths: Array<{ id: string; round: number; how?: 'night' | 'lynch' | 'day' }>; rounds: Array<{ round: number; votes: VoteRecord[]; lynched: string | null }> };
+  /** When the current day's discussion began (counts table-talk lines for the facts block). */
+  dayStartedAt?: number;
+  /**
+   * Staggered bot votes of the open vote phase. askAt = when the LLM is asked, at = scripted fallback moment.
+   * Persisted so a hibernating DO keeps the schedule; an entry is removed once that bot has voted.
+   */
+  botVotePlan?: Array<{ botId: string; askAt: number; at: number; asked?: boolean }>;
+  /** Bot-to-bot cross-examination threads started this round (persisted: hibernation must not repeat/reset the cap). */
+  botGrill?: { round: number; threads: number; calls: number };
+  /** Last human vote / table talk while voting is open (early end waits for a quiet moment) and how often the vote was extended for talk. */
+  voteTalkAt?: number;
+  voteExtensions?: number;
   /** Last night/vote keys already sent to the LLM (persisted in snapshot so DO hibernation never re-triggers them). */
   botAiNightKey?: string;
   botAiVoteKey?: string;
@@ -855,6 +869,12 @@ function finalizeDawn(
   const hunterShots = match.pendingDawnHunterShots ?? [];
 
   updateMayorAfterDeaths(match, ctx, 'dawn', now);
+  {
+    const log = (match.publicLog ??= { deaths: [], rounds: [] });
+    for (const bp of beforePlayers) {
+      if (bp.isAlive && !match.players.find((p) => p.id === bp.id)?.isAlive && !log.deaths.some((d) => d.id === bp.id)) log.deaths.push({ id: bp.id, round: match.round, how: 'night' });
+    }
+  }
 
   // Build base public Dawn announcements for both vi & en (privateNotice is recomputed per-viewer in projection)
   const buildBaseDawn = (lang: Language): GMAnnouncementData => {
@@ -956,6 +976,7 @@ function finalizeDawn(
   const dawnGraceMs = ANNOUNCEMENT_GRACE_MS + (dawnAnn.victims.length > 0 ? 5000 : 0);
   match.phase = 'day_discussion';
   match.phaseStartedAt = now;
+  match.dayStartedAt = now;
   match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + dawnGraceMs;
   match.dayReadyByPlayer = {};
   match.dayVotingBaseEndsAt = undefined;
@@ -1008,6 +1029,13 @@ function finalizeDusk(
   const duskTally = tallyVotesWithMayor(allDuskVotes, votingMayorId);
 
   updateMayorAfterDeaths(match, ctx, 'dusk', now);
+  {
+    const log = (match.publicLog ??= { deaths: [], rounds: [] });
+    log.rounds.push({ round: match.round, votes: allDuskVotes.map((v) => ({ ...v })), lynched: lynchedId });
+    for (const bp of beforePlayers) {
+      if (bp.isAlive && !match.players.find((p) => p.id === bp.id)?.isAlive && !log.deaths.some((d) => d.id === bp.id)) log.deaths.push({ id: bp.id, round: match.round, how: bp.id === lynchedId ? 'lynch' : 'day' });
+    }
+  }
 
   const buildBaseDusk = (lang: Language): GMAnnouncementData => {
     const ann = buildDuskGMAnnouncement({
@@ -1207,15 +1235,14 @@ function transitionToDayVoting(
   match.deathCinematicByPlayerByLang = undefined;
 
   if (!match.dayBotVotesComputed) {
-    const chatSignals = extractChatVoteSignals(ctx.chatMessages, match.players);
-    const botVotes = computeSmartBotDayVotes(
-      match.players,
-      match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
-      null,
-      chatSignals
-    );
-    match.dayVotes = [...botVotes];
+    // Bots do NOT vote at phase start: each gets its own slot (LLM asked at askAt, scripted pick at `at` if no answer).
+    const aiOn = Boolean(ctx.deferBotDayLines?.());
+    const bots = match.players.filter((p) => p.isBot && p.isAlive);
+    const slots = planBotVoteSlots(bots.length, timers.dayVoteSec, aiOn, ctx.rng ?? Math.random);
+    match.botVotePlan = bots.map((b, i) => ({ botId: b.id, askAt: now + slots[i].askAt, at: now + slots[i].castAt }));
     match.dayBotVotesComputed = true;
+    match.voteTalkAt = now;
+    match.voteExtensions = 0;
     syncVotesMap(match, ctx);
   }
 
@@ -1352,7 +1379,75 @@ export function applyBotAiVote(
   if (!bot || !bot.isBot || !bot.isAlive) return false;
   if (targetId !== CAMPFIRE_ABSTAIN_ID && !match.players.some((p) => p.id === targetId && p.isAlive && p.id !== botId)) return false;
   match.dayVotes = castSingleDayVote(match.dayVotes, botId, targetId);
+  match.botVotePlan = match.botVotePlan?.filter((e) => e.botId !== botId);
+  match.voteTalkAt = Date.now(); // a vote just changed: let the table see it before the phase may close
   syncVotesMap(match, ctx);
+  return true;
+}
+
+/** Quiet time after the last vote / table talk before an all-humans-voted vote may close (bots + humans still arguing). */
+export const VOTE_QUIET_MS = 7000;
+const VOTE_TALK_MIN_LEFT_MS = 10_000;
+const VOTE_MAX_EXTENSIONS = 2;
+
+/** A living human talked while voting is open: remember it, and give the table a little more time to be persuaded (max 2 times). */
+export function noteVotingTalk(match: OnlineMatchState, now: number): void {
+  if (match.phase !== 'day_voting') return;
+  match.voteTalkAt = now;
+  if (match.phaseEndsAt - now < VOTE_TALK_MIN_LEFT_MS && (match.voteExtensions ?? 0) < VOTE_MAX_EXTENSIONS) {
+    match.voteExtensions = (match.voteExtensions ?? 0) + 1;
+    match.phaseEndsAt = now + VOTE_TALK_MIN_LEFT_MS;
+  }
+}
+
+/** When may an open vote close early? Every connected living human voted, every bot voted, no LLM call in flight, and (with bots) a quiet moment passed. */
+export function earlyVoteCloseAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'aiBusy'>): number | null {
+  const humans = match.players.filter((p) => p.isAlive && !p.isBot && (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true));
+  const voted = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
+  if (humans.length === 0 || !humans.every((h) => voted.has(h.id))) return null;
+  if (ctx.aiBusy?.()) return null;
+  const botsAlive = match.players.some((p) => p.isBot && p.isAlive);
+  if (!botsAlive) return (match.voteTalkAt ?? 0) + 1500; // all-human table: close right after the last vote, as before
+  if ((match.botVotePlan?.length ?? 0) > 0) return null;
+  return (match.voteTalkAt ?? 0) + VOTE_QUIET_MS;
+}
+
+/** Earliest moment the voting phase needs a tick: next bot slot, early close, or the deadline. */
+export function nextVotingEventAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'aiBusy'>): number {
+  let t = match.phaseEndsAt;
+  for (const e of match.botVotePlan ?? []) t = Math.min(t, e.at);
+  const early = earlyVoteCloseAt(match, ctx);
+  if (early !== null) t = Math.min(t, early);
+  return t;
+}
+
+/** Scripted fallback votes whose moment has come (bots the LLM did not answer for, or AI off). */
+function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
+  const plan = match.botVotePlan;
+  if (!plan?.length) return false;
+  const due = plan.filter((e) => e.at <= now);
+  if (!due.length) return false;
+  match.botVotePlan = plan.filter((e) => e.at > now);
+  const chatSignals = extractChatVoteSignals(ctx.chatMessages, match.players);
+  const scripted = computeSmartBotDayVotes(
+    match.players,
+    match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
+    null,
+    chatSignals
+  );
+  let changed = false;
+  for (const e of due) {
+    const bot = match.players.find((p) => p.id === e.botId);
+    if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
+    const pick = scripted.find((v) => v.voterId === e.botId);
+    if (!pick) continue;
+    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, pick.targetId);
+    changed = true;
+  }
+  if (changed) {
+    match.voteTalkAt = now;
+    syncVotesMap(match, ctx);
+  }
   return true;
 }
 
@@ -1382,20 +1477,11 @@ export function tickOnlineMatchIfDue(
     }
   }
 
-  if (match.phase === 'day_voting' && now < match.phaseEndsAt) {
-    const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
-    const votedSet = new Set(
-      match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId)
-    );
-    if (
-      connectedLivingHumans.length > 0 &&
-      connectedLivingHumans.every((h) => votedSet.has(h.id)) &&
-      !ctx.aiBusy?.() &&
-      match.phaseEndsAt > now + 1500
-    ) {
-      match.phaseEndsAt = now + 1500;
-      return { changed: true };
-    }
+  if (match.phase === 'day_voting') {
+    const castNow = castDueBotVotes(match, ctx, now);
+    const early = earlyVoteCloseAt(match, ctx);
+    if (early !== null && now >= early && now < match.phaseEndsAt) match.phaseEndsAt = now; // falls through to the dusk resolution below
+    if (castNow && now < match.phaseEndsAt) return { changed: true };
   }
 
   if (now < match.phaseEndsAt) {
@@ -1710,18 +1796,16 @@ export function applyOnlineDayVote(
   match.dayVotes = castSingleDayVote(match.dayVotes, voterId, targetId || null);
   syncVotesMap(match, ctx);
 
-  const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
-  const votedSet = new Set(
-    match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId)
-  );
-  const allConnectedVoted =
-    connectedLivingHumans.length > 0 &&
-    connectedLivingHumans.every((h) => votedSet.has(h.id));
-  const baseEndsAt = match.dayVotingBaseEndsAt ?? match.phaseEndsAt;
-  if (allConnectedVoted) {
-    match.phaseEndsAt = Math.min(baseEndsAt, now + 1500);
-  } else {
-    match.phaseEndsAt = Math.max(match.phaseEndsAt, baseEndsAt);
+  // With bots at the table the vote does NOT close the moment the last human voted: bots still decide and people may still persuade
+  // (see earlyVoteCloseAt, applied by the tick). An all-human table keeps the quick close.
+  match.voteTalkAt = now;
+  if (!match.players.some((p) => p.isBot && p.isAlive)) {
+    const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
+    const votedSet = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
+    const allConnectedVoted = connectedLivingHumans.length > 0 && connectedLivingHumans.every((h) => votedSet.has(h.id));
+    const baseEndsAt = match.dayVotingBaseEndsAt ?? match.phaseEndsAt;
+    if (allConnectedVoted) match.phaseEndsAt = Math.min(baseEndsAt, now + 1500);
+    else match.phaseEndsAt = Math.max(match.phaseEndsAt, baseEndsAt);
   }
 
   return { ok: true, votes: { ...ctx.votes } };

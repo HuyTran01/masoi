@@ -2,7 +2,9 @@
 // the prompt, calls the LLM and validates the answer. Every function degrades to null so Solo keeps its rule-based bots.
 import {
   buildBaseView,
+  buildPublicFacts,
   packFor,
+  type PublicFacts,
   toViewChat,
   type BotAiDecision,
   type BotAiStep,
@@ -71,8 +73,13 @@ export interface SoloViewInput {
   votes?: Array<{ voterId: string; targetId: string }>;
   /** This bot's own secret night actions (see buildNightMemory). */
   mem?: string[];
-  /** Vote only: the bot's current vote, to let it change its mind after more talk. */
-  revote?: { current: string };
+  /** Vote only: the bot's current vote, to let it change its mind after more talk (temper = how easily this bot is swayed). */
+  revote?: BotAiView['revote'];
+  /** Chat only: this bot starts a pointed question to another living player. */
+  grill?: BotAiView['grill'];
+  /** Phase + start of the current day, for the public facts block (table-talk counts). */
+  phase?: PublicFacts['phase'];
+  since?: number;
   /** Chat only: a player just threw a prop at this bot. */
   hitBy?: BotAiView['hitBy'];
   /** Chat only: this bot leads the lynch vote and must defend itself. */
@@ -102,6 +109,8 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (kind !== 'night' && i.mem?.length) view.mem = i.mem;
   if (kind === 'vote' && i.revote) view.revote = i.revote;
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
+  if (kind === 'chat' && i.grill) view.grill = i.grill;
+  if (kind !== 'night') view.facts = soloFacts(i);
   if (kind === 'chat' && i.defend) view.defend = i.defend;
   return view;
 }
@@ -125,4 +134,20 @@ export function nightDecisionToActions(d: BotAiDecision): Partial<NightActions> 
     case 'witch':
       return { witchHealTargetId: d.heal ?? undefined, witchPoisonTargetId: d.poison ?? undefined };
   }
+}
+
+/** Public facts from the Solo brain's PUBLIC memory (dawn deaths, dusk vote records) plus table-talk counts. Never a role. */
+export function soloFacts(i: Pick<SoloViewInput, 'players' | 'messages' | 'brain' | 'phase' | 'since'>): PublicFacts {
+  const b = i.brain;
+  const deaths: PublicFacts['deaths'] = [];
+  for (const d of b?.dawnDeathHistory ?? []) for (const id of d.victimIds) deaths.push({ id, round: d.round, how: 'night' });
+  for (const r of b?.voteHistory ?? []) if (r.lynchedId) deaths.push({ id: r.lynchedId, round: r.round, how: 'lynch' });
+  return buildPublicFacts({
+    players: i.players,
+    phase: i.phase,
+    deaths,
+    rounds: (b?.voteHistory ?? []).map((r) => ({ round: r.round, votes: r.votes.map((v) => ({ voter: v.voterId, target: v.targetId })), lynched: r.lynchedId })),
+    chat: i.messages,
+    since: i.since ?? 0,
+  });
 }
