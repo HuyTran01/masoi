@@ -4241,7 +4241,6 @@ export default function App() {
             round,
             votes: playerTargetVotes,
             lynchedId: null,
-            lynchedRoleId: null,
           });
         }
         const tieAnnouncement = enrichDuskAnnouncementVotes(
@@ -4339,7 +4338,6 @@ export default function App() {
           round,
           votes: playerTargetVotes,
           lynchedId: victim.id,
-          lynchedRoleId: victim.roleId,
           mayorTransferredToId: mayorCheck.transferredToName ? mayorCheck.nextMayorId : null,
         });
       }

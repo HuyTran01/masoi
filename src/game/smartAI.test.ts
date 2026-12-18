@@ -571,9 +571,7 @@ test('[SmartAI #9] Round outcome tracking, Wolf Pup bussing, Gallows Defense, Wo
       { voterId: 'u1', targetId: 'se' },
     ],
     lynchedId: 'hu',
-    lynchedRoleId: 'hunter',
   });
-  assert.ok(brain.publicSuspicion.v1 > 0, 'Pushing a mislynched Villager raises suspicion');
   const hunterShot = pickSmartBotHunterTarget(
     players.map((p) => (p.id === 'hu' ? { ...p, isAlive: false } : p)),
     { ...players[3], isAlive: false },
@@ -750,7 +748,6 @@ test('[Wave 2] Human-like AI chat: seat targeting (#N, số N), reason queries, 
       { voterId: 'b1', targetId: 'b4' },
     ],
     lynchedId: 'b5',
-    lynchedRoleId: 'villager',
   });
   brain.dawnDeathHistory.push({ round: 2, victimIds: ['b5'] });
   adjustPublicSuspicion(brain, 'u1', 35);
@@ -901,4 +898,30 @@ test('[AI Fixer] chat parsing: negated wolf, help vs accuse, no role-detector, w
   // L-3: "anh" is not a self-claim
   const anh = run('anh là phù thủy');
   assert.ok(!anh.brain.publicClaims.some((c) => c.speakerId === 'u1'));
+});
+
+test('Solo bot brain never learns the role of a lynched player (public info only)', () => {
+  const players = makeRoster([
+    ['u1', 'Bạn', 'villager'],
+    ['b1', 'Minh Hoàng', 'werewolf'],
+    ['b2', 'Thảo My', 'seer'],
+    ['b3', 'Tuấn Kiệt', 'villager'],
+  ]);
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(5));
+  recordRoundPublicOutcome(brain, {
+    round: 1,
+    votes: [{ voterId: 'b3', targetId: 'b1' }, { voterId: 'u1', targetId: 'b1' }],
+    lynchedId: 'b1',
+  });
+  assert.equal('revealedRoles' in brain, false);
+  assert.equal(JSON.stringify(brain.voteHistory).includes('RoleId'), false);
+  assert.equal(JSON.stringify(brain.voteHistory).includes('werewolf'), false);
+  // A lynch of a wolf and of a villager must leave identical suspicion on the voters (no role-dependent update).
+  const mk = (role: 'werewolf' | 'villager') => {
+    const ps = makeRoster([['u1', 'Bạn', 'villager'], ['x', 'X', role], ['b3', 'Tuấn Kiệt', 'villager'], ['b2', 'Thảo My', 'seer']]);
+    const b = createAIMatchBrain(ps, 'classic_deduction', 'u1', makeSeededRng(9));
+    recordRoundPublicOutcome(b, { round: 1, votes: [{ voterId: 'b3', targetId: 'x' }, { voterId: 'b2', targetId: 'u1' }], lynchedId: 'x' });
+    return JSON.stringify(b.publicSuspicion);
+  };
+  assert.equal(mk('werewolf'), mk('villager'));
 });

@@ -134,7 +134,6 @@ export interface RoundVoteSnapshot {
   round: number;
   votes: VoteRecord[];
   lynchedId: string | null;
-  lynchedRoleId?: RoleId | null;
 }
 
 export interface WolfBluffPlan {
@@ -155,7 +154,6 @@ export interface AIMatchBrain {
   voteHistory: RoundVoteSnapshot[];
   publicSuspicion: Record<string, number>; // -100..+100
   spokenCounts: Record<string, number>;
-  revealedRoles: Record<string, RoleId>;
   dawnDeathHistory: Array<{ round: number; victimIds: string[] }>;
   lastDawnPeaceful: boolean;
   lastMayorTransferredToId: string | null;
@@ -219,7 +217,6 @@ export interface RoundPublicOutcomeInput {
   dawnDeaths?: string[];
   votes?: VoteRecord[];
   lynchedId?: string | null;
-  lynchedRoleId?: RoleId | null;
   mayorTransferredToId?: string | null;
 }
 
@@ -459,7 +456,6 @@ export function createAIMatchBrain(
     voteHistory: [],
     publicSuspicion,
     spokenCounts,
-    revealedRoles: {},
     dawnDeathHistory: [],
     lastDawnPeaceful: false,
     lastMayorTransferredToId: null,
@@ -578,44 +574,9 @@ export function recordRoundPublicOutcome(
       round: outcome.round,
       votes: cleanVotes,
       lynchedId: outcome.lynchedId ?? null,
-      lynchedRoleId: outcome.lynchedRoleId ?? null,
     });
 
-    if (outcome.lynchedId && outcome.lynchedRoleId) {
-      brain.revealedRoles[outcome.lynchedId] = outcome.lynchedRoleId;
-      const lynchedWasWolf = isBitingWolf(outcome.lynchedRoleId);
-      const lynchedWasVillager = ROLES[outcome.lynchedRoleId].faction === 'villager';
-
-      for (const v of cleanVotes) {
-        if (v.voterId === outcome.lynchedId) continue;
-        if (lynchedWasWolf) {
-          if (v.targetId === outcome.lynchedId) {
-            adjustPublicSuspicion(brain, v.voterId, -18);
-          } else {
-            adjustPublicSuspicion(brain, v.voterId, 10);
-          }
-        } else if (lynchedWasVillager) {
-          if (v.targetId === outcome.lynchedId) {
-            adjustPublicSuspicion(brain, v.voterId, 12);
-          }
-        }
-      }
-
-      // Cross-check public Seer claims against the revealed lynch role
-      for (const claim of brain.publicClaims) {
-        if (claim.claimedRole !== 'seer') continue;
-        if (claim.targetId === outcome.lynchedId && claim.checkResult) {
-          const claimMatched =
-            (claim.checkResult === 'wolf' && lynchedWasWolf) ||
-            (claim.checkResult === 'good' && !lynchedWasWolf);
-          adjustPublicSuspicion(brain, claim.speakerId, claimMatched ? -28 : 55);
-        }
-        // If the lynched player was the real Seer, any OTHER Seer claimer is exposed!
-        if (outcome.lynchedRoleId === 'seer' && claim.speakerId !== outcome.lynchedId) {
-          adjustPublicSuspicion(brain, claim.speakerId, 60);
-        }
-      }
-    }
+    // Roles of the dead are never shown to players, so bots must not learn the lynched role here (public info only).
   }
 }
 
@@ -648,9 +609,7 @@ export function suggestWolfPackTargets(
 
   const seerClaimers = getLivingSeerClaimers(brain, players);
   const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
-  const guardDead = Object.values(brain.revealedRoles).includes('bodyguard');
   const guardDodgeActive =
-    !guardDead &&
     rng() < (brain.activeStoryline === 'silent_night_paranoia' ? 0.45 : 0.28);
 
   const publicPowerClaimMap = new Map<string, RoleId>();
@@ -1830,9 +1789,6 @@ export function generateScheduledDiscussionBeats(
         validTargets.find((p) => {
           const v = prevSnapshot.votes.find((rec) => rec.voterId === p.id);
           if (!v) return false;
-          if (prevSnapshot.lynchedRoleId && isBitingWolf(prevSnapshot.lynchedRoleId)) {
-            return v.targetId !== prevSnapshot.lynchedId;
-          }
           return Boolean(prevSnapshot.lynchedId && v.targetId === prevSnapshot.lynchedId);
         }) || validTargets[0];
 
