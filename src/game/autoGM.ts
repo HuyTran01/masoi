@@ -2137,30 +2137,22 @@ export function determineEndOfNightCinematic(params: {
       };
     }
 
-    const fallbackWolf = beforePlayers.find(
-      (p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
-    );
+    // No recorded cause: never guess a killer (the first living wolf is not necessarily the one who bit), stay neutral.
     return {
       mode: 'victim_death',
-      revealKiller: Boolean(fallbackWolf),
+      revealKiller: false,
       victimId: beforeHuman.id,
       victimName: beforeHuman.name,
-      causeType: fallbackWolf ? 'werewolf' : 'unknown',
-      killerId: fallbackWolf?.id ?? null,
-      killerName: fallbackWolf?.name ?? null,
-      killerRoleId: fallbackWolf?.roleId ?? null,
+      causeType: 'unknown',
+      killerId: null,
+      killerName: null,
+      killerRoleId: null,
       linkedLoverId: null,
       linkedLoverName: null,
-      reasonText:
-        fallbackWolf
-          ? tr(lang, {
-              vi: `🐺 Ma Sói ${fallbackWolf.name} đã tấn công bạn trong màn đêm!`,
-              en: `🐺 Werewolf ${fallbackWolf.name} attacked you during the night!`,
-            })
-          : tr(lang, {
-              vi: 'Màn đêm đã cướp đi sinh mạng của bạn trước khi bình minh ló rạng.',
-              en: 'The dark night claimed your life before dawn could break.',
-            }),
+      reasonText: tr(lang, {
+        vi: 'Màn đêm đã cướp đi sinh mạng của bạn trước khi bình minh ló rạng.',
+        en: 'The dark night claimed your life before dawn could break.',
+      }),
     };
   }
 

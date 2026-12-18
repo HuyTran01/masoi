@@ -1753,3 +1753,21 @@ test('[RolePool] random deal stays inside the chosen pool', () => {
   assert.equal(sanitizeRolePool(Object.keys(ROLES)), undefined);
   assert.equal(sanitizeRolePool('x'), undefined);
 });
+
+test('End-of-night cinematic fallback for a dead human never names a guessed wolf', () => {
+  const mk = (id: string, name: string, roleId: RoleId, isAlive = true) => ({ id, name, avatar: 'x', roleId, isAlive } as Player);
+  const before = [mk('h', 'Hiền', 'villager'), mk('w1', 'Sói Một', 'werewolf'), mk('w2', 'Sói Hai', 'werewolf')];
+  const after = before.map((p) => (p.id === 'h' ? { ...p, isAlive: false } : p));
+  const c = determineEndOfNightCinematic({
+    beforeHuman: before[0],
+    beforePlayers: before,
+    afterPlayers: after,
+    nightResult: { killedPlayerIds: ['h'], savedPlayerIds: [], summary: [] },
+    lang: 'vi',
+  });
+  assert.ok(c);
+  assert.equal(c!.killerId, null);
+  assert.equal(c!.killerName, null);
+  assert.equal(c!.revealKiller, false);
+  assert.ok(!c!.reasonText.includes('Sói Một') && !c!.reasonText.includes('Sói Hai'));
+});
