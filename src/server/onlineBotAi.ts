@@ -99,7 +99,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const ask = (view: BotAiView) =>
       void ai.decide(view, 'online', `${code}:${match.matchId}`).then((d) => {
         if (!d || d.kind !== 'night') return;
-        const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiNightDecision(m, bridge, expect, d));
+        // Silent: a version bump mid-step would tell HTTP pollers exactly when a night bot decided.
+        const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiNightDecision(m, bridge, expect, d), { silent: true });
         if (changed) o.onChange(code, {}); // hidden from clients; only marks the snapshot dirty
         else ai.noteFallback('online', 'night', 'đã qua bước này / không hợp lệ');
       });

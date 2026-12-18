@@ -262,13 +262,18 @@ export class RealtimeRoomManager {
   }
 
   /** Live room + match + bridge for async bot-AI results; fn returns true when it changed something. */
-  withLive(rawCode: string, fn: (room: RealtimeRoomState, match: OnlineMatchState, bridge: MatchRoomBridge) => boolean): boolean {
+  /** silent = apply the change without bumping version/updatedAt (hidden night picks must not show up in HTTP polling). */
+  withLive(
+    rawCode: string,
+    fn: (room: RealtimeRoomState, match: OnlineMatchState, bridge: MatchRoomBridge) => boolean,
+    opts?: { silent?: boolean }
+  ): boolean {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     const match = this.matchStates.get(code);
     if (!room || !match) return false;
     const changed = fn(room, match, this.createBridge(room));
-    if (changed) this.touchRoom(room);
+    if (changed && !opts?.silent) this.touchRoom(room);
     return changed;
   }
 

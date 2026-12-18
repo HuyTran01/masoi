@@ -749,3 +749,17 @@ test('startMatch clears the previous match chat (public and ghost)', () => {
   assert.equal(mgr.startMatch('CLR-1', 'u0', { now: 2e12 }).ok, true);
   for (const id of ['u1', 'u3']) assert.deepEqual(mgr.getSanitizedRoomForUser('CLR-1', id)!.chatMessages, []);
 });
+
+test('withLive({silent:true}) applies a change without bumping room version/updatedAt', () => {
+  const mgr = new RealtimeRoomManager();
+  for (let i = 0; i < 4; i++) mgr.createOrJoinRoom('SIL-1', { id: `u${i}`, name: `N${i}`, avatar: 'x', elo: 1 }, i === 0 ? { villageSize: 4 } : undefined);
+  assert.equal(mgr.startMatch('SIL-1', 'u0', { now: 1e12 }).ok, true);
+  const v0 = mgr.getRoom('SIL-1')!.version;
+  const u0 = mgr.getRoom('SIL-1')!.updatedAt;
+  assert.equal(mgr.withLive('SIL-1', (_r, m) => { m.nightActions.seerTargetId = 'u1'; return true; }, { silent: true }), true);
+  assert.equal(mgr.getRoom('SIL-1')!.version, v0);
+  assert.equal(mgr.getRoom('SIL-1')!.updatedAt, u0);
+  assert.equal(mgr.getMatchState('SIL-1')!.nightActions.seerTargetId, 'u1', 'the change itself is kept');
+  mgr.withLive('SIL-1', () => true);
+  assert.equal(mgr.getRoom('SIL-1')!.version, (v0 ?? 0) + 1, 'default behaviour unchanged');
+});
