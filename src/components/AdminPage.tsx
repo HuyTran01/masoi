@@ -44,6 +44,8 @@ interface TestResult {
   provider?: string;
   model?: string;
   sample?: string;
+  tin?: number;
+  tout?: number;
   error?: string;
 }
 const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
@@ -537,7 +539,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${test.ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />
                     {test.ok
-                      ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${test.ms}ms · “${test.sample}”`
+                      ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${((test.ms ?? 0) / 1000).toFixed(1)}s · ${test.tin ?? 0}/${test.tout ?? 0} tok · “${test.sample}”`
                       : `Lỗi · ${test.error}`}
                   </span>
                 )}

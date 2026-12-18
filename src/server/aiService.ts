@@ -231,6 +231,12 @@ function pickText(res: any): { text: string; tin: number; tout: number; cut: boo
   return { text, tin: Number(u.prompt_tokens) || 0, tout: Number(u.completion_tokens) || 0, cut: fin === 'length' || fin === 'max_tokens' };
 }
 
+/** Drops reasoning blocks some models inline in content: closed <think>…</think>, or an unclosed one (cut mid-thought). */
+export const stripThink = (t: string): string => t.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '').trim();
+
+/** Extra completion budget for OpenAI-compatible endpoints so thinking models can finish; non-thinking models stop early and don't use it. */
+export const THINK_HEADROOM = 2048;
+
 /** Short reason for an HTTP error from an OpenAI-style endpoint (never echoes the key). */
 function httpReason(status: number, body: string): string {
   let detail = '';
@@ -277,6 +283,8 @@ export interface AiProbeResult {
   model: string;
   ms: number;
   sample: string;
+  tin: number;
+  tout: number;
 }
 
 /** Fixed, role-free scene used by the admin "Thử" button: the exact chat path a bot uses. */
@@ -390,7 +398,7 @@ export function createAiService(o: {
           r = await f(`${c.baseUrl}/chat/completions`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
-            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature, stream: false }),
+            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens + THINK_HEADROOM, temperature, stream: false }),
           });
         } catch {
           throw new AiCallError(`Không kết nối được tới ${new URL(c.baseUrl).host}`);
@@ -410,18 +418,20 @@ export function createAiService(o: {
       res = await withTimeout(doFetch(), c.timeoutMs);
     }
     const out = pickText(res);
-    if (c.provider === 'openai' && !out.text && out.cut) {
-      throw new AiCallError('Model chạy hết max_tokens mà chưa trả chữ nào (thường là model suy luận/reasoning). Chọn model không-reasoning.');
-    }
-    if (c.provider === 'openai' && !out.text) {
-      throw new AiCallError('Endpoint không phải API LLM chuẩn OpenAI (thiếu choices[0].message.content)');
-    }
+    out.text = stripThink(out.text);
+    // Count tokens even when the reply is unusable: a thinking model that ran out still cost them
     if (out.tin > 0 || out.tout > 0) {
       if (o.source.reportTokens) o.source.reportTokens({ in: out.tin, out: out.tout });
       else {
         pendingTokens.in += out.tin;
         pendingTokens.out += out.tout;
       }
+    }
+    if (c.provider === 'openai' && !out.text && out.cut) {
+      throw new AiCallError('Model chạy hết max_tokens mà chưa trả chữ nào (thường là model suy luận/reasoning). Chọn model không-reasoning hoặc model nghĩ ngắn hơn.');
+    }
+    if (c.provider === 'openai' && !out.text) {
+      throw new AiCallError('Endpoint không phải API LLM chuẩn OpenAI (thiếu choices[0].message.content)');
     }
     return out;
   }
@@ -467,7 +477,7 @@ export function createAiService(o: {
         if (!d || d.kind !== 'chat' || !d.vi) {
           throw new AiCallError(`Model trả lời không đúng JSON bot cần: "${r.text.replace(/\s+/g, ' ').slice(0, 80)}"`);
         }
-        return { provider: c.provider, model: c.model, ms: now() - t0, sample: d.vi };
+        return { provider: c.provider, model: c.model, ms: now() - t0, sample: d.vi, tin: r.tin, tout: r.tout };
       } catch (err) {
         throw new AiCallError(reasonOf(err, c.apiKey));
       }

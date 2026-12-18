@@ -13,7 +13,8 @@ import type { AIMatchBrain } from './smartAI.ts';
 import type { ChatMessage, Language, NightActions, Player } from '../types/game.ts';
 
 const STATUS_TTL_MS = 15_000;
-const CALL_TIMEOUT_MS = 9_000;
+// Just above the server-side cap (timeoutMs max 15 s): aborting earlier wastes a call a thinking model already paid for.
+const CALL_TIMEOUT_MS = 16_000;
 let status = { at: 0, on: false };
 let inflight: Promise<boolean> | null = null;
 

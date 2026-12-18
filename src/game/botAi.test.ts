@@ -1002,3 +1002,36 @@ test('online: a prop thrown right after a cold start (AI config not loaded yet) 
   assert.ok(call, 'after warm-up the bot is asked to react to the egg');
   assert.equal(call!.view.self.id, target);
 });
+
+test('openai provider gets thinking headroom, Workers AI keeps the exact budget; <think> is stripped; tokens counted', async () => {
+  const bodies: any[] = [];
+  const tokens: { in: number; out: number }[] = [];
+  const reply = (content: string, fin = 'stop') =>
+    new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content }, finish_reason: fin }], usage: { prompt_tokens: 100, completion_tokens: 50 } }), { status: 200 });
+  let content = '<think>hmm, nghĩ đã</think>{"vi":"Chào cả làng!"}';
+  let fin = 'stop';
+  const source = { claim: async () => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled: true }, granted: 5 }), reportError() {}, reportTokens: (t: { in: number; out: number }) => void tokens.push(t) };
+  const svc = createAiService({
+    source,
+    fetchImpl: (async (_u: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return reply(content, fin);
+    }) as unknown as typeof fetch,
+    runWorkersAi: async (_m: string, input: any) => {
+      bodies.push({ ws: input.max_tokens });
+      return { response: '{"vi":"Chào!"}' };
+    },
+  });
+  const oa = { ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'openai' as const, baseUrl: 'http://localhost:1/v1', model: 'cheap', apiKey: 'k' };
+  const r = await svc.probe(oa);
+  assert.equal(r.sample, 'Chào cả làng!');
+  assert.deepEqual([r.tin, r.tout], [100, 50]);
+  await svc.probe({ ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'workers_ai' });
+  assert.equal(bodies[0].max_tokens - bodies[1].ws, 2048, 'openai = Workers AI budget + thinking headroom; Workers AI keeps the free-tier-safe budget');
+  // thinking ran out mid-<think>: still the clear max_tokens error, and tokens were still counted
+  content = '<think>nghĩ mãi không xong';
+  fin = 'length';
+  tokens.length = 0;
+  await assert.rejects(svc.probe(oa), /max_tokens/);
+  assert.deepEqual(tokens, [{ in: 100, out: 50 }]);
+});
