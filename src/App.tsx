@@ -2461,6 +2461,16 @@ export default function App() {
       return;
     }
     const summaryText = formatNotebookShareSummary(notebook, players, lang);
+    // Night: the main room is closed for everyone; only a living wolf may share, and only into the pack channel.
+    const nightWolf = phase === 'night' && canSeeWolfChat(me);
+    if (phase === 'night' && !nightWolf) {
+      setEventBanner(
+        lang === 'vi'
+          ? '🌙 Ban đêm không thể chia sẻ vào chat công khai.'
+          : '🌙 You cannot share to public chat at night.'
+      );
+      return;
+    }
     const nextMsg: ChatMessage = {
       id: `nb_share_${Date.now()}`,
       senderId: me.id,
@@ -2468,10 +2478,13 @@ export default function App() {
       text: summaryText,
       timestamp: Date.now(),
       isGhost: false,
+      ...(nightWolf ? { isWolf: true } : {}),
     };
     setMessages((prev) => [...prev, nextMsg]);
     if (gameMode === 'online') {
       realtimeClient.sendChat(roomId, nextMsg);
+    } else if (nightWolf) {
+      triggerWolfPackReplies(summaryText);
     } else {
       triggerSmartBotRepliesToHuman(summaryText);
     }
@@ -2483,6 +2496,8 @@ export default function App() {
     setIsNotebookOpen(false);
     setActiveDrawer('chat');
   }, [
+    phase,
+    triggerWolfPackReplies,
     notebook,
     players,
     lang,
