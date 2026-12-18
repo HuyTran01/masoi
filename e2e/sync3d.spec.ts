@@ -26,11 +26,16 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
       await p.getByTestId('role-card-enter-match-btn').click();
     }
 
-    // Living non-wolf players sleep at night: the HUD mic button stays disabled; living wolves keep private Wolf Pack voice.
-    const hudMic = host.getByTestId('hud-mic-toggle-btn');
-    if ((await hudMic.getAttribute('data-voice-channel')) !== 'wolf') {
-      await expect(hudMic).toBeDisabled({ timeout: 10_000 });
-    }
+    // Mic rules by phase and role: at night a sleeping non-wolf has no mic at all (blindfold hides the dock) or a disabled one,
+    // a wolf keeps the private 'wolf' channel; by day nobody is locked. Night 1 can end within seconds, so decide from ONE
+    // page evaluation (separate awaits race with the phase change).
+    await expect(host.locator('[data-testid="night-blindfold-overlay"], [data-testid="hud-mic-toggle-btn"]').first()).toBeAttached({ timeout: 15_000 });
+    const snap = await host.evaluate(() => {
+      const mic = document.querySelector('[data-testid="hud-mic-toggle-btn"]') as HTMLButtonElement | null;
+      return { night: /Đêm \d+/.test(document.body.innerText), channel: mic?.dataset.voiceChannel, disabled: mic?.disabled, hasMic: !!mic };
+    });
+    if (snap.night && snap.hasMic) expect(snap.disabled).toBe(snap.channel !== 'wolf');
+    if (!snap.night && snap.hasMic) expect(snap.disabled).toBe(false);
 
     // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
     const guestId = await guest.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
