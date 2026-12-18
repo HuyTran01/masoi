@@ -837,6 +837,23 @@ test('Thử on a reasoning model (empty content, finish_reason length) names the
   );
 });
 
+test('openai provider sends stream:false and reports SSE replies as a stream problem', async () => {
+  let body: any;
+  const sse = 'data: {"object":"chat.completion.chunk","choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n';
+  const svc = createAiService({
+    source: { claim: async () => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled: true }, granted: 5 }), reportError() {} },
+    fetchImpl: (async (_u: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as unknown as typeof fetch,
+  });
+  await assert.rejects(
+    svc.probe({ ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'openai', baseUrl: 'http://localhost:1/v1', model: 'm', apiKey: 'k' }),
+    /stream.*stream:false/
+  );
+  assert.strictEqual(body.stream, false);
+});
+
 test('a burst of concurrent bot calls larger than one claim chunk is NOT mistaken for an exhausted daily budget', async () => {
   const { svc } = service({}, async () => ({ response: '{"target":"P2"}' }), 1000);
   const ps = roster('villager');

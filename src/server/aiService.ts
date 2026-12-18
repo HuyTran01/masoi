@@ -390,14 +390,19 @@ export function createAiService(o: {
           r = await f(`${c.baseUrl}/chat/completions`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
-            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature }),
+            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens, temperature, stream: false }),
           });
         } catch {
           throw new AiCallError(`Không kết nối được tới ${new URL(c.baseUrl).host}`);
         }
         if (!r.ok) throw new AiCallError(httpReason(r.status, await r.text().catch(() => '')));
+        const raw = await r.text().catch(() => '');
+        // Some gateways (e.g. 9router) ignore stream:false and answer with SSE
+        if ((r.headers?.get?.('content-type') ?? '').includes('text/event-stream') || raw.trimStart().startsWith('data:')) {
+          throw new AiCallError('Endpoint trả về dạng stream (SSE) dù đã yêu cầu stream:false; endpoint này không hỗ trợ tắt stream');
+        }
         try {
-          return await r.json();
+          return JSON.parse(raw);
         } catch {
           throw new AiCallError('Endpoint không phải API LLM (phản hồi không phải JSON)');
         }
