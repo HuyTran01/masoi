@@ -847,7 +847,11 @@ test('[Zero-Leak Night Kill Short Film & Dawn Hunter] End-of-night cinematic act
   assert.equal(victimWolfCinematic?.causeType, 'werewolf');
   assert.equal(victimWolfCinematic?.killerId, 'u_wolf');
   assert.equal(victimWolfCinematic?.killerName, 'Sói Đầu Đàn');
-  assert.ok(victimWolfCinematic?.reasonText.includes('Sói Đầu Đàn'));
+  // The notice names the whole living pack, not just the model wolf.
+  const packNames = baseRoster.filter((p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')).map((p) => p.name);
+  assert.ok(packNames.length >= 1);
+  assert.ok(victimWolfCinematic?.reasonText.includes('bầy Sói'));
+  for (const n of packNames) assert.ok(victimWolfCinematic?.reasonText.includes(n), `pack member ${n} must be named`);
 
   // 7b. Human Werewolf goes hunting & gets poisoned by Witch -> Immediately learns Witch poisoned them!
   const wolfPoisoned = resolveNightActions(baseRoster, {
@@ -1776,4 +1780,25 @@ test('End-of-night cinematic fallback for a dead human never names a guessed wol
 test('Role list "Tổng Sói" counts wolf-faction seats of the public deck only', () => {
   assert.equal(countWolfSeats(['werewolf', 'werewolf', 'wolf_pup', 'seer', 'villager', 'tanner']), 3);
   assert.equal(countWolfSeats(['seer', 'villager']), 0);
+});
+
+test('Wolf-kill death notice lists every living wolf of the pack (vi + en)', () => {
+  const mk = (id: string, name: string, roleId: RoleId) => ({ id, name, avatar: 'x', roleId, isAlive: true } as Player);
+  const before = [mk('h', 'Hiền', 'villager'), mk('w1', 'Sói Một', 'werewolf'), mk('w2', 'Sói Hai', 'wolf_pup'), mk('v', 'Dân', 'seer')];
+  const after = before.map((p) => (p.id === 'h' ? { ...p, isAlive: false } : p));
+  for (const lang of ['vi', 'en'] as const) {
+    const c = determineEndOfNightCinematic({
+      beforeHuman: before[0],
+      beforePlayers: before,
+      afterPlayers: after,
+      nightResult: {
+        killedPlayerIds: ['h'], savedPlayerIds: [], summary: [],
+        killedDetails: [{ playerId: 'h', causeType: 'werewolf', killerId: 'w1', killerName: 'Sói Một', killerRoleId: 'werewolf', logicExplanation: 'x' }],
+      } as any,
+      lang,
+    });
+    assert.ok(c);
+    assert.ok(c!.reasonText.includes('Sói Một') && c!.reasonText.includes('Sói Hai'), c!.reasonText);
+    assert.ok(!c!.reasonText.includes('Dân'));
+  }
 });

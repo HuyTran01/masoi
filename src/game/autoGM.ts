@@ -2089,10 +2089,15 @@ export function determineEndOfNightCinematic(params: {
             ? `🎯 Thợ Săn ${killerName || ''} tử trận đêm qua và đã bóp cò bắn kéo bạn theo!`
             : `🎯 Hunter ${killerName || ''} fell last night and fired a dying revenge shot at you!`;
       } else if (causeType === 'werewolf') {
+        // The pack bites as one and the victim is now a ghost who sees everything: name the whole pack, never a single wolf.
+        const pack = beforePlayers
+          .filter((p) => p.isAlive && p.id !== beforeHuman.id && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'))
+          .map((p) => p.name);
+        const names = pack.length > 0 ? pack.join(', ') : killerName || '';
         reasonText =
           lang === 'vi'
-            ? `🐺 Ma Sói ${killerName || ''} cùng bầy Sói đã tấn công cắn chết bạn trong màn đêm!`
-            : `🐺 Werewolf ${killerName || ''} and the wolf pack hunted you down during the night!`;
+            ? `🐺 Bạn bị bầy Sói (${names}) cắn chết trong màn đêm!`
+            : `🐺 You were killed by the wolf pack (${names}) during the night!`;
       }
 
       return {
