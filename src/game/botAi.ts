@@ -371,25 +371,28 @@ export function pickGrillTarget(
   players: Array<{ id: string; alive: boolean }>,
   facts: PublicFacts,
   exclude: string[] = [],
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  /** Threads already started today: the same person is never questioned the same way twice in a day. */
+  used: Array<{ to: string; why: GrillWhy }> = []
 ): NonNullable<BotAiView['grill']> | null {
-  const ok = (id: string) => id !== self && !exclude.includes(id) && players.some((p) => p.id === id && p.alive);
-  const silent = facts.said.filter((s) => s.n === 0 && ok(s.id) && s.id !== facts.last);
+  const fresh = (id: string, why: GrillWhy) => !used.some((u) => u.to === id && u.why === why);
+  const ok = (id: string, why: GrillWhy = 'silent') => id !== self && !exclude.includes(id) && fresh(id, why) && players.some((p) => p.id === id && p.alive);
+  const silent = facts.said.filter((s) => s.n === 0 && ok(s.id, 'silent') && s.id !== facts.last);
   if (silent.length && rng() < 0.55) return { to: silent[Math.floor(rng() * silent.length)].id, why: 'silent' };
   const lastRound = facts.rounds[facts.rounds.length - 1];
   if (lastRound) {
     const tally = new Map<string, number>();
     for (const v of lastRound.votes) tally.set(v.target, (tally.get(v.target) ?? 0) + 1);
     // odd vote: voted alone for someone nobody else voted for (or the lone abstainer when most people voted)
-    const odd = lastRound.votes.filter((v) => ok(v.voter) && v.target !== ABSTAIN && tally.get(v.target) === 1 && lastRound.votes.length >= 3);
+    const odd = lastRound.votes.filter((v) => ok(v.voter, 'vote') && v.target !== ABSTAIN && tally.get(v.target) === 1 && lastRound.votes.length >= 3);
     if (odd.length && rng() < 0.6) {
       const v = odd[Math.floor(rng() * odd.length)];
       return { to: v.voter, why: 'vote' };
     }
   }
-  const talkers = facts.said.filter((s) => s.n >= 1 && ok(s.id)).sort((a, b) => b.n - a.n);
+  const talkers = facts.said.filter((s) => s.n >= 1 && ok(s.id, 'claim')).sort((a, b) => b.n - a.n);
   if (talkers.length) return { to: talkers[0].id, why: 'claim' };
-  const any = players.filter((p) => ok(p.id));
+  const any = players.filter((p) => ok(p.id, 'silent'));
   return any.length ? { to: any[Math.floor(rng() * any.length)].id, why: 'silent' } : null;
 }
 
@@ -679,7 +682,8 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
         : g.why === 'vote'
         ? `${who} cast an odd vote last round${lastVote && lastVote.target !== ABSTAIN ? ` (${who} voted for ${nm(lastVote.target)}, alone)` : ''}. Ask ${who} why they voted that way.`
         : `Pick ONE specific thing ${who} said in the table talk that looks inconsistent, evasive or too convenient, paraphrase it, and ask ${who} to explain it.`;
-    task = `You decide to cross-examine another player, like a real player testing the table. ${why} Address ${who} by name; it must be ONE pointed question ending with "?". If you are a wolf, pick on a villager, never a packmate. Do not defend yourself and do not answer anyone else.`;
+    const done = g.asked?.length ? ` Questions already asked at the table today (never ask the same thing again, in any wording, and pick a different angle): ${g.asked.map((q) => `"${q}"`).join(' | ')}.` : '';
+    task = `You decide to cross-examine another player, like a real player testing the table. ${why}${done} Address ${who} by name; it must be ONE pointed question ending with "?". If you are a wolf, pick on a villager, never a packmate. Do not defend yourself and do not answer anyone else.`;
   } else if (view.defend) {
     const who = view.defend.by.map(nm).join(', ');
     task = `The table is voting to lynch YOU (${view.defend.votes} vote${view.defend.votes > 1 ? 's' : ''}${who ? ` from ${who}` : ''}). Defend yourself in front of everyone with ONE concrete, believable reason (what you did, what you saw, who is more suspicious and why), addressing the voters by name. Be persuasive, not pleading. If you are a wolf, deflect convincingly but never reveal your pack.`;

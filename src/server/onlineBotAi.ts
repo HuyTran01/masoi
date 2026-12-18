@@ -465,10 +465,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const said = new Map(facts.said.map((x) => [x.id, x.n]));
       const asker = [...bots].sort((a, b) => (said.get(a.id) ?? 0) - (said.get(b.id) ?? 0) + (Math.random() - 0.5))[0];
       const view0 = buildOnlineBotView('chat', room, match, asker);
-      const grill = pickGrillTarget(asker.id, view0.players, facts, view0.pack ?? []);
+      const grill = pickGrillTarget(asker.id, view0.players, facts, view0.pack ?? [], Math.random, g.asked ?? []);
       const target = grill && match.players.find((p) => p.id === grill.to);
       if (!grill || !target) return false;
-      view0.grill = grill;
+      const askedTexts = (g.asked ?? []).map((a) => a.text).filter((t): t is string => Boolean(t));
+      view0.grill = askedTexts.length ? { ...grill, asked: askedTexts.slice(-4) } : grill;
+      (g.asked ??= []).push({ to: grill.to, why: grill.why });
       g.threads++;
       g.calls++;
       grillBusy.add(code);
@@ -485,6 +487,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       .then((q) => {
         if (!q || q.kind !== 'chat' || !q.vi) return done();
         postLine(code, expect, mk('q', asker), q.vi, q.en, false);
+        rooms.withLive(code, (_r, m) => {
+          const ent = m.botGrill?.round === expect.round ? m.botGrill.asked?.[n - 1] : undefined;
+          if (ent) ent.text = q.vi;
+          return false;
+        });
         doAct(code, expect, asker.id, q.act, q.vi);
         if (!target.isBot) return done(); // a human answers for themselves (and bots reply to humans through maybeReply)
         // The questioned bot answers from its own role, a few seconds later.

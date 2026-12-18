@@ -995,6 +995,8 @@ export default function App() {
   const dayKeyRef = useRef('');
   const lastHumanTalkRef = useRef(0);
   const grillBusyRef = useRef(false);
+  // Cross-examination questions started this day (target + kind + text): never the same person the same way twice, never the same question.
+  const grillLogRef = useRef<{ key: string; asked: Array<{ to: string; why: 'silent' | 'vote' | 'claim'; text?: string }> }>({ key: '', asked: [] });
   // Night LLM decisions, requested up front (all bot steps in parallel) so a skipped / fast-forwarded night still uses them.
   const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string> }>({ key: '', calls: new Map(), done: new Map(), settled: new Set() });
   const nightAiWaitedRef = useRef(false);
@@ -2572,14 +2574,21 @@ export default function App() {
       const said = new Map(facts.said.map((x) => [x.id, x.n]));
       const asker = [...bots].sort((a, b) => (said.get(a.id) ?? 0) - (said.get(b.id) ?? 0) + (Math.random() - 0.5))[0];
       const pack = packFor(asker, playersRef.current) ?? [];
-      const grill = pickGrillTarget(asker.id, playersRef.current.map((p) => ({ id: p.id, alive: p.isAlive })), facts, pack);
+      const gk = `${mid}:${grillRound}`;
+      if (grillLogRef.current.key !== gk) grillLogRef.current = { key: gk, asked: [] };
+      const log = grillLogRef.current;
+      const grill = pickGrillTarget(asker.id, playersRef.current.map((p) => ({ id: p.id, alive: p.isAlive })), facts, pack, Math.random, log.asked);
       const target = grill && playersRef.current.find((p) => p.id === grill.to && p.isAlive);
       if (!grill || !target) return;
+      const askedTexts = log.asked.map((a) => a.text).filter((t): t is string => Boolean(t));
+      const entry: { to: string; why: 'silent' | 'vote' | 'claim'; text?: string } = { to: grill.to, why: grill.why };
+      log.asked.push(entry);
       grillBusyRef.current = true;
       try {
-        const q = await askSoloAi(buildSoloView('chat', { ...ctxOf(asker), grill }));
+        const q = await askSoloAi(buildSoloView('chat', { ...ctxOf(asker), grill: askedTexts.length ? { ...grill, asked: askedTexts.slice(-4) } : grill }));
         const qText = q?.kind === 'chat' ? q[c.lang] : undefined;
         if (!qText || stale()) return;
+        entry.text = qText;
         say(asker, qText, q?.kind === 'chat' ? (q.act ?? null) : null, 'q');
         if (!target.isBot) return; // the human answers for themselves
         await new Promise((r) => window.setTimeout(r, 3000 + Math.random() * 3000));

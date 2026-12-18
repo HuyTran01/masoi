@@ -1363,6 +1363,8 @@ test('online: bots question each other (grill thread: question -> answer from th
   const targetPl = m().players.find((p) => p.id === q!.view.grill!.to)!;
   q!.resolve({ kind: 'chat', vi: `${targetPl.name}, sao bạn im lặng vậy?`, en: 'why so quiet?' });
   await settle();
+  assert.equal(m().botGrill!.asked![0].to, targetPl.id, 'the thread (target + kind) is remembered for the day');
+  assert.match(m().botGrill!.asked![0].text ?? '', /im lặng/, 'and so is the question text');
   const qMsg = chats.find((x) => x.senderId === asker);
   assert.ok(qMsg && /\?$/.test(qMsg.text), 'the question is posted at the table');
   if (targetPl.isBot) {
@@ -1534,4 +1536,38 @@ test('R2-4: the Chốt wait per bot is 8 s (a normal vote slot), longer than the
   for (const sec of [15, 25, 45, 120]) for (const sl of planBotVoteSlots(6, sec, true)) assert.ok(sl.castAt - sl.askAt <= CHOT_AI_WAIT_MS && sl.castAt - sl.askAt <= VOTE_AI_WAIT_MAX_MS);
   const long = planBotVoteSlots(6, 120, true);
   assert.equal(long[0].castAt - long[0].askAt, 8000, 'long votes use the full 8 s window');
+});
+
+test('R2-5: pickGrillTarget never repeats the same target with the same kind in a day; the prompt lists the questions already asked', () => {
+  const ps = roster('villager');
+  const pl = ps.map((p) => ({ id: p.id, alive: p.isAlive }));
+  // everyone silent except nobody: only p3 and p4 are silent candidates (others have talked)
+  const facts = buildPublicFacts({ players: ps, chat: ps.filter((p) => p.id !== 'p3' && p.id !== 'p4').map((p, i) => ({ senderId: p.id, timestamp: i + 1 })), since: 0 });
+  const used: Array<{ to: string; why: 'silent' | 'vote' | 'claim' }> = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    const g = pickGrillTarget('p0', pl, facts, [], () => 0, used);
+    if (!g) break;
+    const key = `${g.to}/${g.why}`;
+    assert.ok(!seen.has(key), `repeated ${key}`);
+    seen.add(key);
+    used.push({ to: g.to, why: g.why });
+  }
+  assert.ok(seen.size >= 3, 'several distinct questions are still possible');
+  assert.ok(seen.has('p3/silent') && seen.has('p4/silent'));
+  // a (target, kind) that is used up is skipped even when it would be the first choice
+  assert.notEqual(pickGrillTarget('p0', pl, facts, [], () => 0, [{ to: 'p3', why: 'silent' }])?.to, 'p3');
+  // everything used -> no thread at all (nothing new to ask)
+  const all: Array<{ to: string; why: 'silent' | 'vote' | 'claim' }> = pl.flatMap((x) => (['silent', 'vote', 'claim'] as const).map((why) => ({ to: x.id, why })));
+  assert.equal(pickGrillTarget('p0', pl, facts, [], () => 0, all), null);
+  // prompt: asked list + do-not-repeat order
+  const u = buildBotAiPrompt({ ...buildBaseView('chat', 'vi', 2, ps[0], ps, []), facts, grill: { to: 'p3', why: 'silent', asked: ['Zq3x, bạn nghi ai nhất?', 'Bạn im quá, sao vậy?'] } }).user;
+  assert.match(u, /Questions already asked at the table today \(never ask the same thing again/);
+  assert.match(u, /"Zq3x, bạn nghi ai nhất\?" \| "Bạn im quá, sao vậy\?"/);
+  assert.ok(!/already asked/.test(buildBotAiPrompt({ ...buildBaseView('chat', 'vi', 2, ps[0], ps, []), facts, grill: { to: 'p3', why: 'silent' } }).user));
+  // sanitize keeps a bounded, cleaned list
+  const raw = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: p.isAlive })), chat: [], grill: { to: 'p3', why: 'silent', asked: ['a (Bot) hỏi?', 'b', 'c', 'd', 'e', 'f'] } };
+  const sv = sanitizeBotAiView(raw)!;
+  assert.equal(sv.grill?.asked?.length, 4);
+  assert.ok(!sv.grill?.asked?.some((x) => /\(Bot\)/.test(x)));
 });
