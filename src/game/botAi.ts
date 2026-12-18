@@ -396,6 +396,73 @@ export function revoteLine(speaker: string, target: string | null): { vi: string
     : { vi: `Nghe ${speaker} nói xong mình thấy chưa chắc, mình bỏ phiếu trắng vậy.`, en: `After ${speaker}'s argument I'm not sure anymore, I'll abstain.` };
 }
 
+/** Plain "I vote X" line for a bot that had no vote yet (also the fix for a sentence that says "chuyển" when nothing was switched). */
+export function firstVoteLine(target: string | null): { vi: string; en: string } {
+  return target ? { vi: `Mình vote ${target} nhé.`, en: `I'll vote for ${target}.` } : { vi: 'Mình bỏ phiếu trắng vậy.', en: "I'll abstain." };
+}
+
+const SEAT_RE = /#\d+/g;
+const DEST_RES: Record<'vi' | 'en', RegExp[]> = {
+  vi: [/(?:chuyển|đổi)\s*(?:phiếu|vote)?\s*(?:sang|qua|cho|về)\s+([^.,;!?]+)/i, /(?:bỏ phiếu|vote|bầu)\s+(?:cho\s+)?([^.,;!?]+)/i],
+  en: [/(?:switch(?:ing)?|chang(?:e|ing)|mov(?:e|ing))\s+(?:my\s+vote\s+)?(?:to|over to)\s+([^.,;!?]+)/i, /vot(?:e|ing)\s+(?:for|to)\s+([^.,;!?]+)/i],
+};
+
+/**
+ * Makes a bot's spoken vote sentence agree with the vote that was REALLY cast. A model sometimes names the wrong person
+ * ("chuyển sang #1" while the vote went to someone else), calls a person by seat number, or says "switch" when it had no vote.
+ * Seat numbers are never used for people: bare "#929" is expanded to the display name ("Người Chơi #929").
+ * Returns the sentence unchanged when it is consistent, else the canned line for the real vote.
+ */
+export function voteSayFor(
+  view: Pick<BotAiView, 'players'>,
+  d: { target: string; vi?: string; en?: string },
+  o: { hadVote: boolean; arguer: string }
+): { vi: string; en: string } {
+  const nameOf = (id: string) => plainName(view.players.find((p) => p.id === id)?.name ?? '');
+  const tname = d.target === ABSTAIN ? null : nameOf(d.target);
+  const fb = o.hadVote ? revoteLine(o.arguer || 'mọi người', tname) : firstVoteLine(tname);
+  const tokens = new Map<string, string>(); // "#929" -> player id
+  for (const p of view.players) for (const t of plainName(p.name).match(SEAT_RE) ?? []) tokens.set(t, p.id);
+  const expand = (say: string): string => {
+    let out = say;
+    for (const p of view.players) {
+      const nm = plainName(p.name);
+      const i = nm.indexOf('#');
+      if (i <= 0) continue;
+      const prefix = nm.slice(0, i).trim();
+      const tok = nm.slice(i);
+      out = out.replace(new RegExp(`(?<!${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s?)${tok.replace(/[#]/g, '\\#')}(?!\\d)`, 'g'), nm);
+    }
+    return out;
+  };
+  const resolve = (frag: string): string | null | 'abstain' | 'unknown' => {
+    if (/trắng|abstain|campfire|lửa trại|blank/i.test(frag)) return 'abstain';
+    const f = frag.toLowerCase();
+    const named = view.players.filter((p) => f.includes(plainName(p.name).toLowerCase())).sort((a, b) => plainName(b.name).length - plainName(a.name).length)[0];
+    if (named) return named.id;
+    const seat = frag.match(SEAT_RE);
+    return seat ? (tokens.get(seat[0]) ?? 'unknown') : null; // null = a pronoun like "bạn ấy": nothing to check
+  };
+  const ok = (say: string, lang: 'vi' | 'en'): boolean => {
+    if (!o.hadVote && (lang === 'vi' ? /chuyển|đổi/i : /switch|chang/i).test(say)) return false;
+    for (const t of say.match(SEAT_RE) ?? []) if (!tokens.has(t)) return false; // a seat number that is nobody's name
+    for (const re of DEST_RES[lang]) {
+      const m = re.exec(say);
+      if (!m) continue;
+      const dest = resolve(m[1]);
+      if (dest === null) continue;
+      if (dest === 'unknown') return false;
+      if (dest === 'abstain' ? d.target !== ABSTAIN : dest !== d.target) return false;
+    }
+    return true;
+  };
+  const pick = (lang: 'vi' | 'en'): string => {
+    const say = d[lang] ? expand(d[lang]!) : '';
+    return say && ok(say, lang) ? say : fb[lang];
+  };
+  return { vi: pick('vi'), en: pick('en') };
+}
+
 /** Which bots reconsider after someone argued: named ones first, stubborn ones half the time skip, max `cap`. */
 export function pickRevoters<T extends { id: string }>(voters: T[], named: T[], cap: number, rng: () => number = Math.random): T[] {
   const rest = voters.filter((b) => !named.includes(b) && !(temperOf(b.id) === 'stubborn' && rng() < 0.5)).sort(() => rng() - 0.5);

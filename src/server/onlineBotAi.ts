@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { ABSTAIN, JOKE_RE, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
 import type { Player } from '../types/game.ts';
 import {
@@ -341,14 +341,17 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
         .then((d) => {
           if (!d || d.kind !== 'vote' || d.target === j.current) return;
-          const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiVote(m, bridge, j.expect, j.bot.id, d.target));
+          let hadVote = true;
+          const changed = rooms.withLive(code, (_r, m, bridge) => {
+            hadVote = m.dayVotes.some((v) => v.voterId === j.bot.id && v.targetId);
+            return applyBotAiVote(m, bridge, j.expect, j.bot.id, d.target);
+          });
           if (!changed) return;
           o.onChange(code, { state: true });
-          // A bot that changes its mind says why in one short line (model's own words, else a plain scripted one).
-          const tname = d.target === ABSTAIN ? null : plainName(j.view.players.find((p) => p.id === d.target)?.name ?? '');
-          const fb = revoteLine(j.arguer || 'mọi người', tname);
+          // A bot that changes its mind says why in one short line; the sentence is checked against the vote that was really cast.
+          const say = voteSayFor(j.view, d, { hadVote, arguer: j.arguer });
           const n = (revoteState.get(code)?.per.get(j.bot.id) ?? 1);
-          postLine(code, j.expect, { id: `bot_rv_${j.expect.matchId}_${j.expect.round}_${j.bot.id}_${n}`, senderId: j.bot.id, senderName: j.bot.name }, d.vi ?? fb.vi, d.en ?? fb.en, false);
+          postLine(code, j.expect, { id: `bot_rv_${j.expect.matchId}_${j.expect.round}_${j.bot.id}_${n}`, senderId: j.bot.id, senderName: j.bot.name }, say.vi, say.en, false);
         })
         .finally(() => voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1)));
       if (gap > 0) setTimeout(go, gap);

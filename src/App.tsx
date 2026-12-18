@@ -197,7 +197,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
-import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, revoteLine, temperOf, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from './game/chatChannels';
 import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -2374,8 +2374,7 @@ export default function App() {
     if ((revoteTotalRef.current.get(roundKey) ?? 0) >= 10) return; // per-round cost cap
     revoteTotalRef.current.set(roundKey, (revoteTotalRef.current.get(roundKey) ?? 0) + 1);
     revoteCountRef.current.set(rk, (revoteCountRef.current.get(rk) ?? 0) + 1);
-    const d2 = await askSoloAi(
-      buildSoloView('vote', {
+    const rview = buildSoloView('vote', {
               ...factCtx(),
         lang: c.lang,
         round: c.round,
@@ -2387,8 +2386,8 @@ export default function App() {
         votes: votesRef.current,
         mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botId] : undefined,
         revote: { current: cur, temper: temperOf(botId) },
-      })
-    );
+      });
+    const d2 = await askSoloAi(rview);
     if (
       d2?.kind !== 'vote' ||
       d2.target === cur ||
@@ -2401,13 +2400,12 @@ export default function App() {
     }
     aiVotesRef.current.byBot.set(botId, d2.target);
     setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId: d2.target }]);
-    // A bot that changes its mind says why in one short line (the model's own words, else a plain scripted one).
-    const tname = d2.target === CAMPFIRE_ABSTAIN_ID ? null : plainName(playersRef.current.find((p) => p.id === d2.target)?.name ?? '');
+    // A bot that changes its mind says why in one short line; the sentence is checked against the vote that was really cast.
     const lastTalk = [...messagesRef.current].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf && m.senderId !== botId);
-    const fb = revoteLine(lastTalk ? plainName(lastTalk.senderName) : 'mọi người', tname);
+    const say = voteSayFor(rview, d2, { hadVote: true, arguer: lastTalk ? plainName(lastTalk.senderName) : 'mọi người' });
     setMessages((prev) => [
       ...prev,
-      { id: `bot_rv_${Date.now()}_${botId}`, senderId: botId, senderName: bot.name, text: (d2 as { vi?: string; en?: string })[c.lang] ?? fb[c.lang], timestamp: Date.now() },
+      { id: `bot_rv_${Date.now()}_${botId}`, senderId: botId, senderName: bot.name, text: say[c.lang], timestamp: Date.now() },
     ]);
   };
 

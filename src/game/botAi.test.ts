@@ -13,6 +13,8 @@ import {
   replyFrom,
   type BotAiView,
   buildPublicFacts,
+  voteSayFor,
+  firstVoteLine,
   pickGrillTarget,
   pickRevoters,
   planBotVoteSlots,
@@ -1419,4 +1421,61 @@ test('R2-1: while voting is open EVERY prompt kind carries the bot\'s own curren
   assert.equal(sanitizeBotAiView({ ...raw, myVote: 'zzz' })!.myVote, undefined);
   assert.equal(sanitizeBotAiView({ ...raw, myVote: 'p3' })!.myVote, 'p3');
   assert.equal(sanitizeBotAiView({ ...raw, myVote: null })!.myVote, null);
+});
+
+test('R2-2: voteSayFor keeps a consistent sentence and replaces one that disagrees with the real vote; never seat numbers', () => {
+  const players = [
+    { id: 'u1', name: 'Người Chơi #929 (Bot)', alive: true }, { id: 'u2', name: 'Người Chơi #458', alive: true },
+    { id: 'b1', name: 'Lan Anh', alive: true }, { id: 'b2', name: 'Minh Khôi', alive: true },
+  ];
+  const v = { players };
+  // the real case: model said "chuyển sang #1" but the vote went to #458 (u2)
+  const bad = voteSayFor(v, { target: 'u2', vi: 'Nghe #929 cầu xin khá chân thành, mình chuyển sang #1 vì lời phủ nhận ban đầu vẫn chưa thuyết phục.', en: 'I am switching to #1.' }, { hadVote: true, arguer: 'Người Chơi #929' });
+  assert.equal(bad.vi, 'Nghe Người Chơi #929 nói cũng có lý, mình chuyển sang Người Chơi #458.');
+  assert.match(bad.en, /switching to Người Chơi #458/);
+  assert.ok(!/#1\b/.test(bad.vi));
+  // consistent sentence survives, bare "#458" is expanded to the display name
+  const ok = voteSayFor(v, { target: 'u2', vi: 'Nghe Lan Anh nói cũng có lý, mình chuyển sang #458 vì bạn ấy im quá.' }, { hadVote: true, arguer: 'Lan Anh' });
+  assert.equal(ok.vi, 'Nghe Lan Anh nói cũng có lý, mình chuyển sang Người Chơi #458 vì bạn ấy im quá.');
+  // wrong NAME
+  assert.equal(voteSayFor(v, { target: 'b2', vi: 'Mình chuyển sang Lan Anh vì bạn ấy đáng ngờ.' }, { hadVote: true, arguer: 'X' }).vi, 'Nghe X nói cũng có lý, mình chuyển sang Minh Khôi.');
+  // abstain: a sentence that names a person is replaced; a correct one stays
+  assert.match(voteSayFor(v, { target: ABSTAIN, vi: 'Mình chuyển sang Lan Anh.' }, { hadVote: true, arguer: 'X' }).vi, /bỏ phiếu trắng/);
+  assert.equal(voteSayFor(v, { target: ABSTAIN, vi: 'Chưa chắc nên mình bỏ phiếu trắng.' }, { hadVote: true, arguer: 'X' }).vi, 'Chưa chắc nên mình bỏ phiếu trắng.');
+  // says "abstain" but really voted a person
+  assert.match(voteSayFor(v, { target: 'b1', vi: 'Mình bỏ phiếu trắng vậy.' }, { hadVote: true, arguer: 'X' }).vi, /chuyển sang Lan Anh/);
+  // no vote before: "chuyển" is wrong -> "mình vote Y"
+  assert.equal(voteSayFor(v, { target: 'u1', vi: 'Mình chuyển sang Người Chơi #929.' }, { hadVote: false, arguer: 'X' }).vi, 'Mình vote Người Chơi #929 nhé.');
+  assert.equal(voteSayFor(v, { target: ABSTAIN }, { hadVote: false, arguer: 'X' }).vi, 'Mình bỏ phiếu trắng vậy.');
+  assert.equal(firstVoteLine('A').en, "I'll vote for A.");
+  // no sentence from the model -> canned line for the real vote
+  assert.equal(voteSayFor(v, { target: 'b1' }, { hadVote: true, arguer: 'Y' }).vi, 'Nghe Y nói cũng có lý, mình chuyển sang Lan Anh.');
+  // pronoun destinations cannot be checked and are allowed
+  assert.equal(voteSayFor(v, { target: 'b1', vi: 'Mình chuyển sang bạn ấy vì im quá.' }, { hadVote: true, arguer: 'Y' }).vi, 'Mình chuyển sang bạn ấy vì im quá.');
+});
+
+test('R2-2 online: a re-vote sentence that disagrees with the real vote is replaced by the correct line before it reaches the table', async () => {
+  const { mgr, ai, bots } = newRoom('R2-SAY');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('R2-SAY', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  const a = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!;
+  mgr.tickRoom('R2-SAY', m().phaseEndsAt);
+  await new Promise((r) => setTimeout(r, 1700));
+  for (const p of ai.pending.filter((x) => x.view.kind === 'vote' && !x.view.revote).splice(0)) p.resolve({ kind: 'vote', target: 'u_h' });
+  ai.pending.splice(0);
+  mgr.tickRoom('R2-SAY', m().phaseEndsAt - 1); // every slot is due: all bots have voted
+  const name = mgr.getRoom('R2-SAY')!.participants.find((p) => p.id === a)!.name;
+  const target = m().players.find((p) => p.isAlive && p.id !== a && p.id !== 'u_h')!;
+  m().dayVotes = m().dayVotes.filter((v) => v.voterId !== a).concat({ voterId: a, targetId: 'u_h' });
+  mgr.postChat('R2-SAY', { id: 'h9', senderId: 'u_h', senderName: 'Human', text: `${name} ơi, tôi là dân, đừng vote tôi!`, timestamp: Date.now() });
+  await settle();
+  const mine = ai.pending.find((p) => p.view.kind === 'vote' && p.view.self.id === a && p.view.revote);
+  assert.ok(mine, 'the bot is asked to reconsider');
+  mine!.resolve({ kind: 'vote', target: target.id, vi: 'Nghe Human nói cũng có lý, mình chuyển sang #1 nhé.', en: 'I switch to #1.' });
+  await settle();
+  const line = mgr.getRoom('R2-SAY')!.chatMessages.filter((x) => x.senderId === a && x.id.startsWith('bot_rv_')).pop();
+  assert.ok(line, 'a reason line was posted');
+  assert.ok(!/#1\b/.test(line!.text), line!.text);
+  assert.ok(line!.text.includes(target.name.replace(/\s*\(Bot\)\s*$/, '')), `names the real target: ${line!.text}`);
+  assert.equal(m().dayVotes.find((v) => v.voterId === a)?.targetId, target.id);
 });
