@@ -186,7 +186,7 @@ export function ChatDrawerModal({
                     >
                       {t.chatMainTab}
                     </button>
-                    {canSeeWolfChat(me) && (
+                    {phase === 'night' && canSeeWolfChat(me) && (
                       <button
                         type="button"
                         data-testid="chat-wolf-tab-btn"
@@ -295,9 +295,8 @@ export function ChatDrawerModal({
                   // Main room is closed at night (all modes); the wolf channel is open at night only.
                   const isNightChatLocked = phase === 'night' && me.isAlive && chatTab === 'main';
                   const isWolfTab = chatTab === 'wolf';
-                  const isWolfChannelClosed = isWolfTab && phase !== 'night';
                   const isChatInputLocked =
-                    (!me.isAlive && chatTab === 'main') || isNightChatLocked || isWolfChannelClosed;
+                    (!me.isAlive && chatTab === 'main') || isNightChatLocked;
                   return (
                     <div className="pt-3 flex gap-2">
                       <input
@@ -313,9 +312,7 @@ export function ChatDrawerModal({
                           }
                         }}
                         placeholder={
-                          isWolfChannelClosed
-                            ? tr(lang, { vi: '🐺 Kênh Sói chỉ mở ban đêm', en: '🐺 Wolf channel opens at night' })
-                            : isWolfTab
+                          isWolfTab
                             ? tr(lang, { vi: '🐺 Chat bí mật với bầy Sói...', en: '🐺 Secret pack chat...' })
                             : isNightChatLocked
                             ? lang === 'vi'

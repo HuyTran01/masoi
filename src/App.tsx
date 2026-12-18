@@ -5829,9 +5829,13 @@ export default function App() {
   ]);
 
   // Send Chat Message (Strict Dead Ghost Isolation + Online Living Night Chat Lock!)
+  // The pack tab only exists at night for living wolves; anywhere else the main room is what the player sees/sends to.
+  const activeChatTab: 'main' | 'ghost' | 'wolf' =
+    chatTab === 'wolf' && !(phase === 'night' && canSeeWolfChat(me)) ? 'main' : chatTab;
+
   const handleSendMessage = () => {
     // Wolf pack channel: living wolves, night only. Everything else at night is locked (Solo and Online alike).
-    const toWolfChannel = chatTab === 'wolf' && canSeeWolfChat(me) && phase === 'night';
+    const toWolfChannel = activeChatTab === 'wolf' && canSeeWolfChat(me) && phase === 'night';
     if (phase === 'night' && me.isAlive && !toWolfChannel) {
       setChatNotice(
         lang === 'vi'
@@ -5860,7 +5864,7 @@ export default function App() {
       setChatInput('');
       return;
     }
-    const canSendInCurrentTab = me.isAlive ? chatTab === 'main' : chatTab === 'ghost';
+    const canSendInCurrentTab = me.isAlive ? activeChatTab === 'main' : activeChatTab === 'ghost';
     if (!canSendInCurrentTab) {
       setChatNotice(
         lang === 'vi'
@@ -5872,7 +5876,7 @@ export default function App() {
     }
     const text = chatInput.trim();
     if (!text) return;
-    const isGhostMsg = !me.isAlive && chatTab === 'ghost';
+    const isGhostMsg = !me.isAlive && activeChatTab === 'ghost';
     const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setChatNotice('');
     const nextMsg: ChatMessage = {
@@ -7077,7 +7081,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={chatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
