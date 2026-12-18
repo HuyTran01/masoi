@@ -206,7 +206,7 @@ export function localizeChatMessage(m: RealtimeChatMessage, lang: Language): Rea
 /** Hooks of the LLM bot director (onlineBotAi.ts); the manager stays free of any AI knowledge. */
 export interface BotAiHooks {
   poke(code: string): void;
-  onProp?(code: string, ev: RealtimePropEvent): void;
+  onProp?(code: string, ev: RealtimePropEvent, warmed?: boolean): void;
   wantsChat(): boolean;
   busy(code: string): boolean;
 }

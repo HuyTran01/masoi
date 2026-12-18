@@ -159,6 +159,8 @@ export interface OnlineMatchState {
   botNightMemory?: Record<string, string[]>;
   /** Chat-reply budget of the LLM bots for the current round (persisted so DO hibernation cannot reset the cap). */
   botReply?: { round: number; n: number; lastId?: string };
+  /** Bots that already defended themselves while leading the lynch vote this round (persisted: DO hibernation must not repeat it). */
+  botDefend?: { round: number; ids: string[] };
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;

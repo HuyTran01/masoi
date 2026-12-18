@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { buildBaseView, inferAct, mentionsName, packFor, replyFrom, toViewChat, type BotAct, type BotAiView } from '../game/botAi.ts';
+import { ABSTAIN, JOKE_RE, buildBaseView, inferAct, mentionsName, packFor, replyFrom, toViewChat, type BotAct, type BotAiView } from '../game/botAi.ts';
 import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
@@ -213,7 +213,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const named = bots.filter((b) => mentionsName(last.text, b.name));
       const pool = named.length ? named : bots;
       // Not named: only answer questions / the table in general, not every remark.
-      if (!named.length && !/[?？]|\b(sói|ai|vote|bỏ phiếu|nghi)\b/i.test(last.text)) return false;
+      if (!named.length && !/[?？]|\b(sói|ai|vote|bỏ phiếu|nghi)\b/i.test(last.text) && !JOKE_RE.test(last.text)) return false;
       const bot = pool[Math.floor(Math.random() * pool.length)];
       const view = buildOnlineBotView('chat', room, match, bot);
       view.replyTo = replyFrom(human.name, last.text, bot.name);
@@ -246,20 +246,25 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
    * While voting is open a living human argued: up to 3 bots (named ones first) with a vote on record may reconsider it
    * (keep, switch target, or abstain). Max 2 reconsiderations per bot and 8 calls per round.
    */
-  function maybeRevote(code: string): void {
+  function maybeRevote(code: string, only?: { voterIds: string[] }): void {
     if (ai.peek('online') !== true) return;
     const jobs: Array<{ view: BotAiView; bot: Player; current: string; expect: { matchId: number; round: number } }> = [];
     rooms.withLive(code, (room, match) => {
       if (match.phase !== 'day_voting') return false;
       const key = `${match.matchId}:${match.round}`;
-      let st = revoteState.get(code);
-      if (!st || st.key !== key) revoteState.set(code, (st = { key, total: 0, per: new Map() }));
       const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost);
-      if (!last || last.id === st.lastId) return false;
-      st.lastId = last.id;
-      if (!match.players.some((p) => p.id === last.senderId && !p.isBot && p.isAlive)) return false;
-      const voters = match.players.filter((p) => p.isBot && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id));
-      const named = voters.filter((b) => mentionsName(last.text, b.name));
+      let st = revoteState.get(code);
+      // First look at this vote round: whatever was said during the discussion is old news and must not trigger a re-think.
+      if (!st || st.key !== key) revoteState.set(code, (st = { key, total: 0, per: new Map(), lastId: last?.id }));
+      if (!only) {
+        if (!last || last.id === st.lastId) return false;
+        st.lastId = last.id;
+        if (!match.players.some((p) => p.id === last.senderId && !p.isBot && p.isAlive)) return false;
+      }
+      const voters = match.players.filter(
+        (p) => p.isBot && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id) && (!only || only.voterIds.includes(p.id))
+      );
+      const named = voters.filter((b) => !only && last && mentionsName(last.text, b.name));
       const pool = [...named, ...voters.filter((b) => !named.includes(b)).sort(() => Math.random() - 0.5)].slice(0, 3);
       for (const bot of pool) {
         if (st.total >= 8) break;
@@ -283,6 +288,57 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         })
         .finally(() => voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1)));
     }
+  }
+
+  /**
+   * A BOT leads the lynch vote (>= 2 votes): it defends itself once per round with an LLM line, then the bots that
+   * voted it reconsider (same budget/rules as when a human argues). Only public facts (who voted whom) go in the view.
+   */
+  function maybeDefend(code: string): void {
+    if (ai.peek('online') !== true) return;
+    let job: { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number }; voters: string[] } | null = null;
+    rooms.withLive(code, (room, match) => {
+      if (match.phase !== 'day_voting') return false;
+      const st = replyState.get(code) ?? { busy: false };
+      replyState.set(code, st);
+      if (st.busy) return false;
+      const done = match.botDefend?.round === match.round ? match.botDefend.ids : [];
+      if (done.length >= 2) return false;
+      const tally = new Map<string, string[]>();
+      for (const v of match.dayVotes) if (v.targetId !== ABSTAIN) tally.set(v.targetId, [...(tally.get(v.targetId) ?? []), v.voterId]);
+      const lead = [...tally.entries()]
+        .filter(([id, by]) => by.length >= 2 && !done.includes(id) && match.players.some((p) => p.id === id && p.isBot && p.isAlive))
+        .sort((a, b) => b[1].length - a[1].length)[0];
+      if (!lead) return false;
+      const bot = match.players.find((p) => p.id === lead[0])!;
+      match.botDefend = { round: match.round, ids: [...done, bot.id] };
+      const view = buildOnlineBotView('chat', room, match, bot);
+      view.defend = { votes: lead[1].length, by: lead[1].filter((x) => x !== bot.id) };
+      st.busy = true;
+      job = {
+        view,
+        voters: lead[1],
+        speaker: { id: `bot_defend_${match.matchId}_${match.round}_${bot.id}`, senderId: bot.id, senderName: bot.name },
+        expect: { matchId: match.matchId, round: match.round },
+      };
+      return false;
+    });
+    if (!job) return;
+    const j = job as { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number }; voters: string[] };
+    void ai
+      .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+      .then((d) => {
+        if (d && d.kind === 'chat' && d.vi) {
+          postLine(code, j.expect, j.speaker, d.vi, d.en, false);
+          doAct(code, j.expect, j.speaker.senderId, d.act, d.vi);
+          // The voters hear the defence and may change their vote or abstain.
+          maybeRevote(code, { voterIds: j.voters });
+        }
+      })
+      .finally(() => {
+        const st = replyState.get(code);
+        if (st) st.busy = false;
+      });
   }
 
   /** Posts held-back scripted day lines one at a time: LLM line if available, else the scripted one. */
@@ -359,10 +415,16 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           pumpChat(code);
           maybeReply(code);
           maybeRevote(code);
+          maybeDefend(code);
         }
       });
     },
-    onProp(code, ev) {
+    onProp(code, ev, warmed = false) {
+      // Cold start (DO just woke up): the AI config is not loaded yet, so load it once and then handle the throw.
+      if (ai.peek('online') === undefined && !warmed) {
+        void ai.warm().then(() => hooks.onProp?.(code, ev, true));
+        return;
+      }
       if (ai.peek('online') !== true) return;
       if (ev.propType !== 'tomato' && ev.propType !== 'egg' && ev.propType !== 'water' && ev.propType !== 'rose') return;
       let job: { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } } | null = null;
@@ -370,7 +432,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (match.phase !== 'day_discussion' && match.phase !== 'day_voting') return false;
         const human = match.players.find((p) => p.id === ev.fromPlayerId && !p.isBot && p.isAlive);
         const bot = match.players.find((p) => p.id === ev.targetPlayerId && p.isBot && p.isAlive);
-        if (!human || !bot) return false;
+          if (!human || !bot) return false;
         const st = replyState.get(code) ?? { busy: false };
         replyState.set(code, st);
         if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
@@ -382,7 +444,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (propReply.size > 200) propReply.clear();
           propReply.set(pk, (seen = new Set()));
         }
-        if (seen.has(bot.id)) return false;
+          if (seen.has(bot.id)) return false;
         seen.add(bot.id);
         const view = buildOnlineBotView('chat', room, match, bot);
         view.hitBy = { from: human.name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').trim(), prop: ev.propType };

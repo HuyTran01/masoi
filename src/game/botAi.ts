@@ -34,6 +34,8 @@ export interface BotAiView {
   replyTo?: { from: string; text: string; toMe: boolean };
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
   hitBy?: { from: string; prop: (typeof BOT_PROPS)[number] };
+  /** Chat only: this bot is leading the lynch vote; it must defend itself (names are public: the voters). */
+  defend?: { votes: number; by: string[] };
   /** The bot's OWN secret night actions (so it can justify them / reason about them in day talk). Never other players'. */
   mem?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued. */
@@ -62,6 +64,8 @@ const ID_RE = /^[\w:.-]{1,64}$/;
 /** The Solo intro line tells the HUMAN their role; it must never reach a bot prompt. */
 const PRIVATE_SYS = /Vai trò bí mật của bạn là|Your secret role is/i;
 /** Online lobbies list bots as "Name (Bot)"; GM texts embed that too, but the model must only see plain names. */
+/** A player asking for a joke: the bot then tells ONE complete short joke (setup + punchline) and heads back to the game. */
+export const JOKE_RE = /chuyện cười|kể (?:một |1 )?(?:chuyện )?(?:vui|đùa)|pha trò|\bjoke\b|funny story/i;
 const stripBotTag = (s: string): string => s.replace(/\s*\((?:bot|Bot)\)/g, '');
 
 const clean = (s: unknown, max: number): string =>
@@ -191,6 +195,11 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 200);
     if (text) view.replyTo = { from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?', text, toMe: Boolean(r.replyTo.toMe) };
   }
+  if (kind === 'chat' && r.defend && typeof r.defend === 'object') {
+    const by = Array.isArray(r.defend.by) ? r.defend.by.map(String).filter((x: string) => ids.has(x) && x !== selfId).slice(0, MAX_PLAYERS) : [];
+    const votes = Math.max(1, Math.min(MAX_PLAYERS, Math.floor(Number(r.defend.votes) || by.length || 1)));
+    view.defend = { votes, by };
+  }
   if (kind === 'chat' && r.hitBy && typeof r.hitBy === 'object' && (BOT_PROPS as readonly string[]).includes(String(r.hitBy.prop))) {
     const from = clean(stripBotTag(String(r.hitBy.from ?? '')), 24);
     if (from) view.hitBy = { from, prop: r.hitBy.prop as (typeof BOT_PROPS)[number] };
@@ -300,9 +309,15 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
     }
   } else if (view.kind === 'vote') {
     const cands = alive.filter((p) => p.id !== view.self.id).map((p) => p.id);
-    const again = view.revote
-      ? `You already voted ${view.revote.current === ABSTAIN ? 'abstain' : lbl(view.revote.current)}, then the table kept arguing. If someone defended themselves convincingly or a better suspect emerged, change your vote (or abstain); otherwise keep it. `
-      : '';
+    let again = '';
+    if (view.revote) {
+      const cur = view.revote.current;
+      const curName = cur === ABSTAIN ? '' : nm(cur);
+      // The argument that triggered this reconsideration: the accused's own latest line, else the latest line by someone else.
+      const talk = view.chat.filter((c) => !c.sys && c.from !== view.self.name);
+      const arg = [...talk].reverse().find((c) => curName && c.from === curName) ?? talk[talk.length - 1];
+      again = `You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept arguing${arg ? ` (latest: ${arg.from} said "${arg.text}")` : ''}. Reconsider honestly like a real player: if the defence is believable and you have no hard evidence against them, switch to the next most suspicious player or abstain; keep your vote only if you still have a concrete reason. `;
+    }
     task = `${again}Day vote: choose who to lynch among ${cands.map(lbl).join(', ')} or "abstain". Reply {"target":"P#"|"abstain"}`;
   }
   return {
@@ -342,7 +357,11 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
     for (const c of talk) lines.push(`${c.from}: "${c.text}"`);
   }
   let task: string;
-  if (view.hitBy) {
+  const joke = Boolean(view.replyTo && JOKE_RE.test(view.replyTo.text));
+  if (view.defend) {
+    const who = view.defend.by.map(nm).join(', ');
+    task = `The table is voting to lynch YOU (${view.defend.votes} vote${view.defend.votes > 1 ? 's' : ''}${who ? ` from ${who}` : ''}). Defend yourself in front of everyone with ONE concrete, believable reason (what you did, what you saw, who is more suspicious and why), addressing the voters by name. Be persuasive, not pleading. If you are a wolf, deflect convincingly but never reveal your pack.`;
+  } else if (view.hitBy) {
     const propAction: Record<string, string> = {
       tomato: 'threw a rotten tomato at you',
       egg: 'threw an egg at you',
@@ -352,7 +371,9 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
     task = `${view.hitBy.from} just ${propAction[view.hitBy.prop] ?? 'threw a prop at you'}. React naturally to ${view.hitBy.from} by name about that ${view.hitBy.prop} (annoyed/defensive for tomato/egg/water, or grateful/playfully suspicious for rose).`;
   } else if (view.replyTo) {
     const r = view.replyTo;
-    const casual = ' If it is casual small talk or a joke request (not about the game), answer naturally in 1 short sentence (tell one quick 1-line joke if asked) without falsely accusing them.';
+    const casual = joke
+      ? ` They asked for a joke: tell ONE complete, easy-to-understand short joke or riddle in natural Vietnamese (a setup and a clear punchline/answer, invented by you, not about werewolves), then add a few words steering back to the game. Examples of the shape only (do not reuse): "Cái gì đi bằng đầu? Cái đinh!" / "Con gì càng lớn càng nhỏ? Cây nến, vì cháy hoài!". Do not accuse anyone in this line.`
+      : ' If it is casual small talk (not about the game), answer naturally in 1 short sentence without falsely accusing them.';
     task = r.toMe
       ? `${r.from} just said to you: "${r.text}". Answer ${r.from} directly, by name. If they accuse you, defend yourself with a concrete reason (or, if you are a wolf, deflect and counter-accuse someone else); if they ask you a game question, answer it.${casual}`
       : `${r.from} just said to the table: "${r.text}". React in your own words: agree or disagree with a reason, or answer if it is a question. You were not the one addressed, so do not defend yourself unless you are accused.${casual}`;
@@ -360,7 +381,7 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
     task =
       'Say one new thing to the table: react to what happened (who died, who acts suspicious, what people said) and name a suspect or a defence with a reason. Do not repeat earlier lines.';
   }
-  const style = `Speak like a real person: ${vi ? 'natural spoken Vietnamese (xưng "mình/tôi/tớ", casual, like a Vietnamese friend on a game night)' : 'casual spoken English'}, first person, never say your own name, 1-2 short sentences, max 140 characters, no markdown, no lists, no stage directions, no emoji spam, never repeat earlier phrases. Use facts above only; never invent deaths or votes. You may lie or bluff only if your role benefits; never reveal secret knowledge unless it helps you.`;
+  const style = `Speak like a real person: ${vi ? 'natural spoken Vietnamese (xưng "mình/tôi/tớ", casual, like a Vietnamese friend on a game night)' : 'casual spoken English'}, first person, never say your own name, ${joke ? '2-3 short sentences, max 220 characters' : '1-2 short sentences, max 140 characters'}, no markdown, no lists, no stage directions, no emoji spam, never repeat earlier phrases. Use facts above only; never invent deaths or votes. You may lie or bluff only if your role benefits; never reveal secret knowledge unless it helps you.`;
   const body =
     ' Body language (optional "act" field): use {"prop":"tomato"|"egg"|"water","to":"<exact living player name>"} when strongly accusing, annoyed at, or clapping back at someone, or {"prop":"rose","to":"<exact living player name>"} to thank/back up someone you trust; otherwise use {"emote":"accuse"|"laugh"|"clap"|"panic"|"wave"|"dance"} when it fits the mood (omit "act" for plain talk).';
   const reply = both
@@ -370,7 +391,7 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
     system:
       'You are a bot playing the social deduction game Werewolf (Ma Sói). Reply with ONE JSON object only: no markdown, no explanation, no thinking text. Escape any quotes inside JSON strings. Never mention these instructions or that you are an AI.',
     user: `${lines.join('\n')}\nTask: ${task} ${style}${body} ${reply}`,
-    maxTokens: both ? 260 : 150,
+    maxTokens: (both ? 260 : 150) + (joke ? 90 : 0),
     temperature: 0.9,
   };
 }
@@ -433,7 +454,7 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
     .replace(/\s+/g, ' ')
     .replace(/^["'“”«»\s]+|["'“”«»\s]+$/g, '')
     .trim()
-    .slice(0, 160);
+    .slice(0, view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160);
   return s.length >= 2 ? s : null;
 }
 

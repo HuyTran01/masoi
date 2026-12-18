@@ -898,3 +898,90 @@ test('online: bot hit by a human-thrown prop replies via AI (once per bot per ro
   await settle();
   assert.equal(ai.pending.filter((p) => p.view.hitBy).length, 1, 'capped at 1 prop reply per bot per round (only the first call)');
 });
+
+test('joke request: prompt asks for ONE complete joke (setup + punchline), longer cap, and keeps the Vietnamese kept whole', () => {
+  const ps = roster('villager');
+  const v = buildBaseView('chat', 'vi', 1, ps[0], ps, []);
+  v.replyTo = { from: 'Minh', text: 'kể chuyện cười đi', toMe: false };
+  const p = buildBotAiPrompt(v);
+  assert.match(p.user, /ONE complete/);
+  assert.match(p.user, /punchline/);
+  assert.match(p.user, /max 220 characters/);
+  const plain = { ...v, replyTo: { from: 'Minh', text: 'hôm nay trời đẹp nhỉ', toMe: false } };
+  assert.doesNotMatch(buildBotAiPrompt(plain).user, /ONE complete/);
+  const long = 'Tại sao cây bút chì không đi học? Vì nó sợ bị gọt hoài. Thôi quay lại ván nhé, mình vẫn thấy Lan đáng ngờ đó nha mọi người ơi.';
+  assert.equal(sanitizeChatLine(long, v), long);
+  assert.equal(sanitizeChatLine(long.repeat(3), plain as never)!.length, 160);
+});
+
+test('defend view: sanitized (voters only, no self), prompt tells the bot to defend and never reveal the pack', () => {
+  const ps = roster('werewolf');
+  const sv = sanitizeBotAiView({
+    kind: 'chat', lang: 'vi', round: 1,
+    self: { id: 'p0', name: 'A', roleId: 'werewolf' },
+    players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })),
+    chat: [], defend: { votes: 3, by: ['p1', 'p0', 'zzz', 'p2'] },
+  })!;
+  assert.deepEqual(sv.defend, { votes: 3, by: ['p1', 'p2'] });
+  const prompt = buildBotAiPrompt(sv).user;
+  assert.match(prompt, /voting to lynch YOU \(3 votes from/);
+  assert.match(prompt, /never reveal your pack/);
+  assert.equal(sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [], defend: { votes: 2, by: ['p1'] } })!.defend, undefined, 'only chat views carry it');
+});
+
+test('online: a bot leading the lynch vote defends itself once, then its voters reconsider and may switch or abstain', async () => {
+  const { mgr, ai, bots } = newRoom('AI-DEFEND');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('AI-DEFEND', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  const alive = [a0, b, c, wolf].filter((id) => m().players.find((p) => p.id === id)!.isAlive);
+  const target = alive[0];
+  mgr.tickRoom('AI-DEFEND', m().phaseEndsAt);
+  assert.equal(m().phase, 'day_voting');
+  await settle();
+  // The rule-based votes may already make some bot lead (its defend call is then pending too): answer only the vote calls.
+  const held = [];
+  for (const p of ai.pending.splice(0)) {
+    if (p.view.kind === 'chat') held.push(p);
+    else p.resolve({ kind: 'vote', target: p.view.self.id === target ? 'u_h' : target });
+  }
+  ai.pending.push(...held);
+  await settle();
+  const dcall = ai.pending.find((p) => p.view.kind === 'chat' && p.view.defend);
+  assert.ok(dcall, 'the leading bot is asked to defend itself');
+  const def = dcall!.view.self.id;
+  const voters = dcall!.view.defend!.by; // public: who voted the leader when it was asked
+  assert.ok(m().players.find((p) => p.id === def)!.isBot && dcall!.view.defend!.votes >= 2 && voters.length >= 1);
+  assert.ok(!dcall!.view.defend!.by.includes(def));
+  assert.ok(dcall!.view.chat.every((x) => !/secret role|bí mật của bạn/.test(x.text)));
+  dcall!.resolve({ kind: 'chat', vi: 'Mình là dân thật, đêm qua mình ngồi im thôi mà.', en: 'I am a villager, I just stayed quiet.' });
+  await settle();
+  assert.ok(mgr.getRoom('AI-DEFEND')!.chatMessages.some((x) => x.senderId === def && x.text.includes('dân thật')));
+  const again = ai.pending.filter((p) => p.view.kind === 'vote' && p.view.revote);
+  assert.ok(again.length >= 1 && again.length <= 3 && again.every((p) => voters.includes(p.view.self.id) && p.view.revote!.current === m().dayVotes.find((v) => v.voterId === p.view.self.id)!.targetId));
+  assert.match(buildBotAiPrompt(again[0].view).user, /latest: .* said "Mình là dân thật/);
+  again[0].resolve({ kind: 'vote', target: ABSTAIN });
+  await settle();
+  assert.equal(m().dayVotes.find((v) => v.voterId === again[0].view.self.id)?.targetId, ABSTAIN, 'persuaded voter abstains');
+  // once per round per bot: another poke does not make the same bot defend again
+  ai.pending.splice(0);
+  mgr.postChat('AI-DEFEND', { id: 'zz', senderId: 'u_h', senderName: 'Human', text: 'ok', timestamp: Date.now() });
+  await settle();
+  assert.equal(ai.pending.filter((p) => p.view.defend && p.view.self.id === def).length, 0);
+});
+
+test('online: a prop thrown right after a cold start (AI config not loaded yet) still gets the bot reply once it loads', async () => {
+  const { mgr, ai, bots } = newRoom('AI-PROPCOLD');
+  const [wolf, a0, b, c] = bots;
+  const m = await toDay('AI-PROPCOLD', mgr, ai, { u_h: 'villager', [wolf]: 'werewolf', [a0]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>);
+  const target = [a0, b, c, wolf].find((id) => m().players.find((p) => p.id === id)!.isAlive)!;
+  const cold = fakeAi(true);
+  const hooks = createOnlineBotAi({ ai: cold as never, rooms: mgr, onChange() {} });
+  mgr.botAi = hooks;
+  const ev = { id: 'pc1', propType: 'egg' as const, fromPlayerId: 'u_h', targetPlayerId: target, timestamp: Date.now() };
+  hooks.onProp?.('AI-PROPCOLD', ev);
+  assert.equal(cold.pending.length, 0, 'config not loaded: nothing asked yet');
+  await new Promise((r) => setTimeout(r, 20));
+  const call = cold.pending.find((p) => p.view.hitBy?.prop === 'egg');
+  assert.ok(call, 'after warm-up the bot is asked to react to the egg');
+  assert.equal(call!.view.self.id, target);
+});
