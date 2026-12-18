@@ -41,7 +41,7 @@ export default defineConfig(() => {
     },
     server: {
       // Replaces Vite's defaults, so they are repeated here: dotfiles and local state stores must never be served.
-      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.*', '**/*snapshot*', '**/*state_db*', '**/*accounts_db*'] },
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.masoi*', '**/.accounts_db*', '**/.session_secret', '**/.dev.vars', '**/.wrangler/**', '**/*snapshot*', '**/*state_db*', '**/*accounts_db*'] },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

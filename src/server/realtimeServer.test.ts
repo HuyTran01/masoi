@@ -60,10 +60,10 @@ test('Express WS upgrade enforces ALLOWED_ORIGINS only when it is configured', a
 
 test('isPrivateRequestPath blocks dotfiles and state stores, incl. encoded forms; normal assets pass', () => {
   for (const u of ['/.env', '/.masoi-rooms-snapshot.json', '/.masoi_state_db.json', '/.accounts_db.json', '/a/.git/config',
-    '/%2emasoi_state_db.json', '/%252e%252emasoi', '/x/state_db.json', '/Snapshot.json?x=1', '/%E0%A4%A']) {
+    '/%2emasoi_state_db.json', '/%252e%252emasoi', '/x/state_db.json', '/node_modules/.vite/deps/../../.masoi_state_db.json', '/node_modules/.vite/x/y.json', '/Snapshot.json?x=1', '/%E0%A4%A']) {
     assert.equal(isPrivateRequestPath(u), true, u);
   }
-  for (const u of ['/', '/assets/index-abc.js', '/src/App.tsx?t=1', '/api/health', '/@vite/client']) {
+  for (const u of ['/', '/assets/index-abc.js', '/src/App.tsx?t=1', '/api/health', '/@vite/client', '/node_modules/.vite/deps/react.js?v=abc']) {
     assert.equal(isPrivateRequestPath(u), false, u);
   }
 });

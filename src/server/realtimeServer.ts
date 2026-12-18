@@ -26,6 +26,8 @@ export function isPrivateRequestPath(rawUrl: string): boolean {
       return true;
     }
   }
+  // Vite's pre-bundled dependencies live in a dot directory and must stay reachable in dev.
+  if (/^\/node_modules\/\.vite\/(deps|deps_temp[^/]*)\/[^/]+$/.test(p) && !p.includes('..')) return false;
   return PRIVATE_PATH_RE.test(p);
 }
 
