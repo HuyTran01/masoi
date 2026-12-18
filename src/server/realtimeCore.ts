@@ -25,7 +25,7 @@ import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { createApiRouter } from './apiRouter.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
-import { createOnlineBotAi, humanNightThinkMs } from './onlineBotAi.ts';
+import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
@@ -317,6 +317,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     ai: aiService,
     rooms: roomManager,
     nightThinkMs: humanNightThinkMs,
+    paceMs: humanPaceMs,
     onChange(code, what) {
       scheduleSnapshotSave(true);
       if (what.chat) broadcastChatToRoom(code, what.chat);

@@ -25,9 +25,13 @@ export interface OnlineBotAiOptions {
    * given the time left in its step, how long to wait before asking the LLM. Default 0 (ask at once).
    */
   nightThinkMs?: (stepRemainingMs: number) => number;
+  /** Human pacing: pause (ms) between two consecutive bot lines / re-think answers, so bots never speak in a burst. Default 0 (tests). */
+  paceMs?: () => number;
 }
 
 /** Human-like pause: somewhere between a quarter and ~60% of the step, so the choice lands mid-step. */
+/** 1.5-3.5 s of "typing" between bot lines. */
+export const humanPaceMs = (): number => 1500 + Math.floor(Math.random() * 2000);
 export const humanNightThinkMs = (stepRemainingMs: number): number => Math.floor(stepRemainingMs * (0.25 + 0.35 * Math.random()));
 
 
@@ -327,9 +331,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       }
       return false;
     });
-    for (const j of jobs) {
+    jobs.forEach((j, i) => {
+      // Each bot "thinks" on its own: the re-think calls start a few seconds apart instead of all at once.
+      const gap = (o.paceMs?.() ?? 0) * (i + (i > 0 ? 0.5 : 0));
       voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
-      void ai
+      const go = () => void ai
         .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
         .then((d) => {
           if (!d || d.kind !== 'vote' || d.target === j.current) return;
@@ -343,7 +349,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           postLine(code, j.expect, { id: `bot_rv_${j.expect.matchId}_${j.expect.round}_${j.bot.id}_${n}`, senderId: j.bot.id, senderName: j.bot.name }, d.vi ?? fb.vi, d.en ?? fb.en, false);
         })
         .finally(() => voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1)));
-    }
+      if (gap > 0) setTimeout(go, gap);
+      else go();
+    });
   }
 
   /**
@@ -610,7 +618,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       })
       .finally(() => {
         chatInflight.delete(code);
-        pumpChat(code);
+        const gap = o.paceMs?.() ?? 0;
+        if (gap > 0) setTimeout(() => pumpChat(code), gap);
+        else pumpChat(code);
       });
   }
 

@@ -522,14 +522,14 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
       const temper = view.revote.temper ?? 'normal';
       const how: Record<Temper, string> = {
         easy: 'You are easily swayed: if the argument sounds even slightly reasonable, moving or sincere, switch or abstain.',
-        normal: 'You are open-minded: switch or abstain if the argument sounds reasonable or moving.',
-        stubborn: 'You rarely change your mind: switch only if the argument genuinely shakes you.',
+        normal: 'You are open-minded but not a pushover: switch or abstain if the argument sounds reasonable or moving, otherwise keep your vote (about half of the time you stay put).',
+        stubborn: 'You are stubborn: you almost always keep your vote, even when the argument is decent. Switch only if it truly overturns what you thought.',
       };
-      again = `You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${arg.text}")` : ''}. Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Options: keep, switch, or abstain. `;
+      again = `You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${arg.text}")` : ''}. Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
     }
     const sayKey = view.lang === 'both' ? '"vi":"<spoken Vietnamese>","en":"<English>"' : `"say":"<spoken ${view.lang === 'vi' ? 'Vietnamese' : 'English'}>"`;
     const reply = view.revote
-      ? `Reply {"target":"P#"|"abstain",${sayKey}} where the spoken text is ONE short first-person sentence giving your reason ONLY if you change your vote (who convinced you / who you now pick); leave it out if you keep.`
+      ? `Reply {"target":"P#"|"abstain",${sayKey}} where the spoken text is ONE short first-person sentence giving your reason ONLY if you change your vote, in your own words, naming who convinced you and who you now pick (shape only, do not copy: "Nghe Bình nói cũng có lý, mình chuyển sang An."); leave it out if you keep.`
       : 'Reply {"target":"P#"|"abstain"}';
     task = `${again}Day vote: choose who to lynch among ${cands.map(lbl).join(', ')} or "abstain". Weigh what was said like a person would (arguments, pleas, gut feeling, who talked or stayed quiet), not only hard evidence. ${reply}`;
   }
@@ -795,6 +795,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
       if (view.lang === 'both') return { kind: 'vote', target, vi: said, en: sanitizeChatLine(o.en, view) ?? said };
       return { kind: 'vote', target, [view.lang]: said };
     };
+    // A re-think may answer "keep" (or null): that is the current vote, nothing changes.
+    if (view.revote && (o.target === null || (typeof o.target === 'string' && /^(keep|same|giữ)$/i.test(o.target.trim())))) return { kind: 'vote', target: view.revote.current };
     if (typeof o.target === 'string' && /^abstain$/i.test(o.target.trim())) return withSay(ABSTAIN);
     const t = id(o.target);
     if (view.pack?.includes(me) && t && view.pack.includes(t)) return null;

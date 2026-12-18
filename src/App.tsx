@@ -1649,6 +1649,7 @@ export default function App() {
     if (nightAiRef.current.key === key) return;
     nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
     nightAiWaitedRef.current = false;
+    nightAiWaitingRef.current = false;
     const base = { lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy };
     for (const st of nightSchedule) {
       if (st.key === 'witch' || isPlayerAwakeForNightStep(me, st.key, round)) continue; // the human plays that step
@@ -1679,7 +1680,9 @@ export default function App() {
    * for them, then run `resume`. Returns true when it is waiting (the caller must stop); a second call after the wait goes straight through.
    */
   const waitForNightAi = (resume: () => void): boolean => {
-    if (!soloAiOn() || gameMode === 'online' || nightAiWaitedRef.current) return false;
+    if (!soloAiOn() || gameMode === 'online') return false;
+    if (nightAiWaitingRef.current) return true; // already waiting (the player pressed skip again): ignore until the wait is over
+    if (nightAiWaitedRef.current) return false;
     const mid = matchInstanceIdRef.current;
     if (nightAiRef.current.key !== `${mid}:${round}`) return false;
     const ref = nightAiRef.current;
@@ -1692,9 +1695,11 @@ export default function App() {
     }
     const pending = [...ref.calls].filter(([k]) => !ref.settled.has(k)).map(([, pr]) => pr);
     if (pending.length === 0) return false;
-    nightAiWaitedRef.current = true;
+    nightAiWaitingRef.current = true;
     setEventBanner(lang === 'vi' ? '🤔 Các bot đang cân nhắc hành động đêm…' : '🤔 The bots are still deciding their night moves…');
     void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(() => {
+      nightAiWaitingRef.current = false;
+      nightAiWaitedRef.current = true;
       if (phaseRef.current === 'night' && matchInstanceIdRef.current === mid) resume();
     });
     return true;
@@ -2497,7 +2502,7 @@ export default function App() {
         const voters = playersRef.current.filter((p) => p.isBot && p.isAlive && !replied.has(p.id) && votesRef.current.some((v) => v.voterId === p.id && v.targetId));
         const named = voters.filter((b) => mentionsName(text, b.name) || votesRef.current.some((v) => v.voterId === b.id && v.targetId === me.id));
         pickRevoters(voters, named, 3).forEach((b, i) => {
-          const t = window.setTimeout(() => void soloRevoteRef.current(b.id, mid), 2500 + i * 900);
+          const t = window.setTimeout(() => void soloRevoteRef.current(b.id, mid), 2000 + i * (1800 + Math.random() * 1700));
           botChatTimeoutsRef.current.push(t);
         });
       }
@@ -3738,7 +3743,7 @@ export default function App() {
     }
     {
       // QA trace: which bot night steps came from the LLM and which from the script (read by browser tests).
-      const botSteps = nightSchedule.filter((st) => !isPlayerAwakeForNightStep(me, st.key, round)).map((st) => st.key);
+      const botSteps = nightSchedule.filter((st) => !isPlayerAwakeForNightStep(me, st.key, round) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
       const w = window as unknown as { __nightAi?: Array<{ round: number; ai: string[]; script: string[] }> };
       (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
     }
