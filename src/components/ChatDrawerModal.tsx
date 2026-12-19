@@ -225,11 +225,12 @@ export function ChatDrawerModal({
                 </div>
 
                 {!me.isAlive && chatTab === 'ghost' && (
-                  <p data-testid="ghost-channel-hint" className="text-[11px] text-purple-300/80">
+                  <p data-testid="ghost-channel-hint" className="shrink-0 mb-1.5 pb-1.5 border-b border-purple-800/40 text-[11px] leading-snug text-purple-300/80">
                     👻 {tr(lang, { vi: 'Kênh này chỉ hồn ma đọc được, người sống không thấy.', en: 'Only ghosts can read this channel; the living cannot see it.' })}
                   </p>
                 )}
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh]">
+                {/* The list auto-scrolls to the newest message; fade the top 8px so a card clipped there reads as "scrolled", not as covered by the line above. */}
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh]">
                   {messages
                     .filter((m) =>
                       chatTab === 'wolf'
