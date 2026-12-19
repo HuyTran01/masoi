@@ -1,4 +1,4 @@
-import { Check, Dices } from 'lucide-react';
+import { Check, Dices, Scale } from 'lucide-react';
 import { ROLES } from '../game/roles';
 import { ALWAYS_ON_ROLES, ROLE_BALANCE, sanitizeRolePool } from '../game/rules';
 import type { Language, RoleId } from '../types/game';
@@ -37,8 +37,18 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
           <Dices className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />
           {vi ? 'Bộ vai' : 'Role pool'}
           <span className="font-mono text-parchment-200 font-medium" data-testid="role-pool-summary">
-            {onRoles.length}/{roles.length} {vi ? 'vai' : 'roles'} · {vi ? 'Cân bằng' : 'Balance'} {score > 0 ? '+' : ''}
-            {score}
+            {onRoles.length}/{roles.length} {vi ? 'vai' : 'roles'}
+            {/* Balance: icon + coloured number (negative = wolves favoured, positive = village favoured). */}
+            <span
+              data-testid="role-pool-balance"
+              title={vi ? 'Cân bằng: âm = nghiêng về Sói, dương = nghiêng về Dân' : 'Balance: negative favours Wolves, positive favours the Village'}
+              aria-label={`${vi ? 'Cân bằng' : 'Balance'} ${score > 0 ? '+' : ''}${score}`}
+              className={`ml-2 inline-flex items-center gap-0.5 font-bold ${score < 0 ? 'text-blood-500' : score > 0 ? 'text-forest-500' : 'text-parchment-200'}`}
+            >
+              <Scale className="w-3.5 h-3.5" aria-hidden />
+              {score > 0 ? '+' : ''}
+              {score}
+            </span>
           </span>
         </span>
         <button
@@ -68,7 +78,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled }: Role
               title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}`}
               data-compact-touch
               onClick={() => toggle(r.id)}
-              className={`px-2 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400 disabled:cursor-default ${
+              className={`px-2 py-1 [@media(pointer:coarse)]:min-h-[40px] rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400 disabled:cursor-default ${
                 on ? `bg-wood-800 ${tn.on}` : 'bg-wood-950 border-wood-border text-parchment-muted opacity-60'
               }`}
             >
