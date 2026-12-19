@@ -853,6 +853,10 @@ test('[Zero-Leak Night Kill Short Film & Dawn Hunter] End-of-night cinematic act
   assert.ok(packNames.length >= 1);
   assert.ok(victimWolfCinematic?.reasonText.includes('bầy Sói'));
   for (const n of packNames) assert.ok(victimWolfCinematic?.reasonText.includes(n), `pack member ${n} must be named`);
+  // One flat sentence, no nested brackets (vi + en): "...: A, B".
+  assert.ok(!/[()]/.test(victimWolfCinematic?.reasonText ?? ''), 'death film must not contain nested brackets');
+  const victimWolfEn = determineEndOfNightCinematic({ beforeHuman: baseRoster[5], beforePlayers: baseRoster, afterPlayers: confirmedKill.updatedPlayers, nightResult: confirmedKill.result, lang: 'en' });
+  assert.ok(victimWolfEn?.reasonText.includes('wolf pack during the night: ') && !/[()]/.test(victimWolfEn.reasonText));
 
   // 7b. Human Werewolf goes hunting & gets poisoned by Witch -> Immediately learns Witch poisoned them!
   const wolfPoisoned = resolveNightActions(baseRoster, {

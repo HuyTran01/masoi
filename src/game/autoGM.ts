@@ -2096,8 +2096,8 @@ export function determineEndOfNightCinematic(params: {
         const names = pack.length > 0 ? pack.join(', ') : killerName || '';
         reasonText =
           lang === 'vi'
-            ? `🐺 Bạn bị bầy Sói (${names}) cắn chết trong màn đêm!`
-            : `🐺 You were killed by the wolf pack (${names}) during the night!`;
+            ? `🐺 Bạn bị bầy Sói cắn chết trong màn đêm${names ? `: ${names}` : '!'}`
+            : `🐺 You were killed by the wolf pack during the night${names ? `: ${names}` : '!'}`;
       }
 
       return {
