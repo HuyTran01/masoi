@@ -7699,7 +7699,12 @@ export default function App() {
       {/* 9B. AUTHENTIC REAL-LIFE AI GAME MASTER DAWN / DUSK ANNOUNCEMENT OVERLAY */}
       {shellState === 'playing' && gmAnnouncement && !nightDeathCinematic && (
         <GMAnnouncementModal
-          announcement={gmAnnouncement}
+          // The match is over: the button leads to the result screen, not to the next night.
+          announcement={
+            deferredGameOver || pendingSoloFinish
+              ? { ...gmAnnouncement, ctaLabel: lang === 'vi' ? 'Xem kết quả' : 'See result' }
+              : gmAnnouncement
+          }
           lang={lang}
           isMuted={isMuted}
           mayorId={mayorId}
