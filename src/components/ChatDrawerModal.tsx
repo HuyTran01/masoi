@@ -121,15 +121,15 @@ export function ChatDrawerModal({
               setActiveDrawer('none');
             }
           }}
-          className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 pointer-events-auto"
+          className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.84)' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 ${activeDrawer === 'chat' ? '' : 'pb-3.5 sm:pb-5'} overflow-y-auto shadow-2xl`}
           >
-            <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
-              <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
+            <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 [@media(max-height:320px)]:!pt-1.5 flex items-center justify-between border-b border-wood-border pb-3 [@media(max-height:320px)]:!pb-1 mb-4 [@media(max-height:320px)]:!mb-1 gap-2">
+              <span className="text-xs [@media(max-height:320px)]:!text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 [@media(max-height:320px)]:!line-clamp-1 break-words">
                 {activeDrawer === 'chat'
                   ? t.drawerChatTitle
                   : activeDrawer === 'gm'
@@ -153,10 +153,11 @@ export function ChatDrawerModal({
                     setActiveDrawer('none');
                   }
                 }}
-                className="px-3 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer shrink-0"
+                aria-label={gameMode === 'gm' && (activeDrawer === 'gm' || activeDrawer === 'cards') ? t.backToTitleEsc : t.closeEsc}
+                className="px-3 py-1 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!min-h-0 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
-                <span>
+                <span className="[@media(max-height:320px)]:!hidden">
                   {gameMode === 'gm' && (activeDrawer === 'gm' || activeDrawer === 'cards')
                     ? t.backToTitleEsc
                     : t.closeEsc}
@@ -189,13 +190,13 @@ export function ChatDrawerModal({
                   compact={false}
                 />
                 </div>
-                <div className="sticky top-[var(--drawer-hdr,2.75rem)] z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-wood-border gap-2">
+                <div className="sticky top-[var(--drawer-hdr,2.75rem)] z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex flex-wrap items-center justify-between pb-2 [@media(max-height:320px)]:!pb-1 mb-2 [@media(max-height:320px)]:!mb-1 border-b border-wood-border gap-2 [@media(max-height:320px)]:!gap-1">
                   <div className="flex gap-2">
                     <button
                       type="button"
                       data-testid="chat-main-tab-btn"
                       onClick={() => setChatTab('main')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      className={`px-3 py-1.5 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!text-[11px] [@media(max-height:320px)]:!min-h-0 rounded-lg text-xs font-bold cursor-pointer ${
                         chatTab === 'main'
                           ? 'bg-rose-800 text-white'
                           : 'bg-wood-900 text-parchment-200'
@@ -208,7 +209,7 @@ export function ChatDrawerModal({
                         type="button"
                         data-testid="chat-wolf-tab-btn"
                         onClick={() => setChatTab('wolf')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                        className={`px-3 py-1.5 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!text-[11px] [@media(max-height:320px)]:!min-h-0 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
                           chatTab === 'wolf'
                             ? 'bg-red-900 text-white'
                             : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
@@ -222,7 +223,7 @@ export function ChatDrawerModal({
                         type="button"
                         data-testid="chat-ghost-tab-btn"
                         onClick={() => setChatTab('ghost')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                        className={`px-3 py-1.5 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!text-[11px] [@media(max-height:320px)]:!min-h-0 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
                           chatTab === 'ghost'
                             ? 'bg-purple-800 text-white'
                             : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
@@ -241,12 +242,12 @@ export function ChatDrawerModal({
                 </div>
 
                 {!me.isAlive && chatTab === 'ghost' && (
-                  <p data-testid="ghost-channel-hint" className="shrink-0 mb-1.5 pb-1.5 border-b border-purple-800/40 text-[11px] leading-snug text-purple-300/80">
+                  <p data-testid="ghost-channel-hint" className="shrink-0 mb-1.5 [@media(max-height:320px)]:!mb-1 pb-1.5 [@media(max-height:320px)]:!pb-1 border-b border-purple-800/40 text-[11px] leading-snug text-purple-300/80">
                     👻 {tr(lang, { vi: 'Kênh này chỉ hồn ma đọc được, người sống không thấy.', en: 'Only ghosts can read this channel; the living cannot see it.' })}
                   </p>
                 )}
                 {/* The list auto-scrolls to the newest message; fade the top 8px so a card clipped there reads as "scrolled", not as covered by the line above. */}
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh]">
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh] [@media(max-height:320px)]:!min-h-[4rem] [@media(max-height:320px)]:!max-h-none [@media(max-height:320px)]:!space-y-1">
                   {messages
                     .filter((m) =>
                       chatTab === 'wolf'
@@ -258,7 +259,7 @@ export function ChatDrawerModal({
                     .map((msg) => (
                       <div
                         key={msg.id}
-                        className={`p-2.5 rounded-xl border ${
+                        className={`p-2.5 [@media(max-height:320px)]:!p-1.5 [@media(max-height:320px)]:!text-[11px] rounded-xl border ${
                           msg.isSystem
                             ? 'bg-rose-950/40 border-rose-800/50 text-rose-200'
                             : msg.isGhost
@@ -268,7 +269,7 @@ export function ChatDrawerModal({
                             : 'bg-wood-900 border-wood-border text-parchment-100'
                         }`}
                       >
-                        <div className="flex justify-between text-xs text-amber-400 font-bold mb-0.5">
+                        <div className="flex justify-between text-xs [@media(max-height:320px)]:!text-[10px] text-amber-400 font-bold mb-0.5 [@media(max-height:320px)]:!mb-0">
                           <span>{msg.senderId === 'sys' ? t.autoGmSenderName : msg.senderName}</span>
                           <span>
                             {new Date(msg.timestamp).toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
@@ -290,7 +291,7 @@ export function ChatDrawerModal({
                 {!me.isAlive && chatTab === 'main' ? (
                   <div
                     data-testid="dead-chat-locked-banner"
-                    className="mt-3 rounded-xl bg-rose-950/75 border border-rose-500/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200 font-bold"
+                    className="mt-3 [@media(max-height:320px)]:!mt-1 rounded-xl bg-rose-950/75 border border-rose-500/60 px-3 py-2.5 [@media(max-height:320px)]:!py-1 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200 font-bold"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <Lock className="w-4 h-4 text-rose-400 shrink-0" />
@@ -307,7 +308,7 @@ export function ChatDrawerModal({
                 ) : !me.isAlive && chatTab === 'ghost' ? (
                   <div
                     data-testid="ghost-chat-isolated-banner"
-                    className="mt-3 rounded-xl bg-purple-950/75 border border-purple-500/60 px-3 py-2 flex items-center gap-2 text-xs text-purple-200 font-bold"
+                    className="mt-3 [@media(max-height:320px)]:!mt-1 rounded-xl bg-purple-950/75 border border-purple-500/60 px-3 py-2 [@media(max-height:320px)]:!py-1 flex items-center gap-2 text-xs text-purple-200 font-bold"
                   >
                     <Ghost className="w-4 h-4 text-purple-300 shrink-0" />
                     <span>{t.ghostChatIsolatedBanner}</span>
@@ -323,7 +324,7 @@ export function ChatDrawerModal({
                   // Input row pinned to the bottom of the scrolling panel (solid bg, owns the panel's bottom padding):
                   // a short viewport or open keyboard can never push it out of view.
                   return (
-                    <div className="sticky bottom-0 z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-2 pb-3.5 sm:pb-5 flex gap-2">
+                    <div className="sticky bottom-0 z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-2 pb-3.5 sm:pb-5 [@media(max-height:320px)]:!pt-1 [@media(max-height:320px)]:!pb-1.5 flex gap-2">
                       <input
                         type="text"
                         data-testid="chat-message-input"
@@ -349,7 +350,7 @@ export function ChatDrawerModal({
                             ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
                             : t.chatPlaceholder
                         }
-                        className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                        className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 [@media(max-height:320px)]:!py-1 text-xs focus:outline-none ${
                           isChatInputLocked
                             ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
                             : !me.isAlive
@@ -362,7 +363,7 @@ export function ChatDrawerModal({
                         data-testid="chat-send-btn"
                         disabled={isChatInputLocked}
                         onClick={handleSendMessage}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 ${
+                        className={`px-4 py-2 [@media(max-height:320px)]:!py-1 rounded-xl text-xs font-bold flex items-center gap-1 ${
                           isChatInputLocked
                             ? 'bg-wood-800 border border-wood-border text-parchment-muted cursor-not-allowed'
                             : !me.isAlive
