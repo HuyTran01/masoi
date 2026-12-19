@@ -54,7 +54,9 @@ export function GameOverModal({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.9)' }}
         >
-          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-[#18110d] border border-wood-border rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[90dvh] [@media(max-height:500px)]:max-h-[97dvh] flex flex-col overflow-hidden bg-[#18110d] border border-wood-border rounded-2xl text-center shadow-2xl">
+            {/* Scrolling body; the buttons below are a separate footer so they never sit on top of the role list. */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3">
             <div className="w-16 h-16 rounded-2xl bg-rose-950 border-2 border-amber-400 mx-auto flex items-center justify-center text-4xl shadow-xl">
               {gameResult.winner === 'werewolves'
                 ? <RoleEmblem roleId="werewolf" className="w-9 h-9 text-red-300" />
@@ -137,7 +139,8 @@ export function GameOverModal({
             {/* Full End-of-Match Role Reveal Roster (BUG-24) */}
             <RoleRevealRoster players={players} meId={me.id} lang={lang} />
 
-            <div className="sticky bottom-0 -mb-1 pb-1 pt-2 bg-[#18110d] flex flex-col sm:flex-row gap-2.5">
+            </div>
+            <div className="shrink-0 px-4 sm:px-5 py-2.5 border-t border-wood-border flex flex-col sm:flex-row gap-2.5">
               {gameMode === 'online' ? (
                 me.isHost ? (
                   <button
