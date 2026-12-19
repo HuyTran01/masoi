@@ -678,7 +678,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
         {!isTitleMenuMinimized && (
           <>
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-0.5" data-testid="title-dock-scroll">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-0.5 [@media(max-height:500px)]:pb-4 [@media(max-height:500px)]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-14px),transparent)]" data-testid="title-dock-scroll">
             {/* Map selector: one horizontally scrolling row of thumbnails (hidden while Settings is open on short landscape phones: the settings need the room) */}
             <div className={`space-y-1.5 ${settingsOpen ? '[@media(max-height:500px)]:hidden' : ''}`}>
               <div className="relative">
@@ -744,7 +744,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 data-testid="title-match-settings-panel"
                 className="bg-wood-900 border border-wood-border rounded-xl p-3 space-y-3 [@media(max-height:500px)]:min-[640px]:space-y-0 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:gap-x-3 [@media(max-height:500px)]:min-[640px]:gap-y-2 [@media(max-height:500px)]:min-[640px]:items-start"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 [@media(max-height:500px)]:grid-cols-1 gap-2.5 [@media(max-height:500px)]:gap-2">
                   <div>
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.selectRoleLabel}
@@ -753,7 +753,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       value={preferredRole}
                       onChange={(e) => onChangePreferredRole(e.target.value as RoleId | 'random')}
                       aria-label={t.selectRoleLabel}
-                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100"
+                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
                     >
                       <option value="random">{t.randomBalancedRole}</option>
                       {Object.values(ROLES).map((r) => (
@@ -777,7 +777,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                             sound.playCardFlip();
                             onChangeVillageSize(cnt);
                           }}
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          className={`flex-1 min-w-[40px] py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                             villageSize === cnt
                               ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
                               : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active'
@@ -842,7 +842,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         sound.playCardFlip();
                         onChangePreferredStoryline(e.target.value as StorylineId);
                       }}
-                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100"
+                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
                     >
                       {STORYLINE_LIST.map((st) => (
                         <option key={st.id} value={st.id}>
