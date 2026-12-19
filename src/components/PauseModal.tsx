@@ -407,7 +407,9 @@ export function PauseModal({
             </div>
             )}
 
-            <div className="flex flex-col gap-2.5">
+            </div>
+            {/* Sticky + opaque so Resume stays on screen on short viewports (844x390, 360x640) while the panel scrolls. */}
+            <div className="flex flex-col gap-2.5 sticky bottom-0 z-10 bg-wood-900 md:col-span-2 -mx-4 px-4 sm:-mx-5 sm:px-5 pt-2 pb-1 border-t border-wood-border">
               <button
                 type="button"
                 onClick={() => setShellState('playing')}
@@ -443,7 +445,6 @@ export function PauseModal({
               >
                 {t.backToTitleBtn}
               </button>
-            </div>
             </div>
           </div>
         </div>
