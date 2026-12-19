@@ -1178,7 +1178,10 @@ export default function App() {
     winner: string;
     reason: string;
     rounds: number;
-    eloDelta: number;
+    /** null = no ELO awarded for this match (the UI shows an info icon instead of a number). */
+    eloDelta: number | null;
+    eloNote?: 'online' | 'solo';
+    won: boolean;
     survivors: number;
   } | null>(null);
 
@@ -3188,9 +3191,10 @@ export default function App() {
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
-        const nextElo = Math.max(1000, userNow.elo + eloDelta);
+        // Same clamp as the server (auth.ts): 0..10000. wins follow the real result, not the ELO change.
+        const nextElo = eloDelta === null ? userNow.elo : Math.max(0, Math.min(10000, userNow.elo + eloDelta));
         const nextMatches = (userNow.matchesPlayed || 0) + 1;
-        const nextWins = (userNow.wins || 0) + (eloDelta > 0 ? 1 : 0);
+        const nextWins = (userNow.wins || 0) + (view.gameResult.myWon ? 1 : 0);
         const updatedUser: UserProfileData = alreadyApplied
           ? userNow
           : { ...userNow, elo: nextElo, matchesPlayed: nextMatches, wins: nextWins };
@@ -3212,6 +3216,8 @@ export default function App() {
           reason: view.gameResult.reason,
           rounds: view.gameResult.rounds,
           eloDelta,
+          eloNote: 'online',
+          won: view.gameResult.myWon,
           survivors: view.gameResult.survivors,
         });
         setEventBanner(view.gameResult.reason);
@@ -3613,18 +3619,20 @@ export default function App() {
         (winner === 'tanner' && finalMe.roleId === 'tanner') ||
         (winner === 'lovers' && Boolean(finalMe.loverId));
 
-      const eloDelta = winner === 'draw' ? 0 : didUserWin ? 28 : -14;
-      const nextElo = Math.max(1000, currentUser.elo + eloDelta);
-      const nextMatches = (currentUser.matchesPlayed || 0) + 1;
-      const nextWins = (currentUser.wins || 0) + (didUserWin ? 1 : 0);
-      const updatedUser: UserProfileData = {
-        ...currentUser,
-        elo: nextElo,
-        matchesPlayed: nextMatches,
-        wins: nextWins,
-      };
-      setCurrentUser(updatedUser);
-      localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+      // Signed-in accounts get their stats from the server (it overwrites the profile on login/refresh), so a local Solo
+      // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
+      const isAccount = currentUser.id.startsWith('acc_');
+      const eloDelta: number | null = isAccount ? null : winner === 'draw' ? 0 : didUserWin ? 28 : -14;
+      if (!isAccount) {
+        const updatedUser: UserProfileData = {
+          ...currentUser,
+          elo: Math.max(0, Math.min(10000, currentUser.elo + (eloDelta ?? 0))),
+          matchesPlayed: (currentUser.matchesPlayed || 0) + 1,
+          wins: (currentUser.wins || 0) + (didUserWin ? 1 : 0),
+        };
+        setCurrentUser(updatedUser);
+        localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+      }
 
       // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
       clearSavedAIMatchSnapshot();
@@ -3636,6 +3644,8 @@ export default function App() {
         reason,
         rounds: currentRound,
         eloDelta,
+        eloNote: 'solo',
+        won: didUserWin,
         survivors: finalPlayers.filter((p) => p.isAlive).length,
       });
       setEventBanner(reason);

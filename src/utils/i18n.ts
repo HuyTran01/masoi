@@ -142,6 +142,8 @@ export interface UITranslationSchema {
   totalRoundsStat: string;
   survivorsStat: string;
   eloDeltaStat: string;
+  eloNotCounted: string;
+  eloNotCountedSolo: string;
   playAgainBtn: string;
 
   // Room Lobby Modal
@@ -532,6 +534,8 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     totalRoundsStat: 'Vòng',
     survivorsStat: 'Sống sót',
     eloDeltaStat: 'ĐIỂM ELO',
+    eloNotCounted: 'Cần ≥4 người thật để tính ELO',
+    eloNotCountedSolo: 'Solo không tính ELO khi đã đăng nhập',
     playAgainBtn: 'Chơi lại',
     lobbyBadge: 'Phòng Online',
     lobbyOnlineTitle: 'Phòng Online',
@@ -965,6 +969,8 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     totalRoundsStat: 'Rounds',
     survivorsStat: 'Survivors',
     eloDeltaStat: 'ELO RATING',
+    eloNotCounted: 'ELO needs ≥4 real players',
+    eloNotCountedSolo: 'Solo gives no ELO when signed in',
     playAgainBtn: 'Play again',
     lobbyBadge: 'Online room',
     lobbyOnlineTitle: 'Online room',

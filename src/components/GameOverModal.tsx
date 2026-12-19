@@ -9,12 +9,12 @@ import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '..
 import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
-import { Heart, Play, Skull, Trophy, Users } from 'lucide-react';
+import { Heart, Info, Play, Skull, Trophy, Users } from 'lucide-react';
 
 export interface GameOverModalProps {
   currentUser: UserProfileData;
   gameMode: GameMode;
-  gameResult: { winner: string; reason: string; rounds: number; eloDelta: number; survivors: number; };
+  gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number; };
   handleStartMatch: (customCount?: number | undefined, forcedRole?: "random" | RoleId | undefined, modeOverride?: GameMode | undefined, customRoomId?: string | undefined, customParticipants?: LobbyParticipant[] | undefined, serverMatchRoles?: Record<string, RoleId> | undefined, serverTimerConfig?: RealtimeTimerConfig | undefined, autoOpenRoleCard?: boolean, initialMatchView?: OnlinePlayerMatchView | undefined, initialServerNow?: number | undefined, initialChatMessages?: RealtimeChatMessage[] | undefined) => void;
   lang: Language;
   me: Player;
@@ -66,7 +66,7 @@ export function GameOverModal({
                 ? <RoleEmblem roleId="tanner" className="w-9 h-9 text-purple-300" />
                 : gameResult.winner === 'draw'
                 ? <Users className="w-9 h-9 text-parchment-100" aria-hidden />
-                : gameResult.eloDelta < 0
+                : !gameResult.won
                 ? <Skull className="w-9 h-9 text-rose-300" aria-hidden />
                 : <Trophy className="w-9 h-9 text-amber-300" aria-hidden />}
             </div>
@@ -125,14 +125,26 @@ export function GameOverModal({
                 <span className="text-xs font-bold uppercase text-parchment-200 block">
                   {t.eloDeltaStat}
                 </span>
-                <span
-                  className={`text-xl font-bold font-mono ${
-                    gameResult.eloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                  style={{ fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta}
-                </span>
+                {gameResult.eloDelta === null ? (
+                  <span
+                    className="inline-flex items-center justify-center text-parchment-200"
+                    data-testid="gameover-elo-info"
+                    title={gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted}
+                    aria-label={gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted}
+                    role="img"
+                  >
+                    <Info className="w-5 h-5" aria-hidden />
+                  </span>
+                ) : (
+                  <span
+                    className={`text-xl font-bold font-mono ${
+                      gameResult.eloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta}
+                  </span>
+                )}
               </div>
             </div>
 

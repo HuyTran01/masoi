@@ -2191,6 +2191,37 @@ test('Traitor: never wakes with the pack, cannot bite, reads Villager to the See
   assert.ok((match.eloDeltasByPlayer?.u_seer ?? 0) < 0);
 });
 
+test('ELO view: myEloDelta is null when the match awards no ELO (<4 real humans); myWon follows the real result either way', () => {
+  // 4 humans: ELO counts. Wolf + Traitor win, Seer loses.
+  const four = makeRareRoleRoom(
+    'ELOV-4',
+    { u_wolf: 'werewolf', u_traitor: 'traitor', u_seer: 'seer', u_v1: 'villager' },
+    1_702_300_000_000
+  );
+  doNightStep(four.mgr, 'ELOV-4', 'werewolf', [['u_wolf', { actionType: 'wolf_bite', targetId: 'u_v1' }]]);
+  tickPhase(four.mgr, 'ELOV-4');
+  doNightStep(four.mgr, 'ELOV-4', 'seer', [['u_seer', { actionType: 'seer_inspect', targetId: 'u_traitor' }]]);
+  tickPhase(four.mgr, 'ELOV-4');
+  const at4 = four.match.phaseStartedAt + 100;
+  for (const uid of ['u_wolf', 'u_traitor', 'u_seer']) four.mgr.submitDayReady('ELOV-4', uid, true, at4);
+  for (const uid of ['u_wolf', 'u_traitor']) four.mgr.castVote('ELOV-4', uid, 'u_seer', at4 + 10);
+  four.mgr.castVote('ELOV-4', 'u_seer', 'u_wolf', at4 + 10);
+  for (let i = 0; i < 4 && (four.match.phase as string) !== 'game_over'; i++) tickPhase(four.mgr, 'ELOV-4');
+  assert.equal(four.match.phase as string, 'game_over');
+  const v = (uid: string) => four.mgr.getMatchViewForUser('ELOV-4', uid, at4 + 100)!.gameResult!;
+  assert.ok((v('u_wolf').myEloDelta ?? 0) > 0 && v('u_wolf').myWon);
+  assert.ok((v('u_traitor').myEloDelta ?? 0) > 0 && v('u_traitor').myWon);
+  assert.ok((v('u_seer').myEloDelta ?? 0) < 0 && !v('u_seer').myWon);
+
+  // A player without an ELO entry (match below 4 real humans, or they left) gets null, not +0, but myWon is still the real result.
+  four.match.eloEntries = (four.match.eloEntries ?? []).filter((e) => e.userId !== 'u_wolf' && e.userId !== 'u_seer');
+  assert.equal(v('u_wolf').myEloDelta, null);
+  assert.equal(v('u_wolf').myWon, true);
+  assert.equal(v('u_seer').myEloDelta, null);
+  assert.equal(v('u_seer').myWon, false);
+  assert.ok(v('u_traitor').myEloDelta !== null);
+});
+
 test('match view exposes the public roleDeck: same for every viewer, seat-independent, no playerId->role, unchanged by deaths', () => {
   const mgr = new RealtimeRoomManager();
   const ids = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'];

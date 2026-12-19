@@ -186,6 +186,8 @@ export interface OnlineMatchState {
   botGhostChat?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
+  /** Real result per player (faction won and the human did not leave); independent of whether ELO was counted. */
+  wonByPlayer?: Record<string, boolean>;
   eloApplied?: boolean;
   /** Entries to send to the Hub; fixed at game over so retries/ticks reuse exactly the same payload. */
   eloEntries?: EloUpdateEntry[];
@@ -233,7 +235,9 @@ export interface OnlinePlayerMatchView {
     reason: string;
     rounds: number;
     survivors: number;
-    myEloDelta: number;
+    /** null = this match awards no ELO to the viewer (too few humans, or they left): the UI must not show a number. */
+    myEloDelta: number | null;
+    myWon: boolean;
   } | null;
 }
 
@@ -803,6 +807,7 @@ function enterGameOver(
   };
 
   const eloDeltasByPlayer: Record<string, number> = {};
+  const wonByPlayer: Record<string, boolean> = {};
   const eloUpdates: EloUpdateEntry[] = [];
   const eloEligible = match.players.filter((p) => !p.isBot).length >= ELO_MIN_HUMAN_PLAYERS;
   for (const p of match.players) {
@@ -812,11 +817,13 @@ function enterGameOver(
     const left = !p.isBot && ctx.isPlayerPresent ? !ctx.isPlayerPresent(p.id) : false;
     if (!eloEligible || (left && won)) delta = 0;
     eloDeltasByPlayer[p.id] = delta;
+    wonByPlayer[p.id] = won && !left;
     if (!p.isBot && eloEligible && !(left && won)) {
       eloUpdates.push({ userId: p.id, delta, won });
     }
   }
   match.eloDeltasByPlayer = eloDeltasByPlayer;
+  match.wonByPlayer = wonByPlayer;
   match.eloEntries = eloUpdates;
 
   ctx.appendChat({
@@ -2192,7 +2199,10 @@ export function buildPlayerMatchView(
     gameResult: match.gameResult
       ? {
           ...match.gameResult,
-          myEloDelta: match.eloDeltasByPlayer?.[viewerId] ?? 0,
+          myEloDelta: match.eloEntries?.some((e) => e.userId === viewerId)
+            ? match.eloDeltasByPlayer?.[viewerId] ?? 0
+            : null,
+          myWon: match.wonByPlayer?.[viewerId] ?? false,
         }
       : null,
   };
