@@ -215,15 +215,22 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     return () => mq.removeEventListener('change', on);
   }, []);
   // Bring the selected map into view whenever the strip (re)appears or the selection changes.
+  // Arrows dim at the ends of the strip (nothing left to scroll to that way).
+  const [biomeEdges, setBiomeEdges] = useState({ start: true, end: false });
+  const updateBiomeEdges = () => {
+    const s = biomeStripRef.current;
+    if (s) setBiomeEdges({ start: s.scrollLeft <= 2, end: s.scrollLeft + s.clientWidth >= s.scrollWidth - 2 });
+  };
   useEffect(() => {
     const strip = biomeStripRef.current;
     const el = strip?.querySelector<HTMLElement>('[data-active-biome="true"]');
     if (strip && el) {
       // Position relative to the strip itself (offsetLeft is relative to the positioned wrapper, which includes the arrow gutters).
       const left = el.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
-      // Align the active chip to the strip's start edge (matches snap-start), so the first visible card is never a clipped stub.
-      strip.scrollLeft = Math.max(0, left);
+      // Centre the active chip (matches snap-center) so the neighbouring maps show on both sides.
+      strip.scrollLeft = Math.max(0, left - (strip.clientWidth - el.offsetWidth) / 2);
     }
+    updateBiomeEdges();
   }, [avatarConfig.mapBiome, isTitleMenuMinimized]);
 
   useEffect(() => {
@@ -688,7 +695,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 aria-label="Scroll maps left"
                 data-testid="title-biome-prev"
                 onClick={() => biomeStripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
-                className="hidden sm:flex absolute left-0 top-0 bottom-1 z-10 w-8 items-center justify-start text-gold-400 cursor-pointer"
+                className={`hidden sm:flex absolute left-0 top-0 bottom-1 z-10 w-8 items-center justify-start text-gold-400 cursor-pointer transition-opacity ${biomeEdges.start ? 'opacity-25 pointer-events-none' : ''}`}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -697,14 +704,15 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 aria-label="Scroll maps right"
                 data-testid="title-biome-next"
                 onClick={() => biomeStripRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
-                className="hidden sm:flex absolute right-0 top-0 bottom-1 z-10 w-8 items-center justify-end text-gold-400 cursor-pointer"
+                className={`hidden sm:flex absolute right-0 top-0 bottom-1 z-10 w-8 items-center justify-end text-gold-400 cursor-pointer transition-opacity ${biomeEdges.end ? 'opacity-25 pointer-events-none' : ''}`}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
               <div
                 ref={biomeStripRef}
-                className="flex gap-1.5 overflow-x-auto snap-x snap-mandatory [&>*:last-child]:me-[70%] pb-1 px-0.5 sm:mx-10 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,transparent,#000_10px,#000_calc(100%-10px),transparent)]"
+                className="flex gap-1.5 overflow-x-auto snap-x snap-mandatory pb-1 px-0.5 sm:mx-10 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,transparent,#000_28px,#000_calc(100%-28px),transparent)]"
                 data-testid="title-biome-strip"
+                onScroll={updateBiomeEdges}
               >
                 {(
                   ['cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]
@@ -724,7 +732,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         onChangeBiome(bId);
                       }}
                       data-active-biome={active ? 'true' : undefined}
-                      className={`snap-start shrink-0 min-h-[44px] px-2 rounded-xl border flex items-center gap-2 cursor-pointer transition-colors ${
+                      className={`snap-center shrink-0 min-h-[44px] px-2 rounded-xl border flex items-center gap-2 cursor-pointer transition-colors ${
                         active
                           ? 'bg-gold-400/15 text-parchment-100 border-wood-border-active'
                           : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active'
