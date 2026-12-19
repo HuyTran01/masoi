@@ -734,6 +734,9 @@ export default function App() {
   const lastSeenAnnouncementKeyRef = useRef<string>('');
   const lastSeenCinematicKeyRef = useRef<string>('');
   const lastSeenGameOverMatchIdRef = useRef<number>(0);
+  /** Match whose last dawn/dusk film + announcement already played, so its result screen may open. */
+  const gameOverFilmDoneRef = useRef<number>(0);
+  const [deferredGameOver, setDeferredGameOver] = useState<{ view: OnlinePlayerMatchView; serverNow?: number } | null>(null);
   // night pick just clicked: ignore stale room:match_state selections until it lands (ms timestamp)
   const pendingNightPickUntilRef = useRef(0);
   const lastNotebookSeerKeyRef = useRef<string>('');
@@ -915,6 +918,13 @@ export default function App() {
     fromAvatar: string;
     roomCode: string;
     sentAt: number;
+  } | null>(null);
+  // Solo: a game-ending night/lynch first plays its death film + announcement, then the result screen (same as Online).
+  const [pendingSoloFinish, setPendingSoloFinish] = useState<{
+    winner: string;
+    reason: string;
+    players: Player[];
+    round: number;
   } | null>(null);
   // Set when a newer tab of the same user took this room over (server event room:superseded).
   const [roomSuperseded, setRoomSuperseded] = useState(false);
@@ -3108,12 +3118,26 @@ export default function App() {
         }
       }
 
-      if (view.phase !== 'day_discussion') {
+      // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
+      let gameOverAlreadyShown = false;
+      try {
+        gameOverAlreadyShown =
+          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}`) === '1';
+      } catch {
+        // ignore
+      }
+      const keepEndFilm =
+        view.phase === 'game_over' &&
+        Boolean(view.announcement || view.deathCinematic) &&
+        !gameOverAlreadyShown &&
+        gameOverFilmDoneRef.current !== view.matchId;
+      if (view.phase !== 'day_discussion' && !keepEndFilm) {
         setNightDeathCinematic(null);
         setPendingDawnAfterDeath(null);
       }
       setGmAnnouncement((prev) => {
         if (!prev) return null;
+        if (keepEndFilm) return prev;
         if (prev.kind === 'dawn' && view.phase !== 'day_discussion') return null;
         if (prev.kind === 'dusk' && (view.phase === 'day_discussion' || view.phase === 'day_voting')) {
           return null;
@@ -3187,6 +3211,13 @@ export default function App() {
       if (
         view.phase === 'game_over' &&
         view.gameResult &&
+        lastSeenGameOverMatchIdRef.current !== view.matchId &&
+        keepEndFilm
+      ) {
+        setDeferredGameOver({ view, serverNow });
+      } else if (
+        view.phase === 'game_over' &&
+        view.gameResult &&
         lastSeenGameOverMatchIdRef.current !== view.matchId
       ) {
         lastSeenGameOverMatchIdRef.current = view.matchId;
@@ -3254,6 +3285,15 @@ export default function App() {
     },
     [roomId, triggerNightRoleCallout, clearSkillCutscenes, enqueueSkillCutscenes]
   );
+
+  // Online: open the result screen once the last night's death film / announcement has been dismissed.
+  useEffect(() => {
+    if (!deferredGameOver || gmAnnouncement || nightDeathCinematic || pendingDawnAfterDeath) return;
+    const { view, serverNow } = deferredGameOver;
+    gameOverFilmDoneRef.current = view.matchId;
+    setDeferredGameOver(null);
+    applyOnlineMatchView(view, serverNow);
+  }, [deferredGameOver, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, applyOnlineMatchView]);
 
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback(() => {
@@ -3681,6 +3721,13 @@ export default function App() {
     [currentUser, me, roomId, authToken]
   );
 
+  useEffect(() => {
+    if (!pendingSoloFinish || gmAnnouncement || nightDeathCinematic || pendingDawnAfterDeath) return;
+    const f = pendingSoloFinish;
+    setPendingSoloFinish(null);
+    finishGame(f.winner, f.reason, f.players, f.round);
+  }, [pendingSoloFinish, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, finishGame]);
+
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
   const handleResolveNight = useCallback((overrides?: { hunterTargetId?: string | null }) => {
     if (waitForNightAi(() => handleResolveNightRef.current(overrides))) return;
@@ -4027,7 +4074,21 @@ export default function App() {
 
     const winCheck = checkWinCondition(effectivePlayers);
     if (winCheck.isOver) {
-      finishGame(winCheck.winner || 'villagers', winCheck.reason, effectivePlayers, round);
+      // Night functions are fully resolved: play the last night's death film / dawn announcement, then show the result.
+      setPhase('day_discussion');
+      if (deathRevealState) {
+        setNightDeathCinematic(deathRevealState);
+        setPendingDawnAfterDeath(dawnAnnouncement);
+      } else {
+        setGmAnnouncement(dawnAnnouncement);
+        sound.playGMAnnouncement('dawn', dawnAnnouncement.victims.length > 0, dawnAnnouncement.spokenNarration, lang);
+      }
+      setPendingSoloFinish({
+        winner: winCheck.winner || 'villagers',
+        reason: winCheck.reason,
+        players: effectivePlayers,
+        round,
+      });
       return;
     }
 
@@ -4700,17 +4761,6 @@ export default function App() {
       let effectivePlayers = updatedPlayers;
       const nextFrenzy = Boolean(wolfPupTriggeredNextNight || wolfPupFrenzy);
 
-      if (victim.roleId === 'tanner') {
-        setPlayers(effectivePlayers);
-        finishGame(
-          'tanner',
-          `${victim.name} (${ROLES.tanner.name[lang]}) — ${t.winTanner}`,
-          effectivePlayers,
-          round
-        );
-        return;
-      }
-
       const mayorCheck = mayorId
         ? resolveNextMayorIfNeeded(effectivePlayers, mayorId)
         : { nextMayorId: null };
@@ -4800,7 +4850,19 @@ export default function App() {
 
       const winCheck = checkWinCondition(effectivePlayers, victim.id);
       if (winCheck.isOver) {
-        finishGame(winCheck.winner || 'villagers', winCheck.reason, effectivePlayers, round);
+        // The lynch announcement (and who died) plays first, then the result screen.
+        setEventBanner(duskAnnouncement.headline);
+        setGmAnnouncement(duskAnnouncement);
+        sound.playGMAnnouncement('dusk', duskAnnouncement.victims.length > 0, duskAnnouncement.spokenNarration, lang);
+        setPendingSoloFinish({
+          winner: winCheck.winner || 'villagers',
+          reason:
+            victim.roleId === 'tanner'
+              ? `${victim.name} (${ROLES.tanner.name[lang]}) — ${t.winTanner}`
+              : winCheck.reason,
+          players: effectivePlayers,
+          round,
+        });
       } else {
         setEventBanner(duskAnnouncement.headline);
         setPendingNightTransition({
@@ -5461,7 +5523,7 @@ export default function App() {
     isHumanAlive: Boolean(me?.isAlive),
     hasHumanVoted: hasVoted,
     hasActiveGMAnnouncement:
-      Boolean(gmAnnouncement) || Boolean(nightDeathCinematic) || Boolean(activeNightScene),
+      Boolean(gmAnnouncement) || Boolean(nightDeathCinematic) || Boolean(activeNightScene) || Boolean(pendingSoloFinish),
   });
 
   // Trigger step-by-step Auto-GM progression when timer reaches 0 (NEVER runs in server-authoritative Online mode!)

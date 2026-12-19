@@ -185,6 +185,8 @@ export interface OnlineMatchState {
   /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
   botGhostChat?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
+  /** Which transition ended the match; the final dawn/dusk announcement and death film stay in the game_over view so clients play them before the result. */
+  gameOverAfter?: 'dawn' | 'dusk';
   eloDeltasByPlayer?: Record<string, number>;
   /** Real result per player (faction won and the human did not leave); independent of whether ELO was counted. */
   wonByPlayer?: Record<string, boolean>;
@@ -949,6 +951,7 @@ function finalizeDawn(
   // Check win condition AFTER all dawn Hunter cascades completed
   const win = checkWinCondition(match.players);
   if (win.isOver && win.winner) {
+    match.gameOverAfter = 'dawn';
     return enterGameOver(match, ctx, win.winner, win.reason, now);
   }
 
@@ -1149,6 +1152,7 @@ function finalizeDusk(
 
   const win = checkWinCondition(match.players, lynchedId ?? undefined);
   if (win.isOver && win.winner) {
+    match.gameOverAfter = 'dusk';
     return enterGameOver(match, ctx, win.winner, win.reason, now);
   }
 
@@ -1851,7 +1855,7 @@ function buildPersonalizedAnnouncement(
   const isViewerDead = Boolean(viewer && !viewer.isAlive);
 
   const baseDawn = match.dawnAnnouncementByLang?.[lang] ?? match.dawnAnnouncement;
-  if (match.phase === 'day_discussion' && baseDawn) {
+  if ((match.phase === 'day_discussion' || (match.phase === 'game_over' && match.gameOverAfter === 'dawn')) && baseDawn) {
     let privateNotice: string | null = null;
     if (match.pendingDawnBeforePlayers && viewer) {
       const beforeMe = match.pendingDawnBeforePlayers.find((p) => p.id === viewerId);
@@ -1888,7 +1892,10 @@ function buildPersonalizedAnnouncement(
   }
 
   const baseDusk = match.duskAnnouncementByLang?.[lang] ?? match.duskAnnouncement;
-  if (match.phase === 'night' && match.round > 1 && baseDusk) {
+  if (
+    ((match.phase === 'night' && match.round > 1) || (match.phase === 'game_over' && match.gameOverAfter === 'dusk')) &&
+    baseDusk
+  ) {
     let privateNotice: string | null = null;
     if (match.pendingDuskBeforePlayers && viewer) {
       const beforeMe = match.pendingDuskBeforePlayers.find((p) => p.id === viewerId);
@@ -2144,7 +2151,7 @@ export function buildPlayerMatchView(
 
   const announcement = buildPersonalizedAnnouncement(match, viewerId, viewer, lang);
   const deathCinematic =
-    match.phase === 'day_discussion'
+    match.phase === 'day_discussion' || (match.phase === 'game_over' && match.gameOverAfter === 'dawn')
       ? (match.deathCinematicByPlayerByLang?.[lang]?.[viewerId] ??
           match.deathCinematicByPlayer[viewerId] ??
           null)

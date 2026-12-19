@@ -2222,6 +2222,43 @@ test('ELO view: myEloDelta is null when the match awards no ELO (<4 real humans)
   assert.ok(v('u_traitor').myEloDelta !== null);
 });
 
+test('C3: a match that ends at dawn/dusk keeps its final announcement (and death film for the victim) in the game_over view', () => {
+  // Dawn end: 2 wolves + 2 villagers, the pack eats a villager -> 2 vs 1 at dawn.
+  const dawn = makeRareRoleRoom('C3-DAWN', { u_w1: 'werewolf', u_w2: 'werewolf', u_v1: 'villager', u_v2: 'villager' }, 1_702_500_000_000);
+  doNightStep(dawn.mgr, 'C3-DAWN', 'werewolf', [
+    ['u_w1', { actionType: 'wolf_bite', targetId: 'u_v1' }],
+    ['u_w2', { actionType: 'wolf_bite', targetId: 'u_v1' }],
+  ]);
+  for (let i = 0; i < 4 && (dawn.match.phase as string) !== 'game_over'; i++) tickPhase(dawn.mgr, 'C3-DAWN');
+  assert.equal(dawn.match.phase as string, 'game_over');
+  const at = dawn.match.phaseStartedAt + 10;
+  const dead = dawn.mgr.getMatchViewForUser('C3-DAWN', 'u_v1', at)!;
+  const live = dawn.mgr.getMatchViewForUser('C3-DAWN', 'u_v2', at)!;
+  assert.equal(dead.announcement?.kind, 'dawn');
+  assert.ok(dead.announcement!.victims.some((v) => v.id === 'u_v1'));
+  assert.ok(dead.deathCinematic, 'the victim still gets the death film before the result');
+  assert.equal(live.announcement?.kind, 'dawn');
+
+  // Dusk end: 3 humans + the lynch of the last villager-side player.
+  const dusk = makeRareRoleRoom('C3-DUSK', { u_w: 'werewolf', u_s: 'seer', u_v: 'villager', u_x: 'villager' }, 1_702_600_000_000);
+  doNightStep(dusk.mgr, 'C3-DUSK', 'werewolf', [['u_w', { actionType: 'wolf_bite', targetId: 'u_x' }]]);
+  tickPhase(dusk.mgr, 'C3-DUSK');
+  doNightStep(dusk.mgr, 'C3-DUSK', 'seer', [['u_s', { actionType: 'seer_inspect', targetId: 'u_v' }]]);
+  tickPhase(dusk.mgr, 'C3-DUSK');
+  const a2 = dusk.match.phaseStartedAt + 100;
+  for (const uid of ['u_w', 'u_s', 'u_v']) dusk.mgr.submitDayReady('C3-DUSK', uid, true, a2);
+  // wolf is Mayor (x2): lynch the seer -> wolf vs villager = parity
+  dusk.mgr.castVote('C3-DUSK', 'u_w', 'u_s', a2 + 10);
+  dusk.mgr.castVote('C3-DUSK', 'u_s', 'u_w', a2 + 10);
+  dusk.mgr.castVote('C3-DUSK', 'u_v', 'u_s', a2 + 10);
+  for (let i = 0; i < 4 && (dusk.match.phase as string) !== 'game_over'; i++) tickPhase(dusk.mgr, 'C3-DUSK');
+  assert.equal(dusk.match.phase as string, 'game_over');
+  assert.equal(dusk.match.gameOverAfter, 'dusk');
+  const v = dusk.mgr.getMatchViewForUser('C3-DUSK', 'u_v', a2 + 200)!;
+  assert.equal(v.announcement?.kind, 'dusk');
+  assert.equal(v.deathCinematic, null, 'no night film after a lynch');
+});
+
 test('match view exposes the public roleDeck: same for every viewer, seat-independent, no playerId->role, unchanged by deaths', () => {
   const mgr = new RealtimeRoomManager();
   const ids = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'];
