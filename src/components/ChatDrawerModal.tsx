@@ -126,9 +126,9 @@ export function ChatDrawerModal({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-5xl max-h-[88dvh] scroll-pt-16 agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
+            className="relative w-full max-w-5xl max-h-[88dvh] scroll-pt-16 agrou-wood-panel rounded-2xl px-3.5 pb-3.5 pt-0 sm:px-5 sm:pb-5 overflow-y-auto shadow-2xl"
           >
-            <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
+            <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
               <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
                 {activeDrawer === 'chat'
                   ? t.drawerChatTitle
