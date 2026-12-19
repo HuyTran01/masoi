@@ -1696,3 +1696,30 @@ test('Presence: guest usr_* identifies over WS without room:join, counts online,
   core.closeAll();
   core2.closeAll();
 });
+
+test('C1: a second tab of the same guest takes the room; the old tab gets room:superseded and a tab without the secret is refused', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const user = { id: 'usr_twin', name: 'Twin' };
+  const tab1 = makeMockSocket();
+  const h1 = core.onConnection(tab1.sock, '127.0.0.1');
+  h1.onMessage(JSON.stringify({ type: 'room:join', code: 'TWIN1', user, villageSize: 6 }));
+  const joined = await waitForMessage(tab1.sent, (m) => m.type === 'room:joined');
+  const secret = joined.playerSecret as string;
+
+  // A stranger who only knows the id (no secret) must not push the real tab out.
+  const intruder = makeMockSocket();
+  const hi = core.onConnection(intruder.sock, '127.0.0.2');
+  hi.onMessage(JSON.stringify({ type: 'room:join', code: 'TWIN1', user }));
+  await waitForMessage(intruder.sent, (m) => m.type === 'error');
+  assert.equal(tab1.sent.some((m) => m.type === 'room:superseded'), false);
+
+  // Same user, valid secret (second tab): newest wins.
+  const tab2 = makeMockSocket();
+  const h2 = core.onConnection(tab2.sock, '127.0.0.1');
+  h2.onMessage(JSON.stringify({ type: 'room:join', code: 'TWIN1', user, playerSecret: secret }));
+  await waitForMessage(tab2.sent, (m) => m.type === 'room:joined');
+  const sup = await waitForMessage(tab1.sent, (m) => m.type === 'room:superseded');
+  assert.equal(sup.code, 'TWIN1');
+  core.closeAll();
+});

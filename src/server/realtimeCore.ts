@@ -2141,6 +2141,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 }
                 // Replace stale socket cleanly on authenticated reconnect
                 existingSockets.delete(conflictingSocket);
+                // The newest tab wins: tell the old one so it stops reconnecting (otherwise the two tabs would fight).
+                sendJson(conflictingSocket, { type: 'room:superseded', code });
                 const oldMeta = socketMeta.get(conflictingSocket);
                 if (oldMeta) {
                   oldMeta.roomCode = null;

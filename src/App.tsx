@@ -37,6 +37,7 @@ import {
   SmilePlus,
   BookMarked,
   Crown,
+  AppWindow,
   Lock,
   ChevronsRight,
   ChevronsLeft,
@@ -915,6 +916,18 @@ export default function App() {
     roomCode: string;
     sentAt: number;
   } | null>(null);
+  // Set when a newer tab of the same user took this room over (server event room:superseded).
+  const [roomSuperseded, setRoomSuperseded] = useState(false);
+  useEffect(
+    () =>
+      realtimeClient.subscribe((evt) => {
+        if (evt.type === 'room:superseded') setRoomSuperseded(true);
+      }),
+    []
+  );
+  useEffect(() => {
+    if (shellState === 'title') setRoomSuperseded(false);
+  }, [shellState]);
   const [roomStatusNotice, setRoomStatusNotice] = useState<{
     tone: 'host' | 'closed';
     text: string;
@@ -7761,6 +7774,28 @@ export default function App() {
         }}
         onClose={() => setShowFriendsModal(false)}
       />
+
+      {roomSuperseded && (
+        <div
+          data-testid="room-superseded-notice"
+          role="alert"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-[66] pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border-2 shadow-2xl max-w-[92vw] bg-[#2a0f12]/95 border-rose-400 text-rose-100"
+        >
+          <AppWindow className="w-4 h-4 shrink-0" aria-hidden />
+          <span className="text-xs sm:text-sm font-extrabold leading-snug">{t.roomOtherTab}</span>
+          <button
+            type="button"
+            data-testid="room-superseded-takeover-btn"
+            onClick={() => {
+              setRoomSuperseded(false);
+              realtimeClient.takeOverRoom();
+            }}
+            className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer shrink-0"
+          >
+            {t.roomUseThisTab}
+          </button>
+        </div>
+      )}
 
       {/* 14. LIVE ROOM STATUS TOAST (HOST MIGRATION / ROOM CANCELLED) */}
       {roomStatusNotice && (

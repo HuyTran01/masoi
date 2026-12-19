@@ -143,6 +143,8 @@ export interface UITranslationSchema {
   survivorsStat: string;
   eloDeltaStat: string;
   eloNotCounted: string;
+  roomOtherTab: string;
+  roomUseThisTab: string;
   eloNotCountedSolo: string;
   playAgainBtn: string;
 
@@ -535,6 +537,8 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     survivorsStat: 'Sống sót',
     eloDeltaStat: 'ĐIỂM ELO',
     eloNotCounted: 'Cần ≥4 người thật để tính ELO',
+    roomOtherTab: 'Phòng đang mở ở tab khác',
+    roomUseThisTab: 'Dùng tab này',
     eloNotCountedSolo: 'Solo không tính ELO khi đã đăng nhập',
     playAgainBtn: 'Chơi lại',
     lobbyBadge: 'Phòng Online',
@@ -970,6 +974,8 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     survivorsStat: 'Survivors',
     eloDeltaStat: 'ELO RATING',
     eloNotCounted: 'ELO needs ≥4 real players',
+    roomOtherTab: 'Room is open in another tab',
+    roomUseThisTab: 'Use this tab',
     eloNotCountedSolo: 'Solo gives no ELO when signed in',
     playAgainBtn: 'Play again',
     lobbyBadge: 'Online room',

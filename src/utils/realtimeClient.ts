@@ -25,6 +25,7 @@ export type ServerWsEvent =
   | { type: 'room:list'; rooms: OpenRoomSummary[] }
   | { type: 'room:kicked'; code: string; targetId: string; reason: string }
   | { type: 'room:closed'; code: string; reason: string }
+  | { type: 'room:superseded'; code: string }
   | {
       type: 'room:host_changed';
       code: string;
@@ -190,6 +191,8 @@ class WerewolfRealtimeClient {
   private hasConnectedOnce = false;
 
   private activeRoomJoin: RoomJoinParams | null = null;
+  /** Join params of a room another tab of the same user took over; only takeOverRoom() (user click) reuses them. */
+  private supersededJoin: RoomJoinParams | null = null;
   private activeGmSub: ActiveGmSub | null = null;
   private activePresenceIdentity: {
     userId: string;
@@ -669,6 +672,18 @@ class WerewolfRealtimeClient {
           this.stopRoomHttpPolling();
           this.closeRoomSocket();
           this.requestRoomList();
+        }
+      } else if (data.type === 'room:superseded') {
+        // Same user opened this room in a newer tab: stop here for good (no auto-reconnect loop).
+        if (
+          this.activeRoomJoin &&
+          normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(data.code)
+        ) {
+          this.supersededJoin = this.activeRoomJoin;
+          this.activeRoomJoin = null;
+          this.activeVoiceChannel = null;
+          this.stopRoomHttpPolling();
+          this.closeRoomSocket();
         }
       } else if (data.type === 'room:closed') {
         if (
@@ -1623,6 +1638,15 @@ class WerewolfRealtimeClient {
       this.wsUpgradeAttempts = Math.min(this.wsUpgradeAttempts, 2);
       this.scheduleWsUpgradeProbe();
     }
+  }
+
+  /** User clicked "use this tab": reconnect and push the other tab out (the server sends it room:superseded). */
+  takeOverRoom(): boolean {
+    const join = this.supersededJoin;
+    if (!join) return false;
+    this.supersededJoin = null;
+    this.createOrJoinRoom({ ...join, createIfMissing: false });
+    return true;
   }
 
   leaveRoom(code: string, userId: string) {
