@@ -180,6 +180,8 @@ export interface OnlineMatchState {
   botDefend?: { round: number; ids: string[] };
   /** Wolf-channel replies by bots this night (persisted: DO hibernation must not reset the per-night cap). */
   botWolfChat?: { round: number; n: number; lastId?: string };
+  /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
+  botGhostChat?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
   eloDeltasByPlayer?: Record<string, number>;
   eloApplied?: boolean;

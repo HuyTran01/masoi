@@ -57,7 +57,7 @@ test('server rejects wolf-channel posts from non-wolves, dead wolves, by day and
   assert.equal(say('a4', MARK).ok, false, 'wolf channel is closed by day');
   m().phase = 'night';
   m().players.find((p) => p.id === 'u_w')!.isAlive = false;
-  assert.equal(say('a5', MARK).ok, false, 'dead wolf cannot post');
+  assert.ok(say('a5', MARK).ok, 'dead wolf: accepted only as a ghost line (see ghostChannel.test)');
   const lobby = new RealtimeRoomManager();
   lobby.createOrJoinRoom('LOB-1', { id: 'x', name: 'X', avatar: '🙂', elo: 1500 });
   assert.equal(lobby.postChat('LOB-1', { id: 'l1', senderId: 'x', senderName: 'X', text: MARK, timestamp: 1, isWolf: true }).ok, false);

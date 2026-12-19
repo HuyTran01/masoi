@@ -53,3 +53,32 @@ export function scriptedWolfReply(
     { vi: 'Đừng chọn người đang bị dân nghi, cắn người được tin mới có lợi.', en: 'Do not pick someone the village already suspects; bite someone they trust.' },
   ]);
 }
+
+/** Max bot lines in the ghost channel per human ghost message burst window (per round, keeps AI quota bounded). */
+export const GHOST_CHAT_BOT_CAP = 6;
+/** Max bots answering ONE ghost message. */
+export const GHOST_REPLIERS = 2;
+
+/** Ghost channel is audible only to dead players of an active match. */
+export const canSeeGhostChat = (v: { isAlive: boolean } | null | undefined): boolean => Boolean(v && !v.isAlive);
+
+/** Drops ghost-channel messages unless the viewer is dead. */
+export function filterGhostChat<T extends { isGhost?: boolean }>(msgs: T[], viewer: { isAlive: boolean } | null | undefined): T[] {
+  return canSeeGhostChat(viewer) ? msgs : msgs.filter((m) => !m.isGhost);
+}
+
+/** Scripted ghost reply (AI off / failed): spectator banter, never addressed to the living. */
+export function scriptedGhostReply(humanText: string, rng: () => number = Math.random): { vi: string; en: string } {
+  const pick = <T,>(a: T[]) => a[Math.floor(rng() * a.length) % a.length];
+  if (/\?|ai\b|ai là|who|why|sao\b|tại sao/i.test(humanText)) {
+    return pick([
+      { vi: 'Hừm, nhìn từ đây thì tôi đoán được kha khá, nhưng cứ xem tiếp đã.', en: 'Hmm, from up here I can guess a lot, but let us keep watching.' },
+      { vi: 'Câu này khó nói, đợi xem bên dưới họ vote ai rồi tính.', en: 'Hard to say, let us see who they vote for first.' },
+    ]);
+  }
+  return pick([
+    { vi: 'Ừ, chết rồi thì đành ngồi xem thôi, vui phết đấy.', en: 'Yeah, being dead means we just watch, and it is quite fun.' },
+    { vi: 'Hồn ma với nhau cả, cứ thoải mái bình luận. Bên dưới đang đánh dở lắm.', en: 'Just us ghosts, so comment freely. The living are playing badly.' },
+    { vi: 'Haha đúng rồi, tôi cũng thấy vậy. Xem họ treo nhầm ai nữa nào.', en: 'Haha, same here. Let us see who they hang by mistake.' },
+  ]);
+}

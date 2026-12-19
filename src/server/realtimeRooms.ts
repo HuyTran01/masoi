@@ -1512,9 +1512,12 @@ export class RealtimeRoomManager {
     if (!cleanText) return { ok: false, error: 'Nội dung tin nhắn trống.' };
 
     const existing = room.chatMessages.find((m) => m.id === msg.id);
-    const isGhostIn = Boolean(msg.isGhost);
-    const isWolfIn = Boolean(msg.isWolf) && !msg.isSystem;
     const match = this.matchStates.get(code);
+    // A dead wolf knows every role: its pack-tagged line is re-routed to the Ghost channel, never into the pack channel.
+    const deadWolfSender =
+      Boolean(msg.isWolf) && !msg.isSystem && match && match.phase !== 'game_over' && match.players.some((p) => p.id === msg.senderId && !p.isAlive);
+    const isGhostIn = Boolean(msg.isGhost) || Boolean(deadWolfSender);
+    const isWolfIn = Boolean(msg.isWolf) && !msg.isSystem && !deadWolfSender;
     // Phase/ghost gates run before the dedupe replay so a re-sent id cannot bypass them.
     if (isWolfIn) {
       const sender = match && match.phase === 'night' ? match.players.find((p) => p.id === msg.senderId) : undefined;

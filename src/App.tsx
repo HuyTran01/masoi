@@ -198,8 +198,8 @@ import {
   generateHumanChatResponses,
 } from './game/smartAI';
 import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from './game/chatChannels';
-import { askSoloAi, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn, soloFacts } from './game/soloAi';
+import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
+import { askSoloAi, buildSoloGhostView, buildSoloView, nightDecisionToActions, refreshSoloAi, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
@@ -2674,6 +2674,52 @@ export default function App() {
             },
           ]);
         }, 1200 + i * 1800);
+        botChatTimeoutsRef.current.push(tid);
+      });
+    },
+    [gameMode, me]
+  );
+
+  // Solo: dead bots (ghosts) answer the dead human inside the Ghost channel only (AI view when on, else scripted; capped per round).
+  const ghostChatCapRef = useRef({ key: '', n: 0 });
+  const triggerGhostReplies = useCallback(
+    (text: string) => {
+      if (gameMode === 'online' || !canSeeGhostChat(me)) return;
+      const mid = matchInstanceIdRef.current;
+      const key = `${mid}:${aiCtxRef.current.round}`;
+      if (ghostChatCapRef.current.key !== key) ghostChatCapRef.current = { key, n: 0 };
+      const bots = playersRef.current
+        .filter((p) => p.isBot && canSeeGhostChat(p))
+        .sort(() => Math.random() - 0.5)
+        .slice(0, GHOST_REPLIERS);
+      bots.forEach((bot, i) => {
+        if (ghostChatCapRef.current.n >= GHOST_CHAT_BOT_CAP) return;
+        ghostChatCapRef.current.n++;
+        const tid = window.setTimeout(async () => {
+          const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.find((p) => p.id === bot.id && canSeeGhostChat(p));
+          if (stale()) return;
+          const c = aiCtxRef.current;
+          let line: string | undefined;
+          if (soloAiOn()) {
+            const d = await askSoloAi(
+              buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId })
+            );
+            if (stale()) return;
+            line = d?.kind === 'chat' ? d[c.lang] : undefined;
+          }
+          line ||= scriptedGhostReply(text)[c.lang];
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `bot_ghost_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              senderId: bot.id,
+              senderName: `👻 ${bot.name}`,
+              text: line!,
+              timestamp: Date.now(),
+              isGhost: true,
+            },
+          ]);
+        }, 1500 + i * 2200 + Math.random() * 1500);
         botChatTimeoutsRef.current.push(tid);
       });
     },
@@ -6227,7 +6273,9 @@ export default function App() {
     setMessages((prev) => [...prev, nextMsg]);
     if (gameMode === 'online') {
       realtimeClient.sendChat(roomId, nextMsg);
-    } else if (!isGhostMsg) {
+    } else if (isGhostMsg) {
+      triggerGhostReplies(text);
+    } else {
       triggerSmartBotRepliesToHuman(text);
     }
     setChatInput('');
@@ -6267,7 +6315,9 @@ export default function App() {
     setMessages((prev) => [...prev, speechMsg]);
     if (gameMode === 'online') {
       realtimeClient.sendChat(roomId, speechMsg);
-    } else if (!isGhostSpeech) {
+    } else if (isGhostSpeech) {
+      triggerGhostReplies(transcript);
+    } else {
       triggerSmartBotRepliesToHuman(transcript);
     }
   };

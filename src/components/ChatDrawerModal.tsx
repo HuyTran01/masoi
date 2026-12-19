@@ -223,6 +223,11 @@ export function ChatDrawerModal({
                   )}
                 </div>
 
+                {!me.isAlive && chatTab === 'ghost' && (
+                  <p data-testid="ghost-channel-hint" className="text-[11px] text-purple-300/80">
+                    👻 {tr(lang, { vi: 'Kênh này chỉ hồn ma đọc được, người sống không thấy.', en: 'Only ghosts can read this channel; the living cannot see it.' })}
+                  </p>
+                )}
                 <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs">
                   {messages
                     .filter((m) =>

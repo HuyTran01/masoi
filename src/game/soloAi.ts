@@ -5,6 +5,7 @@ import {
   buildPublicFacts,
   packFor,
   type PublicFacts,
+  toGhostTalk,
   toViewChat,
   type BotAiDecision,
   type BotAiStep,
@@ -113,6 +114,15 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (kind !== 'night') view.facts = soloFacts(i);
   if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;
   if (kind === 'chat' && i.defend) view.defend = i.defend;
+  return view;
+}
+
+/** A DEAD bot's view for the Ghost channel: all roles + the ghost chat, none of a living bot's private knowledge. */
+export function buildSoloGhostView(i: Pick<SoloViewInput, 'lang' | 'round' | 'bot' | 'players' | 'messages' | 'mayorId'>): BotAiView {
+  const view = buildBaseView('chat', i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
+  view.ghostChannel = true;
+  view.ghostTalk = toGhostTalk(i.messages);
+  view.roles = Object.fromEntries(i.players.map((p) => [p.id, p.roleId]));
   return view;
 }
 

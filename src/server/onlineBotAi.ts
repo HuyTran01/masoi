@@ -3,8 +3,8 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
-import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
+import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from '../game/chatChannels.ts';
 import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
@@ -74,6 +74,15 @@ export function buildOnlineBotView(
   if (kind !== 'night') view.facts = onlineFacts(room, match);
   // Own vote while voting is open: public on the board, so the bot never denies or misstates it.
   if (kind !== 'night' && match.phase === 'day_voting') view.myVote = match.dayVotes.find((v) => v.voterId === bot.id && v.targetId)?.targetId ?? null;
+  return view;
+}
+
+/** A DEAD bot's view for the Ghost channel: all roles + the ghost chat, none of the living bots' private knowledge. */
+export function buildOnlineGhostView(room: Pick<RealtimeRoomState, 'chatMessages'>, match: OnlineMatchState, bot: Player): BotAiView {
+  const view = buildBaseView('chat', 'both', match.round, bot, match.players, toViewChat(room.chatMessages), match.mayorId);
+  view.ghostChannel = true;
+  view.ghostTalk = toGhostTalk(room.chatMessages);
+  view.roles = Object.fromEntries(match.players.map((p) => [p.id, p.roleId]));
   return view;
 }
 
@@ -604,6 +613,62 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     });
   }
 
+  /**
+   * A dead human wrote in the Ghost channel: 1-2 dead bots answer inside that channel only (LLM from the ghost's view,
+   * else a scripted line). No ghost bot = nobody answers. Max GHOST_CHAT_BOT_CAP bot lines per round.
+   */
+  function maybeGhostReply(code: string): void {
+    type Job = { view: BotAiView | null; bot: Player; humanText: string; expect: { matchId: number; round: number }; id: string };
+    const jobs: Job[] = [];
+    rooms.withLive(code, (room, match) => {
+      if (match.phase === 'game_over' || match.phase === 'lobby') return false;
+      if (match.botGhostChat?.round !== match.round) match.botGhostChat = { round: match.round, n: 0, lastId: match.botGhostChat?.lastId };
+      const gc = match.botGhostChat;
+      const last = [...room.chatMessages].reverse().find((m) => m.isGhost && !m.isWolf);
+      if (!last || last.id === gc.lastId) return false;
+      gc.lastId = last.id;
+      const human = match.players.find((p) => p.id === last.senderId && !p.isBot && canSeeGhostChat(p));
+      if (!human) return false; // bots' own ghost lines never trigger replies
+      const bots = match.players.filter((p) => p.isBot && canSeeGhostChat(p)).sort(() => Math.random() - 0.5);
+      const useAi = ai.peek('online') === true;
+      for (const bot of bots.slice(0, GHOST_REPLIERS)) {
+        if (gc.n >= GHOST_CHAT_BOT_CAP) break;
+        gc.n++;
+        jobs.push({
+          view: useAi ? buildOnlineGhostView(room, match, bot) : null,
+          bot,
+          humanText: last.text,
+          expect: { matchId: match.matchId, round: match.round },
+          id: `bot_ghost_${match.matchId}_${match.round}_${gc.n}_${bot.id}`,
+        });
+      }
+      return false;
+    });
+    jobs.forEach((j, i) => {
+      const post = (vi: string, en: string | undefined) => {
+        let msg: RealtimeChatMessage | null = null;
+        rooms.withLive(code, (_r, m, bridge) => {
+          if (m.matchId !== j.expect.matchId || m.phase === 'game_over') return false;
+          if (!m.players.some((p) => p.id === j.bot.id && canSeeGhostChat(p))) return false;
+          msg = { id: j.id, senderId: j.bot.id, senderName: `👻 ${j.bot.name}`, text: vi, textEn: en, timestamp: Date.now(), isSystem: false, isGhost: true };
+          bridge.appendChat(msg);
+          return true;
+        });
+        if (msg) o.onChange(code, { chat: msg });
+      };
+      const scripted = () => {
+        const r = scriptedGhostReply(j.humanText);
+        post(r.vi, r.en);
+      };
+      const after = (fn: () => void) => setTimeout(fn, 1500 + i * 2200 + Math.floor(Math.random() * 1500));
+      if (!j.view) return void after(scripted);
+      void ai
+        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+        .then((d) => (d && d.kind === 'chat' && d.vi ? post(d.vi, d.en) : scripted()))
+        .catch(scripted);
+    });
+  }
+
   /** Posts held-back scripted day lines one at a time: LLM line if available, else the scripted one. */
   function pumpChat(code: string): void {
     if (chatInflight.has(code)) return;
@@ -681,6 +746,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           pumpChat(code);
           maybeReply(code);
           maybeWolfReply(code);
+          maybeGhostReply(code);
           maybeRevote(code);
           maybeDefend(code);
         }
