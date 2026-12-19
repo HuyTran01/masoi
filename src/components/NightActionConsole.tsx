@@ -263,7 +263,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
         </span>
         <span className="truncate font-extrabold text-[#fff8ed]">
-          {ROLES[currentNightStep.roleId].name[lang]}
+          {ROLES[currentNightStep.roleId].name[lang].replace(/\s*\(.*\)$/, '')}
         </span>
         {canAdvanceBotStep && (
           <button
@@ -374,7 +374,8 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
             {t.yourTurnBadge}
           </span>
           <span className="text-xs sm:text-sm font-black text-[#fde7c3] truncate">
-            {myRole.name[lang]}
+            {/* Short name: "Cupid (Thần Tình Yêu)" is truncated on 390px phones; the full name is on the role card. */}
+            {myRole.name[lang].replace(/\s*\(.*\)$/, '')}
           </span>
         </div>
 
