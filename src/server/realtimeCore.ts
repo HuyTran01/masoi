@@ -635,14 +635,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return Boolean(player && !player.isAlive);
   }
 
-  function isPlayerAliveInActiveMatch(code: string, userId: string | null): boolean {
-    if (!userId) return false;
-    const match = roomManager.getMatchState(code);
-    if (!match || match.phase === 'game_over') return false;
-    const player = match.players.find((p) => p.id === userId);
-    return Boolean(player && player.isAlive);
-  }
-
   function allowedVoiceChannel(code: string, userId: string): VoiceChannel {
     const match = roomManager.getMatchState(code);
     if (!match || match.phase === 'game_over') return 'living';
@@ -666,7 +658,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     viewerId: string | null,
     poses: Record<string, RealtimePlayerPose>
   ): Record<string, RealtimePlayerPose> {
-    if (!isPlayerAliveInActiveMatch(code, viewerId)) return poses;
+    // Only a verified dead player (or no active match) may see ghost poses; unknown viewers are treated as living.
+    const match = roomManager.getMatchState(code);
+    if (!match || match.phase === 'game_over' || isPlayerDeadInActiveMatch(code, viewerId)) return poses;
     const filtered: Record<string, RealtimePlayerPose> = {};
     for (const [uid, pose] of Object.entries(poses)) {
       if (pose.isGhost || isPlayerDeadInActiveMatch(code, uid)) continue;
