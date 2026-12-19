@@ -201,9 +201,9 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           )}
         </div>
 
-        {/* Actions live outside the card */}
+        {/* Actions live outside the card; sticky on short viewports (landscape phones) so the primary button never needs a scroll to be found. */}
         {isRevealed && (
-          <div className="w-full max-w-[300px] flex flex-col items-center gap-1">
+          <div className="w-full max-w-[300px] flex flex-col items-center gap-1 sticky bottom-0 z-10 bg-[#0a0705] pt-2 pb-1 [@media(min-height:640px)]:static [@media(min-height:640px)]:pt-0 [@media(min-height:640px)]:pb-0">
             <button
               type="button"
               data-testid="role-card-enter-match-btn"
