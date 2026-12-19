@@ -221,7 +221,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     if (strip && el) {
       // Position relative to the strip itself (offsetLeft is relative to the positioned wrapper, which includes the arrow gutters).
       const left = el.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
-      strip.scrollLeft = Math.max(0, left - (strip.clientWidth - el.offsetWidth) / 2);
+      // Align the active chip to the strip's start edge (matches snap-start), so the first visible card is never a clipped stub.
+      strip.scrollLeft = Math.max(0, left);
     }
   }, [avatarConfig.mapBiome, isTitleMenuMinimized]);
 
@@ -702,7 +703,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </button>
               <div
                 ref={biomeStripRef}
-                className="flex gap-1.5 overflow-x-auto snap-x pb-1 px-0.5 sm:mx-10 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="flex gap-1.5 overflow-x-auto snap-x snap-mandatory [&>*:last-child]:me-[70%] pb-1 px-0.5 sm:mx-10 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,transparent,#000_10px,#000_calc(100%-10px),transparent)]"
                 data-testid="title-biome-strip"
               >
                 {(
