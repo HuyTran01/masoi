@@ -137,8 +137,8 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
         <X className="w-5 h-5" />
       </button>
 
-      <div onClick={(e) => e.stopPropagation()} className="m-auto w-full max-w-sm flex flex-col items-center gap-4 text-parchment-100">
-        <div className="text-center">
+      <div onClick={(e) => e.stopPropagation()} className="m-auto w-full max-w-sm flex flex-col items-center gap-4 text-parchment-100 [@media(max-height:500px)]:max-w-2xl [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[300px_1fr] [@media(max-height:500px)]:gap-x-6 [@media(max-height:500px)]:gap-y-2 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:py-2">
+        <div className="text-center [@media(max-height:500px)]:col-span-2">
           <h3 id="role-card-modal-title" className="text-xl font-extrabold text-parchment-100 tracking-wide mt-0.5">
             {playerName}
           </h3>
@@ -151,7 +151,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
 
         {/* Tarot card: one frame, faction aura */}
         <div
-          className={`relative w-full max-w-[300px] min-h-[300px] rounded-[1.75rem] border-2 ${aura.ring} ${aura.glow} bg-gradient-to-b ${aura.wash} to-wood-950 flex flex-col items-center justify-center p-4 text-center`}
+          className={`relative w-full max-w-[300px] min-h-[300px] [@media(max-height:500px)]:min-h-0 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 rounded-[1.75rem] border-2 ${aura.ring} ${aura.glow} bg-gradient-to-b ${aura.wash} to-wood-950 flex flex-col items-center justify-center p-4 text-center`}
         >
           <div className="absolute inset-2 rounded-[1.25rem] border border-white/10 pointer-events-none" />
           {!isRevealed ? (
@@ -174,8 +174,8 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
             </div>
           ) : (
             <div className="w-full flex flex-col items-center">
-              <div className={`w-24 h-24 rounded-full border-2 flex items-center justify-center mb-3 ${aura.emblem}`}>
-                <RoleEmblem roleId={role.id} className="w-14 h-14" strokeWidth={1.5} />
+              <div className={`w-24 h-24 [@media(max-height:500px)]:w-14 [@media(max-height:500px)]:h-14 rounded-full border-2 flex items-center justify-center mb-3 [@media(max-height:500px)]:mb-1.5 ${aura.emblem}`}>
+                <RoleEmblem roleId={role.id} className="w-14 h-14 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" strokeWidth={1.5} />
               </div>
               <h4 className="font-extrabold text-2xl text-parchment-100 tracking-wide">{role.name[lang] || role.name.vi}</h4>
               <div className={`mt-1.5 px-3 py-0.5 rounded text-xs font-bold border ${aura.chip}`}>{factionLabel}</div>
@@ -201,9 +201,9 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           )}
         </div>
 
-        {/* Actions live outside the card; sticky on short viewports (landscape phones) so the primary button never needs a scroll to be found. */}
+        {/* Actions live outside the card; on short landscape phones the card and the actions sit side by side so nothing covers the description. */}
         {isRevealed && (
-          <div className="w-full max-w-[300px] flex flex-col items-center gap-1 sticky bottom-0 z-10 bg-[#0a0705] pt-2 pb-1 [@media(min-height:640px)]:static [@media(min-height:640px)]:pt-0 [@media(min-height:640px)]:pb-0">
+          <div className="w-full max-w-[300px] flex flex-col items-center gap-1 [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-2 [@media(max-height:500px)]:self-center">
             <button
               type="button"
               data-testid="role-card-enter-match-btn"
