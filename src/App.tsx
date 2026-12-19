@@ -7846,7 +7846,7 @@ export default function App() {
         <div
           data-testid="room-superseded-notice"
           role="alert"
-          className="fixed top-1 left-1/2 -translate-x-1/2 z-[66] pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 shadow-2xl max-w-[96vw] bg-[#2a0f12]/95 border-rose-400 text-rose-100"
+          className="fixed top-1 inset-x-0 mx-auto w-fit z-[66] pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 shadow-2xl max-w-[96vw] bg-[#2a0f12]/95 border-rose-400 text-rose-100"
         >
           <AppWindow className="w-4 h-4 shrink-0" aria-hidden />
           <span className="text-xs sm:text-sm font-extrabold leading-snug">{t.roomOtherTab}</span>
