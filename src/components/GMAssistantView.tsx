@@ -1445,7 +1445,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </h3>
             </div>
 
-            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} />)}
+            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} playerCount={seats.length} />)}
             {/* Quick Presets + Custom Player Count Selector (4..20 players) */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-wood-950 border border-wood-border rounded-xl p-1">

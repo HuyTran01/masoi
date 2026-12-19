@@ -824,7 +824,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
                 {onChangeRolePool && (
                   <div className="border-t border-wood-border pt-2.5 [@media(max-height:500px)]:min-[640px]:border-t-0 [@media(max-height:500px)]:min-[640px]:pt-0 [@media(max-height:500px)]:min-[640px]:col-start-2 [@media(max-height:500px)]:min-[640px]:row-start-1 [@media(max-height:500px)]:min-[640px]:row-span-4">
-                    <RolePoolPicker value={rolePool} onChange={onChangeRolePool} lang={lang} />
+                    <RolePoolPicker value={rolePool} onChange={onChangeRolePool} lang={lang} playerCount={villageSize} />
                   </div>
                 )}
 
