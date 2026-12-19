@@ -82,6 +82,19 @@ export function ChatDrawerModal({
   villageSize,
   virtualCardRoomId,
 }: ChatDrawerModalProps) {
+  // The sticky header's height feeds `--drawer-hdr`, so the chat tab row can stick right below it (a focused input in a short
+  // landscape viewport scrolls the whole panel; without this the tabs slid under the header).
+  const hdrRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const el = hdrRef.current;
+    if (!el) return;
+    const set = () => el.parentElement?.style.setProperty('--drawer-hdr', `${el.offsetHeight}px`);
+    set();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [activeDrawer]);
   return (
         <div
           role="dialog"
@@ -115,7 +128,7 @@ export function ChatDrawerModal({
             onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-5xl max-h-[88dvh] scroll-pt-16 agrou-wood-panel rounded-2xl p-3.5 sm:p-5 overflow-y-auto shadow-2xl"
           >
-            <div className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
+            <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
               <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
                 {activeDrawer === 'chat'
                   ? t.drawerChatTitle
@@ -173,7 +186,7 @@ export function ChatDrawerModal({
                   lang={lang}
                   compact={false}
                 />
-                <div className="flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-wood-border gap-2">
+                <div className="sticky top-[var(--drawer-hdr,2.75rem)] z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-wood-border gap-2">
                   <div className="flex gap-2">
                     <button
                       type="button"
