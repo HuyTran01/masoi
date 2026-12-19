@@ -71,6 +71,18 @@ export function sanitizeRolePool(raw: unknown): RoleId[] | undefined {
 }
 
 /**
+ * Rule: a roster is rejected if the Cursed, bitten on night 1 (turns into a werewolf, nobody dies),
+ * already satisfies the werewolf win condition. Reuses checkWinCondition so faction counting stays in one place.
+ */
+export function rosterWolvesWinAfterCursedBite(deck: readonly RoleId[]): boolean {
+  if (!deck.includes('cursed')) return false;
+  const players = deck.map((r, i) => ({
+    id: `r${i}`, name: `r${i}`, avatar: '', isAlive: true, roleId: r === 'cursed' ? ('werewolf' as RoleId) : r,
+  })) as Player[];
+  return checkWinCondition(players).winner === 'werewolves';
+}
+
+/**
  * Random roster whose total balance weight is within BALANCE_TOLERANCE of 0 (best of 300 tries).
  * Biting-wolf count depends only on player count; every other role can appear.
  */
@@ -103,11 +115,18 @@ export function generateBalancedRoster(
     const k = Math.floor(rng() * (Math.min(slots, picks.length) + 1));
     deck.push(...picks.slice(0, k));
     while (deck.length < n) deck.push('villager');
+    if (rosterWolvesWinAfterCursedBite(deck)) continue; // never hand out a roster that can end on night 1
     const abs = Math.abs(rosterBalance(deck));
     if (abs < bestAbs) {
       best = deck;
       bestAbs = abs;
     }
+  }
+  if (best.length === 0) {
+    // ponytail: every try rejected (practically impossible); k = 0 roster (wolves + seer + villagers) is always valid
+    best = Array(Math.min(wolves, n)).fill('werewolf');
+    if (best.length < n && ok('seer')) best.push('seer');
+    while (best.length < n) best.push('villager');
   }
   return fisherYatesShuffle(best, rng);
 }

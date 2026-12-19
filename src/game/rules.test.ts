@@ -14,6 +14,7 @@ import {
   computeFactionAliveCounts,
   fisherYatesShuffle,
   generateBalancedRoster,
+  rosterWolvesWinAfterCursedBite,
   rosterBalance,
   sanitizeRolePool,
   ROLE_BALANCE,
@@ -1739,6 +1740,26 @@ test('[Wave 1] Strict vi + en language parity across UI_TEXT, ROLES, ROLE_CALLOU
 });
 
 
+
+test('[Balance] no roster lets night-1 Cursed bite hand wolves the win (n=4..12, with/without rolePool)', () => {
+  const restricted: RoleId[] = ['werewolf', 'villager', 'seer', 'cursed', 'witch', 'hunter'];
+  const withCursed = new Map<string, number>();
+  for (const pool of [undefined, restricted]) {
+    for (let n = 4; n <= 12; n++) {
+      let seed = 12345 + n;
+      const rng = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+      for (let i = 0; i < 2000; i++) {
+        const d = generateBalancedRoster(n, undefined, rng, pool);
+        assert.equal(d.length, n);
+        assert.ok(!rosterWolvesWinAfterCursedBite(d), `n=${n} instant wolf win: ${d.join(',')}`);
+        assert.ok(Math.abs(rosterBalance(d)) <= BALANCE_TOLERANCE, `n=${n} unbalanced: ${d.join(',')}`);
+        if (d.includes('cursed')) withCursed.set(`${pool ? 'r' : 'a'}${n}`, (withCursed.get(`${pool ? 'r' : 'a'}${n}`) ?? 0) + 1);
+      }
+    }
+  }
+  for (const n of [4, 6]) assert.equal(withCursed.get(`a${n}`) ?? 0, 0, `Cursed must never appear at n=${n}`);
+  for (const n of [5, 7, 8, 9, 10, 11, 12]) assert.ok((withCursed.get(`a${n}`) ?? 0) > 0, `Cursed should still appear at n=${n}`);
+});
 
 test('[RolePool] random deal stays inside the chosen pool', () => {
   const pool: RoleId[] = ['werewolf', 'villager', 'seer', 'cupid', 'elder'];
