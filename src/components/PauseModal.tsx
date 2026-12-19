@@ -421,7 +421,7 @@ export function PauseModal({
               {gameMode !== 'online' && (
                 <button
                   type="button"
-                  onClick={() => handleStartMatch()}
+                  onClick={() => handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)} // true = reveal the new role card like a fresh start
                   data-cta
                   className="w-full min-h-[44px] mt-3 py-3 rounded-xl bg-transparent border border-blood-500/70 hover:bg-blood-500/15 text-blood-500 font-semibold text-sm cursor-pointer"
                 >

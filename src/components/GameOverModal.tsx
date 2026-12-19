@@ -160,7 +160,7 @@ export function GameOverModal({
               ) : (
                 <button
                   type="button"
-                  onClick={() => handleStartMatch()}
+                  onClick={() => handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)} // true = reveal the new role card like a fresh start
                   className="flex-1 py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-white" />
