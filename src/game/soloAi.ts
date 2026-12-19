@@ -74,6 +74,8 @@ export interface SoloViewInput {
   votes?: Array<{ voterId: string; targetId: string }>;
   /** This bot's own secret night actions (see buildNightMemory). */
   mem?: string[];
+  /** Night (round) when this bot, a Cursed, was bitten and turned into a Wolf. */
+  wolfSince?: number;
   /** Vote only: the bot's current vote, to let it change its mind after more talk (temper = how easily this bot is swayed). */
   revote?: BotAiView['revote'];
   /** Chat only: this bot starts a pointed question to another living player. */
@@ -87,11 +89,24 @@ export interface SoloViewInput {
   defend?: BotAiView['defend'];
 }
 
+/**
+ * Cursed bot id -> night (round) of the bite that turned it into a Wolf. Module state because buildSoloView has many call sites.
+ * ponytail: not persisted in the Solo resume snapshot (a reload on that very day shows the pack early); persist it there if that ever matters.
+ */
+export const cursedWolfSince = new Map<string, number>();
+
+/** Call right after a Solo night resolves with the players from before and after it. */
+export function noteCursedBites(before: Player[], after: Player[], round: number): void {
+  for (const b of before) if (b.roleId === 'cursed' && after.find((p) => p.id === b.id)?.roleId === 'werewolf') cursedWolfSince.set(b.id, round);
+}
+
 /** The view of exactly one bot: own role + what that role may know. Never another player's role. */
 export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: BotAiStep): BotAiView {
   const view = buildBaseView(kind, i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
   if (step) view.step = step;
-  view.pack = packFor(i.bot, i.players);
+  const wolfSince = i.wolfSince ?? cursedWolfSince.get(i.bot.id);
+  view.pack = packFor(i.bot, i.players, wolfSince, i.round);
+  if (!view.pack && wolfSince !== undefined && (i.bot.roleId === 'werewolf' || i.bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (i.bot.loverId) view.lover = i.bot.loverId;
   const checks = i.brain?.seerChecksByBot[i.bot.id];
   if (i.bot.roleId === 'seer' && checks) {

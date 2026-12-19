@@ -121,6 +121,8 @@ export interface OnlineMatchState {
   botWitchActedTonight: boolean;
   botComputedStepKey?: string | null;
   knownWolfIdsByBotSeer: string[];
+  /** Cursed player id -> night (round) of the bite that turned them into a Wolf (server-only, used for bot prompts). */
+  cursedWolfSince?: Record<string, number>;
   checkedIdsByBotSeer?: string[];
   pendingDawnBeforePlayers?: Player[];
   pendingDawnKilledIds?: string[];
@@ -1185,6 +1187,10 @@ function advanceNightStepOrResolveDawn(
   });
 
   match.players = updatedPlayers;
+  // Bot privacy: remember which Cursed were bitten tonight (they meet the pack only from the next night).
+  for (const b of beforePlayers) {
+    if (b.roleId === 'cursed' && updatedPlayers.find((p) => p.id === b.id)?.roleId === 'werewolf') (match.cursedWolfSince ??= {})[b.id] = match.round;
+  }
   match.wolfPupFrenzy = Boolean(result.wolfPupTriggeredNextNight);
 
   if (result.seerInspection && match.players.some((p) => p.isBot && p.roleId === 'seer')) {

@@ -25,7 +25,7 @@ import {
   temperOf,
 } from './botAi.ts';
 import { buildOnlineBotView } from '../server/onlineBotAi.ts';
-import { buildSoloView } from './soloAi.ts';
+import { buildSoloView, cursedWolfSince, noteCursedBites } from './soloAi.ts';
 import { createAiService, type AiSettings } from '../server/aiService.ts';
 import { DEFAULT_AI_SETTINGS } from '../server/aiService.ts';
 import { RealtimeRoomManager, type RealtimeChatMessage } from '../server/realtimeRooms.ts';
@@ -1584,4 +1584,50 @@ test('revote prompt: evidence (seer result, vote contradiction) is flagged and t
   assert.doesNotMatch(mk(['Làm ơn tin mình, mình sợ lắm']), /CONCRETE EVIDENCE/);
   assert.ok(hasEvidence('Minh Khôi lúc nãy vote Bảo rồi giờ đổi sang mình, mâu thuẫn'));
   assert.ok(!hasEvidence('mình thề mình là dân'));
+});
+
+test('Cursed bitten on night N: a bot knows it is a Wolf from dawn N, but meets the pack only from night N+1 (Solo and Online alike)', () => {
+  const mk = (cursedNow: RoleId): Player[] => [
+    { id: 'c', name: 'Zq0x', avatar: '', roleId: cursedNow, isAlive: true, isBot: true },
+    { id: 'w1', name: 'Zq1x', avatar: '', roleId: 'werewolf', isAlive: true, isBot: true },
+    { id: 'v1', name: 'Zq2x', avatar: '', roleId: 'villager', isAlive: true },
+    { id: 'v2', name: 'Zq3x', avatar: '', roleId: 'villager', isAlive: true },
+  ];
+  const before = mk('cursed');
+  const after = mk('werewolf');
+  // before the bite: a plain Cursed, no pack, no "new wolf" note
+  const early = buildBotAiPrompt(buildSoloView('vote', { lang: 'vi', round: 1, bot: before[0], players: before, messages: [] })).user;
+  assert.doesNotMatch(early, /wolf pack/);
+  assert.doesNotMatch(early, /you are now a Werewolf/);
+  // Solo: bitten on night 1 -> day 1 knows the role (Werewolf) but not the teammates
+  cursedWolfSince.clear();
+  noteCursedBites(before, after, 1);
+  const day1 = buildSoloView('vote', { lang: 'vi', round: 1, bot: after[0], players: after, messages: [] });
+  assert.equal(day1.pack, undefined);
+  assert.equal(day1.newWolf, true);
+  const p1 = buildBotAiPrompt(day1).user;
+  assert.match(p1, /role: Werewolf/);
+  assert.match(p1, /you are now a Werewolf/);
+  assert.doesNotMatch(p1, /your wolf pack/);
+  assert.doesNotMatch(buildBotAiPrompt(buildSoloView('chat', { lang: 'vi', round: 1, bot: after[0], players: after, messages: [] })).user, /your wolf pack/);
+  // night 2 and later: the pack is known, the note is gone
+  const night2 = buildSoloView('night', { lang: 'vi', round: 2, bot: after[0], players: after, messages: [], actions: {} }, 'werewolf');
+  assert.deepEqual([...(night2.pack ?? [])].sort(), ['c', 'w1']);
+  assert.equal(night2.newWolf, undefined);
+  assert.doesNotMatch(buildBotAiPrompt(night2).user, /you are now a Werewolf/);
+  // the old wolf already sees the converted bot in its pack (it wakes with them)
+  assert.ok(buildSoloView('chat', { lang: 'vi', round: 1, bot: after[1], players: after, messages: [] }).pack?.includes('c'));
+  // Online uses the same rule through match.cursedWolfSince
+  const match = { round: 1, mayorId: null, players: after, wolfPupFrenzy: false, nightActions: {}, knownWolfIdsByBotSeer: [], dayVotes: [], cursedWolfSince: { c: 1 } } as unknown as OnlineMatchState;
+  const room = { chatMessages: [] as never[] };
+  const o1 = buildOnlineBotView('vote', room, match, after[0]);
+  assert.equal(o1.pack, undefined);
+  assert.equal(o1.newWolf, true);
+  match.round = 2;
+  assert.deepEqual([...(buildOnlineBotView('vote', room, match, after[0]).pack ?? [])].sort(), ['c', 'w1']);
+  // a client cannot smuggle a pack in for a new wolf, and the flag survives server-side sanitising
+  const san = sanitizeBotAiView({ ...day1 });
+  assert.equal(san?.pack, undefined);
+  assert.equal(san?.newWolf, true);
+  cursedWolfSince.clear();
 });

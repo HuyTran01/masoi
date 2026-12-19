@@ -46,7 +46,9 @@ export function buildOnlineBotView(
   const chat = toViewChat(room.chatMessages);
   const view = buildBaseView(kind, 'both', match.round, bot, match.players, chat, match.mayorId);
   if (step) view.step = step;
-  view.pack = packFor(bot, match.players);
+  const wolfSince = match.cursedWolfSince?.[bot.id];
+  view.pack = packFor(bot, match.players, wolfSince, match.round);
+  if (!view.pack && wolfSince !== undefined && (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (bot.loverId) view.lover = bot.loverId;
   if (kind !== 'night' && match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
   if (bot.roleId === 'seer') {

@@ -21,6 +21,8 @@ export interface BotAiView {
   players: Array<{ id: string; name: string; alive: boolean }>;
   /** Living wolf pack (incl. self) when the bot is a wolf: lets one call decide for the whole pack. */
   pack?: string[];
+  /** A Cursed bitten last night: already a Wolf, but has not yet woken with the pack, so it knows no teammates until next night. */
+  newWolf?: boolean;
   lover?: string;
   seen?: Array<{ id: string; wolf: boolean }>;
   witch?: { healLeft: boolean; poisonLeft: boolean; victims: string[] };
@@ -185,11 +187,15 @@ export function buildBaseView(
   };
 }
 
+const NEW_WOLF_NOTE =
+  'you were the Cursed and the wolves bit you: you did NOT die, you are now a Werewolf, and from the next night you wake with the pack. Right now you do not know who the other wolves are, so never guess, name or defend any teammate';
 const isWolfRole = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
 
 /** Returns the wolf pack (living wolves) for a wolf bot, else undefined. Only a wolf may know this. */
-export function packFor(bot: Player, players: Player[]): string[] | undefined {
+export function packFor(bot: Player, players: Player[], wolfSince?: number, round?: number): string[] | undefined {
   if (!isWolfRole(bot.roleId)) return undefined;
+  // A Cursed turned Wolf by the bite of night N only meets the pack from night N+1 (same as a human in that seat).
+  if (wolfSince !== undefined && round !== undefined && round <= wolfSince) return undefined;
   return players.filter((p) => p.isAlive && isWolfRole(p.roleId)).map((p) => p.id);
 }
 
@@ -234,7 +240,9 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   // A wolf pack is only legitimate for wolf roles (a non-wolf cannot claim pack knowledge).
   if (isWolfRole(roleId)) {
     const pack = idList(r.pack);
-    view.pack = pack.includes(selfId) ? pack : [selfId, ...pack];
+    if (pack.length > 0) view.pack = pack.includes(selfId) ? pack : [selfId, ...pack];
+    else if (r.newWolf === true) view.newWolf = true;
+    else view.pack = [selfId];
   }
   if (r.lover && ids.has(String(r.lover))) view.lover = String(r.lover);
   if (Array.isArray(r.seen)) {
@@ -587,6 +595,7 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
   );
   const priv: string[] = [];
   if (view.pack && view.pack.length > 0) priv.push(`your wolf pack (allies): ${view.pack.map(lbl).join(', ')}`);
+  if (view.newWolf) priv.push(NEW_WOLF_NOTE);
   if (view.lover) priv.push(`you are lovers with ${lbl(view.lover)}; protect them`);
   if (view.seen?.length) priv.push('your seer checks: ' + view.seen.map((s) => `${lbl(s.id)}=${s.wolf ? 'WEREWOLF' : 'villager'}`).join(', '));
   if (priv.length) lines.push('Private knowledge: ' + priv.join('; ') + '.');
@@ -697,6 +706,7 @@ function buildChatPrompt(view: BotAiView): BotAiPrompt {
   const priv: string[] = [];
   if (view.pack && view.pack.length > 1) priv.push(`your wolf pack (allies): ${view.pack.filter((id) => id !== view.self.id).map(nm).join(', ')}. Never vote for them, never hint they are wolves, never send them a rose. To avoid looking like a team, once in a while voice a MILD harmless doubt about a packmate (e.g. "hơi lạ", "chưa thấy nói gì"), never a strong accusation and never a push to lynch them`);
   // Pack secrecy: by day a wolf must never reveal that the pack talks at night, nor quote that chat.
+  if (view.newWolf) priv.push(NEW_WOLF_NOTE);
   if (view.pack && !view.wolfChannel) priv.push('the pack\'s private night chat is strictly secret: never quote, mention or hint at it, at what teammates said, or that you coordinated with anyone');
   if (view.lover) priv.push(`you are lovers with ${nm(view.lover)}; protect them`);
   if (view.seen?.length) priv.push('your seer checks: ' + view.seen.map((s) => `${nm(s.id)}=${s.wolf ? 'WEREWOLF' : 'villager'}`).join(', '));
