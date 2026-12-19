@@ -43,7 +43,7 @@
     {
       "name": "RL_API",
       "namespace_id": "1002",
-      "simple": { "limit": 240, "period": 60 }
+      "simple": { "limit": 600, "period": 60 }
     }
   ]
 }
