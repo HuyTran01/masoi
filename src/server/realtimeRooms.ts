@@ -436,7 +436,8 @@ export class RealtimeRoomManager {
     const viewer = viewerId && match ? match.players.find((p) => p.id === viewerId) : undefined;
     const canSeeAll = !match || match.phase === 'game_over' || Boolean(viewer && !viewer.isAlive);
 
-    if (!canSeeAll) {
+    // Ghost channel: dead players only, also after game_over (same as the wolf channel below).
+    if (!viewer || viewer.isAlive) {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isGhost);
     }
     // Wolf pack channel: living wolves of an active match only (never ghosts, never lobby/post-game snapshots).

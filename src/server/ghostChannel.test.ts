@@ -88,13 +88,17 @@ test('living sender posting a ghost-flagged line is accepted only as a public li
   assert.equal(see('u_x'), true);
 });
 
-test('game over: channels open for the post-game talk but never leak mid-match', () => {
+test('game over: ghost chat stays hidden from the living (snapshot) and is still readable by the dead', () => {
   const { m, kill, post, see } = setup(false);
   m().phase = 'day_discussion';
-  kill('u_v');
+  kill('u_v', 'u_x');
   assert.ok(post('go', 'u_v', { isGhost: true }).ok);
-  assert.equal(see('u_x'), false, 'living cannot read it');
-  assert.equal(see('u_w'), false);
+  m().phase = 'game_over';
+  assert.equal(see('u_w'), false, 'living human');
+  assert.equal(see(null), false);
+  assert.equal(see('nobody'), false);
+  assert.equal(see('u_v'), true, 'the dead keep reading it');
+  assert.equal(see('u_x'), true);
 });
 
 test('bot ghosts answer the dead human in the ghost channel (AI on): <=2 repliers, only ghosts hear, view has no pack/seer/mem', async () => {

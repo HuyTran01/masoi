@@ -743,8 +743,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     for (const sock of members) {
       if (sock.readyState !== WS_OPEN) continue;
       const uid = socketMeta.get(sock)?.userId ?? null;
-      if (message.isGhost && match && match.phase !== 'game_over') {
-        const viewer = uid ? match.players.find((p) => p.id === uid) : undefined;
+      if (message.isGhost) {
+        // Dead players only, also after game_over (a lobby/no-match room has no ghosts).
+        const viewer = uid && match ? match.players.find((p) => p.id === uid) : undefined;
         if (!viewer || viewer.isAlive) continue;
       }
       // Wolf pack channel: fan-out only to living wolves of an active match.
