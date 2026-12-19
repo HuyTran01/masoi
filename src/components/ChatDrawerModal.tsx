@@ -151,8 +151,9 @@ export function ChatDrawerModal({
               </button>
             </div>
 
+            {/* Short landscape phones ([@media(max-height:500px)]): the panel scrolls instead of squeezing the message list to ~0 px. */}
             {activeDrawer === 'chat' && (
-              <div className="flex flex-col h-[430px] sm:h-[460px] max-h-[calc(88dvh-6.5rem)]">
+              <div className="flex flex-col h-[430px] sm:h-[460px] max-h-[calc(88dvh-6.5rem)] [@media(max-height:500px)]:h-auto [@media(max-height:500px)]:max-h-none">
                 <VoiceChatBar
                   players={players}
                   userPlayerId={me.id}
@@ -228,7 +229,7 @@ export function ChatDrawerModal({
                     👻 {tr(lang, { vi: 'Kênh này chỉ hồn ma đọc được, người sống không thấy.', en: 'Only ghosts can read this channel; the living cannot see it.' })}
                   </p>
                 )}
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs">
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh]">
                   {messages
                     .filter((m) =>
                       chatTab === 'wolf'
