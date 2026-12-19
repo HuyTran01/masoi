@@ -126,7 +126,7 @@ export function ChatDrawerModal({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-5xl max-h-[88dvh] scroll-pt-16 agrou-wood-panel rounded-2xl px-3.5 pb-3.5 pt-0 sm:px-5 sm:pb-5 overflow-y-auto shadow-2xl"
+            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 ${activeDrawer === 'chat' ? '' : 'pb-3.5 sm:pb-5'} overflow-y-auto shadow-2xl`}
           >
             <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 flex items-center justify-between border-b border-wood-border pb-3 mb-4 gap-2">
               <span className="text-xs font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 break-words">
@@ -167,6 +167,8 @@ export function ChatDrawerModal({
             {/* Short landscape phones ([@media(max-height:500px)]): the panel scrolls instead of squeezing the message list to ~0 px. */}
             {activeDrawer === 'chat' && (
               <div className="flex flex-col h-[430px] sm:h-[460px] max-h-[calc(88dvh-6.5rem)] [@media(max-height:500px)]:h-auto [@media(max-height:500px)]:max-h-none">
+                {/* Very short viewports (keyboard open): the voice bar moves below the input so tabs + messages + input stay on screen. */}
+                <div className="[@media(max-height:320px)]:order-last">
                 <VoiceChatBar
                   players={players}
                   userPlayerId={me.id}
@@ -186,6 +188,7 @@ export function ChatDrawerModal({
                   lang={lang}
                   compact={false}
                 />
+                </div>
                 <div className="sticky top-[var(--drawer-hdr,2.75rem)] z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex flex-wrap items-center justify-between pb-2 mb-2 border-b border-wood-border gap-2">
                   <div className="flex gap-2">
                     <button
@@ -317,8 +320,10 @@ export function ChatDrawerModal({
                   const isWolfTab = chatTab === 'wolf';
                   const isChatInputLocked =
                     (!me.isAlive && chatTab === 'main') || isNightChatLocked;
+                  // Input row pinned to the bottom of the scrolling panel (solid bg, owns the panel's bottom padding):
+                  // a short viewport or open keyboard can never push it out of view.
                   return (
-                    <div className="pt-3 flex gap-2">
+                    <div className="sticky bottom-0 z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-2 pb-3.5 sm:pb-5 flex gap-2">
                       <input
                         type="text"
                         data-testid="chat-message-input"
