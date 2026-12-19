@@ -74,11 +74,15 @@ export function scriptedGhostReply(humanText: string, rng: () => number = Math.r
     return pick([
       { vi: 'Hừm, nhìn từ đây thì tôi đoán được kha khá, nhưng cứ xem tiếp đã.', en: 'Hmm, from up here I can guess a lot, but let us keep watching.' },
       { vi: 'Câu này khó nói, đợi xem bên dưới họ vote ai rồi tính.', en: 'Hard to say, let us see who they vote for first.' },
+      { vi: 'Tôi thấy hết vai rồi, nhưng nói ra thì mất vui. Cứ đoán thử xem?', en: 'I can see every role, but telling would spoil it. Take a guess?' },
+      { vi: 'Ai biết được, mỗi lần dân làng vote là một lần tôi đau tim.', en: 'Who knows, every village vote gives me a heart attack.' },
     ]);
   }
   return pick([
     { vi: 'Ừ, chết rồi thì đành ngồi xem thôi, vui phết đấy.', en: 'Yeah, being dead means we just watch, and it is quite fun.' },
     { vi: 'Hồn ma với nhau cả, cứ thoải mái bình luận. Bên dưới đang đánh dở lắm.', en: 'Just us ghosts, so comment freely. The living are playing badly.' },
     { vi: 'Haha đúng rồi, tôi cũng thấy vậy. Xem họ treo nhầm ai nữa nào.', en: 'Haha, same here. Let us see who they hang by mistake.' },
+    { vi: 'Làm hồn ma sướng thật, khỏi lo bị cắn nữa. Mà nhìn họ cãi nhau cũng vui.', en: 'Being a ghost is nice, no more bites. Watching them argue is fun too.' },
+    { vi: 'Bên dưới mà biết mình đang bị ai lừa thì chắc sốc lắm.', en: 'The living would be shocked if they knew who is fooling them.' },
   ]);
 }
