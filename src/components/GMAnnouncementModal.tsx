@@ -44,7 +44,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       aria-labelledby="gm-announcement-headline"
       data-testid="gm-announcement-overlay"
       data-kind={announcement.kind}
-      className="fixed inset-0 z-45 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
+      className="fixed inset-0 z-45 flex items-center justify-center p-3 sm:p-4 [@media(max-height:500px)]:p-1.5 pointer-events-auto"
       style={{
         background: isDawn
           ? 'radial-gradient(circle at 50% 28%, rgba(44, 28, 16, 0.78) 0%, rgba(16, 10, 6, 0.9) 78%)'
@@ -52,7 +52,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       }}
     >
       <div
-        className={`w-full ${isDawn ? 'max-w-lg' : 'max-w-lg sm:max-w-2xl'} max-h-[88dvh] flex flex-col rounded-3xl agrou-wood-panel p-4 sm:p-6 gap-3 ${
+        className={`w-full ${isDawn ? 'max-w-lg' : 'max-w-lg sm:max-w-2xl'} max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] flex flex-col rounded-3xl agrou-wood-panel p-4 sm:p-6 [@media(max-height:500px)]:p-2.5 gap-3 [@media(max-height:500px)]:gap-1.5 ${
           isDawn
             ? hasVictims
               ? '!border-2 !border-[#dc4c3e]'
@@ -60,7 +60,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             : '!border-2 !border-[#a78bfa]'
         }`}
       >
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5 pb-2">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 [@media(max-height:500px)]:space-y-1.5 pr-0.5 pb-2">
         {/* Top GM Header & Replay Voice */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -116,7 +116,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           <h2
             id="gm-announcement-headline"
             data-testid="gm-announcement-headline"
-            className={`text-lg sm:text-2xl font-black tracking-tight leading-snug text-balance ${
+            className={`text-lg sm:text-2xl [@media(max-height:500px)]:text-base font-black tracking-tight leading-snug text-balance ${
               hasVictims ? 'text-[#fecaca]' : isDawn ? 'text-[#fef3c7]' : 'text-[#fde7c3]'
             }`}
           >
@@ -127,7 +127,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           {isDawn && (
             <p
               data-testid="gm-announcement-quote"
-              className="text-xs sm:text-sm text-[#2c1a0e] font-semibold italic leading-relaxed agrou-parchment-panel rounded-2xl px-3.5 py-2.5 text-left"
+              className="text-xs sm:text-sm [@media(max-height:500px)]:hidden text-[#2c1a0e] font-semibold italic leading-relaxed agrou-parchment-panel rounded-2xl px-3.5 py-2.5 text-left"
             >
               {announcement.gmQuote}
             </p>
