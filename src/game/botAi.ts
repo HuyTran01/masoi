@@ -579,6 +579,37 @@ function renderFacts(view: BotAiView, nm: (id: string) => string): string[] {
   return out;
 }
 
+/**
+ * Who a night step may target, or null for steps with no target list (witch). One source for the prompt and for
+ * `hasNightChoice`, so the two can never disagree.
+ */
+function nightCandidates(view: BotAiView): string[] | null {
+  const alive = view.players.filter((p) => p.alive);
+  switch (view.step) {
+    case 'werewolf':
+      return alive.filter((p) => !view.pack?.includes(p.id) && p.id !== view.self.id).map((p) => p.id);
+    case 'seer':
+      return alive.filter((p) => p.id !== view.self.id && !view.seen?.some((s) => s.id === p.id)).map((p) => p.id);
+    case 'bodyguard':
+      return alive.filter((p) => !view.banned?.includes(p.id)).map((p) => p.id);
+    case 'hunter':
+    case 'doppelganger':
+      return alive.filter((p) => p.id !== view.self.id).map((p) => p.id);
+    case 'cupid':
+      return alive.map((p) => p.id);
+    default:
+      return null;
+  }
+}
+
+/** False when a night step has nobody to choose (e.g. a Seer who already checked every living player): no AI call is worth making. */
+export function hasNightChoice(view: BotAiView): boolean {
+  if (view.kind !== 'night') return true;
+  if (view.step === 'witch') return Boolean(view.witch && (view.witch.healLeft || view.witch.poisonLeft));
+  const c = nightCandidates(view);
+  return c === null || c.length >= (view.step === 'cupid' ? 2 : 1);
+}
+
 export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
   if (view.kind === 'chat') return buildChatPrompt(view);
   const L = labelOf(view);
@@ -619,24 +650,24 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
     const ids = (arr: string[]) => arr.map(lbl).join(', ');
     switch (view.step) {
       case 'werewolf': {
-        const prey = alive.filter((p) => !view.pack?.includes(p.id) && p.id !== view.self.id).map((p) => p.id);
+        const prey = nightCandidates(view) ?? [];
         task = `Night: your whole pack picks ONE victim among ${ids(prey)}.${view.frenzy ? ' Frenzy: also pick a different second victim.' : ''} Reply {"target":"P#"${view.frenzy ? ',"second":"P#"' : ''}}`;
         break;
       }
       case 'seer':
-        task = `Night: inspect one player among ${ids(alive.filter((p) => p.id !== view.self.id && !view.seen?.some((s) => s.id === p.id)).map((p) => p.id))}. Reply {"target":"P#"}`;
+        task = `Night: inspect one player among ${ids(nightCandidates(view) ?? [])}. Reply {"target":"P#"}`;
         break;
       case 'bodyguard':
-        task = `Night: protect one player among ${ids(alive.filter((p) => !view.banned?.includes(p.id)).map((p) => p.id))}. Reply {"target":"P#"}`;
+        task = `Night: protect one player among ${ids(nightCandidates(view) ?? [])}. Reply {"target":"P#"}`;
         break;
       case 'hunter':
-        task = `Night: optionally aim at one player among ${ids(alive.filter((p) => p.id !== view.self.id).map((p) => p.id))} (you shoot them if you die tonight) or null. Reply {"target":"P#"|null}`;
+        task = `Night: optionally aim at one player among ${ids(nightCandidates(view) ?? [])} (you shoot them if you die tonight) or null. Reply {"target":"P#"|null}`;
         break;
       case 'cupid':
-        task = `Night: link two different players among ${ids(alive.map((p) => p.id))} as lovers. Reply {"lovers":["P#","P#"]}`;
+        task = `Night: link two different players among ${ids(nightCandidates(view) ?? [])} as lovers. Reply {"lovers":["P#","P#"]}`;
         break;
       case 'doppelganger':
-        task = `Night: copy the role of one player among ${ids(alive.filter((p) => p.id !== view.self.id).map((p) => p.id))}. Reply {"target":"P#"}`;
+        task = `Night: copy the role of one player among ${ids(nightCandidates(view) ?? [])}. Reply {"target":"P#"}`;
         break;
       case 'witch': {
         const w = view.witch;

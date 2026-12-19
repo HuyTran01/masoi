@@ -20,6 +20,7 @@ import {
   pickGrillTarget,
   pickRevoters,
   hasEvidence,
+  hasNightChoice,
   planBotVoteSlots,
   revoteLine,
   temperOf,
@@ -1630,4 +1631,33 @@ test('Cursed bitten on night N: a bot knows it is a Wolf from dawn N, but meets 
   assert.equal(san?.pack, undefined);
   assert.equal(san?.newWolf, true);
   cursedWolfSince.clear();
+});
+
+test('night steps with nobody to target never call the AI (no budget spent), live ones still do', async () => {
+  // alive: u0 (self), u1, u2, u3, u5 (u4 dead). Seer has checked everyone else.
+  const all = ['u1', 'u2', 'u3', 'u5'].map((id) => ({ id, wolf: false }));
+  const spent = mk('night', 'seer', { step: 'seer', seen: all });
+  const open = mk('night', 'seer', { step: 'seer', seen: all.slice(1) });
+  assert.equal(hasNightChoice(spent), false);
+  assert.equal(hasNightChoice(open), true);
+  // wolf whose pack covers every living player; hunter / doppelganger alone; cupid needs two; witch with no potions
+  const solo = (step: BotAiView['step'], role: RoleId, extra: Partial<BotAiView> = {}) => {
+    const v = mk('night', role, { step, ...extra });
+    v.players = v.players.map((p) => (p.id === 'u0' ? p : { ...p, alive: false }));
+    return v;
+  };
+  assert.equal(hasNightChoice(mk('night', 'werewolf', { step: 'werewolf', pack: ['u0', 'u1', 'u2', 'u3', 'u5'] })), false);
+  assert.equal(hasNightChoice(solo('hunter', 'hunter')), false);
+  assert.equal(hasNightChoice(solo('doppelganger', 'doppelganger')), false);
+  assert.equal(hasNightChoice(solo('cupid', 'cupid')), false);
+  assert.equal(hasNightChoice(mk('night', 'cupid', { step: 'cupid' })), true);
+  assert.equal(hasNightChoice(mk('night', 'witch', { step: 'witch', witch: { healLeft: false, poisonLeft: false, victims: [] } })), false);
+  assert.equal(hasNightChoice(mk('night', 'witch', { step: 'witch', witch: { healLeft: true, poisonLeft: false, victims: ['u1'] } })), true);
+  assert.equal(hasNightChoice(mk('vote', 'villager')), true);
+  // the service returns null for a spent step WITHOUT claiming budget, and still claims for a live one
+  const a = service({}, okRun('{"target":"P2"}'));
+  assert.equal(await a.svc.decide(spent, 'solo'), null);
+  assert.equal(a.claims(), 0);
+  assert.notEqual(await a.svc.decide(open, 'solo'), null);
+  assert.ok(a.claims() > 0);
 });

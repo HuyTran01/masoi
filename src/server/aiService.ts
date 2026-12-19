@@ -1,6 +1,6 @@
 // Server-side LLM access for bots: settings, budget (daily / per match), provider calls with timeout.
 // The API key lives only in this module's settings object and never leaves the server (see adminApi toPublic).
-import { buildBotAiPrompt, parseBotAiDecision, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, hasNightChoice, parseBotAiDecision, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
 import type { StateStore } from './stateStore.ts';
 
 // Picked by a live bench on the bot prompts (natural Vietnamese, 12/12 valid JSON, ~1s, ~13 neurons/call): see docs in the commit.
@@ -484,6 +484,8 @@ export function createAiService(o: {
     },
     /** One bot decision: null on any failure / illegal output / no budget (caller uses rule-based fallback). */
     async decide(view: BotAiView, mode: 'solo' | 'online', matchKey?: string): Promise<BotAiDecision | null> {
+      // Nobody to target (e.g. the Seer has checked everyone alive): skip the call, no budget spent; the caller's rule-based fallback handles it.
+      if (!hasNightChoice(view)) return null;
       const got = await acquire(mode, matchKey);
       if ('why' in got) {
         if (got.why !== 'off') logCall({ at: now(), mode, kind: view.kind, ok: false, ms: 0, reason: got.why });
