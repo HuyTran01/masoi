@@ -201,23 +201,28 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const onMinimizedChangeRef = useRef(onMinimizedChange);
   onMinimizedChangeRef.current = onMinimizedChange;
   const t = UI_TEXT[lang];
+  // Phones (portrait AND short landscape) use the compact top bar: icon menu, VI/EN select, so nothing overflows the width.
+  const NARROW_QUERY = '(max-width: 639px), (max-height: 500px)';
   // Phones show VI/EN in the language select so the profile name keeps its room.
   const [isNarrow, setIsNarrow] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches
+    () => typeof window !== 'undefined' && window.matchMedia?.(NARROW_QUERY).matches
   );
   useEffect(() => {
-    const mq = window.matchMedia?.('(max-width: 639px)');
+    const mq = window.matchMedia?.(NARROW_QUERY);
     if (!mq) return;
     const on = () => setIsNarrow(mq.matches);
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
-
   // Bring the selected map into view whenever the strip (re)appears or the selection changes.
   useEffect(() => {
     const strip = biomeStripRef.current;
     const el = strip?.querySelector<HTMLElement>('[data-active-biome="true"]');
-    if (strip && el) strip.scrollLeft = Math.max(0, el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2);
+    if (strip && el) {
+      // Position relative to the strip itself (offsetLeft is relative to the positioned wrapper, which includes the arrow gutters).
+      const left = el.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+      strip.scrollLeft = Math.max(0, left - (strip.clientWidth - el.offsetWidth) / 2);
+    }
   }, [avatarConfig.mapBiome, isTitleMenuMinimized]);
 
   useEffect(() => {
@@ -292,6 +297,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     <span className="relative inline-flex items-center">
       <select
         value={lang}
+        title={lang === 'vi' ? 'Tiếng Việt' : 'English'}
         onChange={(e) => onChangeLanguage(e.target.value as Language)}
         aria-label="Select Language"
         name="language"
@@ -681,7 +687,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 aria-label="Scroll maps left"
                 data-testid="title-biome-prev"
                 onClick={() => biomeStripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
-                className="hidden sm:flex absolute left-0 top-0 bottom-1 z-10 w-8 items-center justify-start bg-gradient-to-r from-wood-900 via-wood-900/80 to-transparent text-gold-400 cursor-pointer"
+                className="hidden sm:flex absolute left-0 top-0 bottom-1 z-10 w-8 items-center justify-start text-gold-400 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -690,13 +696,13 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 aria-label="Scroll maps right"
                 data-testid="title-biome-next"
                 onClick={() => biomeStripRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
-                className="hidden sm:flex absolute right-0 top-0 bottom-1 z-10 w-8 items-center justify-end bg-gradient-to-l from-wood-900 via-wood-900/80 to-transparent text-gold-400 cursor-pointer"
+                className="hidden sm:flex absolute right-0 top-0 bottom-1 z-10 w-8 items-center justify-end text-gold-400 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
               <div
                 ref={biomeStripRef}
-                className="flex gap-1.5 overflow-x-auto snap-x pb-1 px-0.5 sm:px-7 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="flex gap-1.5 overflow-x-auto snap-x pb-1 px-0.5 sm:mx-10 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 data-testid="title-biome-strip"
               >
                 {(
