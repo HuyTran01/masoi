@@ -331,7 +331,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           // a bot that just changed its vote holds it for a while (no flip-flopping within seconds)
           !(match.botVoteSwitch?.[p.id]?.round === match.round && Date.now() - match.botVoteSwitch[p.id].at < REVOTE_COOLDOWN_MS)
       );
-      const named = voters.filter((b) => !only && last && mentionsName(last.text, b.name));
+      // Bots currently voting the arguing human are the ones the plea is aimed at: they reconsider first (as in Solo).
+      const named = voters.filter((b) => !only && last && (mentionsName(last.text, b.name) || match.dayVotes.some((v) => v.voterId === b.id && v.targetId === last.senderId)));
       const pool = pickRevoters(voters, named, 3);
       for (const bot of pool) {
         if (st.total >= 10) break;

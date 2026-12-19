@@ -500,6 +500,14 @@ export function voteSayFor(
   return { vi: pick('vi'), en: pick('en') };
 }
 
+/** True when a line holds checkable evidence rather than a plain plea: a role claim with a check result, or a vote contradiction. */
+export function hasEvidence(text: string): boolean {
+  const t = text.toLowerCase();
+  const claim = /(tiên tri|seer|bảo vệ|bodyguard|thợ săn|phù thủy|witch)/.test(t) && /(soi|kiểm tra|check|inspect|đêm qua|last night|là sói|is a wolf|is wolf|không phải sói|not a wolf|dân|villager)/.test(t);
+  const contra = /(mâu thuẫn|contradict|lúc nãy|vừa nãy|trước đó|earlier|đổi phiếu|đổi vote|changed (your|his|her) vote)/.test(t);
+  return claim || contra;
+}
+
 /** Which bots reconsider after someone argued: named ones first, stubborn ones half the time skip, max `cap`. */
 export function pickRevoters<T extends { id: string }>(voters: T[], named: T[], cap: number, rng: () => number = Math.random): T[] {
   const rest = voters.filter((b) => !named.includes(b) && !(temperOf(b.id) === 'stubborn' && rng() < 0.5)).sort(() => rng() - 0.5);
@@ -638,6 +646,12 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
       // The argument that triggered this reconsideration: the accused's own latest line, else the latest line by someone else.
       const talk = view.chat.filter((c) => !c.sys && c.from !== view.self.name);
       const arg = [...talk].reverse().find((c) => curName && c.from === curName) ?? talk[talk.length - 1];
+      // A real defence often spans several lines (claim, then result): show the accused's last 3 lines, not just one.
+      const argText = curName ? talk.filter((c) => c.from === curName).slice(-3).map((c) => c.text).join(' / ') : '';
+      const evidence = hasEvidence(argText || arg?.text || '');
+      const evNote = evidence
+        ? `The latest argument contains CONCRETE EVIDENCE (a role claim with a check result, or a contradiction in who voted whom). Evidence outweighs gut feeling: ${view.revote.temper === 'stubborn' ? 'even a stubborn player must take it seriously and may change' : 'you should switch or abstain unless it is plainly a lie'}; check it against the vote history above. `
+        : '';
       const temper = view.revote.temper ?? 'normal';
       const how: Record<Temper, string> = {
         easy: 'You are easily swayed: if the argument sounds even slightly reasonable, moving or sincere, switch or abstain.',
@@ -648,7 +662,7 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
       const swNote = sw
         ? `You JUST changed your vote from ${sw.from === ABSTAIN ? 'abstain' : lbl(sw.from)} to ${sw.to === ABSTAIN ? 'abstain' : lbl(sw.to)} about ${sw.agoSec} seconds ago. Flipping back so soon looks fickle: only go back if the table gave a NEW reason that is clearly stronger than the one that moved you; otherwise keep your vote. `
         : '';
-      again = `${swNote}You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${arg.text}")` : ''}. Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
+      again = `${swNote}You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${argText && curName === arg.from ? argText : arg.text}")` : ''}. ${evNote}Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
     }
     const sayKey = view.lang === 'both' ? '"vi":"<spoken Vietnamese>","en":"<English>"' : `"say":"<spoken ${view.lang === 'vi' ? 'Vietnamese' : 'English'}>"`;
     const reply = view.revote

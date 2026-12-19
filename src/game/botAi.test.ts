@@ -19,6 +19,7 @@ import {
   VOTE_AI_WAIT_MAX_MS,
   pickGrillTarget,
   pickRevoters,
+  hasEvidence,
   planBotVoteSlots,
   revoteLine,
   temperOf,
@@ -1570,4 +1571,17 @@ test('R2-5: pickGrillTarget never repeats the same target with the same kind in 
   const sv = sanitizeBotAiView(raw)!;
   assert.equal(sv.grill?.asked?.length, 4);
   assert.ok(!sv.grill?.asked?.some((x) => /\(Bot\)/.test(x)));
+});
+
+test('revote prompt: evidence (seer result, vote contradiction) is flagged and the accused\'s last lines are all shown; a plain plea is not', () => {
+  const ps = roster('villager');
+  const acc = ps[3].name;
+  const chat = (...t: string[]) => t.map((text) => ({ from: acc, text }));
+  const mk = (lines: string[]) => buildBotAiPrompt({ ...buildBaseView('vote', 'vi', 2, ps[0], ps, chat(...lines)), revote: { current: ps[3].id, temper: 'normal' as const } }).user;
+  const ev = mk(['Mình là Tiên Tri.', 'Đêm qua mình soi Bình là sói.']);
+  assert.match(ev, /CONCRETE EVIDENCE/);
+  assert.match(ev, /Mình là Tiên Tri\. \/ Đêm qua mình soi Bình là sói\./);
+  assert.doesNotMatch(mk(['Làm ơn tin mình, mình sợ lắm']), /CONCRETE EVIDENCE/);
+  assert.ok(hasEvidence('Minh Khôi lúc nãy vote Bảo rồi giờ đổi sang mình, mâu thuẫn'));
+  assert.ok(!hasEvidence('mình thề mình là dân'));
 });
