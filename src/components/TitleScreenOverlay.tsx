@@ -588,7 +588,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
         )}
         <div
           data-testid="title-command-dock"
-          className="w-full min-h-0 flex flex-col max-h-[82dvh] sm:max-h-[78dvh] pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 gap-3"
+          className="w-full min-h-0 flex flex-col max-h-[82dvh] sm:max-h-[78dvh] [@media(max-height:500px)]:max-h-[92dvh] pointer-events-auto agrou-wood-panel rounded-2xl p-3 sm:p-4 [@media(max-height:500px)]:p-2 gap-3 [@media(max-height:500px)]:gap-1.5"
         >
         {/* Header Row */}
         <div className="flex items-center justify-between gap-2 shrink-0">
@@ -679,8 +679,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
         {!isTitleMenuMinimized && (
           <>
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-0.5" data-testid="title-dock-scroll">
-            {/* Map selector: one horizontally scrolling row of thumbnails */}
-            <div className="space-y-1.5">
+            {/* Map selector: one horizontally scrolling row of thumbnails (hidden while Settings is open on short landscape phones: the settings need the room) */}
+            <div className={`space-y-1.5 ${settingsOpen ? '[@media(max-height:500px)]:hidden' : ''}`}>
               <div className="relative">
               <button
                 type="button"
@@ -742,7 +742,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             {settingsOpen && (
               <div
                 data-testid="title-match-settings-panel"
-                className="bg-wood-900 border border-wood-border rounded-xl p-3 space-y-3"
+                className="bg-wood-900 border border-wood-border rounded-xl p-3 space-y-3 [@media(max-height:500px)]:min-[640px]:space-y-0 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:gap-x-3 [@media(max-height:500px)]:min-[640px]:gap-y-2 [@media(max-height:500px)]:min-[640px]:items-start"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
@@ -823,7 +823,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 </div>
 
                 {onChangeRolePool && (
-                  <div className="border-t border-wood-border pt-2.5">
+                  <div className="border-t border-wood-border pt-2.5 [@media(max-height:500px)]:min-[640px]:border-t-0 [@media(max-height:500px)]:min-[640px]:pt-0 [@media(max-height:500px)]:min-[640px]:col-start-2 [@media(max-height:500px)]:min-[640px]:row-start-1 [@media(max-height:500px)]:min-[640px]:row-span-4">
                     <RolePoolPicker value={rolePool} onChange={onChangeRolePool} lang={lang} />
                   </div>
                 )}
@@ -950,20 +950,20 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             </div>
 
             {/* Sticky footer: one primary CTA (campfire ember) + 2 equal-weight secondary actions */}
-            <div className="space-y-2 shrink-0 pt-1">
+            <div className="space-y-2 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:flex [@media(max-height:500px)]:gap-2 shrink-0 pt-1 [@media(max-height:500px)]:pt-0">
               <button
                 type="button"
                 data-start="true"
                 data-cta
                 data-testid="title-quick-play-ai-btn"
                 onClick={onStartAIPractice}
-                className="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm sm:text-base shadow-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full [@media(max-height:500px)]:flex-[2] [@media(max-height:500px)]:min-h-[44px] min-h-[48px] py-2.5 [@media(max-height:500px)]:py-1.5 px-4 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm sm:text-base shadow-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Bot className="w-5 h-5 shrink-0" />
                 <span>{t.playCampfireAi}</span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 [@media(max-height:500px)]:flex-[2]">
                 <button
                   type="button"
                   data-cta
