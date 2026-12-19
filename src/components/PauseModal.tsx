@@ -103,18 +103,27 @@ export function PauseModal({
               first.focus();
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 [@media(max-height:500px)]:p-1.5 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.88)' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md md:max-w-3xl max-h-[92dvh] overflow-y-auto bg-wood-900 border border-wood-border rounded-2xl p-4 sm:p-5 text-center space-y-3 md:space-y-0 md:grid md:grid-cols-2 md:gap-3 shadow-2xl"
+            className="w-full max-w-md md:max-w-3xl [@media(max-height:500px)]:max-w-5xl max-h-[92dvh] [@media(max-height:500px)]:max-h-[98dvh] flex flex-col bg-wood-900 border border-wood-border rounded-2xl text-center shadow-2xl overflow-hidden"
           >
-            <h3 className="md:col-span-2 text-xl sm:text-2xl font-bold text-parchment-100 tracking-wide">
+            {/* Scrolling body; the actions below sit OUTSIDE it so nothing is ever covered by them. */}
+            <div
+              className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 [@media(max-height:500px)]:p-2 space-y-3 md:space-y-0 md:grid md:grid-cols-2 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:grid-cols-3 [@media(max-height:500px)]:space-y-0 md:gap-3 [@media(max-height:500px)]:gap-2"
+              // Scroll cue: shadows appear at an edge only while more content is hidden there (background-attachment: local trick).
+              style={{
+                background:
+                  'linear-gradient(var(--color-wood-900) 30%, transparent) top / 100% 36px no-repeat local, linear-gradient(transparent, var(--color-wood-900) 70%) bottom / 100% 36px no-repeat local, radial-gradient(farthest-side at 50% 0, rgba(0,0,0,.65), transparent) top / 100% 12px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgba(0,0,0,.65), transparent) bottom / 100% 12px no-repeat scroll',
+              }}
+            >
+            <h3 className="md:col-span-2 [@media(max-height:500px)]:sr-only text-xl sm:text-2xl font-bold text-parchment-100 tracking-wide">
               {t.pauseTitle}
             </h3>
 
-            <div className="md:col-span-2 grid grid-cols-3 gap-2 bg-wood-950 border border-wood-border rounded-xl p-3">
+            <div className="md:col-span-2 [@media(max-height:500px)]:col-span-full grid grid-cols-3 gap-2 bg-wood-950 border border-wood-border rounded-xl p-3 [@media(max-height:500px)]:p-1.5">
               <div>
                 <span className="text-xs font-bold uppercase text-parchment-200 block">
                   {t.roundStat}
@@ -164,7 +173,7 @@ export function PauseModal({
               const onOff = (muted: boolean) =>
                 muted ? tr(lang, { vi: 'Tắt', en: 'Off' }) : tr(lang, { vi: 'Bật', en: 'On' });
               return (
-                <div className="space-y-3">
+                <div className="space-y-3 [@media(max-height:500px)]:contents">
                   <section className="space-y-1.5">
                     {head('Góc nhìn', 'View')}
                     <div className="grid grid-cols-4 gap-2">
@@ -293,9 +302,9 @@ export function PauseModal({
               );
             })()}
 
-            <div className="space-y-3">
+            <div className="space-y-3 [@media(max-height:500px)]:contents">
 
-            <details className="group hidden md:block w-full rounded-xl border border-wood-border bg-wood-900/60 px-3 text-xs text-parchment-200 leading-snug">
+            <details className="group hidden md:block [@media(max-height:500px)]:!hidden w-full rounded-xl border border-wood-border bg-wood-900/60 px-3 text-xs text-parchment-200 leading-snug">
               <summary className="cursor-pointer select-none flex items-center gap-1.5 min-h-[36px] list-none [&::-webkit-details-marker]:hidden">
                 <Keyboard className="w-3.5 h-3.5" aria-hidden />
                 <span className="flex-1">{tr(lang, { vi: 'Phím tắt', en: 'Shortcuts' })}</span>
@@ -311,7 +320,7 @@ export function PauseModal({
 
             {/* Phase Timers inside Pause Modal (Local AI Practice only) */}
             {gameMode !== 'online' && (
-            <div className="bg-wood-950 border border-wood-border rounded-xl p-3 text-left space-y-2">
+            <div className="bg-wood-950 border border-wood-border rounded-xl p-3 [@media(max-height:500px)]:p-2 text-left space-y-2 [@media(max-height:500px)]:col-span-full [@media(max-height:500px)]:min-[640px]:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-gold-400 inline-flex items-center gap-1.5">
                   <Timer className="w-4 h-4" aria-hidden />{t.phaseWaitTimersSec}
@@ -408,13 +417,13 @@ export function PauseModal({
             )}
 
             </div>
-            {/* Sticky + opaque so Resume stays on screen on short viewports (844x390, 360x640) while the panel scrolls. */}
-            <div className="flex flex-col gap-2.5 sticky bottom-0 z-10 bg-wood-900 md:col-span-2 -mx-4 px-4 sm:-mx-5 sm:px-5 pt-2 pb-1 border-t border-wood-border">
+            </div>
+            <div className="shrink-0 grid grid-cols-2 [@media(max-height:500px)]:grid-cols-3 gap-2 px-4 sm:px-5 py-3 [@media(max-height:500px)]:py-1.5 border-t border-wood-border [&>*:first-child]:col-span-2 [@media(max-height:500px)]:[&>*:first-child]:col-span-1 [&>*:last-child:nth-child(2)]:col-span-2 [@media(max-height:500px)]:[&>*:last-child:nth-child(2)]:col-span-2">
               <button
                 type="button"
                 onClick={() => setShellState('playing')}
                 data-cta
-                className="w-full min-h-[44px] py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
+                className="w-full min-h-[44px] [@media(max-height:500px)]:min-h-[36px] py-3 [@media(max-height:500px)]:py-1.5 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
               >
                 {t.resumeBtn}<span className="hidden [@media(pointer:fine)]:inline"> [Esc]</span>
               </button>
@@ -423,7 +432,7 @@ export function PauseModal({
                   type="button"
                   onClick={() => handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)} // true = reveal the new role card like a fresh start
                   data-cta
-                  className="w-full min-h-[44px] mt-3 py-3 rounded-xl bg-transparent border border-blood-500/70 hover:bg-blood-500/15 text-blood-500 font-semibold text-sm cursor-pointer"
+                  className="w-full min-h-[44px] [@media(max-height:500px)]:min-h-[36px] py-3 [@media(max-height:500px)]:py-1.5 rounded-xl bg-transparent border border-blood-500/70 hover:bg-blood-500/15 text-blood-500 font-semibold text-sm cursor-pointer"
                 >
                   {t.restartMatchBtn}
                 </button>
@@ -441,7 +450,7 @@ export function PauseModal({
                   setLobbyResetKey((k) => k + 1);
                   setShellState('title');
                 }}
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 font-semibold text-sm cursor-pointer"
+                className="w-full min-h-[44px] [@media(max-height:500px)]:min-h-[36px] py-2.5 [@media(max-height:500px)]:py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 font-semibold text-sm cursor-pointer"
               >
                 {t.backToTitleBtn}
               </button>
