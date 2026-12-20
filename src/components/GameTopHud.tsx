@@ -278,8 +278,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
 
         <button
           type="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
+          data-testid="hud-pause-btn"
+          onClick={() => {
             onPause();
           }}
           className="p-2 min-w-[36px] min-h-[36px] justify-center items-center rounded-xl bg-[#1c130c] hover:bg-[#312115] text-[#f5b82e] border border-[#6b4a2e] cursor-pointer"
