@@ -7859,6 +7859,7 @@ export default function App() {
         players={players}
         meId={me.id}
         isAlive={me.isAlive}
+        isWolf={canSeeWolfChat(me)}
         mayorId={mayorId}
         phase={phase}
         selectedTargetId={selectedTargetId}

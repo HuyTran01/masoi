@@ -326,6 +326,7 @@ export function ChatDrawerModal({
                   // Main room is closed at night (all modes); the wolf channel is open at night only.
                   const isNightChatLocked = phase === 'night' && me.isAlive && chatTab === 'main';
                   const isWolfTab = chatTab === 'wolf';
+                  const isGhostComposer = !me.isAlive && chatTab === 'ghost' && phase !== 'game_over';
                   const isChatInputLocked =
                     (!me.isAlive && phase !== 'game_over' && chatTab === 'main') || isNightChatLocked;
                   // Input row pinned to the bottom of the scrolling panel (solid bg, owns the panel's bottom padding):
@@ -353,14 +354,14 @@ export function ChatDrawerModal({
                               : '🌙 Public chat locked at night...'
                             : isChatInputLocked
                             ? tr(lang, { vi: '👻 Hồn ma: chat ở Khu Vực Ma', en: '👻 Ghost: chat in the Ghost channel' })
-                            : !me.isAlive
+                            : isGhostComposer
                             ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
                             : t.chatPlaceholder
                         }
                         className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 [@media(max-height:320px)]:!py-1 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
                           isChatInputLocked
                             ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
-                            : !me.isAlive
+                            : isGhostComposer
                             ? 'border-purple-600/80 text-purple-100 focus:border-purple-400'
                             : 'border-wood-border text-parchment-100 focus:border-amber-500'
                         }`}
@@ -373,7 +374,7 @@ export function ChatDrawerModal({
                         className={`px-4 py-2 [@media(max-height:320px)]:!py-1 rounded-xl text-xs font-bold flex items-center gap-1 ${
                           isChatInputLocked
                             ? 'bg-wood-800 border border-wood-border text-parchment-muted cursor-not-allowed'
-                            : !me.isAlive
+                            : isGhostComposer
                             ? 'bg-purple-700 hover:bg-purple-600 text-white cursor-pointer'
                             : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
                         }`}

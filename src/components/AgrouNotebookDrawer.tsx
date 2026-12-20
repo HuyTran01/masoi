@@ -14,6 +14,7 @@ interface AgrouNotebookDrawerProps {
   players: Player[];
   meId: string;
   isAlive?: boolean;
+  isWolf?: boolean;
   phase?: Phase;
   selectedTargetId?: string | null;
   mayorId: string | null;
@@ -66,6 +67,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   players,
   meId,
   isAlive = true,
+  isWolf = false,
   phase,
   selectedTargetId = null,
   mayorId,
@@ -310,37 +312,54 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
       </div>
 
       {/* Footer Share Button */}
-      <div className="px-4 py-2.5 bg-[#e6d1ae] border-t-2 border-[#b28450] space-y-1.5">
-        {!isAlive && (
-          <div
-            data-testid="notebook-ghost-share-notice"
-            className="text-[11px] font-extrabold text-[#7d1919] bg-[#f8e1dc] border border-[#cf7b6f] rounded-lg px-2.5 py-1 text-center"
-          >
-            {lang === 'vi'
-              ? '👻 Hồn Ma không thể gửi lên Chat Làng'
-              : '👻 Ghosts cannot share to Village Chat'}
+      {(() => {
+        const isGhostShareLocked = !isAlive && phase !== 'game_over';
+        const isNightShareLocked = phase === 'night' && isAlive && !isWolf;
+        const canShareToChat = !isGhostShareLocked && !isNightShareLocked;
+        return (
+          <div className="px-4 py-2.5 bg-[#e6d1ae] border-t-2 border-[#b28450] space-y-1.5">
+            {isGhostShareLocked && (
+              <div
+                data-testid="notebook-ghost-share-notice"
+                className="text-[11px] font-extrabold text-[#7d1919] bg-[#f8e1dc] border border-[#cf7b6f] rounded-lg px-2.5 py-1 text-center"
+              >
+                {lang === 'vi'
+                  ? '👻 Hồn Ma không thể gửi lên Chat Làng'
+                  : '👻 Ghosts cannot share to Village Chat'}
+              </div>
+            )}
+            {isNightShareLocked && (
+              <div
+                data-testid="notebook-night-share-notice"
+                className="text-[11px] font-extrabold text-[#7d1919] bg-[#f8e1dc] border border-[#cf7b6f] rounded-lg px-2.5 py-1 text-center"
+              >
+                {lang === 'vi'
+                  ? '🌙 Ban đêm không thể chia sẻ vào chat công khai'
+                  : '🌙 Cannot share to public chat at night'}
+              </div>
+            )}
+            <button
+              type="button"
+              data-testid="notebook-share-chat-btn"
+              disabled={!canShareToChat}
+              onClick={() => {
+                if (!canShareToChat) return;
+                onShareSummaryToChat();
+              }}
+              className={`w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 shadow ${
+                canShareToChat
+                  ? 'bg-[#9e4716] hover:bg-[#b5531c] text-[#fff6e8] cursor-pointer'
+                  : 'bg-[#b39879] text-[#5e4630] opacity-65 cursor-not-allowed'
+              }`}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'vi' ? 'Chia sẻ suy luận lên Chat Làng' : 'Share Summary to Village Chat'}
+              </span>
+            </button>
           </div>
-        )}
-        <button
-          type="button"
-          data-testid="notebook-share-chat-btn"
-          disabled={!isAlive}
-          onClick={() => {
-            if (!isAlive) return;
-            onShareSummaryToChat();
-          }}
-          className={`w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 shadow ${
-            isAlive
-              ? 'bg-[#9e4716] hover:bg-[#b5531c] text-[#fff6e8] cursor-pointer'
-              : 'bg-[#b39879] text-[#5e4630] opacity-65 cursor-not-allowed'
-          }`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>
-            {lang === 'vi' ? 'Chia sẻ suy luận lên Chat Làng' : 'Share Summary to Village Chat'}
-          </span>
-        </button>
-      </div>
+        );
+      })()}
     </div>
   );
 };
