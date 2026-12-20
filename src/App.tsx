@@ -201,7 +201,7 @@ import {
 } from './game/smartAI';
 import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
-import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, soloAiOn, soloFacts } from './game/soloAi';
+import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
@@ -249,6 +249,7 @@ interface SavedAIMatchSnapshot {
   preferredRole: RoleId | 'random';
   preferredStoryline?: StorylineId;
   aiBrain?: AIMatchBrain | null;
+  cursedWolfSince?: Record<string, number>;
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
   eventBanner: string;
@@ -5635,6 +5636,7 @@ export default function App() {
         preferredRole,
         preferredStoryline,
         aiBrain: aiBrainRef.current,
+        cursedWolfSince: serializeCursedWolfSince(),
         eventBanner,
       };
       sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify(snap));
@@ -5721,6 +5723,7 @@ export default function App() {
     aiBrainRef.current =
       savedMatchSnapshot.aiBrain ??
       createAIMatchBrain(savedMatchSnapshot.players, restoredStoryline, currentUser.id);
+    restoreCursedWolfSince(savedMatchSnapshot.cursedWolfSince);
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);

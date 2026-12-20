@@ -533,9 +533,10 @@ const labelOf = (view: BotAiView) => {
 const GOALS: Record<string, string> = {
   villager: 'Find and lynch all werewolves.',
   werewolf: 'Kill villagers at night; blend in and mislead the village by day. You may lie.',
+  traitor: 'Help the werewolves win without knowing who they are; mislead the village.',
   tanner: 'You win only if the village lynches YOU. Act suspicious but not obviously.',
 };
-const goalFor = (roleId: RoleId): string => {
+export const goalFor = (roleId: RoleId): string => {
   if (GOALS[roleId]) return GOALS[roleId];
   if (isWolfRole(roleId)) return GOALS.werewolf;
   return ROLES[roleId].faction === 'villager' ? GOALS.villager : 'Pursue your own win condition.';
@@ -605,7 +606,9 @@ function nightCandidates(view: BotAiView): string[] | null {
 /** False when a night step has nobody to choose (e.g. a Seer who already checked every living player): no AI call is worth making. */
 export function hasNightChoice(view: BotAiView): boolean {
   if (view.kind !== 'night') return true;
-  if (view.step === 'witch') return Boolean(view.witch && (view.witch.healLeft || view.witch.poisonLeft));
+  if (view.step === 'witch') {
+    return Boolean(view.witch && (view.witch.poisonLeft || (view.witch.healLeft && view.witch.victims.length > 0)));
+  }
   const c = nightCandidates(view);
   return c === null || c.length >= (view.step === 'cupid' ? 2 : 1);
 }
@@ -902,6 +905,27 @@ export function extractJsonObject(text: string): Record<string, any> | null {
   return null;
 }
 
+/** Truncates a chat line at a sentence boundary (.!?) or word boundary before `max` (never mid-word). */
+function truncateChatLine(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = s.slice(0, max);
+  const sentenceEnd = Math.max(
+    head.lastIndexOf('.'),
+    head.lastIndexOf('!'),
+    head.lastIndexOf('?'),
+    head.lastIndexOf('…')
+  );
+  if (sentenceEnd >= Math.floor(max * 0.45)) {
+    return head.slice(0, sentenceEnd + 1).trimEnd();
+  }
+  const cut = s.slice(0, Math.max(1, max - 1));
+  const spaceIdx = cut.lastIndexOf(' ');
+  const base = (spaceIdx >= Math.floor(max * 0.35) ? cut.slice(0, spaceIdx) : cut)
+    .replace(/[,;:\-\s]+$/g, '')
+    .trimEnd();
+  return base ? `${base}…` : `${cut}…`;
+}
+
 export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
   let s = String(raw ?? '');
   const byLabel = new Map([...labelOf(view)].map(([id, l]) => [l, view.players.find((p) => p.id === id)!.name]));
@@ -912,8 +936,9 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
     .replace(/[*_`~>\[\]{}|\\]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^["'“”«»\s]+|["'“”«»\s]+$/g, '')
-    .trim()
-    .slice(0, view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160);
+    .trim();
+  const max = view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160;
+  s = truncateChatLine(s, max);
   return s.length >= 2 ? s : null;
 }
 

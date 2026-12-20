@@ -265,15 +265,14 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       // Budget + last answered message live on the match, so a hibernating DO cannot reset the per-round cap.
       if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
       const br = match.botReply;
-      const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf);
+      const last = [...room.chatMessages]
+        .reverse()
+        .find((m) => !m.isSystem && !m.isGhost && !m.isWolf && !m.senderId.startsWith('bot_'));
       if (!last || last.id === br.lastId) return false;
       const human = match.players.find((p) => p.id === last.senderId && !p.isBot && p.isAlive);
-      if (!human) {
-        if (last.senderId.startsWith('bot_')) br.lastId = last.id; // bots' own lines never trigger replies
-        return false;
-      }
-      br.lastId = last.id;
+      if (!human) return false;
       if (st.busy || br.n >= REPLY_PER_ROUND) return false;
+      br.lastId = last.id;
       const bots = match.players.filter((p) => p.isBot && p.isAlive);
       if (!bots.length) return false;
       const named = bots.filter((b) => mentionsName(last.text, b.name));
@@ -305,6 +304,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       .finally(() => {
         const st = replyState.get(code);
         if (st) st.busy = false;
+        maybeReply(code);
       });
   }
 
@@ -430,6 +430,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       .finally(() => {
         const st = replyState.get(code);
         if (st) st.busy = false;
+        maybeReply(code);
       });
   }
 

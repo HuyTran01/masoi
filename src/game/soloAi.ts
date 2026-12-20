@@ -90,10 +90,20 @@ export interface SoloViewInput {
 }
 
 /**
- * Cursed bot id -> night (round) of the bite that turned it into a Wolf. Module state because buildSoloView has many call sites.
- * ponytail: not persisted in the Solo resume snapshot (a reload on that very day shows the pack early); persist it there if that ever matters.
+ * Cursed bot id -> night (round) of the bite that turned it into a Wolf.
+ * Exported helpers serialize/restore this map with the Solo resume snapshot so F5 does not leak the pack 1 day early.
  */
 export const cursedWolfSince = new Map<string, number>();
+
+export const serializeCursedWolfSince = (): Record<string, number> => Object.fromEntries(cursedWolfSince);
+
+export const restoreCursedWolfSince = (data?: Record<string, number> | null): void => {
+  cursedWolfSince.clear();
+  if (!data || typeof data !== 'object') return;
+  for (const [id, r] of Object.entries(data)) {
+    if (typeof r === 'number' && Number.isFinite(r)) cursedWolfSince.set(id, r);
+  }
+};
 
 /** Call right after a Solo night resolves with the players from before and after it. */
 export function noteCursedBites(before: Player[], after: Player[], round: number): void {

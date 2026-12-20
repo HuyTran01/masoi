@@ -21,12 +21,13 @@ import {
   pickRevoters,
   hasEvidence,
   hasNightChoice,
+  goalFor,
   planBotVoteSlots,
   revoteLine,
   temperOf,
 } from './botAi.ts';
 import { buildOnlineBotView } from '../server/onlineBotAi.ts';
-import { buildSoloView, cursedWolfSince, noteCursedBites } from './soloAi.ts';
+import { buildSoloView, cursedWolfSince, noteCursedBites, restoreCursedWolfSince, serializeCursedWolfSince } from './soloAi.ts';
 import { createAiService, type AiSettings } from '../server/aiService.ts';
 import { DEFAULT_AI_SETTINGS } from '../server/aiService.ts';
 import { RealtimeRoomManager, type RealtimeChatMessage } from '../server/realtimeRooms.ts';
@@ -944,7 +945,8 @@ test('joke request: prompt asks for ONE complete joke (setup + punchline), longe
   assert.doesNotMatch(buildBotAiPrompt(plain).user, /ONE complete/);
   const long = 'Tại sao cây bút chì không đi học? Vì nó sợ bị gọt hoài. Thôi quay lại ván nhé, mình vẫn thấy Lan đáng ngờ đó nha mọi người ơi.';
   assert.equal(sanitizeChatLine(long, v), long);
-  assert.equal(sanitizeChatLine(long.repeat(3), plain as never)!.length, 160);
+  const clipped = sanitizeChatLine(long.repeat(3), plain as never)!;
+  assert.ok(clipped.length > 0 && clipped.length <= 160);
 });
 
 test('defend view: sanitized (voters only, no self), prompt tells the bot to defend and never reveal the pack', () => {
@@ -1660,4 +1662,95 @@ test('night steps with nobody to target never call the AI (no budget spent), liv
   assert.equal(a.claims(), 0);
   assert.notEqual(await a.svc.decide(open, 'solo'), null);
   assert.ok(a.claims() > 0);
+});
+
+test('Batch 2: witch with healLeft only and 0 victims skips AI; goalFor(traitor) guides wolf help; sanitizeChatLine avoids mid-word cuts', () => {
+  assert.equal(
+    hasNightChoice(mk('night', 'witch', { step: 'witch', witch: { healLeft: true, poisonLeft: false, victims: [] } })),
+    false
+  );
+  assert.equal(
+    goalFor('traitor'),
+    'Help the werewolves win without knowing who they are; mislead the village.'
+  );
+
+  const v = mk('chat', 'villager');
+  const longSentence =
+    'Tôi nghĩ tối qua Sói đã cố tình đánh lạc hướng cả làng bằng cách đổ tội cho người ít nói nhất bàn. Mọi người hãy xem kỹ lại lịch sử bỏ phiếu hôm nay đi nhé kẻo lại treo nhầm dân!';
+  const out = sanitizeChatLine(longSentence, v)!;
+  assert.ok(out.length <= 160);
+  assert.equal(out.endsWith('.'), true, `expected sentence boundary cut, got: ${out}`);
+
+  const noPunct = Array.from({ length: 28 }, (_, i) => `word${i}`).join(' ');
+  const outWord = sanitizeChatLine(noPunct, v)!;
+  assert.ok(outWord.length <= 160);
+  assert.equal(outWord.endsWith('…'), true);
+  assert.equal(noPunct.includes(outWord.slice(0, -1) + ' '), true, 'must not cut mid-word');
+});
+
+test('Batch 2: serializeCursedWolfSince / restoreCursedWolfSince preserves Solo wolfSince across F5 resume', () => {
+  cursedWolfSince.clear();
+  cursedWolfSince.set('bot_2', 2);
+  const saved = serializeCursedWolfSince();
+  cursedWolfSince.clear();
+  assert.equal(cursedWolfSince.get('bot_2'), undefined);
+  restoreCursedWolfSince(saved);
+  assert.equal(cursedWolfSince.get('bot_2'), 2);
+  cursedWolfSince.clear();
+});
+
+test('Batch 2: online maybeReply does not drop a second human message arriving while st.busy is true', async () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('BUSY-1', { id: 'u_h1', name: 'Minh', avatar: '🙂', elo: 1500 }, { villageSize: 5 });
+  mgr.createOrJoinRoom('BUSY-1', { id: 'u_h2', name: 'Lan', avatar: '🙂', elo: 1500 });
+  mgr.fillBots('BUSY-1', 'u_h1');
+  const bots = mgr.getRoom('BUSY-1')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  mgr.startMatch('BUSY-1', 'u_h1', {
+    now: 1_700_000_000_000,
+    customRoles: { u_h1: 'villager', u_h2: 'villager', [bots[0]]: 'werewolf', [bots[1]]: 'seer', [bots[2]]: 'villager' },
+  });
+  const match = mgr.getMatchState('BUSY-1')!;
+  match.phase = 'day_discussion';
+
+  let releaseFirst!: () => void;
+  let calls = 0;
+  const svc = createAiService({
+    source: {
+      claim: async (w) => ({ ok: true, granted: w, count: w, dailyLimit: 500, settings: { ...DEFAULT_AI_SETTINGS, enabled: true, online: true } }),
+      reportCall: () => {},
+      reportError: () => {},
+      reportTokens: async () => {},
+    },
+    runWorkersAi: async () => {
+      calls++;
+      if (calls === 1) {
+        await new Promise<void>((r) => {
+          releaseFirst = r;
+        });
+      }
+      return { response: JSON.stringify({ vi: `Trả lời lượt ${calls}`, en: `Reply ${calls}` }) };
+    },
+  });
+  await svc.warm();
+
+  const hooks = createOnlineBotAi({
+    rooms: mgr,
+    ai: svc,
+    onChange: () => {},
+  });
+  mgr.botAi = hooks;
+
+  const m1: RealtimeChatMessage = { id: 'm1', senderId: 'u_h1', senderName: 'Minh', text: 'Ai là sói?', timestamp: Date.now(), isGhost: false };
+  mgr.postChat('BUSY-1', m1);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(calls, 1);
+
+  // Second human message arrives while first reply is still in flight
+  const m2: RealtimeChatMessage = { id: 'm2', senderId: 'u_h2', senderName: 'Lan', text: 'Tôi cũng hỏi ai là sói?', timestamp: Date.now(), isGhost: false };
+  mgr.postChat('BUSY-1', m2);
+  assert.equal(calls, 1, 'still busy on first call');
+
+  releaseFirst();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(calls, 2, 'second human message must be picked up after st.busy clears');
 });
