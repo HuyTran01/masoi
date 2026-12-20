@@ -119,10 +119,9 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) handleDiscardAndClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 pointer-events-auto"
-      style={{ backgroundColor: 'rgba(10, 7, 4, 0.72)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 pointer-events-auto bg-wood-950/98"
     >
-      <div className="agrou-wood-panel w-full max-w-4xl max-h-[92dvh] overflow-y-auto md:overflow-hidden rounded-2xl p-3.5 sm:p-5 pb-0 sm:pb-0 shadow-2xl flex flex-col">
+      <div className="agrou-wood-panel bg-wood-950/98 w-full max-w-4xl max-h-[92dvh] overflow-y-auto md:overflow-hidden rounded-2xl p-3.5 sm:p-5 pb-0 sm:pb-0 shadow-2xl flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-wood-border pb-2.5 mb-3 gap-2">
           <div className="min-w-0">
@@ -187,7 +186,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
               <div className="text-xs font-bold text-gold-400">
                 {L.lockerHats}
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 [@media(max-height:450px)]:grid-cols-2 gap-1.5">
                 {AGROU_HATS.map((hat) => {
                   const isSelected = draftHat === hat.id;
                   return (

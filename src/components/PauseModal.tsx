@@ -274,15 +274,18 @@ export function PauseModal({
 
                   <section className="space-y-1.5">
                     {head('Ngôn ngữ', 'Language')}
-                    <select
-                      value={lang}
-                      onChange={(e) => handleChangeLanguage(e.target.value as Language)}
-                      aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-                      className="w-full min-h-[44px] sm:min-h-[40px] py-2 bg-wood-900 border border-wood-border text-xs font-bold rounded-xl pl-3 pr-8 text-parchment-100 cursor-pointer"
-                    >
-                      <option value="vi">🇻🇳 Tiếng Việt</option>
-                      <option value="en">🇬🇧 English</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        value={lang}
+                        onChange={(e) => handleChangeLanguage(e.target.value as Language)}
+                        aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
+                        className="w-full min-h-[44px] sm:min-h-[40px] py-2 bg-wood-900 border border-wood-border text-xs font-bold rounded-xl appearance-none pl-3 pr-8 text-parchment-100 cursor-pointer"
+                      >
+                        <option value="vi">🇻🇳 Tiếng Việt</option>
+                        <option value="en">🇬🇧 English</option>
+                      </select>
+                      <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gold-400" />
+                    </div>
                   </section>
                 </div>
               );

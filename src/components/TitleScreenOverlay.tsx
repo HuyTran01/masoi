@@ -754,7 +754,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 className="bg-wood-900 border border-wood-border rounded-xl p-3 space-y-3 [@media(max-height:500px)]:min-[640px]:space-y-0 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:gap-x-3 [@media(max-height:500px)]:min-[640px]:gap-y-2 [@media(max-height:500px)]:min-[640px]:items-start"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 [@media(max-height:500px)]:grid-cols-1 gap-2.5 [@media(max-height:500px)]:gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.selectRoleLabel}
                     </label>
@@ -762,7 +762,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       value={preferredRole}
                       onChange={(e) => onChangePreferredRole(e.target.value as RoleId | 'random')}
                       aria-label={t.selectRoleLabel}
-                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
+                      className="w-full bg-wood-800 border border-wood-border rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
                     >
                       <option value="random">{t.randomBalancedRole}</option>
                       {Object.values(ROLES).map((r) => (
@@ -773,11 +773,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.villageScaleLabel} ({villageSize} {t.peopleUnit})
                     </label>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       {([6, 8, 10, 12] as const).map((cnt) => (
                         <button
                           key={cnt}
@@ -786,7 +786,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                             sound.playCardFlip();
                             onChangeVillageSize(cnt);
                           }}
-                          className={`flex-1 min-w-[40px] py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          className={`flex-1 min-w-[36px] py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                             villageSize === cnt
                               ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
                               : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active'
@@ -839,7 +839,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
                 {/* AI Storyline Selector (8 Selectable Dramatic Storylines) */}
                 {onChangePreferredStoryline && (
-                  <div className="border-t border-wood-border pt-2.5">
+                  <div className="min-w-0 border-t border-wood-border pt-2.5">
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       <Drama className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.storylineLabel}
                     </label>
@@ -851,7 +851,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         sound.playCardFlip();
                         onChangePreferredStoryline(e.target.value as StorylineId);
                       }}
-                      className="w-full bg-wood-800 border border-wood-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
+                      className="w-full bg-wood-800 border border-wood-border rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
                     >
                       {STORYLINE_LIST.map((st) => (
                         <option key={st.id} value={st.id}>

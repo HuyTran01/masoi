@@ -139,11 +139,11 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
       data-testid="night-death-cinematic-overlay"
       data-cinematic-mode={isWolfKillFilm ? 'wolf_kill' : 'victim_death'}
       data-death-cause={cinematic.causeType}
-      className="fixed inset-0 z-40 pointer-events-auto flex flex-col justify-between"
+      className="fixed inset-0 z-40 pointer-events-auto flex flex-col justify-between overflow-y-auto"
       style={{ background: theme.vignette }}
     >
       {/* Top Widescreen Cinema Letterbox Bar + Dramatic Alert Header */}
-      <div className="w-full bg-black/92 border-b border-rose-500/35 px-4 py-3 sm:py-4 text-center shadow-2xl">
+      <div className="w-full shrink-0 bg-black/92 border-b border-rose-500/35 px-4 py-3 sm:py-4 [@media(max-height:420px)]:py-1.5 text-center shadow-2xl">
         <div className="mx-auto max-w-2xl">
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[10px] sm:text-[11px] font-black uppercase tracking-widest shadow-lg ${theme.badgeClass}`}
@@ -151,16 +151,16 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
             <HeaderIcon className="w-3.5 h-3.5" />
             <span>{theme.badgeText}</span>
           </span>
-          <h2 className="mt-1.5 text-lg sm:text-2xl font-black text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] tracking-tight">
+          <h2 className="mt-1.5 [@media(max-height:420px)]:mt-0.5 text-lg sm:text-2xl [@media(max-height:420px)]:text-base font-black text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] tracking-tight">
             {theme.icon} {theme.title}
           </h2>
         </div>
       </div>
 
       {/* Bottom Widescreen Cinema Letterbox Bar + Story & Action Card */}
-      <div className="w-full bg-black/92 border-t border-rose-500/35 px-4 py-3 sm:py-4 shadow-2xl">
+      <div className="w-full shrink-0 bg-black/92 border-t border-rose-500/35 px-4 py-3 sm:py-4 [@media(max-height:420px)]:py-1.5 shadow-2xl">
         <div
-          className={`mx-auto max-w-xl w-full agrou-wood-panel border-2 ${theme.borderClass} rounded-2xl p-3.5 sm:p-4 shadow-2xl space-y-2.5`}
+          className={`mx-auto max-w-xl w-full agrou-wood-panel border-2 ${theme.borderClass} rounded-2xl p-3.5 sm:p-4 [@media(max-height:420px)]:p-2.5 shadow-2xl space-y-2.5 [@media(max-height:420px)]:space-y-1.5`}
         >
           {/* Dead Ghost Truth Reveal Pill (Killer or Linked Lover) */}
           {!isWolfKillFilm && cinematic.revealKiller && (cinematic.killerName || cinematic.linkedLoverName) && (
@@ -196,7 +196,7 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
           </p>
 
           {!isWolfKillFilm && (
-            <div className="rounded-xl bg-[#110c09]/95 border border-cyan-500/45 px-3 py-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-cyan-200 font-bold">
+            <div className="rounded-xl bg-[#110c09]/95 border border-cyan-500/45 px-3 py-2 [@media(max-height:420px)]:py-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-cyan-200 font-bold">
               <span className="inline-flex items-center gap-1 text-cyan-300">
                 <Ghost className="w-3.5 h-3.5" />
                 {isVi ? 'Hồn Ma:' : 'Ghost Mode:'}
@@ -205,17 +205,15 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
                 <Eye className="w-3.5 h-3.5" />
                 {isVi ? 'Mở khóa toàn bộ vai trò' : 'All Roles Revealed'}
               </span>
-              <span>·</span>
               <span className="inline-flex items-center gap-1 text-rose-300">
                 <MessageSquareOff className="w-3.5 h-3.5" />
                 {isVi ? 'Khóa chat làng' : 'Village Chat Locked'}
               </span>
-              <span>·</span>
               <span className="inline-flex items-center gap-1 text-rose-300">
                 <MicOff className="w-3.5 h-3.5" />
                 {isVi ? 'Khóa mic làng' : 'Village Mic Locked'}
               </span>
-              <Lock className="w-3 h-3 text-slate-400" />
+              <Lock className="w-3 h-3 text-parchment-200/70" />
             </div>
           )}
 

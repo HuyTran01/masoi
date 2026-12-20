@@ -125,7 +125,7 @@ export function ChatDrawerModal({
               setActiveDrawer('none');
             }
           }}
-          className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
+          className="fixed inset-0 z-[55] flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.84)' }}
         >
           <div

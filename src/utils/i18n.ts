@@ -637,7 +637,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'BƯỚC 1 / 5 · PHA, ĐỒNG HỒ & SỐ NGƯỜI',
         title: 'Pha Đấu, Thời Gian & Người Sống',
         description:
-          'Góc trên bên trái: pha hiện tại (Đêm/Ngày), đồng hồ (đỏ & nhấp nháy 10 giây cuối) và số người sống: 🐺 Sói · 🏡 Dân hoặc 👥 sống/tổng.',
+          'Góc trên bên trái: pha hiện tại (Đêm/Ngày), đồng hồ (đỏ & nhấp nháy 10 giây cuối) và số người sống (👥 sống/tổng).',
         tips: [
           'Ban đêm màn hình tối đi cho đến lượt vai của bạn.',
           'Đấu với AI: chỉnh ±thời gian trong menu Tạm dừng (⏸).',
@@ -659,7 +659,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         description:
           'Kéo để xoay góc nhìn, chạm nhân vật 3D để dùng kỹ năng, ném đạo cụ hoặc bỏ phiếu.',
         tips: [
-          'Máy tính: WASD đi, Shift chạy, Space nhảy, X về ghế. Điện thoại: dùng nút mũi tên trên màn hình.',
+          'Máy tính: WASD đi, Shift chạy, Space nhảy, X về ghế. Điện thoại: dùng cần gạt xoay 360° trên màn hình.',
           'Bị loại bạn thành Hồn Ma bay tự do, chỉ chat & voice ở Khu Vực Ma.',
         ],
       },
@@ -1074,7 +1074,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         badge: 'STEP 1 / 5 · PHASE, TIMER & SURVIVORS',
         title: 'Match Phase, Countdown & Alive Count',
         description:
-          'Top-left: current phase (Night/Day), countdown (turns red and pulses in the last 10s) and survivors: 🐺 wolves · 🏡 villagers, or 👥 alive/total.',
+          'Top-left: current phase (Night/Day), countdown (turns red and pulses in the last 10s) and survivors (👥 alive/total).',
         tips: [
           'At night your screen stays dark until your role is called.',
           'Vs AI: adjust ±time in the Pause menu (⏸).',
@@ -1096,7 +1096,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
         description:
           'Drag to rotate the view; tap a 3D character to use a power, throw a prop or vote.',
         tips: [
-          'Desktop: WASD walk, Shift sprint, Space jump, X sit. Mobile: use the on-screen arrow pad.',
+          'Desktop: WASD walk, Shift sprint, Space jump, X sit. Mobile: use the 360° virtual joystick.',
           'If eliminated you become a free-flying Ghost; chat & voice only in the Ghost Area.',
         ],
       },

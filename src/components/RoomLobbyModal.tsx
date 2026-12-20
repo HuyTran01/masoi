@@ -888,10 +888,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       style={{ backgroundColor: 'rgba(12, 8, 5, 0.9)' }}
       data-testid="room-lobby-modal"
     >
-      <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden`}>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-3.5">
+      <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl shadow-2xl max-h-[92dvh] [@media(max-height:450px)]:max-h-[97dvh] flex flex-col overflow-hidden`}>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 [@media(max-height:450px)]:p-2.5 [@media(max-height:450px)]:pt-2 space-y-3.5 [@media(max-height:450px)]:space-y-2">
         {/* Header (sticky so Close × stays reachable on 390×844 mobile) */}
-        <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
+        <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 [@media(max-height:450px)]:-mx-2.5 -mt-4 sm:-mt-6 [@media(max-height:450px)]:-mt-2 px-4 sm:px-6 [@media(max-height:450px)]:px-2.5 pt-4 sm:pt-5 [@media(max-height:450px)]:pt-2 pb-3 [@media(max-height:450px)]:pb-1.5 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-wood-border text-amber-400 shrink-0">
               {modeTab === 'online' ? <Globe className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
@@ -941,7 +941,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-5 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-5 [@media(max-height:450px)]:mt-2 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
           <button
             type="button"
             onClick={() => {
@@ -1168,7 +1168,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         data-testid="lobby-custom-size-dec"
                         disabled={effectiveSize <= Math.max(4, modeTab === 'online' ? humanCount : 4)}
                         onClick={() => handleChangeSize(latestSizeRef.current - 1)}
-                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
+                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
                         aria-label={t.decreasePlayersAria}
                       >
                         <Minus className="w-3 h-3" />
@@ -1187,7 +1187,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         data-testid="lobby-custom-size-inc"
                         disabled={effectiveSize >= 20}
                         onClick={() => handleChangeSize(latestSizeRef.current + 1)}
-                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
+                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
                         aria-label={t.increasePlayersAria}
                       >
                         <Plus className="w-3 h-3" />
@@ -1319,7 +1319,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               <>
                                 <span className="shrink-0">{peer.avatar}</span>
                                 <div className="min-w-0">
-                                  <div className="line-clamp-2 break-words text-xs leading-tight">
+                                  <div className="truncate text-xs leading-tight">
                                     {peer.name}
                                     {isSelf && (
                                       <span className="ml-1 text-xs text-amber-300">
@@ -1544,7 +1544,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   data-testid="lobby-start-online-btn"
                   disabled={!isHost || isHostSyncing || isStarting}
                   onClick={handleStartOnlineClick}
-                  className={`w-full min-h-[44px] py-3.5 rounded-2xl font-bold text-sm shadow-xl flex items-center justify-center gap-2 ${
+                  className={`w-full min-h-[44px] [@media(max-height:450px)]:min-h-[36px] py-3.5 [@media(max-height:450px)]:py-2 rounded-2xl font-bold text-sm shadow-xl flex items-center justify-center gap-2 ${
                     isHost && !isHostSyncing && !isStarting
                       ? 'bg-ember-600 hover:bg-ember-500 text-parchment-100 cursor-pointer'
                       : 'bg-wood-800 text-parchment-200 border border-wood-border cursor-not-allowed'
@@ -1805,7 +1805,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
         )}
         </div>
-        <div ref={setFooterEl} className="shrink-0 bg-[#18110d] border-t border-[rgba(232,188,128,0.16)] px-4 sm:px-6 py-3 empty:hidden" />
+        <div ref={setFooterEl} className="shrink-0 bg-[#18110d] border-t border-[rgba(232,188,128,0.16)] px-4 sm:px-6 [@media(max-height:450px)]:px-3 py-3 [@media(max-height:450px)]:py-1.5 empty:hidden" />
       </div>
     </div>
   );
