@@ -99,6 +99,7 @@ interface RoomJoinParams {
   timerConfig?: Partial<RealtimeTimerConfig>;
   createIfMissing?: boolean;
   authToken?: string;
+  avatarConfig?: { hat?: string; cloakColor?: number };
   lang?: Language;
 }
 
@@ -110,7 +111,17 @@ const ROOM_POLL_MS = 1000;
 const GM_POLL_MS = 1500;
 const WS_PING_INTERVAL_MS = 25_000;
 const SERVER_FULL_RECONNECT_MS = 60_000;
-const HTTP_QUOTA_BACKOFF_MS = 30_000;
+export const HTTP_QUOTA_BACKOFF_MS = 30_000;
+
+/** Ensures reconnect/poll delays stay at least the remaining 429/503 quota backoff window. */
+export function computeQuotaBackoffDelayMs(
+  baseDelayMs: number,
+  quotaBackoffUntil: number,
+  now = Date.now()
+): number {
+  const remaining = Math.max(0, quotaBackoffUntil - now);
+  return remaining > 0 ? Math.max(baseDelayMs, remaining) : baseDelayMs;
+}
 const MSG = {
   full: ['Phòng hoặc máy chủ đã đầy, thử lại sau ít phút.', 'Room or server is full, try again in a few minutes.'],
   quota: ['Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.', 'The free server quota is used up for today, try again later.'],
@@ -208,6 +219,7 @@ class WerewolfRealtimeClient {
 
   private roomPollTimer: number | null = null;
   private roomPollInFlight = false;
+  private quotaBackoffUntil = 0;
   private lastRoomUpdatedAt = 0;
   private lastRoomVersion = 0;
   private lastHostChangeTsByCode = new Map<string, number>();
@@ -551,7 +563,9 @@ class WerewolfRealtimeClient {
           return;
         }
         if (this.listeners.size > 0 && this.roomReconnectTimer === null && this.transportMode === 'ws') {
-          const delay = Math.min(8000, 600 * Math.pow(1.6, this.roomReconnectAttempt)) * (0.7 + Math.random() * 0.6);
+          const baseDelay =
+            Math.min(8000, 600 * Math.pow(1.6, this.roomReconnectAttempt)) * (0.7 + Math.random() * 0.6);
+          const delay = computeQuotaBackoffDelayMs(baseDelay, this.quotaBackoffUntil);
           this.roomReconnectAttempt += 1;
           this.roomReconnectTimer = window.setTimeout(() => {
             this.roomReconnectTimer = null;
@@ -767,7 +781,8 @@ class WerewolfRealtimeClient {
       return;
     }
 
-    const delay = Math.min(60_000, 5000 * 2 ** this.wsUpgradeAttempts);
+    const baseDelay = Math.min(60_000, 5000 * 2 ** this.wsUpgradeAttempts);
+    const delay = computeQuotaBackoffDelayMs(baseDelay, this.quotaBackoffUntil);
     this.wsUpgradeAttempts += 1;
     this.wsUpgradeTimer = window.setTimeout(() => {
       this.wsUpgradeTimer = null;
@@ -994,10 +1009,11 @@ class WerewolfRealtimeClient {
   private scheduleReconnect(delayOverrideMs?: number) {
     if (typeof window === 'undefined' || this.reconnectTimer !== null) return;
     if (this.transportMode === 'http') return;
-    const delay =
+    const baseDelay =
       typeof delayOverrideMs === 'number'
         ? delayOverrideMs
         : Math.min(8000, 600 * Math.pow(1.6, this.reconnectAttempt)) * (0.7 + Math.random() * 0.6);
+    const delay = computeQuotaBackoffDelayMs(baseDelay, this.quotaBackoffUntil);
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -1095,6 +1111,7 @@ class WerewolfRealtimeClient {
 
   private handleHttpQuotaResponse(status: number): boolean {
     if (status === 429 || status === 503) {
+      this.quotaBackoffUntil = Date.now() + HTTP_QUOTA_BACKOFF_MS;
       const wasBackedOff = this.httpBackoffActive;
       this.httpBackoffActive = true;
       if (!wasBackedOff) {
@@ -1112,6 +1129,7 @@ class WerewolfRealtimeClient {
       return true;
     }
     if (status === 200) {
+      this.quotaBackoffUntil = 0;
       this.quotaErrorEmitted = false;
       if (this.httpBackoffActive) {
         this.httpBackoffActive = false;
@@ -1405,6 +1423,7 @@ class WerewolfRealtimeClient {
   }
 
   private async requestRoomListHttp(): Promise<void> {
+    if (Date.now() < this.quotaBackoffUntil) return;
     try {
       const res = await fetch('/api/rooms');
       if (this.handleHttpQuotaResponse(res.status)) return;

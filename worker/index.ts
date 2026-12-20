@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   applyOnlineMatchEloUpdates,
+  findAccountById,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
@@ -464,6 +465,11 @@ export class GameHub extends RealtimeDurableObject {
     return envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore);
   }
 
+  async hasAccount(userId: string): Promise<boolean> {
+    await this.core.ready;
+    return Boolean(await findAccountById(this.doStore, userId));
+  }
+
   /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
   async aiClaim(want: number, tokens: { in: number; out: number }) {
     await this.core.ready;
@@ -594,6 +600,7 @@ export class GameRoom extends RealtimeDurableObject {
             },
           },
           pinnedRoomCode: () => this.pinnedRoomCode,
+          verifyAccountExists: async (userId) => hubStub().hasAccount(userId),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);
             if (envSecret) return envSecret;

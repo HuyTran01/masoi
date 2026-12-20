@@ -105,6 +105,8 @@ export interface ApiRouterOptions {
   disableRateLimits?: boolean;
   /** Overrides session secret lookup (e.g., GameRoom RPC to GlobalHub). */
   resolveSessionSecret?: () => Promise<string>;
+  /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
+  verifyAccountExists?: (userId: string) => Promise<boolean>;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
   applyElo?: (
     roomCode: string,
@@ -231,6 +233,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     options.rateState ?? createApiRateState();
   const getSessionSecret = () =>
     options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
+  const checkAccountExists =
+    options.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(store, userId)));
   const aiSource = options.aiSource ?? createLocalAiSource(store);
   const admin = createAdminApi({
     store,
@@ -1450,6 +1454,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (!session || session.userId !== cleanUserId) {
             return jsonResponse({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' }, 401);
           }
+          if (!(await checkAccountExists(session.userId))) {
+            return jsonResponse({ ok: false, error: 'Tài khoản không còn tồn tại. Vui lòng đăng nhập lại.' }, 401);
+          }
           verifiedAccountUserId = session.userId;
         }
 
@@ -1509,6 +1516,7 @@ export function createApiRouter(options: ApiRouterOptions) {
                   })
                 : undefined,
             createIfMissing: body.createIfMissing !== false,
+            avatarConfig: body.avatarConfig,
             lang: body.lang === 'en' ? 'en' : body.lang === 'vi' ? 'vi' : undefined,
           }
         );

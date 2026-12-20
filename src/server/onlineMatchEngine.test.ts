@@ -1168,6 +1168,9 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   // Advance to voting & tie/skip (no lynch) -> Dusk announcement localized per viewer
   clock = tickPhase(mgr, 'LANG-ROOM');
   assert.equal(match.phase, 'day_voting');
+  // Isolate bot votes so Day 1 deterministically ends in no-lynch Dusk -> Night
+  match.dayBotVotesComputed = true;
+  match.botVotePlan = [];
   clock = tickPhase(mgr, 'LANG-ROOM');
   assert.equal(match.phase, 'night');
   const viDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_vi', clock + 10)!.announcement!;
@@ -2280,4 +2283,29 @@ test('match view exposes the public roleDeck: same for every viewer, seat-indepe
   const match = mgr.getMatchState('DECK-01')!;
   match.players.find((p) => p.id === 'd5')!.isAlive = false; // witch dies
   assert.equal(JSON.stringify(mgr.getMatchViewForUser('DECK-01', 'd1')!.roleDeck), before, 'deck never shrinks on death');
+});
+
+test('Online room syncs sanitized avatarConfig (hat + cloakColor) into createOnlineMatchState for human players', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom(
+    'COS-01',
+    { id: 'h1', name: 'Host', avatar: '🐺', elo: 1500 },
+    { villageSize: 4, avatarConfig: { hat: 'crown', cloakColor: 0x123456 } }
+  );
+  mgr.createOrJoinRoom(
+    'COS-01',
+    { id: 'g1', name: 'Guest', avatar: '🔮', elo: 1500 },
+    { avatarConfig: { hat: 'invalid_hat_hack', cloakColor: 0x654321 } }
+  );
+  mgr.fillBots('COS-01', 'h1');
+  assert.equal(mgr.startMatch('COS-01', 'h1', { now: 1_700_000_000_000 }).ok, true);
+
+  const view = mgr.getMatchViewForUser('COS-01', 'g1')!;
+  const hostP = view.players.find((p) => p.id === 'h1')!;
+  const guestP = view.players.find((p) => p.id === 'g1')!;
+  assert.equal(hostP.hat, 'crown');
+  assert.equal(hostP.cloakColor, 0x123456);
+  // Invalid hat is sanitized back to default 'witch' while valid cloakColor is kept
+  assert.equal(guestP.hat, 'witch');
+  assert.equal(guestP.cloakColor, 0x654321);
 });

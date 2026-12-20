@@ -4,6 +4,7 @@ import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { safeName } from './names.ts';
+import { sanitizeAvatarConfig } from './auth.ts';
 import {
   applyHostAdvancePhase,
   applyOnlineDayReady,
@@ -32,6 +33,8 @@ export interface RealtimeParticipant {
   connected?: boolean;
   disconnectedAt?: number;
   lang?: Language;
+  hat?: string;
+  cloakColor?: number;
 }
 
 export interface HostChangeInfo {
@@ -756,6 +759,7 @@ export class RealtimeRoomManager {
       mapBiome?: unknown;
       timerConfig?: Partial<RealtimeTimerConfig>;
       createIfMissing?: boolean;
+      avatarConfig?: unknown;
       lang?: Language;
     }
   ): { ok: true; room: RealtimeRoomState; created: boolean } | { ok: false; error: string } {
@@ -767,6 +771,7 @@ export class RealtimeRoomManager {
     const now = Date.now();
     const resolvedLang: Language =
       options?.lang === 'en' || user.lang === 'en' ? 'en' : 'vi';
+    const cleanAvatar = sanitizeAvatarConfig(options?.avatarConfig);
     const existing = this.rooms.get(code);
 
     if (!existing) {
@@ -797,6 +802,7 @@ export class RealtimeRoomManager {
             joinedAt: now,
             connected: true,
             lang: resolvedLang,
+            ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
           },
         ],
         chatMessages: [],
@@ -826,6 +832,7 @@ export class RealtimeRoomManager {
         connected: true,
         disconnectedAt: undefined,
         lang: options?.lang || user.lang ? resolvedLang : existing.participants[alreadyIdx].lang || 'vi',
+        ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
       };
       const pending = this.pendingHostTransfers.get(code);
       if (pending && pending.disconnectedHostId === user.id) {
@@ -862,6 +869,7 @@ export class RealtimeRoomManager {
       joinedAt: now,
       connected: true,
       lang: resolvedLang,
+      ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
     });
     this.kickedSecrets.get(code)?.delete(user.id);
     this.touchRoom(existing, now);

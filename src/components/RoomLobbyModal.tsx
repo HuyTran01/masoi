@@ -68,6 +68,7 @@ interface RoomLobbyModalProps {
   mapBiome?: AgrouMapBiome;
   /** Reports the joined room's server-side map so the 3D scene matches the host. */
   onRoomBiomeChange?: (biome: AgrouMapBiome, rolePool: RoleId[] | undefined) => void;
+  avatarConfig?: { hat?: string; cloakColor?: number };
   currentUser: { id: string; name: string; avatar: string; elo: number };
   villageSize: number;
   preferredRole: RoleId | 'random';
@@ -191,6 +192,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   onLiveRoomCodeChange,
   mapBiome,
   onRoomBiomeChange,
+  avatarConfig,
   currentUser,
   villageSize,
   timerConfig = DEFAULT_TIMER_CONFIG,
@@ -267,12 +269,24 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
   }, []);
 
+  const onLaunchOnlineRoomRef = useRef(onLaunchOnlineRoom);
+  onLaunchOnlineRoomRef.current = onLaunchOnlineRoom;
+  const lastOnlineRoomsFetchAtRef = useRef<number>(0);
+  const lastGmRoomsFetchAtRef = useRef<number>(0);
+
   const isWsLive = () =>
     realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected';
 
   const fetchOpenOnlineRooms = useCallback(async () => {
+    const now = Date.now();
+    if (now < lastOnlineRoomsFetchAtRef.current) return;
+    lastOnlineRoomsFetchAtRef.current = now + 4_000;
     try {
       const res = await fetch('/api/rooms');
+      if (res.status === 429 || res.status === 503) {
+        lastOnlineRoomsFetchAtRef.current = Date.now() + 30_000;
+        return;
+      }
       const data = await res.json();
       if (data?.ok && Array.isArray(data.rooms)) {
         setOpenRooms(data.rooms);
@@ -283,8 +297,15 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   }, []);
 
   const fetchOpenGMRooms = useCallback(async () => {
+    const now = Date.now();
+    if (now < lastGmRoomsFetchAtRef.current) return;
+    lastGmRoomsFetchAtRef.current = now + 4_000;
     try {
       const res = await fetch('/api/gm-rooms');
+      if (res.status === 429 || res.status === 503) {
+        lastGmRoomsFetchAtRef.current = Date.now() + 30_000;
+        return;
+      }
       const data = await res.json();
       if (data?.ok && Array.isArray(data.rooms)) {
         setOpenGMRooms(data.rooms);
@@ -324,6 +345,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         },
         createIfMissing: false,
         authToken: getStoredAuthToken(),
+        avatarConfig,
         lang,
       });
     } else {
@@ -381,7 +403,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         isBot: Boolean(p.isBot),
         isHost: p.isHost,
       }));
-      onLaunchOnlineRoom(
+      onLaunchOnlineRoomRef.current(
         room.code,
         Math.max(4, mapped.length),
         mapped,
@@ -520,7 +542,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   }, [
     isOpen,
     currentUser.id,
-    onLaunchOnlineRoom,
     fetchOpenOnlineRooms,
     fetchOpenGMRooms,
     clearJoinTimeout,
@@ -557,6 +578,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       timerConfig,
       createIfMissing: true,
       authToken: getStoredAuthToken(),
+      avatarConfig,
       lang,
     });
 
@@ -690,6 +712,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       timerConfig,
       createIfMissing: true,
       authToken: getStoredAuthToken(),
+      avatarConfig,
       lang,
     });
   };

@@ -159,6 +159,7 @@ import {
   isVoiceMicLockedAtNight,
   loadAgrouAvatarConfig,
   localizeAutoGuestName,
+  resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
   saveAgrouAvatarConfig,
   tallyVotesWithMayor,
@@ -1993,11 +1994,7 @@ export default function App() {
     prevAliveForMicRef.current = me.isAlive;
   }, [shellState, me.isAlive, phase, me.roleId]);
 
-  const onlineVoiceChannel = !me.isAlive
-    ? 'ghost'
-    : phase === 'night' && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup')
-    ? 'wolf'
-    : 'living';
+  const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
   const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const onlineVoice = useOnlineVoice({
     enabled: shellState === 'playing',
@@ -2028,7 +2025,7 @@ export default function App() {
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
-    if (!me.isAlive) {
+    if (!me.isAlive && phase !== 'game_over') {
       setIsMicOn((prev) => {
         const next = !prev;
         setEventBanner(
@@ -2753,7 +2750,7 @@ export default function App() {
   );
 
   const handleShareNotebookToChat = useCallback(() => {
-    if (!me.isAlive) {
+    if (!me.isAlive && phase !== 'game_over') {
       setEventBanner(
         lang === 'vi'
           ? '🔒 Bạn đã chết thành Hồn Ma — Không thể gửi tin nhắn vào khung chat!'
@@ -6299,9 +6296,19 @@ export default function App() {
   ]);
 
   // Send Chat Message (Strict Dead Ghost Isolation + Online Living Night Chat Lock!)
-  // The pack tab only exists at night for living wolves; anywhere else the main room is what the player sees/sends to.
+  // The pack tab only exists at night for living wolves; post-game ('game_over') reunites everyone in 'main'.
+  useEffect(() => {
+    if (phase === 'game_over' && chatTab !== 'main') {
+      setChatTab('main');
+    }
+  }, [phase, chatTab]);
+
   const activeChatTab: 'main' | 'ghost' | 'wolf' =
-    chatTab === 'wolf' && !(phase === 'night' && canSeeWolfChat(me)) ? 'main' : chatTab;
+    chatTab === 'wolf' && !(phase === 'night' && canSeeWolfChat(me))
+      ? 'main'
+      : phase === 'game_over' && chatTab === 'ghost'
+      ? 'main'
+      : chatTab;
 
   const handleSendMessage = () => {
     // Wolf pack channel: living wolves, night only. Everything else at night is locked (Solo and Online alike).
@@ -6334,7 +6341,8 @@ export default function App() {
       setChatInput('');
       return;
     }
-    const canSendInCurrentTab = me.isAlive ? activeChatTab === 'main' : activeChatTab === 'ghost';
+    const canSendInCurrentTab =
+      me.isAlive || phase === 'game_over' ? activeChatTab === 'main' : activeChatTab === 'ghost';
     if (!canSendInCurrentTab) {
       setChatNotice(
         lang === 'vi'
@@ -7569,6 +7577,7 @@ export default function App() {
         renderQuickFriend={renderQuickFriend}
         onLiveRoomCodeChange={setLobbyRoomCode}
         mapBiome={avatarConfig.mapBiome}
+        avatarConfig={{ hat: avatarConfig.hat, cloakColor: avatarConfig.cloakColor }}
         onRoomBiomeChange={applyRoomConfig}
         onInviteFriend={(friendId, code) =>
           realtimeClient.sendFriendInvite(friendId, code, {

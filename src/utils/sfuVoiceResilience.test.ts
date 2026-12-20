@@ -464,3 +464,13 @@ test('waitForIceGathering never returns with zero candidates before the hard cap
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(doneB, true);
 });
+
+test('computeQuotaBackoffDelayMs enforces 429/503 backoff floor until quotaBackoffUntil expires', async () => {
+  const { computeQuotaBackoffDelayMs, HTTP_QUOTA_BACKOFF_MS } = await import('./realtimeClient.ts');
+  assert.equal(HTTP_QUOTA_BACKOFF_MS >= 15_000, true);
+  const now = 1_700_000_000_000;
+  assert.equal(computeQuotaBackoffDelayMs(1500, 0, now), 1500);
+  assert.equal(computeQuotaBackoffDelayMs(1500, now - 100, now), 1500);
+  assert.equal(computeQuotaBackoffDelayMs(1500, now + 25_000, now), 25_000);
+  assert.equal(computeQuotaBackoffDelayMs(40_000, now + 25_000, now), 40_000);
+});

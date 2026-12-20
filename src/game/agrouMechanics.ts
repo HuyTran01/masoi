@@ -798,6 +798,18 @@ export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase, roleId?:
   return isAlive && phase === 'night' && roleId !== 'werewolf' && roleId !== 'wolf_pup';
 }
 
+/** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */
+export function resolveClientVoiceChannel(
+  isAlive: boolean,
+  phase: Phase,
+  roleId?: RoleId
+): 'living' | 'ghost' | 'wolf' {
+  if (phase === 'game_over') return 'living';
+  if (!isAlive) return 'ghost';
+  if (phase === 'night' && (roleId === 'werewolf' || roleId === 'wolf_pup')) return 'wolf';
+  return 'living';
+}
+
 /** Updates an auto-generated guest prefix (`Người Chơi #N` <-> `Player #N`); leaves custom nicknames untouched. */
 export function localizeAutoGuestName(name: string, nextLang: Language): string {
   const m = /^(?:Người Chơi|Player)\s+#(\d+)$/.exec((name || '').trim());

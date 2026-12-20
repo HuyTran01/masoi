@@ -13,6 +13,7 @@ import {
   getBotCosmetics,
   isVoiceMicLockedAtNight,
   localizeAutoGuestName,
+  resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
   tallyVotesWithMayor,
   updateNotebookPlayerEntry,
@@ -211,5 +212,15 @@ test('localizeAutoGuestName flips auto guest prefix across vi/en and preserves c
   assert.equal(localizeAutoGuestName('Người Chơi #662', 'en'), 'Player #662');
   assert.equal(localizeAutoGuestName('Player #662', 'vi'), 'Người Chơi #662');
   assert.equal(localizeAutoGuestName('Sói Già', 'en'), 'Sói Già');
+});
+
+test('resolveClientVoiceChannel reunites dead and living players in living channel on game_over', () => {
+  assert.equal(resolveClientVoiceChannel(false, 'night', 'villager'), 'ghost');
+  assert.equal(resolveClientVoiceChannel(false, 'day_discussion', 'seer'), 'ghost');
+  assert.equal(resolveClientVoiceChannel(true, 'night', 'werewolf'), 'wolf');
+  assert.equal(resolveClientVoiceChannel(true, 'night', 'wolf_pup'), 'wolf');
+  assert.equal(resolveClientVoiceChannel(true, 'night', 'seer'), 'living');
+  assert.equal(resolveClientVoiceChannel(false, 'game_over', 'villager'), 'living');
+  assert.equal(resolveClientVoiceChannel(true, 'game_over', 'werewolf'), 'living');
 });
 

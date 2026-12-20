@@ -694,6 +694,8 @@ export function createOnlineMatchState(
     const roleId = options?.customRoles?.[p.id] ?? deck[idx] ?? 'villager';
     matchRoles[p.id] = roleId;
     const cosmetics = getBotCosmetics(idx);
+    const useCustomCosmetics =
+      !p.isBot && (typeof p.hat === 'string' || typeof p.cloakColor === 'number');
     return {
       id: p.id,
       name: p.name,
@@ -703,8 +705,11 @@ export function createOnlineMatchState(
       isHost: p.isHost,
       isBot: Boolean(p.isBot),
       elderLives: roleId === 'elder' ? 2 : undefined,
-      hat: cosmetics.hat,
-      cloakColor: cosmetics.cloakColor,
+      hat: useCustomCosmetics && typeof p.hat === 'string' ? (p.hat as Player['hat']) : cosmetics.hat,
+      cloakColor:
+        useCustomCosmetics && typeof p.cloakColor === 'number'
+          ? p.cloakColor
+          : cosmetics.cloakColor,
       isMayor: false,
     };
   });

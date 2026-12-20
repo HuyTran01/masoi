@@ -288,7 +288,7 @@ export function ChatDrawerModal({
                   <div ref={chatBottomRef} />
                 </div>
 
-                {!me.isAlive && chatTab === 'main' ? (
+                {!me.isAlive && phase !== 'game_over' && chatTab === 'main' ? (
                   <div
                     data-testid="dead-chat-locked-banner"
                     className="mt-3 [@media(max-height:320px)]:!mt-1 rounded-xl bg-rose-950/75 border border-rose-500/60 px-3 py-2.5 [@media(max-height:320px)]:!py-1 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200 font-bold"
@@ -305,7 +305,7 @@ export function ChatDrawerModal({
                       👻 {t.openGhostRealmBtn}
                     </button>
                   </div>
-                ) : !me.isAlive && chatTab === 'ghost' ? (
+                ) : !me.isAlive && phase !== 'game_over' && chatTab === 'ghost' ? (
                   <div
                     data-testid="ghost-chat-isolated-banner"
                     className="mt-3 [@media(max-height:320px)]:!mt-1 rounded-xl bg-purple-950/75 border border-purple-500/60 px-3 py-2 [@media(max-height:320px)]:!py-1 flex items-center gap-2 text-xs text-purple-200 font-bold"
@@ -320,7 +320,7 @@ export function ChatDrawerModal({
                   const isNightChatLocked = phase === 'night' && me.isAlive && chatTab === 'main';
                   const isWolfTab = chatTab === 'wolf';
                   const isChatInputLocked =
-                    (!me.isAlive && chatTab === 'main') || isNightChatLocked;
+                    (!me.isAlive && phase !== 'game_over' && chatTab === 'main') || isNightChatLocked;
                   // Input row pinned to the bottom of the scrolling panel (solid bg, owns the panel's bottom padding):
                   // a short viewport or open keyboard can never push it out of view.
                   return (

@@ -14,7 +14,7 @@ import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
 import type { VoiceChannelKind, VoicePeerInfo } from '../utils/ghostVoiceMesh';
-import { isVoiceMicLockedAtNight } from '../game/agrouMechanics';
+import { isVoiceMicLockedAtNight, resolveClientVoiceChannel } from '../game/agrouMechanics';
 
 interface VoiceChatBarProps {
   players: Player[];
@@ -184,11 +184,11 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const isUserAlive = userPlayer?.isAlive ?? true;
   const isWerewolf =
     userPlayer?.roleId === 'werewolf' || userPlayer?.roleId === 'wolf_pup';
-  const voiceChannel: VoiceChannelKind = !isUserAlive
-    ? 'ghost'
-    : phase === 'night' && isWerewolf
-    ? 'wolf'
-    : 'living';
+  const voiceChannel: VoiceChannelKind = resolveClientVoiceChannel(
+    isUserAlive,
+    phase,
+    userPlayer?.roleId
+  );
   // Living non-wolf players sleep at night; dead Ghosts and living wolves keep private channels open.
   const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase, userPlayer?.roleId);
   const isQuickSpeechDisabled = isNightMuted || (Boolean(onlineRoomCode) && phase === 'night' && isUserAlive);

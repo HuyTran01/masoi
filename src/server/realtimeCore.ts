@@ -1,5 +1,6 @@
 import {
   applyOnlineMatchEloUpdates,
+  findAccountById,
   resolveClusterSessionSecret,
   verifySessionToken,
 } from './auth.ts';
@@ -125,6 +126,8 @@ export interface RealtimeCoreOptions {
   sfu?: { appId: string; appSecret: string };
   /** Step 4 per-room DO integration hooks. */
   sessionSecretProvider?: () => Promise<string>;
+  /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
+  verifyAccountExists?: (userId: string) => Promise<boolean>;
   applyElo?: (
     roomCode: string,
     matchKey: string,
@@ -1181,6 +1184,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return p;
   }
 
+  const checkAccountExists =
+    opts.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(opts.store, userId)));
+
   const apiRouter = createApiRouter({
     store: opts.store,
     isNetlify: false,
@@ -1191,6 +1197,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     withRoomLock,
     disableRateLimits: opts.disableRateLimits,
     resolveSessionSecret: opts.sessionSecretProvider,
+    verifyAccountExists: checkAccountExists,
     applyElo: opts.applyElo,
     listExternalOpenRooms: opts.extraOpenRoomsProvider,
     aiSource,
@@ -1963,14 +1970,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (uid.startsWith('acc_')) {
           const rawToken = typeof msg.authToken === 'string' ? msg.authToken.trim() : '';
           if (!rawToken) return;
-          const verifyAndBind = (secret: string) => {
+          const verifyAndBind = async (secret: string) => {
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             const session = verifySessionToken(rawToken, secret);
             if (!session || session.userId !== uid) return;
+            if (!(await checkAccountExists(session.userId))) return;
+            if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             bindSocketPresence(ws, presencePayload);
           };
           if (sessionSecret !== null) {
-            verifyAndBind(sessionSecret);
+            void verifyAndBind(sessionSecret);
           } else {
             void sessionSecretReady.then(verifyAndBind);
           }
@@ -2073,6 +2082,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sendJson(ws, { type: 'error', message: 'Phiên đăng nhập không hợp lệ.' });
                 return;
               }
+              if (!(await checkAccountExists(session.userId))) {
+                sendJson(ws, {
+                  type: 'error',
+                  code: 'ACCOUNT_NOT_FOUND',
+                  message: 'Tài khoản không còn tồn tại. Vui lòng đăng nhập lại.',
+                });
+                return;
+              }
+              if (!socketMeta.has(ws)) return;
               verifiedAccountUserId = session.userId;
             }
 
@@ -2171,6 +2189,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                       })
                     : undefined,
                 createIfMissing: msg.createIfMissing !== false,
+                avatarConfig: msg.avatarConfig,
                 lang: msg.lang === 'en' ? 'en' : msg.lang === 'vi' ? 'vi' : undefined,
               }
             );

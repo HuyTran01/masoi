@@ -1723,3 +1723,64 @@ test('C1: a second tab of the same guest takes the room; the old tab gets room:s
   assert.equal(sup.code, 'TWIN1');
   core.closeAll();
 });
+
+test('Deleted acc_* account session token is rejected on WS room:join and HTTP /api/rooms/:code/join', async () => {
+  const { signSessionToken } = await import('./auth.ts');
+  let deleted = false;
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    sessionSecretProvider: async () => 'test-secret-0123456789abcdef',
+    verifyAccountExists: async (userId) => !deleted && userId === 'acc_deleted_1',
+  });
+  await core.ready;
+
+  const token = signSessionToken(
+    { userId: 'acc_deleted_1', username: 'deleted_user' },
+    'test-secret-0123456789abcdef'
+  );
+
+  // While account exists, WS room:join succeeds
+  const sock1 = makeMockSocket();
+  const h1 = core.onConnection(sock1.sock, '127.0.0.1');
+  h1.onMessage(
+    JSON.stringify({
+      type: 'room:join',
+      code: 'DEL-1',
+      user: { id: 'acc_deleted_1', name: 'Deleted', avatar: '🐺', elo: 1500 },
+      authToken: token,
+      villageSize: 4,
+    })
+  );
+  await waitForMessage(sock1.sent, (m) => m.type === 'room:joined');
+
+  // After /admin deletes the account, both WS room:join and HTTP join reject the token
+  deleted = true;
+  const sock2 = makeMockSocket();
+  const h2 = core.onConnection(sock2.sock, '127.0.0.2');
+  h2.onMessage(
+    JSON.stringify({
+      type: 'room:join',
+      code: 'DEL-2',
+      user: { id: 'acc_deleted_1', name: 'Deleted', avatar: '🐺', elo: 1500 },
+      authToken: token,
+      villageSize: 4,
+    })
+  );
+  const wsErr = await waitForMessage(sock2.sent, (m) => m.type === 'error');
+  assert.equal(wsErr.code, 'ACCOUNT_NOT_FOUND');
+
+  const httpRes = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/rooms/DEL-2/join', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        user: { id: 'acc_deleted_1', name: 'Deleted', avatar: '🐺', elo: 1500 },
+        authToken: token,
+      }),
+    }),
+    { clientIp: '127.0.0.2' }
+  );
+  assert.equal(httpRes.status, 401);
+  core.closeAll();
+});
