@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, RefreshCw, Save, Shield, Zap, Trash2, Loader2 } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, Loader2, LogIn, LogOut, RefreshCw, Save, Search, Shield, Trash2, Users, X, Zap } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 
 // Lazy-loaded page for /admin (no 3D bundle). Texts are Vietnamese-only on purpose: owner-only tool.
@@ -47,6 +47,19 @@ interface TestResult {
   tin?: number;
   tout?: number;
   error?: string;
+}
+interface AdminAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  avatar: string;
+  region: string;
+  elo: number;
+  matchesPlayed: number;
+  wins: number;
+  createdAt: number;
+  lastSeenAt: number;
+  hasGoogle: boolean;
 }
 const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
 const KIND_LABEL = { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const;
@@ -314,6 +327,7 @@ export default function AdminPage() {
 }
 
 function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () => void; onNewToken: (t: string) => void }) {
+  const [tab, setTab] = useState<'ai' | 'accounts'>('ai');
   const [s, setS] = useState<PublicSettings | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [workersAi, setWorkersAi] = useState(true);
@@ -340,9 +354,10 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
     if (r.data?.usage) setUsage(r.data.usage);
   }, [token]);
   useEffect(() => {
+    if (tab !== 'ai') return;
     const id = window.setInterval(() => void loadUsage(), 8000);
     return () => window.clearInterval(id);
-  }, [loadUsage]);
+  }, [loadUsage, tab]);
 
   if (!s) return <main className="min-h-dvh grid place-items-center bg-wood-950 text-parchment-muted">…</main>;
   const set = <K extends keyof PublicSettings>(k: K, v: PublicSettings[K]) => setS({ ...s, [k]: v });
@@ -425,6 +440,36 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
           </form>
         )}
 
+        <nav className="grid grid-cols-2 gap-2 rounded-xl border border-wood-border bg-wood-900 p-1" role="tablist" aria-label="Quản trị">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'ai'}
+            onClick={() => setTab('ai')}
+            data-testid="admin-tab-ai"
+            className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold transition ${
+              tab === 'ai' ? 'bg-ember-600 text-white' : 'text-parchment-200 hover:text-parchment-100'
+            }`}
+          >
+            <Bot className="h-4 w-4" aria-hidden /> Bot AI
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'accounts'}
+            onClick={() => setTab('accounts')}
+            data-testid="admin-tab-accounts"
+            className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold transition ${
+              tab === 'accounts' ? 'bg-ember-600 text-white' : 'text-parchment-200 hover:text-parchment-100'
+            }`}
+          >
+            <Users className="h-4 w-4" aria-hidden /> Tài khoản
+          </button>
+        </nav>
+
+        {tab === 'accounts' ? (
+          <AccountsTab token={token} onLogout={onLogout} />
+        ) : (
         <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label="AI">
           <h2 className="text-sm font-bold text-parchment-200">Bot AI</h2>
           <div className="flex flex-wrap gap-x-6">
@@ -600,7 +645,232 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
             </div>
           )}
         </section>
+        )}
       </div>
     </main>
+  );
+}
+
+function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void }) {
+  const [query, setQuery] = useState('');
+  const [accounts, setAccounts] = useState<AdminAccount[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalAll, setTotalAll] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmTarget, setConfirmTarget] = useState<AdminAccount | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchAccounts = useCallback(
+    async (q: string) => {
+      setLoading(true);
+      setError('');
+      const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+      const r = await api(`/api/admin/accounts${qs}`, token);
+      setLoading(false);
+      if (r.status === 401) return onLogout();
+      if (!r.data?.ok || !Array.isArray(r.data.accounts)) {
+        setError(r.data?.error || `Lỗi tải danh sách (${r.status}).`);
+        return;
+      }
+      setAccounts(r.data.accounts);
+      setTotal(Number(r.data.total ?? r.data.accounts.length));
+      setTotalAll(Number(r.data.totalAll ?? r.data.total ?? r.data.accounts.length));
+    },
+    [token, onLogout]
+  );
+
+  useEffect(() => {
+    const id = window.setTimeout(() => void fetchAccounts(query), query ? 200 : 0);
+    return () => window.clearTimeout(id);
+  }, [query, fetchAccounts]);
+
+  useEffect(() => {
+    if (!confirmTarget || deleting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmTarget, deleting]);
+
+  const confirmDelete = async () => {
+    if (!confirmTarget || deleting) return;
+    setDeleting(true);
+    setError('');
+    setNotice('');
+    const target = confirmTarget;
+    const r = await api(`/api/admin/accounts/${encodeURIComponent(target.id)}`, token, 'DELETE');
+    setDeleting(false);
+    if (r.status === 401) return onLogout();
+    if (!r.data?.ok) {
+      setConfirmTarget(null);
+      setError(r.data?.error || `Xóa thất bại (${r.status}).`);
+      return;
+    }
+    setConfirmTarget(null);
+    setAccounts((prev) => prev.filter((a) => a.id !== target.id));
+    setTotal((prev) => Math.max(0, prev - 1));
+    setTotalAll((prev) => Math.max(0, prev - 1));
+    setNotice(`Đã xóa ${target.displayName} (@${target.username})`);
+  };
+
+  return (
+    <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label="Tài khoản">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-parchment-200/75" aria-hidden />
+          <input
+            type="search"
+            className={`${input} pl-9 min-h-11`}
+            placeholder="Tìm tên, username, id…"
+            aria-label="Tìm tài khoản"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            data-testid="admin-accounts-search"
+          />
+        </div>
+        <span className="text-xs font-medium text-parchment-200 tabular-nums whitespace-nowrap" data-testid="admin-accounts-count">
+          {query.trim() ? `${total} / ${totalAll}` : `${total} tài khoản`}
+        </span>
+        <button
+          type="button"
+          className={iconBtn}
+          onClick={() => void fetchAccounts(query)}
+          disabled={loading}
+          title="Làm mới"
+          aria-label="Làm mới"
+          data-testid="admin-accounts-refresh"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-blood-500/40 bg-blood-500/10 px-3 py-2 text-xs text-rose-300"
+          data-testid="admin-accounts-error"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden />
+          <span className="min-w-0 break-words">{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-forest-500/40 bg-forest-500/15 px-3 py-2 text-xs text-emerald-300"
+          data-testid="admin-accounts-notice"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">{notice}</span>
+        </div>
+      )}
+
+      {loading && accounts.length === 0 ? (
+        <p className="py-6 text-center text-xs text-parchment-200/75">Đang tải…</p>
+      ) : accounts.length === 0 ? (
+        <p className="py-6 text-center text-xs text-parchment-200/75" data-testid="admin-accounts-empty">
+          Không có tài khoản nào.
+        </p>
+      ) : (
+        <ul className="divide-y divide-wood-border rounded-xl border border-wood-border bg-wood-950/60" data-testid="admin-accounts-list">
+          {accounts.map((acc) => (
+            <li
+              key={acc.id}
+              className="flex items-center gap-3 px-3 py-2.5"
+              data-testid="admin-account-row"
+              data-account-id={acc.id}
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="shrink-0 text-base leading-none" aria-hidden>{acc.avatar}</span>
+                  <span className="truncate text-sm font-semibold text-parchment-100">{acc.displayName}</span>
+                  {acc.hasGoogle && (
+                    <span className="shrink-0 rounded border border-wood-border px-1.5 py-0.5 text-[10px] font-semibold text-parchment-200">
+                      Google
+                    </span>
+                  )}
+                </div>
+                <div className="truncate text-xs text-parchment-200/80">
+                  @{acc.username} · {acc.id}
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-parchment-200/75 tabular-nums">
+                  <span>ELO {acc.elo}</span>
+                  <span>{acc.wins}/{acc.matchesPlayed} thắng</span>
+                  <span>{new Date(acc.createdAt).toLocaleDateString('vi-VN')}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmTarget(acc)}
+                title={`Xóa ${acc.displayName}`}
+                aria-label={`Xóa ${acc.displayName}`}
+                data-testid={`admin-delete-btn-${acc.id}`}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-wood-border bg-wood-800 text-rose-400 hover:border-blood-500/60 hover:bg-blood-500/15"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {confirmTarget && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-delete-title"
+          data-testid="admin-delete-confirm-modal"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-wood-border bg-wood-900 p-5 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <h3 id="admin-delete-title" className="flex items-center gap-2 text-base font-bold text-parchment-100">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400" aria-hidden /> Xóa tài khoản?
+              </h3>
+              <button
+                type="button"
+                onClick={() => !deleting && setConfirmTarget(null)}
+                aria-label="Đóng"
+                className="grid h-9 w-9 place-items-center rounded-lg text-parchment-200/80 hover:text-parchment-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5 text-sm text-parchment-200">
+              <p data-testid="admin-delete-confirm-name" className="break-words">
+                Xóa vĩnh viễn <strong className="text-parchment-100">{confirmTarget.displayName}</strong>{' '}
+                <span className="text-parchment-200/80">(@{confirmTarget.username})</span>?
+              </p>
+              <p className="truncate text-xs text-parchment-200/75">{confirmTarget.id}</p>
+              <p className="text-xs text-rose-300/90">Bạn bè, lời mời và lịch sử đấu của tài khoản này cũng bị xóa.</p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                className={iconBtn}
+                disabled={deleting}
+                onClick={() => setConfirmTarget(null)}
+                data-testid="admin-delete-cancel-btn"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                data-testid="admin-delete-confirm-btn"
+                className="inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 text-sm font-semibold bg-blood-600 text-white hover:bg-blood-500 disabled:opacity-60"
+              >
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Xóa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
