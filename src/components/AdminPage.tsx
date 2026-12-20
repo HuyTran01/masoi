@@ -3,10 +3,166 @@ import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, L
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
-// Lazy-loaded page for /admin (no 3D bundle). Texts are Vietnamese-only on purpose: owner-only tool.
+type AdminLang = 'vi' | 'en';
 
+const LANG_KEY = 'werewolf_lang';
 const TOKEN_KEY = 'masoi_admin_token';
 const WORKERS_AI_DEFAULT_MODEL = '@cf/aisingapore/gemma-sea-lion-v4-27b-it'; // keep equal to DEFAULT_WORKERS_AI_MODEL (adminApi.test checks)
+
+function readInitialAdminLang(): AdminLang {
+  try {
+    return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'vi';
+  } catch {
+    return 'vi';
+  }
+}
+
+const ADMIN_TEXT = {
+  vi: {
+    hidePassword: 'Ẩn mật khẩu',
+    showPassword: 'Hiện mật khẩu',
+    lockedRetry: (mins: number) => `Bị khóa, thử lại sau ${mins} phút.`,
+    errorGeneric: 'Lỗi.',
+    usernameAria: 'Tên đăng nhập',
+    passwordPlaceholder: 'Mật khẩu',
+    loginBtn: 'Đăng nhập',
+    forgotPassword: 'Quên mật khẩu',
+    setPassword: 'Đặt mật khẩu',
+    newPasswordPlaceholder: 'Mật khẩu mới (≥ 10 ký tự)',
+    newPasswordAria: 'Mật khẩu mới',
+    saved: 'Đã lưu',
+    saveErrorPrefix: 'Sai',
+    errorShort: 'Lỗi',
+    passwordChanged: 'Đã đổi mật khẩu',
+    changePasswordAria: 'Đổi mật khẩu',
+    logoutAria: 'Đăng xuất',
+    oldPasswordPlaceholder: 'Mật khẩu cũ',
+    oldPasswordAria: 'Mật khẩu cũ',
+    savePasswordAria: 'Lưu mật khẩu',
+    saveBtn: 'Lưu',
+    adminNavAria: 'Quản trị',
+    tabAi: 'Bot AI',
+    tabAccounts: 'Tài khoản',
+    toggleEnabled: 'Bật',
+    toggleSolo: 'Solo',
+    toggleOnline: 'Online',
+    providerLabel: 'Nhà cung cấp',
+    providerWorkersAi: 'Cloudflare Workers AI (Free 10k/ngày)',
+    providerOpenai: 'Endpoint chuẩn OpenAI',
+    workersAiMissing: 'Chưa có binding AI ở server này.',
+    modelLabel: 'Model',
+    baseUrlLabel: 'Base URL',
+    apiKeyLabel: 'API key',
+    apiKeySavedPlaceholder: '•••• đã lưu',
+    apiKeyEmptyPlaceholder: 'chưa có',
+    clearKeyAria: 'Xóa key',
+    timeoutLabel: 'Timeout (s)',
+    dailyLimitLabel: 'Lượt/ngày',
+    perMatchLimitLabel: 'Lượt/ván',
+    testBtn: 'Thử',
+    testAria: 'Thử kết nối',
+    todayLabel: (day: string) => `Hôm nay (${day})`,
+    callsSummary: (calls: number, ok: number, fail: number, tokIn: number, tokOut: number) =>
+      `${calls} lượt gọi (${ok} OK · ${fail} lỗi) · ${tokIn}+${tokOut} token`,
+    quotaNote: (count: number, dailyLimit: number) =>
+      `Hạn mức ${count}${dailyLimit > 0 ? ` / ${dailyLimit}` : ''} đếm theo lô 5 lượt giữ chỗ nên thường cao hơn số lượt gọi thật.`,
+    lastErrorLabel: 'Lỗi gần nhất',
+    recentLogTitle: (n: number) => `Nhật ký ${n} lượt gần nhất`,
+    refreshAria: 'Làm mới',
+    fallbackAria: 'Rơi về logic cũ',
+    kindLabel: { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const,
+    accountsSectionAria: 'Tài khoản',
+    accountsSearchPlaceholder: 'Tìm tên, username, id…',
+    accountsSearchAria: 'Tìm tài khoản',
+    accountsCount: (total: number) => `${total} tài khoản`,
+    accountsLoading: 'Đang tải…',
+    accountsEmpty: 'Không có tài khoản nào.',
+    accountsLoadError: (status: number) => `Lỗi tải danh sách (${status}).`,
+    deleteFailed: (status: number) => `Xóa thất bại (${status}).`,
+    deletedNotice: (displayName: string, username: string) => `Đã xóa ${displayName} (@${username})`,
+    winsOfMatches: (wins: number, matches: number) => `${wins}/${matches} thắng`,
+    deleteAccountTitle: (name: string) => `Xóa ${name}`,
+    deleteModalTitle: 'Xóa tài khoản?',
+    closeAria: 'Đóng',
+    deleteConfirmPrefix: 'Xóa vĩnh viễn',
+    deleteCascadeNote: 'Bạn bè, lời mời và lịch sử đấu của tài khoản này cũng bị xóa.',
+    cancelBtn: 'Hủy',
+    deleteBtn: 'Xóa',
+    switchLangAria: 'Switch to English',
+  },
+  en: {
+    hidePassword: 'Hide password',
+    showPassword: 'Show password',
+    lockedRetry: (mins: number) => `Locked out, try again in ${mins} min.`,
+    errorGeneric: 'Error.',
+    usernameAria: 'Username',
+    passwordPlaceholder: 'Password',
+    loginBtn: 'Sign in',
+    forgotPassword: 'Forgot password',
+    setPassword: 'Set password',
+    newPasswordPlaceholder: 'New password (≥ 10 chars)',
+    newPasswordAria: 'New password',
+    saved: 'Saved',
+    saveErrorPrefix: 'Error',
+    errorShort: 'Error',
+    passwordChanged: 'Password updated',
+    changePasswordAria: 'Change password',
+    logoutAria: 'Sign out',
+    oldPasswordPlaceholder: 'Current password',
+    oldPasswordAria: 'Current password',
+    savePasswordAria: 'Save password',
+    saveBtn: 'Save',
+    adminNavAria: 'Admin sections',
+    tabAi: 'Bot AI',
+    tabAccounts: 'Accounts',
+    toggleEnabled: 'Enabled',
+    toggleSolo: 'Solo',
+    toggleOnline: 'Online',
+    providerLabel: 'Provider',
+    providerWorkersAi: 'Cloudflare Workers AI (Free 10k/day)',
+    providerOpenai: 'OpenAI-compatible endpoint',
+    workersAiMissing: 'Workers AI binding is not configured on this server.',
+    modelLabel: 'Model',
+    baseUrlLabel: 'Base URL',
+    apiKeyLabel: 'API key',
+    apiKeySavedPlaceholder: '•••• saved',
+    apiKeyEmptyPlaceholder: 'not set',
+    clearKeyAria: 'Clear key',
+    timeoutLabel: 'Timeout (s)',
+    dailyLimitLabel: 'Daily limit',
+    perMatchLimitLabel: 'Per-match limit',
+    testBtn: 'Test',
+    testAria: 'Test connection',
+    todayLabel: (day: string) => `Today (${day})`,
+    callsSummary: (calls: number, ok: number, fail: number, tokIn: number, tokOut: number) =>
+      `${calls} calls (${ok} OK · ${fail} failed) · ${tokIn}+${tokOut} tokens`,
+    quotaNote: (count: number, dailyLimit: number) =>
+      `Quota ${count}${dailyLimit > 0 ? ` / ${dailyLimit}` : ''} reserves calls in chunks of 5, so it reads higher than actual calls.`,
+    lastErrorLabel: 'Last error',
+    recentLogTitle: (n: number) => `Last ${n} calls`,
+    refreshAria: 'Refresh',
+    fallbackAria: 'Fell back to scripted logic',
+    kindLabel: { night: 'Night', vote: 'Vote', chat: 'Chat' } as const,
+    accountsSectionAria: 'Accounts',
+    accountsSearchPlaceholder: 'Search name, username, id…',
+    accountsSearchAria: 'Search accounts',
+    accountsCount: (total: number) => `${total} accounts`,
+    accountsLoading: 'Loading…',
+    accountsEmpty: 'No accounts found.',
+    accountsLoadError: (status: number) => `Failed to load accounts (${status}).`,
+    deleteFailed: (status: number) => `Delete failed (${status}).`,
+    deletedNotice: (displayName: string, username: string) => `Deleted ${displayName} (@${username})`,
+    winsOfMatches: (wins: number, matches: number) => `${wins}/${matches} wins`,
+    deleteAccountTitle: (name: string) => `Delete ${name}`,
+    deleteModalTitle: 'Delete account?',
+    closeAria: 'Close',
+    deleteConfirmPrefix: 'Permanently delete',
+    deleteCascadeNote: 'Friends, requests, and match history for this account will also be removed.',
+    cancelBtn: 'Cancel',
+    deleteBtn: 'Delete',
+    switchLangAria: 'Chuyển sang Tiếng Việt',
+  },
+} as const;
 
 interface PublicSettings {
   enabled: boolean;
@@ -63,8 +219,8 @@ interface AdminAccount {
   hasGoogle: boolean;
 }
 const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
-const KIND_LABEL = { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const;
-const clock = (t: number) => new Date(t).toLocaleTimeString('vi-VN', { hour12: false });
+const formatClock = (t: number, lang: AdminLang) =>
+  new Date(t).toLocaleTimeString(lang === 'en' ? 'en-US' : 'vi-VN', { hour12: false });
 
 async function api<T = any>(path: string, token: string | null, method = 'GET', body?: unknown): Promise<{ status: number; data: T }> {
   const res = await fetch(path, {
@@ -111,6 +267,8 @@ function PasswordInput({
   onChange,
   placeholder,
   ariaLabel,
+  hideLabel,
+  showLabel,
   autoComplete,
   testId,
 }: {
@@ -118,6 +276,8 @@ function PasswordInput({
   onChange: (v: string) => void;
   placeholder: string;
   ariaLabel: string;
+  hideLabel: string;
+  showLabel: string;
   autoComplete?: string;
   testId?: string;
 }) {
@@ -137,8 +297,8 @@ function PasswordInput({
       <button
         type="button"
         onClick={() => setShow((v) => !v)}
-        aria-label={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-        title={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+        aria-label={show ? hideLabel : showLabel}
+        title={show ? hideLabel : showLabel}
         className="absolute right-1 top-1/2 -translate-y-1/2 grid place-items-center h-9 w-9 rounded-md text-parchment-200/80 hover:text-parchment-100"
       >
         {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -190,7 +350,24 @@ function NumInput({
   );
 }
 
+function LangToggleButton({ lang, onToggle }: { lang: AdminLang; onToggle: () => void }) {
+  const t = ADMIN_TEXT[lang];
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={t.switchLangAria}
+      title={t.switchLangAria}
+      data-testid="admin-lang-toggle"
+      className={`${iconBtn} px-2.5 text-xs font-bold uppercase tracking-wider`}
+    >
+      {lang === 'vi' ? 'VI' : 'EN'}
+    </button>
+  );
+}
+
 export default function AdminPage() {
+  const [lang, setLang] = useState<AdminLang>(readInitialAdminLang);
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_KEY));
   const [status, setStatus] = useState<{ configured: boolean; recoveryHint: string } | null>(null);
   const [password, setPassword] = useState('');
@@ -199,6 +376,20 @@ export default function AdminPage() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const googleRef = useRef<HTMLDivElement>(null);
+
+  const t = ADMIN_TEXT[lang];
+
+  const toggleLang = useCallback(() => {
+    setLang((prev) => {
+      const next: AdminLang = prev === 'vi' ? 'en' : 'vi';
+      try {
+        localStorage.setItem(LANG_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     document.title = 'Admin';
@@ -212,14 +403,16 @@ export default function AdminPage() {
     void api('/api/admin/status', null).then((r) => setStatus(r.data));
   }, []);
 
-  const saveToken = (t: string | null) => {
-    setToken(t);
-    if (t) sessionStorage.setItem(TOKEN_KEY, t);
+  const saveToken = (tok: string | null) => {
+    setToken(tok);
+    if (tok) sessionStorage.setItem(TOKEN_KEY, tok);
     else sessionStorage.removeItem(TOKEN_KEY);
   };
 
   const explain = (r: { status: number; data: any }) =>
-    r.status === 429 ? `Bị khóa, thử lại sau ${Math.ceil((r.data.retryAfterSec ?? 60) / 60)} phút.` : r.data?.error || 'Lỗi.';
+    r.status === 429
+      ? t.lockedRetry(Math.ceil((r.data.retryAfterSec ?? 60) / 60))
+      : r.data?.error || t.errorGeneric;
 
   const login = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -242,7 +435,7 @@ export default function AdminPage() {
         saveToken(r.data.token);
       } else setMsg(explain(r));
     },
-    [newPassword]
+    [newPassword, lang]
   );
   const recoverRef = useRef(recoverWithGoogle);
   recoverRef.current = recoverWithGoogle;
@@ -271,26 +464,41 @@ export default function AdminPage() {
     return () => script?.removeEventListener('load', render);
   }, [canRecover]);
 
-  if (token) return <Panel token={token} onLogout={() => saveToken(null)} onNewToken={saveToken} />;
+  if (token) {
+    return (
+      <Panel
+        lang={lang}
+        onToggleLang={toggleLang}
+        token={token}
+        onLogout={() => saveToken(null)}
+        onNewToken={saveToken}
+      />
+    );
+  }
 
   return (
     <main className="min-h-dvh grid place-items-center bg-wood-950 p-4 text-parchment-100">
       <div className="w-full max-w-sm rounded-2xl border border-wood-border bg-wood-900 p-5 space-y-4">
-        <h1 className="flex items-center gap-2 text-lg font-bold">
-          <Shield className="h-5 w-5 text-gold-400" aria-hidden /> Admin
-        </h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="flex items-center gap-2 text-lg font-bold">
+            <Shield className="h-5 w-5 text-gold-400" aria-hidden /> Admin
+          </h1>
+          <LangToggleButton lang={lang} onToggle={toggleLang} />
+        </div>
         <form onSubmit={login} className="space-y-3">
-          <input className={input} value="admin" readOnly aria-label="Tên đăng nhập" autoComplete="username" />
+          <input className={input} value="admin" readOnly aria-label={t.usernameAria} autoComplete="username" />
           <PasswordInput
-            placeholder="Mật khẩu"
-            ariaLabel="Mật khẩu"
+            placeholder={t.passwordPlaceholder}
+            ariaLabel={t.passwordPlaceholder}
+            hideLabel={t.hidePassword}
+            showLabel={t.showPassword}
             autoComplete="current-password"
             value={password}
             onChange={setPassword}
             testId="admin-password"
           />
-          <button className={`${primaryBtn} w-full`} disabled={busy || !password} title="Đăng nhập" aria-label="Đăng nhập" data-testid="admin-login-btn">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />} Đăng nhập
+          <button className={`${primaryBtn} w-full`} disabled={busy || !password} title={t.loginBtn} aria-label={t.loginBtn} data-testid="admin-login-btn">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />} {t.loginBtn}
           </button>
         </form>
         {msg && (
@@ -302,17 +510,19 @@ export default function AdminPage() {
           type="button"
           className="inline-flex items-center gap-2 text-xs text-parchment-100/90 hover:text-gold-400 underline-offset-4 hover:underline min-h-[44px]"
           onClick={() => setShowRecover((v) => !v)}
-          title={status?.configured ? 'Quên mật khẩu' : 'Đặt mật khẩu'}
-          aria-label={status?.configured ? 'Quên mật khẩu' : 'Đặt mật khẩu'}
+          title={status?.configured ? t.forgotPassword : t.setPassword}
+          aria-label={status?.configured ? t.forgotPassword : t.setPassword}
           data-testid="admin-recover-toggle"
         >
-          <KeyRound className="h-4 w-4" /> {status?.configured === false ? 'Đặt mật khẩu' : 'Quên mật khẩu'}
+          <KeyRound className="h-4 w-4" /> {status?.configured === false ? t.setPassword : t.forgotPassword}
         </button>
         {showRecover && (
           <div className="space-y-3 border-t border-wood-border pt-3">
             <PasswordInput
-              placeholder="Mật khẩu mới (≥ 10 ký tự)"
-              ariaLabel="Mật khẩu mới"
+              placeholder={t.newPasswordPlaceholder}
+              ariaLabel={t.newPasswordAria}
+              hideLabel={t.hidePassword}
+              showLabel={t.showPassword}
               autoComplete="new-password"
               value={newPassword}
               onChange={setNewPassword}
@@ -327,14 +537,27 @@ export default function AdminPage() {
   );
 }
 
-function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () => void; onNewToken: (t: string) => void }) {
+function Panel({
+  lang,
+  onToggleLang,
+  token,
+  onLogout,
+  onNewToken,
+}: {
+  lang: AdminLang;
+  onToggleLang: () => void;
+  token: string;
+  onLogout: () => void;
+  onNewToken: (t: string) => void;
+}) {
+  const t = ADMIN_TEXT[lang];
   const [tab, setTab] = useState<'ai' | 'accounts'>('ai');
   const [s, setS] = useState<PublicSettings | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [workersAi, setWorkersAi] = useState(true);
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [test, setTest] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState('');
   const [pw, setPw] = useState({ open: false, old: '', next: '' });
@@ -363,7 +586,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
   if (!s) return <main className="min-h-dvh grid place-items-center bg-wood-950 text-parchment-muted">…</main>;
   const set = <K extends keyof PublicSettings>(k: K, v: PublicSettings[K]) => setS({ ...s, [k]: v });
 
-  // Exactly what Save sends; Thử sends the same, so it always tests what is on screen.
+  // Exactly what Save sends; Test sends the same, so it always tests what is on screen.
   const formPayload = () => {
     const { apiKeySet: _k, ...rest } = s;
     return { ...rest, ...(clearKey ? { apiKey: '' } : apiKey ? { apiKey } : {}) };
@@ -371,7 +594,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
 
   const save = async () => {
     setBusy('save');
-    setNote('');
+    setNote(null);
     const r = await api('/api/admin/ai', token, 'PUT', formPayload());
     setBusy('');
     if (r.status === 401) return onLogout();
@@ -379,9 +602,11 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
       setS(r.data.settings);
       setApiKey('');
       setClearKey(false);
-      setNote('Đã lưu');
+      setNote({ kind: 'ok', text: t.saved });
       void load();
-    } else setNote(r.data?.error ? `Sai: ${r.data.error}` : 'Lỗi');
+    } else {
+      setNote({ kind: 'err', text: r.data?.error ? `${t.saveErrorPrefix}: ${r.data.error}` : t.errorShort });
+    }
   };
 
   const runTest = async () => {
@@ -400,8 +625,8 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
     if (r.data?.token) {
       onNewToken(r.data.token);
       setPw({ open: false, old: '', next: '' });
-      setNote('Đã đổi mật khẩu');
-    } else setNote(r.data?.error || 'Lỗi');
+      setNote({ kind: 'ok', text: t.passwordChanged });
+    } else setNote({ kind: 'err', text: r.data?.error || t.errorShort });
   };
 
   return (
@@ -411,10 +636,11 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
           <h1 className="flex items-center gap-2 text-lg font-bold flex-1">
             <Shield className="h-5 w-5 text-gold-400" aria-hidden /> Admin
           </h1>
-          <button className={iconBtn} title="Đổi mật khẩu" aria-label="Đổi mật khẩu" onClick={() => setPw((p) => ({ ...p, open: !p.open }))} data-testid="admin-pw-toggle">
+          <LangToggleButton lang={lang} onToggle={onToggleLang} />
+          <button className={iconBtn} title={t.changePasswordAria} aria-label={t.changePasswordAria} onClick={() => setPw((p) => ({ ...p, open: !p.open }))} data-testid="admin-pw-toggle">
             <KeyRound className="h-4 w-4" />
           </button>
-          <button className={iconBtn} title="Đăng xuất" aria-label="Đăng xuất" onClick={onLogout} data-testid="admin-logout-btn">
+          <button className={iconBtn} title={t.logoutAria} aria-label={t.logoutAria} onClick={onLogout} data-testid="admin-logout-btn">
             <LogOut className="h-4 w-4" />
           </button>
         </header>
@@ -422,26 +648,30 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
         {pw.open && (
           <form onSubmit={changePassword} className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3">
             <PasswordInput
-              placeholder="Mật khẩu cũ"
-              ariaLabel="Mật khẩu cũ"
+              placeholder={t.oldPasswordPlaceholder}
+              ariaLabel={t.oldPasswordAria}
+              hideLabel={t.hidePassword}
+              showLabel={t.showPassword}
               autoComplete="current-password"
               value={pw.old}
               onChange={(v) => setPw({ ...pw, old: v })}
             />
             <PasswordInput
-              placeholder="Mật khẩu mới (≥ 10 ký tự)"
-              ariaLabel="Mật khẩu mới"
+              placeholder={t.newPasswordPlaceholder}
+              ariaLabel={t.newPasswordAria}
+              hideLabel={t.hidePassword}
+              showLabel={t.showPassword}
               autoComplete="new-password"
               value={pw.next}
               onChange={(v) => setPw({ ...pw, next: v })}
             />
-            <button className={primaryBtn} title="Lưu mật khẩu" aria-label="Lưu mật khẩu" disabled={pw.next.length < 10 || !pw.old}>
-              <Save className="h-4 w-4" /> Lưu
+            <button className={primaryBtn} title={t.savePasswordAria} aria-label={t.savePasswordAria} disabled={pw.next.length < 10 || !pw.old}>
+              <Save className="h-4 w-4" /> {t.saveBtn}
             </button>
           </form>
         )}
 
-        <nav className="grid grid-cols-2 gap-2 rounded-xl border border-wood-border bg-wood-900 p-1" role="tablist" aria-label="Quản trị">
+        <nav className="grid grid-cols-2 gap-2 rounded-xl border border-wood-border bg-wood-900 p-1" role="tablist" aria-label={t.adminNavAria}>
           <button
             type="button"
             role="tab"
@@ -452,7 +682,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
               tab === 'ai' ? 'bg-ember-600 text-white' : 'text-parchment-200 hover:text-parchment-100'
             }`}
           >
-            <Bot className="h-4 w-4" aria-hidden /> Bot AI
+            <Bot className="h-4 w-4" aria-hidden /> {t.tabAi}
           </button>
           <button
             type="button"
@@ -464,22 +694,22 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
               tab === 'accounts' ? 'bg-ember-600 text-white' : 'text-parchment-200 hover:text-parchment-100'
             }`}
           >
-            <Users className="h-4 w-4" aria-hidden /> Tài khoản
+            <Users className="h-4 w-4" aria-hidden /> {t.tabAccounts}
           </button>
         </nav>
 
         {tab === 'accounts' ? (
-          <AccountsTab token={token} onLogout={onLogout} />
+          <AccountsTab lang={lang} token={token} onLogout={onLogout} />
         ) : (
         <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label="AI">
-          <h2 className="text-sm font-bold text-parchment-200">Bot AI</h2>
+          <h2 className="text-sm font-bold text-parchment-200">{t.tabAi}</h2>
           <div className="flex flex-wrap gap-x-6">
-            <Toggle checked={s.enabled} onChange={(v) => set('enabled', v)} label="Bật" />
-            <Toggle checked={s.solo} onChange={(v) => set('solo', v)} label="Solo" />
-            <Toggle checked={s.online} onChange={(v) => set('online', v)} label="Online" />
+            <Toggle checked={s.enabled} onChange={(v) => set('enabled', v)} label={t.toggleEnabled} />
+            <Toggle checked={s.solo} onChange={(v) => set('solo', v)} label={t.toggleSolo} />
+            <Toggle checked={s.online} onChange={(v) => set('online', v)} label={t.toggleOnline} />
           </div>
 
-          <Field label="Nhà cung cấp">
+          <Field label={t.providerLabel}>
             <div className="relative">
               <select
                 className={`${input} appearance-none pr-9 truncate`}
@@ -498,14 +728,14 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                 }}
                 data-testid="admin-provider"
               >
-                <option value="workers_ai">Cloudflare Workers AI (Free 10k/ngày)</option>
-                <option value="openai">Endpoint chuẩn OpenAI</option>
+                <option value="workers_ai">{t.providerWorkersAi}</option>
+                <option value="openai">{t.providerOpenai}</option>
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-parchment-200" aria-hidden />
             </div>
           </Field>
-          {s.provider === 'workers_ai' && !workersAi && <p className="text-xs text-gold-400">Chưa có binding AI ở server này.</p>}
-          <Field label="Model">
+          {s.provider === 'workers_ai' && !workersAi && <p className="text-xs text-gold-400">{t.workersAiMissing}</p>}
+          <Field label={t.modelLabel}>
             <input
               className={input}
               value={s.model}
@@ -516,22 +746,22 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
           </Field>
           {s.provider === 'openai' && (
             <>
-              <Field label="Base URL">
+              <Field label={t.baseUrlLabel}>
                 <input className={input} value={s.baseUrl} placeholder="https://…/v1" onChange={(e) => set('baseUrl', e.target.value)} data-testid="admin-baseurl" />
               </Field>
-              <Field label="API key">
+              <Field label={t.apiKeyLabel}>
                 <div className="flex gap-2">
                   <input
                     className={input}
                     type="password"
                     autoComplete="off"
                     value={apiKey}
-                    placeholder={s.apiKeySet && !clearKey ? '•••• đã lưu' : 'chưa có'}
+                    placeholder={s.apiKeySet && !clearKey ? t.apiKeySavedPlaceholder : t.apiKeyEmptyPlaceholder}
                     onChange={(e) => setApiKey(e.target.value)}
                     data-testid="admin-apikey"
                   />
                   {s.apiKeySet && (
-                    <button type="button" className={iconBtn} title="Xóa key" aria-label="Xóa key" onClick={() => setClearKey((v) => !v)} aria-pressed={clearKey}>
+                    <button type="button" className={iconBtn} title={t.clearKeyAria} aria-label={t.clearKeyAria} onClick={() => setClearKey((v) => !v)} aria-pressed={clearKey}>
                       <Trash2 className={`h-4 w-4 ${clearKey ? 'text-blood-500' : ''}`} />
                     </button>
                   )}
@@ -540,37 +770,37 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
             </>
           )}
           <div className="grid grid-cols-3 gap-2">
-            <Field label="Timeout (s)">
+            <Field label={t.timeoutLabel}>
               <NumInput value={Math.round(s.timeoutMs / 1000)} min={1} max={15} onChange={(n) => set('timeoutMs', n * 1000)} testId="admin-timeout" />
             </Field>
-            <Field label="Lượt/ngày">
+            <Field label={t.dailyLimitLabel}>
               <NumInput value={s.dailyLimit} min={0} max={100000} onChange={(n) => set('dailyLimit', n)} testId="admin-daily" />
             </Field>
-            <Field label="Lượt/ván">
+            <Field label={t.perMatchLimitLabel}>
               <NumInput value={s.perMatchLimit} min={0} max={10000} onChange={(n) => set('perMatchLimit', n)} testId="admin-permatch" />
             </Field>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button className={primaryBtn} onClick={save} disabled={busy !== ''} title="Lưu" aria-label="Lưu" data-testid="admin-save-btn">
-              {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Lưu
+            <button className={primaryBtn} onClick={save} disabled={busy !== ''} title={t.saveBtn} aria-label={t.saveBtn} data-testid="admin-save-btn">
+              {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {t.saveBtn}
             </button>
-            <button className={iconBtn} onClick={runTest} disabled={busy !== ''} title="Thử kết nối" aria-label="Thử kết nối" data-testid="admin-test-btn">
-              {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />} Thử
+            <button className={iconBtn} onClick={runTest} disabled={busy !== ''} title={t.testAria} aria-label={t.testAria} data-testid="admin-test-btn">
+              {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />} {t.testBtn}
             </button>
             {(note || test) && (
               <div className="flex flex-wrap items-center gap-2">
                 {note && (
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                      note.startsWith('Sai:') || note === 'Lỗi'
+                      note.kind === 'err'
                         ? 'border-blood-500/40 bg-blood-500/10 text-rose-300'
                         : 'border-forest-500/40 bg-forest-500/15 text-emerald-300'
                     }`}
                     data-testid="admin-note"
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${note.startsWith('Sai:') || note === 'Lỗi' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-                    {note}
+                    <span className={`h-1.5 w-1.5 rounded-full ${note.kind === 'err' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+                    {note.text}
                   </span>
                 )}
                 {test && (
@@ -586,7 +816,7 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                     <div className="font-medium">
                       {test.ok
                         ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${((test.ms ?? 0) / 1000).toFixed(1)}s · ${test.tin ?? 0}/${test.tout ?? 0} token`
-                        : `Lỗi · ${test.model ?? ''} · ${((test.ms ?? 0) / 1000).toFixed(1)}s`}
+                        : `${t.errorShort} · ${test.model ?? ''} · ${((test.ms ?? 0) / 1000).toFixed(1)}s`}
                     </div>
                     <div className="mt-0.5 break-words text-parchment-100/90">{test.ok ? `“${test.sample}”` : test.error}</div>
                   </div>
@@ -597,19 +827,19 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
 
           {usage && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-usage">
-              <dt className="whitespace-nowrap">Hôm nay ({usage.day})</dt>
+              <dt className="whitespace-nowrap">{t.todayLabel(usage.day)}</dt>
               <dd className="text-parchment-100">
-                {usage.calls ?? 0} lượt gọi ({usage.ok ?? 0} OK · {usage.fail ?? 0} lỗi) · {usage.tokIn}+{usage.tokOut} token
+                {t.callsSummary(usage.calls ?? 0, usage.ok ?? 0, usage.fail ?? 0, usage.tokIn, usage.tokOut)}
                 <div className="text-parchment-200/75" data-testid="admin-quota-note">
-                  Hạn mức {usage.count}{s.dailyLimit > 0 ? ` / ${s.dailyLimit}` : ''} đếm theo lô 5 lượt giữ chỗ nên thường cao hơn số lượt gọi thật.
+                  {t.quotaNote(usage.count, s.dailyLimit)}
                 </div>
               </dd>
-              <dt className="whitespace-nowrap">Lỗi gần nhất</dt>
+              <dt className="whitespace-nowrap">{t.lastErrorLabel}</dt>
               <dd
                 className={`break-words ${usage.lastError ? 'text-amber-300/90' : 'text-parchment-200/75'}`}
                 data-testid="admin-last-error"
               >
-                {usage.lastError ? `${new Date(usage.lastError.at).toLocaleTimeString('vi-VN', { hour12: false })} · ${usage.lastError.msg}` : '—'}
+                {usage.lastError ? `${formatClock(usage.lastError.at, lang)} · ${usage.lastError.msg}` : '—'}
               </dd>
             </dl>
           )}
@@ -617,8 +847,8 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
           {usage && (
             <div className="border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-call-log">
               <div className="mb-1.5 flex items-center justify-between">
-                <span>Nhật ký {Math.min(20, usage.log?.length ?? 0)} lượt gần nhất</span>
-                <button className={iconBtn} onClick={() => void loadUsage()} title="Làm mới" aria-label="Làm mới" data-testid="admin-log-refresh">
+                <span>{t.recentLogTitle(Math.min(20, usage.log?.length ?? 0))}</span>
+                <button className={iconBtn} onClick={() => void loadUsage()} title={t.refreshAria} aria-label={t.refreshAria} data-testid="admin-log-refresh">
                   <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -629,11 +859,11 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
                       {e.ok ? (
                         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-label="OK" />
                       ) : (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" aria-label="Rơi về logic cũ" />
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" aria-label={t.fallbackAria} />
                       )}
-                      <span className="tabular-nums text-parchment-200/75">{clock(e.at)}</span>
+                      <span className="tabular-nums text-parchment-200/75">{formatClock(e.at, lang)}</span>
                       <span className="text-parchment-100">
-                        {MODE_LABEL[e.mode]} · {KIND_LABEL[e.kind]}
+                        {MODE_LABEL[e.mode]} · {t.kindLabel[e.kind]}
                       </span>
                       <span className="tabular-nums text-parchment-200/75">{e.ms}ms</span>
                       {!e.ok && <span className="min-w-0 break-words text-amber-300/90">{e.reason}</span>}
@@ -652,7 +882,8 @@ function Panel({ token, onLogout, onNewToken }: { token: string; onLogout: () =>
   );
 }
 
-function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void }) {
+function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string; onLogout: () => void }) {
+  const t = ADMIN_TEXT[lang];
   const [query, setQuery] = useState('');
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
   const [total, setTotal] = useState(0);
@@ -674,14 +905,14 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
       setLoading(false);
       if (r.status === 401) return onLogout();
       if (!r.data?.ok || !Array.isArray(r.data.accounts)) {
-        setError(r.data?.error || `Lỗi tải danh sách (${r.status}).`);
+        setError(r.data?.error || t.accountsLoadError(r.status));
         return;
       }
       setAccounts(r.data.accounts);
       setTotal(Number(r.data.total ?? r.data.accounts.length));
       setTotalAll(Number(r.data.totalAll ?? r.data.total ?? r.data.accounts.length));
     },
-    [token, onLogout]
+    [token, onLogout, t]
   );
 
   useEffect(() => {
@@ -709,41 +940,41 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
     if (r.status === 401) return onLogout();
     if (!r.data?.ok) {
       setConfirmTarget(null);
-      setError(r.data?.error || `Xóa thất bại (${r.status}).`);
+      setError(r.data?.error || t.deleteFailed(r.status));
       return;
     }
     setConfirmTarget(null);
     setAccounts((prev) => prev.filter((a) => a.id !== target.id));
     setTotal((prev) => Math.max(0, prev - 1));
     setTotalAll((prev) => Math.max(0, prev - 1));
-    setNotice(`Đã xóa ${target.displayName} (@${target.username})`);
+    setNotice(t.deletedNotice(target.displayName, target.username));
   };
 
   return (
-    <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label="Tài khoản">
+    <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label={t.accountsSectionAria}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-parchment-200/75" aria-hidden />
           <input
             type="search"
             className={`${input} pl-9 min-h-11`}
-            placeholder="Tìm tên, username, id…"
-            aria-label="Tìm tài khoản"
+            placeholder={t.accountsSearchPlaceholder}
+            aria-label={t.accountsSearchAria}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             data-testid="admin-accounts-search"
           />
         </div>
         <span className="text-xs font-medium text-parchment-200 tabular-nums whitespace-nowrap" data-testid="admin-accounts-count">
-          {query.trim() ? `${total} / ${totalAll}` : `${total} tài khoản`}
+          {query.trim() ? `${total} / ${totalAll}` : t.accountsCount(total)}
         </span>
         <button
           type="button"
           className={iconBtn}
           onClick={() => void fetchAccounts(query)}
           disabled={loading}
-          title="Làm mới"
-          aria-label="Làm mới"
+          title={t.refreshAria}
+          aria-label={t.refreshAria}
           data-testid="admin-accounts-refresh"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -773,10 +1004,10 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
       )}
 
       {loading && accounts.length === 0 ? (
-        <p className="py-6 text-center text-xs text-parchment-200/75">Đang tải…</p>
+        <p className="py-6 text-center text-xs text-parchment-200/75">{t.accountsLoading}</p>
       ) : accounts.length === 0 ? (
         <p className="py-6 text-center text-xs text-parchment-200/75" data-testid="admin-accounts-empty">
-          Không có tài khoản nào.
+          {t.accountsEmpty}
         </p>
       ) : (
         <ul className="divide-y divide-wood-border rounded-xl border border-wood-border bg-wood-950/60" data-testid="admin-accounts-list">
@@ -802,15 +1033,15 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-parchment-200/75 tabular-nums">
                   <span>ELO {acc.elo}</span>
-                  <span>{acc.wins}/{acc.matchesPlayed} thắng</span>
-                  <span>{new Date(acc.createdAt).toLocaleDateString('vi-VN')}</span>
+                  <span>{t.winsOfMatches(acc.wins, acc.matchesPlayed)}</span>
+                  <span>{new Date(acc.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}</span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setConfirmTarget(acc)}
-                title={`Xóa ${acc.displayName}`}
-                aria-label={`Xóa ${acc.displayName}`}
+                title={t.deleteAccountTitle(acc.displayName)}
+                aria-label={t.deleteAccountTitle(acc.displayName)}
                 data-testid={`admin-delete-btn-${acc.id}`}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-wood-border bg-wood-800 text-rose-400 hover:border-blood-500/60 hover:bg-blood-500/15"
               >
@@ -833,12 +1064,12 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
           <div className="w-full max-w-sm rounded-2xl border border-wood-border bg-wood-900 p-5 space-y-4 shadow-xl">
             <div className="flex items-start justify-between gap-2">
               <h3 id="admin-delete-title" className="flex items-center gap-2 text-base font-bold text-parchment-100">
-                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400" aria-hidden /> Xóa tài khoản?
+                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400" aria-hidden /> {t.deleteModalTitle}
               </h3>
               <button
                 type="button"
                 onClick={() => !deleting && setConfirmTarget(null)}
-                aria-label="Đóng"
+                aria-label={t.closeAria}
                 className="grid h-9 w-9 place-items-center rounded-lg text-parchment-200/80 hover:text-parchment-100"
               >
                 <X className="h-4 w-4" />
@@ -846,11 +1077,11 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
             </div>
             <div className="space-y-1.5 text-sm text-parchment-200">
               <p data-testid="admin-delete-confirm-name" className="break-words">
-                Xóa vĩnh viễn <strong className="text-parchment-100">{confirmTarget.displayName}</strong>{' '}
+                {t.deleteConfirmPrefix} <strong className="text-parchment-100">{confirmTarget.displayName}</strong>{' '}
                 <span className="text-parchment-200/80">(@{confirmTarget.username})</span>?
               </p>
               <p className="truncate text-xs text-parchment-200/75">{confirmTarget.id}</p>
-              <p className="text-xs text-rose-300/90">Bạn bè, lời mời và lịch sử đấu của tài khoản này cũng bị xóa.</p>
+              <p className="text-xs text-rose-300/90">{t.deleteCascadeNote}</p>
             </div>
             <div className="flex items-center justify-end gap-2">
               <button
@@ -860,7 +1091,7 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
                 onClick={() => setConfirmTarget(null)}
                 data-testid="admin-delete-cancel-btn"
               >
-                Hủy
+                {t.cancelBtn}
               </button>
               <button
                 type="button"
@@ -869,7 +1100,7 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
                 data-testid="admin-delete-confirm-btn"
                 className="inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 text-sm font-semibold bg-blood-500 text-white hover:bg-blood-500/90 disabled:opacity-60"
               >
-                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Xóa
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} {t.deleteBtn}
               </button>
             </div>
           </div>
