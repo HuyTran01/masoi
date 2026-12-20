@@ -10,6 +10,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ChevronDown, Keyboard, BookOpen, Camera, Compass, HelpCircle, History, Music, Timer, Trophy, UserRound, View, Volume2, VolumeX } from 'lucide-react';
 
 export interface PauseModalProps {
@@ -79,30 +80,15 @@ export function PauseModal({
   setTimerSeconds,
   t,
 }: PauseModalProps) {
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef);
   return (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={t.pauseTitle}
           onClick={() => setShellState('playing')}
-          onKeyDown={(e) => {
-            // keep Tab inside the dialog: wrap around at both ends
-            if (e.key !== 'Tab') return;
-            const items = Array.from(
-              e.currentTarget.querySelectorAll<HTMLElement>('button, select, input, [href], [tabindex]:not([tabindex="-1"])')
-            ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
-            if (items.length === 0) return;
-            const first = items[0];
-            const last = items[items.length - 1];
-            const active = document.activeElement;
-            if (e.shiftKey && (active === first || !e.currentTarget.contains(active))) {
-              e.preventDefault();
-              last.focus();
-            } else if (!e.shiftKey && (active === last || !e.currentTarget.contains(active))) {
-              e.preventDefault();
-              first.focus();
-            }
-          }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 [@media(max-height:500px)]:p-1.5 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.88)' }}
         >

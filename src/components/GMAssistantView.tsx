@@ -1662,7 +1662,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                         value={seat.roleId || ''}
                         onChange={(e) => handleUpdateRole(idx, e.target.value as RoleId | '')}
                         aria-label={`${seat.name}`}
-                        className={`w-full bg-wood-900 border text-xs font-bold rounded-lg px-2 py-1.5 focus:outline-none ${
+                        className={`w-full bg-wood-900 border text-xs font-bold rounded-lg px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
                           seat.roleId
                             ? 'border-wood-border text-amber-300'
                             : 'border-amber-500/60 text-parchment-200'

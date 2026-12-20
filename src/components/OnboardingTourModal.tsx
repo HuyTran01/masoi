@@ -14,6 +14,7 @@ import {
 import { Language } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface OnboardingTourModalProps {
   isOpen: boolean;
@@ -284,6 +285,9 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
     };
   }, [isOpen, zone, measureTargetZone]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(isOpen, dialogRef);
+
   if (!isOpen) return null;
 
   const t = UI_TEXT[lang];
@@ -316,6 +320,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={step.title}

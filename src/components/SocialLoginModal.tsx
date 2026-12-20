@@ -17,6 +17,7 @@ import {
 import { Language } from '../types/game';
 import { sound } from '../utils/sound';
 import { UI_TEXT } from '../utils/i18n';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 
@@ -540,8 +541,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     onClose();
   };
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef);
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={st.modalTitle}

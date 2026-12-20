@@ -4,6 +4,7 @@ import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
 import { RoleEmblem } from './icons/RoleEmblems';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface RoleCardModalProps {
   roleId: RoleId;
@@ -119,8 +120,12 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       ? ct.factionNeutral
       : ct.factionVillager;
 
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef);
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="role-card-modal-title"

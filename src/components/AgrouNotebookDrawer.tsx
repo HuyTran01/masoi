@@ -223,7 +223,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                           guessedRole: e.target.value as RoleId | 'unknown',
                         })
                       }
-                      className="bg-[#f2e5ce] border border-[#be9c6f] rounded-lg px-2 py-1 text-[11px] font-bold text-[#3a2311] focus:outline-none cursor-pointer"
+                      className="bg-[#f2e5ce] border border-[#be9c6f] rounded-lg px-2 py-1 text-[11px] font-bold text-[#3a2311] focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 cursor-pointer"
                     >
                       {QUICK_ROLE_GUESSES.map((rKey) => (
                         <option key={rKey} value={rKey}>

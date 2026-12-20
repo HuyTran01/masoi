@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   Check,
   LogIn,
@@ -170,6 +171,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     return () => document.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(isOpen, dialogRef);
+
   if (!isOpen) return null;
 
   const friends: FriendWithPresence[] = overview?.friends ?? [];
@@ -312,6 +316,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'vi' ? 'Bạn bè & Trạng thái Online' : 'Friends & Online Presence'}

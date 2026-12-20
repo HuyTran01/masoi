@@ -13,6 +13,7 @@ import { canSeeWolfChat } from '../game/chatChannels';
 import { GMDeckMode } from '../server/gmRooms';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { tr } from '../utils/tr';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { Ghost, Lock, Send, Skull, X } from 'lucide-react';
@@ -84,6 +85,8 @@ export function ChatDrawerModal({
 }: ChatDrawerModalProps) {
   // The sticky header's height feeds `--drawer-hdr`, so the chat tab row can stick right below it (a focused input in a short
   // landscape viewport scrolls the whole panel; without this the tabs slid under the header).
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(activeDrawer !== 'none', dialogRef);
   const hdrRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const el = hdrRef.current;
@@ -97,6 +100,7 @@ export function ChatDrawerModal({
   }, [activeDrawer]);
   return (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={
@@ -247,7 +251,10 @@ export function ChatDrawerModal({
                   </p>
                 )}
                 {/* The list auto-scrolls to the newest message; fade the top 8px so a card clipped there reads as "scrolled", not as covered by the line above. */}
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh] [@media(max-height:320px)]:!min-h-[4rem] [@media(max-height:320px)]:!max-h-none [@media(max-height:320px)]:!space-y-1">
+                <div
+                  aria-live="polite"
+                  className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh] [@media(max-height:320px)]:!min-h-[4rem] [@media(max-height:320px)]:!max-h-none [@media(max-height:320px)]:!space-y-1"
+                >
                   {messages
                     .filter((m) =>
                       chatTab === 'wolf'
@@ -350,7 +357,7 @@ export function ChatDrawerModal({
                             ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
                             : t.chatPlaceholder
                         }
-                        className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 [@media(max-height:320px)]:!py-1 text-xs focus:outline-none ${
+                        className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 [@media(max-height:320px)]:!py-1 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
                           isChatInputLocked
                             ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
                             : !me.isAlive

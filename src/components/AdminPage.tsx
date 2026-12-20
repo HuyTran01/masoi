@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, Loader2, LogIn, LogOut, RefreshCw, Save, Search, Shield, Trash2, Users, X, Zap } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 // Lazy-loaded page for /admin (no 3D bundle). Texts are Vietnamese-only on purpose: owner-only tool.
 
@@ -660,6 +661,8 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmTarget, setConfirmTarget] = useState<AdminAccount | null>(null);
+  const deleteModalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(Boolean(confirmTarget), deleteModalRef);
   const [deleting, setDeleting] = useState(false);
 
   const fetchAccounts = useCallback(
@@ -820,6 +823,7 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
 
       {confirmTarget && (
         <div
+          ref={deleteModalRef}
           className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
           role="dialog"
           aria-modal="true"

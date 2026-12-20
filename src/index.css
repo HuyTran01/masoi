@@ -99,7 +99,7 @@
 
 /* Touch ergonomics: keep normal controls >= 36px on touch/phones with zero specificity so compact chips can opt out. */
 @layer base {
-@media (max-width: 639px), (pointer: coarse) {
+@media (max-width: 639px), (pointer: coarse), (max-height: 500px) and (min-height: 321px) {
   :where(
     button,
     summary,

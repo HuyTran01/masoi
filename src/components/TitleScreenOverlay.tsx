@@ -310,7 +310,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
         aria-label="Select Language"
         name="language"
         data-testid="language-select"
-        className="agrou-wood-panel text-xs font-semibold rounded-full appearance-none pl-3 pr-8 min-h-[44px] sm:min-h-9 sm:h-9 text-parchment-100 focus:outline-none cursor-pointer whitespace-nowrap"
+        className="agrou-wood-panel text-xs font-semibold rounded-full appearance-none pl-3 pr-8 min-h-[44px] sm:min-h-9 sm:h-9 text-parchment-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 cursor-pointer whitespace-nowrap"
       >
         <option value="vi">🇻🇳 {isNarrow ? 'VI' : 'Tiếng Việt'}</option>
         <option value="en">🇬🇧 {isNarrow ? 'EN' : 'English'}</option>

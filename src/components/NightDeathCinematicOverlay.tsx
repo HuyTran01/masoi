@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Language, NightDeathCinematicState } from '../types/game';
 import { ROLES } from '../game/roles';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface NightDeathCinematicOverlayProps {
   cinematic: NightDeathCinematicState;
@@ -126,9 +127,12 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
       };
 
   const HeaderIcon = theme.HeaderIcon;
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef);
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={theme.title}

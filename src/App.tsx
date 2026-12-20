@@ -5907,65 +5907,27 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const targetEl = e.target as HTMLElement | null;
-      const tag = targetEl?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return;
+      const isEscape = e.key === 'Escape' || e.code === 'Escape';
 
-      // In standalone real-life GM mode, ignore 3D game shortcuts (except Escape to close rules modal)
-      if (shellState === 'gm_host' || shellState === 'gm_player') {
-        if (e.code === 'Escape' && activeDrawer !== 'none') {
-          e.preventDefault();
-          setActiveDrawer('none');
+      // Handle Escape even when focus is inside an input/textarea/select so modals & drawers always close cleanly.
+      if (isEscape) {
+        if (shellState === 'gm_host' || shellState === 'gm_player') {
+          if (activeDrawer !== 'none') {
+            e.preventDefault();
+            setActiveDrawer('none');
+          }
+          return;
         }
-        return;
-      }
-
-      if (shellState === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
-        const activeEl = document.activeElement as HTMLElement | null;
-        const activeTag = activeEl?.tagName;
-        const isInteractiveFocused =
-          activeTag === 'BUTTON' ||
-          activeTag === 'A' ||
-          activeTag === 'INPUT' ||
-          activeTag === 'TEXTAREA' ||
-          activeTag === 'SELECT' ||
-          Boolean(activeEl?.closest('[role="dialog"], [role="menu"]'));
-        const isTitleModalOrMenuOpen =
-          lobbyModalState.isOpen ||
-          showAvatarLocker ||
-          showProfileModal ||
-          activeDrawer !== 'none' ||
-          showOnboardingTour ||
-          Boolean(document.querySelector('[role="dialog"], [data-testid="guide-options-menu"]'));
-        if (!isInteractiveFocused && !isTitleModalOrMenuOpen) {
+        if (nightDeathCinematic) {
           e.preventDefault();
-          handleStartMatch(
-            villageSize,
-            preferredRole,
-            'ai_practice',
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            true
-          );
+          handleDismissNightDeathCinematic();
+          return;
         }
-        return;
-      }
-
-      if (nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape')) {
-        e.preventDefault();
-        handleDismissNightDeathCinematic();
-        return;
-      }
-
-      if (gmAnnouncement && (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape')) {
-        e.preventDefault();
-        handleDismissGMAnnouncement();
-        return;
-      }
-
-      if (e.code === 'Escape') {
+        if (gmAnnouncement) {
+          e.preventDefault();
+          handleDismissGMAnnouncement();
+          return;
+        }
         e.preventDefault();
         if (freeLook360 || document.pointerLockElement) {
           setFreeLook360(false);
@@ -6005,6 +5967,60 @@ export default function App() {
         } else if (shellState === 'paused') {
           setShellState('playing');
         }
+        return;
+      }
+
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return;
+
+      // In standalone real-life GM mode, ignore 3D game shortcuts
+      if (shellState === 'gm_host' || shellState === 'gm_player') {
+        return;
+      }
+
+      if (shellState === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const activeTag = activeEl?.tagName;
+        const isInteractiveFocused =
+          activeTag === 'BUTTON' ||
+          activeTag === 'A' ||
+          activeTag === 'INPUT' ||
+          activeTag === 'TEXTAREA' ||
+          activeTag === 'SELECT' ||
+          Boolean(activeEl?.closest('[role="dialog"], [role="menu"]'));
+        const isTitleModalOrMenuOpen =
+          lobbyModalState.isOpen ||
+          showAvatarLocker ||
+          showProfileModal ||
+          activeDrawer !== 'none' ||
+          showOnboardingTour ||
+          Boolean(document.querySelector('[role="dialog"], [data-testid="guide-options-menu"]'));
+        if (!isInteractiveFocused && !isTitleModalOrMenuOpen) {
+          e.preventDefault();
+          handleStartMatch(
+            villageSize,
+            preferredRole,
+            'ai_practice',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            true
+          );
+        }
+        return;
+      }
+
+      if (nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        handleDismissNightDeathCinematic();
+        return;
+      }
+
+      if (gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        handleDismissGMAnnouncement();
         return;
       }
 

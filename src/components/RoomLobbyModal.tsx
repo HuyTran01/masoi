@@ -2,6 +2,7 @@ import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
 import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   Users,
   Plus,
@@ -314,6 +315,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       // ignore transient errors
     }
   }, []);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(isOpen, dialogRef);
 
   // Preserve active room code across close/reopen instead of wiping it (BUG-26), or honor initialJoinCode from friend invite
   useEffect(() => {
@@ -871,6 +875,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={modeTab === 'online' ? t.lobbyOnlineTitle : t.lobbyGMTitle}
@@ -1088,7 +1093,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   data-testid="lobby-leave-room-btn"
                   disabled={isStarting}
                   onClick={handleLeaveJoinedRoom}
-                  className="px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
                 >
                   <LogOut className="w-3 h-3" />
                   <span>{t.lbLeaveRoom}</span>
@@ -1175,7 +1180,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         aria-label={t.lbMaxSeats}
                         value={effectiveSize}
                         onCommit={handleChangeSize}
-                        className="w-10 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none"
+                        className="w-10 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400"
                       />
                       <button
                         type="button"

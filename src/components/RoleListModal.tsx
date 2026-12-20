@@ -4,6 +4,7 @@ import { ROLES } from '../game/roles';
 import type { Language, RoleId } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleEmblem } from './icons/RoleEmblems';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface RoleListModalProps {
   lang: Language;
@@ -30,6 +31,8 @@ export function countWolfSeats(roleIds: RoleId[]): number {
 }
 
 export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onClose }) => {
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef);
   const t = UI_TEXT[lang];
   const counts = new Map<RoleId, number>();
   for (const id of roleIds) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -37,6 +40,7 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onC
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={t.rolesInPlay}

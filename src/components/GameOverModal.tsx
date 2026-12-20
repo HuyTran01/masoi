@@ -9,6 +9,7 @@ import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '..
 import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Heart, Info, Play, Skull, Trophy, Users } from 'lucide-react';
 
 export interface GameOverModalProps {
@@ -46,8 +47,11 @@ export function GameOverModal({
   setShellState,
   t,
 }: GameOverModalProps) {
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef);
   return (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={t.finalResultBadge}

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Map, Palette, RotateCw, Sparkles, X } from 'lucide-react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Language } from '../types/game';
 import {
   AGROU_BIOMES,
@@ -80,6 +81,9 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(isOpen, dialogRef);
+
   if (!isOpen) return null;
 
   const activeTitle =
@@ -107,6 +111,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={L.lockerTitle}
