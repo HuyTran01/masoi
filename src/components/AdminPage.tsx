@@ -863,7 +863,7 @@ function AccountsTab({ token, onLogout }: { token: string; onLogout: () => void 
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
                 data-testid="admin-delete-confirm-btn"
-                className="inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 text-sm font-semibold bg-blood-600 text-white hover:bg-blood-500 disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 text-sm font-semibold bg-blood-500 text-white hover:bg-blood-500/90 disabled:opacity-60"
               >
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Xóa
               </button>
