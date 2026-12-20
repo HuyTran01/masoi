@@ -295,3 +295,82 @@ test('/api/ai/solo enforces per-IP daily ceiling (400/day) so one IP cannot drai
   }
   assert.equal(got429, true, 'expected 429 after 400 solo calls from one IP in a day');
 });
+
+test('admin accounts API: auth guard, no secret leakage, search ?q=, delete + full cleanup', async () => {
+  const { call, store } = setup({ password: 'admin-test-secret-1' });
+
+  // Register 3 players
+  const reg = async (username: string, displayName: string) => {
+    const r = await call('POST', '/api/accounts/register', { username, password: 'player-pw-123', displayName });
+    assert.equal(r.status, 200);
+    return (await r.json()) as { token: string; account: { id: string; username: string; displayName: string } };
+  };
+  const target = await reg('qtoast8pwqt', 'Toast Test');
+  const keep = await reg('keepme_test', 'Keep Me');
+  const third = await reg('other_user', 'Other User');
+
+  // Friend target <-> keep, pending request target -> third, match history for target & keep
+  const fr1 = await call('POST', '/api/social/friends/request', { sender: { userId: target.account.id, displayName: 'Toast Test', avatar: '🐺' }, targetUserId: keep.account.id }, { token: target.token });
+  const fr1Data = (await fr1.json()) as { request: { id: string } };
+  await call('POST', '/api/social/friends/respond', { userId: keep.account.id, requestId: fr1Data.request.id, decision: 'accept' }, { token: keep.token });
+  await call('POST', '/api/social/friends/request', { sender: { userId: target.account.id, displayName: 'Toast Test', avatar: '🐺' }, targetUserId: third.account.id }, { token: target.token });
+
+  await call('POST', '/api/matches/record', { ownerId: target.account.id, mode: 'ai_practice', roleId: 'seer', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, { token: target.token });
+  await call('POST', '/api/matches/record', { ownerId: keep.account.id, mode: 'ai_practice', roleId: 'villager', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, { token: keep.token });
+
+  // Unauthenticated / player token -> 401
+  assert.equal((await call('GET', '/api/admin/accounts')).status, 401);
+  assert.equal((await call('GET', '/api/admin/accounts', undefined, { token: target.token })).status, 401);
+  assert.equal((await call('DELETE', `/api/admin/accounts/${target.account.id}`)).status, 401);
+  assert.equal((await call('DELETE', `/api/admin/accounts/${target.account.id}`, undefined, { token: target.token })).status, 401);
+
+  const adminToken = ((await (await call('POST', '/api/admin/login', { password: 'admin-test-secret-1' })).json()) as { token: string }).token;
+
+  // List all: no passwordHash/salt/scrypt leaked
+  const listRes = await call('GET', '/api/admin/accounts', undefined, { token: adminToken });
+  assert.equal(listRes.status, 200);
+  const listText = await listRes.text();
+  assert.equal(listText.includes('passwordHash'), false);
+  assert.equal(listText.includes('scrypt:'), false);
+  assert.equal(listText.includes('salt'), false);
+  const listData = JSON.parse(listText) as { ok: boolean; total: number; accounts: Array<{ id: string; username: string }> };
+  assert.equal(listData.ok, true);
+  assert.equal(listData.total, 3);
+
+  // Search ?q= filters by username/displayName/id
+  const searchRes = await call('GET', '/api/admin/accounts?q=qtoast', undefined, { token: adminToken });
+  const searchData = (await searchRes.json()) as { total: number; accounts: Array<{ username: string }> };
+  assert.equal(searchData.total, 1);
+  assert.equal(searchData.accounts[0].username, 'qtoast8pwqt');
+
+  // Invalid ID -> 400; missing ID -> 404
+  assert.equal((await call('DELETE', '/api/admin/accounts/bad!id', undefined, { token: adminToken })).status, 400);
+  assert.equal((await call('DELETE', '/api/admin/accounts/acc_does_not_exist', undefined, { token: adminToken })).status, 404);
+
+  // Delete target account
+  const delRes = await call('DELETE', `/api/admin/accounts/${target.account.id}`, undefined, { token: adminToken });
+  assert.equal(delRes.status, 200);
+  assert.equal(((await delRes.json()) as { ok: boolean }).ok, true);
+
+  // Deleting again -> 404
+  assert.equal((await call('DELETE', `/api/admin/accounts/${target.account.id}`, undefined, { token: adminToken })).status, 404);
+
+  // Old token rejected, login fails, removed from leaderboard
+  assert.equal((await call('GET', '/api/accounts/me', undefined, { token: target.token })).status, 404);
+  assert.equal((await call('GET', `/api/social/overview?userId=${target.account.id}`, undefined, { token: target.token })).status, 401);
+  assert.equal((await call('POST', '/api/accounts/login', { username: 'qtoast8pwqt', password: 'player-pw-123' })).status, 401);
+
+  const lb = (await (await call('GET', '/api/accounts/list')).json()) as { accounts: Array<{ id: string }> };
+  assert.equal(lb.accounts.some((a) => a.id === target.account.id), false);
+  assert.equal(lb.accounts.some((a) => a.id === keep.account.id), true);
+
+  // Friendships, pending requests, match history cleaned up; keepme_test intact
+  const keepOverview = (await (await call('GET', `/api/social/overview?userId=${keep.account.id}`, undefined, { token: keep.token })).json()) as { friends: unknown[] };
+  assert.equal(keepOverview.friends.length, 0);
+  const thirdOverview = (await (await call('GET', `/api/social/overview?userId=${third.account.id}`, undefined, { token: third.token })).json()) as { incomingRequests: unknown[] };
+  assert.equal(thirdOverview.incomingRequests.length, 0);
+
+  const targetMatches = (await store.getJSON<Array<{ ownerId: string }>>('matches/history')) ?? [];
+  assert.equal(targetMatches.some((m) => m.ownerId === target.account.id), false);
+  assert.equal(targetMatches.some((m) => m.ownerId === keep.account.id), true);
+});

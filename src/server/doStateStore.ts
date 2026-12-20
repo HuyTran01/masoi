@@ -441,6 +441,15 @@ export class DoSqliteAccountsStore implements AccountsStore {
   async applyEloUpdates(updates: EloAccountUpdateEntry[], now: number) {
     this.applyEloUpdatesSync(updates, now);
   }
+
+  async deleteById(id: string): Promise<boolean> {
+    return this.tx(() => {
+      const had = this.sql.exec<{ id: string }>('SELECT id FROM accounts WHERE id=? LIMIT 1', id).toArray().length > 0;
+      if (!had) return false;
+      this.sql.exec('DELETE FROM accounts WHERE id=?', id);
+      return true;
+    });
+  }
 }
 
 interface JsonRow extends Record<string, SqlValue> {
@@ -636,6 +645,14 @@ export class DoSqliteSocialStore implements SocialStore {
         )
         .toArray();
       return { records: this.parseAll<MatchHistoryRecord>(rows), total };
+    });
+  }
+
+  async deleteUserData(userId: string): Promise<void> {
+    this.tx(() => {
+      this.sql.exec('DELETE FROM friendships WHERE user_a=? OR user_b=?', userId, userId);
+      this.sql.exec('DELETE FROM friend_requests WHERE sender_id=? OR receiver_id=?', userId, userId);
+      this.sql.exec('DELETE FROM match_history WHERE owner_id=?', userId);
     });
   }
 }

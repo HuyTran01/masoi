@@ -496,3 +496,42 @@ test('SQLite accounts: leaderboard q matches display name only, never the hidden
   assert.equal(await total('hiddenhandle'), 0);
   assert.equal(await total('visible'), 1);
 });
+
+test('SQLite DO store: admin DELETE /api/admin/accounts/:id removes account, friendships, requests, and match_history', async () => {
+  const { store, db } = await makeSqliteStore();
+  const router = createApiRouter({
+    store,
+    isNetlify: false,
+    persistRooms: false,
+    disableRateLimits: true,
+    adminEnv: () => ({ password: 'do-admin-secret-123' }),
+  });
+  const call = (method: string, path: string, body?: unknown, token?: string) =>
+    router.handleRequest(
+      new Request(`http://x${path}`, {
+        method,
+        headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+    );
+
+  const u1 = (await (await call('POST', '/api/accounts/register', { username: 'qtoast_do', password: 'secret123', displayName: 'Toast DO' })).json()) as { token: string; account: { id: string } };
+  const u2 = (await (await call('POST', '/api/accounts/register', { username: 'keep_do', password: 'secret123', displayName: 'Keep DO' })).json()) as { token: string; account: { id: string } };
+
+  const fr = (await (await call('POST', '/api/social/friends/request', { sender: { userId: u1.account.id, displayName: 'Toast DO', avatar: '🐺' }, targetUserId: u2.account.id }, u1.token)).json()) as { request: { id: string } };
+  await call('POST', '/api/social/friends/respond', { userId: u2.account.id, requestId: fr.request.id, decision: 'accept' }, u2.token);
+  await call('POST', '/api/matches/record', { ownerId: u1.account.id, mode: 'ai_practice', roleId: 'seer', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, u1.token);
+  await call('POST', '/api/matches/record', { ownerId: u2.account.id, mode: 'ai_practice', roleId: 'villager', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, u2.token);
+
+  const adminToken = ((await (await call('POST', '/api/admin/login', { password: 'do-admin-secret-123' })).json()) as { token: string }).token;
+  const del = await call('DELETE', `/api/admin/accounts/${u1.account.id}`, undefined, adminToken);
+  assert.equal(del.status, 200);
+
+  assert.equal(await store.accounts!.getById(u1.account.id), null);
+  assert.notEqual(await store.accounts!.getById(u2.account.id), null);
+  assert.equal((db.prepare('SELECT COUNT(*) AS c FROM friendships WHERE user_a=? OR user_b=?').get(u1.account.id, u1.account.id) as { c: number }).c, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS c FROM friend_requests WHERE sender_id=? OR receiver_id=?').get(u1.account.id, u1.account.id) as { c: number }).c, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS c FROM match_history WHERE owner_id=?').get(u1.account.id) as { c: number }).c, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS c FROM match_history WHERE owner_id=?').get(u2.account.id) as { c: number }).c, 1);
+  assert.equal((await call('GET', '/api/accounts/me', undefined, u1.token)).status, 404);
+});

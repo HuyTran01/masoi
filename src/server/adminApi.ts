@@ -2,7 +2,17 @@
 // Secrets rule: the admin password exists only as a scrypt hash in the store (or the ADMIN_PASSWORD secret);
 // the AI API key is write-only (see toPublicSettings).
 import crypto from 'node:crypto';
-import { hashPasswordAsync, signSessionToken, verifyPasswordAsync, verifySessionToken, extractBearerToken } from './auth.ts';
+import {
+  deleteAccountById,
+  extractBearerToken,
+  hashPasswordAsync,
+  loadAccountsFromStore,
+  signSessionToken,
+  verifyPasswordAsync,
+  verifySessionToken,
+  type DatabaseAccountRecord,
+} from './auth.ts';
+import { deleteUserSocialData, isValidSocialUserId, type PresenceTracker } from './socialStore.ts';
 import type { StateStore } from './stateStore.ts';
 import type { verifyGoogleIdToken } from './googleAuth.ts';
 import { sanitizeBotAiView } from '../game/botAi.ts';
@@ -77,6 +87,23 @@ export function toPublicSettings(s: AiSettings) {
   return { ...rest, apiKeySet: apiKey.length > 0 };
 }
 
+/** Whitelisted account summary for /admin; never includes passwordHash or secrets. */
+export function toAdminAccount(acc: DatabaseAccountRecord) {
+  return {
+    id: acc.id,
+    username: acc.username,
+    displayName: acc.displayName,
+    avatar: acc.avatar,
+    region: acc.region,
+    elo: acc.elo,
+    matchesPlayed: acc.matchesPlayed,
+    wins: acc.wins,
+    createdAt: acc.createdAt,
+    lastSeenAt: acc.lastSeenAt ?? acc.updatedAt,
+    hasGoogle: acc.username.startsWith('g_') && !acc.passwordHash,
+  };
+}
+
 export function createAdminApi(o: {
   store: StateStore;
   getSessionSecret: () => Promise<string>;
@@ -87,6 +114,7 @@ export function createAdminApi(o: {
   verifyGoogleToken: typeof verifyGoogleIdToken;
   env?: () => AdminEnv;
   now?: () => number;
+  presenceTracker?: PresenceTracker;
 }) {
   const now = o.now ?? Date.now;
   const env = () => o.env?.() ?? {};
@@ -264,6 +292,44 @@ export function createAdminApi(o: {
         // Not recorded as the bots' "last error": the Thử result box already shows it.
         return json({ ok: false, provider: s.provider, model: s.model, ms: now() - t0, error: err instanceof Error ? err.message : String(err) });
       }
+    }
+    if (pathname === '/api/admin/accounts' && method === 'GET') {
+      const url = new URL(req.url, 'http://localhost');
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+      const all = await loadAccountsFromStore(o.store);
+      const filtered = q
+        ? all.filter(
+            (a) =>
+              a.username.toLowerCase().includes(q) ||
+              a.displayName.toLowerCase().includes(q) ||
+              a.id.toLowerCase().includes(q)
+          )
+        : all;
+      filtered.sort((a, b) => b.createdAt - a.createdAt || a.username.localeCompare(b.username));
+      return json({
+        ok: true,
+        total: filtered.length,
+        totalAll: all.length,
+        accounts: filtered.slice(0, 200).map(toAdminAccount),
+      });
+    }
+    if (pathname.startsWith('/api/admin/accounts/') && method === 'DELETE') {
+      let rawId = '';
+      try {
+        rawId = decodeURIComponent(pathname.slice('/api/admin/accounts/'.length)).trim();
+      } catch {
+        return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
+      }
+      if (!rawId || rawId.includes('/') || !isValidSocialUserId(rawId)) {
+        return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
+      }
+      const deleted = await deleteAccountById(o.store, rawId);
+      if (!deleted) {
+        return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
+      }
+      await deleteUserSocialData(o.store, rawId);
+      o.presenceTracker?.removeUser(rawId);
+      return json({ ok: true, id: rawId });
     }
     return json({ ok: false, error: 'API endpoint not found.' }, 404);
   }

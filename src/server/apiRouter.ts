@@ -7,6 +7,7 @@ import {
   createDefaultAccountStats,
   type DatabaseAccountRecord,
   extractBearerToken,
+  findAccountById,
   findAccountByUsername,
   hashPasswordAsync,
   needsPasswordRehash,
@@ -239,6 +240,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     workersAiAvailable: Boolean(options.workersAiAvailable),
     verifyGoogleToken: options.verifyGoogleToken ?? verifyGoogleIdToken,
     env: options.adminEnv ?? (() => ({ password: readEnv('ADMIN_PASSWORD'), recoveryEmail: readEnv('ADMIN_RECOVERY_EMAIL') })),
+    presenceTracker,
   });
 
   async function verifyActorUserId(
@@ -258,6 +260,9 @@ export function createApiRouter(options: ApiRouterOptions) {
       const session = verifySessionToken(token, secret);
       if (!session || session.userId !== cleanId) {
         return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
+      }
+      if (!(await findAccountById(store, cleanId))) {
+        return { ok: false, status: 401, error: 'Tài khoản không tồn tại hoặc đã bị xóa.' };
       }
     }
     return { ok: true, userId: cleanId };

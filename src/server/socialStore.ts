@@ -259,6 +259,10 @@ export class PresenceTracker {
     return { ...entry.record };
   }
 
+  removeUser(userId: string): void {
+    this.entries.delete(userId);
+  }
+
   listOnline(now = Date.now()): PresenceRecord[] {
     const out: PresenceRecord[] = [];
     for (const [uid, entry] of this.entries.entries()) {
@@ -286,6 +290,7 @@ export interface SocialStore {
   putRequest(r: FriendRequestRecord): Promise<void>;
   addMatch(entry: MatchHistoryRecord): Promise<void>;
   listMatches(ownerId: string, limit: number, offset: number): Promise<{ records: MatchHistoryRecord[]; total: number }>;
+  deleteUserData(userId: string): Promise<void>;
 }
 
 export const MAX_MATCH_HISTORY_PER_USER = 50;
@@ -364,6 +369,24 @@ class KvSocialStore implements SocialStore {
     const mine = all.filter((m) => m.ownerId === ownerId).sort((a, b) => b.createdAt - a.createdAt);
     return { records: mine.slice(offset, offset + limit), total: mine.length };
   }
+
+  async deleteUserData(userId: string) {
+    await runWithKeyLock(this.store, FRIENDSHIPS_KEY, async () => {
+      const all = await this.friendships();
+      const next = all.filter((f) => !f.userIds.includes(userId));
+      if (next.length !== all.length) await this.store.setJSON(FRIENDSHIPS_KEY, next);
+    });
+    await runWithKeyLock(this.store, FRIEND_REQUESTS_KEY, async () => {
+      const all = await this.requests();
+      const next = all.filter((r) => r.senderId !== userId && r.receiverId !== userId);
+      if (next.length !== all.length) await this.store.setJSON(FRIEND_REQUESTS_KEY, next);
+    });
+    await runWithKeyLock(this.store, MATCH_HISTORY_KEY, async () => {
+      const all = (await this.store.getJSON<MatchHistoryRecord[]>(MATCH_HISTORY_KEY)) || [];
+      const next = all.filter((m) => m.ownerId !== userId);
+      if (next.length !== all.length) await this.store.setJSON(MATCH_HISTORY_KEY, next);
+    });
+  }
 }
 
 const kvAdapters = new WeakMap<StateStore, SocialStore>();
@@ -375,6 +398,10 @@ function socialOf(store: StateStore): SocialStore {
     kvAdapters.set(store, adapter);
   }
   return adapter;
+}
+
+export async function deleteUserSocialData(store: StateStore, userId: string): Promise<void> {
+  await socialOf(store).deleteUserData(userId);
 }
 
 export async function sendFriendRequest(

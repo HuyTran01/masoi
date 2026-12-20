@@ -115,6 +115,7 @@ export interface AccountsStore {
   }>;
   applyEloUpdates(updates: EloAccountUpdateEntry[], now: number): Promise<void>;
   listAll(): Promise<DatabaseAccountRecord[]>;
+  deleteById(id: string): Promise<boolean>;
 }
 
 export interface SessionTokenPayload {
@@ -679,6 +680,15 @@ export function updateAccountByUsername(
   const u = username.toLowerCase();
   if (store.accounts) return store.accounts.updateByUsername(u, updater);
   return updateAccountWhere(store, (a) => a.username.toLowerCase() === u, updater);
+}
+
+export async function deleteAccountById(store: StateStore, id: string): Promise<boolean> {
+  if (store.accounts) return store.accounts.deleteById(id);
+  return mutateAccountsLocked(store, async (accounts) => {
+    const next = accounts.filter((a) => a.id !== id);
+    if (next.length === accounts.length) return { result: false };
+    return { accounts: next, result: true };
+  });
 }
 
 export async function queryPublicAccounts(
