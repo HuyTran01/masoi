@@ -10,7 +10,7 @@ import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { Heart, Info, Play, Skull, Trophy, Users } from 'lucide-react';
+import { BookOpen, Heart, Info, MessageSquare, Play, Skull, Trophy, Users } from 'lucide-react';
 
 export interface GameOverModalProps {
   currentUser: UserProfileData;
@@ -19,6 +19,8 @@ export interface GameOverModalProps {
   handleStartMatch: (customCount?: number | undefined, forcedRole?: "random" | RoleId | undefined, modeOverride?: GameMode | undefined, customRoomId?: string | undefined, customParticipants?: LobbyParticipant[] | undefined, serverMatchRoles?: Record<string, RoleId> | undefined, serverTimerConfig?: RealtimeTimerConfig | undefined, autoOpenRoleCard?: boolean, initialMatchView?: OnlinePlayerMatchView | undefined, initialServerNow?: number | undefined, initialChatMessages?: RealtimeChatMessage[] | undefined) => void;
   lang: Language;
   me: Player;
+  onOpenChat?: () => void;
+  onOpenNotebook?: () => void;
   players: Player[];
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
@@ -37,6 +39,8 @@ export function GameOverModal({
   handleStartMatch,
   lang,
   me,
+  onOpenChat,
+  onOpenNotebook,
   players,
   remotePlayerPosesRef,
   resetMatchUiState,
@@ -156,7 +160,33 @@ export function GameOverModal({
             <RoleRevealRoster players={players} meId={me.id} lang={lang} />
 
             </div>
-            <div className="shrink-0 px-4 sm:px-5 py-2.5 border-t border-wood-border flex flex-col sm:flex-row gap-2.5">
+            <div className="shrink-0 px-4 sm:px-5 py-2.5 border-t border-wood-border flex flex-wrap items-center gap-2">
+              {onOpenChat && (
+                <button
+                  type="button"
+                  data-testid="gameover-open-chat-btn"
+                  onClick={onOpenChat}
+                  title={lang === 'vi' ? 'Mở Chat Phòng Chính (C)' : 'Open Main Chat (C)'}
+                  aria-label={lang === 'vi' ? 'Mở Chat Phòng Chính' : 'Open Main Chat'}
+                  className="py-3 px-3 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MessageSquare className="w-4 h-4 text-gold-400" aria-hidden />
+                  <span>{lang === 'vi' ? 'Chat' : 'Chat'}</span>
+                </button>
+              )}
+              {onOpenNotebook && (
+                <button
+                  type="button"
+                  data-testid="gameover-open-notebook-btn"
+                  onClick={onOpenNotebook}
+                  title={lang === 'vi' ? 'Mở Sổ Tay (N)' : 'Open Notebook (N)'}
+                  aria-label={lang === 'vi' ? 'Mở Sổ Tay' : 'Open Notebook'}
+                  className="py-3 px-3 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-parchment-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 text-amber-300" aria-hidden />
+                  <span>{lang === 'vi' ? 'Sổ tay' : 'Notes'}</span>
+                </button>
+              )}
               {gameMode === 'online' ? (
                 me.isHost ? (
                   <button

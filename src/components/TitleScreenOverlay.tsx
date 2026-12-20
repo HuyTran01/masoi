@@ -758,26 +758,29 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.selectRoleLabel}
                     </label>
-                    <select
-                      value={preferredRole}
-                      onChange={(e) => onChangePreferredRole(e.target.value as RoleId | 'random')}
-                      aria-label={t.selectRoleLabel}
-                      className="w-full bg-wood-800 border border-wood-border rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
-                    >
-                      <option value="random">{t.randomBalancedRole}</option>
-                      {Object.values(ROLES).map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {`${r.name[lang] || r.name.en} (${getRoleBadge(r.id, lang)})`}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="relative min-w-0 w-full">
+                      <select
+                        value={preferredRole}
+                        onChange={(e) => onChangePreferredRole(e.target.value as RoleId | 'random')}
+                        aria-label={t.selectRoleLabel}
+                        className="w-full min-w-0 appearance-none bg-wood-800 border border-wood-border rounded-lg pl-2.5 pr-8 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis cursor-pointer"
+                      >
+                        <option value="random">{t.randomBalancedRole}</option>
+                        {Object.values(ROLES).map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {`${r.name[lang] || r.name.en} (${getRoleBadge(r.id, lang)})`}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gold-400" />
+                    </div>
                   </div>
 
                   <div className="min-w-0">
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       {t.villageScaleLabel} ({villageSize} {t.peopleUnit})
                     </label>
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1 min-w-0">
                       {([6, 8, 10, 12] as const).map((cnt) => (
                         <button
                           key={cnt}
@@ -786,7 +789,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                             sound.playCardFlip();
                             onChangeVillageSize(cnt);
                           }}
-                          className={`flex-1 min-w-[36px] py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          className={`flex-1 min-w-[32px] py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                             villageSize === cnt
                               ? 'bg-gold-400/15 text-gold-400 border-wood-border-active'
                               : 'bg-wood-800 text-parchment-200 border-wood-border hover:border-wood-border-active'
@@ -802,7 +805,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           data-testid="custom-player-count-dec"
                           disabled={villageSize <= 4}
                           onClick={() => onChangeVillageSize(Math.max(4, villageSize - 1))}
-                          className="p-1.5 min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
+                          className="p-1 min-w-[36px] min-h-[36px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
                           aria-label={lang === 'vi' ? 'Giảm số người chơi' : 'Decrease player count'}
                         >
                           <Minus className="w-3.5 h-3.5" />
@@ -814,14 +817,14 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           aria-label={lang === 'vi' ? 'Số người chơi' : 'Player count'}
                           value={villageSize}
                           onCommit={onChangeVillageSize}
-                          className="w-9 text-center bg-wood-900 border border-wood-border rounded py-1 text-xs font-mono font-semibold text-gold-400"
+                          className="w-8 px-0 text-center bg-wood-900 border border-wood-border rounded py-1 text-xs font-mono font-semibold text-gold-400"
                         />
                         <button
                           type="button"
                           data-testid="custom-player-count-inc"
                           disabled={villageSize >= 20}
                           onClick={() => onChangeVillageSize(Math.min(20, villageSize + 1))}
-                          className="p-1.5 min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
+                          className="p-1 min-w-[36px] min-h-[36px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded bg-wood-700 hover:bg-wood-700 disabled:opacity-35 text-parchment-100 cursor-pointer"
                           aria-label={lang === 'vi' ? 'Tăng số người chơi' : 'Increase player count'}
                         >
                           <Plus className="w-3.5 h-3.5" />
@@ -843,22 +846,25 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     <label className="text-xs font-bold uppercase tracking-wider text-gold-400 block mb-1">
                       <Drama className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.storylineLabel}
                     </label>
-                    <select
-                      data-testid="storyline-select"
-                      aria-label={t.storylineLabel}
-                      value={preferredStoryline}
-                      onChange={(e) => {
-                        sound.playCardFlip();
-                        onChangePreferredStoryline(e.target.value as StorylineId);
-                      }}
-                      className="w-full bg-wood-800 border border-wood-border rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis"
-                    >
-                      {STORYLINE_LIST.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.label[lang] || st.label.vi}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="relative min-w-0 w-full">
+                      <select
+                        data-testid="storyline-select"
+                        aria-label={t.storylineLabel}
+                        value={preferredStoryline}
+                        onChange={(e) => {
+                          sound.playCardFlip();
+                          onChangePreferredStoryline(e.target.value as StorylineId);
+                        }}
+                        className="w-full min-w-0 appearance-none bg-wood-800 border border-wood-border rounded-lg pl-2.5 pr-8 py-1.5 text-xs font-bold text-parchment-100 text-ellipsis cursor-pointer"
+                      >
+                        {STORYLINE_LIST.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.label[lang] || st.label.vi}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gold-400" />
+                    </div>
                   </div>
                 )}
 

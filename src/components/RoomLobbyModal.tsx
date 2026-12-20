@@ -889,9 +889,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       data-testid="room-lobby-modal"
     >
       <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl shadow-2xl max-h-[92dvh] [@media(max-height:450px)]:max-h-[97dvh] flex flex-col overflow-hidden`}>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 [@media(max-height:450px)]:p-2.5 [@media(max-height:450px)]:pt-2 space-y-3.5 [@media(max-height:450px)]:space-y-2">
-        {/* Header (sticky so Close × stays reachable on 390×844 mobile) */}
-        <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 [@media(max-height:450px)]:-mx-2.5 -mt-4 sm:-mt-6 [@media(max-height:450px)]:-mt-2 px-4 sm:px-6 [@media(max-height:450px)]:px-2.5 pt-4 sm:pt-5 [@media(max-height:450px)]:pt-2 pb-3 [@media(max-height:450px)]:pb-1.5 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
+        {/* Dedicated Header outside scroll body so it never clips tabs or content on 844×390 */}
+        <div className="shrink-0 px-4 sm:px-6 [@media(max-height:450px)]:px-3 pt-4 sm:pt-5 [@media(max-height:450px)]:pt-2 pb-3 [@media(max-height:450px)]:pb-1.5 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-wood-border text-amber-400 shrink-0">
               {modeTab === 'online' ? <Globe className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
@@ -940,8 +939,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </button>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 [@media(max-height:450px)]:p-2.5 [@media(max-height:450px)]:pt-2.5 [@media(max-height:450px)]:pb-4 space-y-3.5 [@media(max-height:450px)]:space-y-2">
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-5 [@media(max-height:450px)]:mt-2 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
           <button
             type="button"
             onClick={() => {
@@ -1180,7 +1180,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         aria-label={t.lbMaxSeats}
                         value={effectiveSize}
                         onCommit={handleChangeSize}
-                        className="w-10 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400"
+                        className="w-10 px-0 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400"
                       />
                       <button
                         type="button"

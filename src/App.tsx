@@ -6061,6 +6061,17 @@ export default function App() {
         return;
       }
 
+      if (shellState === 'gameover') {
+        if (e.code === 'KeyC' || e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          setActiveDrawer((d) => (d === 'chat' ? 'none' : 'chat'));
+        } else if (e.code === 'KeyN' || e.key.toLowerCase() === 'n') {
+          e.preventDefault();
+          toggleNotebookPanel();
+        }
+        return;
+      }
+
       if (hasBlockingModal) return;
 
       if (e.code === 'KeyC') {
@@ -7582,7 +7593,25 @@ export default function App() {
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
       {shellState === 'gameover' && gameResult && (
-        <GameOverModal currentUser={currentUser} gameMode={gameMode} gameResult={gameResult} handleStartMatch={handleStartMatch} lang={lang} me={me} players={players} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setShellState={setShellState} t={t} />
+        <GameOverModal
+          currentUser={currentUser}
+          gameMode={gameMode}
+          gameResult={gameResult}
+          handleStartMatch={handleStartMatch}
+          lang={lang}
+          me={me}
+          onOpenChat={() => setActiveDrawer('chat')}
+          onOpenNotebook={() => setIsNotebookOpen(true)}
+          players={players}
+          remotePlayerPosesRef={remotePlayerPosesRef}
+          resetMatchUiState={resetMatchUiState}
+          roomId={roomId}
+          setActiveOnlineRoomCode={setActiveOnlineRoomCode}
+          setLobbyResetKey={setLobbyResetKey}
+          setOnlineMatchView={setOnlineMatchView}
+          setShellState={setShellState}
+          t={t}
+        />
       )}
 
       {/* 7. ROOM CREATION & JOIN LOBBY MODAL */}

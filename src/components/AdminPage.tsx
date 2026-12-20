@@ -146,7 +146,7 @@ const ADMIN_TEXT = {
     accountsSectionAria: 'Accounts',
     accountsSearchPlaceholder: 'Search name, username, id…',
     accountsSearchAria: 'Search accounts',
-    accountsCount: (total: number) => `${total} accounts`,
+    accountsCount: (total: number) => `${total} ${total === 1 ? 'account' : 'accounts'}`,
     accountsLoading: 'Loading…',
     accountsEmpty: 'No accounts found.',
     accountsLoadError: (status: number) => `Failed to load accounts (${status}).`,

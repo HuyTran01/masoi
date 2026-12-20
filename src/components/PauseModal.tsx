@@ -414,7 +414,7 @@ export function PauseModal({
                 data-cta
                 className="w-full min-h-[44px] [@media(max-height:500px)]:min-h-[36px] py-3 [@media(max-height:500px)]:py-1.5 rounded-xl bg-ember-600 hover:bg-ember-500 text-parchment-100 font-bold text-sm cursor-pointer"
               >
-                {t.resumeBtn}<span className="hidden [@media(pointer:fine)]:inline"> [Esc]</span>
+                {t.resumeBtn}<span className="hidden sm:inline [@media(pointer:coarse)]:hidden"> [Esc]</span>
               </button>
               {gameMode !== 'online' && (
                 <button

@@ -15,6 +15,45 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+export function restorePreviousFocus(prev: HTMLElement | null): void {
+  const restore = () => {
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      prev.focus();
+    }
+  };
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(restore);
+  } else {
+    queueMicrotask(restore);
+  }
+}
+
+export function trapFocusTab(
+  e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'preventDefault'>,
+  container: HTMLElement,
+  active: HTMLElement | null
+): void {
+  if (e.key !== 'Tab') return;
+  const focusables = getFocusableElements(container);
+  if (focusables.length === 0) {
+    e.preventDefault();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey) {
+    if (!active || !container.contains(active) || active === first) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else {
+    if (!active || !container.contains(active) || active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+}
+
 /**
  * Traps Tab/Shift+Tab focus inside a modal container while open,
  * and restores focus to the triggering element when closed.
@@ -43,28 +82,9 @@ export function useFocusTrap(
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
       const container = containerRef.current;
       if (!container) return;
-      const focusables = getFocusableElements(container);
-      if (focusables.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey) {
-        if (!active || !container.contains(active) || active === first) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else {
-        if (!active || !container.contains(active) || active === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      trapFocusTab(e, container, document.activeElement as HTMLElement | null);
     };
 
     document.addEventListener('keydown', onKeyDown, true);
@@ -72,10 +92,8 @@ export function useFocusTrap(
       window.cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', onKeyDown, true);
       const prev = previousActiveRef.current;
-      if (prev && prev.isConnected && typeof prev.focus === 'function') {
-        prev.focus();
-      }
       previousActiveRef.current = null;
+      restorePreviousFocus(prev);
     };
   }, [isOpen, containerRef]);
 }

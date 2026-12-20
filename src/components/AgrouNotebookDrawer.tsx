@@ -84,7 +84,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
       aria-modal="true"
       aria-label={lang === 'vi' ? 'Sổ Tay Suy Luận Lửa Trại' : 'Campfire Deduction Notebook'}
       data-testid="agrou-notebook-drawer"
-      className="fixed top-16 bottom-3 md:bottom-[124px] right-3 z-40 w-[min(410px,calc(100vw-24px))] pointer-events-auto flex flex-col agrou-parchment-panel rounded-2xl overflow-hidden"
+      className="fixed top-16 bottom-3 md:bottom-[124px] right-3 z-[55] w-[min(410px,calc(100vw-24px))] pointer-events-auto flex flex-col agrou-parchment-panel rounded-2xl overflow-hidden"
     >
       {/* Parchment Header */}
       <div className="px-4 py-3 bg-[#e6d1ae] border-b-2 border-[#b28450] flex items-center justify-between gap-2">
