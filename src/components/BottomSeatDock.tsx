@@ -10,7 +10,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, ChevronDown, ChevronUp, ChevronsLeft, ChevronsRight, Crosshair, Crown, Flame, Ghost, Heart, MessageSquare, Mic, MicOff, Shield, Smartphone, SmilePlus } from 'lucide-react';
+import { BookMarked, ChevronDown, ChevronUp, ChevronsLeft, ChevronsRight, Crosshair, Crown, Flame, Ghost, Heart, Loader2, MessageSquare, Mic, MicOff, Shield, Smartphone, SmilePlus } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 
 export interface BottomSeatDockProps {
@@ -154,6 +154,7 @@ export function BottomSeatDock({
                       phase={phase}
                       isPlayerAwakeAtNight={isPlayerAwakeAtNight}
                       isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
+                      isMicConnecting={onlineVoice.isMicConnecting}
                       onlineRoomCode={gameMode === 'online' ? roomId : null}
                       voicePeers={onlineVoice.voicePeers}
                       micLevel={onlineVoice.micLevel}
@@ -527,43 +528,69 @@ export function BottomSeatDock({
                     {(() => {
                       // Single mic control (one source of truth: App isMicOn via handleToggleMicSafe).
                       const locked = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
-                      const on = isMicOn && !locked;
+                      const connecting = !locked && onlineVoice.isMicConnecting;
+                      const on = isMicOn && !locked && !connecting;
                       const isWolfNight = me.isAlive && phase === 'night' && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup');
                       const channel = !me.isAlive ? 'ghost' : isWolfNight ? 'wolf' : 'living';
+                      const connectingText = lang === 'vi' ? 'Đang kết nối mic...' : 'Connecting mic...';
                       const label = locked
                         ? lang === 'vi' ? 'Ban đêm tắt Mic người sống' : 'Living mic locked at night'
+                        : connecting
+                        ? connectingText
                         : !me.isAlive
                         ? lang === 'vi' ? 'Kênh Voice Hồn Ma (Riêng)' : 'Private Ghost Voice Channel'
                         : isWolfNight
                         ? lang === 'vi' ? 'Kênh Voice Bầy Sói (Riêng)' : 'Private Wolf Pack voice'
                         : t.toggleMic;
                       return (
-                        <button
-                          type="button"
-                          data-testid="hud-mic-toggle-btn"
-                          data-voice-channel={channel}
-                          aria-pressed={on}
-                          disabled={locked}
-                          aria-label={label}
-                          title={label}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            if (!locked) handleToggleMicSafe();
-                          }}
-                          className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 shrink-0 ${
-                            locked
-                              ? 'bg-[#1c130c] border-[#5c4028] text-[#a38b70] cursor-not-allowed'
-                              : on
-                              ? !me.isAlive
-                                ? 'bg-cyan-500 border-cyan-200 text-slate-950 cursor-pointer'
-                                : 'bg-emerald-700 border-emerald-400 text-white cursor-pointer'
-                              : !me.isAlive
-                              ? 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c] cursor-pointer'
-                              : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e] cursor-pointer'
-                          }`}
-                        >
-                          {locked ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                        </button>
+                        <div className="relative shrink-0">
+                          {connecting && (
+                            <div
+                              data-testid="mic-connecting-tooltip"
+                              role="status"
+                              aria-live="polite"
+                              className="pointer-events-none absolute right-0 bottom-full mb-2 z-30 px-2.5 py-1 rounded-full bg-[#24170e]/95 border border-amber-400/70 text-amber-200 text-[11px] font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap max-w-[calc(100vw-2rem)]"
+                            >
+                              <Loader2 className="w-3 h-3 animate-spin text-amber-300 shrink-0" />
+                              <span>{connectingText}</span>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            data-testid="hud-mic-toggle-btn"
+                            data-voice-channel={channel}
+                            aria-pressed={on}
+                            aria-busy={connecting || undefined}
+                            disabled={locked || connecting}
+                            aria-label={label}
+                            title={label}
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              if (!locked && !connecting) handleToggleMicSafe();
+                            }}
+                            className={`min-h-[40px] min-w-[40px] px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 shrink-0 ${
+                              locked
+                                ? 'bg-[#1c130c] border-[#5c4028] text-[#a38b70] cursor-not-allowed'
+                                : connecting
+                                ? 'bg-amber-600/90 border-amber-300 text-amber-50 cursor-wait'
+                                : on
+                                ? !me.isAlive
+                                  ? 'bg-cyan-500 border-cyan-200 text-slate-950 cursor-pointer'
+                                  : 'bg-emerald-700 border-emerald-400 text-white cursor-pointer'
+                                : !me.isAlive
+                                ? 'bg-[#102636] border-cyan-500/55 text-cyan-200 hover:bg-[#17364c] cursor-pointer'
+                                : 'bg-[#302016] border-[#61422a] text-emerald-300 hover:bg-[#422c1e] cursor-pointer'
+                            }`}
+                          >
+                            {locked ? (
+                              <MicOff className="w-4 h-4" />
+                            ) : connecting ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Mic className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
                       );
                     })()}
 

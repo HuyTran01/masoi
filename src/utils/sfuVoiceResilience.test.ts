@@ -465,6 +465,41 @@ test('waitForIceGathering never returns with zero candidates before the hard cap
   assert.equal(doneB, true);
 });
 
+test('waitForIceGathering gives srflx a brief grace window when relay arrives first, then resolves on srflx or grace expiry', async () => {
+  const { SfuVoice } = await import('./sfuVoice.ts');
+  const mk = () => {
+    const pc = Object.assign(new EventTarget(), { iceGatheringState: 'gathering', localDescription: null });
+    const self = { closed: false, pendingWaitCleanups: new Set<() => void>() };
+    const wait = (
+      SfuVoice.prototype as unknown as {
+        waitForIceGathering(pc: unknown, ms: number, relayGraceMs?: number): Promise<void>;
+      }
+    ).waitForIceGathering.bind(self);
+    return { pc, wait };
+  };
+
+  // Case 1: relay arrives first, then srflx arrives inside the grace window -> resolves immediately on srflx
+  const a = mk();
+  let doneA = false;
+  void a.wait(a.pc, 1500, 120).then(() => (doneA = true));
+  a.pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'relay' } }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(doneA, false, 'waits briefly for srflx after relay arrives');
+  a.pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'srflx' } }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(doneA, true, 'resolves immediately once srflx arrives');
+
+  // Case 2: relay arrives and no srflx ever arrives -> resolves at grace expiry, long before maxMs
+  const b = mk();
+  let doneB = false;
+  void b.wait(b.pc, 1500, 60).then(() => (doneB = true));
+  b.pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'relay' } }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(doneB, false, 'still within relay grace window');
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(doneB, true, 'resolves with relay after grace window without waiting for full 1500ms cap');
+});
+
 test('computeQuotaBackoffDelayMs enforces 429/503 backoff floor until quotaBackoffUntil expires', async () => {
   const { computeQuotaBackoffDelayMs, HTTP_QUOTA_BACKOFF_MS } = await import('./realtimeClient.ts');
   assert.equal(HTTP_QUOTA_BACKOFF_MS >= 15_000, true);

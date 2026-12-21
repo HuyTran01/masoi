@@ -2018,6 +2018,9 @@ export default function App() {
 
   const handleToggleMicSafe = useCallback(() => {
     onlineVoice.unlockAudio();
+    if (onlineVoice.isMicConnecting) {
+      return;
+    }
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
@@ -2038,7 +2041,7 @@ export default function App() {
       return;
     }
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, lang, onlineVoice.unlockAudio]);
+  }, [me.isAlive, phase, me.roleId, lang, onlineVoice.unlockAudio, onlineVoice.isMicConnecting]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(

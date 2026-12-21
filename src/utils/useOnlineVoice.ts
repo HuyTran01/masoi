@@ -22,6 +22,7 @@ export interface UseOnlineVoiceParams {
 export interface UseOnlineVoiceResult {
   voicePeers: VoicePeerInfo[];
   micLevel: number;
+  isMicConnecting: boolean;
   audioBlocked: boolean;
   unlockAudio: () => void;
   mutedPeerIds: Record<string, boolean>;
@@ -56,6 +57,7 @@ export function useOnlineVoice({
   );
   const [voicePeers, setVoicePeers] = useState<VoicePeerInfo[]>([]);
   const [micLevel, setMicLevel] = useState<number>(0);
+  const [isMicConnecting, setIsMicConnecting] = useState<boolean>(false);
   const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
 
   const [mutedPeerIds, setMutedPeerIds] = useState<Record<string, boolean>>({});
@@ -64,6 +66,16 @@ export function useOnlineVoice({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
+  const isOnlineWsVoice = Boolean(
+    enabled &&
+      onlineRoomCode &&
+      userPlayerId &&
+      !isNightMuted &&
+      wsStatus === 'connected' &&
+      transportMode === 'ws'
+  );
+  const isOnlineWsVoiceRef = useRef(isOnlineWsVoice);
+  isOnlineWsVoiceRef.current = isOnlineWsVoice;
 
   useEffect(() => realtimeClient.subscribeStatus(setWsStatus), []);
   useEffect(() => realtimeClient.subscribeTransport(setTransportMode), []);
@@ -112,7 +124,13 @@ export function useOnlineVoice({
       }
       // A soft-muted (held, disabled) stream must not be published by a freshly built transport.
       const held = mediaStreamRef.current;
-      void transport.start(held?.getAudioTracks()[0]?.enabled && isMicTrackUsable(held.getAudioTracks()[0]) ? held : null);
+      const initialStream =
+        held?.getAudioTracks()[0]?.enabled && isMicTrackUsable(held.getAudioTracks()[0]) ? held : null;
+      void transport.start(initialStream).finally(() => {
+        if (!isCancelled && mediaStreamRef.current) {
+          setIsMicConnecting(false);
+        }
+      });
     })();
 
     return () => {
@@ -180,10 +198,12 @@ export function useOnlineVoice({
   useEffect(() => {
     if (!enabled || isNightMuted) {
       releaseMic();
+      setIsMicConnecting(false);
       return;
     }
     let held = mediaStreamRef.current;
     if (!isMicOn) {
+      setIsMicConnecting(false);
       if (held) {
         held.getAudioTracks().forEach((tr) => (tr.enabled = false));
         stopMeter();
@@ -208,8 +228,9 @@ export function useOnlineVoice({
         track.enabled = true;
         audioContextRef.current?.resume?.().catch(() => {});
         // Idempotent: makes the transport verify/re-attach the track (and rebuild itself if its pc died while we were muted).
-        transport?.setStream(held);
+        void transport?.setStream(held);
         runMeter();
+        setIsMicConnecting(false);
         return;
       }
       // Track ended/muted or transport unhealthy: a plain `enabled = true` would light the UI but send silence.
@@ -218,6 +239,7 @@ export function useOnlineVoice({
     }
 
     let isCancelled = false;
+    setIsMicConnecting(true);
 
     void (async () => {
       let stream: MediaStream | null = null;
@@ -238,10 +260,12 @@ export function useOnlineVoice({
       }
       if (isCancelled) {
         stream?.getTracks().forEach((tr) => tr.stop());
+        setIsMicConnecting(false);
         return;
       }
       if (!stream) {
         setMicLevel(0);
+        setIsMicConnecting(false);
         onMicFailedRef.current?.(reason);
         return;
       }
@@ -253,7 +277,6 @@ export function useOnlineVoice({
           setMicEpoch((n) => n + 1);
         }
       };
-      voiceMeshRef.current?.setStream(stream);
 
       try {
         const AudioCtx =
@@ -270,10 +293,22 @@ export function useOnlineVoice({
       } catch {
         // meter is cosmetic: keep sending even if AudioContext is unavailable
       }
+
+      const transport = voiceMeshRef.current;
+      if (transport) {
+        try {
+          await Promise.resolve(transport.setStream(stream));
+        } finally {
+          if (!isCancelled) setIsMicConnecting(false);
+        }
+      } else if (!isOnlineWsVoiceRef.current) {
+        setIsMicConnecting(false);
+      }
     })();
 
     return () => {
       isCancelled = true;
+      setIsMicConnecting(false);
     };
   }, [enabled, isMicOn, isNightMuted, micEpoch, releaseMic, runMeter, stopMeter]);
 
@@ -303,5 +338,5 @@ export function useOnlineVoice({
     voiceMeshRef.current?.setPeerMuted(userId, next[userId]);
   }, []);
 
-  return { voicePeers, micLevel, audioBlocked, unlockAudio, mutedPeerIds, togglePeerMute };
+  return { voicePeers, micLevel, isMicConnecting, audioBlocked, unlockAudio, mutedPeerIds, togglePeerMute };
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  Loader2,
   Mic,
   Radio,
   ShieldCheck,
@@ -22,6 +23,7 @@ interface VoiceChatBarProps {
   phase?: Phase;
   isPlayerAwakeAtNight?: boolean;
   isMicOn?: boolean;
+  isMicConnecting?: boolean;
   onToggleMic?: () => void;
   activeSpeakers?: string[];
   onTriggerUserSpeech?: (transcript: string) => void;
@@ -46,6 +48,8 @@ const VOICE_I18N: Record<
     ghostChannel: string;
     micOnBtn: string;
     micOffBtn: string;
+    micConnectingBtn: string;
+    micConnectingStatus: string;
     ghostMicOnBtn: string;
     ghostMicOffBtn: string;
     speakNowBtn: string;
@@ -71,6 +75,8 @@ const VOICE_I18N: Record<
     ghostChannel: '👻 Kênh Voice Hồn Ma (Riêng)',
     micOnBtn: 'Mic BẬT',
     micOffBtn: 'Bật Mic',
+    micConnectingBtn: 'Đang nối...',
+    micConnectingStatus: 'Đang kết nối mic...',
     ghostMicOnBtn: 'Mic Ma BẬT',
     ghostMicOffBtn: 'Mic Hồn Ma',
     speakNowBtn: '💬 Thoại Nhanh',
@@ -115,6 +121,8 @@ const VOICE_I18N: Record<
     ghostChannel: '👻 Private Ghost Voice Channel',
     micOnBtn: 'Mic ON',
     micOffBtn: 'Mic OFF',
+    micConnectingBtn: 'Connecting...',
+    micConnectingStatus: 'Connecting mic...',
     ghostMicOnBtn: 'Ghost Mic ON',
     ghostMicOffBtn: 'Ghost Mic',
     speakNowBtn: '💬 Quick Speech',
@@ -159,6 +167,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   userPlayerId,
   phase = 'day_discussion',
   isMicOn: controlledMicOn,
+  isMicConnecting = false,
   onToggleMic,
   activeSpeakers = [],
   onTriggerUserSpeech,
@@ -194,9 +203,11 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase, userPlayer?.roleId);
   const isQuickSpeechDisabled = isNightMuted || (Boolean(onlineRoomCode) && phase === 'night' && isUserAlive);
   const isVoiceHttpUnavailable = Boolean(onlineRoomCode) && transportMode === 'http';
-  const isMicOn = !isNightMuted && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
+  const isConnecting = !isNightMuted && Boolean(isMicConnecting);
+  const isMicOn =
+    !isNightMuted && !isConnecting && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
   const handleToggleMic = () => {
-    if (isNightMuted) return;
+    if (isNightMuted || isConnecting) return;
     if (onToggleMic) onToggleMic();
     else setInternalMicOn((m) => !m);
   };
@@ -302,7 +313,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const handlePushToSpeak = () => {
     if (isQuickSpeechDisabled) return;
     sound.playCardFlip();
-    if (!isMicOn) {
+    if (!isMicOn && !isConnecting) {
       handleToggleMic();
     }
     const pool = isGhostChannel ? vt.ghostQuickLines : vt.userQuickLines;
@@ -418,11 +429,15 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </div>
 
           <span
-            className={`text-[9px] sm:text-[10px] text-parchment-100 font-semibold line-clamp-2 break-words max-w-[180px] sm:max-w-[320px] ${
-              !liveTranscript && speakerNames.length === 0 ? 'hidden md:inline' : ''
+            className={`text-[9px] sm:text-[10px] font-semibold line-clamp-2 break-words max-w-[180px] sm:max-w-[320px] ${
+              isConnecting
+                ? 'text-amber-200'
+                : `text-parchment-100 ${!liveTranscript && speakerNames.length === 0 ? 'hidden md:inline' : ''}`
             }`}
           >
-            {liveTranscript
+            {isConnecting
+              ? vt.micConnectingStatus
+              : liveTranscript
               ? `🎙️ ${liveTranscript}`
               : speakerNames.length > 0
               ? `${vt.speakingPrefix} ${speakerNames.join(', ')}`
@@ -447,14 +462,18 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             data-testid="voice-mic-toggle-btn"
-            disabled={isNightMuted}
+            disabled={isNightMuted || isConnecting}
+            aria-busy={isConnecting || undefined}
             onClick={() => {
+              if (isConnecting) return;
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 transition-all ${
+            className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap transition-all ${
               isNightMuted
                 ? 'bg-wood-800 text-parchment-muted opacity-50 cursor-not-allowed'
+                : isConnecting
+                ? 'bg-amber-600/90 border border-amber-300 text-amber-50 shadow-sm cursor-wait'
                 : isGhostChannel
                 ? isMicOn
                   ? 'bg-cyan-400 hover:bg-cyan-300 text-wood-950 shadow-sm cursor-pointer'
@@ -464,7 +483,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm cursor-pointer'
             }`}
           >
-            {isMicOn ? (
+            {isConnecting ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>{vt.micConnectingBtn}</span>
+              </>
+            ) : isMicOn ? (
               <>
                 <Mic className="w-3 h-3" />
                 <span>{isGhostChannel ? vt.ghostMicOnBtn : vt.micOnBtn}</span>
@@ -550,8 +574,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 {isGhostChannel ? vt.antiCheatGhostTag : vt.antiCheatEncryptedTag}
               </span>
             </div>
-            <p className="text-[11px] text-parchment-100 line-clamp-1 sm:line-clamp-2 mt-0.5">
-              {liveTranscript
+            <p className={`text-[11px] line-clamp-1 sm:line-clamp-2 mt-0.5 ${isConnecting ? 'text-amber-200 font-semibold' : 'text-parchment-100'}`}>
+              {isConnecting
+                ? vt.micConnectingStatus
+                : liveTranscript
                 ? `🎙️ ${liveTranscript}`
                 : speakerNames.length > 0
                 ? `${vt.speakingPrefix} ${speakerNames.join(', ')}`
@@ -605,14 +631,18 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           <button
             type="button"
             data-testid="drawer-voice-mic-btn"
-            disabled={isNightMuted}
+            disabled={isNightMuted || isConnecting}
+            aria-busy={isConnecting || undefined}
             onClick={() => {
+              if (isConnecting) return;
               sound.playCardFlip();
               handleToggleMic();
             }}
-            className={`px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md ${
+            className={`px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shadow-md ${
               isNightMuted
                 ? 'bg-wood-800 text-parchment-muted opacity-50 cursor-not-allowed'
+                : isConnecting
+                ? 'bg-amber-600/90 border border-amber-300 text-amber-50 cursor-wait'
                 : isGhostChannel
                 ? isMicOn
                   ? 'bg-cyan-400 hover:bg-cyan-300 text-wood-950 cursor-pointer'
@@ -622,7 +652,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
             }`}
           >
-            {isMicOn ? (
+            {isConnecting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{vt.micConnectingBtn}</span>
+              </>
+            ) : isMicOn ? (
               <>
                 <Mic className="w-3.5 h-3.5" />
                 <span>{isGhostChannel ? vt.ghostMicOnBtn : vt.micOnBtn}</span>

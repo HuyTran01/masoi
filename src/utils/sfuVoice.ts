@@ -14,16 +14,24 @@ const SFU_REQUEST_TIMEOUT_MS = 8000;
 const ICE_GATHERING_TIMEOUT_MS = 1500;
 // Never send an offer that carries zero candidates: wait longer for the first one (slow STUN / cold NAT / 4G).
 const ICE_NO_CANDIDATE_HARD_CAP_MS = 3500;
+// If TURN relay arrives before STUN srflx, wait briefly for srflx so direct UDP wins over ~405ms TURN relay.
+const ICE_RELAY_GRACE_MS = 350;
 const PULL_RETRY_DELAYS_MS = [400, 1000, 2000, 4000, 4000, 4000, 4000, 4000];
 const RECOVERY_DELAYS_MS = [0, 800, 2000, 4000, 8000, 8000];
 const CONNECT_WATCHDOG_MS = 10_000;
 const DISCONNECTED_GRACE_MS = 4000;
 const RECONCILE_MS = 3000;
 
+function candidateType(c: { type?: string | null; candidate?: string } | null | undefined): string | null {
+  if (!c) return null;
+  if (c.type) return c.type;
+  const match = (c.candidate ?? '').match(/\styp (\S+)\b/);
+  return match?.[1] ?? null;
+}
+
 export function isRoutableCandidate(c: { type?: string | null; candidate?: string } | null | undefined): boolean {
-  if (!c) return false;
-  if (c.type) return c.type === 'srflx' || c.type === 'relay';
-  return /\styp (srflx|relay)\b/.test(c.candidate ?? '');
+  const type = candidateType(c);
+  return type === 'srflx' || type === 'relay';
 }
 
 export function enableOpusDtx(sdp: string): string {
@@ -122,7 +130,8 @@ export class SfuVoice {
 
   private waitForIceGathering(
     pc: RTCPeerConnection,
-    maxMs = ICE_GATHERING_TIMEOUT_MS
+    maxMs = ICE_GATHERING_TIMEOUT_MS,
+    relayGraceMs = ICE_RELAY_GRACE_MS
   ): Promise<void> {
     if (
       this.closed ||
@@ -135,17 +144,25 @@ export class SfuVoice {
     return new Promise<void>((resolve) => {
       let settled = false;
       let sawCandidate = false;
+      let sawRelay = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
+      let relayTimer: ReturnType<typeof setTimeout> | null = null;
       const cleanup = () => {
         if (settled) return;
         settled = true;
         this.pendingWaitCleanups.delete(cleanup);
         if (timer !== null) clearTimeout(timer);
+        if (relayTimer !== null) clearTimeout(relayTimer);
         if (typeof pc.removeEventListener === 'function') {
           pc.removeEventListener('icegatheringstatechange', onStateChange);
           pc.removeEventListener('icecandidate', onCandidate);
         }
         resolve();
+      };
+      const armRelayGrace = () => {
+        if (sawRelay || settled) return;
+        sawRelay = true;
+        relayTimer = setTimeout(cleanup, Math.min(relayGraceMs, maxMs));
       };
       const onStateChange = () => {
         if (this.closed || pc.iceGatheringState === 'complete') {
@@ -155,14 +172,23 @@ export class SfuVoice {
       const onCandidate = (e: Event) => {
         const c = (e as RTCPeerConnectionIceEvent).candidate;
         if (c) sawCandidate = true;
-        if (isRoutableCandidate(c)) cleanup();
+        const type = candidateType(c);
+        if (type === 'srflx') {
+          cleanup();
+        } else if (type === 'relay') {
+          armRelayGrace();
+        }
       };
       const gathered = pc.localDescription?.sdp ?? '';
-      if (/\styp (srflx|relay)\b/.test(gathered)) {
+      if (/\styp srflx\b/.test(gathered)) {
         cleanup();
         return;
       }
       if (/^a=candidate:/m.test(gathered)) sawCandidate = true;
+      if (/\styp relay\b/.test(gathered)) {
+        sawCandidate = true;
+        armRelayGrace();
+      }
       this.pendingWaitCleanups.add(cleanup);
       pc.addEventListener('icegatheringstatechange', onStateChange);
       pc.addEventListener('icecandidate', onCandidate);
@@ -417,14 +443,14 @@ export class SfuVoice {
     }
   }
 
-  setStream(stream: MediaStream | null): void {
+  setStream(stream: MediaStream | null): Promise<void> {
     this.localStream = stream;
     if (stream) {
       this.unlockAudio();
     }
-    if (this.closed) return;
+    if (this.closed) return Promise.resolve();
     const audioTrack = stream?.getAudioTracks()[0] ?? null;
-    void this.enqueueOp(async () => {
+    return this.enqueueOp(async () => {
       if (this.closed || !this.pc) return;
       if (this.sendTransceiver) {
         if (!audioTrack) {

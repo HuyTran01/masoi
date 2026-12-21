@@ -213,6 +213,7 @@ export function ChatDrawerModal({
                   phase={phase}
                   isPlayerAwakeAtNight={isPlayerAwakeAtNight}
                   isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
+                  isMicConnecting={onlineVoice.isMicConnecting}
                   onlineRoomCode={gameMode === 'online' ? roomId : null}
                   voicePeers={onlineVoice.voicePeers}
                   micLevel={onlineVoice.micLevel}
