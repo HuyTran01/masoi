@@ -12,8 +12,10 @@ import {
   castSingleDayVote,
   checkWinCondition,
   computeFactionAliveCounts,
+  didPlayerWin,
   fisherYatesShuffle,
   generateBalancedRoster,
+  getPersonalGameOverResult,
   rosterWolvesWinAfterCursedBite,
   rosterBalance,
   sanitizeRolePool,
@@ -1826,4 +1828,37 @@ test('Wolf-kill death notice lists every living wolf of the pack (vi + en)', () 
     assert.ok(c!.reasonText.includes('Sói Một') && c!.reasonText.includes('Sói Hai'), c!.reasonText);
     assert.ok(!c!.reasonText.includes('Dân'));
   }
+});
+
+test('didPlayerWin and getPersonalGameOverResult mark dead Traitor as winner when Werewolves win (vi + en)', () => {
+  const deadTraitor = { roleId: 'traitor' as RoleId, isAlive: false };
+  const deadVillager = { roleId: 'villager' as RoleId, isAlive: false };
+  const deadSeer = { roleId: 'seer' as RoleId, isAlive: false };
+  const aliveWolf = { roleId: 'werewolf' as RoleId, isAlive: true };
+
+  assert.equal(didPlayerWin(deadTraitor, 'werewolves'), true);
+  assert.equal(didPlayerWin(deadTraitor, 'villagers'), false);
+  assert.equal(didPlayerWin(deadVillager, 'villagers'), true);
+  assert.equal(didPlayerWin(deadSeer, 'werewolves'), false);
+  assert.equal(didPlayerWin(aliveWolf, 'draw'), false);
+
+  const viTraitorWin = getPersonalGameOverResult(deadTraitor, 'werewolves', 'vi');
+  assert.equal(viTraitorWin.won, true);
+  assert.ok(viTraitorWin.label.includes('Bạn thắng cùng phe Sói'));
+
+  const enTraitorWin = getPersonalGameOverResult(deadTraitor, 'werewolves', 'en');
+  assert.equal(enTraitorWin.won, true);
+  assert.ok(enTraitorWin.label.includes('You won with the Werewolves'));
+
+  const viVillagerWin = getPersonalGameOverResult(deadVillager, 'villagers', 'vi');
+  assert.equal(viVillagerWin.won, true);
+  assert.ok(viVillagerWin.label.includes('Bạn thắng'));
+
+  const enLoss = getPersonalGameOverResult(deadSeer, 'werewolves', 'en');
+  assert.equal(enLoss.won, false);
+  assert.ok(enLoss.label.includes('You lost'));
+
+  const drawRes = getPersonalGameOverResult(aliveWolf, 'draw', 'vi');
+  assert.equal(drawRes.isDraw, true);
+  assert.ok(drawRes.label.includes('Hòa'));
 });

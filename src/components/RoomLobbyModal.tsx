@@ -1180,7 +1180,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                         aria-label={t.lbMaxSeats}
                         value={effectiveSize}
                         onCommit={handleChangeSize}
-                        className="w-10 px-0 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400"
+                        className="w-10 px-0 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                       />
                       <button
                         type="button"

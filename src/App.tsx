@@ -141,6 +141,7 @@ import {
   castSingleDayVote,
   buildVoteTallyEntries,
   checkWinCondition,
+  didPlayerWin,
 } from './game/rules';
 import {
   AgrouAvatarConfig,
@@ -1554,12 +1555,6 @@ export default function App() {
       setActiveToolPopover((p) => (p === 'props' ? 'none' : p));
     }
   }, [me.isAlive]);
-
-  // Auto-scroll chat drawer to bottom when new messages arrive or drawer opens (BUG-24)
-  useEffect(() => {
-    if (activeDrawer !== 'chat') return;
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, activeDrawer, chatTab]);
 
   // Extract publicly accused suspect IDs from daytime chat for fair Bot Witch targeting
   const getPublicSuspectedIds = useCallback((targetPlayers: Player[]) => {
@@ -3663,12 +3658,7 @@ export default function App() {
       sound.playVictory();
       confetti({ particleCount: 100, spread: 75 });
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
-      const userSide = ROLES[finalMe.roleId].faction;
-      const didUserWin =
-        (winner === 'villagers' && userSide === 'villager') ||
-        (winner === 'werewolves' && userSide === 'werewolf') ||
-        (winner === 'tanner' && finalMe.roleId === 'tanner') ||
-        (winner === 'lovers' && Boolean(finalMe.loverId));
+      const didUserWin = didPlayerWin(finalMe, winner);
 
       // Signed-in accounts get their stats from the server (it overwrites the profile on login/refresh), so a local Solo
       // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.

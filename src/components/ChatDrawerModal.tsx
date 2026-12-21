@@ -88,6 +88,8 @@ export function ChatDrawerModal({
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(activeDrawer !== 'none', dialogRef);
   const hdrRef = React.useRef<HTMLDivElement>(null);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const msgListRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const el = hdrRef.current;
     if (!el) return;
@@ -97,6 +99,36 @@ export function ChatDrawerModal({
     const ro = new ResizeObserver(set);
     ro.observe(el);
     return () => ro.disconnect();
+  }, [activeDrawer]);
+  React.useLayoutEffect(() => {
+    if (activeDrawer !== 'chat') return;
+    const el = msgListRef.current;
+    if (!el) return;
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+    el.scrollTop = el.scrollHeight;
+  }, [activeDrawer, chatTab, messages.length]);
+  React.useEffect(() => {
+    if (activeDrawer !== 'chat') return;
+    const el = msgListRef.current;
+    if (!el) return;
+    let rafId = 0;
+    const scrollToBottom = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (panelRef.current) {
+          panelRef.current.scrollTop = 0;
+        }
+        el.scrollTop = el.scrollHeight;
+      });
+    };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scrollToBottom) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', scrollToBottom);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', scrollToBottom);
+    };
   }, [activeDrawer]);
   return (
         <div
@@ -129,8 +161,9 @@ export function ChatDrawerModal({
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.84)' }}
         >
           <div
+            ref={panelRef}
             onClick={(e) => e.stopPropagation()}
-            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 ${activeDrawer === 'chat' ? '' : 'pb-3.5 sm:pb-5'} overflow-y-auto shadow-2xl`}
+            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 scroll-pb-14 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 ${activeDrawer === 'chat' ? '' : 'pb-3.5 sm:pb-5'} overflow-y-auto shadow-2xl`}
           >
             <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 [@media(max-height:320px)]:!pt-1.5 flex items-center justify-between border-b border-wood-border pb-3 [@media(max-height:320px)]:!pb-1 mb-4 [@media(max-height:320px)]:!mb-1 gap-2">
               <span className="text-xs [@media(max-height:320px)]:!text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 [@media(max-height:320px)]:!line-clamp-1 break-words">
@@ -252,8 +285,9 @@ export function ChatDrawerModal({
                 )}
                 {/* The list auto-scrolls to the newest message; fade the top 8px so a card clipped there reads as "scrolled", not as covered by the line above. */}
                 <div
+                  ref={msgListRef}
                   aria-live="polite"
-                  className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh] [@media(max-height:320px)]:!min-h-[4rem] [@media(max-height:320px)]:!max-h-none [@media(max-height:320px)]:!space-y-1"
+                  className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 pb-2 scroll-pb-2 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh] [@media(max-height:320px)]:!min-h-[4rem] [@media(max-height:320px)]:!max-h-[calc(97dvh-6.75rem)] [@media(max-height:320px)]:!space-y-1 [@media(max-height:320px)]:!pb-1.5"
                 >
                   {messages
                     .filter((m) =>
@@ -292,7 +326,7 @@ export function ChatDrawerModal({
                         </p>
                       </div>
                     ))}
-                  <div ref={chatBottomRef} />
+                  <div ref={chatBottomRef} className="scroll-mb-2" />
                 </div>
 
                 {!me.isAlive && phase !== 'game_over' && chatTab === 'main' ? (

@@ -1,4 +1,5 @@
 import type {
+  Language,
   Player,
   RoleId,
   NightActions,
@@ -1039,5 +1040,54 @@ export function checkWinCondition(
     isOver: false,
     winner: null,
     reason: '',
+  };
+}
+
+/** Whether a player (alive or dead) won under the match's final winner. */
+export function didPlayerWin(
+  player: Pick<Player, 'roleId' | 'isAlive' | 'loverId'>,
+  winner: string | null | undefined
+): boolean {
+  if (!winner || winner === 'draw') return false;
+  if (winner === 'tanner') return player.roleId === 'tanner';
+  if (winner === 'lovers') return Boolean(player.isAlive && player.loverId);
+  if (winner === 'villagers') return ROLES[player.roleId].faction === 'villager';
+  if (winner === 'werewolves') return ROLES[player.roleId].faction === 'werewolf';
+  return false;
+}
+
+/** Personal win/loss pill label for GameOverModal (VI/EN), including Traitor winning with Werewolves. */
+export function getPersonalGameOverResult(
+  player: Pick<Player, 'roleId' | 'isAlive' | 'loverId'>,
+  winner: string | null | undefined,
+  lang: Language,
+  wonOverride?: boolean
+): { won: boolean; isDraw: boolean; label: string } {
+  if (winner === 'draw') {
+    return {
+      won: false,
+      isDraw: true,
+      label: lang === 'vi' ? '🤝 Hòa' : '🤝 Draw',
+    };
+  }
+  const won = wonOverride ?? didPlayerWin(player, winner);
+  if (won) {
+    if (player.roleId === 'traitor' && winner === 'werewolves') {
+      return {
+        won: true,
+        isDraw: false,
+        label: lang === 'vi' ? '🏆 Bạn thắng cùng phe Sói!' : '🏆 You won with the Werewolves!',
+      };
+    }
+    return {
+      won: true,
+      isDraw: false,
+      label: lang === 'vi' ? '🏆 Bạn thắng!' : '🏆 You won!',
+    };
+  }
+  return {
+    won: false,
+    isDraw: false,
+    label: lang === 'vi' ? '💀 Bạn thua' : '💀 You lost',
   };
 }

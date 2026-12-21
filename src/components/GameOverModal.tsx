@@ -2,6 +2,7 @@ import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { RoleRevealRoster } from './RoleRevealRoster';
+import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { UserProfileData } from './SocialLoginModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
@@ -53,6 +54,7 @@ export function GameOverModal({
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
+  const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
   return (
         <div
           ref={dialogRef}
@@ -80,6 +82,20 @@ export function GameOverModal({
             </div>
 
             <div>
+              <div className="mb-2">
+                <span
+                  data-testid="gameover-personal-result"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border ${
+                    personalResult.isDraw
+                      ? 'bg-wood-800 border-wood-border text-parchment-200'
+                      : personalResult.won
+                      ? 'bg-emerald-950/85 border-emerald-500/60 text-emerald-200'
+                      : 'bg-rose-950/85 border-rose-500/60 text-rose-200'
+                  }`}
+                >
+                  {personalResult.label}
+                </span>
+              </div>
               <h3 className="text-2xl font-bold text-parchment-100">
                 {gameResult.winner === 'werewolves'
                   ? t.winWerewolves
@@ -157,7 +173,7 @@ export function GameOverModal({
             </div>
 
             {/* Full End-of-Match Role Reveal Roster (BUG-24) */}
-            <RoleRevealRoster players={players} meId={me.id} lang={lang} />
+            <RoleRevealRoster players={players} meId={me.id} lang={lang} winner={gameResult.winner} />
 
             </div>
             <div className="shrink-0 px-4 sm:px-5 py-2.5 border-t border-wood-border flex flex-wrap items-center gap-2">

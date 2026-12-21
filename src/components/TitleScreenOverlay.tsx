@@ -427,9 +427,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   );
 
   return (
-    <div className={`fixed-safe z-[45] pointer-events-none flex flex-col justify-between gap-2 p-2 ${
+    <div className={`fixed inset-0 z-[45] pointer-events-none flex flex-col justify-between gap-2 px-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-[max(0.625rem,env(safe-area-inset-bottom))] ${
       typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app') ? 'pb-[72px]' : ''
-    } sm:p-4`}>
+    } sm:px-4 sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))]`}>
       {/* Top Bar: profile + account | friends | quick menu (3 clusters on phones) */}
       <div className="flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-none">
@@ -817,7 +817,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                           aria-label={lang === 'vi' ? 'Số người chơi' : 'Player count'}
                           value={villageSize}
                           onCommit={onChangeVillageSize}
-                          className="w-8 px-0 text-center bg-wood-900 border border-wood-border rounded py-1 text-xs font-mono font-semibold text-gold-400"
+                          className="w-8 px-0 text-center bg-wood-900 border border-wood-border rounded py-1 text-xs font-mono font-semibold text-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                         <button
                           type="button"

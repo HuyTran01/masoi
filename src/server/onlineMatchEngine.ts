@@ -20,6 +20,7 @@ import {
   buildVoteTallyEntries,
   castSingleDayVote,
   checkWinCondition,
+  didPlayerWin,
   generateBalancedRoster,
   getDyingWolfVictimsForWitch,
   resolveNightActions,
@@ -753,15 +754,6 @@ export function createOnlineMatchState(
   // Role card modal opens on every client at match start; grace gives Night 1 step 0 breathing room.
   beginNewNight(matchState, ctx, 1, now, { graceMs: MATCH_START_GRACE_MS });
   return { matchState, matchRoles };
-}
-
-function didPlayerWin(player: Player, winner: OnlineGameResult['winner']): boolean {
-  if (winner === 'draw') return false;
-  if (winner === 'tanner') return player.roleId === 'tanner';
-  if (winner === 'lovers') return Boolean(player.isAlive && player.loverId);
-  if (winner === 'villagers') return ROLES[player.roleId].faction === 'villager';
-  if (winner === 'werewolves') return ROLES[player.roleId].faction === 'werewolf';
-  return false;
 }
 
 /** Server-authoritative history rows for a finished online match (clients can no longer self-report online games). */
