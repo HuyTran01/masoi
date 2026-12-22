@@ -86,7 +86,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     ? { onClick: onReopenGMAnnouncement, clickLabel: t.briefing, clickTestId: 'reopen-gm-announcement-btn' }
     : {};
 
-  if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{h.hunterWait}</HudBoard>;
+  if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.hunterWait}</HudBoard>;
 
   if (phase === 'day_discussion') {
     const summary = (
@@ -97,7 +97,9 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     return (
       <>
         <HudBoard phaseName={phaseName} {...reopen} sub={!propName && me.isAlive && !(isOnlineMode && isMyDayReady) && summary ? h.talk : undefined}>
-          {propName ? (
+          {offline ? (
+            h.offlineBoard
+          ) : propName ? (
             h.throwAt(propName)
           ) : !me.isAlive ? (
             h.dead
@@ -150,7 +152,9 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   return (
     <>
       <HudBoard phaseName={phaseName} {...reopen}>
-        {propName
+        {offline
+          ? h.offlineBoard
+          : propName
           ? h.throwAt(propName)
           : !me.isAlive
           ? h.deadShort

@@ -253,7 +253,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
       data-active-zone={zone}
     >
       {/* HUD text the tour is not describing is hidden, so the card never sits on half a sentence (tips can mount late). */}
-      <style>{`[data-testid="hud-tip"]${zone !== 'action-console' && clockCovered ? `, ${CLOCK_AND_BOARD}` : ''} { visibility: hidden !important; }`}</style>
+      <style>{`[data-testid="hud-tip"], [data-testid="player-nameplate"]${zone !== 'action-console' && clockCovered ? `, ${CLOCK_AND_BOARD}` : ''} { visibility: hidden !important; }`}</style>
       {/* Veil with one cut-out per thing being described (step one has two: clock and board) */}
       <div
         aria-hidden

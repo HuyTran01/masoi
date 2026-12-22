@@ -1,77 +1,89 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
 // Two real browsers in one Online room: does what one player does in 3D reach the other's screen?
 test('Online 3D sync: guest walking and throwing a prop is seen by the host', async ({ browser }) => {
-  test.setTimeout(240_000); // a full night includes +15s wolf pack step and 10s Night 1 start grace
-  const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await hostCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
-  const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await guestCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  test.setTimeout(600_000); // up to 3 rooms, each with a full night (+15s wolf pack step, 10s Night 1 start grace)
+  const contexts: BrowserContext[] = [];
+  const open = async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+    contexts.push(ctx);
+    return ctx.newPage();
+  };
+  const isDay = (p: Page) => p.getByTestId('day-discussion-console').isVisible().catch(() => false);
   try {
-    const host = await hostCtx.newPage();
-    const guest = await guestCtx.newPage();
-    await Promise.all([host.goto('/'), guest.goto('/')]);
+    let host!: Page;
+    let guest!: Page;
+    let guestId: string | null = null;
+    // Both humans must survive night 1 (one walks and throws, the other watches): a death means a new room.
+    let bothAlive = false;
+    for (let attempt = 1; attempt <= 3 && !bothAlive; attempt++) {
+      for (const ctx of contexts.splice(0)) await ctx.close();
+      host = await open();
+      guest = await open();
+      await Promise.all([host.goto('/'), guest.goto('/')]);
 
-    await host.getByTestId('title-play-online-btn').click();
-    const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
-    await guest.getByTestId('title-play-online-btn').click();
-    await guest.getByTestId('lobby-subtab-join').click();
-    await guest.getByTestId('lobby-join-code-input').fill(code);
-    await guest.getByTestId('lobby-join-submit-btn').click();
-    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
-    await expect(host.getByTestId('lobby-human-count')).toContainText('2');
-    const fill = host.getByTestId('lobby-fill-bots-btn');
-    if (await fill.isVisible()) await fill.click();
-    await host.getByTestId('lobby-start-online-btn').click();
-    for (const p of [host, guest]) {
-      await expect(p.getByTestId('role-card-modal')).toBeVisible({ timeout: 20_000 });
-      await p.getByTestId('role-card').click(); // the button shows once the card is turned
-      await p.getByTestId('role-card-enter-match-btn').click();
-    }
-
-    // Mic rules by phase and role: at night a living non-wolf has no mic at all (sleeping or on their own turn),
-    // a wolf keeps the private 'wolf' channel; by day nobody is locked. Night 1 can end within seconds, so decide from ONE
-    // page evaluation (separate awaits race with the phase change).
-    await expect(host.locator('[data-testid="night-blindfold-overlay"], [data-testid="active-night-role-console"], [data-testid="hud-mic-toggle-btn"]').first()).toBeAttached({ timeout: 15_000 });
-    const snap = await host.evaluate(() => {
-      const mic = document.querySelector('[data-testid="hud-mic-toggle-btn"]') as HTMLButtonElement | null;
-      return { night: /Đêm \d+/i.test(document.querySelector('[data-testid="moon-dial"]')?.getAttribute('aria-label') ?? ''), channel: mic?.dataset.voiceChannel, disabled: mic?.disabled, hasMic: !!mic };
-    });
-    if (snap.night && snap.hasMic) expect(snap.channel).toBe('wolf');
-    if (!snap.night && snap.hasMic) expect(snap.disabled).toBe(false);
-
-    // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
-    const guestId = await guest.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
-    expect(guestId).toBeTruthy();
-    const isDay = (p: Page) => p.getByTestId('day-discussion-console').isVisible().catch(() => false);
-    const clickers = [
-      'auto-gm-next-step-btn',
-      'blindfold-skip-step-btn',
-      'blindfold-next-step-btn',
-      'skip-skill-cutscene-btn',
-      'gm-announcement-continue-btn',
-      'night-death-continue-btn',
-    ];
-    for (let i = 0; i < 220 && !((await isDay(guest)) && (await isDay(host))); i++) {
+      await host.getByTestId('title-play-online-btn').click();
+      const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+      await guest.getByTestId('title-play-online-btn').click();
+      await guest.getByTestId('lobby-subtab-join').click();
+      await guest.getByTestId('lobby-join-code-input').fill(code);
+      await guest.getByTestId('lobby-join-submit-btn').click();
+      await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+      await expect(host.getByTestId('lobby-human-count')).toContainText('2');
+      const fill = host.getByTestId('lobby-fill-bots-btn');
+      if (await fill.isVisible()) await fill.click();
+      await host.getByTestId('lobby-start-online-btn').click();
       for (const p of [host, guest]) {
-        for (const id of clickers) {
-          const b = p.getByTestId(id);
-          if (await b.isVisible().catch(() => false)) await b.click({ timeout: 500 }).catch(() => {});
-        }
+        await expect(p.getByTestId('role-card-modal')).toBeVisible({ timeout: 20_000 });
+        await p.getByTestId('role-card').click(); // the button shows once the card is turned
+        await p.getByTestId('role-card-enter-match-btn').click();
       }
-      await host.waitForTimeout(600);
+
+      // Mic rules by phase and role: at night a living non-wolf has no mic at all (sleeping or on their own turn),
+      // a wolf keeps the private 'wolf' channel; by day nobody is locked. Night 1 can end within seconds, so decide from ONE
+      // page evaluation (separate awaits race with the phase change).
+      await expect(host.locator('[data-testid="night-blindfold-overlay"], [data-testid="active-night-role-console"], [data-testid="hud-mic-toggle-btn"]').first()).toBeAttached({ timeout: 15_000 });
+      const snap = await host.evaluate(() => {
+        const mic = document.querySelector('[data-testid="hud-mic-toggle-btn"]') as HTMLButtonElement | null;
+        return { night: /Đêm \d+/i.test(document.querySelector('[data-testid="moon-dial"]')?.getAttribute('aria-label') ?? ''), channel: mic?.dataset.voiceChannel, disabled: mic?.disabled, hasMic: !!mic };
+      });
+      if (snap.night && snap.hasMic) expect(snap.channel).toBe('wolf');
+      if (!snap.night && snap.hasMic) expect(snap.disabled).toBe(false);
+
+      // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
+      guestId = await guest.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
+      expect(guestId).toBeTruthy();
+      const clickers = [
+        'auto-gm-next-step-btn',
+        'blindfold-skip-step-btn',
+        'blindfold-next-step-btn',
+        'skip-skill-cutscene-btn',
+        'gm-announcement-continue-btn',
+        'night-death-continue-btn',
+      ];
+      for (let i = 0; i < 220 && !((await isDay(guest)) && (await isDay(host))); i++) {
+        for (const p of [host, guest]) {
+          for (const id of clickers) {
+            const b = p.getByTestId(id);
+            if (await b.isVisible().catch(() => false)) await b.click({ timeout: 500 }).catch(() => {});
+          }
+        }
+        await host.waitForTimeout(600);
+      }
+      if (!(await isDay(guest))) {
+        const dump = async (p: Page) =>
+          (await p.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 700);
+        console.log('HOST:', await dump(host));
+        console.log('GUEST:', await dump(guest));
+        const ids = async (p: Page) =>
+          p.evaluate(() => [...document.querySelectorAll('[data-testid]')].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getAttribute('data-testid')).join(','));
+        console.log('HOST TESTIDS:', (await ids(host)).slice(0, 900));
+      }
+      expect(await isDay(guest), 'night 1 never reached day').toBe(true);
+      bothAlive = (await host.locator('[data-ghost]').count()) + (await guest.locator('[data-ghost]').count()) === 0;
     }
-    if (!(await isDay(guest))) {
-      const dump = async (p: Page) =>
-        (await p.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 700);
-      console.log('HOST:', await dump(host));
-      console.log('GUEST:', await dump(guest));
-      const ids = async (p: Page) =>
-        p.evaluate(() => [...document.querySelectorAll('[data-testid]')].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getAttribute('data-testid')).join(','));
-      console.log('HOST TESTIDS:', (await ids(host)).slice(0, 900));
-    }
-    test.skip(!(await isDay(guest)), 'could not reach day; rerun');
-    test.skip((await guest.locator('[data-ghost]').count()) > 0, 'the guest (who walks and throws) died on night 1; rerun');
+    test.skip(!bothAlive, 'a human died on night 1 in 3 rooms in a row');
 
     // Dismiss any late dawn modal so keyboard reaches the 3D canvas (never press blind Escape, which opens Pause).
     for (const p of [host, guest]) {
@@ -125,13 +137,13 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     expect(dpadMoved, `host saw mobile D-pad move ${dpadMoved.toFixed(1)}px`).toBeGreaterThan(6);
     await guest.setViewportSize({ width: 1280, height: 800 });
 
-    // 2) Prop: guest arms a tomato and throws it at a living bot (the host may be dead); host must see a reaction badge.
+    // 2) Prop: guest arms a tomato and throws it at the host; host must see a reaction badge.
     await guest.getByTestId('toggle-props-popover-btn').click();
     await guest.getByTestId('prop-btn-tomato').click();
-    await guest.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first().click();
+    const hostId = await host.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
+    await guest.getByTestId(`dock-player-${hostId}`).click();
     await expect(host.getByTestId('character-prop-reaction').first()).toBeVisible({ timeout: 8_000 });
   } finally {
-    await hostCtx.close();
-    await guestCtx.close();
+    for (const ctx of contexts) await ctx.close();
   }
 });

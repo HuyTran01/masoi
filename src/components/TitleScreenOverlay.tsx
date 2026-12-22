@@ -230,10 +230,12 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // A new Solo match (or the tour) overwrites the unfinished one, so ask first.
   const [askNewMatch, setAskNewMatch] = useState<(() => void) | null>(null);
+  const askedAt = useRef(0);
   const startOver = (start: () => void) => () => {
     if (!resumeBanner) return start();
     sound.playCardFlip();
     setSettingsOpen(false);
+    askedAt.current = performance.now();
     setAskNewMatch(() => start);
   };
   const playBots = startOver(onStartAIPractice);
@@ -353,6 +355,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 variant="danger"
                 data-testid="new-match-start-btn"
                 onClick={() => {
+                  // "New match" appears where the finger just was: ignore the second half of a double tap.
+                  if (performance.now() - askedAt.current < 400) return;
                   setAskNewMatch(null);
                   askNewMatch();
                 }}

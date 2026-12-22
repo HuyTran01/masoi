@@ -6780,6 +6780,7 @@ export default function App() {
       {/* ANTI-CHEAT NIGHT BLINDFOLD OVERLAY — PITCH DARK EXCEPT THE GLOWING CAMPFIRE IN THE CENTER */}
       {isNightBlindfolded && (
         <NightBlindfold
+          offline={netDown}
           lang={lang}
           t={t}
           round={round}

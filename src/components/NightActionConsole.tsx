@@ -188,7 +188,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
 
   // Not this seat's turn (only reachable behind the pause sheet or a film): the same line every sleeper reads.
   if (!isPlayerAwakeAtNight) {
-    return <HudBoard phaseName={phaseName}>{h.asleep(shortRole(currentNightStep, lang))}</HudBoard>;
+    return <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.asleep(shortRole(currentNightStep, lang))}</HudBoard>;
   }
 
   const lovers = key === 'cupid' ? (cupidLovers || []).filter(Boolean) : [];
@@ -267,7 +267,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   return (
     <>
       <HudBoard phaseName={phaseName} data-testid={confirmed || timerSeconds === 0 ? 'role-console-timeout-cue' : undefined}>
-        {board}
+        {offline ? h.offlineBoard : board}
       </HudBoard>
 
       {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} />}

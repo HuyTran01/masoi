@@ -30,6 +30,7 @@ interface NightBlindfoldProps {
   onToggleNotebook: () => void;
   /** The role card is open on top: keep the dark, drop the board and buttons behind it. */
   covered?: boolean;
+  offline?: boolean;
 }
 
 /**
@@ -54,6 +55,7 @@ export function NightBlindfold({
   onOpenChat,
   onToggleNotebook,
   covered = false,
+  offline = false,
 }: NightBlindfoldProps) {
   const h = HUD[lang];
   const { kind } = useHud();
@@ -72,7 +74,7 @@ export function NightBlindfold({
             'radial-gradient(circle at 50% 52%, transparent 0%, color-mix(in srgb, var(--color-indigo-950) 30%, transparent) 30%, color-mix(in srgb, var(--color-indigo-950) 88%, transparent) 72%, var(--color-indigo-950) 100%)',
         }}
       />
-      {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{h.asleep(role)}</HudBoard>}
+      {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{offline ? h.offlineBoard : h.asleep(role)}</HudBoard>}
 
       <div
         hidden={covered}

@@ -247,7 +247,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
     const smallCount = compact || prints.w < 100; // 20-seat prints are narrow on desktop too
-    // Inside the print's top-right corner; shrinks where the portrait leaves no room beside the face.
+    // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const countSize =
       baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
@@ -277,7 +277,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         disabled={v.disabled}
         dimmed={v.dimmed}
         badge={v.badge}
-        badgeLeft={print && v.count > 0}
         strip={v.strip}
         // Ghost, voting: the role mark sits beside the portrait so prints keep their height.
         side={print && !me.isAlive ? <RoleEmblem roleId={p.roleId} className="w-4 h-4" /> : null}
@@ -323,8 +322,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             data-testid={`vote-count-${p.id}`}
             aria-label={h.votes(v.count, v.voters.map((x) => x.name).join(', '))}
             onClick={() => setTallyOpen(true)}
-            // 44px target, the printed disc stays in the corner: it never reaches the neighbour's seat number
-            className="absolute right-0.5 top-0.5 z-10 flex h-11 w-11 !min-h-[44px] items-start justify-end cursor-pointer"
+            // 44px target ending at the chin line: the disc stays off the name, the vote seals and the neighbour's number
+            className="absolute right-0.5 z-10 flex h-11 w-11 !min-h-[44px] items-end justify-end cursor-pointer"
+            style={{ top: spec.face - 44 }}
           >
             <span
               className="grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"

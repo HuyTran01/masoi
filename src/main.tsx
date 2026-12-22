@@ -40,8 +40,8 @@ class RootErrorBoundary extends React.Component<
         <div
           style={{
             minHeight: '100vh',
-            backgroundColor: '#070a14',
-            color: '#f8fafc',
+            backgroundColor: 'var(--bg)',
+            color: 'var(--fg)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -52,17 +52,17 @@ class RootErrorBoundary extends React.Component<
           <div
             style={{
               maxWidth: '420px',
-              backgroundColor: '#0b101e',
-              border: '2px solid #f59e0b',
+              backgroundColor: 'var(--surface)',
+              border: '2px solid var(--accent)',
               borderRadius: '20px',
               padding: '24px',
               textAlign: 'center',
             }}
           >
-            <h2 style={{ color: '#fbbf24', margin: '0 0 8px', fontSize: '18px' }}>
+            <h2 style={{ color: 'var(--accent)', margin: '0 0 8px', fontSize: '18px' }}>
               {text.title}
             </h2>
-            <p style={{ color: '#cbd5e1', fontSize: '13px', marginBottom: '16px' }}>
+            <p style={{ color: 'var(--fg-muted)', fontSize: '13px', marginBottom: '16px' }}>
               {text.body}
             </p>
             <button
@@ -77,8 +77,8 @@ class RootErrorBoundary extends React.Component<
                 window.location.reload();
               }}
               style={{
-                backgroundColor: '#f59e0b',
-                color: '#020617',
+                backgroundColor: 'var(--accent)',
+                color: 'var(--bg)',
                 fontWeight: 800,
                 border: 'none',
                 borderRadius: '12px',
