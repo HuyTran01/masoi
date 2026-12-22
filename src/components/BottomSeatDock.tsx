@@ -241,7 +241,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tile = (p: Player, idx: number, print: boolean) => {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
-    const countSize = compact ? (v.leading ? 32 : 26) : v.leading ? 42 : 34;
+    const countSize = compact ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const slots = sealSlots(v.voters.length, kind, prints.w - 2 - (v.voters.some((x) => x.id === mayorId) ? 9 : 0));
     // Own seal always first.
     const ordered = [...v.voters].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
@@ -314,7 +314,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             onClick={() => setTallyOpen(true)}
             // 44px target; the printed circle keeps the art-bible size and hangs off the corner.
             className="absolute z-10 flex h-11 w-11 !min-h-[44px] items-start justify-end cursor-pointer"
-            style={{ right: compact ? -5 : -9, top: compact ? -5 : -9 }}
+            // never further out than the gap, or it lands on the neighbour's seat number
+            style={{ right: -Math.min(compact ? 5 : 9, prints.gap - 2), top: compact ? -5 : -9 }}
           >
             <span
               className="grid place-items-center rounded-full border-[3px] border-hoe bg-ink text-ivory font-title tabular-nums leading-none"

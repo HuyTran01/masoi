@@ -73,7 +73,10 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
   const note = 'ui-panel grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
-  const tip = (id: 'day' | 'vote' | 'ghost') => <HudTip key={id} id={id} lang={lang} className="[grid-area:extra] justify-self-center" />;
+  // While voting the top of the screen holds the prints, so the tip goes above the buttons.
+  const tip = (id: 'day' | 'vote' | 'ghost') => (
+    <HudTip key={id} id={id} lang={lang} className={phase === 'day_voting' ? '[grid-area:extra] justify-self-center' : undefined} />
+  );
   const reopen = onReopenGMAnnouncement
     ? { onClick: onReopenGMAnnouncement, clickLabel: t.briefing, clickTestId: 'reopen-gm-announcement-btn' }
     : {};

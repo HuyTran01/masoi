@@ -168,7 +168,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
             <span data-testid="ghost-live-action-readout" className="text-accent"> {readout}</span>
           )}
         </HudBoard>
-        <HudTip key="ghost" id="ghost" lang={lang} className="[grid-area:extra] justify-self-center" />
+        <HudTip key="ghost" id="ghost" lang={lang} />
         <div className={actionArea}>
           {canAdvanceBotStep ? (
             <Button data-testid="auto-gm-next-step-btn" onClick={onSkipStepFast || onAdvanceBotStep} className="flex-1">
@@ -266,7 +266,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         {board}
       </HudBoard>
 
-      {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} className="[grid-area:extra] justify-self-center" />}
+      {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} />}
 
       {picks.length > 0 && (
         <span data-testid="role-console-wolf-pack-picks" className="sr-only">

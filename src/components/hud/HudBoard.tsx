@@ -77,9 +77,13 @@ const store = (key: string, value: string) => {
 
 export type TipId = 'night' | 'day' | 'vote' | 'ghost' | 'sleep';
 
-/** One sentence for a first-time player, once per situation, can be turned off. Mount with `key={id}`. */
-export function HudTip({ id, lang, className = '' }: { id: TipId; lang: Language; className?: string }) {
+/**
+ * One sentence for a first-time player, once per situation, can be turned off. Mount with `key={id}`.
+ * Sits under the board (sky), or wherever `className` puts it when the top of the screen is busy (voting).
+ */
+export function HudTip({ id, lang, className }: { id: TipId; lang: Language; className?: string }) {
   const h = HUD[lang];
+  const { kind } = useHud();
   const [show, setShow] = useState(() => {
     try {
       return localStorage.getItem(OFF) !== '1' && !readSeen().includes(id);
@@ -92,9 +96,10 @@ export function HudTip({ id, lang, className = '' }: { id: TipId; lang: Language
     if (!seen.includes(id)) store(SEEN, JSON.stringify([...seen, id]));
   }, [id]);
   if (!show) return null;
+  const underBoard = kind === 'S' ? 'fixed z-20 left-2 top-[4.5rem]' : `fixed z-20 left-1/2 -translate-x-1/2 ${kind === 'P' ? 'top-[11rem]' : 'top-[11.75rem]'}`;
   const text = { night: h.tipNight, day: h.tipDay, vote: h.tipVote, ghost: h.tipGhost, sleep: h.tipSleep }[id];
   return (
-    <div role="status" data-testid="hud-tip" className={`ui-panel pointer-events-auto flex items-center gap-2 max-w-[360px] px-3 py-1 text-body leading-snug ${className}`}>
+    <div role="status" data-testid="hud-tip" className={`ui-panel pointer-events-auto flex items-center gap-2 w-max max-w-[min(360px,calc(100vw-16px))] px-3 py-1 text-body leading-snug ${className ?? underBoard}`}>
       <span className="min-w-0 flex-1">{text}</span>
       <span className="flex shrink-0 flex-col">
         <button type="button" onClick={() => setShow(false)} className="ui-link !min-h-[44px] px-1 font-bold cursor-pointer">
