@@ -19,6 +19,7 @@ interface VirtualCardPlayerViewProps {
 const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(16rem,100dvh-9rem)]`;
 // Short landscape: the face lies down (art left, words right). The face-down back keeps 3:5 inside a slot
 // of the same width, so the buttons beside it never move.
+// ponytail: styles RoleCardFace's children from outside; give it a `lying` prop if that markup changes.
 const CARD_SLOT = 'flex justify-center shrink-0 [@media(max-height:500px)_and_(min-width:560px)]:w-[25rem]';
 const CARD_LYING = [
   '[@media(max-height:500px)_and_(min-width:560px)]:!aspect-auto [@media(max-height:500px)_and_(min-width:560px)]:w-full [@media(max-height:500px)_and_(min-width:560px)]:!h-[clamp(13rem,100dvh-8.5rem,20rem)]',
