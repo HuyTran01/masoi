@@ -63,7 +63,17 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         <IdCard className="w-6 h-6 shrink-0" strokeWidth={2.5} aria-hidden />
         {wide && <span aria-hidden>{h.myCard}</span>}
       </IconButton>
-      {onOpenRoleList && roleKindCount > 0 && (
+      {!(onOpenRoleList && roleKindCount > 0) ? (
+        // No role list to open (deck unknown): the alive count must still show.
+        <span
+          role="img"
+          aria-label={h.aliveOf(aliveTotal, totalPlayers)}
+          data-testid="hud-survivor-counter"
+          className={`ui-panel grid place-items-center tabular-nums font-bold ${wide ? 'h-12 px-3 text-body' : 'w-11 h-11 text-[12px]'}`}
+        >
+          {aliveTotal}/{totalPlayers}
+        </span>
+      ) : (
         <IconButton
           label={`${t.rolesInPlay} · ${h.aliveOf(aliveTotal, totalPlayers)}`}
           data-testid="hud-role-list-btn"
