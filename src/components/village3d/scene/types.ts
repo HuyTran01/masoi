@@ -27,8 +27,6 @@ export interface WerewolfVillage3DProps {
   votes?: VoteRecord[];
   activeSpeakers: string[];
   revealAllRoles?: boolean;
-  /** Online: the night skill film must not be audible on the actor's device. */
-  muteSkillSfx?: boolean;
   cameraPreset: CameraViewPreset;
   activePropTool?: PropType | null;
   fpvLookTurnRate?: number;
