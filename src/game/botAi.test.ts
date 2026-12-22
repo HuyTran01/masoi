@@ -988,8 +988,12 @@ test('online: a bot leading the lynch vote defends itself once, then its voters 
   assert.ok(m().players.find((p) => p.id === def)!.isBot && dcall!.view.defend!.votes >= 2 && voters.length >= 1);
   assert.ok(!dcall!.view.defend!.by.includes(def));
   assert.ok(dcall!.view.chat.every((x) => !/secret role|bí mật của bạn/.test(x.text)));
+  // Stubborn voters sit a reconsideration out at random; with few voters that could leave none to check.
+  const random = Math.random;
+  Math.random = () => 0.9;
   dcall!.resolve({ kind: 'chat', vi: 'Mình là dân thật, đêm qua mình ngồi im thôi mà.', en: 'I am a villager, I just stayed quiet.' });
   await settle();
+  Math.random = random;
   assert.ok(mgr.getRoom('AI-DEFEND')!.chatMessages.some((x) => x.senderId === def && x.text.includes('dân thật')));
   const again = ai.pending.filter((p) => p.view.kind === 'vote' && p.view.revote);
   assert.ok(again.length >= 1 && again.length <= 3 && again.every((p) => voters.includes(p.view.self.id) && p.view.revote!.current === m().dayVotes.find((v) => v.voterId === p.view.self.id)!.targetId));
