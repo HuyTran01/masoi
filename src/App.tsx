@@ -6232,6 +6232,8 @@ export default function App() {
           showServerLimitNotice(evt.message);
         }
         if (isOnlineSessionActive) {
+          // a failed action is followed by the server's last view: the local pick must not outlive it
+          pendingNightPickUntilRef.current = 0;
           setEventBanner(`⚠️ ${evt.message}`);
         }
       }
