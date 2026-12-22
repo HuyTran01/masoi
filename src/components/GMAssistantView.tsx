@@ -210,6 +210,12 @@ interface GMStoredGame {
   nightActions: NightActions;
   undoStack: GMUndoSnapshot[];
   gameResult: { isOver: boolean; winner: string | null; reason: string; mvp?: string } | null;
+  // Optional: games stored by an older build do not have them.
+  nightStep?: number;
+  wolfPupFrenzy?: boolean;
+  elderSealActive?: boolean;
+  lastNightSummary?: string[];
+  lastNightResult?: NightResult | null;
 }
 
 function loadStoredGMGame(code: string): GMStoredGame | null {
@@ -288,10 +294,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [isGameStarted, setIsGameStarted] = useState<boolean>(stored?.isGameStarted ?? false);
   const [roundNumber, setRoundNumber] = useState<number>(stored?.roundNumber ?? 1);
   const [currentPhase, setCurrentPhase] = useState<'night' | 'day'>(stored?.currentPhase ?? 'night');
-  const [nightStep, setNightStep] = useState<number>(0);
+  const [nightStep, setNightStep] = useState<number>(stored?.nightStep ?? 0);
   const [players, setPlayers] = useState<Player[]>(stored?.players ?? []);
-  const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(false);
-  const [elderSealActive, setElderSealActive] = useState<boolean>(false);
+  const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(stored?.wolfPupFrenzy ?? false);
+  const [elderSealActive, setElderSealActive] = useState<boolean>(stored?.elderSealActive ?? false);
   const defaultCalloutHint =
     lang === 'vi'
       ? 'Bấm các nút Âm Hiệu bên dưới để phát tiếng Sói Hú, Phù Thủy Ma Mị hoặc Thợ Săn "Tao có súng đó nha!"'
@@ -517,8 +523,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [selectedLynchTargetId, setSelectedLynchTargetId] = useState<string>('');
 
-  const [lastNightSummary, setLastNightSummary] = useState<string[]>([]);
-  const [lastNightResult, setLastNightResult] = useState<NightResult | null>(null);
+  const [lastNightSummary, setLastNightSummary] = useState<string[]>(stored?.lastNightSummary ?? []);
+  const [lastNightResult, setLastNightResult] = useState<NightResult | null>(stored?.lastNightResult ?? null);
   const [showSecretGMLog, setShowSecretGMLog] = useState<boolean>(false);
   useEffect(() => {
     const key = GM_GAME_KEY(roomId.trim().toUpperCase());
@@ -526,7 +532,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (isGameStarted) {
         sessionStorage.setItem(
           key,
-          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult })
+          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult })
         );
       } else {
         sessionStorage.removeItem(key);
@@ -534,7 +540,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult]);
+  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult]);
 
   const triggerRoleVoice = (roleId: RoleId) => {
     const info = sound.playRoleCallout(roleId, lang);
