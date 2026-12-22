@@ -180,8 +180,8 @@ export const HA_LONG_JUNK_ROUTES: ReadonlyArray<{
   phase: number;
   scale: number;
 }> = [
-  // North open central bay channel (clearly separated from Hòn Trống Mái & both white cruises!)
-  { cx: 1.5, cz: -49.5, rx: 13.5, rz: 4.0, speed: 0.08, phase: 0.4, scale: 1.12 },
+  // North-west bay channel, west of the moon notch (clear of Hòn Trống Mái & both white cruises)
+  { cx: -12.0, cz: -48.0, rx: 7.0, rz: 3.0, speed: 0.08, phase: 0.4, scale: 1.12 },
   // East open sea channel (clearly separated from karst (33.5, 4.5) & NE cruise (52, -40)!)
   { cx: 51.0, cz: -10.0, rx: 4.5, rz: 10.5, speed: -0.072, phase: 1.9, scale: 1.04 },
   // South-East open bay channel (clearly separated from sandbar (0, 28), Ti Tốp (-28, 34) & lookouts!)
@@ -413,8 +413,21 @@ export function sampleHoiAnWalkHeight(x: number, z: number, currentY?: number): 
 // UNIFIED HELPERS: EXPANDED WALK RADIUS, WATER SURFACE QUERY & TERRAIN DISPATCH
 // ============================================================================
 
+/** Sân Đình: flat courtyard with one lotus pond (art bible 1.6). */
+export const SAN_DINH_POND = { x: 7, z: -16.5, rx: 3.25, rz: 1.8 };
+export const SAN_DINH_WATER_Y = -0.25;
+export const SAN_DINH_POND_BED_Y = -0.9;
+const sanDinhPondDist = (x: number, z: number) =>
+  Math.hypot((x - SAN_DINH_POND.x) / SAN_DINH_POND.rx, (z - SAN_DINH_POND.z) / SAN_DINH_POND.rz);
+export const isInSanDinhPond = (x: number, z: number) => sanDinhPondDist(x, z) < 1;
+export function sampleSanDinhTerrain(x: number, z: number): number {
+  const d = sanDinhPondDist(x, z);
+  return d >= 1 ? 0 : SAN_DINH_POND_BED_Y * Math.min(1, (1 - d) / 0.3);
+}
+
 export function isVietnameseMapBiome(biome: AgrouMapBiome): boolean {
   return (
+    biome === 'san_dinh' ||
     biome === 'cau_vang' ||
     biome === 'ha_long' ||
     biome === 'son_doong' ||
@@ -426,6 +439,7 @@ export function isVietnameseMapBiome(biome: AgrouMapBiome): boolean {
  * Significantly expanded playable exploration radius across ALL 7 maps!
  */
 export function getBiomeMaxWalkRadius(biome: AgrouMapBiome): number {
+  if (biome === 'san_dinh') return 32.0;
   if (biome === 'cau_vang') return 42.0;
   if (biome === 'ha_long') return 48.0;
   if (biome === 'son_doong') return 35.5;
@@ -445,6 +459,7 @@ export function sampleWaterSurfaceY(
   biome: AgrouMapBiome,
   autumnRiverCenterZ?: number
 ): number | null {
+  if (biome === 'san_dinh') return isInSanDinhPond(x, z) ? SAN_DINH_WATER_Y : null;
   if (biome === 'ha_long') {
     const bedY = sampleHaLongBaseTerrain(x, z);
     return bedY < HA_LONG_WATER_Y + 0.05 ? HA_LONG_WATER_Y : null;
@@ -478,6 +493,7 @@ export function sampleVietnameseWalkHeight(
   biome: AgrouMapBiome,
   currentY?: number
 ): number {
+  if (biome === 'san_dinh') return sampleSanDinhTerrain(x, z);
   if (biome === 'cau_vang') return sampleCauVangWalkHeight(x, z, currentY);
   if (biome === 'ha_long') return sampleHaLongWalkHeight(x, z);
   if (biome === 'son_doong') return sampleSonDoongTerrain(x, z);
@@ -486,6 +502,7 @@ export function sampleVietnameseWalkHeight(
 }
 
 export function sampleVietnameseBaseTerrain(x: number, z: number, biome: AgrouMapBiome): number {
+  if (biome === 'san_dinh') return sampleSanDinhTerrain(x, z);
   if (biome === 'cau_vang') return sampleCauVangBaseTerrain(x, z);
   if (biome === 'ha_long') return sampleHaLongBaseTerrain(x, z);
   if (biome === 'son_doong') return sampleSonDoongTerrain(x, z);
@@ -496,6 +513,18 @@ export function sampleVietnameseBaseTerrain(x: number, z: number, biome: AgrouMa
 // ============================================================================
 // DETERMINISTIC 3D HEIGHT-AWARE OBSTACLE BUILDERS FOR EACH VIETNAMESE MAP
 // ============================================================================
+
+export function buildSanDinhObstacles(): EnvObstacle[] {
+  const obs: EnvObstacle[] = [
+    { kind: 'obb', x: -9, z: -24, hx: 7.5, hz: 4.5, rotY: 0.36, baseY: -0.5, topY: 8.2 },
+    { kind: 'circle', x: -12.2, z: -14, r: 1.3, baseY: -0.5, topY: 7 },
+    { kind: 'circle', x: 14.2, z: -8.5, r: 1.15, baseY: -0.5, topY: 0.75 },
+    { kind: 'circle', x: 18.5, z: 8, r: 1.6, baseY: -0.5, topY: 3.2 },
+    { kind: 'circle', x: -9.6, z: -16.4, r: 0.28, baseY: -0.5, topY: 1.6 },
+    { kind: 'circle', x: -2.6, z: -18, r: 0.28, baseY: -0.5, topY: 1.6 },
+  ];
+  return obs; // the bamboo ring sits past the 32m walk radius, so it needs no collider
+}
 
 export function buildCauVangObstacles(): EnvObstacle[] {
   const obs: EnvObstacle[] = [];
@@ -786,7 +815,9 @@ export function buildHoiAnObstacles(): EnvObstacle[] {
   obs.push({ kind: 'obb', x: 13.5, z: 26.8, hx: 7.4, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
   // North bank shophouses across the Hoài River (z = -31.0 -> spacious 9.5m north riverside promenade!)
   obs.push({ kind: 'obb', x: -14.5, z: -31.2, hx: 10.5, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
-  obs.push({ kind: 'obb', x: 12.5, z: -31.2, hx: 11.5, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
+  // East row: one storey inside the moon notch, two storeys beyond it.
+  obs.push({ kind: 'obb', x: 5.65, z: -31.2, hx: 4.65, hz: 3.2, rotY: 0, baseY: -0.5, topY: 3.0 });
+  obs.push({ kind: 'obb', x: 17.15, z: -31.2, hx: 6.85, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
 
   // 5. Jumpable Lantern Market Stalls, Tea Tables & Terracotta Bonsai Planters (topY = 0.72..0.98!)
   obs.push({ kind: 'obb', x: -14.8, z: 12.6, hx: 1.7, hz: 1.05, rotY: 0.5, baseY: -0.2, topY: 0.96 });

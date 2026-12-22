@@ -271,6 +271,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   // Update live voice transcript snippet when filteredActiveSpeakers change
   useEffect(() => {
+    // Online speakers are real people: show who talks, never a made-up sample line under their name.
+    if (onlineRoomCode) {
+      const speaker = players.find((p) => filteredActiveSpeakers.includes(p.id) || filteredActiveSpeakers.includes(p.name));
+      setLiveTranscript(speaker ? `🔊 ${speaker.name}` : isGhostChannel ? t.ghostChannelSilent : '');
+      return;
+    }
     if (isGhostChannel) {
       const deadOther =
         filteredActiveSpeakers
@@ -313,9 +319,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const handlePushToSpeak = () => {
     if (isQuickSpeechDisabled) return;
     sound.playCardFlip();
-    if (!isMicOn && !isConnecting) {
-      handleToggleMic();
-    }
     const pool = isGhostChannel ? vt.ghostQuickLines : vt.userQuickLines;
     const line = pool[quickLineIdx % pool.length];
     setQuickLineIdx((i) => i + 1);

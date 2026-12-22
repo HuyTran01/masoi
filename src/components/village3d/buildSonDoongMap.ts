@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   SON_DOONG_STEPPING_STONES,
   SON_DOONG_WATER_Y,
@@ -11,6 +12,80 @@ import type { VietnamMapHandle, VietnamMapSharedResources } from './buildCauVang
 function hash2(x: number, z: number): number {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
   return s - Math.floor(s);
+}
+
+/**
+ * Collapses the static meshes under `root` into one draw call per (material, shadow flags):
+ * geometry repeated >= 6 times becomes an InstancedMesh, the rest is merged. Add animated objects AFTER calling.
+ * ponytail: one batch spans the whole map (no frustum culling per part); split by zone if vertex cost shows up.
+ */
+export function mergeStatic(root: THREE.Object3D, trackGeo: <T extends THREE.BufferGeometry>(g: T) => T): void {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh)) meshes.push(o);
+  });
+  const bucket = <K>(map: Map<K, THREE.Mesh[]>, key: K, m: THREE.Mesh) => map.set(key, [...(map.get(key) ?? []), m]);
+  const flags = (m: THREE.Mesh) => `${(m.material as THREE.Material).uuid}|${m.castShadow}|${m.receiveShadow}`;
+  const local = (m: THREE.Mesh) => new THREE.Matrix4().multiplyMatrices(toRoot, m.matrixWorld);
+  const add = (out: THREE.Mesh, from: THREE.Mesh) => {
+    out.castShadow = from.castShadow;
+    out.receiveShadow = from.receiveShadow;
+    root.add(out);
+  };
+
+  const repeats = new Map<string, THREE.Mesh[]>();
+  for (const m of meshes) bucket(repeats, `${m.geometry.uuid}|${flags(m)}`, m);
+  const rest = new Map<string, THREE.Mesh[]>();
+  for (const list of repeats.values()) {
+    if (list.length < 6) {
+      for (const m of list) bucket(rest, flags(m), m);
+      continue;
+    }
+    const inst = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+    list.forEach((m, i) => inst.setMatrixAt(i, local(m)));
+    add(inst, list[0]);
+  }
+  for (const list of rest.values()) {
+    const parts = list.map((m) => {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const name of Object.keys(g.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      return g.applyMatrix4(local(m));
+    });
+    add(new THREE.Mesh(trackGeo(mergeGeometries(parts)), list[0].material), list[0]);
+    for (const p of parts) p.dispose();
+  }
+  for (const m of meshes) m.removeFromParent();
+}
+
+/** True if a sphere would cover the moon (34deg up toward -Z, 7deg radius) seen from the south seats/ring camera. */
+function blocksMoon(x: number, y: number, z: number, radius: number): boolean {
+  const el = THREE.MathUtils.degToRad(34);
+  const dir = new THREE.Vector3(0, Math.sin(el), -Math.cos(el));
+  return [[-4, 1.6, 0], [0, 1.6, 4], [4, 1.6, 0], [0, 4, 9], [0, 7, 12]].some(([ex, ey, ez]) => {
+    const p = new THREE.Vector3(x - ex, y - ey, z - ez);
+    const t = p.dot(dir);
+    return t > 0 && p.addScaledVector(dir, -t).length() < radius + t * Math.tan(THREE.MathUtils.degToRad(7));
+  });
+}
+
+/** Vertical damp streaks: the roughness map's green channel scales 0.7 down to 0.35. */
+function createWetStreakMap(): THREE.DataTexture {
+  const W = 64;
+  const data = new Uint8Array(W * 4).fill(255);
+  for (let x = 0; x < W; x++) if (hash2(x, 3.3) < 0.22) data[x * 4 + 1] = 128;
+  const tex = new THREE.DataTexture(data, W, 1);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -184,7 +259,7 @@ function buildExpeditionTent(
     new THREE.MeshStandardMaterial({
       color: fabricColor,
       emissive: fabricColor,
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.1,
       roughness: 0.72,
     })
   );
@@ -198,6 +273,7 @@ function buildExpeditionTent(
   dome.scale.set(1.0, 0.92, 1.22);
   dome.castShadow = true;
   tent.add(dome);
+  tent.userData.fabricMat = fabricMat;
 
   // Warm glowing unzipped vestibule door
   const door = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.68, 10, 0, Math.PI)), glowMat);
@@ -231,6 +307,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     softSunbeamTex,
     trackGeo,
     trackMat,
+    trackTex,
     isSoftwareGl,
   } = res;
   const group = new THREE.Group();
@@ -257,7 +334,8 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     new THREE.MeshStandardMaterial({
       color: 0xd8d0be,
       map: stoneTex,
-      roughness: 0.82,
+      roughness: 0.7,
+      roughnessMap: trackTex(createWetStreakMap()),
       metalness: 0.06,
       flatShading: true,
     })
@@ -287,7 +365,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     new THREE.MeshStandardMaterial({
       color: 0x5c3e26,
       map: woodGrainTex,
-      roughness: 0.92,
+      roughness: 0.75,
     })
   );
   const vineMat = trackMat(
@@ -329,7 +407,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     upperWall.position.set(wx * 0.93, 21.5 + (i % 2) * 2.0, wz * 0.93);
     upperWall.rotation.set(-0.22, ang + 0.4, 0.14);
     upperWall.scale.set(1.35, 1.42, 1.05);
-    group.add(upperWall);
+    if (!blocksMoon(upperWall.position.x, upperWall.position.y, upperWall.position.z, 10)) group.add(upperWall);
 
     // Overhanging vaulted limestone ceiling arches curving inward around the doline skylight!
     const archBlock = new THREE.Mesh(
@@ -341,7 +419,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     const az = Math.sin(ang) * archDist;
     // Leave dramatic jagged doline skylight hole directly above Doline 1 / Garden of Edam!
     const distDoline = Math.hypot(ax - 2.0, az + 22.5);
-    if (distDoline > 15.0) {
+    if (distDoline > 15.0 && !blocksMoon(ax, 27.5 + (i % 3) * 1.4, az, 10)) {
       archBlock.scale.set(1.45, 0.72, 1.25);
       archBlock.position.set(ax, 27.5 + (i % 3) * 1.4, az);
       group.add(archBlock);
@@ -361,17 +439,13 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   const dolineCenterX = 2.0;
   const dolineCenterZ = -22.5;
 
-  const dolineSunLight = new THREE.PointLight(0xfff4d2, 34.0, 78, 1.0);
+  const dolineSunLight = new THREE.PointLight(0xfff4d2, 30, 78, 1.0);
   dolineSunLight.position.set(dolineCenterX, 20.5, dolineCenterZ + 1.5);
   group.add(dolineSunLight);
 
-  const riverGlowLight = new THREE.PointLight(0x3ce6d4, 11.5, 48, 1.2);
+  const riverGlowLight = new THREE.PointLight(0x3ce6d4, 8, 48, 1.2);
   riverGlowLight.position.set(0.0, 4.2, -13.5);
   if (res.quality !== 'low') group.add(riverGlowLight);
-
-  const campTentLight = new THREE.PointLight(0xffa73b, 8.5, 26, 1.35);
-  campTentLight.position.set(-17.8, 3.2, 10.6);
-  group.add(campTentLight);
 
   // Overhanging rim jungle & cascading liana vines ringing the jagged doline skylight edge!
   const vineGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.035, 16.0, 5));
@@ -388,9 +462,9 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
       seed: i + 88.2,
     });
     rimCrown.position.set(rx, ry, rz);
-    group.add(rimCrown);
+    if (!blocksMoon(rx, ry, rz, 3.4)) group.add(rimCrown);
 
-    if (i % 2 === 0) {
+    if (i % 2 === 0 && !blocksMoon(rx * 0.94, ry - 7.8, rz * 0.94, 2)) {
       const vine = new THREE.Mesh(vineGeo, vineMat);
       vine.position.set(rx * 0.94, ry - 7.8, rz * 0.94);
       vine.rotation.z = (hash2(i, 4.8) - 0.5) * 0.14;
@@ -409,7 +483,8 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     const rad = 8.0 + hash2(i, 2.3) * 26.5;
     const sx = Math.cos(ang) * rad;
     const sz = Math.sin(ang) * rad;
-    const inHole = Math.hypot(sx - dolineCenterX, sz - dolineCenterZ) < 12.6;
+    const inHole =
+      Math.hypot(sx - dolineCenterX, sz - dolineCenterZ) < 12.6 || blocksMoon(sx, 28, sz, 4);
     const sc = inHole ? 0.001 : 0.65 + hash2(i, 3.9) * 1.75;
     dummy.position.set(sx, inHole ? -50 : 26.2 + hash2(i, 5.1) * 4.5, sz);
     dummy.rotation.set(0, hash2(i, 6.2) * Math.PI * 2, 0);
@@ -579,8 +654,8 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   // Monumental central rainforest tree rising from the sunlit Garden of Edam mound at (2.2, -25.2)!
   const heroTreeY = sampleSonDoongTerrain(2.2, -25.2);
   const heroTree = res.foliage.createBroadleafTree({
-    height: 15.2,
-    canopyRadius: 6.2,
+    height: 11,
+    canopyRadius: 4.8,
     palette: 'sunlit',
     seed: 9.4,
   });
@@ -591,7 +666,7 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   const subTreeCoords: Array<[number, number, number]> = [
     [-4.2, -24.5, 9.5],
     [8.2, -24.0, 10.2],
-    [-1.5, -28.8, 11.4],
+    [-1.5, -28.8, 9],
     [5.8, -28.4, 9.2],
   ];
   for (let s = 0; s < subTreeCoords.length; s++) {
@@ -696,6 +771,14 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
   }));
   group.add(moteInst);
 
+  // Static scenery first; the sunbeam merges inside its own swaying group.
+  group.remove(sunbeamGroup, moteInst);
+  mergeStatic(group, trackGeo);
+  mergeStatic(sunbeamGroup, trackGeo);
+  group.add(sunbeamGroup, moteInst);
+  const tentFabricMats = new Set<THREE.MeshStandardMaterial>();
+  for (const tent of [tent1, tent2]) tentFabricMats.add(tent.userData.fabricMat);
+
   const update = ({ isDay, elapsed }: { isDay: boolean; elapsed: number; simDt: number }) => {
     caveWaterMat.uniforms.uTime.value = elapsed;
     caveWaterMat.uniforms.uShallowColor.value.setHex(isDay ? 0x22d6c4 : 0x106878);
@@ -703,18 +786,17 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
     caveWaterMat.uniforms.uSkyColor.value.setHex(isDay ? 0x76d6cc : 0x1d3b4c);
     caveWaterMat.uniforms.uFogColor.value.setHex(isDay ? 0x28403c : 0x0d171c);
 
-    sunbeamMat.color.setHex(isDay ? 0xfff6d4 : 0x7ab4ff);
+    sunbeamMat.color.setHex(isDay ? 0xfff6d4 : 0xa9bfe8);
     sunbeamMat.opacity = isDay
       ? 0.44 + Math.sin(elapsed * 0.45) * 0.05
       : 0.18 + Math.sin(elapsed * 0.45) * 0.03;
     sunbeamGroup.rotation.y = Math.sin(elapsed * 0.12) * 0.08;
 
-    dolineSunLight.color.setHex(isDay ? 0xfff4d2 : 0x6ea8e6);
-    dolineSunLight.intensity = isDay ? 28.0 : 12.0;
-    riverGlowLight.intensity = isDay ? 11.5 : 8.5;
-    campTentLight.intensity = isDay ? 7.0 : 12.5;
+    dolineSunLight.color.setHex(isDay ? 0xfff4d2 : 0xa9bfe8);
+    dolineSunLight.intensity = isDay ? 30 : 12;
 
-    campGlowMat.emissiveIntensity = isDay ? 1.15 : 2.65;
+    campGlowMat.emissiveIntensity = isDay ? 0.1 : 2.65;
+    for (const m of tentFabricMats) m.emissiveIntensity = isDay ? 0.1 : 0.8;
     moteMat.opacity = isDay ? 0.68 : 0.42;
 
     for (let i = 0; i < MOTE_COUNT; i++) {

@@ -1,3 +1,4 @@
+import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
 import {
   findAccountById,
@@ -50,7 +51,7 @@ export interface MatchHistoryRecord {
   ownerId: string;
   roomCode?: string;
   mode: 'ai_practice' | 'online' | 'gm';
-  biome: 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an';
+  biome: AgrouMapBiome;
   roleId: string;
   faction: 'villagers' | 'werewolves' | 'third_party';
   won: boolean;
@@ -90,7 +91,6 @@ export interface SocialOverviewPayload {
   friends: FriendWithPresence[];
   incomingRequests: FriendRequestRecord[];
   outgoingRequests: FriendRequestRecord[];
-  onlinePlayers?: PresenceRecord[];
   onlineFriendCount: number;
   totalOnlineCount: number;
 }
@@ -689,7 +689,6 @@ export async function getSocialOverview(
     friends,
     incomingRequests: incomingRequests.map(toPublicFriendRequest),
     outgoingRequests: outgoingRequests.map(toPublicFriendRequest),
-    onlinePlayers,
     onlineFriendCount,
     totalOnlineCount: onlinePlayers.length,
   };
@@ -811,16 +810,6 @@ export async function searchSocialPlayers(
   );
 }
 
-export async function getFriendUserIds(store: StateStore, userId: string): Promise<string[]> {
-  const friendships = await socialOf(store).friendsOf(userId);
-  const ids: string[] = [];
-  for (const f of friendships) {
-    if (!f.userIds.includes(userId)) continue;
-    ids.push(f.userIds[0] === userId ? f.userIds[1] : f.userIds[0]);
-  }
-  return ids;
-}
-
 export function buildMatchHistoryEntry(
   record: Omit<MatchHistoryRecord, 'id' | 'createdAt'> & { createdAt?: number }
 ): MatchHistoryRecord {
@@ -830,15 +819,7 @@ export function buildMatchHistoryEntry(
     ownerId: record.ownerId.slice(0, 80),
     roomCode: record.roomCode ? record.roomCode.slice(0, 16) : undefined,
     mode: record.mode === 'online' || record.mode === 'gm' ? record.mode : 'ai_practice',
-    biome:
-      record.biome === 'frostpeak' ||
-      record.biome === 'autumn' ||
-      record.biome === 'cau_vang' ||
-      record.biome === 'ha_long' ||
-      record.biome === 'son_doong' ||
-      record.biome === 'hoi_an'
-        ? record.biome
-        : 'forest',
+    biome: isValidMapBiome(record.biome) ? record.biome : 'san_dinh',
     roleId: String(record.roleId || 'villager').slice(0, 32),
     faction:
       record.faction === 'werewolves' || record.faction === 'third_party'

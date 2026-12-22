@@ -1,6 +1,7 @@
 import {
   generateBalancedRoster,
   assignPreferredRoleToDeck,
+  canPreferRole,
   resolveNightActions,
   tallyVotes,
   applyDayLynch,
@@ -209,7 +210,7 @@ export function buildQA1000TestSuite(): QATestCase[] {
           const wakeOrder = getNightCallOrder();
           const passed =
             deck.length === count &&
-            deck[0] === roleId &&
+            (canPreferRole(count, roleId) ? deck[0] === roleId : !deck.includes(roleId)) &&
             wolves >= 1 &&
             wolves < count &&
             wakeOrder.length >= 6;

@@ -1,6 +1,7 @@
 import { Language, NightSkillCutsceneKind, PropType, RoleId } from '../types/game';
 
 export type AudioBiome =
+  | 'san_dinh'
   | 'forest'
   | 'frostpeak'
   | 'autumn'

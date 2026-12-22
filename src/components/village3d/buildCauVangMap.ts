@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   CAU_VANG_BRIDGE,
   getCauVangBridgePoint,
@@ -34,6 +35,55 @@ export interface VietnamMapHandle {
 function hash2(x: number, z: number): number {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
   return s - Math.floor(s);
+}
+
+/**
+ * Bakes every static mesh under `root` into one mesh per material + shadow flags (draw-call budget).
+ * Subtrees listed in `skip` keep animating and are left alone.
+ * ponytail: merged meshes lose per-prop frustum culling; split by map sector if triangles ever matter.
+ */
+export function mergeStatic(
+  root: THREE.Object3D,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  skip: THREE.Object3D[] = []
+): void {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const buckets = new Map<string, THREE.Mesh[]>();
+  const visit = (o: THREE.Object3D) => {
+    if (skip.includes(o)) return;
+    const m = o as THREE.Mesh;
+    if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(m.material)) {
+      const key = `${m.material.uuid}:${m.castShadow}:${m.receiveShadow}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key)!.push(m);
+    }
+    o.children.forEach(visit);
+  };
+  root.children.forEach(visit);
+
+  for (const meshes of buckets.values()) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map((m) => {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      for (const name of Object.keys(g.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+      }
+      return g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toRoot, m.matrixWorld));
+    });
+    const merged = mergeGeometries(parts);
+    parts.forEach((g) => g.dispose());
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(trackGeo(merged), meshes[0].material);
+    mesh.castShadow = meshes[0].castShadow;
+    mesh.receiveShadow = meshes[0].receiveShadow;
+    meshes.forEach((m) => m.removeFromParent());
+    root.add(mesh);
+  }
 }
 
 /**
@@ -306,38 +356,33 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
 
   // Calibrated PBR materials
   const brushedGoldMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe6b438,
-      roughness: 0.24,
-      metalness: 0.82,
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd9a13a,
+      roughness: 0.32,
+      metalness: 0.55,
+      clearcoat: 0.5,
     })
   );
-  const brightGoldRailMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xfad45c,
-      roughness: 0.18,
-      metalness: 0.88,
-    })
-  );
+  const brightGoldRailMat = brushedGoldMat;
   const bridgePlankMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xc29258,
       map: hopeaPlankTex,
-      roughness: 0.82,
+      roughness: 0.72,
       metalness: 0.04,
     })
   );
   const handStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd8d3c8,
+      color: 0x8e8c80,
       map: weatheredHandStoneTex,
-      roughness: 0.86,
+      roughness: 0.92,
       metalness: 0.03,
     })
   );
   const handDarkStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xa6a296,
+      color: 0x737166,
       map: weatheredHandStoneTex,
       roughness: 0.92,
       metalness: 0.02,
@@ -356,7 +401,7 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     new THREE.MeshStandardMaterial({
       color: 0xb9b0a1,
       map: stoneTex,
-      roughness: 0.86,
+      roughness: 0.75,
       metalness: 0.04,
     })
   );
@@ -606,7 +651,7 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     new THREE.MeshStandardMaterial({
       color: 0xd9d2c4,
       map: stoneTex,
-      roughness: 0.88,
+      roughness: 0.75,
       metalness: 0.02,
     })
   );
@@ -764,14 +809,14 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     new THREE.MeshStandardMaterial({
       color: 0xe6d3ae,
       map: res.hoiAnPlasterTex,
-      roughness: 0.84,
+      roughness: 0.72,
     })
   );
   const marseilleRoofMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x9b3e26,
       map: res.yinYangRoofTex,
-      roughness: 0.76,
+      roughness: 0.72,
     })
   );
   const marseilleStation = buildMarseilleStation(
@@ -800,12 +845,12 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     [-34, -27, -9.5, 1.55],
     [-22, -31, -11.0, 1.45],
     [-10, -34, -12.5, 1.3],
-    [10, -34, -12.5, 1.35],
+    [10, -34, -16.0, 1.35], // sunk so the crown stays under the moon notch
     [22, -30, -10.5, 1.45],
     [32, -25, -8.5, 1.55],
     [38, -18, -7.2, 1.4],
     [-38, -14, -5.8, 1.4],
-    [0, -38, -14.0, 1.6],
+    [0, -38, -18.5, 1.6], // sunk so the crown stays under the moon notch
   ];
   for (let i = 0; i < cliffCanopySpots.length; i++) {
     const [cx, cz, cy, sc] = cliffCanopySpots[i];
@@ -835,6 +880,10 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     if (tz < -14.0 && Math.abs(tx) < 35 && dist < 58) continue;
     // Keep Marseille Station arrival footprint clear
     if (Math.hypot(tx + 16, tz - 40) < 14.5) continue;
+    // Moon notch: no trees (crown ~5 m wide) reaching azimuth 4..16 deg north of the bridge
+    const az = THREE.MathUtils.radToDeg(Math.atan2(tx, -tz));
+    const spread = THREE.MathUtils.radToDeg(Math.atan(7 / dist));
+    if (tz < -14.0 && az > 4 - spread && az < 16 + spread) continue;
     const ty = sampleCauVangBaseTerrain(tx, tz);
     const sc = 0.88 + hash2(i, 3.3) * 0.62;
     const tree =
@@ -868,8 +917,9 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
   const gondolaGoldMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe6aa2e, roughness: 0.32, metalness: 0.48 })
   );
-  const pA = new THREE.Vector3(-54, 15.5, -42);
-  const pB = new THREE.Vector3(56, 22.0, -38);
+  // East of the moon notch (azimuth > 16 deg wherever z < -14)
+  const pA = new THREE.Vector3(24, 15.5, -52);
+  const pB = new THREE.Vector3(62, 22.0, 4);
 
   for (const tp of [pA, pB]) {
     const tower = new THREE.Group();
@@ -904,8 +954,11 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     gondolas.push(cabin);
   }
 
+  mergeStatic(group, trackGeo, gondolas);
+  for (const cabin of gondolas) mergeStatic(cabin, trackGeo);
+
   const update = ({ isDay, elapsed }: { isDay: boolean; elapsed: number; simDt: number }) => {
-    lampGlowMat.emissiveIntensity = isDay ? 0.8 : 2.55;
+    lampGlowMat.emissiveIntensity = isDay ? 0.1 : 2.55;
     fountainWaterMat.uniforms.uTime.value = elapsed;
     fountainWaterMat.uniforms.uSkyColor.value.setHex(isDay ? 0xc2ecff : 0x263f62);
     fountainWaterMat.uniforms.uFogColor.value.setHex(isDay ? 0xdcebf4 : 0x16243a);

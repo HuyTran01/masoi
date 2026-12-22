@@ -25,7 +25,7 @@ export type SceneInputs = Omit<WerewolfVillage3DProps, 'lang' | 'graphicsQuality
 };
 
 function initialSceneState(input: SceneInputs) {
-  const { players, userPlayerId, phase, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
+  const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
@@ -36,6 +36,7 @@ function initialSceneState(input: SceneInputs) {
     players,
     userPlayerId,
     phase,
+    round,
     isTitleScreen,
     isPlayerAwakeAtNight,
     freeLook360,
@@ -92,8 +93,9 @@ function initialSceneState(input: SceneInputs) {
     hitstop: 0,
     // 360° Camera Orbit State (Lower cinematic Agrou angle!)
     azimuthAngle: 0,
-    polarAngle: 0.41,
-    cameraDist: 15.6,
+    polarAngle: 0.279,
+    cameraDist: 1, // zoom factor on the fitted ring distance
+    refitCamera: false,
     isDraggingOrbit: false,
     hasUserDraggedTitle: false,
     isPointerLocked: false,
@@ -106,7 +108,7 @@ function initialSceneState(input: SceneInputs) {
     resetDirectLookAnchor: true,
     // Open-World Roaming, Jump/Sprint/Crouch & Mouse Gaze Tracking
     userRoamX: 0,
-    userRoamZ: 5.65,
+    userRoamZ: 4,
     isUserRoaming: false,
     dashTargetPos: null as THREE.Vector3 | null,
     jumpQueued: false,
@@ -128,7 +130,7 @@ export type SceneState = ReturnType<typeof initialSceneState>;
 
 /** Mutable ref holding latest props so the 60Hz WebGL loop never tears down on React state changes. */
 export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLCanvasElement | null>) {
-  const { players, userPlayerId, phase, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
+  const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
@@ -160,6 +162,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
         : players,
       userPlayerId,
       phase: dbg?.phase ?? phase,
+      round,
       isTitleScreen: dbg ? false : isTitleScreen,
       isPlayerAwakeAtNight: dbg ? true : isPlayerAwakeAtNight,
       freeLook360,
@@ -230,8 +233,9 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     if (prevTitleScreen && !isTitleScreen) {
       stateRef.current.hasUserDraggedTitle = false;
       stateRef.current.azimuthAngle = 0;
-      stateRef.current.polarAngle = 0.41;
-      stateRef.current.cameraDist = 15.6;
+      stateRef.current.polarAngle = 0.36;
+      stateRef.current.cameraDist = 1;
+      stateRef.current.refitCamera = true;
     }
 
     if (deathCinematic && deathCinematic !== prevDeath) {
@@ -243,13 +247,16 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       stateRef.current.snapCameraImmediate = true;
       if (cameraPreset === 'overhead') {
         stateRef.current.polarAngle = 1.12;
-        stateRef.current.cameraDist = 18.2;
+        stateRef.current.cameraDist = 1;
+        stateRef.current.refitCamera = true;
       } else if (cameraPreset === 'dramatic') {
-        stateRef.current.polarAngle = 0.25;
-        stateRef.current.cameraDist = 12.2;
+        stateRef.current.polarAngle = 0.192;
+        stateRef.current.cameraDist = 1;
+        stateRef.current.refitCamera = true;
       } else if (cameraPreset === 'campfire' || cameraPreset === 'orbit') {
-        stateRef.current.polarAngle = 0.41;
-        stateRef.current.cameraDist = 15.6;
+        stateRef.current.polarAngle = 0.36;
+        stateRef.current.cameraDist = 1;
+        stateRef.current.refitCamera = true;
       }
     }
 
@@ -332,6 +339,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     players,
     userPlayerId,
     phase,
+    round,
     isTitleScreen,
     isPlayerAwakeAtNight,
     freeLook360,

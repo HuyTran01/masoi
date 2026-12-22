@@ -1,6 +1,8 @@
 import type { Frame, SeatSlot } from '../scene/types';
 import type { SeatMood } from './animateSeat';
 
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
 /** Wolf ears and eye colour, gated by what this viewer may know. */
 export function updateWolfMarkers(frame: Frame, slot: SeatSlot, { isAngryReacting, isHappyDancing }: SeatMood) {
   const { st, me, activeDeathCinematic } = frame;
@@ -29,15 +31,15 @@ export function updateWolfMarkers(frame: Frame, slot: SeatSlot, { isAngryReactin
       : 0x111827;
   seat.eyeLeftMat.color.setHex(eyeColorHex);
   seat.eyeRightMat.color.setHex(eyeColorHex);
+  seat.eyeLeftMat.visible = seat.eyeRightMat.visible = eyeColorHex !== 0x111827;
 
   return { isWolfRole, canSeeWolf };
 }
 
 /** Shield ring, lover heart and the selection halo under the feet. */
-export function updateSeatRings(frame: Frame, slot: SeatSlot, { isMayor, isWakingActor }: SeatMood) {
-  const { st, simDt, elapsedTotal, me, isNightBlindfolded, activeDeathCinematic, isVotingPhase, isDirectLook,
-    isDay } = frame;
-  const { i, seat, p, isMe } = slot;
+export function updateSeatRings(frame: Frame, slot: SeatSlot) {
+  const { st, simDt, elapsedTotal, me, isNightBlindfolded, activeDeathCinematic, isDirectLook, isDay } = frame;
+  const { seat, p, isMe } = slot;
 
   // STRICT ANTI-LEAK: Shield Ring ONLY visible to Bodyguard or at Game Over (never leaks to other players!)
   const canSeeShield = Boolean(
@@ -76,35 +78,34 @@ export function updateSeatRings(frame: Frame, slot: SeatSlot, { isMayor, isWakin
     (p.id === me?.id
       ? ['werewolf', 'wolf_pup', 'seer', 'hunter'].includes(me?.roleId ?? '')
       : myIsWolf && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'));
+  const isSpeaking = st.activeSpeakers.includes(p.name);
 
-  seat.haloRing.visible = p.isAlive && !isNightBlindfolded && !seat.isSwimming;
-  if (!p.isAlive || isNightBlindfolded || seat.isSwimming || (isNightPickInvalid && !isSelected)) {
-    seat.haloMat.opacity = 0.0;
+  // Ring only for: own seat, speaking, pointed at, chosen, or pickable tonight. Never by role.
+  const eligible = p.isAlive && !isNightBlindfolded && !seat.isSwimming && !st.isTitleScreen;
+  let color = 0;
+  let opacity = 0;
+  let dashed = false;
+  if (!eligible || (isNightPickInvalid && !isSelected)) {
+    opacity = 0;
   } else if (isSelected) {
-    seat.haloMat.color.setHex(isVotingPhase ? 0xffe478 : 0xff9b35);
-    seat.haloMat.opacity = 0.85;
+    [color, opacity] = [0xc8321f, 0.9];
   } else if (isHovered) {
-    seat.haloMat.color.setHex(0xffe066);
-    seat.haloMat.opacity = 0.78;
-  } else if (isMyNightPick) {
-    seat.haloMat.color.setHex(0xffd24c);
-    seat.haloMat.opacity = 0.7 + Math.sin(elapsedTotal * 3.2 + i) * 0.1;
-  } else if (isWakingActor) {
-    seat.haloMat.color.setHex(0xfef08a);
-    seat.haloMat.opacity = 0.62 + Math.sin(elapsedTotal * 3.6 + i) * 0.12;
-  } else if (isMayor) {
-    seat.haloMat.color.setHex(0xffd24c);
-    seat.haloMat.opacity = 0.68;
-  } else if (isMe && !st.isTitleScreen) {
-    seat.haloMat.color.setHex(0xffe37a);
-    seat.haloMat.opacity = 0.62;
-  } else if (!st.isTitleScreen) {
-    seat.haloMat.color.setHex(0xf5b83d);
-    seat.haloMat.opacity = 0.46 + Math.sin(elapsedTotal * 1.8 + i) * 0.04;
-  } else {
-    seat.haloMat.color.setHex(0xf5b83d);
-    seat.haloMat.opacity = 0.42;
+    [color, opacity] = [0xf2e6c9, 0.75];
+  } else if (isSpeaking) {
+    [color, opacity] = [0xe0a526, reducedMotion?.matches ? 0.75 : 0.675 + Math.sin(elapsedTotal * Math.PI * 4) * 0.125];
+  } else if (isMyNightPick && !isMe) {
+    [color, opacity, dashed] = [0xf2e6c9, 0.55, true];
+  } else if (isMe) {
+    [color, opacity] = [0xe0a526, 0.6];
   }
-  // Daylight: soften the foot rings so they read as night-only cues.
-  if (isDay && !isSelected && !isHovered) seat.haloMat.opacity *= 0.55;
+  seat.haloRing.visible = opacity > 0;
+  seat.haloMat.color.setHex(color);
+  seat.haloMat.opacity = isDay && !isSelected && !isHovered ? opacity * 0.7 : opacity;
+  seat.setRingDashed(dashed);
+
+  // The seal drops from 1.5x to 1x in 140 ms. At night the selection exists only on the actor's own client.
+  const stamped = eligible && isSelected;
+  seat.sealT = stamped ? seat.sealT + simDt : 0;
+  seat.sealMesh.visible = stamped;
+  seat.sealMesh.scale.setScalar(reducedMotion?.matches ? 1 : 1.5 - 0.5 * Math.min(1, seat.sealT / 0.14));
 }

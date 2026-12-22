@@ -1,7 +1,7 @@
 import type * as React from 'react';
 import type { Language, NightDeathCinematicState, NightSkillCutsceneEvent, Phase, Player, PropType, ThrownPropEvent, VoteRecord } from '../../../types/game';
 import type { AgrouEmoteEvent, AgrouMapBiome } from '../../../game/agrouMechanics';
-import type { CameraViewPreset, EnvObstacle, computeResponsiveCameraFraming } from '../../../game/fpvCamera';
+import type { CameraViewPreset, EnvObstacle, RingFraming } from '../../../game/fpvCamera';
 import type { RemotePoseSmootherState } from '../../../game/remotePoseSmoothing';
 import type { RealtimePlayerPose } from '../../../server/realtimeRooms';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
@@ -11,6 +11,8 @@ export interface WerewolfVillage3DProps {
   players: Player[];
   userPlayerId: string;
   phase: Phase;
+  /** Public night/day number; drives the blood moon. */
+  round?: number;
   lang: Language;
   isTitleScreen: boolean;
   isPlayerAwakeAtNight: boolean;
@@ -25,6 +27,8 @@ export interface WerewolfVillage3DProps {
   votes?: VoteRecord[];
   activeSpeakers: string[];
   revealAllRoles?: boolean;
+  /** Online: the night skill film must not be audible on the actor's device. */
+  muteSkillSfx?: boolean;
   cameraPreset: CameraViewPreset;
   activePropTool?: PropType | null;
   fpvLookTurnRate?: number;
@@ -88,7 +92,8 @@ export interface Frame {
   latestVoteByVoter: Map<string, string>;
   radius: number;
   viewportAspect: number;
-  responsiveFraming: ReturnType<typeof computeResponsiveCameraFraming>;
+  framing: RingFraming;
+  reducedMotion: boolean;
   isFirstPerson: boolean;
   isThirdPerson: boolean;
   isDirectLook: boolean;

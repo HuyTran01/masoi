@@ -3,6 +3,7 @@ import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
+import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { safeName } from './names.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
 import {
@@ -19,6 +20,7 @@ import {
   type OnlinePlayerMatchView,
   tickOnlineMatchIfDue,
   nextVotingEventAt,
+  isInPack,
   noteVotingTalk,
 } from './onlineMatchEngine.ts';
 
@@ -32,6 +34,8 @@ export interface RealtimeParticipant {
   joinedAt: number;
   connected?: boolean;
   disconnectedAt?: number;
+  /** Last HTTP call of a player who joined without a socket; silence means they left. */
+  httpSeenAt?: number;
   lang?: Language;
   hat?: string;
   cloakColor?: number;
@@ -175,6 +179,9 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 16);
 }
 
+// Generous because background tabs throttle polling to about once a minute.
+const HTTP_ABSENT_MS = 90_000;
+const HTTP_TOUCH_STEP_MS = 30_000;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const GAME_OVER_TTL_MS = 10 * 60 * 1000;
 const HOST_AFK_TRANSFER_MS = 5 * 60 * 1000;
@@ -219,6 +226,12 @@ export interface BotAiHooks {
   busy(code: string): boolean;
 }
 
+/** Client-sent numbers: anything non-numeric would become NaN and freeze the match clock. */
+const clampSetting = (v: unknown, min: number, max: number, fallback: number): number => {
+  const n = v === null || v === undefined ? NaN : Number(v);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+};
+
 export class RealtimeRoomManager {
   /** Set by the realtime core when AI bots are available; null = classic rule-based bots only. */
   botAi: BotAiHooks | null = null;
@@ -258,6 +271,17 @@ export class RealtimeRoomManager {
   markActive(rawCode: string, userId: string, now = Date.now()): void {
     const room = this.rooms.get(normalizeRoomCode(rawCode));
     if (room && room.hostId === userId) room.hostLastActiveAt = now;
+  }
+
+  /** `joined` starts tracking an HTTP-only player; otherwise only refreshes one. True when something worth saving changed. */
+  touchHttp(rawCode: string, userId: string, now = Date.now(), joined = false): boolean {
+    const p = this.rooms.get(normalizeRoomCode(rawCode))?.participants.find((x) => !x.isBot && x.id === userId);
+    if (!p || (!joined && p.httpSeenAt === undefined)) return false;
+    // ponytail: coarse steps keep Netlify from writing the room on every poll
+    if (p.httpSeenAt !== undefined && now - p.httpSeenAt < HTTP_TOUCH_STEP_MS && p.connected !== false) return false;
+    p.httpSeenAt = now;
+    this.markParticipantConnected(rawCode, userId, true);
+    return true;
   }
 
   private touchRoom(room: RealtimeRoomState, now = Date.now()) {
@@ -377,6 +401,7 @@ export class RealtimeRoomManager {
       votes: room.votes,
       isPlayerConnected: (uid: string) =>
         Boolean(room.participants.find((p) => p.id === uid)?.connected),
+      disconnectedAt: (uid: string) => room.participants.find((p) => p.id === uid)?.disconnectedAt,
       isPlayerPresent: (uid: string) => room.participants.some((p) => p.id === uid),
       rng: () => this.rng(),
       deferBotDayLines: () => Boolean(this.botAi?.wantsChat()),
@@ -444,7 +469,7 @@ export class RealtimeRoomManager {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isGhost);
     }
     // Wolf pack channel: living wolves of an active match only (never ghosts, never lobby/post-game snapshots).
-    if (!match || match.phase === 'game_over' || !canSeeWolfChat(viewer)) {
+    if (!match || match.phase === 'game_over' || !canSeeWolfChat(viewer) || !isInPack(match, viewer)) {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isWolf);
     }
     const viewerLang: Language =
@@ -464,9 +489,9 @@ export class RealtimeRoomManager {
         if (viewerId && roleLookup[viewerId]) {
           const myRole = roleLookup[viewerId];
           filtered[viewerId] = myRole;
-          if (myRole === 'werewolf' || myRole === 'wolf_pup') {
+          if ((myRole === 'werewolf' || myRole === 'wolf_pup') && (!match || isInPack(match, viewer))) {
             for (const [pid, role] of Object.entries(roleLookup)) {
-              if (role === 'werewolf' || role === 'wolf_pup') {
+              if ((role === 'werewolf' || role === 'wolf_pup') && (!match || isInPack(match, match.players.find((p) => p.id === pid)))) {
                 filtered[pid] = role;
               }
             }
@@ -628,7 +653,8 @@ export class RealtimeRoomManager {
         if (!wasDisconnected) p.disconnectedAt = now;
       }
       const host = room.participants.find((p) => p.id === room.hostId);
-      if (host && !host.isBot && !options?.preservePhaseClocks) {
+      // On a hibernation wake only a host who was already gone needs the pending transfer back.
+      if (host && !host.isBot && (!options?.preservePhaseClocks || (host.disconnectedAt ?? now) < now)) {
         this.pendingHostTransfers.set(code, {
           disconnectedHostId: host.id,
           transferAt: (host.disconnectedAt ?? now) + this.hostDisconnectGraceMs,
@@ -638,6 +664,13 @@ export class RealtimeRoomManager {
       if (match && !options?.preservePhaseClocks && hadConnectedHuman && downtime > 0 && match.phase !== 'game_over') {
         match.phaseStartedAt += downtime;
         match.phaseEndsAt += downtime;
+        // Everything scheduled inside the phase moves with it, or all bots would vote on the first tick.
+        if (match.dayVotingBaseEndsAt) match.dayVotingBaseEndsAt += downtime;
+        if (match.voteTalkAt) match.voteTalkAt += downtime;
+        for (const slot of match.botVotePlan ?? []) {
+          slot.at += downtime;
+          slot.askAt += downtime;
+        }
       }
       loaded += 1;
     }
@@ -645,13 +678,14 @@ export class RealtimeRoomManager {
   }
 
   /** Re-attaches a WebSocket that survived Durable Object hibernation without bumping room version. */
-  markParticipantConnected(rawCode: string, userId: string): void {
+  markParticipantConnected(rawCode: string, userId: string, viaHttp = false): void {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     const p = room?.participants.find((x) => !x.isBot && x.id === userId);
     if (!room || !p) return;
     p.connected = true;
     delete p.disconnectedAt;
+    if (!viaHttp) delete p.httpSeenAt;
     if (room.hostId === userId) {
       this.pendingHostTransfers.delete(code);
     }
@@ -685,6 +719,9 @@ export class RealtimeRoomManager {
     };
     for (const [code, room] of this.rooms.entries()) {
       consider(room.updatedAt + IDLE_ROOM_TTL_MS);
+      for (const p of room.participants) {
+        if (p.connected !== false && p.httpSeenAt !== undefined) consider(p.httpSeenAt + HTTP_ABSENT_MS);
+      }
       if (room.status === 'waiting') {
         for (const p of room.participants) {
           if (!p.isBot && p.connected === false && typeof p.disconnectedAt === 'number') {
@@ -730,6 +767,7 @@ export class RealtimeRoomManager {
           consider(
             nextVotingEventAt(match, {
               isPlayerConnected: (uid) => room.participants.find((rp) => rp.id === uid)?.connected !== false,
+              disconnectedAt: (uid) => room.participants.find((rp) => rp.id === uid)?.disconnectedAt,
               aiBusy: () => Boolean(this.botAi?.busy(code)),
             })
           );
@@ -778,18 +816,18 @@ export class RealtimeRoomManager {
       if (options?.createIfMissing === false) {
         return { ok: false, error: `Không tìm thấy phòng ${code}. Hãy kiểm tra lại mã phòng.` };
       }
-      const villageSize = Math.max(4, Math.min(20, Math.round(options?.villageSize ?? 8)));
+      const villageSize = Math.round(clampSetting(options?.villageSize, 4, 20, 8));
       const timerConfig: RealtimeTimerConfig = {
-        nightActionSec: Math.max(15, Math.min(180, options?.timerConfig?.nightActionSec ?? DEFAULT_TIMER.nightActionSec)),
-        dayDiscussSec: Math.max(20, Math.min(600, options?.timerConfig?.dayDiscussSec ?? DEFAULT_TIMER.dayDiscussSec)),
-        dayVoteSec: Math.max(15, Math.min(300, options?.timerConfig?.dayVoteSec ?? DEFAULT_TIMER.dayVoteSec)),
+        nightActionSec: clampSetting(options?.timerConfig?.nightActionSec, 15, 180, DEFAULT_TIMER.nightActionSec),
+        dayDiscussSec: clampSetting(options?.timerConfig?.dayDiscussSec, 20, 600, DEFAULT_TIMER.dayDiscussSec),
+        dayVoteSec: clampSetting(options?.timerConfig?.dayVoteSec, 15, 300, DEFAULT_TIMER.dayVoteSec),
       };
       const newRoom: RealtimeRoomState = {
         code,
         hostId: user.id,
         villageSize,
         timerConfig,
-        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'forest',
+        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'san_dinh',
         status: 'waiting',
         participants: [
           {
@@ -831,6 +869,7 @@ export class RealtimeRoomManager {
         elo: Number(user.elo) || existing.participants[alreadyIdx].elo,
         connected: true,
         disconnectedAt: undefined,
+        httpSeenAt: undefined,
         lang: options?.lang || user.lang ? resolvedLang : existing.participants[alreadyIdx].lang || 'vi',
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
       };
@@ -913,6 +952,7 @@ export class RealtimeRoomManager {
     const wasHost = room.hostId === userId;
 
     room.participants = room.participants.filter((p) => p.id !== userId);
+    if (room.status === 'waiting') delete room.votes[userId];
     this.playerSecrets.get(code)?.delete(userId);
     this.playerPoses.get(code)?.delete(userId);
     const remainingHumans = room.participants.filter((p) => !p.isBot);
@@ -971,6 +1011,7 @@ export class RealtimeRoomManager {
     }
 
     room.participants = room.participants.filter((p) => p.id !== targetId);
+    delete room.votes[targetId];
     this.playerPoses.get(code)?.delete(targetId);
     this.touchRoom(room);
     return { ok: true, room: this.cloneRoom(room), kickedId: targetId };
@@ -1064,10 +1105,10 @@ export class RealtimeRoomManager {
     }
     if (isValidMapBiome(config.mapBiome)) room.mapBiome = config.mapBiome;
     if ('rolePool' in config) room.rolePool = sanitizeRolePool(config.rolePool);
-    if (typeof config.villageSize === 'number') {
+    if (Number.isFinite(config.villageSize)) {
       const humanCount = room.participants.filter((p) => !p.isBot).length;
       const minAllowed = Math.max(4, humanCount);
-      room.villageSize = Math.max(minAllowed, Math.min(20, Math.round(config.villageSize)));
+      room.villageSize = Math.max(minAllowed, Math.min(20, Math.round(config.villageSize!)));
       while (room.participants.length > room.villageSize) {
         let botIdx = -1;
         for (let i = room.participants.length - 1; i >= 0; i--) {
@@ -1085,18 +1126,9 @@ export class RealtimeRoomManager {
     }
     if (config.timerConfig) {
       room.timerConfig = {
-        nightActionSec: Math.max(
-          15,
-          Math.min(180, config.timerConfig.nightActionSec ?? room.timerConfig.nightActionSec)
-        ),
-        dayDiscussSec: Math.max(
-          20,
-          Math.min(600, config.timerConfig.dayDiscussSec ?? room.timerConfig.dayDiscussSec)
-        ),
-        dayVoteSec: Math.max(
-          15,
-          Math.min(300, config.timerConfig.dayVoteSec ?? room.timerConfig.dayVoteSec)
-        ),
+        nightActionSec: clampSetting(config.timerConfig.nightActionSec, 15, 180, room.timerConfig.nightActionSec),
+        dayDiscussSec: clampSetting(config.timerConfig.dayDiscussSec, 20, 600, room.timerConfig.dayDiscussSec),
+        dayVoteSec: clampSetting(config.timerConfig.dayVoteSec, 15, 300, room.timerConfig.dayVoteSec),
       };
     }
     this.touchRoom(room);
@@ -1299,6 +1331,14 @@ export class RealtimeRoomManager {
     let changed = false;
     let hostChanged: HostChangeInfo | undefined;
 
+    // An HTTP-only player has no socket to close: silence is how they leave.
+    for (const p of [...room.participants]) {
+      if (p.connected !== false && p.httpSeenAt !== undefined && now - p.httpSeenAt >= HTTP_ABSENT_MS) {
+        this.leaveRoom(code, p.id, { isDisconnect: true, now });
+        changed = true;
+      }
+    }
+
     // 2. In waiting lobby, prune human participants who disconnected past grace window
     if (room.status === 'waiting') {
       const staleIds = room.participants
@@ -1320,6 +1360,7 @@ export class RealtimeRoomManager {
 
         room.participants = room.participants.filter((p) => !staleSet.has(p.id));
         for (const sid of staleIds) {
+          delete room.votes[sid];
           this.playerSecrets.get(code)?.delete(sid);
           this.playerPoses.get(code)?.delete(sid);
         }
@@ -1476,40 +1517,6 @@ export class RealtimeRoomManager {
     };
   }
 
-  tickDueRooms(
-    now: number = Date.now()
-  ): Array<{
-    code: string;
-    room: RealtimeRoomState | null;
-    deleted?: boolean;
-    closedReason?: string;
-    hostChanged?: HostChangeInfo;
-    eloUpdates?: EloUpdateEntry[];
-  }> {
-    const changedRooms: Array<{
-      code: string;
-      room: RealtimeRoomState | null;
-      deleted?: boolean;
-      closedReason?: string;
-      hostChanged?: HostChangeInfo;
-      eloUpdates?: EloUpdateEntry[];
-    }> = [];
-    for (const code of this.listAllRoomCodes()) {
-      const res = this.tickRoom(code, now);
-      if (res.changed) {
-        changedRooms.push({
-          code,
-          room: res.room,
-          deleted: res.deleted,
-          closedReason: res.closedReason,
-          hostChanged: res.hostChanged,
-          eloUpdates: res.eloUpdates,
-        });
-      }
-    }
-    return changedRooms;
-  }
-
   postChat(
     rawCode: string,
     msg: RealtimeChatMessage
@@ -1633,11 +1640,11 @@ export class RealtimeRoomManager {
     if (recentBySender >= PROP_BURST) {
       return { ok: false, error: 'Bạn ném đạo cụ quá nhanh, chờ một chút nhé.' };
     }
-    if (!list.some((p) => p.id === event.id)) {
-      list.push({ ...event });
-      if (list.length > MAX_RECENT_PROPS) {
-        this.recentProps.set(code, list.slice(-MAX_RECENT_PROPS));
-      }
+    // A replayed id would pass the burst count yet still be broadcast.
+    if (list.some((p) => p.id === event.id)) return { ok: false, error: 'Đạo cụ này đã được ném rồi.' };
+    list.push({ ...event });
+    if (list.length > MAX_RECENT_PROPS) {
+      this.recentProps.set(code, list.slice(-MAX_RECENT_PROPS));
     }
     this.touchRoom(room);
     return { ok: true, event };
@@ -1663,7 +1670,7 @@ export class RealtimeRoomManager {
     }
     const list = this.recentEmotes.get(code) ?? [];
     const nowMs = Date.now();
-    if (list.some((e) => e.id === event.id)) return { ok: true, event };
+    if (list.some((e) => e.id === event.id)) return { ok: false, error: 'Biểu cảm này đã được gửi rồi.' };
     const burst = list.filter((e) => e.playerId === event.playerId && nowMs - e.timestamp < PROP_WINDOW_MS).length;
     if (burst >= PROP_BURST) return { ok: false, error: 'Bạn dùng biểu cảm quá nhanh, chờ một chút nhé.' };
     list.push({ ...event, timestamp: nowMs });
@@ -1775,7 +1782,7 @@ export class RealtimeRoomManager {
     if (!map) return null;
     const pose = map.get(userId);
     if (!pose) return null;
-    if (now - pose.updatedAt > 5 * 60 * 1000) {
+    if (now - pose.updatedAt > POSE_KEEP_MS) {
       map.delete(userId);
       return null;
     }
@@ -1789,7 +1796,7 @@ export class RealtimeRoomManager {
     const out: Record<string, RealtimePlayerPose> = {};
     for (const [uid, pose] of map.entries()) {
       // Keep poses active up to 5 minutes so standing players remain visible even when idle
-      if (now - pose.updatedAt <= 5 * 60 * 1000) {
+      if (now - pose.updatedAt <= POSE_KEEP_MS) {
         out[uid] = { ...pose };
       } else {
         map.delete(uid);
@@ -1824,11 +1831,6 @@ export class RealtimeRoomManager {
     return filtered;
   }
 
-  clearRoomPoses(rawCode: string): void {
-    const code = normalizeRoomCode(rawCode);
-    this.playerPoses.delete(code);
-  }
-
   castVote(
     rawCode: string,
     voterId: string,
@@ -1847,6 +1849,10 @@ export class RealtimeRoomManager {
       return res;
     }
 
+    // Lobby votes ride along in the room state sent to everyone: bounded to one short entry per seat.
+    if (!room.participants.some((p) => p.id === voterId) || targetId.length > 64) {
+      return { ok: false, error: 'Mục tiêu bỏ phiếu không hợp lệ.' };
+    }
     if (!targetId) {
       delete room.votes[voterId];
     } else {

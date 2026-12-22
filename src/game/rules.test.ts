@@ -946,7 +946,7 @@ test('[Zero-Leak Night Kill Short Film & Dawn Hunter] End-of-night cinematic act
 test('[QA Regression] BUG-02: migrateAgrouAvatarPayload auto-repairs corrupt and legacy configs', () => {
   const repairedNull = migrateAgrouAvatarPayload(null);
   assert.equal(repairedNull.hat, 'witch');
-  assert.equal(repairedNull.mapBiome, 'forest');
+  assert.equal(repairedNull.mapBiome, 'san_dinh');
 
   const repairedCorrupt = migrateAgrouAvatarPayload({
     hat: 'invalid_hat_xyz',
@@ -954,7 +954,7 @@ test('[QA Regression] BUG-02: migrateAgrouAvatarPayload auto-repairs corrupt and
     mapBiome: 'lava_world',
   });
   assert.equal(repairedCorrupt.hat, 'witch');
-  assert.equal(repairedCorrupt.mapBiome, 'forest');
+  assert.equal(repairedCorrupt.mapBiome, 'san_dinh');
   assert.equal(typeof repairedCorrupt.cloakColor, 'number');
 
   const paletteHex = AGROU_CLOAK_COLORS[1].hex;
@@ -1861,4 +1861,10 @@ test('didPlayerWin and getPersonalGameOverResult mark dead Traitor as winner whe
   const drawRes = getPersonalGameOverResult(aliveWolf, 'draw', 'vi');
   assert.equal(drawRes.isDraw, true);
   assert.ok(drawRes.label.includes('Hòa'));
+});
+
+test('dusk with no lynch and no tie says nobody was chosen, not "tied"', () => {
+  const players: Player[] = [{ id: 'a', name: 'A', avatar: '', roleId: 'villager', isAlive: true }];
+  const ann = buildDuskGMAnnouncement({ round: 1, beforePlayers: players, afterPlayers: players, lynchedVictim: null, voteCounts: {}, isTie: false, humanPlayerId: 'a', lang: 'en' });
+  assert.match(ann.headline, /No verdict/);
 });

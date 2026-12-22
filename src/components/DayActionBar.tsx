@@ -18,7 +18,6 @@ interface DayActionBarProps {
   mayorId?: string | null;
   hasVoted: boolean;
   selectedTargetId: string | null;
-  timerSeconds: number;
   canAdvancePhase?: boolean;
   isOnlineMode?: boolean;
   dayReadyCount?: number;
@@ -47,7 +46,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   mayorId = null,
   hasVoted,
   selectedTargetId,
-  timerSeconds,
   canAdvancePhase = true,
   isOnlineMode = false,
   dayReadyCount = 0,

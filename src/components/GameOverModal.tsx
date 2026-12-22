@@ -12,6 +12,8 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { BookOpen, Heart, Info, MessageSquare, Play, Skull, Trophy, Users } from 'lucide-react';
+import { Button } from './ui/Button';
+import { Panel } from './ui/Panel';
 
 export interface GameOverModalProps {
   currentUser: UserProfileData;
@@ -122,36 +124,36 @@ export function GameOverModal({
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 bg-[#18110d] border border-wood-border rounded-xl p-3 [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
+            <Panel className="grid grid-cols-3 gap-2.5 [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
               <div>
-                <span className="text-xs font-bold uppercase text-parchment-200 block">
+                <span className="text-xs font-bold uppercase text-fg-muted block">
                   {t.totalRoundsStat}
                 </span>
                 <span
-                  className="text-xl font-bold text-amber-300 font-mono"
+                  className="text-xl font-bold text-fg font-mono"
                   style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
                   {gameResult.rounds}
                 </span>
               </div>
               <div>
-                <span className="text-xs font-bold uppercase text-parchment-200 block">
+                <span className="text-xs font-bold uppercase text-fg-muted block">
                   {t.survivorsStat}
                 </span>
                 <span
-                  className="text-xl font-bold text-emerald-300 font-mono"
+                  className="text-xl font-bold text-calm font-mono"
                   style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
                   {gameResult.survivors}
                 </span>
               </div>
               <div>
-                <span className="text-xs font-bold uppercase text-parchment-200 block">
+                <span className="text-xs font-bold uppercase text-fg-muted block">
                   {t.eloDeltaStat}
                 </span>
                 {gameResult.eloDelta === null ? (
                   <span
-                    className="inline-flex items-center justify-center text-parchment-200"
+                    className="inline-flex items-center justify-center text-fg-muted"
                     data-testid="gameover-elo-info"
                     title={gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted}
                     aria-label={gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted}
@@ -162,7 +164,7 @@ export function GameOverModal({
                 ) : (
                   <span
                     className={`text-xl font-bold font-mono ${
-                      gameResult.eloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'
                     }`}
                     style={{ fontVariantNumeric: 'tabular-nums' }}
                   >
@@ -170,7 +172,7 @@ export function GameOverModal({
                   </span>
                 )}
               </div>
-            </div>
+            </Panel>
 
             {/* Full End-of-Match Role Reveal Roster (BUG-24) */}
             <RoleRevealRoster players={players} meId={me.id} lang={lang} winner={gameResult.winner} />
@@ -205,15 +207,10 @@ export function GameOverModal({
               )}
               {gameMode === 'online' ? (
                 me.isHost ? (
-                  <button
-                    type="button"
-                    data-testid="gameover-online-rematch-btn"
-                    onClick={() => realtimeClient.restartMatch(roomId)}
-                    className="flex-1 py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Play className="w-4 h-4 fill-white" />
+                  <Button variant="primary" data-testid="gameover-online-rematch-btn" onClick={() => realtimeClient.restartMatch(roomId)} className="flex-1">
+                    <Play className="w-4 h-4 fill-current" aria-hidden />
                     <span>{t.playAgainBtn}</span>
-                  </button>
+                  </Button>
                 ) : (
                   <div
                     data-testid="gameover-online-waiting-host"
@@ -223,14 +220,14 @@ export function GameOverModal({
                   </div>
                 )
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
                   onClick={() => handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)} // true = reveal the new role card like a fresh start
-                  className="flex-1 py-3 rounded-xl bg-ember-600 hover:bg-ember-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1"
                 >
-                  <Play className="w-4 h-4 fill-white" />
+                  <Play className="w-4 h-4 fill-current" aria-hidden />
                   <span>{t.playAgainBtn}</span>
-                </button>
+                </Button>
               )}
               <button
                 type="button"

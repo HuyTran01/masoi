@@ -30,7 +30,7 @@ test('isAllowedWsOrigin: own host, localhost and listed origins only', () => {
   assert.equal(isAllowedWsOrigin('not a url', 'masoi.example', ''), false);
 });
 
-test('Express WS upgrade enforces ALLOWED_ORIGINS only when it is configured', async () => {
+test('Express WS upgrade refuses cross-site origins unless listed in ALLOWED_ORIGINS', async () => {
   const srv = await createRealtimeAppServer({ port: 0, host: '127.0.0.1', attachVite: false, quiet: true });
   const prev = process.env.ALLOWED_ORIGINS;
   const open = (origin?: string) =>
@@ -45,7 +45,7 @@ test('Express WS upgrade enforces ALLOWED_ORIGINS only when it is configured', a
     });
   try {
     delete process.env.ALLOWED_ORIGINS;
-    assert.equal(await open('https://evil.example'), true, 'no allowlist configured -> unchanged behaviour');
+    assert.equal(await open('https://evil.example'), false, 'no allowlist configured -> same origin only, like the Worker');
     process.env.ALLOWED_ORIGINS = 'https://good.example';
     assert.equal(await open('https://evil.example'), false);
     assert.equal(await open('https://good.example'), true);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
 
 export type ServerMapBiome =
+  | 'san_dinh'
   | 'forest'
   | 'frostpeak'
   | 'autumn'
@@ -127,6 +128,7 @@ export interface SessionTokenPayload {
 
 export const ACCOUNT_SCHEMA_VERSION = 2;
 const ALLOWED_BIOMES = new Set<string>([
+  'san_dinh',
   'forest',
   'frostpeak',
   'autumn',
@@ -168,7 +170,7 @@ export function sanitizeAvatarConfig(raw: unknown): AccountAvatarConfig | undefi
   const mapBiome: ServerMapBiome =
     typeof obj.mapBiome === 'string' && ALLOWED_BIOMES.has(obj.mapBiome)
       ? (obj.mapBiome as ServerMapBiome)
-      : 'forest';
+      : 'san_dinh';
   return { hat, cloakColor, titleId, mapBiome };
 }
 

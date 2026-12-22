@@ -69,7 +69,7 @@ interface MountainRingSpec {
  * Builds a dramatic 360-degree Ridged-Multifractal Mountain Massif ring with slope & altitude
  * vertex coloring (forested slopes -> rocky granite cliff faces -> sunlit/snowy sharp peaks).
  */
-function createRidgedMountainRingGeometry(spec: MountainRingSpec): THREE.BufferGeometry {
+export function createRidgedMountainRingGeometry(spec: MountainRingSpec): THREE.BufferGeometry {
   const {
     innerRadius,
     outerRadius,
@@ -112,7 +112,10 @@ function createRidgedMountainRingGeometry(spec: MountainRingSpec): THREE.BufferG
       // Make northern vista peaks extra monumental since players face North toward hero landmarks!
       const dirBoost = z < 0 ? 1.0 + Math.min(1, -z / outerRadius) * (northBoost - 1.0) : 0.88;
 
-      const h = ridgeMask * maxHeight * (0.28 + ridged * 0.88) * broad * dirBoost;
+      // Moon notch: keep the ridge low around azimuth +10deg (from -Z) so the giant moon stays visible.
+      const off = Math.abs(Math.atan2(x, -z) - THREE.MathUtils.degToRad(10));
+      const notch = 1 - THREE.MathUtils.smoothstep(off, THREE.MathUtils.degToRad(10), THREE.MathUtils.degToRad(18));
+      const h = ridgeMask * maxHeight * (0.28 + ridged * 0.88) * broad * dirBoost * (1 - 0.8 * notch);
       const y = baseY + h;
 
       verts.push(x, y, z);

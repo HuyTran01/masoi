@@ -22,7 +22,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Do not stay too quiet or you will be suspected. Watch voting patterns and inconsistencies.',
     },
     icon: 'user-check',
-    color: '#38bdf8', // Sky blue
+    color: '#B98A4E',
     badge: '🛡️ Phổ thông',
   },
   werewolf: {
@@ -46,7 +46,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Do not rush votes together. Blend in, support innocent theories, and sacrifice a teammate only if unavoidable.',
     },
     icon: 'skull',
-    color: '#ef4444', // Red
+    color: '#8E1B1B',
     badge: '🐺 Hung bạo',
   },
   seer: {
@@ -70,7 +70,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Do not claim Seer on day 1 unless crucial; wolves will kill you! Wait for Bodyguard or clear suspect.',
     },
     icon: 'eye',
-    color: '#a855f7', // Purple
+    color: '#4B3F8F',
     badge: '🔮 Thần thánh',
   },
   bodyguard: {
@@ -94,7 +94,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Prioritize protecting an exposed Seer or key village leaders.',
     },
     icon: 'shield',
-    color: '#10b981', // Emerald green
+    color: '#2F6B4F',
     badge: '🛡️ Hộ vệ',
   },
   witch: {
@@ -118,7 +118,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Use your heal early to preserve village numbers. Keep poison until you are very sure of a wolf.',
     },
     icon: 'flask-conical',
-    color: '#ec4899', // Pink
+    color: '#7FA63A',
     badge: '🧪 Dược sư',
   },
   hunter: {
@@ -142,7 +142,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Mark your top Werewolf suspect each night, or pick No Target if unsure so you do not shoot an ally — your bullet pierces all saves!',
     },
     icon: 'crosshair',
-    color: '#eab308', // Yellow
+    color: '#5F3B22',
     badge: '🎯 Thiện xạ',
   },
   cupid: {
@@ -166,7 +166,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'If lovers belong to opposite factions (Wolf + Villager), they become a 3rd faction that must eliminate everyone else!',
     },
     icon: 'heart',
-    color: '#f43f5e', // Rose
+    color: '#E0759A',
     badge: '💘 Se duyên',
   },
   wolf_pup: {
@@ -190,7 +190,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Can be a calculated sacrifice in mid-game to grant your pack two devastating kills.',
     },
     icon: 'flame',
-    color: '#f97316', // Orange
+    color: '#E2702B',
     badge: '🔥 Cuồng nộ',
   },
   tanner: {
@@ -214,7 +214,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Do not be overly obvious or smart players will ignore you. Pretend to be a clumsy wolf!',
     },
     icon: 'smile',
-    color: '#eab308',
+    color: '#E8C02E',
     badge: '🎭 Đơn độc',
   },
   elder: {
@@ -238,7 +238,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Be a firm pillar for the village; remind them executing you has severe consequences.',
     },
     icon: 'award',
-    color: '#06b6d4',
+    color: '#2E78A6',
     badge: '👑 Kiên cường',
   },
   doppelganger: {
@@ -262,7 +262,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Pick an experienced player likely holding an impactful role like Seer or Wolf.',
     },
     icon: 'copy',
-    color: '#8b5cf6',
+    color: '#A7B4C2',
     badge: '🪞 Sao chép',
   },
   cursed: {
@@ -286,7 +286,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Be ready to switch mindset: help the village initially, then hunt with the pack if bitten.',
     },
     icon: 'moon',
-    color: '#a855f7',
+    color: '#8A4E86',
     badge: '🌓 Biến hình',
   },
   traitor: {
@@ -310,7 +310,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Be willing to take the fall if it protects real wolves and secures majority victory.',
     },
     icon: 'drama',
-    color: '#dc2626',
+    color: '#26221F',
     badge: '🗡️ Gián điệp',
   },
 };
@@ -374,26 +374,4 @@ const STRIP_LEADING_EMOJI_RE = /^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u;
 
 export function getRoleBadge(roleId: RoleId, lang: Language): string {
   return ROLE_BADGES[roleId]?.[lang] ?? ROLES[roleId]?.badge ?? roleId;
-}
-
-export function localizeRoleArchetype(tag: string, lang: Language): string {
-  const trimmed = tag.trim();
-  if (!trimmed) return tag;
-  if (trimmed in ROLE_BADGES) {
-    return ROLE_BADGES[trimmed as RoleId][lang];
-  }
-  const strippedInput = trimmed.replace(STRIP_LEADING_EMOJI_RE, '');
-  const hasLeadingEmoji = strippedInput !== trimmed;
-  for (const badges of Object.values(ROLE_BADGES)) {
-    for (const candidate of Object.values(badges)) {
-      if (
-        trimmed === candidate ||
-        strippedInput === candidate.replace(STRIP_LEADING_EMOJI_RE, '')
-      ) {
-        const target = badges[lang];
-        return hasLeadingEmoji ? target : target.replace(STRIP_LEADING_EMOJI_RE, '');
-      }
-    }
-  }
-  return tag;
 }

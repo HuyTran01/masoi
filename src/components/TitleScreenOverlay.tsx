@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Language, RoleId, StorylineId } from '../types/game';
 import { getRoleBadge, ROLES } from '../game/roles';
+import { canPreferRole } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
 import {
@@ -268,6 +269,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const isLoggedIn = Boolean(
     currentUser.provider && currentUser.provider !== 'guest' && currentUser.handle
   );
+
+  // A pick that this table size cannot seat falls back to random.
+  useEffect(() => {
+    if (preferredRole !== 'random' && !canPreferRole(villageSize, preferredRole)) onChangePreferredRole('random');
+  }, [villageSize, preferredRole, onChangePreferredRole]);
 
   const selectedRoleLabel =
     preferredRole === 'random'
@@ -715,7 +721,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 onScroll={updateBiomeEdges}
               >
                 {(
-                  ['cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]
+                  ['san_dinh', 'cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]
                 ).map((bId) => {
                   const biome = AGROU_BIOMES[bId];
                   const active = avatarConfig.mapBiome === bId;
@@ -767,8 +773,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       >
                         <option value="random">{t.randomBalancedRole}</option>
                         {Object.values(ROLES).map((r) => (
-                          <option key={r.id} value={r.id}>
+                          <option key={r.id} value={r.id} disabled={!canPreferRole(villageSize, r.id)}>
                             {`${r.name[lang] || r.name.en} (${getRoleBadge(r.id, lang)})`}
+                            {!canPreferRole(villageSize, r.id) && (lang === 'vi' ? `, không có ở bàn ${villageSize} người` : `, not at ${villageSize} players`)}
                           </option>
                         ))}
                       </select>
