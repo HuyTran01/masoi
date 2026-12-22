@@ -1799,7 +1799,8 @@ export default function App() {
         : currentNightStep.gmNarration[lang]
     );
 
-    if (shellState === 'playing' && !(awakeNow && currentNightStep.key === 'seer')) {
+    // Same voice on every device, the Seer's included: a silent phone gives the role away.
+    if (shellState === 'playing') {
       triggerNightRoleCallout(currentNightStep.roleId);
     }
 
@@ -3114,9 +3115,7 @@ export default function App() {
           if (phaseChanged) {
             sound.playNightBell();
           }
-          if (!(view.isMyNightTurn && view.currentNightStep.key === 'seer')) {
-            triggerNightRoleCallout(view.currentNightStep.roleId);
-          }
+          triggerNightRoleCallout(view.currentNightStep.roleId);
           setEventBanner(
             view.isMyNightTurn
               ? `${view.currentNightStep.gmNarration[curLang]} · ${view.currentNightStep.playerInstruction[curLang]}`
@@ -3200,18 +3199,6 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        if (view.deathCinematic.causeType === 'witch_poison') {
-          sound.playWitchCauldron();
-        } else if (view.deathCinematic.causeType === 'cupid_lover') {
-          sound.playCupidHarp();
-        } else if (view.deathCinematic.causeType === 'hunter_shot') {
-          sound.playShotgunCock();
-        } else {
-          sound.playDeath();
-        }
-        if (viewer && !viewer.isAlive) {
-          sound.playGhostWail();
-        }
         setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
@@ -4022,22 +4009,6 @@ export default function App() {
       lang,
     });
 
-    if (deathRevealState) {
-      if (humanDiedTonight) {
-        if (deathRevealState.causeType === 'witch_poison') {
-          sound.playWitchCauldron();
-        } else if (deathRevealState.causeType === 'cupid_lover') {
-          sound.playCupidHarp();
-        } else if (deathRevealState.causeType === 'hunter_shot') {
-          sound.playShotgunCock();
-        } else {
-          sound.playDeath();
-        }
-        sound.playGhostWail();
-      } else {
-        sound.playDeath();
-      }
-    }
 
     // Build authentic, ZERO-LEAK real-life Game Master Dawn Announcement (public text stays neutral; privateNotice tells dead Ghost why they died)
     const dawnAnnouncement = enrichDawnCupidNotices(
@@ -4310,7 +4281,6 @@ export default function App() {
 
     if (gameMode === 'online') {
       if (onlineMatchView?.hasConfirmedNightStep) return;
-      sound.playCardFlip();
       realtimeClient.sendNightAction(roomId, { actionType: 'confirm_done' });
       if (me.isAlive && currentNightStep && currentNightStep.key !== 'seer') {
         const confirmCutscenes = buildNightSkillCutsceneForStep({
@@ -5167,7 +5137,6 @@ export default function App() {
             );
             return;
           }
-          sound.playShieldClang();
           setGuardTargetTonightId(targetId);
           setSelectedTargetId(targetId);
           setEventBanner(`🛡️ ${target.name}!`);
@@ -5187,7 +5156,6 @@ export default function App() {
             return;
           }
           const nextMark = hunterTargetTonightId === targetId ? null : targetId;
-          sound.playShotgunCock();
           setHunterTargetTonightId(nextMark);
           setSelectedTargetId(nextMark);
           setEventBanner(nextMark ? `🎯 ${target.name}!` : '🎯 —');
@@ -5208,7 +5176,6 @@ export default function App() {
             return;
           }
           if (!me.hasUsedPoison) {
-            sound.playWitchCauldron();
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
             setWitchPoisonTargetId(nextPoison);
             setSelectedTargetId(nextPoison);
@@ -5221,7 +5188,6 @@ export default function App() {
             }
           }
         } else if (me.roleId === 'cupid' && round === 1 && currentNightStep?.key === 'cupid') {
-          sound.playCupidHarp();
           if (cupidLovers && cupidLovers[0] === targetId && !cupidLovers[1]) {
             setCupidLovers(null);
             setSelectedTargetId(null);
@@ -5318,7 +5284,6 @@ export default function App() {
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
     if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
-    sound.playCardFlip();
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
@@ -5346,8 +5311,6 @@ export default function App() {
 
     if (gameMode === 'online') {
       setIsSeerInspectPending(true);
-      sound.playMysticChime();
-      triggerNightRoleCallout('seer');
       setSeerTargetTonightId(targetId);
       setSelectedTargetId(targetId);
       setEventBanner(
@@ -5365,8 +5328,6 @@ export default function App() {
     setHasInspectedTonight(true);
     setSeerTargetTonightId(targetId);
     setSelectedTargetId(targetId);
-    sound.playMysticChime();
-    triggerNightRoleCallout('seer');
     const isWolf = target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
     setSuspectTags((prev) => ({
       ...prev,
@@ -7402,7 +7363,6 @@ export default function App() {
                     );
                     return;
                   }
-                  sound.playWitchCauldron();
                   setWitchHealTargetTonightId(victimId);
                   if (gameMode === 'online') {
                     realtimeClient.sendNightAction(roomId, {

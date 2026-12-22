@@ -3913,9 +3913,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         dt,
         simDt,
         elapsed: elapsedTotal,
-        onPlaySfx: (kind, pos) => {
-          sound.playSkillCutsceneSfx(kind, pos);
-        },
       });
 
       // Frostpeak subtle frost-breath puffs every ~2.6s from living adventurers
