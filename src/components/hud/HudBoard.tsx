@@ -1,0 +1,116 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Megaphone } from 'lucide-react';
+import { HUD } from '../../utils/i18nHud';
+import type { Language } from '../../types/game';
+import { useHud } from './HudFrame';
+
+interface HudBoardProps {
+  /** S layout only: the dial has no room for the phase name, so the board carries it. */
+  phaseName?: string;
+  children: ReactNode;
+  /** Makes the board a button (re-open last night's announcement). */
+  onClick?: () => void;
+  clickLabel?: string;
+  clickTestId?: string;
+  'data-testid'?: string;
+}
+
+/**
+ * The wooden board under the moon dial: the ONE line that says what to do now.
+ * Exactly one component renders it for any game state.
+ */
+export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId, 'data-testid': testId }: HudBoardProps) {
+  const { kind } = useHud();
+  const pos =
+    kind === 'S'
+      ? 'left-2 top-2 items-start max-w-[300px]'
+      : kind === 'P'
+      ? 'inset-x-0 mx-auto top-[7.45rem] items-center max-w-[calc(100vw-24px)]'
+      : 'inset-x-0 mx-auto top-[8.5rem] items-center max-w-[420px]';
+  const body = (
+    <>
+      {kind === 'S' && phaseName && <span className="block text-caption text-accent">{phaseName}</span>}
+      <span className="block line-clamp-2 text-balance">{children}</span>
+    </>
+  );
+  const cls = `ui-panel block max-w-full px-4 py-1.5 font-semibold leading-snug ${
+    kind === 'L' ? 'text-lead' : 'text-body'
+  } ${kind === 'S' ? 'text-left !py-1' : 'text-center'}`;
+  return (
+    <div data-testid={testId} className={`fixed z-20 flex flex-col w-fit pointer-events-none mt-[env(safe-area-inset-top)] ${pos}`}>
+      {kind !== 'S' && (
+        // two cords hanging from the dial
+        <span aria-hidden className="h-1.5 w-20 border-x-4 border-hoe-lo -mb-px" />
+      )}
+      <div aria-live="polite" className="max-w-full pointer-events-auto">
+        {onClick ? (
+          <button type="button" data-testid={clickTestId} title={clickLabel} onClick={onClick} className={`${cls} flex min-h-touch items-center gap-2 cursor-pointer`}>
+            <span className="min-w-0">{body}</span>
+            {/* says "hear it again" without looking like a web link */}
+            <Megaphone className="w-5 h-5 shrink-0 text-accent" aria-hidden />
+          </button>
+        ) : (
+          <div className={cls}>{body}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const SEEN = 'masoi_tips_seen';
+const OFF = 'masoi_tips_off';
+const readSeen = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(SEEN) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+};
+const store = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // storage unavailable: the tip simply shows again next time
+  }
+};
+
+export type TipId = 'night' | 'day' | 'vote' | 'ghost' | 'sleep';
+
+/** One sentence for a first-time player, once per situation, can be turned off. Mount with `key={id}`. */
+export function HudTip({ id, lang, className = '' }: { id: TipId; lang: Language; className?: string }) {
+  const h = HUD[lang];
+  const [show, setShow] = useState(() => {
+    try {
+      return localStorage.getItem(OFF) !== '1' && !readSeen().includes(id);
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const seen = readSeen();
+    if (!seen.includes(id)) store(SEEN, JSON.stringify([...seen, id]));
+  }, [id]);
+  if (!show) return null;
+  const text = { night: h.tipNight, day: h.tipDay, vote: h.tipVote, ghost: h.tipGhost, sleep: h.tipSleep }[id];
+  return (
+    <div role="status" data-testid="hud-tip" className={`ui-panel pointer-events-auto flex items-center gap-2 max-w-[360px] px-3 py-1 text-body leading-snug ${className}`}>
+      <span className="min-w-0 flex-1">{text}</span>
+      <span className="flex shrink-0 flex-col">
+        <button type="button" onClick={() => setShow(false)} className="ui-link !min-h-[44px] px-1 font-bold cursor-pointer">
+          {h.tipOk}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            store(OFF, '1');
+            setShow(false);
+          }}
+          className="ui-link !min-h-[44px] px-1 text-caption text-fg-muted cursor-pointer"
+        >
+          {h.tipOff}
+        </button>
+      </span>
+    </div>
+  );
+}

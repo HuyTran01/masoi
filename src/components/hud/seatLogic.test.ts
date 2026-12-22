@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chipSpec, hudKind, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
+
+test('layout kind follows the three target screens', () => {
+  assert.equal(hudKind(1280, 800), 'L');
+  assert.equal(hudKind(1024, 768), 'L');
+  assert.equal(hudKind(390, 844), 'P');
+  assert.equal(hudKind(844, 390), 'S');
+});
+
+test('seals: phone collapses to 3 + "+N" from 5 voters, desktop holds 8', () => {
+  assert.deepEqual(sealSlots(4, 'P', 87), { shown: 4, more: 0 });
+  assert.deepEqual(sealSlots(5, 'P', 87), { shown: 3, more: 2 });
+  assert.deepEqual(sealSlots(8, 'L', 124), { shown: 8, more: 0 });
+  assert.deepEqual(sealSlots(12, 'L', 124), { shown: 7, more: 5 });
+});
+
+test('leaders: every tied seat, blank votes never lead', () => {
+  assert.deepEqual(voteLeaders({ a: 2, b: 2, c: 1, blank: 5 }, 'blank'), ['a', 'b']);
+  assert.deepEqual(voteLeaders({}, 'blank'), []);
+});
+
+test('tiles stay inside the screen and above the 44px touch size for 4-20 seats', () => {
+  const screens: [HudKind, number, number][] = [['L', 940, 1264], ['L', 680, 1008], ['P', 374, 390], ['S', 396, 844]];
+  for (const [kind, dockW, screenW] of screens) {
+    for (let n = 4; n <= 20; n++) {
+      const p = printSpec(kind, n, screenW);
+      assert.ok(p.w >= 44 && p.cols * p.w + (p.cols - 1) * p.gap <= screenW, `print ${kind} ${n}`);
+      for (const picking of [false, true]) {
+        const c = chipSpec(kind, n, dockW, picking);
+        assert.ok(c.w >= 44, `chip ${kind} ${n} ${c.w}`);
+        if (c.cols) assert.ok(c.cols * c.w + (c.cols - 1) * c.gap <= Math.max(dockW, c.cols * 44 + (c.cols - 1) * c.gap), `fit ${kind} ${n}`);
+      }
+    }
+  }
+});

@@ -5,7 +5,6 @@ import { Language } from '../types/game';
 interface VirtualThumbstickProps {
   lang: Language;
   isAlive: boolean;
-  isDockCollapsed: boolean;
   showLivingActions: boolean;
   onMoveVector: (vec: { x: number; z: number }) => void;
   onJump: () => void;
@@ -13,10 +12,7 @@ interface VirtualThumbstickProps {
   onGhostVerticalRate: (rate: -1 | 0 | 1) => void;
 }
 
-const MAX_RADIUS = 26;
-// Mirrors App.tsx: phones reserve bottom space only on the Netlify host (free-tier badge).
-const RESERVE_NETLIFY_BADGE =
-  typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app');
+const MAX_RADIUS = 28;
 const DEADZONE = 0.08;
 
 /**
@@ -26,7 +22,6 @@ const DEADZONE = 0.08;
 export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
   lang,
   isAlive,
-  isDockCollapsed,
   showLivingActions,
   onMoveVector,
   onJump,
@@ -142,146 +137,119 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
       if (e.detail === 0) run();
     },
   });
-  const btnBase =
-    'rounded-full flex items-center justify-center border shadow-lg cursor-pointer touch-none select-none transition-transform active:scale-90';
-  const bottomCls = RESERVE_NETLIFY_BADGE
-    ? isDockCollapsed ? 'bottom-[124px] sm:bottom-20' : 'bottom-[216px] sm:bottom-36'
-    : isDockCollapsed ? 'bottom-[58px] sm:bottom-20' : 'bottom-[150px] sm:bottom-36';
+  const btn =
+    'ui-plaque shrink-0 flex items-center justify-center !rounded-full cursor-pointer touch-none select-none pointer-events-auto';
+  const size = 'w-12 h-12';
   const showRightPad = !isAlive || showLivingActions;
 
+  // Sits in the HUD column right above the bottom bar, so it can never cover the seats.
   return (
-  <>
-    <div
-      data-testid="virtual-dpad"
-      className={`lg:hidden fixed left-3 ${bottomCls} mb-[env(safe-area-inset-bottom)] z-30 pointer-events-auto touch-none select-none`}
-    >
-      {/* 360° Football-Style Analog Joystick Ring */}
-      <div
-        ref={ringRef}
-        role="application"
-        aria-label={lang === 'vi' ? 'Cần điều hướng 360°' : '360° movement stick'}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          activePointerIdRef.current = e.pointerId;
-          setIsActive(true);
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } catch {
-            // ignore synthetic events
-          }
-          updateFromClientPos(e.clientX, e.clientY);
-        }}
-        className={`relative w-[84px] h-[84px] rounded-full border-2 flex items-center justify-center transition-opacity shadow-[0_6px_20px_rgba(0,0,0,0.45)] cursor-grab active:cursor-grabbing ${
-          isActive
-            ? isAlive
-              ? 'opacity-100 bg-[#18100a]/70 border-[#f5b82e]/90'
-              : 'opacity-100 bg-[#0b1b24]/75 border-cyan-300/90'
-            : isAlive
-            ? 'opacity-80 hover:opacity-100 bg-[#100c09]/55 border-[#f2b84b]/70'
-            : 'opacity-80 hover:opacity-100 bg-[#08151d]/55 border-cyan-400/60'
-        } ${isSprinting ? (isAlive ? 'ring-2 ring-[#f5b82e]/40' : 'ring-2 ring-cyan-300/40') : ''}`}
-      >
-        {/* Subtle cardinal dots */}
-        <span className="absolute top-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#f5c879]/60 pointer-events-none" />
-        <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
-        <span className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
-        <span className="absolute right-1.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#f5c879]/40 pointer-events-none" />
-
-        {/* Forward test target inside upper quadrant of the ring */}
+    <div className="lg:hidden flex w-full items-end justify-between gap-2 pointer-events-none">
+      <div data-testid="virtual-dpad" className="pointer-events-auto touch-none select-none">
+        {/* 360° analog stick */}
         <div
-          data-testid="dpad-up-btn"
-          aria-hidden="true"
-          className="absolute top-1.5 left-1/2 -translate-x-1/2 w-7 h-5 pointer-events-none"
-        />
-
-        {/* Tactile inner puck */}
-        <div
-          ref={puckRef}
-          className={`w-9 h-9 rounded-full border shadow-md pointer-events-none ${
-            isActive ? 'transition-none scale-105' : 'transition-transform duration-150'
-          } ${
-            isAlive
-              ? 'bg-gradient-to-br from-[#fde68a] via-[#f59e0b] to-[#b45309] border-[#fff7ed]/80'
-              : 'bg-gradient-to-br from-[#a5f3fc] via-[#22d3ee] to-[#0e7490] border-[#ecfeff]/80'
-          }`}
-        />
+          ref={ringRef}
+          role="application"
+          aria-label={lang === 'vi' ? 'Cần điều hướng 360°' : '360° movement stick'}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            activePointerIdRef.current = e.pointerId;
+            setIsActive(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore synthetic events
+            }
+            updateFromClientPos(e.clientX, e.clientY);
+          }}
+          className={`relative w-[92px] h-[92px] rounded-full border-[3px] flex items-center justify-center bg-indigo-950/55 cursor-grab active:cursor-grabbing ${
+            isAlive ? 'border-hoe' : 'border-celadon'
+          } ${isActive ? 'opacity-100' : 'opacity-85'} ${isSprinting ? 'ring-4 ring-hoe/40' : ''}`}
+        >
+          {/* Forward test target inside upper quadrant of the ring */}
+          <div data-testid="dpad-up-btn" aria-hidden="true" className="absolute top-1.5 left-1/2 -translate-x-1/2 w-7 h-5 pointer-events-none" />
+          <span aria-hidden className="absolute top-1 text-ivory/80 pointer-events-none">
+            <ChevronUp className="w-4 h-4" />
+          </span>
+          <div
+            ref={puckRef}
+            className={`w-10 h-10 rounded-full border-[3px] border-ink pointer-events-none ${isAlive ? 'bg-hoe' : 'bg-celadon'} ${
+              isActive ? 'transition-none' : 'transition-transform duration-150'
+            }`}
+          />
+        </div>
       </div>
 
+      {/* Right thumb: jump / fly, usable while the left thumb steers */}
+      {showRightPad && (
+        <div data-testid="virtual-action-pad" className="flex items-end gap-2 touch-none select-none">
+          {isAlive ? (
+            <>
+              <button
+                type="button"
+                data-compact-touch
+                data-testid="dpad-return-seat-btn"
+                {...tapProps(onReturnToSeat)}
+                aria-label={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
+                title={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
+                className={`${btn} ${size}`}
+              >
+                <CornerDownLeft className="w-5 h-5" strokeWidth={2.5} />
+              </button>
+              <button
+                type="button"
+                data-compact-touch
+                data-testid="dpad-jump-btn"
+                {...tapProps(onJump)}
+                aria-label={lang === 'vi' ? 'Nhảy' : 'Jump'}
+                title={lang === 'vi' ? 'Nhảy' : 'Jump'}
+                className={`${btn} w-14 h-14`}
+              >
+                <ChevronsUp className="w-7 h-7" strokeWidth={2.5} />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-compact-touch
+                data-testid="dpad-return-grave-btn"
+                {...tapProps(onReturnToSeat)}
+                aria-label={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
+                title={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
+                className={`${btn} ${size}`}
+              >
+                <RotateCcw className="w-5 h-5" strokeWidth={2.5} />
+              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  data-compact-touch
+                  data-testid="dpad-fly-up-btn"
+                  {...holdRateProps(1)}
+                  aria-label={lang === 'vi' ? 'Bay lên' : 'Fly up'}
+                  title={lang === 'vi' ? 'Bay lên' : 'Fly up'}
+                  className={`${btn} ${size}`}
+                >
+                  <ChevronUp className="w-6 h-6" strokeWidth={2.5} />
+                </button>
+                <button
+                  type="button"
+                  data-compact-touch
+                  data-testid="dpad-fly-down-btn"
+                  {...holdRateProps(-1)}
+                  aria-label={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
+                  title={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
+                  className={`${btn} ${size}`}
+                >
+                  <ChevronDown className="w-6 h-6" strokeWidth={2.5} />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
-
-    {/* Right-thumb action pad (football-game layout): big primary button + small secondary, usable while the left thumb steers */}
-    {showRightPad && (
-      <div
-        data-testid="virtual-action-pad"
-        className={`lg:hidden fixed right-3 ${bottomCls} mb-[env(safe-area-inset-bottom)] z-30 pointer-events-auto touch-none select-none flex items-end gap-2`}
-      >
-        {isAlive ? (
-          <>
-            <button
-              type="button"
-              data-compact-touch
-              data-testid="dpad-return-seat-btn"
-              {...tapProps(onReturnToSeat)}
-              aria-label={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
-              title={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
-              className={`${btnBase} w-12 h-12 mb-10 bg-[#2b1a0d]/85 border-[#f5b82e]/80 text-[#fde68a] active:bg-[#b84b10] active:text-white`}
-            >
-              <CornerDownLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              data-compact-touch
-              data-testid="dpad-jump-btn"
-              {...tapProps(onJump)}
-              aria-label={lang === 'vi' ? 'Nhảy' : 'Jump'}
-              title={lang === 'vi' ? 'Nhảy' : 'Jump'}
-              className={`${btnBase} w-16 h-16 bg-[#12291c]/80 border-2 border-emerald-400/75 text-emerald-200 active:bg-emerald-500 active:text-slate-950`}
-            >
-              <ChevronsUp className="w-7 h-7" />
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              data-compact-touch
-              data-testid="dpad-return-grave-btn"
-              {...tapProps(onReturnToSeat)}
-              aria-label={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
-              title={lang === 'vi' ? 'Về mộ' : 'Return to Grave'}
-              className={`${btnBase} w-12 h-12 mb-10 bg-[#1f142b]/85 border-purple-400/65 text-purple-200 active:bg-purple-500 active:text-white`}
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                data-compact-touch
-                data-testid="dpad-fly-up-btn"
-                {...holdRateProps(1)}
-                aria-label={lang === 'vi' ? 'Bay lên' : 'Fly up'}
-                title={lang === 'vi' ? 'Bay lên' : 'Fly up'}
-                className={`${btnBase} w-14 h-14 bg-[#0a1f2b]/80 border-2 border-cyan-400/70 text-cyan-200 active:bg-cyan-400 active:text-slate-950`}
-              >
-                <ChevronUp className="w-6 h-6" />
-              </button>
-              <button
-                type="button"
-                data-compact-touch
-                data-testid="dpad-fly-down-btn"
-                {...holdRateProps(-1)}
-                aria-label={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
-                title={lang === 'vi' ? 'Bay xuống' : 'Fly down'}
-                className={`${btnBase} w-14 h-14 bg-[#0a1f2b]/80 border-2 border-cyan-400/70 text-cyan-200 active:bg-cyan-400 active:text-slate-950`}
-              >
-                <ChevronDown className="w-6 h-6" />
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    )}
-  </>
   );
 };

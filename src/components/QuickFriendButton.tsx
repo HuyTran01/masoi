@@ -85,15 +85,15 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`w-[18px] h-[18px] min-w-[18px] min-h-[18px] aspect-square self-center rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+      className={`relative w-6 h-6 aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] before:-inset-2.5 ${
         outgoing
-          ? 'bg-slate-800/90 border-slate-500/60 text-slate-300 opacity-70 cursor-default'
+          ? 'bg-surface-2 text-fg-muted cursor-default'
           : incoming
-          ? 'bg-emerald-600 border-emerald-200/70 text-white cursor-pointer animate-pulse'
-          : 'bg-[#1a110a] border-emerald-400/70 text-emerald-300 hover:bg-emerald-600 hover:text-white cursor-pointer'
+          ? 'bg-celadon text-ink cursor-pointer motion-safe:animate-pulse'
+          : 'bg-ink text-ivory cursor-pointer'
       }`}
     >
-      <Icon className="w-2.5 h-2.5" />
+      <Icon className="w-3.5 h-3.5" />
     </span>
   );
 }

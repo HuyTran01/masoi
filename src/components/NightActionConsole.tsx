@@ -1,17 +1,23 @@
 import { useSecondsLeft, type Countdown } from './ui/countdown';
 import React from 'react';
-import { Ban, Crosshair, CheckCircle2, EyeOff, FastForward, FlaskConical, Moon, SkipForward } from 'lucide-react';
-import { RoleEmblem } from './icons/RoleEmblems';
-import { GhostNightSpectatorView, Language, Player, RoleDefinition } from '../types/game';
+import { FlaskConical } from 'lucide-react';
+import { GhostNightSpectatorView, Language, Player } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
 import { UI_TEXT } from '../utils/i18n';
+import { HUD } from '../utils/i18nHud';
+import { PlayerPortrait } from './PlayerPortrait';
+import { FactionSeal } from './art/FactionSeal';
+import { Button } from './ui/Button';
+import { useHud } from './hud/HudFrame';
+import { HudBoard, HudTip } from './hud/HudBoard';
+import { dialLabel } from './hud/phaseName';
 
 interface NightActionConsoleProps {
   lang: Language;
   me: Player;
-  myRole: RoleDefinition;
   players: Player[];
+  round: number;
   currentNightStep: AutoGMNightStep;
   isPlayerAwakeAtNight: boolean;
   countdown: Countdown;
@@ -28,7 +34,6 @@ interface NightActionConsoleProps {
   wolfPackPicks?: Record<string, { primary?: string; secondary?: string }> | null;
   ghostNightState?: GhostNightSpectatorView | null;
   wakingActors?: Player[];
-  liveNightSummary?: string | null;
   wolfPupFrenzy?: boolean;
   onSkipStepFast?: () => void;
   onSelectWitchHealTarget: (victimId: string | null) => void;
@@ -36,104 +41,69 @@ interface NightActionConsoleProps {
   onHunterNoMark?: () => void;
   onConfirmNightAction: () => void;
   onAdvanceBotStep: () => void;
-  onCloseEyes: () => void;
+  /** Ghosts in Online have nothing to press but their own chat. */
+  onOpenChat?: () => void;
 }
 
-function formatGhostNightLiveAction(
+const shortRole = (step: AutoGMNightStep, lang: Language) => ROLES[step.roleId].name[lang].replace(/\s*\(.*\)$/, '');
+
+/** What the ghost is watching, in one short line. */
+function ghostReadout(
   stepKey: AutoGMNightStep['key'],
   players: Player[],
-  ghostNightState: GhostNightSpectatorView | null | undefined,
+  view: GhostNightSpectatorView | null | undefined,
   lang: Language
 ): string | null {
-  if (!ghostNightState) return null;
-  const nameOf = (id: string | null | undefined): string | null => {
-    if (!id) return null;
-    const idx = players.findIndex((p) => p.id === id);
-    if (idx < 0) return null;
-    return `${players[idx].name} (#${idx + 1})`;
-  };
-  const actions = ghostNightState.liveActions || {};
-
-  if (stepKey === 'doppelganger') {
-    const t = nameOf(actions.doppelgangerTargetId);
-    return t ? `🪞 → ${t}` : null;
-  }
-  if (stepKey === 'cupid') {
-    const a = nameOf(actions.cupidLovers?.[0]);
-    const b = nameOf(actions.cupidLovers?.[1]);
-    return a && b ? `💘 ${a} ❤️ ${b}` : null;
-  }
-  if (stepKey === 'bodyguard') {
-    const t = nameOf(actions.guardTargetId);
-    return t ? `🛡️ → ${t}` : null;
-  }
-  if (stepKey === 'hunter') {
-    const t = nameOf(actions.hunterTargetId);
-    return t ? `🎯 → ${t}` : null;
-  }
+  if (!view) return null;
+  const nameOf = (id: string | null | undefined) => players.find((p) => p.id === id)?.name ?? null;
+  const join = (ids: (string | null | undefined)[], sep = ', ') => ids.map(nameOf).filter(Boolean).join(sep);
+  const a = view.liveActions || {};
+  const arrow = (id: string | null | undefined) => (nameOf(id) ? `→ ${nameOf(id)}` : null);
+  if (stepKey === 'doppelganger') return arrow(a.doppelgangerTargetId);
+  if (stepKey === 'bodyguard') return arrow(a.guardTargetId);
+  if (stepKey === 'hunter') return arrow(a.hunterTargetId);
+  if (stepKey === 'cupid') return nameOf(a.cupidLovers?.[0]) && nameOf(a.cupidLovers?.[1]) ? join(a.cupidLovers!, ' + ') : null;
   if (stepKey === 'werewolf') {
-    const t1 = nameOf(actions.wolfTargetId);
-    const t2 = nameOf(actions.secondWolfTargetId);
-    if (t1) return `🐺 → ${t1}${t2 ? ` & ${t2}` : ''}`;
-    const picks = Object.entries(ghostNightState.wolfPackPicks || {})
-      .map(([wId, pick]) => {
-        const wn = nameOf(wId);
-        const pt = [nameOf(pick.targetId), nameOf(pick.secondTargetId)].filter(Boolean).join(' & ');
-        return wn && pt ? `${wn} → ${pt}` : null;
+    if (nameOf(a.wolfTargetId)) return `→ ${join([a.wolfTargetId, a.secondWolfTargetId])}`;
+    const picks = Object.entries(view.wolfPackPicks || {})
+      .map(([wolfId, pick]) => {
+        const targets = join([pick.targetId, pick.secondTargetId]);
+        return nameOf(wolfId) && targets ? `${nameOf(wolfId)} → ${targets}` : null;
       })
       .filter(Boolean);
-    return picks.length > 0 ? `🐺 ${picks.join(' · ')}` : null;
+    return picks.length ? picks.join(' · ') : null;
   }
+  const h = HUD[lang];
   if (stepKey === 'witch') {
-    const parts: string[] = [];
-    const heal = nameOf(actions.witchHealTargetId);
-    const poison = nameOf(actions.witchPoisonTargetId);
-    if (heal) parts.push(`💚 + ${heal}`);
-    if (poison) parts.push(`🧪☠️ ${poison}`);
-    if (parts.length > 0) return parts.join(' · ');
-    const dying = (ghostNightState.dyingWolfVictimIds || []).map((id) => nameOf(id)).filter(Boolean);
-    if (dying.length > 0) {
-      return `🐺 ${UI_TEXT[lang].bittenPrefix} ${dying.join(' & ')}`;
-    }
-    return null;
+    const parts = [
+      nameOf(a.witchHealTargetId) && h.heal(nameOf(a.witchHealTargetId)!),
+      nameOf(a.witchPoisonTargetId) && h.poison(nameOf(a.witchPoisonTargetId)!),
+    ].filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+    const dying = join(view.dyingWolfVictimIds || []);
+    return dying ? `${UI_TEXT[lang].bittenPrefix} ${dying}` : null;
   }
-  if (stepKey === 'seer') {
-    if (ghostNightState.seerInspectionTonight) {
-      const targetName = nameOf(ghostNightState.seerInspectionTonight.targetId);
-      const side = ghostNightState.seerInspectionTonight.isWerewolf
-        ? `🐺 ${ROLES.werewolf.name[lang]}`
-        : `🛡️ ${ROLES.villager.name[lang]}`;
-      return targetName ? `🔮 ${targetName} → ${side}` : null;
-    }
-    if (actions.seerTargetId) {
-      const target = players.find((p) => p.id === actions.seerTargetId);
-      const targetName = nameOf(actions.seerTargetId);
-      if (target && targetName) {
-        const isWolf = target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
-        const side = isWolf ? `🐺 ${ROLES.werewolf.name[lang]}` : `🛡️ ${ROLES.villager.name[lang]}`;
-        return `🔮 ${targetName} → ${side}`;
-      }
-    }
-    return null;
-  }
-  return null;
+  // seer
+  const seen = view.seerInspectionTonight;
+  const targetId = seen?.targetId ?? a.seerTargetId;
+  const target = players.find((p) => p.id === targetId);
+  if (!target) return null;
+  const wolf = seen ? seen.isWerewolf : target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
+  return `${target.name}: ${ROLES[wolf ? 'werewolf' : 'villager'].name[lang]}`;
 }
 
-const SHORT_INSTRUCTION: Record<AutoGMNightStep['key'], { vi: string; en: string }> = {
-  doppelganger: { vi: 'Chọn 1 mục tiêu', en: 'Pick 1 target' },
-  cupid: { vi: 'Ghép 2 người', en: 'Link 2 players' },
-  bodyguard: { vi: 'Chọn 1 người bảo vệ', en: 'Pick 1 to protect' },
-  hunter: { vi: 'Chọn 1 mục tiêu', en: 'Pick 1 target' },
-  werewolf: { vi: 'Chọn 1 người cắn', en: 'Pick 1 to bite' },
-  witch: { vi: 'Bình cứu / Bình độc', en: 'Heal / Poison' },
-  seer: { vi: 'Chọn 1 người soi', en: 'Pick 1 to inspect' },
-};
+interface Action {
+  label: string;
+  testId?: string;
+  onClick?: () => void;
+  busy?: boolean;
+}
 
 export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   lang,
   me,
-  myRole,
   players,
+  round,
   currentNightStep,
   isPlayerAwakeAtNight,
   countdown,
@@ -150,7 +120,6 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   wolfPackPicks = null,
   ghostNightState = null,
   wakingActors,
-  liveNightSummary = null,
   wolfPupFrenzy = false,
   onSkipStepFast,
   onSelectWitchHealTarget,
@@ -158,489 +127,239 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   onHunterNoMark,
   onConfirmNightAction,
   onAdvanceBotStep,
-  onCloseEyes,
+  onOpenChat,
 }) => {
   const timerSeconds = useSecondsLeft(countdown);
   const t = UI_TEXT[lang];
+  const h = HUD[lang];
+  const { kind } = useHud();
+  const phaseName = dialLabel('night', round, lang);
+  const key = currentNightStep.key;
+  const nameOf = (id: string | null | undefined) => {
+    const p = players.find((x) => x.id === id);
+    return !p ? '' : p.id === me.id ? h.you : p.name;
+  };
+  const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
+  const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
 
   if (!me.isAlive) {
-    const resolvedWakingActors: Player[] =
+    const actors =
       wakingActors && wakingActors.length > 0
         ? wakingActors
-        : (ghostNightState?.wakingActorIds || [])
-            .map((id) => players.find((p) => p.id === id))
-            .filter((p): p is Player => Boolean(p));
-    const liveReadout =
-      liveNightSummary ??
-      formatGhostNightLiveAction(currentNightStep.key, players, ghostNightState, lang);
-
+        : (ghostNightState?.wakingActorIds || []).map((id) => players.find((p) => p.id === id)).filter((p): p is Player => Boolean(p));
+    const readout = ghostReadout(key, players, ghostNightState, lang);
+    const hasLivingHolder = players.some(
+      (p) => p.isAlive && (key === 'werewolf' ? p.roleId === 'werewolf' || p.roleId === 'wolf_pup' : p.roleId === currentNightStep.roleId)
+    );
     return (
-      <div
-        data-testid="ghost-night-spectator-card"
-        className="pointer-events-auto w-full max-w-lg agrou-wood-panel !bg-[#111926]/95 !border-2 !border-cyan-400/70 rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5 space-y-1.5 shadow-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-black text-cyan-200 break-words">
-              {t.ghostNightSpectatorTitle}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 text-[10px] font-mono font-bold text-cyan-200 whitespace-nowrap">
-              <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
-            </span>
-            {canAdvanceBotStep && (
-              <button
-                type="button"
-                data-testid="auto-gm-next-step-btn"
-                onClick={onSkipStepFast || onAdvanceBotStep}
-                className="px-2 py-0.5 rounded-lg bg-[#b84b10] hover:bg-[#9e3f0c] border border-[#fbc266]/70 text-white font-extrabold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <FastForward className="w-3 h-3" />
-                <span>{t.ghostFastForwardStep}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="px-2 py-0.5 rounded-lg bg-[#271b12] border border-[#e89c3e]/70 text-[#fde7c3] font-extrabold shrink-0">
-            <RoleEmblem roleId={currentNightStep.roleId} className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />
-            {ROLES[currentNightStep.roleId].name[lang]}
-          </span>
-          {resolvedWakingActors.length > 0 ? (
-            <span
-              data-testid="ghost-waking-actors-list"
-              className="text-cyan-100 font-bold truncate"
-            >
-              {resolvedWakingActors
-                .map((actor) => {
-                  const seat = players.findIndex((p) => p.id === actor.id) + 1;
-                  return seat > 0 ? `${actor.name} (#${seat})` : actor.name;
-                })
-                .join(', ')}
-            </span>
+      <>
+        <HudBoard phaseName={phaseName} data-testid="ghost-night-spectator-card">
+          {actors.length > 0 ? (
+            <>
+              {h.acting(shortRole(currentNightStep, lang))}
+              <span data-testid="ghost-waking-actors-list" className="text-fg-muted"> ({actors.map((p) => p.name.replace(/ /g, '\u00a0')).join(', ')})</span>
+            </>
           ) : (
-            (() => {
-              const hasLivingHolder = players.some(
-                (p) =>
-                  p.isAlive &&
-                  (currentNightStep.key === 'werewolf'
-                    ? p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
-                    : p.roleId === currentNightStep.roleId)
-              );
-              return (
-                <span
-                  data-testid="ghost-no-living-actor"
-                  data-ghost-reason={hasLivingHolder ? 'power_spent' : 'all_dead'}
-                  className="text-slate-300 italic font-semibold"
-                >
-                  {hasLivingHolder ? t.ghostActorPowerSpent : t.ghostActorAllDead}
-                </span>
-              );
-            })()
+            <span data-testid="ghost-no-living-actor" data-ghost-reason={hasLivingHolder ? 'power_spent' : 'all_dead'}>
+              {shortRole(currentNightStep, lang)}: {hasLivingHolder ? t.ghostActorPowerSpent : t.ghostActorAllDead}
+            </span>
+          )}
+          {readout && (
+            <span data-testid="ghost-live-action-readout" className="text-accent"> {readout}</span>
+          )}
+        </HudBoard>
+        <HudTip key="ghost" id="ghost" lang={lang} className="[grid-area:extra] justify-self-center" />
+        <div className={actionArea}>
+          {canAdvanceBotStep ? (
+            <Button data-testid="auto-gm-next-step-btn" onClick={onSkipStepFast || onAdvanceBotStep} className="flex-1">
+              {h.passTurn}
+            </Button>
+          ) : (
+            onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>
           )}
         </div>
-
-        {liveReadout && (
-          <div
-            data-testid="ghost-live-action-readout"
-            className="px-2.5 py-1 rounded-xl bg-cyan-950/75 border border-cyan-500/45 text-[11px] font-extrabold text-[#fef3c7] flex items-center gap-1.5"
-          >
-            <span className="text-cyan-300 shrink-0">{t.ghostWatchingAction}</span>
-            <span className="truncate">{liveReadout}</span>
-          </div>
-        )}
-      </div>
+      </>
     );
   }
 
+  // Not this seat's turn (only reachable behind the pause sheet or a film): the same line every sleeper reads.
   if (!isPlayerAwakeAtNight) {
-    return (
-      <div
-        data-testid="auto-gm-step-pill"
-        className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl agrou-wood-panel text-[10px] sm:text-xs font-bold text-[#f6ebd8] max-w-[94vw]"
-      >
-        <span className="text-[#f5b82e] font-extrabold whitespace-nowrap">
-          <Moon className="w-3 h-3 inline -mt-0.5" /> {currentNightStep.stepIndex + 1}/{currentNightStep.totalSteps}
-        </span>
-        <span className="truncate font-extrabold text-[#fff8ed]">
-          {ROLES[currentNightStep.roleId].name[lang].replace(/\s*\(.*\)$/, '')}
-        </span>
-        {canAdvanceBotStep && (
-          <button
-            type="button"
-            data-testid="auto-gm-skip-step-btn"
-            title={t.skipNightStepBtn}
-            aria-label={t.skipNightStepBtn}
-            onClick={() => (onSkipStepFast ? onSkipStepFast() : onAdvanceBotStep())}
-            className="ml-1 px-2 py-0.5 rounded-lg bg-[#b84b10] hover:bg-[#d15916] border border-[#fbc266]/70 text-white text-[10px] sm:text-[11px] font-black cursor-pointer shrink-0 transition-colors"
-          >
-            <SkipForward className="w-3 h-3" aria-hidden />
-          </button>
-        )}
-      </div>
-    );
+    return <HudBoard phaseName={phaseName}>{h.asleep(shortRole(currentNightStep, lang))}</HudBoard>;
   }
 
-  const cupidSelectedIds =
-    me.roleId === 'cupid' && currentNightStep.key === 'cupid'
-      ? (cupidLovers || []).filter((id): id is string => Boolean(id))
-      : [];
-  const cupidDistinctCount = new Set(cupidSelectedIds).size;
-  const isCupidIncomplete =
-    me.roleId === 'cupid' && currentNightStep.key === 'cupid' && cupidDistinctCount < 2;
-  // A picked Seer target must be inspected via the purple button; the green skip button would silently discard it.
-  const isSeerAwaitingInspect =
-    me.roleId === 'seer' &&
-    currentNightStep.key === 'seer' &&
-    Boolean(selectedTargetId) &&
-    Boolean(onConfirmSeerInspect) &&
-    !seerInspectResult;
+  const lovers = key === 'cupid' ? (cupidLovers || []).filter(Boolean) : [];
+  const pair = new Set(lovers).size;
+  const isWitch = key === 'witch';
+  const sealed = Boolean(me.hasUsedPower) && (me.roleId === 'seer' || me.roleId === 'bodyguard' || me.roleId === 'witch');
+  const confirmed = isOnlineWaitingConfirm;
+  const acted = Boolean(witchHealTargetId || witchPoisonTargetId);
+  const frenzy = key === 'werewolf' && wolfPupFrenzy;
 
-  const hasSelectedAction =
-    me.roleId === 'cupid' && currentNightStep.key === 'cupid'
-      ? cupidDistinctCount === 2
-      : Boolean(
-          selectedTargetId ||
-            seerInspectResult ||
-            witchHealTargetId ||
-            witchPoisonTargetId
-        );
+  const board = confirmed
+    ? h.nightDone
+    : timerSeconds === 0
+    ? t.timeUpConfirmCue
+    : seerInspectResult
+    ? h.seerRead
+    : key === 'cupid'
+    ? pair < 2 ? h.pickTwoBind(pair) : h.picked
+    : isWitch
+    ? acted ? h.picked : h.pickPotion
+    : frenzy && !secondWolfTargetId
+    ? h.pickTwoBite(selectedTargetId ? 1 : 0)
+    : selectedTargetId
+    ? h.picked
+    : h.pick[key as keyof typeof h.pick];
 
-  const witchActionParts: string[] = [];
-  if (me.roleId === 'witch' && witchHealTargetId) {
-    const healedName = players.find((p) => p.id === witchHealTargetId)?.name || '';
-    if (healedName) {
-      witchActionParts.push(`🧪+ ${healedName}`);
+  let primary: Action | null = null;
+  let locked = '';
+  let second: Action | null = null;
+  const confirm = (label: string): Action => ({ label, testId: 'role-console-confirm-btn', onClick: onConfirmNightAction });
+
+  if (seerInspectResult) primary = confirm(h.remembered);
+  else if (key === 'seer' && selectedTargetId && onConfirmSeerInspect) {
+    primary = { label: h.act.seer(nameOf(selectedTargetId)), testId: 'role-console-seer-confirm-btn', onClick: onConfirmSeerInspect, busy: isSeerInspectPending };
+  } else if (key === 'cupid') {
+    if (pair === 2) primary = confirm(h.bind(nameOf(lovers[0]), nameOf(lovers[1])));
+    else locked = h.chooseTwo(pair);
+  } else if (isWitch) {
+    if (witchHealTargetId && witchPoisonTargetId) primary = confirm(h.healPoison(nameOf(witchHealTargetId), nameOf(witchPoisonTargetId)));
+    else if (witchHealTargetId) primary = confirm(h.heal(nameOf(witchHealTargetId)));
+    else if (witchPoisonTargetId) primary = confirm(h.poison(nameOf(witchPoisonTargetId)));
+    else {
+      locked = sealed ? h.sealed : h.choosePotion;
+      second = confirm(h.noPotion);
     }
+  } else if (selectedTargetId) {
+    const names = [selectedTargetId, secondWolfTargetId].filter(Boolean).map(nameOf).join(', ');
+    primary = confirm(h.act[key as keyof typeof h.act](names));
+    if (key === 'hunter' && onHunterNoMark) second = { label: h.noMark, testId: 'role-console-hunter-no-mark-btn', onClick: onHunterNoMark };
+  } else {
+    locked = sealed ? h.sealed : h.chooseOne;
+    second = confirm(key === 'hunter' ? h.noMark : h.skip);
   }
-  if (me.roleId === 'witch' && witchPoisonTargetId) {
-    const poisonedName = players.find((p) => p.id === witchPoisonTargetId)?.name || '';
-    if (poisonedName) {
-      witchActionParts.push(`☠️ ${poisonedName}`);
-    }
-  }
 
-  const selectedSummary =
-    me.roleId === 'cupid' && cupidLovers && cupidLovers.length > 0
-      ? cupidLovers
-          .map((id) => players.find((p) => p.id === id)?.name)
-          .filter(Boolean)
-          .join(' 💘 ')
-      : me.roleId === 'witch'
-      ? witchActionParts.length > 0
-        ? witchActionParts.join(' · ')
-        : null
-      : selectedTargetId
-      ? `${players.find((p) => p.id === selectedTargetId)?.name || ''}${
-          secondWolfTargetId
-            ? ` & ${players.find((p) => p.id === secondWolfTargetId)?.name || ''}`
-            : ''
-        }`
-      : null;
+  const inspected = seerInspectResult ? players.find((p) => seerInspectResult.startsWith(`${p.name}: `)) : undefined;
+  const isWolfResult = Boolean(seerInspectResult?.includes('🐺'));
 
-  const dyingVictimPlayers = dyingWolfVictimIds
-    .map((id) => players.find((p) => p.id === id))
-    .filter((p): p is Player => Boolean(p));
+  const dying = dyingWolfVictimIds.map((id) => players.find((p) => p.id === id)).filter((p): p is Player => Boolean(p));
+  const healSpent = Boolean(me.hasUsedHeal) || Boolean(me.hasUsedPower);
+  const poisonSpent = Boolean(me.hasUsedPoison) || Boolean(me.hasUsedPower);
+  const bottle = (spent: boolean) => (
+    <span className="relative shrink-0" aria-hidden>
+      <FlaskConical className="w-6 h-6" strokeWidth={2.5} fill={spent ? 'none' : 'currentColor'} fillOpacity={0.35} />
+      {spent && <span className="absolute left-[-3px] top-1/2 h-[3px] w-[30px] -rotate-45 bg-current" />}
+    </span>
+  );
+  const potion = 'ui-panel flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-caption font-semibold leading-tight';
 
-  const isHealUnavailable = Boolean(me.hasUsedHeal) || Boolean(me.hasUsedPower);
-  const isPoisonUnavailable = Boolean(me.hasUsedPoison) || Boolean(me.hasUsedPower);
-
-  const packmatePickLabels =
-    (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') &&
-    currentNightStep.key === 'werewolf' &&
-    wolfPackPicks
+  const picks =
+    (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && key === 'werewolf' && wolfPackPicks
       ? Object.entries(wolfPackPicks)
           .filter(([wolfId, pick]) => wolfId !== me.id && (pick.primary || pick.secondary))
-          .map(([wolfId, pick]) => {
-            const wolfName = players.find((p) => p.id === wolfId)?.name || ROLES.werewolf.name[lang];
-            const targets = [pick.primary, pick.secondary]
-              .filter((id): id is string => Boolean(id))
-              .map((id) => players.find((p) => p.id === id)?.name)
-              .filter(Boolean);
-            return targets.length > 0 ? `${wolfName} → ${targets.join(' & ')}` : null;
-          })
-          .filter((s): s is string => Boolean(s))
+          .map(([wolfId, pick]) => `${nameOf(wolfId)} → ${[pick.primary, pick.secondary].filter(Boolean).map(nameOf).join(', ')}`)
       : [];
 
   return (
-    <div
-      data-testid="active-night-role-console"
-      className="pointer-events-auto w-full max-w-lg agrou-wood-panel !border-2 !border-[#e89c3e] rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5 space-y-1.5"
-    >
-      {/* Top Row: Role + Step + Single Primary Confirm CTA */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="px-1.5 py-0.5 rounded bg-[#b84b10] text-white font-black text-[10px] uppercase shrink-0">
-            {t.yourTurnBadge}
-          </span>
-          <span className="text-xs sm:text-sm font-black text-[#fde7c3] truncate">
-            {/* Short name: "Cupid (Thần Tình Yêu)" is truncated on 390px phones; the full name is on the role card. */}
-            {myRole.name[lang].replace(/\s*\(.*\)$/, '')}
-          </span>
-        </div>
+    <>
+      <HudBoard phaseName={phaseName} data-testid={confirmed || timerSeconds === 0 ? 'role-console-timeout-cue' : undefined}>
+        {board}
+      </HudBoard>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onCloseEyes}
-            className="inline-flex p-1.5 mr-1 rounded-lg bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#d6bfa2] cursor-pointer"
-            title={t.closeEyesSleep}
-            aria-label={t.closeEyesSleep}
-          >
-            <EyeOff className="w-3.5 h-3.5" />
-          </button>
+      {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} className="[grid-area:extra] justify-self-center" />}
 
-          <button
-            type="button"
-            data-testid="role-console-confirm-btn"
-            disabled={isOnlineWaitingConfirm || isCupidIncomplete || isSeerAwaitingInspect}
-            onClick={onConfirmNightAction}
-            className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1 rounded-xl border font-extrabold text-[11px] sm:text-xs flex items-center gap-1.5 ${
-              isOnlineWaitingConfirm
-                ? 'bg-[#1c3621] border-[#6ee7b7]/60 text-[#bbf7d0] cursor-default'
-                : isCupidIncomplete || isSeerAwaitingInspect
-                ? 'bg-[#3a2819] border-[#785334] text-[#d6bfa2] opacity-80 cursor-not-allowed'
-                : hasSelectedAction
-                ? 'bg-ember-600 hover:bg-ember-500 border-[#fbc266]/80 text-white shadow cursor-pointer'
-                : 'bg-wood-900 hover:bg-wood-800 border-wood-border text-parchment-200 cursor-pointer'
-            }`}
-          >
-            {hasSelectedAction || isOnlineWaitingConfirm ? (
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Ban className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>
-              {isOnlineWaitingConfirm
-                ? t.confirmedWaiting
-                : isCupidIncomplete
-                ? `${t.loverLabel} (${cupidDistinctCount}/2)`
-                : hasSelectedAction
-                ? t.confirmAndEndNight
-                : t.skipNightBtn}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* Uniform-timer anti-leak lock cue OR explicit timeout cue */}
-      {(isOnlineWaitingConfirm || timerSeconds === 0) && (
-        <div
-          aria-live="polite"
-          data-testid="role-console-timeout-cue"
-          className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold ${
-            isOnlineWaitingConfirm
-              ? 'bg-[#1c3621] border-[#6ee7b7]/70 text-[#d1fae5]'
-              : 'bg-[#4a2b10] border-[#f5b82e] text-[#fef3c7]'
-          }`}
-        >
-          {isOnlineWaitingConfirm
-            ? lang === 'vi'
-              ? `✅ Đã chốt lượt — giữ kín thời gian (${Math.round(timerSeconds)}s)`
-              : `✅ Action locked — uniform timer (${Math.round(timerSeconds)}s)`
-            : t.timeUpConfirmCue}
-        </div>
+      {picks.length > 0 && (
+        <span data-testid="role-console-wolf-pack-picks" className="sr-only">
+          {t.packmatesPicked} {picks.join(' · ')}
+        </span>
       )}
 
-      {/* Wolf Packmate Live Picks Indicator (Online Multiplayer) */}
-      {packmatePickLabels.length > 0 && (
-        <div
-          data-testid="role-console-wolf-pack-picks"
-          className="px-2.5 py-1 rounded-lg bg-[#3b1518] border border-rose-500/60 text-rose-200 text-[11px] font-bold"
-        >
-          <RoleEmblem roleId="werewolf" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{t.packmatesPicked} {packmatePickLabels.join(' · ')}
-        </div>
-      )}
-
-      {/* Clear 1-Line Instruction (hidden once the seer result is on screen) */}
-      {!seerInspectResult && (
-        <p
-          className="text-[11px] text-[#e6d5b8] leading-snug truncate"
-          title={currentNightStep.playerInstruction[lang]}
-        >
-          {currentNightStep.key === 'werewolf' && wolfPupFrenzy
-            ? lang === 'vi'
-              ? 'Chọn 2 người cắn'
-              : 'Pick 2 to bite'
-            : SHORT_INSTRUCTION[currentNightStep.key][lang]}
-        </p>
-      )}
-
-      {/* Hunter Night-Aim Controls (Chọn ghim hoặc Không ghim) */}
-      {me.roleId === 'hunter' && currentNightStep.key === 'hunter' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#2a1911] border border-amber-500/60">
-          <span className="text-[11px] font-bold text-[#fde7c3]">
-            <Crosshair className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />
-            {selectedTargetId
-              ? `${t.selectedPrefix} ${players.find((p) => p.id === selectedTargetId)?.name || ''}`
-              : t.hunterNoMarkStatus}
-          </span>
-          {onHunterNoMark && (
-            <button
-              type="button"
-              data-testid="role-console-hunter-no-mark-btn"
-              disabled={isOnlineWaitingConfirm}
-              onClick={onHunterNoMark}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer ${
-                isOnlineWaitingConfirm
-                  ? 'bg-[#3a2819] border-[#785334] text-[#d6bfa2] opacity-60 cursor-default'
-                  : 'bg-[#1b120b] hover:bg-[#312115] border-[#f5b82e]/80 text-[#fde7c3]'
-              }`}
-            >
-              <Ban className="w-3 h-3 inline -mt-0.5 mr-1" />{t.hunterNoMarkBtn}
+      {isWitch && !confirmed && (
+        <div className="[grid-area:extra] flex w-full gap-1.5 justify-self-end pointer-events-auto">
+          {healSpent || dying.length === 0 ? (
+            <button type="button" data-testid="role-console-witch-heal-btn" disabled className={`${potion} text-fg-muted`}>
+              {bottle(healSpent)}
+              <span>
+                <b className="block">{h.healBottle}</b>
+                {healSpent ? h.used : h.noVictim}
+              </span>
             </button>
-          )}
-        </div>
-      )}
-
-      {/* Witch Heal & Poison Controls — STRICT ZERO META-LEAK: Only show genuinely dying wolf victims */}
-      {me.roleId === 'witch' && currentNightStep.key === 'witch' && (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#1c3621] border border-[#5cb85c]/60 rounded-xl px-2.5 py-1.5">
-            <span className="text-[11px] text-[#dcfce7] font-bold">
-              {isHealUnavailable
-                ? t.witchHealDepletedDesc
-                : dyingVictimPlayers.length === 0
-                ? t.witchNoFatalVictim
-                : `${t.bittenPrefix} ${dyingVictimPlayers.map((v) => v.name).join(' & ')}`}
-            </span>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {isHealUnavailable || dyingVictimPlayers.length === 0 ? (
+          ) : (
+            dying.map((victim, i) => {
+              const on = witchHealTargetId === victim.id;
+              return (
                 <button
+                  key={victim.id}
                   type="button"
-                  data-testid="role-console-witch-heal-btn"
-                  disabled
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border flex items-center gap-1 bg-[#1a110a] text-[#86efac] border-[#5cb85c]/60 opacity-40 cursor-not-allowed"
+                  data-testid={i === 0 ? 'role-console-witch-heal-btn' : `role-console-witch-heal-btn-${victim.id}`}
+                  aria-pressed={on}
+                  onClick={() => onSelectWitchHealTarget(on ? null : victim.id)}
+                  className={`${potion} cursor-pointer ${on ? '!bg-accent !text-bg !bg-none' : ''}`}
                 >
-                  <FlaskConical className="w-3 h-3" />
-                  <span>
-                    {me.hasUsedHeal || me.hasUsedPower
-                      ? t.witchOutHeal
-                      : t.noVictimToHeal}
+                  {bottle(false)}
+                  <span className="min-w-0">
+                    <b className="block">{h.healBottle}{on ? ' ✓' : ''}</b>
+                    <span className="line-clamp-2">{t.bittenPrefix} {nameOf(victim.id)}</span>
                   </span>
                 </button>
-              ) : (
-                dyingVictimPlayers.map((victim, idx) => {
-                  const isHealedTarget = witchHealTargetId === victim.id;
-                  return (
-                    <button
-                      key={victim.id}
-                      type="button"
-                      data-testid={
-                        idx === 0
-                          ? 'role-console-witch-heal-btn'
-                          : `role-console-witch-heal-btn-${victim.id}`
-                      }
-                      aria-pressed={isHealedTarget}
-                      disabled={isOnlineWaitingConfirm}
-                      onClick={() =>
-                        onSelectWitchHealTarget(isHealedTarget ? null : victim.id)
-                      }
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border flex items-center gap-1 ${
-                        isOnlineWaitingConfirm
-                          ? 'bg-[#3a2819] border-[#785334] text-[#d6bfa2] opacity-60 cursor-default'
-                          : isHealedTarget
-                          ? 'bg-[#2f7d4d] text-white border-[#86efac] cursor-pointer'
-                          : 'bg-[#1a110a] text-[#86efac] border-[#5cb85c]/60 hover:bg-[#234329] cursor-pointer'
-                      }`}
-                    >
-                      <FlaskConical className="w-3 h-3" />
-                      <span>
-                        {isHealedTarget
-                          ? `${t.witchHealActive}: ${victim.name}`
-                          : t.witchHealBtn(victim.name)}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Poison Potion Status Pill */}
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#271734] border border-purple-500/50 text-[11px]">
-            <span
-              data-testid="role-console-witch-poison-status"
-              className={`font-extrabold ${
-                isPoisonUnavailable ? 'text-slate-400' : 'text-purple-200'
-              }`}
-            >
-              {me.hasUsedPower
-                ? t.poisonSealed
-                : me.hasUsedPoison
-                ? t.witchOutPoison
-                : t.poisonReady}
-            </span>
-            {!isPoisonUnavailable && (
-              <span className="text-[10px] text-purple-300 font-semibold truncate">
-                {witchPoisonTargetId
-                  ? `${t.selectedPrefix} ${
-                      players.find((p) => p.id === witchPoisonTargetId)?.name || ''
-                    }`
-                  : t.witchPoisonHint}
+              );
+            })
+          )}
+          <div data-testid="role-console-witch-poison-status" className={`${potion} ${poisonSpent ? 'text-fg-muted' : ''} ${witchPoisonTargetId ? '!bg-accent !text-bg !bg-none' : ''}`}>
+            {bottle(poisonSpent)}
+            <span className="min-w-0">
+              <b className="block">{h.poisonBottle}</b>
+              <span className="line-clamp-2">
+                {me.hasUsedPower ? h.sealed : me.hasUsedPoison ? h.used : witchPoisonTargetId ? nameOf(witchPoisonTargetId) : h.tapSeat}
               </span>
-            )}
+            </span>
           </div>
         </div>
       )}
 
-      {/* Seer Result OR Confirm-Before-Reveal OR Selected Target Chip (BUG-25) */}
-      {seerInspectResult ? (
+      {seerInspectResult && !confirmed && (
         <div
-          aria-live="polite"
+          aria-live="assertive"
           data-testid="role-console-seer-result"
-          className="px-2.5 py-1.5 rounded-lg bg-[#382147] border border-[#c084fc] text-[#f3e8ff] text-xs font-extrabold"
+          className="[grid-area:extra] ui-panel pointer-events-auto flex w-full max-w-[360px] items-center gap-3 justify-self-end px-3 py-1 max-sm:justify-self-center"
         >
-          <RoleEmblem roleId="seer" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{seerInspectResult}
-        </div>
-      ) : me.roleId === 'seer' && currentNightStep.key === 'seer' && selectedTargetId && onConfirmSeerInspect ? (
-        <div
-          data-testid="role-console-seer-pending"
-          className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#2c193a] border border-[#c084fc]/80"
-        >
-          <span className="text-xs font-bold text-[#f3e8ff]">
-            <RoleEmblem roleId="seer" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />{t.seerTargetPending}{' '}
-            <strong className="text-[#fde047]">
-              {players.find((p) => p.id === selectedTargetId)?.name || ''}
-            </strong>
-          </span>
-          <button
-            type="button"
-            data-testid="role-console-seer-confirm-btn"
-            disabled={isSeerInspectPending || isOnlineWaitingConfirm}
-            onClick={onConfirmSeerInspect}
-            className={`px-3 py-1 rounded-lg border text-white text-xs font-extrabold shadow ${
-              isSeerInspectPending || isOnlineWaitingConfirm
-                ? 'bg-[#581c87] border-[#c084fc]/50 opacity-75 cursor-default'
-                : 'bg-[#9333ea] hover:bg-[#a855f7] border-[#e9d5ff]/70 cursor-pointer'
-            }`}
-          >
-            {isSeerInspectPending ? `${t.seerConfirmBtn}...` : t.seerConfirmBtn}
-          </button>
-        </div>
-      ) : (
-        <div
-          aria-live="polite"
-          data-testid="role-console-selected-status"
-          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 ${
-            selectedSummary
-              ? 'bg-[#422614] border-[#e89c3e] text-[#fef3c7]'
-              : 'bg-wood-900/70 border-wood-border text-parchment-muted'
-          }`}
-        >
-          <Crosshair className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">
-            {selectedSummary
-              ? selectedSummary
-              : lang === 'vi'
-              ? 'Chưa chọn'
-              : 'None'}
+          {inspected && <PlayerPortrait seat={players.indexOf(inspected)} avatar={inspected} size={44} />}
+          <FactionSeal faction={isWolfResult ? 'werewolf' : 'villager'} size={36} />
+          <span className="min-w-0 flex-1 font-title text-name leading-tight">
+            {inspected ? (isWolfResult ? h.isWolf(inspected.name) : h.notWolf(inspected.name)) : seerInspectResult}
           </span>
         </div>
       )}
-    </div>
+
+      <div data-testid="active-night-role-console" className={actionArea}>
+        {!confirmed && (
+          <>
+            {second && (
+              <button
+                type="button"
+                data-testid={second.testId}
+                onClick={second.onClick}
+                className="ui-link shrink-0 max-w-[96px] rounded-cut bg-surface/90 px-2 text-body font-bold leading-tight text-fg cursor-pointer"
+              >
+                {second.label}
+              </button>
+            )}
+            <div className="min-w-0 flex-1">
+              <Button
+                variant="primary"
+                data-testid={primary?.testId}
+                busy={primary?.busy}
+                disabled={!primary}
+                lockedLabel={locked}
+                onClick={primary?.onClick}
+                className={primaryCls}
+              >
+                <span className="line-clamp-2 leading-tight">{primary?.label ?? locked}</span>
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
   );
 };

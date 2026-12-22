@@ -1,9 +1,12 @@
 import React from 'react';
-import { CheckCircle2, FastForward, Flame, Megaphone, RotateCcw, Skull, Sun, Scale, Vote } from 'lucide-react';
-import { ChatMessage, Language, Phase, Player, VoteRecord } from '../types/game';
-import { buildVoteTallyEntries } from '../game/rules';
+import { Language, Phase, Player, VoteRecord } from '../types/game';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
+import { HUD } from '../utils/i18nHud';
+import { Button } from './ui/Button';
+import { useHud } from './hud/HudFrame';
+import { HudBoard, HudTip } from './hud/HudBoard';
+import { dialLabel } from './hud/phaseName';
 
 interface DayActionBarProps {
   lang: Language;
@@ -11,7 +14,6 @@ interface DayActionBarProps {
   round: number;
   eventBanner: string;
   morningSummary?: string | null;
-  messages: ChatMessage[];
   players: Player[];
   me: Player;
   votes: VoteRecord[];
@@ -25,21 +27,24 @@ interface DayActionBarProps {
   isMyDayReady?: boolean;
   onToggleDayReady?: () => void;
   dayVotedHumanCount?: number;
+  /** Name of the prop in hand, when the player is about to throw something. */
+  propName?: string | null;
+  /** Solo: the player locked the vote, the bots are still finishing. */
+  voteLocked?: boolean;
   onStartDayVoting: () => void;
   onResolveDayVoting: () => void;
-  onSelectPlayer?: (playerId: string) => void;
   onVoteCampfireAbstain?: () => void;
-  onClearVote?: () => void;
   onReopenGMAnnouncement?: () => void;
+  onOpenChat?: () => void;
 }
 
+/** Day and vote: the board line plus the one button of the screen. */
 export const DayActionBar: React.FC<DayActionBarProps> = ({
   lang,
   phase,
   round,
   eventBanner,
   morningSummary,
-  messages,
   players,
   me,
   votes,
@@ -53,331 +58,148 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   isMyDayReady = false,
   onToggleDayReady,
   dayVotedHumanCount = 0,
+  propName = null,
+  voteLocked = false,
   onStartDayVoting,
   onResolveDayVoting,
-  onSelectPlayer,
   onVoteCampfireAbstain,
-  onClearVote,
   onReopenGMAnnouncement,
+  onOpenChat,
 }) => {
   const t = UI_TEXT[lang];
+  const h = HUD[lang];
+  const { kind } = useHud();
+  const phaseName = dialLabel(phase, round, lang);
+  const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
+  const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
+  const note = 'ui-panel grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
+  const tip = (id: 'day' | 'vote' | 'ghost') => <HudTip key={id} id={id} lang={lang} className="[grid-area:extra] justify-self-center" />;
+  const reopen = onReopenGMAnnouncement
+    ? { onClick: onReopenGMAnnouncement, clickLabel: t.briefing, clickTestId: 'reopen-gm-announcement-btn' }
+    : {};
+
+  if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{h.hunterWait}</HudBoard>;
 
   if (phase === 'day_discussion') {
-    const cleanSummary =
-      morningSummary ||
-      (eventBanner.includes(':')
-        ? eventBanner.slice(eventBanner.indexOf(':') + 1).trim()
-        : eventBanner);
-    const hasDeathInSummary = cleanSummary.includes('💀');
-    const displaySummary = cleanSummary.replace('💀', '').trim();
-
-    return (
-      <div
-        data-testid="day-discussion-console"
-        className={`pointer-events-auto w-full max-w-lg md:max-w-2xl agrou-wood-panel rounded-2xl px-2.5 py-1.5 space-y-1 ${
-          hasDeathInSummary ? '!border-[#dc4c3e]' : '!border-[#e89c3e]'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
-            <span className="px-1.5 py-0.5 rounded bg-[#b84b10] text-white font-black text-[10px] uppercase shrink-0 inline-flex items-center gap-1">
-              <Sun className="w-3 h-3" /> {t.dayDiscussTitle(round)}
-            </span>
-            <span
-              data-testid="day-morning-summary-text"
-              title={displaySummary}
-              className={`text-[11px] font-extrabold line-clamp-3 sm:line-clamp-1 sm:truncate text-pretty min-w-0 ${
-                hasDeathInSummary ? 'text-[#fecaca]' : 'text-[#d1fae5]'
-              }`}
-            >
-              {hasDeathInSummary && <Skull className="w-3 h-3 inline -mt-0.5 mr-1" />}
-              {displaySummary || t.dayDiscussHint}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onReopenGMAnnouncement && (
-              <button
-                type="button"
-                data-testid="reopen-gm-announcement-btn"
-                onClick={onReopenGMAnnouncement}
-                title={t.briefing}
-                aria-label={t.briefing}
-                className="px-2 py-1 min-w-[36px] justify-center rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#fde7c3] font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <Megaphone className="w-3.5 h-3.5 text-[#f5b82e]" />
-              </button>
-            )}
-            {canAdvancePhase ? (
-              <button
-                type="button"
-                data-testid="day-console-go-vote-btn"
-                onClick={onStartDayVoting}
-                className="px-3 py-1.5 rounded-xl bg-[#b83227] hover:bg-[#cf3e32] border border-[#fca5a5]/60 text-white font-extrabold text-xs sm:text-sm flex items-center gap-1 cursor-pointer shrink-0 shadow"
-              >
-                <FastForward className="w-3 h-3 fill-white" />
-                <span>{t.voteAction}</span>
-              </button>
-            ) : isOnlineMode && me.isAlive && onToggleDayReady ? (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  data-testid="day-ready-vote-btn"
-                  aria-pressed={isMyDayReady}
-                  onClick={onToggleDayReady}
-                  className={`px-3 py-1.5 rounded-xl border font-extrabold text-xs sm:text-sm flex items-center gap-1 cursor-pointer shrink-0 shadow ${
-                    isMyDayReady
-                      ? 'bg-[#1c3621] hover:bg-[#234329] border-[#6ee7b7] text-[#d1fae5]'
-                      : 'bg-[#b83227] hover:bg-[#cf3e32] border-[#fca5a5]/60 text-white'
-                  }`}
-                >
-                  {isMyDayReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Vote className="w-3.5 h-3.5" />}
-                  <span>
-                    {lang === 'vi' ? 'Sẵn sàng' : 'Ready'} {dayReadyCount}/{dayReadyRequired}
-                  </span>
-                </button>
-              </div>
-            ) : isOnlineMode && dayReadyRequired > 0 ? (
-              <span className="px-2 py-1 rounded-xl bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#f5b82e] shrink-0">
-                <Vote className="w-3 h-3 inline -mt-0.5 mr-1" />{dayReadyCount}/{dayReadyRequired}
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-      </div>
-    );
-  }
-
-  if (phase === 'day_voting') {
-    const isAbstaining = selectedTargetId === CAMPFIRE_ABSTAIN_ID;
-    const chosenPlayer = !isAbstaining ? players.find((p) => p.id === selectedTargetId) : null;
-    const chosenName = chosenPlayer?.name;
-    const mayorTally = tallyVotesWithMayor(votes, mayorId);
-    const voteEntries = buildVoteTallyEntries(
-      players,
-      votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID)
+    const summary = (
+      morningSummary || (eventBanner.includes(':') ? eventBanner.slice(eventBanner.indexOf(':') + 1).trim() : eventBanner)
     )
-      .map((entry) => ({
-        ...entry,
-        weightedVotes: mayorTally.counts[entry.playerId] ?? entry.votes,
-      }))
-      .sort((a, b) => b.weightedVotes - a.weightedVotes);
-
-    const abstainerPlayers = mayorTally.abstainerIds
-      .map((id) => players.find((p) => p.id === id))
-      .filter((p): p is Player => Boolean(p));
-
+      .replace('💀', '')
+      .trim();
+    const ready = `${dayReadyCount}/${dayReadyRequired}`;
     return (
-      <div
-        data-testid="active-day-voting-console"
-        className="pointer-events-auto w-full max-w-lg agrou-wood-panel !border-2 !border-[#dc4c3e] rounded-2xl px-2.5 py-1.5 space-y-1"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="px-1.5 py-0.5 rounded bg-[#b83227] text-white font-black text-[10px] uppercase shrink-0">
-              <Scale className="w-3 h-3 inline -mt-0.5 mr-1" />{t.voteAction}
-            </span>
-            <span className="text-[11px] font-bold text-[#fde7c3] truncate">
-              {hasVoted && isAbstaining
-                ? t.youVotedAbstain
-                : hasVoted && chosenName
-                ? `${t.yourVotePrefix} ${chosenName}${me.id === mayorId ? ' (♛ x2)' : ''}`
-                : me.isAlive
-                ? t.selectSuspectHint
-                : t.ghostWatchingHint}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {me.isAlive && onVoteCampfireAbstain && (
-              <button
-                type="button"
-                data-testid="vote-campfire-abstain-btn"
-                onClick={onVoteCampfireAbstain}
-                title={t.campfireAbstain}
-                aria-label={t.campfireAbstain}
-                className={`px-2 py-1 rounded-xl border text-[10px] font-extrabold flex items-center gap-1 cursor-pointer ${
-                  isAbstaining
-                    ? 'bg-[#1c3621] border-[#6ee7b7] text-[#d1fae5]'
-                    : 'bg-[#362417] hover:bg-[#49311f] border-[#e89c3e] text-[#fde7c3]'
-                }`}
-              >
-                <Flame className="w-3 h-3 text-[#f59e0b]" />
-                <span className="hidden sm:inline">{t.abstainShort}</span>
-              </button>
-            )}
-
-            {hasVoted && (chosenName || isAbstaining) && onClearVote && (
-              <button
-                type="button"
-                data-testid="voting-console-clear-btn"
-                onClick={onClearVote}
-                title={t.changeVoteBtn}
-                aria-label={t.changeVoteBtn}
-                className="px-2 py-1 min-w-[36px] justify-center rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#785334] text-[#e6d5b8] font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3 text-[#f5b82e]" />
-                <span className="hidden sm:inline">{t.changeVoteBtn}</span>
-              </button>
-            )}
-
-            {onReopenGMAnnouncement && (
-              <button
-                type="button"
-                data-testid="reopen-gm-announcement-btn"
-                onClick={onReopenGMAnnouncement}
-                title={t.briefing}
-                aria-label={t.briefing}
-                className="px-2 py-1 min-w-[36px] rounded-xl bg-[#1b120b] hover:bg-[#312115] border border-[#9c7248] text-[#f5b82e] flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Megaphone className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            {isOnlineMode && dayReadyRequired > 0 && (
-              <span
-                data-testid="day-voting-progress-badge"
-                className="px-2 py-0.5 rounded-lg bg-[#1b120b] border border-[#6b4a2e] text-[10px] font-mono font-bold text-[#fde7c3]"
-              >
-                <Vote className="w-3 h-3 inline -mt-0.5 mr-1" />{dayVotedHumanCount}/{dayReadyRequired}
-              </span>
-            )}
-
-            {canAdvancePhase && (
-              <button
-                type="button"
-                data-testid="voting-console-confirm-btn"
-                onClick={onResolveDayVoting}
-                className="px-2.5 py-1 rounded-xl bg-[#b84b10] hover:bg-[#9e3f0c] border border-[#fbc266] text-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer shadow"
-              >
-                {me.isAlive ? <CheckCircle2 className="w-3.5 h-3.5" /> : <FastForward className="w-3.5 h-3.5" />}
-                <span>{me.isAlive ? t.confirmVoteBtn : t.ghostFastForwardStep}</span>
-              </button>
-            )}
-          </div>
+      <>
+        <HudBoard phaseName={phaseName} {...reopen}>
+          {propName ? (
+            h.throwAt(propName)
+          ) : !me.isAlive ? (
+            h.dead
+          ) : isOnlineMode && isMyDayReady ? (
+            h.dayReady(dayReadyCount, dayReadyRequired)
+          ) : (
+            <span data-testid="day-morning-summary-text">{summary || t.dayDiscussHint}</span>
+          )}
+        </HudBoard>
+        {tip(me.isAlive ? 'day' : 'ghost')}
+        <div data-testid="day-discussion-console" className={actionArea}>
+          {canAdvancePhase ? (
+            me.isAlive ? (
+              <Button variant="primary" data-testid="day-console-go-vote-btn" onClick={onStartDayVoting} className={primaryCls}>
+                <span className="line-clamp-2 leading-tight">{h.toVote}</span>
+              </Button>
+            ) : (
+              <Button data-testid="day-console-go-vote-btn" onClick={onStartDayVoting} className="flex-1">
+                {h.toVoteGhost}
+              </Button>
+            )
+          ) : me.isAlive && onToggleDayReady ? (
+            isMyDayReady ? (
+              <Button data-testid="day-ready-vote-btn" aria-pressed onClick={onToggleDayReady} className="flex-1 !min-h-[50px]">
+                {h.readied(dayReadyCount, dayReadyRequired)}
+              </Button>
+            ) : (
+              <Button variant="primary" data-testid="day-ready-vote-btn" aria-pressed={false} onClick={onToggleDayReady} className={primaryCls}>
+                <span className="line-clamp-2 leading-tight">{h.ready(dayReadyCount, dayReadyRequired)}</span>
+              </Button>
+            )
+          ) : (
+            <>
+              {dayReadyRequired > 0 && <span className={note}>{ready}</span>}
+              {onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
+            </>
+          )}
         </div>
-
-        {/* Live Transparent Vote Breakdown (Clickable rows + Shows Mayor x2 weight + Campfire Abstentions) */}
-        {(voteEntries.length > 0 || mayorTally.abstainCount > 0) && (
-          <details data-testid="live-vote-details" className="group">
-            <summary
-              data-compact-touch
-              className="cursor-pointer min-h-[28px] text-[11px] font-bold text-[#e6d5b8] select-none py-0.5 flex items-center gap-1 list-none [&::-webkit-details-marker]:hidden"
-            >
-              <span aria-hidden className="inline-block transition-transform group-open:rotate-90 text-[#f5b82e]">▸</span>
-              <span>
-                {lang === 'vi' ? 'Ai bầu ai' : 'Who voted whom'} (
-                {voteEntries.reduce((n, e) => n + e.voters.length, 0) + mayorTally.abstainCount})
-              </span>
-            </summary>
-          <div
-            data-testid="live-vote-breakdown"
-            className="mt-1 bg-[#1a110a] border border-[#6b4a2e] rounded-xl p-2 max-h-32 sm:max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 items-start gap-1.5"
-          >
-            {voteEntries.map((entry) => {
-              const isMyTarget = selectedTargetId === entry.playerId;
-              const targetAlive = players.find((p) => p.id === entry.playerId)?.isAlive !== false;
-              const canClickVoteRow = Boolean(
-                me.isAlive && onSelectPlayer && targetAlive && entry.playerId !== me.id
-              );
-              return (
-                <div
-                  key={entry.playerId}
-                  role={canClickVoteRow ? 'button' : undefined}
-                  tabIndex={canClickVoteRow ? 0 : undefined}
-                  aria-label={
-                    canClickVoteRow
-                      ? `${lang === 'vi' ? 'Bầu' : 'Vote'} #${entry.seatNumber} ${entry.name} (${entry.weightedVotes} ${t.votesUnit})`
-                      : undefined
-                  }
-                  data-testid={`live-vote-row-${entry.playerId}`}
-                  onClick={() => {
-                    if (canClickVoteRow) onSelectPlayer!(entry.playerId);
-                  }}
-                  onKeyDown={(e) => {
-                    if (canClickVoteRow && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      onSelectPlayer!(entry.playerId);
-                    }
-                  }}
-                  className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-snug rounded-lg px-2 py-1 transition-colors ${
-                    canClickVoteRow ? 'cursor-pointer hover:border-[#f5b82e]' : ''
-                  } ${
-                    isMyTarget
-                      ? 'bg-[#5c1d16] border border-[#f97316]/60'
-                      : 'bg-[#24180f]/60 border border-transparent'
-                  }`}
-                >
-                  <span className="font-extrabold text-[#fde7c3] whitespace-nowrap flex items-center gap-1">
-                    <span>{entry.avatar}</span>
-                    <span className="text-[#f5b82e] font-mono">#{entry.seatNumber}</span>
-                    <span>{entry.name}</span>
-                    <span className="px-1 py-0.2 rounded bg-[#b83227] text-white font-mono text-[9px]">
-                      {entry.weightedVotes} {t.votesUnit}
-                    </span>
-                  </span>
-                  <span className="text-[#bfa586]">←</span>
-                  <span className="flex flex-wrap items-center gap-1">
-                    {entry.voters.map((voter) => {
-                      const isVoterMe = voter.id === me.id;
-                      const isVoterMayor = Boolean(mayorId && voter.id === mayorId);
-                      return (
-                        <span
-                          key={voter.id}
-                          className={`px-1 py-0.2 rounded font-semibold ${
-                            isVoterMayor
-                              ? 'bg-[#4f2c12] border border-[#f5b82e] text-[#fef3c7]'
-                              : isVoterMe
-                              ? 'bg-[#e86f24]/30 border border-[#fbc266] text-[#fff8ed]'
-                              : 'bg-[#2a1c12] text-[#e6d5b8]'
-                          }`}
-                        >
-                          {isVoterMayor ? '♛ ' : ''}#{voter.seatNumber} {voter.name}
-                          {isVoterMayor ? ' (x2)' : isVoterMe ? ` ${t.youSuffix}` : ''}
-                        </span>
-                      );
-                    })}
-                  </span>
-                </div>
-              );
-            })}
-
-            {mayorTally.abstainCount > 0 && (
-              <div
-                data-testid="live-vote-row-campfire-abstain"
-                className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-snug rounded-lg px-1.5 py-0.5 ${
-                  isAbstaining ? 'bg-[#1c3621] border border-[#6ee7b7]/60' : ''
-                }`}
-              >
-                <span className="font-extrabold text-[#fde7c3] whitespace-nowrap flex items-center gap-1">
-                  <Flame className="w-3 h-3 text-[#f59e0b]" />
-                  <span>{t.campfireAbstain}</span>
-                  <span className="px-1 py-0.2 rounded bg-[#b84b10] text-white font-mono text-[9px]">
-                    {mayorTally.abstainCount} {t.votesUnit}
-                  </span>
-                </span>
-                <span className="text-[#bfa586]">←</span>
-                <span className="flex flex-wrap items-center gap-1">
-                  {abstainerPlayers.map((ap) => (
-                    <span
-                      key={ap.id}
-                      className="px-1 py-0.2 rounded bg-[#2a1c12] text-[#fde7c3] font-semibold"
-                    >
-                      {ap.id === mayorId ? '♛ ' : ''}
-                      {ap.name}
-                      {ap.id === mayorId ? ' (x2)' : ''}
-                    </span>
-                  ))}
-                </span>
-              </div>
-            )}
-          </div>
-          </details>
-        )}
-      </div>
+      </>
     );
   }
 
-  return null;
+  if (phase !== 'day_voting') return null;
+
+  const abstaining = selectedTargetId === CAMPFIRE_ABSTAIN_ID;
+  const chosen = abstaining ? undefined : players.find((p) => p.id === selectedTargetId);
+  const blanks = tallyVotesWithMayor(votes, mayorId).abstainCount;
+  const voted = hasVoted && (abstaining || Boolean(chosen));
+
+  return (
+    <>
+      <HudBoard phaseName={phaseName} {...reopen}>
+        {propName
+          ? h.throwAt(propName)
+          : !me.isAlive
+          ? h.deadShort
+          : voteLocked
+          ? h.voteLocked
+          : voted
+          ? isOnlineMode ? h.voteOnline : h.voteSolo
+          : h.voteNone}
+      </HudBoard>
+      {tip(me.isAlive ? 'vote' : 'ghost')}
+      <div data-testid="active-day-voting-console" className={actionArea}>
+        {me.isAlive && onVoteCampfireAbstain && (
+          <button
+            type="button"
+            data-testid="vote-campfire-abstain-btn"
+            aria-pressed={abstaining}
+            title={t.campfireAbstain}
+            disabled={voteLocked}
+            onClick={onVoteCampfireAbstain}
+            className={
+              abstaining
+                ? 'ui-plaque shrink-0 px-2 text-body font-bold leading-tight cursor-pointer'
+                : 'ui-link shrink-0 min-w-[56px] rounded-cut bg-surface/90 px-2 text-body font-bold text-fg cursor-pointer'
+            }
+          >
+            {abstaining ? h.blankOn : h.blank}
+            {blanks > 0 && <span className="tabular-nums"> ({blanks})</span>}
+          </button>
+        )}
+        {isOnlineMode && dayReadyRequired > 0 && (
+          <span data-testid="day-voting-progress-badge" className={`${note} flex-1`}>
+            {h.votedCount(dayVotedHumanCount, dayReadyRequired)}
+          </span>
+        )}
+        {!me.isAlive && isOnlineMode && onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
+        {canAdvancePhase &&
+          (me.isAlive ? (
+            <div className="min-w-0 flex-1">
+              <Button
+                variant="primary"
+                data-testid="voting-console-confirm-btn"
+                busy={voteLocked}
+                disabled={!chosen && !abstaining}
+                lockedLabel={h.chooseOne}
+                onClick={onResolveDayVoting}
+                className={primaryCls}
+              >
+                <span className="line-clamp-2 leading-tight">{chosen ? h.lockVote(chosen.name) : h.lockBlank}</span>
+              </Button>
+            </div>
+          ) : (
+            <Button data-testid="voting-console-confirm-btn" onClick={onResolveDayVoting} className="flex-1">
+              {h.seeResult}
+            </Button>
+          ))}
+      </div>
+    </>
+  );
 };

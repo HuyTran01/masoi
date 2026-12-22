@@ -5,7 +5,7 @@ import { tr } from './utils/tr';
 import { GmShell } from './components/menu/GmShell';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
-import { HudFrame, ActionColumn } from './components/hud/HudFrame';
+import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
 import { FpvCrosshair } from './components/hud/FpvCrosshair';
@@ -6488,29 +6488,11 @@ export default function App() {
     activeDrawer !== 'none' ||
     Boolean(gmAnnouncement);
 
-  // Seat strip: arrows + edge fade whenever the row overflows (any viewport); wheel scrolls it horizontally
+  // Seat row: a vertical mouse wheel scrolls it sideways (passive:false so the page/3D canvas does not also react)
   const seatStripRef = useRef<HTMLDivElement>(null);
-  const [seatStripEdges, setSeatStripEdges] = useState<{ prev: boolean; next: boolean }>({
-    prev: false,
-    next: false,
-  });
-  const updateSeatStripHint = useCallback(() => {
-    const el = seatStripRef.current;
-    const prev = Boolean(el && el.scrollLeft > 8);
-    const next = Boolean(el && el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
-    setSeatStripEdges((st) => (st.prev === prev && st.next === next ? st : { prev, next }));
-  }, []);
-  const scrollSeatStrip = useCallback((dir: 1 | -1) => {
-    const el = seatStripRef.current;
-    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.8), behavior: 'smooth' });
-  }, []);
   useEffect(() => {
     const el = seatStripRef.current;
-    updateSeatStripHint();
     if (!el) return;
-    const ro = new ResizeObserver(updateSeatStripHint);
-    ro.observe(el);
-    // vertical mouse wheel scrolls the row sideways (passive:false so the page/3D canvas does not also react)
     const onWheel = (e: WheelEvent) => {
       if (el.scrollWidth <= el.clientWidth + 1) return;
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -6519,20 +6501,10 @@ export default function App() {
       el.scrollLeft += delta;
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      ro.disconnect();
-      el.removeEventListener('wheel', onWheel);
-    };
-  }, [
-    updateSeatStripHint,
-    players.length,
-    shellState,
-    isDockCollapsed,
-    phase,
-    isNightBlindfolded,
-    nightDeathCinematic,
-    isNotebookOpen,
-  ]);
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [players.length, shellState, isDockCollapsed, phase, isNightBlindfolded, nightDeathCinematic, isNotebookOpen]);
+  // HUD only: which Solo vote round the player has already locked.
+  const [voteLockKey, setVoteLockKey] = useState('');
 
   const handlePointerLockChange = useCallback((locked: boolean) => {
     setFreeLook360(locked);
@@ -6665,6 +6637,17 @@ export default function App() {
       skillCutscenes: skillCutsceneQueue,
     };
   })();
+
+  const visibleWolfPackPicks =
+    gameMode === 'online'
+      ? onlineMatchView?.wolfPackPicks ?? null
+      : me.isAlive && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && tonightWolfVictimId
+      ? Object.fromEntries(
+          players
+            .filter((p) => p.id !== me.id && p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'))
+            .map((p) => [p.id, { primary: tonightWolfVictimId, secondary: secondWolfTargetId ?? undefined }])
+        )
+      : null;
 
   const canUseVirtualDpad =
     shellState === 'playing' &&
@@ -6834,7 +6817,7 @@ export default function App() {
         <NightBlindfold
           lang={lang}
           t={t}
-          myRole={myRole}
+          round={round}
           myWakeGuidance={myWakeGuidance}
           myNightStepIdx={myNightStepIdx}
           nightStepIndex={nightStepIndex}
@@ -6842,13 +6825,12 @@ export default function App() {
           gameMode={gameMode}
           preferredRole={preferredRole}
           handleSwitchToActiveNightRole={handleSwitchToActiveNightRole}
-          countdown={countdown}
           clearSkillCutscenes={clearSkillCutscenes}
           handleAdvanceNightStep={handleAdvanceNightStep}
           handleJumpToMyNightTurn={handleJumpToMyNightTurn}
-          hasClosedEyesTonight={hasClosedEyesTonight}
-          setHasClosedEyesTonight={setHasClosedEyesTonight}
           handleAdvancePhaseFast={handleAdvancePhaseFast}
+          onOpenChat={() => toggleDrawerPanel('chat')}
+          onToggleNotebook={toggleNotebookPanel}
         />
       )}
 
@@ -6964,36 +6946,83 @@ export default function App() {
             phase={phase}
             round={round}
             countdown={countdown}
-            gameMode={gameMode}
-            roomId={roomId}
+            paused={shellState === 'paused'}
             aliveTotal={players.filter((p) => p.isAlive).length}
             totalPlayers={players.length}
-            myRole={myRole}
             myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
-            mayorName={players.find((p) => p.id === mayorId && p.isAlive)?.name || null}
-            cameraPreset={cameraPreset}
-            freeLook360={freeLook360}
-            isDead={!me.isAlive && !nightDeathCinematic}
-            isMuted={isMuted}
             roleKindCount={new Set(matchRoleDeck).size}
             onOpenRoleList={() => setShowRoleList(true)}
             onOpenRoleCard={openRoleCardModal}
-            onCycleCameraPreset={handleCycleCameraPreset}
-            onToggleMute={() => {
-              const m = sound.toggleMute();
-              setIsMuted(m);
-            }}
             onPause={openPauseModal}
           />
 
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
-          <ActionColumn isNotebookOpen={isNotebookOpen}>
+          <ActionColumn>
+            {/* Compact Non-Blocking Floating Pill During Active 3D Skill Cutscene */}
+            {activeNightScene && !nightDeathCinematic && !gmAnnouncement && (!isNightBlindfolded || activeNightScene.actorIds.includes(me.id)) && (
+              <SkillCutscenePill
+                lang={lang}
+                t={t}
+                activeNightScene={activeNightScene}
+                skipActiveSkillCutscene={skipActiveSkillCutscene}
+              />
+            )}
+
+            <HudToasts
+              lang={lang}
+              t={t}
+              shellState={shellState}
+              phase={phase}
+              me={me}
+              actionWarningToast={actionWarningToast}
+              nightDeathCinematic={nightDeathCinematic}
+              gmAnnouncement={gmAnnouncement}
+              onlineVoice={onlineVoice}
+              activePropTool={activePropTool}
+              setActivePropTool={setActivePropTool}
+              cameraModeToast={cameraModeToast}
+              isNightBlindfolded={isNightBlindfolded}
+              isDirectLookCam={isDirectLookCam}
+              cameraPreset={cameraPreset}
+            />
+          </ActionColumn>
+
+          {/* CLICKABLE RETURN-TO-SEAT BUTTON ON DESKTOP (Mobile uses sleek circular pill next to thumbstick) */}
+          {shellState === 'playing' &&
+            isUserRoaming &&
+            me.isAlive &&
+            !isNightBlindfolded &&
+            !nightDeathCinematic && (
+              <ReturnToSeatButton
+                t={t}
+                handleReturnToSeat={handleReturnToSeat}
+              />
+            )}
+
+          {/* MOBILE & TOUCH 360° FOOTBALL-STYLE ANALOG THUMBSTICK (Hidden on lg desktop) */}
+          {canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) && activeToolPopover === 'none' && !showOnboardingTour && (
+            <VirtualThumbstick
+              lang={lang}
+              isAlive={me.isAlive}
+              showLivingActions={isDirectLookCam || isUserRoaming || phase !== 'night'}
+              onMoveVector={setMoveVector}
+              onJump={() => setJumpTriggerSeq((n) => n + 1)}
+              onReturnToSeat={handleReturnToSeat}
+              onGhostVerticalRate={setGhostVerticalRate}
+            />
+          )}
+
+          {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
+          {!isNightBlindfolded && !nightDeathCinematic && (
+            <HudBottom voting={phase === 'day_voting'} drawerOpen={activeDrawer !== 'none' || isNotebookOpen}>
+              <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || Boolean(gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep)} votesMap={votesMap} />
+
             {phase === 'night' && currentNightStep && !nightDeathCinematic && !isNightBlindfolded && (
               <NightActionConsole
                 lang={lang}
                 me={me}
-                myRole={myRole}
                 players={players}
+                round={round}
                 currentNightStep={currentNightStep}
                 isPlayerAwakeAtNight={isPlayerAwakeAtNight}
                 countdown={countdown}
@@ -7009,30 +7038,7 @@ export default function App() {
                 )}
                 isSeerInspectPending={isSeerInspectPending}
                 canAdvanceBotStep={gameMode !== 'online' && !isNightBlindfolded}
-                wolfPackPicks={
-                  gameMode === 'online'
-                    ? onlineMatchView?.wolfPackPicks ?? null
-                    : me.isAlive &&
-                      (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') &&
-                      tonightWolfVictimId
-                    ? Object.fromEntries(
-                        players
-                          .filter(
-                            (p) =>
-                              p.id !== me.id &&
-                              p.isAlive &&
-                              (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
-                          )
-                          .map((p) => [
-                            p.id,
-                            {
-                              primary: tonightWolfVictimId,
-                              secondary: secondWolfTargetId ?? undefined,
-                            },
-                          ])
-                      )
-                    : null
-                }
+                wolfPackPicks={visibleWolfPackPicks}
                 ghostNightState={effectiveGhostNightState}
                 wolfPupFrenzy={wolfPupFrenzy}
                 wakingActors={wakingActors}
@@ -7063,17 +7069,7 @@ export default function App() {
                 onHunterNoMark={handleHunterNoMark}
                 onConfirmNightAction={handleConfirmNightAction}
                 onAdvanceBotStep={handleAdvanceNightStep}
-                onCloseEyes={() => setHasClosedEyesTonight(true)}
-              />
-            )}
-
-            {/* Compact Non-Blocking Floating Pill During Active 3D Skill Cutscene */}
-            {activeNightScene && !nightDeathCinematic && !gmAnnouncement && (!isNightBlindfolded || activeNightScene.actorIds.includes(me.id)) && (
-              <SkillCutscenePill
-                lang={lang}
-                t={t}
-                activeNightScene={activeNightScene}
-                skipActiveSkillCutscene={skipActiveSkillCutscene}
+                onOpenChat={gameMode === 'online' ? () => toggleDrawerPanel('chat') : undefined}
               />
             )}
 
@@ -7097,7 +7093,6 @@ export default function App() {
                   round={round}
                   eventBanner={eventBanner}
                   morningSummary={lastDawnAnnouncement?.dayBarSummary || null}
-                  messages={messages}
                   players={players}
                   me={me}
                   votes={votes}
@@ -7116,10 +7111,14 @@ export default function App() {
                   }
                   dayVotedHumanCount={dayVotedHumanCount}
                   onStartDayVoting={handleStartDayVoting}
-                  onResolveDayVoting={() => void handleConfirmVoteEarly()}
+                  propName={activePropTool ? t.propButtons[activePropTool].replace(/^[^\p{L}]+/u, '') : null}
+                  voteLocked={voteLockKey === `${matchInstanceId}:${round}`}
+                  onResolveDayVoting={() => {
+                    setVoteLockKey(`${matchInstanceId}:${round}`);
+                    void handleConfirmVoteEarly();
+                  }}
                   onVoteCampfireAbstain={handleVoteCampfireAbstain}
-                  onSelectPlayer={handleSelect3DPlayer}
-                  onClearVote={handleClearMyVote}
+                  onOpenChat={() => toggleDrawerPanel('chat')}
                   onReopenGMAnnouncement={
                     lastDawnAnnouncement
                       ? () => setGmAnnouncement(lastDawnAnnouncement)
@@ -7128,57 +7127,7 @@ export default function App() {
                 />
               );
             })()}
-
-            <HudToasts
-              lang={lang}
-              t={t}
-              shellState={shellState}
-              phase={phase}
-              me={me}
-              actionWarningToast={actionWarningToast}
-              nightDeathCinematic={nightDeathCinematic}
-              gmAnnouncement={gmAnnouncement}
-              onlineVoice={onlineVoice}
-              activePropTool={activePropTool}
-              setActivePropTool={setActivePropTool}
-              cameraModeToast={cameraModeToast}
-              isNightBlindfolded={isNightBlindfolded}
-              roleCalloutToast={roleCalloutToast}
-              showMyRoleModal={showMyRoleModal}
-              isDirectLookCam={isDirectLookCam}
-              cameraPreset={cameraPreset}
-            />
-          </ActionColumn>
-
-          {/* CLICKABLE RETURN-TO-SEAT BUTTON ON DESKTOP (Mobile uses sleek circular pill next to thumbstick) */}
-          {shellState === 'playing' &&
-            isUserRoaming &&
-            me.isAlive &&
-            !isNightBlindfolded &&
-            !nightDeathCinematic && (
-              <ReturnToSeatButton
-                t={t}
-                handleReturnToSeat={handleReturnToSeat}
-              />
-            )}
-
-          {/* MOBILE & TOUCH 360° FOOTBALL-STYLE ANALOG THUMBSTICK (Hidden on lg desktop) */}
-          {canUseVirtualDpad && activeToolPopover === 'none' && !showOnboardingTour && (
-            <VirtualThumbstick
-              lang={lang}
-              isAlive={me.isAlive}
-              isDockCollapsed={isDockCollapsed}
-              showLivingActions={isDirectLookCam || isUserRoaming || phase !== 'night'}
-              onMoveVector={setMoveVector}
-              onJump={() => setJumpTriggerSeq((n) => n + 1)}
-              onReturnToSeat={handleReturnToSeat}
-              onGhostVerticalRate={setGhostVerticalRate}
-            />
-          )}
-
-          {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
-          {!isNightBlindfolded && !nightDeathCinematic && (
-        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
+            </HudBottom>
           )}
         </HudFrame>
       )}
