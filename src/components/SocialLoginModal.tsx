@@ -468,7 +468,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     setValidationError('');
 
     let savedAccountId = currentUser.id;
-    if (currentUser.provider === 'account' && currentUser.handle) {
+    if (currentUser.provider && currentUser.provider !== 'guest' && currentUser.handle) {
       if (!authToken) {
         setValidationError(st.errSessionExpired);
         setIsSubmitting(false);

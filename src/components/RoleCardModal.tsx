@@ -122,6 +122,8 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
 
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
+  // A face-down card must look identical for every role: neighbours can see the screen.
+  const frame = isRevealed ? aura : { ring: 'border-wood-border', glow: '', wash: 'from-wood-900' };
 
   return (
     <div
@@ -156,7 +158,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
 
         {/* Tarot card: one frame, faction aura */}
         <div
-          className={`relative w-full max-w-[300px] min-h-[300px] [@media(max-height:500px)]:min-h-0 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 rounded-[1.75rem] border-2 ${aura.ring} ${aura.glow} bg-gradient-to-b ${aura.wash} to-wood-950 flex flex-col items-center justify-center p-4 text-center`}
+          className={`relative w-full max-w-[300px] min-h-[300px] [@media(max-height:500px)]:min-h-0 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 rounded-[1.75rem] border-2 ${frame.ring} ${frame.glow} bg-gradient-to-b ${frame.wash} to-wood-950 flex flex-col items-center justify-center p-4 text-center`}
         >
           <div className="absolute inset-2 rounded-[1.25rem] border border-white/10 pointer-events-none" />
           {!isRevealed ? (

@@ -203,6 +203,7 @@ import {
 import { botEyes } from './game/soloAi';
 import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
+import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -266,6 +267,7 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
       !parsed ||
       !Array.isArray(parsed.players) ||
       parsed.players.length < 4 ||
+      !parsed.players.every((p) => p && typeof p.id === 'string' && p.roleId in ROLES) ||
       !parsed.phase ||
       parsed.phase === 'game_over' ||
       parsed.phase === 'lobby'
@@ -276,6 +278,9 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
     if (parsed.phase === 'hunter_revenge') {
       parsed.phase = 'day_discussion';
     }
+    // Older builds did not store every list.
+    parsed.votes = Array.isArray(parsed.votes) ? parsed.votes.filter(Boolean) : [];
+    parsed.messages = Array.isArray(parsed.messages) ? parsed.messages.filter(Boolean) : [];
     return parsed as SavedAIMatchSnapshot;
   } catch {
     return null;
@@ -681,10 +686,10 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
           return {
-            nightActionSec: Math.max(5, Math.min(120, Number(parsed.nightActionSec) || 20)),
+            nightActionSec: Math.max(5, Math.min(180, Number(parsed.nightActionSec) || 20)),
             botStepSec: Math.max(2, Math.min(20, Number(parsed.botStepSec) || 4)),
-            dayDiscussSec: Math.max(10, Math.min(300, Number(parsed.dayDiscussSec) || 35)),
-            dayVoteSec: Math.max(10, Math.min(180, Number(parsed.dayVoteSec) || 25)),
+            dayDiscussSec: Math.max(10, Math.min(600, Number(parsed.dayDiscussSec) || 35)),
+            dayVoteSec: Math.max(10, Math.min(300, Number(parsed.dayVoteSec) || 25)),
           };
         }
       }
@@ -992,12 +997,15 @@ export default function App() {
       window.clearTimeout(id);
     }
     botChatTimeoutsRef.current = [];
+    pendingHumanReplyRef.current = 0; // cancelled replies never run, so "Chot" must not wait for them
   }, []);
 
   // LLM bots (Solo): latest values for async callbacks, plus per-step/round bookkeeping.
   const aiCtxRef = useRef({ lang, round, mayorId });
   aiCtxRef.current = { lang, round, mayorId };
   const nightAiTokenRef = useRef('');
+  /** `match:round` once the human witch has been shown the wolves' victim: a late LLM answer must not move the bite elsewhere. */
+  const wolfVictimLockRef = useRef('');
   // LLM bots: own secret night actions of the night that just ended, body-language throttle, vote re-think budget.
   const botNightMemRef = useRef<{ round: number; byBot: Record<string, string[]> }>({ round: 0, byBot: {} });
   const botActLogRef = useRef(new Map<string, { n: number; at: number }>());
@@ -1323,7 +1331,8 @@ export default function App() {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (res) => {
-        if (cancelled) return;
+        // Signed out (or switched account) while this was in flight: the answer is about an old session.
+        if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
         if (res.status === 401 || res.status === 404) {
           setAuthToken(null);
           try {
@@ -1331,6 +1340,19 @@ export default function App() {
           } catch {
             // ignore
           }
+          // Without a token the server rejects the account id, so fall back to this tab's guest identity.
+          const guest = getOrCreateTabGuestIdentity();
+          setCurrentUser((prev) => {
+            if (prev.provider === 'guest' || !prev.provider) return prev;
+            const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
+            try {
+              localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+            } catch {
+              // ignore
+            }
+            setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
+            return nextUser;
+          });
           return;
         }
         if (!res.ok) return;
@@ -1429,7 +1451,8 @@ export default function App() {
       window.clearTimeout(botPropTimeoutRef.current);
       botPropTimeoutRef.current = null;
     }
-    if (shellState !== 'playing' || (phase !== 'day_discussion' && phase !== 'day_voting')) {
+    // Opening the pause menu must not cancel the day's bot lines: nothing would schedule them again.
+    if ((shellState !== 'playing' && shellState !== 'paused') || (phase !== 'day_discussion' && phase !== 'day_voting')) {
       clearScheduledBotChats();
     }
     if ((shellState !== 'playing' && shellState !== 'paused') || phase !== 'night') {
@@ -1497,6 +1520,11 @@ export default function App() {
       setActiveDrawer('none');
     }
   }, []);
+
+  // Sounds only the acting player would hear. Solo has nobody to leak to; Online stays silent (neighbours can hear).
+  const soloSfx = (play: () => void) => {
+    if (gameMode !== 'online') play();
+  };
 
   // Trigger dramatic Role Callout sound + voice quote when Quản Trò Máy calls a role
   const triggerNightRoleCallout = useCallback(
@@ -1782,6 +1810,7 @@ export default function App() {
       triggerNightRoleCallout(currentNightStep.roleId);
     }
 
+    if (awakeNow && currentNightStep.key === 'witch') wolfVictimLockRef.current = `${matchInstanceIdRef.current}:${round}`;
     if (soloAiOn()) prefetchNightAi();
 
     // Only execute AI Bot actions when the current step is a Bot step (never overwrite human turn)
@@ -1824,7 +1853,7 @@ export default function App() {
           prev.map((p) => {
             if (p.id === l1) return { ...p, loverId: l2 };
             if (p.id === l2) return { ...p, loverId: l1 };
-            return p;
+            return p.loverId ? { ...p, loverId: undefined } : p;
           })
         );
       }
@@ -1885,11 +1914,12 @@ export default function App() {
               const [l1, l2] = u.cupidLovers;
               setCupidLovers([l1, l2]);
               setPlayers((prev) =>
-                prev.map((p) => (p.id === l1 ? { ...p, loverId: l2 } : p.id === l2 ? { ...p, loverId: l1 } : p))
+                prev.map((p) => (p.id === l1 ? { ...p, loverId: l2 } : p.id === l2 ? { ...p, loverId: l1 } : p.loverId ? { ...p, loverId: undefined } : p))
               );
             }
-            if (u.wolfTargetId) setTonightWolfVictimId(u.wolfTargetId);
-            if (u.secondWolfTargetId) setSecondWolfTargetId(u.secondWolfTargetId);
+            const victimShown = wolfVictimLockRef.current === aiToken;
+            if (u.wolfTargetId && !victimShown) setTonightWolfVictimId(u.wolfTargetId);
+            if (u.secondWolfTargetId && !victimShown) setSecondWolfTargetId(u.secondWolfTargetId);
             if (d.step === 'witch') {
               setWitchHealTargetTonightId(u.witchHealTargetId ?? null);
               setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
@@ -1994,7 +2024,8 @@ export default function App() {
   const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
   const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const onlineVoice = useOnlineVoice({
-    enabled: shellState === 'playing',
+    // An online match keeps running under the pause menu, so voice stays connected.
+    enabled: shellState === 'playing' || shellState === 'paused',
     onlineRoomCode: gameMode === 'online' ? roomId : null,
     userPlayerId: me.id,
     channel: onlineVoiceChannel,
@@ -2860,6 +2891,7 @@ export default function App() {
         setNightDeathCinematic(null);
         setPendingDawnAfterDeath(null);
         setGameResult(null);
+        setDeferredGameOver(null); // the previous match's result must not open over the new one
         setSuspectTags({});
         setNotebook(createInitialNotebook());
         setHasClosedEyesTonight(false);
@@ -3090,9 +3122,7 @@ export default function App() {
           if (phaseChanged) {
             sound.playNightBell();
           }
-          if (!(view.isMyNightTurn && view.currentNightStep.key === 'seer')) {
-            triggerNightRoleCallout(view.currentNightStep.roleId);
-          }
+          triggerNightRoleCallout(view.currentNightStep.roleId);
           setEventBanner(
             view.isMyNightTurn
               ? `${view.currentNightStep.gmNarration[curLang]} · ${view.currentNightStep.playerInstruction[curLang]}`
@@ -3120,7 +3150,7 @@ export default function App() {
       let gameOverAlreadyShown = false;
       try {
         gameOverAlreadyShown =
-          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}`) === '1';
+          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`) === '1';
       } catch {
         // ignore
       }
@@ -3176,18 +3206,6 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        if (view.deathCinematic.causeType === 'witch_poison') {
-          sound.playWitchCauldron();
-        } else if (view.deathCinematic.causeType === 'cupid_lover') {
-          sound.playCupidHarp();
-        } else if (view.deathCinematic.causeType === 'hunter_shot') {
-          sound.playShotgunCock();
-        } else {
-          sound.playDeath();
-        }
-        if (viewer && !viewer.isAlive) {
-          sound.playGhostWail();
-        }
         setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
@@ -3220,7 +3238,7 @@ export default function App() {
       ) {
         lastSeenGameOverMatchIdRef.current = view.matchId;
         // once per matchId+room, persisted so a reload on game-over cannot re-apply ELO/history
-        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}`;
+        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`;
         let alreadyApplied = false;
         try {
           alreadyApplied = localStorage.getItem(appliedKey) === '1';
@@ -3268,7 +3286,7 @@ export default function App() {
         if (!alreadyApplied) addMatchHistory({
           id: `match_onl_${view.matchId}_${Date.now()}`,
           roomId: activeOnlineRoomCodeRef.current || roomId,
-          date: new Date().toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
+          date: new Date().toISOString(),
           winner: view.gameResult.winner as any,
           rounds: view.gameResult.rounds,
           playersCount: syncedPlayers.length,
@@ -3314,6 +3332,7 @@ export default function App() {
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
+    setDeferredGameOver(null);
     setRoleCalloutToast(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
@@ -3471,6 +3490,9 @@ export default function App() {
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
         lastOnlineMatchIdRef.current = 0;
+        // matchId restarts at 1 in every room, so per-match markers from the previous room would swallow this one's ending.
+        gameOverFilmDoneRef.current = 0;
+        lastSeenGameOverMatchIdRef.current = 0;
         lastRoleCardMatchIdRef.current = 0;
         lastOnlinePhaseRef.current = null;
         lastOnlineStepKeyRef.current = '';
@@ -3648,6 +3670,7 @@ export default function App() {
       villageSize,
       preferredRole,
       preferredStoryline,
+      rolePool,
       timerConfig.nightActionSec,
       beginNewNight,
       applyOnlineMatchView,
@@ -3677,7 +3700,11 @@ export default function App() {
           wins: (currentUser.wins || 0) + (didUserWin ? 1 : 0),
         };
         setCurrentUser(updatedUser);
-        localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+        try {
+          localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+        } catch {
+          // storage full or blocked: the result screen must still open
+        }
       }
 
       // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
@@ -3699,7 +3726,7 @@ export default function App() {
       addMatchHistory({
         id: 'match_' + Date.now(),
         roomId,
-        date: new Date().toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
+        date: new Date().toISOString(),
         winner: winner as any,
         rounds: currentRound,
         playersCount: finalPlayers.length,
@@ -3872,7 +3899,8 @@ export default function App() {
       if (a && a.hunterTargetId !== undefined) hunterTarget = a.hunterTargetId;
     }
     {
-      const a = aiOf('werewolf');
+      // The human witch already decided about the victim on screen: keep it.
+      const a = humanIs('witch') && tonightWolfVictimId ? null : aiOf('werewolf');
       if (a?.wolfTargetId) wolfTarget = a.wolfTargetId;
       if (wolfPupFrenzy && a?.secondWolfTargetId) secondTarget = a.secondWolfTargetId;
     }
@@ -3887,10 +3915,10 @@ export default function App() {
       if (a?.seerTargetId) resolvedSeerTarget = a.seerTargetId;
     }
     {
-      // QA trace: which bot night steps came from the LLM and which from the script (read by browser tests).
+      // QA trace (dev builds only: it reveals which roles still act): which bot night steps came from the LLM.
       const botSteps = nightSchedule.filter((st) => !isPlayerAwakeForNightStep(me, st.key, round) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
       const w = window as unknown as { __nightAi?: Array<{ round: number; ai: string[]; script: string[] }> };
-      (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
+      if (import.meta.env?.DEV) (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
     }
 
     const actions: NightActions = {
@@ -3916,8 +3944,9 @@ export default function App() {
     noteCursedBites(players, updatedPlayers, round);
 
     // Only track bot Seer's inspections AFTER night deaths — dead Bot Seer NEVER leaks telepathy!
+    // Only a bot that was the Seer BEFORE tonight: a Doppelganger who just inherited the role did no inspecting.
     const livingBotSeer = updatedPlayers.find(
-      (p) => p.roleId === 'seer' && Boolean(p.isBot) && p.isAlive
+      (p) => p.roleId === 'seer' && Boolean(p.isBot) && p.isAlive && players.some((o) => o.id === p.id && o.roleId === 'seer')
     );
     const isBotSeerAlive = Boolean(livingBotSeer);
     if (livingBotSeer && result.seerInspection) {
@@ -3987,6 +4016,7 @@ export default function App() {
       nightResult: result,
       lang,
     });
+
 
     if (deathRevealState) {
       if (humanDiedTonight) {
@@ -4276,7 +4306,6 @@ export default function App() {
 
     if (gameMode === 'online') {
       if (onlineMatchView?.hasConfirmedNightStep) return;
-      sound.playCardFlip();
       realtimeClient.sendNightAction(roomId, { actionType: 'confirm_done' });
       if (me.isAlive && currentNightStep && currentNightStep.key !== 'seer') {
         const confirmCutscenes = buildNightSkillCutsceneForStep({
@@ -4522,7 +4551,7 @@ export default function App() {
             aiVotesRef.current.byBot.set(botId, d.target);
           }
         }
-        if (target === null && aiOn) {
+        if (target === null && aiOn && import.meta.env?.DEV) {
           // QA trace: the LLM answer did not arrive in time (or was unusable), so the scripted pick votes instead.
           const w = window as unknown as { __voteFallback?: Array<{ round: number; bot: string; via: string; waitMs: number }> };
           (w.__voteFallback ??= []).push({ round, bot: botId, via, waitMs });
@@ -4694,7 +4723,7 @@ export default function App() {
             lynchedVictim: null,
             voteCounts: tally.counts,
             votes: playerTargetVotes,
-            isTie: true,
+            isTie: tally.isTie,
             humanPlayerId: me.id,
             lang,
           }),
@@ -4894,8 +4923,17 @@ export default function App() {
 
   // "Chốt" / fast-forward of the vote (Solo): the player is done, but the table is not. Wait (bounded) for bots still answering the player's
   // plea, let the bots that have not voted yet decide one after another (AI first, script after a few seconds), then end the vote.
+  // Bot votes land during the waits below, so the resolver must be read at the END (its closure holds the votes it was rendered with).
+  const handleResolveDayVotingRef = useRef(handleResolveDayVoting);
+  handleResolveDayVotingRef.current = handleResolveDayVoting;
   const handleConfirmVoteEarly = useCallback(async () => {
     if (gameMode === 'online' || phaseRef.current !== 'day_voting' || voteFastForwardingRef.current) return;
+    // Ending the vote without having voted is a blank vote, the same as letting the timer run out.
+    if (me.isAlive && !votesRef.current.some((v) => v.voterId === me.id && v.targetId)) {
+      votesRef.current = castSingleDayVote(votesRef.current, me.id, CAMPFIRE_ABSTAIN_ID);
+      setVotes(votesRef.current);
+      setHasVoted(true);
+    }
     const mid = matchInstanceIdRef.current;
     const live = () => phaseRef.current === 'day_voting' && matchInstanceIdRef.current === mid;
     voteFastForwardingRef.current = true;
@@ -4908,8 +4946,8 @@ export default function App() {
     } finally {
       voteFastForwardingRef.current = false;
     }
-    if (live()) handleResolveDayVoting();
-  }, [gameMode, handleResolveDayVoting]);
+    if (live()) handleResolveDayVotingRef.current(votesRef.current);
+  }, [gameMode, me.id, me.isAlive]);
 
   // Dismiss Active GM Announcement (and trigger pending transition to next Night if Dusk in local mode)
   const handleDismissGMAnnouncement = useCallback(() => {
@@ -5124,7 +5162,7 @@ export default function App() {
             );
             return;
           }
-          sound.playShieldClang();
+          soloSfx(() => sound.playShieldClang());
           setGuardTargetTonightId(targetId);
           setSelectedTargetId(targetId);
           setEventBanner(`🛡️ ${target.name}!`);
@@ -5144,7 +5182,7 @@ export default function App() {
             return;
           }
           const nextMark = hunterTargetTonightId === targetId ? null : targetId;
-          sound.playShotgunCock();
+          soloSfx(() => sound.playShotgunCock());
           setHunterTargetTonightId(nextMark);
           setSelectedTargetId(nextMark);
           setEventBanner(nextMark ? `🎯 ${target.name}!` : '🎯 —');
@@ -5165,7 +5203,7 @@ export default function App() {
             return;
           }
           if (!me.hasUsedPoison) {
-            sound.playWitchCauldron();
+            soloSfx(() => sound.playWitchCauldron());
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
             setWitchPoisonTargetId(nextPoison);
             setSelectedTargetId(nextPoison);
@@ -5178,7 +5216,7 @@ export default function App() {
             }
           }
         } else if (me.roleId === 'cupid' && round === 1 && currentNightStep?.key === 'cupid') {
-          sound.playCupidHarp();
+          soloSfx(() => sound.playCupidHarp());
           if (cupidLovers && cupidLovers[0] === targetId && !cupidLovers[1]) {
             setCupidLovers(null);
             setSelectedTargetId(null);
@@ -5275,7 +5313,7 @@ export default function App() {
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
     if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
-    sound.playCardFlip();
+    soloSfx(() => sound.playCardFlip());
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
@@ -5303,8 +5341,6 @@ export default function App() {
 
     if (gameMode === 'online') {
       setIsSeerInspectPending(true);
-      sound.playMysticChime();
-      triggerNightRoleCallout('seer');
       setSeerTargetTonightId(targetId);
       setSelectedTargetId(targetId);
       setEventBanner(
@@ -5322,8 +5358,10 @@ export default function App() {
     setHasInspectedTonight(true);
     setSeerTargetTonightId(targetId);
     setSelectedTargetId(targetId);
-    sound.playMysticChime();
-    triggerNightRoleCallout('seer');
+    soloSfx(() => {
+      sound.playMysticChime();
+      triggerNightRoleCallout('seer');
+    });
     const isWolf = target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
     setSuspectTags((prev) => ({
       ...prev,
@@ -5597,6 +5635,8 @@ export default function App() {
     ) {
       return;
     }
+    // The match is already decided: nothing to resume after a reload.
+    if (pendingSoloFinish) return clearSavedAIMatchSnapshot();
     const save = () => {
     try {
       const snap: SavedAIMatchSnapshot = {
@@ -5653,6 +5693,7 @@ export default function App() {
     gameMode,
     showOnboardingTour,
     pendingNightTransition,
+    pendingSoloFinish,
     players,
     phase,
     round,
@@ -5682,6 +5723,13 @@ export default function App() {
     eventBanner,
   ]);
 
+  const resumeVoteRef = useRef<{ mayorId: string | null; wolfIds: string[] } | null>(null);
+  useEffect(() => {
+    const resume = resumeVoteRef.current;
+    if (!resume) return;
+    resumeVoteRef.current = null;
+    scheduleBotDayVotes(resume.mayorId, resume.wolfIds);
+  });
   const handleResumeSavedMatch = useCallback(() => {
     if (!savedMatchSnapshot) return;
     sound.playCardFlip();
@@ -5761,7 +5809,8 @@ export default function App() {
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
     setShellState('playing');
     if (savedMatchSnapshot.phase === 'day_voting') {
-      scheduleBotDayVotes(savedMatchSnapshot.mayorId, savedMatchSnapshot.knownWolfIds ?? []);
+      // Armed after the restored players/round/votes have rendered: this closure still sees the boot-time village.
+      resumeVoteRef.current = { mayorId: savedMatchSnapshot.mayorId, wolfIds: savedMatchSnapshot.knownWolfIds ?? [] };
     } else if (savedMatchSnapshot.phase === 'day_discussion' && aiBrainRef.current) {
       scheduleBotBeats(
         generateScheduledDiscussionBeats(aiBrainRef.current, {
@@ -5936,7 +5985,11 @@ export default function App() {
           return;
         }
         if (showOnboardingTour) {
-          localStorage.setItem('werewolf_3d_tour_done', '1');
+          try {
+            localStorage.setItem('werewolf_3d_tour_done', '1');
+          } catch {
+            // storage blocked: still close the tour
+          }
           setShowOnboardingTour(false);
         } else if (showAvatarLocker) {
           setShowAvatarLocker(false);
@@ -5948,7 +6001,7 @@ export default function App() {
         } else if (showMyRoleModal) {
           setShowMyRoleModal(false);
         } else if (lobbyModalState.isOpen) {
-          setLobbyModalState({ ...lobbyModalState, isOpen: false });
+          // RoomLobbyModal closes itself on Escape, and refuses while a match is starting.
         } else if (showRoleList) {
           setShowRoleList(false);
         } else if (activeDrawer !== 'none') {
@@ -6007,13 +6060,16 @@ export default function App() {
         return;
       }
 
-      if (nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space')) {
+      // A button focused inside an open dialog (replay voice, mute...) keeps its own Enter/Space.
+      if ((e.code === 'Enter' || e.code === 'Space') && targetEl?.closest('button') && targetEl.closest('[aria-modal="true"]')) return;
+
+      if (shellState === 'playing' && nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         handleDismissNightDeathCinematic();
         return;
       }
 
-      if (gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
+      if (shellState === 'playing' && gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         handleDismissGMAnnouncement();
         return;
@@ -6461,6 +6517,10 @@ export default function App() {
   }
 
 
+  // The pack's second bite target (Wolf Pup frenzy) is highlighted for wolves and ghosts only, never for living villagers.
+  const visibleSecondWolfTargetId =
+    !me.isAlive || me.roleId === 'werewolf' || me.roleId === 'wolf_pup' ? secondWolfTargetId : null;
+
   const dyingWolfVictimIds =
     gameMode === 'online' && onlineMatchView
       ? onlineMatchView.dyingWolfVictimIds
@@ -6477,9 +6537,18 @@ export default function App() {
       : [];
 
   // The title backdrop must not show the finished match's corpses.
+  // Solo: a Cursed bitten last night meets the pack only from the next night, so neither side sees the other yet.
+  // Online views already arrive filtered this way from the server.
+  const uiPlayers = useMemo(() => {
+    const self = players.find((p) => p.id === currentUser.id) || players[0];
+    if (gameMode === 'online' || phase === 'game_over' || !self?.isAlive || !isPackRole(self.roleId)) return players;
+    const isNew = (p: Player) => (cursedWolfSince.get(p.id) ?? 0) >= round;
+    const hidden = (p: Player) => p.id !== self.id && isPackRole(p.roleId) && (isNew(self) || isNew(p));
+    return players.some(hidden) ? players.map((p) => (hidden(p) ? { ...p, roleId: 'villager' as RoleId } : p)) : players;
+  }, [players, currentUser.id, gameMode, phase, round]);
   const scenePlayers = useMemo(
-    () => (shellState === 'title' ? players.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : players),
-    [shellState, players]
+    () => (shellState === 'title' ? uiPlayers.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : uiPlayers),
+    [shellState, uiPlayers]
   );
 
   const isNightBlindfolded =
@@ -6884,6 +6953,7 @@ export default function App() {
         players={scenePlayers}
         userPlayerId={me.id}
         phase={phase}
+        muteSkillSfx={gameMode === 'online'}
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
@@ -6898,7 +6968,7 @@ export default function App() {
             ? null
             : phase === 'night' && me.roleId === 'cupid' && round === 1
             ? cupidLovers?.[1] || null
-            : secondWolfTargetId
+            : visibleSecondWolfTargetId
         }
         cupidLovers={
           shellState !== 'title' &&
@@ -7337,7 +7407,7 @@ export default function App() {
                     );
                     return;
                   }
-                  sound.playWitchCauldron();
+                  soloSfx(() => sound.playWitchCauldron());
                   setWitchHealTargetTonightId(victimId);
                   if (gameMode === 'online') {
                     realtimeClient.sendNightAction(roomId, {
@@ -7393,7 +7463,7 @@ export default function App() {
                   eventBanner={eventBanner}
                   morningSummary={lastDawnAnnouncement?.dayBarSummary || null}
                   messages={messages}
-                  players={players}
+                  players={uiPlayers}
                   me={me}
                   votes={votes}
                   mayorId={mayorId}
@@ -7571,14 +7641,14 @@ export default function App() {
 
           {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
-        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
+        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
           )}
         </div>
       )}
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
@@ -7711,7 +7781,11 @@ export default function App() {
         isOpen={showOnboardingTour}
         lang={lang}
         onComplete={() => {
-          localStorage.setItem('werewolf_3d_tour_done', '1');
+          try {
+            localStorage.setItem('werewolf_3d_tour_done', '1');
+          } catch {
+            // storage blocked: still close the tour
+          }
           setShowOnboardingTour(false);
         }}
       />
@@ -7820,7 +7894,11 @@ export default function App() {
               wins: profile.wins ?? currentUser.wins ?? 0,
             };
             setCurrentUser(nextUser);
-            localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+            try {
+              localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+            } catch {
+              // storage full or blocked: keep the profile in memory
+            }
             // Immediately sync updated profile id, name & avatar into 3D village players
             setPlayers((prev) =>
               prev.map((p) =>
@@ -7851,7 +7929,7 @@ export default function App() {
       <AgrouNotebookDrawer
         isOpen={isNotebookOpen}
         lang={lang}
-        players={players}
+        players={uiPlayers}
         meId={me.id}
         isAlive={me.isAlive}
         isWolf={canSeeWolfChat(me)}
