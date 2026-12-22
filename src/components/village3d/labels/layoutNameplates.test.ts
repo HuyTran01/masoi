@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commonPlateMode, layoutNameplates, overlaps, PILL, type PlateItem, type Rect } from './layoutNameplates';
+import { commonPlateMode, layoutNameplates, overlaps, PILL, placeBubble, type PlateItem, type Rect } from './layoutNameplates';
 
 /** Head positions of a 20-seat circle roughly as the camera fit of the art bible puts them. */
 function ring(n: number, w: number, h: number, top: number, bottom: number): PlateItem[] {
@@ -99,4 +99,23 @@ test('a plate at the screen edge slides inward and stays on its own head', () =>
   const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
   const [p] = layoutNameplates([{ ...a, x: 19, y: 549, w: 28, h: 22 }], { w: 390, h: 844 }, []).placed;
   assert.deepEqual([p.x, p.y + p.h, p.leader], [6, 549, false]);
+});
+
+test('a two-line plate with no room keeps the name, never a bare number', () => {
+  const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
+  const item = { ...a, x: 200, y: 400, w: 90, h: 42, mode: 'role' as const, footY: 460 };
+  const blocked = [{ x: 0, y: 0, w: 390, h: 844 }]; // nothing is free
+  const [p] = layoutNameplates([item], { w: 390, h: 844 }, blocked).placed;
+  assert.equal(p.mode, 'name');
+  assert.equal(p.h, 24);
+});
+
+test('a bubble stays on screen and moves off another plate', () => {
+  const view = { w: 390, h: 844 };
+  const edge = placeBubble({ x: 6, y: 300, w: 60, h: 24 }, { w: 160, h: 22 }, view, []);
+  assert.equal(edge.x, 6);
+  const plate = { x: 150, y: 300, w: 90, h: 24 };
+  const neighbour = { x: 140, y: 276, w: 110, h: 24 };
+  const moved = placeBubble(plate, { w: 160, h: 22 }, view, [plate, neighbour]);
+  assert.ok(!overlaps(moved, neighbour) && !overlaps(moved, plate));
 });

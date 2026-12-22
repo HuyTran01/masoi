@@ -160,7 +160,7 @@ export function Nameplates({
           >
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
             {bubble && (
-              <div className="absolute bottom-full mb-0.5 flex flex-col items-center">
+              <div data-bubble className="absolute bottom-full mb-0.5 flex flex-col items-center">
                 {emoteMeta && !propStyle && (
                   <div
                     data-testid="character-emote-bubble"
@@ -188,7 +188,7 @@ export function Nameplates({
             )}
 
             <div
-              className={`${isMe ? 'invisible ' : ''}rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] max-[479px]:max-w-[92px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-[42px] group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone}`}
+              className={`${isMe ? 'invisible ' : ''}rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] max-[479px]:max-w-[92px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-auto group-data-[mode=role]:min-h-[42px] group-data-[mode=role]:py-0.5 group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone}`}
             >
               <div className={`flex w-full min-w-0 items-center justify-center gap-1 text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink}`}>
                 {isMayor && <span title={t.mayorTooltip} className="group-data-[mode=pill]:hidden">👑</span>}
@@ -200,7 +200,7 @@ export function Nameplates({
                 {isSpeaking && <span aria-hidden className="group-data-[mode=pill]:hidden">🔊</span>}
               </div>
               {showRole && (
-                <div className="text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">
+                <div className="group-data-[mode=name]:hidden group-data-[mode=pill]:hidden text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">
                   <span className="truncate">{ROLES[p.roleId].name[lang]}</span>
                   {isMe && p.roleId === 'elder' && p.isAlive && (
                     <span className="text-rose-300">❤️ {p.elderLives ?? 2}/2</span>
