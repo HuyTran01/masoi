@@ -428,7 +428,8 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.aimedPlayerId = null;
       st.aimedCampfire = false;
       st.aimedOwnSeat = false;
-      const dist = framing.dist * st.cameraDist * (isVotingPhase ? 0.94 : 1);
+      // no vote push-in on tall phones: it cut the two side seats off
+        const dist = framing.dist * st.cameraDist * (isVotingPhase && camera.aspect >= 0.75 ? 0.94 : 1);
       const polar = st.polarAngle;
 
       const horizDist = Math.cos(polar) * dist;

@@ -42,13 +42,16 @@ export function createRingFramer() {
       extra = readExtraInsets();
     }
     const profile = ringCameraProfile(p.width, p.height);
-    // The title menu panel covers the bottom third (half on short landscape phones).
-    const panel = kind !== 'title' ? 0 : p.height < 560 ? 0.42 * p.height : 0.33 * p.height;
+    // Title menu: logo and buttons sit in a left column on landscape (kept symmetric, the camera looks at the
+    // fire) and in a bottom block on portrait.
+    const landscape = p.width >= p.height * 1.2;
+    const side = kind === 'title' && landscape ? (p.height < 560 ? 0.31 : 0.29) * p.width : 0;
+    const bottom = kind !== 'title' ? profile.safe.bottom : landscape ? (p.height < 560 ? 12 : 30) : 0.23 * p.height;
     const safe = {
       top: profile.safe.top + extra.top,
-      bottom: Math.max(profile.safe.bottom, panel) + extra.bottom,
-      left: profile.safe.left + extra.left,
-      right: profile.safe.right + extra.right,
+      bottom: bottom + extra.bottom,
+      left: Math.max(profile.safe.left, side) + extra.left,
+      right: Math.max(profile.safe.right, side) + extra.right,
     };
     const fit = fitCameraToRing({
       width: p.width,
@@ -58,7 +61,7 @@ export function createRingFramer() {
       safe,
       fov: kind === 'dramatic' ? 42 : profile.fov,
       polar: kind === 'title' ? TITLE_POLAR : kind === 'dramatic' ? DRAMATIC_POLAR : kind === 'overhead' ? OVERHEAD_POLAR : profile.polar,
-      topLimit: kind === 'overhead' ? safe.top : kind === 'title' ? (p.height < 560 ? 0.4 : 0.47) * p.height : profile.topLimit,
+      topLimit: kind === 'overhead' ? safe.top : kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height : profile.topLimit,
       maxDist: p.biome === 'son_doong' ? 31 : 48,
     });
     framing = kind === 'dramatic' ? { ...fit, dist: fit.dist * 0.85 } : kind === 'title' ? { ...fit, dist: fit.dist * 1.05 } : fit;
