@@ -429,7 +429,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       className={`relative rounded-cut border-2 overflow-hidden text-left cursor-pointer bg-surface-2 ${active ? 'border-accent ring-2 ring-accent' : 'border-edge'}`}
                     >
                       <BiomeThumbSvg biome={id} className="block w-full aspect-[2/1] [@media(max-height:500px)]:aspect-[4/1]" />
-                      <span className="block px-2 py-0.5 text-caption leading-6 font-bold text-fg truncate">{AGROU_BIOMES[id].name[lang]}</span>
+                      <span className="block px-2 py-0.5 text-caption leading-6 font-bold text-fg truncate [@media(max-height:500px)]:px-1 [@media(max-height:500px)]:text-xs [@media(max-height:500px)]:leading-4 [@media(max-height:500px)]:whitespace-normal">{AGROU_BIOMES[id].name[lang]}</span>
                       {active && (
                         <span className="absolute top-1 right-1 w-6 h-6 grid place-items-center rounded-cut bg-accent text-bg">
                           <Check className="w-4 h-4" strokeWidth={3} aria-hidden />
