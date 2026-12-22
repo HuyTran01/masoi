@@ -9,8 +9,11 @@ import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { X } from 'lucide-react';
 import { ChatPanel, ChatTabs } from './hud/ChatPanel';
 import { Sheet } from './ui/Sheet';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { MenuDrawerBody } from './menu/MenuDrawerBody';
 import { MENU_TEXT } from '../utils/i18nMenu';
+
+const MOTIF = { leaderboard: 'bodyguard', history: 'elder', encyclopedia: 'seer' } as const;
 
 export interface ChatDrawerModalProps {
   activeDrawer: DrawerTool;
@@ -95,7 +98,7 @@ export function ChatDrawerModal({
   );
   if (sheetTitle) {
     return (
-      <Sheet title={sheetTitle} closeLabel={MENU_TEXT[lang].close} onClose={() => setActiveDrawer('none')} data-testid="menu-sheet">
+      <Sheet title={sheetTitle} motif={<RoleEmblem roleId={MOTIF[activeDrawer as keyof typeof MOTIF]} />} closeLabel={MENU_TEXT[lang].close} onClose={() => setActiveDrawer('none')} data-testid="menu-sheet">
         <div className="max-sm:min-h-[70dvh]">{body}</div>
       </Sheet>
     );

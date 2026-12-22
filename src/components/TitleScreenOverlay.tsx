@@ -34,6 +34,7 @@ import { BIOME_DESCRIPTIONS, BiomeThumbSvg } from './BiomeThumbSvg';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Logo } from './art';
 import { Button, IconButton } from './ui/Button';
+import { FactionSeal } from './art/FactionSeal';
 import { Sheet } from './ui/Sheet';
 
 export type GraphicsQuality = 'auto' | 'low' | 'high';
@@ -413,6 +414,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
         <Sheet
           modal={false}
           title={m.soloSettings}
+          motif={<FactionSeal faction="villager" />}
           closeLabel={m.close}
           onClose={() => setSettingsOpen(false)}
           data-testid="title-match-settings-panel"

@@ -12,6 +12,7 @@ import { MENU_TEXT } from '../utils/i18nMenu';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Tabs } from './menu/Tabs';
 import { Button, IconButton } from './ui/Button';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { Sheet } from './ui/Sheet';
 
 interface FriendsModalProps {
@@ -293,7 +294,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   );
 
   return (
-    <Sheet title={m.friends} closeLabel={m.close} onClose={onClose} data-testid="friends-modal">
+    <Sheet title={m.friends} motif={<RoleEmblem roleId="cupid" />} closeLabel={m.close} onClose={onClose} data-testid="friends-modal">
       <div className="space-y-2 max-sm:min-h-[55dvh]">
         <div className="sticky -top-2 z-10 bg-surface">
           <Tabs
