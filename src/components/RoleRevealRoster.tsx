@@ -100,7 +100,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 <span className={`block text-[12px] font-bold break-words line-clamp-2 ${isMe ? '' : '[@media(max-height:500px)]:line-clamp-1'}`} title={player.name}>{isMe ? tagMe(player.name, player.name, lang) : player.name}</span>
                 <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
                 {player.id && turnedCursedIds?.includes(player.id) && (
-                  <span className="block text-[12px] leading-tight text-fg-muted">{vi ? 'từng là Bán Sói' : 'was the Cursed'}</span>
+                  <span className="block text-[12px] leading-tight text-fg-muted">{vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed'}</span>
                 )}
               </span>
             </li>
