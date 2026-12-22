@@ -61,6 +61,7 @@ export function projectLabels(
     const id = seat.playerId;
     const isMeLabel = id === st.userPlayerId && !(st.gameWinner && resultFocus(activePlayers, st.gameWinner).fallen);
     const onTomb = Boolean(focus?.fallen && focus.seats.includes(i));
+    el.dataset.winner = String(onTomb); // bright, with a trophy: the plate on a winner's tombstone
     const hide =
       !id ||
       (!onTomb && !seat.group.visible && !seat.ghostGroup.visible) ||
