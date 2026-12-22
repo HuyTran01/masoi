@@ -43,13 +43,27 @@ let server!: Awaited<ReturnType<typeof createRealtimeAppServer>>;
 /** Forced roles per Online host uid: humans in join order, then bots. Applied by wrapping startMatch in THIS process only. */
 const rolePlans = new Map<string, { humans: string[]; bots: string[] }>();
 
-async function startServer() {
-  if (!fs.existsSync('dist/index.html')) throw new Error('run `npm run build` first');
+/** Frame and load numbers come from the production build; refuse one older than the sources. */
+function assertFreshDist() {
+  const built = fs.existsSync('dist/index.html') ? fs.statSync('dist/index.html').mtimeMs : 0;
+  const sources = ['src', 'public', 'index.html', 'vite.config.ts'].filter((p) => fs.existsSync(p));
+  const newer = sources.flatMap((p) => [p, ...(fs.statSync(p).isDirectory() ? fs.readdirSync(p, { recursive: true }).map((f) => path.join(p, String(f))) : [])])
+    .find((f) => fs.statSync(f).mtimeMs > built);
+  if (newer) throw new Error(`dist/ is missing or older than ${newer}: run \`npm run build\` in ${ROOT}`);
+}
+
+/** dev: Vite serves the current sources (a leftover dist/ is ignored). Otherwise: the fresh dist/, for metrics. */
+async function startServer(dev: boolean) {
+  if (!dev) assertFreshDist();
+  process.env.npm_lifecycle_event = dev ? 'dev' : 'playtest'; // realtimeServer picks Vite only for "dev"
+  process.env.DISABLE_HMR = 'true'; // no watcher, and no HMR port shared with other workers' dev servers
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-pt-data-'));
   server = await createRealtimeAppServer({
     port: PORT, host: '127.0.0.1', attachVite: true, enableSnapshots: false, quiet: true,
     accountsDbPath: path.join(data, 'accounts.json'), snapshotPath: path.join(data, 'rooms.json'),
   });
+  const html = await (await fetch(BASE)).text();
+  if (html.includes('/@vite/client') !== dev) throw new Error(`server is serving ${dev ? 'a built dist/ instead of the sources' : 'the dev server instead of dist/'}`);
   const rm = server.roomManager as any;
   const orig = rm.startMatch.bind(rm);
   rm.startMatch = (code: string, requester: string, options?: any) => {
@@ -97,8 +111,11 @@ function wire(c: Client, page: Page) {
     if (r.status() >= 400) c.errors.push(`HTTP ${r.status()} ${r.url().replace(BASE, '')}`);
     check('http', await r.text().catch(() => ''));
   });
-  page.on('console', (m) => m.type() === 'error' && c.errors.push(`console: ${m.text().slice(0, 300)}`));
-  page.on('pageerror', (e) => c.errors.push(`pageerror: ${e.message.slice(0, 300)}`));
+  // Vite's own HMR socket (port shared by every dev server on the machine) is not a game error.
+  const devNoise = /:24678|\[vite\]|Vite server|^pageerror: WebSocket closed without opened\.$/;
+  const error = (text: string) => devNoise.test(text) || c.errors.push(text);
+  page.on('console', (m) => m.type() === 'error' && error(`console: ${m.text().slice(0, 300)}`));
+  page.on('pageerror', (e) => error(`pageerror: ${e.message.slice(0, 300)}`));
 }
 
 async function newClient(run: string, name: string, view: keyof typeof VIEWPORTS, prefs: Record<string, string> = {}): Promise<Client> {
@@ -169,6 +186,7 @@ interface PlayOpts { onPhase?: (phase: string) => Promise<void>; skip?: boolean;
 async function play(c: Client, o: PlayOpts = {}): Promise<'end' | 'until'> {
   const deadline = Date.now() + (o.maxMs ?? 12 * 60_000);
   let phase = '', sig = '', sigAt = Date.now(), turn = 0, voted = false, readied = false, overAt = 0;
+  const held = { phase: '', leaks: new Set<string>() };
   while (Date.now() < deadline) {
     let ids = await readIds(c);
     let next = classify(ids, phase);
@@ -192,15 +210,21 @@ async function play(c: Client, o: PlayOpts = {}): Promise<'end' | 'until'> {
       for (const p of players) if (result.some((t) => t.includes(p.name))) c.inspected.add(p.id);
       return c.page.evaluate(scanDomInPage, domLeakArgs(me, players).filter((t) => !c.inspected.has(t.id)));
     };
-    let found = await scan();
-    if (found.length) {
-      // Truth is read before the DOM, so a death/game end in between looks like a leak: re-read it afterwards.
-      // Online truth (server) is always ahead of the page; Solo truth is a debounced sessionStorage snapshot.
-      if (!c.uid) await c.page.waitForTimeout(1500);
-      const after = await truthOf(c);
-      if (!after.players.find((p) => p.id === after.me)?.isAlive || (c.uid && serverOver(c.uid))) found = [];
+    const found = await scan();
+    if (c.uid) {
+      // Server truth is ahead of the page: a death or game end between the two reads looks like a leak.
+      const after = found.length ? await truthOf(c) : null;
+      if (after?.players.find((p) => p.id === after.me)?.isAlive && !serverOver(c.uid)) for (const l of found) c.leaks.add(`${phase} ${l}`);
+    } else {
+      // Solo truth is sessionStorage, which the app does not rewrite while a verdict is on screen or after the
+      // game ends: hold findings and judge them on the next screen (dead or game over = legitimately revealed).
+      if (held.leaks.size && held.phase !== phase) {
+        const now = await truthOf(c);
+        if (phase !== 'gameover' && now.players.find((p) => p.id === now.me)?.isAlive) for (const l of held.leaks) c.leaks.add(l);
+        held.leaks.clear();
+      }
+      for (const l of found) held.leaks.add(`${held.phase = phase} ${l}`);
     }
-    for (const l of found) c.leaks.add(`${phase} ${l}`);
     const { me } = await truthOf(c);
     if (o.until?.(phase, ids)) return 'until';
     const usable = (id: string) => ids.has(id) && !ids.get(id)!.off;
@@ -573,18 +597,24 @@ const [cmd = 'all', ...args] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
 if (cmd === 'selftest') await selftest();
 else {
-  await startServer();
-  bundleSizes();
   const want = (name: string) => cmd === name || cmd === 'all';
-  if (want('solo')) for (const r of args.length && cmd === 'solo' ? args : ALL_ROLES) await solo(r);
-  if (want('online')) for (const k of args.length && cmd === 'online' ? args : Object.keys(ONLINE)) await online(k);
-  if (want('gm')) await gm();
-  if (want('rejoin')) await rejoin();
-  if (want('leave')) await leave();
-  if (want('twotab')) await twotab();
-  if (want('metrics')) for (const v of Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]) for (const q of ['high', 'low'] as const) {
-    if (!args.length || cmd !== 'metrics' || args.includes(v)) await metrics(v, q);
+  if (cmd !== 'metrics') {
+    await startServer(true);
+    if (want('solo')) for (const r of args.length && cmd === 'solo' ? args : ALL_ROLES) await solo(r);
+    if (want('online')) for (const k of args.length && cmd === 'online' ? args : Object.keys(ONLINE)) await online(k);
+    if (want('gm')) await gm();
+    if (want('rejoin')) await rejoin();
+    if (want('leave')) await leave();
+    if (want('twotab')) await twotab();
+    await server.close();
   }
-  await server.close();
+  if (want('metrics')) {
+    await startServer(false);
+    bundleSizes();
+    for (const v of Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]) for (const q of ['high', 'low'] as const) {
+      if (!args.length || cmd !== 'metrics' || args.includes(v)) await metrics(v, q);
+    }
+    await server.close();
+  }
 }
 process.exit(0);

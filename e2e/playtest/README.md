@@ -1,9 +1,10 @@
 # Bộ chơi thử tự động
 
-Không nằm trong `npm test` hay `npx playwright test`. Server chạy ngay trong tiến trình test, phục vụ `dist/`, AI tắt.
+Không nằm trong `npm test` hay `npx playwright test`. Server chạy ngay trong tiến trình test, AI tắt.
+Kịch bản chơi chạy bằng **Vite dev từ mã hiện tại** (`dist/` cũ bị bỏ qua). Riêng `metrics` đo trên **bản build** và dừng ngay nếu `dist/` cũ hơn mã nguồn. Cả hai đều tự kiểm trang chủ có/không có `/@vite/client`.
 
 ```sh
-npm run build                                  # bắt buộc, chạy lại sau mỗi lần sửa code
+npm run build                                  # chỉ cần cho metrics (và all), sau mỗi lần sửa code
 export PLAYTEST_OUT=~/playtest-out             # mặc định: $TMPDIR/masoi-playtest
 npx tsx e2e/playtest/run.ts selftest           # bộ kiểm lộ vai phải bắt được lỗi cài sẵn
 npx tsx e2e/playtest/run.ts solo [vai...]      # mặc định đủ 13 vai, 8 ghế
@@ -17,7 +18,7 @@ npx tsx e2e/playtest/run.ts all                # tất cả, khoảng 1 giờ: c
 |---|---|
 | `PLAYTEST_PORT` | cổng server (mặc định 3230) |
 | `PLAYTEST_OUT` | thư mục kết quả |
-| `PLAYTEST_ROOT` | thử cây mã khác (worktree khác): cần `dist/` đã build ở đó; server, luật, i18n được nạp từ cây đó |
+| `PLAYTEST_ROOT` | thử cây mã khác (worktree khác): server, luật, i18n, giao diện đều lấy từ cây đó; `metrics` cần `dist/` mới build ở đó |
 
 Máy dùng chung: mọi kịch bản chỉ mở **một** trình duyệt (nhiều máy là nhiều context trong đó) nên chỉ cần 1 slot. Bọc lệnh bằng slot, viết thẳng lệnh (zsh không tách chữ trong biến):
 `bash ~/.hermes/skills/software-development/masoi-lead/scripts/masoi-browser-slot.sh run q0 1 -- npx tsx e2e/playtest/run.ts online`
@@ -33,6 +34,19 @@ Tiếng: mọi context nạp `quiet-audio.js`, không gì ra loa; kiểm âm tha
 - `browserSlotsUsed` > 1 hoặc `load1` cao: đừng so thời gian khung hình của lần đo đó.
 
 Ép vai (không đụng code game): Solo đặt `localStorage.werewolf_pref_role`; Online bọc `roomManager.startMatch` trong tiến trình test và truyền `customRoles` (xem `rolePlans`). Quản trò chia vai ngẫu nhiên.
+
+## So trước/sau (đo cặp)
+
+Không có số FPS gốc đo sẵn: thời gian khung hình chỉ so được khi đo bản cũ và bản mới **liền nhau, cùng điều kiện máy**. Cả hai lệnh chạy từ cùng một cây có bộ này; `PLAYTEST_ROOT` trỏ tới mã được đo (đã `npm run build`).
+
+```sh
+# bản cũ (worktree ở 1f527ec)
+PLAYTEST_PORT=3240 PLAYTEST_ROOT=<cây cũ> PLAYTEST_OUT=~/pt-cu npx tsx e2e/playtest/run.ts metrics
+# bản mới, chạy ngay sau đó
+PLAYTEST_PORT=3240 PLAYTEST_ROOT=<cây mới> PLAYTEST_OUT=~/pt-moi npx tsx e2e/playtest/run.ts metrics
+```
+
+Ghi kèm `load1` và `browserSlotsUsed` (đã có trong từng pha của JSON, trước khi đo khung hình) vào bảng so sánh; hai bên lệch nhiều thì đo lại cả cặp.
 
 ## Khi đổi giao diện phải giữ hoặc sửa
 
