@@ -60,6 +60,7 @@ export function projectLabels(
       !id ||
       (!seat.group.visible && !seat.ghostGroup.visible) ||
       st.isTitleScreen ||
+      Boolean(st.gameWinner) || // the result sheet names everyone
       isNightBlindfolded ||
       (activeDeathCinematic && id !== activeDeathCinematic.victimId);
     _projVec.copy(seat.worldPos).project(camera);

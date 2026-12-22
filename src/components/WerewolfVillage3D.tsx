@@ -17,6 +17,8 @@ import { createLightBlender, resolveLightState } from './village3d/lightState';
 import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
+import { didPlayerWin } from '../game/rules';
+import { celebrate } from './village3d/camera/victory';
 import { createDawnGlance } from './village3d/characters/dawnGlance';
 import { isEmptySeat, takeSeat } from './village3d/characters/lobbySeat';
 import { createCoverReader, createRingFramer } from './village3d/camera/framing';
@@ -72,6 +74,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   jumpTriggerSeq = 0,
   ghostVerticalRate = 0,
   allowTitleOrbit = false,
+  gameWinner = null,
   isUiOverlayOpen = false,
   remotePlayerPosesRef,
   onLocalPlayerPose,
@@ -102,7 +105,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-      ghostVerticalRate, allowTitleOrbit, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+      ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
       onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
       onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire,
     },
@@ -435,6 +438,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         broadcastLocalPose(frame, slot, placed);
         updateSeatRings(frame, slot);
         takeSeat(seat, elapsedTotal, reducedMotion);
+        if (st.gameWinner && slot.p.isAlive && didPlayerWin(slot.p, st.gameWinner)) celebrate(seat, elapsedTotal, i, reducedMotion);
       }
       dawnGlance(st.phase, activePlayers, isNightBlindfolded || Boolean(activeDeathCinematic), elapsedTotal, seats, reducedMotion);
 

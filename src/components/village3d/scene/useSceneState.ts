@@ -29,7 +29,7 @@ function initialSceneState(input: SceneInputs) {
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-    ghostVerticalRate, allowTitleOrbit, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+    ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   return {
@@ -64,6 +64,7 @@ function initialSceneState(input: SceneInputs) {
     jumpTriggerSeq,
     ghostVerticalRate,
     allowTitleOrbit,
+    gameWinner,
     isUiOverlayOpen,
     remotePlayerPosesRef,
     onLocalPlayerPose,
@@ -134,7 +135,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-    ghostVerticalRate, allowTitleOrbit, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+    ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   const stateRef = useRef<SceneState>(null as unknown as SceneState);
@@ -189,6 +190,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       jumpTriggerSeq,
       ghostVerticalRate,
       allowTitleOrbit,
+      gameWinner,
       isUiOverlayOpen,
       remotePlayerPosesRef,
       onLocalPlayerPose,
@@ -366,6 +368,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     jumpTriggerSeq,
     ghostVerticalRate,
     allowTitleOrbit,
+    gameWinner,
     isUiOverlayOpen,
     remotePlayerPosesRef,
     onLocalPlayerPose,

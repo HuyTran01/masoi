@@ -6808,6 +6808,7 @@ export default function App() {
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
+        gameWinner={shellState === 'gameover' ? gameResult?.winner : null}
         isUiOverlayOpen={isUiOverlayOpen}
         isPlayerAwakeAtNight={isPlayerAwakeAtNight}
         freeLook360={freeLook360}

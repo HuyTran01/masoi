@@ -1,3 +1,5 @@
+import { didPlayerWin } from '../../../game/rules';
+import { frameWinners, freeArea } from './victory';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import {
@@ -87,6 +89,15 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
         Math.sin(myAngle) * eyeDist
       );
       _targetLookAt.set(0, 0.58, 0);
+    } else if (st.gameWinner) {
+      // Result screen: the living winners, in whatever the sheet leaves free.
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      frameResult(st.gameWinner, activePlayers, seats, framing.fov);
+      _targetCamPos.copy(result!.pos);
+      _targetLookAt.copy(result!.look);
     } else if (st.isTitleScreen) {
       fpvRigGroup.visible = false;
       st.aimedPlayerId = null;
@@ -505,6 +516,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     }
     panAboveSheet(st.isUiOverlayOpen, dt);
     panBesideLobby(st.isTitleScreen, reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
+    panToResult(Boolean(st.gameWinner), reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
   };
 
   // Wide screens: the waiting-room panel covers the left side, so slide the ring into what is left of the view.
@@ -519,6 +531,32 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       side = 0;
       camera.clearViewOffset();
     } else camera.setViewOffset(w, h, -side, 0, w, h);
+  };
+
+  let result: ReturnType<typeof frameWinners> | null = null;
+  let resultKey = '';
+  const frameResult = (winner: string, players: Frame['activePlayers'], seats: SeatRig['seats'], fov: number) => {
+    const { innerWidth: w, innerHeight: h } = window;
+    const rect = document.querySelector('[data-testid="game-over-modal"] > .ui-panel')?.getBoundingClientRect() ?? null;
+    const free = freeArea(w, h, rect);
+    const winners = players.flatMap((p, i) => (p.isAlive && didPlayerWin(p, winner) ? [seats[i].homePos] : []));
+    // Nobody left to cheer (the Tanner won by dying): show the whole village.
+    const spots = winners.length ? winners : players.map((_, i) => seats[i].homePos);
+    const key = `${w}x${h}|${fov}|${Object.values(free).map(Math.round)}|${spots.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`)}`;
+    if (key === resultKey) return;
+    resultKey = key;
+    result = frameWinners(spots, free, { w, h, fov });
+  };
+  let shift = { x: 0, y: 0 };
+  const panToResult = (on: boolean, ease: number) => {
+    const to = on && result ? { x: result.offX, y: result.offY } : { x: 0, y: 0 };
+    if (!on && shift.x === 0 && shift.y === 0) return;
+    const { innerWidth: w, innerHeight: h } = window;
+    shift = { x: shift.x + (to.x - shift.x) * ease, y: shift.y + (to.y - shift.y) * ease };
+    if (!on && Math.abs(shift.x) < 0.5 && Math.abs(shift.y) < 0.5) {
+      shift = { x: 0, y: 0 };
+      camera.clearViewOffset();
+    } else camera.setViewOffset(w, h, shift.x, shift.y, w, h);
   };
 
   // Phones: the chat sheet covers the lower screen, so pan the view up to keep the ring visible above it.
