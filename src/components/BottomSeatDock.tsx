@@ -62,6 +62,8 @@ export interface BottomSeatDockProps {
   toggleDrawerPanel: (drawer: DrawerTool) => void;
   toggleNotebookPanel: () => void;
   toggleToolPopoverPanel: (popover: 'props' | 'voice') => void;
+  /** Online connection is down: nothing that reaches the server can be pressed. */
+  offline: boolean;
   /** Solo: the vote is locked in, seats no longer take it back. */
   voteLocked: boolean;
   votes: VoteRecord[];
@@ -79,7 +81,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
     secondWolfTargetId, selectedTargetId, setActivePropTool, setActiveToolPopover, showOnboardingTour, suspectTags, t,
-    toggleDrawerPanel, toggleNotebookPanel, toggleToolPopoverPanel, voteLocked, votes, votesMap, wolfPackPicks,
+    toggleDrawerPanel, toggleNotebookPanel, toggleToolPopoverPanel, offline, voteLocked, votes, votesMap, wolfPackPicks,
   } = props;
   const h = HUD[lang];
   const { w, h: vh, kind } = useHud();
@@ -160,6 +162,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     }
 
     const disabled =
+      offline ||
       Boolean(reason) ||
       (throwing && !me.isAlive) ||
       (night && (!me.isAlive || nightLocked)) ||
@@ -343,6 +346,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const micOn = isMicOn && !micLocked && !connecting;
   const micLabel = connecting
     ? lang === 'vi' ? 'Đang kết nối mic...' : 'Connecting mic...'
+    : micOn
+    ? h.micOff
     : !me.isAlive
     ? lang === 'vi' ? 'Kênh Voice Hồn Ma (Riêng)' : 'Private Ghost Voice Channel'
     : channel === 'wolf'
@@ -355,7 +360,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
 
   return (
     <>
-      {activeToolPopover === 'props' && (
+      {activeToolPopover === 'props' && !offline && (
         <div className="[grid-area:extra] justify-self-center w-full max-w-md pointer-events-auto">
           <AgrouEmoteWheel
             lang={lang}
@@ -450,6 +455,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             label={t.emotesAndProps}
             data-testid="toggle-props-popover-btn"
             aria-pressed={activeToolPopover === 'props' || Boolean(activePropTool)}
+            disabled={offline}
             onClick={() => toggleToolPopoverPanel('props')}
             className={tool}
           >
@@ -467,7 +473,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             aria-expanded={activeToolPopover === 'voice'}
             onClick={(e) => {
               e.currentTarget.blur();
-              toggleToolPopoverPanel('voice');
+              // An open mic is muted in one tap; a closed one opens the voice bar.
+              if (isMicOn && !micLocked) handleToggleMicSafe();
+              else toggleToolPopoverPanel('voice');
             }}
             className={tool}
           >
