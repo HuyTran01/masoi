@@ -16,7 +16,7 @@ test('20 seats give 20 distinct build+hair pairs and every table index exists', 
   assert.equal(new Set(looks.map((l) => `${l.build}:${l.hair}`)).size, 20);
   for (const l of looks) assert.ok(BUILDS[l.build] && FACES[l.face] && HEADS[l.head]);
   // the first eight seats must be told apart bare-headed: no two share head + hair
-  assert.equal(new Set(looks.slice(0, 8).map((l) => `${l.head}:${l.hair}`)).size, 8);
+  assert.equal(new Set(looks.slice(0, 8).map((l) => l.hair)).size, 8);
   assert.equal(FACES.length, 10);
   assert.equal(new Set(looks.map((l) => l.face)).size, 10);
 });
@@ -38,7 +38,7 @@ test('portrait never depends on the role (anti-leak)', () => {
 
 test('3D shape ignores the role and stays inside the triangle budget (art bible 1.8)', () => {
   // base puppet + the heaviest hat or hair allowed
-  const budget = { high: 3600, normal: 3000, low: 2100 } as const;
+  const budget = { high: 3000, normal: 2500, low: 1750 } as const;
   for (const level of ['high', 'normal', 'low'] as const) {
     let worst = 0;
     for (let seat = 0; seat < 20; seat++) {

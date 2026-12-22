@@ -27,11 +27,11 @@ export const HEAD_PROFILE: Profile = [
  */
 export const HEADS: readonly Profile[] = (
   [
-    (r, y) => [r * 1.09, y],
-    (r, y) => [r * 0.85, y < 0 ? y * 1.2 : y],
-    (r, y) => (y < -0.24 ? [r * 1.55, y * 0.92] : y < 0 ? [Math.max(r, 0.247), y * 0.92] : [r, y]),
-    (r, y) => [r * (1 + Math.min(0, y) * 1.5), y < 0 ? y * 1.14 : y],
-    (r, y) => [y > -0.22 && y < -0.02 ? r * 1.32 : y >= 0 ? r * 0.86 : r, y],
+    (r, y) => [r * 1.16, y * 0.95], // round
+    (r, y) => [r * 0.8, y < 0 ? y * 1.26 : y], // long
+    (r, y) => (y < -0.24 ? [r * 1.6, y * 0.92] : y < 0 ? [Math.max(r, 0.256), y * 0.92] : [r, y]), // square jaw
+    (r, y) => [r * (1 + Math.min(0, y) * 1.8), y < 0 ? y * 1.2 : y], // pointed chin
+    (r, y) => [y > -0.22 && y < -0.02 ? r * 1.4 : y >= 0 ? r * 0.82 : r, y], // jowly
   ] as Array<(r: number, y: number) => [number, number]>
 ).map((shape) => HEAD_PROFILE.map(([r, y]) => (y < 0.13 ? shape(r, y) : ([r, y] as const))));
 
@@ -90,6 +90,34 @@ export const BUILDS: readonly PuppetBuild[] = [
 /** Painted-wood skin tones. */
 export const SKINS = ['#F0DFC0', '#E3C39A', '#C99A6B', '#A8734A'] as const;
 
+/** Solid hair pieces in metres around the head centre (x right, y up); portrait and 3D draw the same list. */
+export type HairPiece =
+  | { ball: readonly [number, number, number]; color?: string }
+  | { rod: readonly [number, number, number, number, number, number]; color?: string }
+  | { ring: readonly [number, number, number]; color?: string };
+
+const sides = (f: (s: number) => HairPiece) => [f(-1), f(1)];
+
+/** Eight outlines that must differ as black shapes at 40 px: seats 0-7 each get their own. */
+export const HAIRS: ReadonlyArray<readonly HairPiece[]> = [
+  // 0 high top knot with a long pin
+  [{ ball: [0, 0.42, 0.125] }, { rod: [-0.27, 0.36, 0.27, 0.5, 0.018, 0.018], color: SON }],
+  // 1 wide wrapped turban
+  [{ ring: [0.19, 0.27, 0.085], color: '#31456B' }, { rod: [0.24, 0.19, 0.38, 0.05, 0.06, 0.02], color: '#31456B' }],
+  // 2 three tufts
+  [{ ball: [0, 0.4, 0.085] }, ...sides((s) => ({ ball: [s * 0.3, 0.17, 0.095] })), { rod: [0, 0.46, 0, 0.56, 0.024, 0.014], color: SON }],
+  // 3 long hair past the chin
+  [...sides((s) => ({ rod: [s * 0.2, 0.17, s * 0.31, -0.33, 0.1, 0.055] }))],
+  // 4 two big side buns
+  [...sides((s) => ({ ball: [s * 0.23, 0.3, 0.125] })), ...sides((s) => ({ rod: [s * 0.23, 0.3, s * 0.4, 0.44, 0.016, 0.016], color: SON }))],
+  // 5 crow-beak kerchief with two tails under the chin
+  [{ rod: [0, 0.24, 0, 0.5, 0.17, 0.012], color: '#3B2A22' }, ...sides((s) => ({ rod: [s * 0.22, -0.17, s * 0.34, -0.36, 0.045, 0.075], color: '#3B2A22' }))],
+  // 6 bare crown with tufts sticking out sideways
+  [...sides((s) => ({ rod: [s * 0.2, 0.04, s * 0.45, 0.15, 0.095, 0.015] }))],
+  // 7 ponytail arcing to one side
+  [{ rod: [0, 0.26, 0.19, 0.51, 0.09, 0.075] }, { rod: [0.19, 0.51, 0.4, 0.2, 0.075, 0.02] }, { ball: [0.04, 0.31, 0.06], color: SON }],
+];
+
 export interface PuppetLook {
   build: number;
   hair: number;
@@ -100,7 +128,7 @@ export interface PuppetLook {
 
 export function puppetLook(seat: number): PuppetLook {
   const s = Math.max(0, Math.floor(seat) || 0);
-  return { build: s % 5, hair: ((s % 5) + Math.floor(s / 5)) % 4, face: (s * 3 + Math.floor(s / 10)) % 10, skin: s % 4, head: (s * 2 + Math.floor(s / 5)) % 5 };
+  return { build: s % 5, hair: s % HAIRS.length, face: (s * 3 + Math.floor(s / 10)) % 10, skin: s % 4, head: (s * 2 + Math.floor(s / 5)) % 5 };
 }
 
 export interface PuppetCosmetics {

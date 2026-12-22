@@ -44,6 +44,7 @@ export function projectLabels(
   if (hovered) hoverUntil.set(hovered, now + 2500);
   const items: PlateItem[] = [];
   const faces: Rect[] = [];
+  const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
 
   for (let i = 0; i < MAX_SEATS; i++) {
@@ -90,11 +91,13 @@ export function projectLabels(
       const top = _projVec.copy(_head).setY(_head.y + 0.2).project(camera).y;
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
-      faces.push({ x: (_head.x + 1) * 0.5 * cW - size / 2, y: (-_head.y + 1) * 0.5 * cH - size / 2, w: size, h: size });
+      const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
+      faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
   }
 
-  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...faces], memory);
+  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...faces], memory, bodies);
   memory = res.memory;
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {

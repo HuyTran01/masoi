@@ -6,16 +6,16 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AgrouHatId } from '../../../game/agrouMechanics';
 import {
-  BRASS, BUILDS, HEADS, HOE, INK, SKINS, SON,
+  BRASS, BUILDS, HAIRS, HEADS, HOE, INK, SKINS, SON,
   lacquer, mixHex, puppetCosmetics, puppetLook, radiusAt, type Profile, type PuppetCosmetics, type PuppetLook,
 } from './puppetSpec';
 
 export type PuppetLevel = 'high' | 'normal' | 'low';
 
 const SEGMENTS = {
-  high: { head: 24, torso: 20, limb: 12, ball: [10, 6] },
-  normal: { head: 20, torso: 16, limb: 10, ball: [8, 6] },
-  low: { head: 12, torso: 10, limb: 8, ball: [6, 4] },
+  high: { head: 20, torso: 16, limb: 9, ball: [8, 5] },
+  normal: { head: 16, torso: 14, limb: 8, ball: [7, 5] },
+  low: { head: 12, torso: 10, limb: 6, ball: [6, 4] },
 } as const;
 
 /** Atlas cells (4x4 grid): 0-9 faces, then wood grain, plain paint, brass. */
@@ -87,7 +87,7 @@ function headParts(seg: number, color: string, face: number, shape: number): THR
   const bump = (x: number, y: number, r: number, scale: V3, tone: string) => {
     const a = Math.asin(x / radiusAt(profile, y));
     const d = radiusAt(profile, y) - r * scale[2] * 0.55;
-    return part(new THREE.SphereGeometry(r, 7, 4), tone, CELL_WOOD, { scale, rot: [0, a, 0], at: [d * Math.sin(a), y, d * Math.cos(a)] });
+    return part(new THREE.SphereGeometry(r, 6, 3), tone, CELL_WOOD, { scale, rot: [0, a, 0], at: [d * Math.sin(a), y, d * Math.cos(a)] });
   };
   return [
     part(lathe(profile, seg, Math.PI), color, face),
@@ -98,32 +98,22 @@ function headParts(seg: number, color: string, face: number, shape: number): THR
 
 function hairParts(hair: number, level: PuppetLevel): THREE.BufferGeometry[] {
   const s = SEGMENTS[level];
-  const cap = () =>
-    part(new THREE.SphereGeometry(0.262, s.head, 4, 0, Math.PI * 2, 0, Math.PI * 0.3), INK, CELL_PAINT, { at: [0, 0.062, -0.006], rot: [-0.22, 0, 0] });
-  const red = (at: V3, rot: V3, len: number) => part(cyl(0.01, 0.01, len, 6), SON, CELL_PAINT, { at, rot });
-  if (hair === 0) {
-    return [cap(), part(ball(0.095, s.ball), INK, CELL_PAINT, { at: [0, 0.37, -0.04] }), red([0, 0.38, -0.02], [0, 0, 1.13], 0.28)];
-  }
-  if (hair === 1) {
-    return [
-      part(new THREE.TorusGeometry(0.212, 0.062, level === 'low' ? 4 : 5, s.head), '#31456B', CELL_PAINT, { at: [0, 0.18, 0], rot: [Math.PI / 2, 0, 0] }),
-      cap(),
-    ];
-  }
-  if (hair === 2) {
-    return [
-      cap(),
-      ...([[0, 0.33, 0.03], [-0.18, 0.24, -0.05], [0.18, 0.24, -0.05]] as V3[]).map((at) =>
-        part(ball(0.07, s.ball), INK, CELL_PAINT, { at })),
-      red([0, 0.405, 0.03], [0, 0, 0], 0.07),
-    ];
-  }
-  const curtain: Profile = [[0.235, -0.2], [0.268, -0.08], [0.272, 0.06], [0.255, 0.16], [0.21, 0.25]];
-  return [
-    cap(),
-    part(lathe(curtain, s.head / 2 + 2, Math.PI - 1.75, 3.5), INK, CELL_PAINT),
-    part(new THREE.ConeGeometry(0.09, 0.22, 8), INK, CELL_PAINT, { at: [0, -0.27, -0.21], rot: [Math.PI + 0.25, 0, 0] }),
-  ];
+  const seg = level === 'low' ? 5 : 7;
+  const cap = part(new THREE.SphereGeometry(0.262, s.head, 3, 0, Math.PI * 2, 0, Math.PI * 0.3), INK, CELL_PAINT, { at: [0, 0.062, -0.006], rot: [-0.22, 0, 0] });
+  const pieces = HAIRS[hair].map((h) => {
+    if ('ring' in h) {
+      const [y, r, tube] = h.ring;
+      return part(new THREE.TorusGeometry(r - tube / 2, tube, seg - 2, s.head), h.color ?? INK, CELL_PAINT, { at: [0, y, 0], rot: [Math.PI / 2, 0, 0] });
+    }
+    if ('ball' in h) {
+      const [x, y, r] = h.ball;
+      return part(new THREE.SphereGeometry(r, seg, 4), h.color ?? INK, CELL_PAINT, { at: [x, y, -0.03] });
+    }
+    const [x1, y1, x2, y2, r1, r2] = h.rod;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    return part(cyl(r2, r1, len, seg), h.color ?? INK, CELL_PAINT, { at: [(x1 + x2) / 2, (y1 + y2) / 2, -0.03], rot: [0, 0, -Math.atan2(x2 - x1, y2 - y1)] });
+  });
+  return [cap, ...pieces];
 }
 
 /** Brimmed hats sit tipped back so a camera looking down still sees the eyes. */
@@ -266,7 +256,7 @@ export function buildPuppetGeometry(style: PuppetStyle, level: PuppetLevel): Pup
   for (let i = 0; i < wornColors.count; i++) if ((i * 7) % 5 < 2) wornColors.setXYZ(i, bare.r, bare.g, bare.b);
 
   const torso = mergeParts([
-    paint(lathe(build.torso, s.torso), cloak),
+    paint(lathe(build.torso.slice(1), s.torso), cloak), // the underside is never seen
     worn,
     gilt(hemR + 0.009, hemY + 0.05),
     paint(cyl(trunk(0.135) + 0.006, trunk(0.065) + 0.006, 0.07, s.torso, true), INK, { at: [0, 0.1, 0] }),

@@ -57,7 +57,9 @@ export function layoutNameplates(
   items: readonly PlateItem[],
   viewport: { w: number; h: number },
   blocked: readonly Rect[],
-  prev: LayoutMemory = new Map()
+  prev: LayoutMemory = new Map(),
+  /** Other players' bodies: avoided when there is room, never a reason to hide a plate. */
+  bodies: ReadonlyArray<Rect & { id: string }> = []
 ): { placed: Placed[]; memory: LayoutMemory } {
   const order = [...items].sort(
     (a, b) =>
@@ -98,9 +100,16 @@ export function layoutNameplates(
         continue;
       }
     }
-    const tries = isFocus(item) ? FOCUS_OFFSETS : OFFSETS;
-    const fit = (w: number, h: number, test = free) => tries.findIndex((_, k) => test(box(k, w, h)));
-    let full = fit(item.w, item.h);
+    // Your own plate stays on your own puppet: straight above, a step higher or just below.
+    const tries = item.me ? [FOCUS_OFFSETS[0], FOCUS_OFFSETS[1], FOCUS_OFFSETS[FOCUS_OFFSETS.length - 1]] : isFocus(item) ? FOCUS_OFFSETS : OFFSETS;
+    const offset = (k: number) => FOCUS_OFFSETS.indexOf(tries[k]);
+    const fit = (w: number, h: number, test = free) => {
+      const k = tries.findIndex((_, j) => test(box(offset(j), w, h)));
+      return k < 0 ? -1 : offset(k);
+    };
+    const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
+    let full = fit(item.w, item.h, offBodies);
+    if (full < 0) full = fit(item.w, item.h);
     // A focused plate may sit over a face or panel rather than over another plate.
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
     if (full >= 0) {

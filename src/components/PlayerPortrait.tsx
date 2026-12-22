@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import {
-  BRASS, BUILDS, DEAD_FACE, FACES, HEADS, HOE, INK, JADE, PAPER, SKINS, SON,
+  BRASS, BUILDS, DEAD_FACE, FACES, HAIRS, HEADS, HOE, INK, JADE, PAPER, SKINS, SON, WHITE,
   lacquer, mixHex, puppetCosmetics, puppetLook, type Profile, type PuppetCosmetics,
 } from './village3d/puppet/puppetSpec';
 
@@ -42,22 +42,38 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
   const c = (hex: string) => (alive ? hex : ghostInk(hex));
   const ink = c(INK);
   const cloak = c(lacquer(cloakColor));
-  const skin = c(SKINS[look.skin]);
+  const skin = c(mixHex(SKINS[look.skin], WHITE, 0.18)); // lifted so ink features survive on dark wood
   const shape = (d: string, fill: string, extra?: React.SVGProps<SVGPathElement>) => (
     <path d={d} fill={fill} stroke={ink} strokeWidth={2.6} strokeLinejoin="round" {...extra} />
   );
-  const neckY = build.headY * 100;
-  // Below 56 px: tighter crop, heavier lines, no print offset, so the face survives.
+  // Below 56 px: heavier lines and no print offset, so the face survives.
   const small = size < 56;
-  const viewBox = small ? '-49 -67 98 98' : '-55 -72 110 110';
-  const [x, y, w] = viewBox.split(' ').map(Number);
   const face = alive ? FACES[look.face] : DEAD_FACE;
+  const shoulder = build.armX * 100 + 4;
+  const capsule = (x1: number, y1: number, x2: number, y2: number, r1: number, r2: number) => {
+    const a = Math.atan2(y2 - y1, x2 - x1) + Math.PI / 2;
+    const [cos, sin] = [Math.cos(a), Math.sin(a)];
+    return `M${x1 + cos * r1} ${y1 + sin * r1}A${r1} ${r1} 0 0 1 ${x1 - cos * r1} ${y1 - sin * r1}L${x2 - cos * r2} ${y2 - sin * r2}A${r2} ${r2} 0 0 1 ${x2 + cos * r2} ${y2 + sin * r2}Z`;
+  };
+  const hair = (front: boolean) =>
+    HAIRS[look.hair].map((h, i) => {
+      // rings and crown rods sit in front of the head, everything else behind it
+      const isFront = 'ring' in h || ('rod' in h && h.rod[0] === 0 && h.rod[1] > 0.2);
+      if (isFront !== front) return null;
+      const fill = c(h.color ?? INK);
+      const d = 'ball' in h
+        ? capsule(h.ball[0] * 100, -h.ball[1] * 100, h.ball[0] * 100, -h.ball[1] * 100 + 0.01, h.ball[2] * 100, h.ball[2] * 100)
+        : 'ring' in h
+        ? capsule(-h.ring[1] * 100, -h.ring[0] * 100, h.ring[1] * 100, -h.ring[0] * 100, h.ring[2] * 100, h.ring[2] * 100)
+        : capsule(h.rod[0] * 100, -h.rod[1] * 100, h.rod[2] * 100, -h.rod[3] * 100, h.rod[4] * 100, h.rod[5] * 100);
+      return <path key={i} d={d} fill={fill} stroke={ink} strokeWidth="2" strokeLinejoin="round" />;
+    });
 
   return (
     <svg
       width={size}
       height={size}
-      viewBox={viewBox}
+      viewBox="-50 -62 100 100"
       className={className}
       data-portrait-seat={seat}
       data-alive={alive}
@@ -65,56 +81,37 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
       aria-label={title}
       aria-hidden={title ? undefined : true}
     >
-      <rect x={x} y={y} width={w} height={w} rx="20" fill={c(PAPER)} />
-      {/* block-print offset */}
+      {/* the head fills ~70% of the tile; hats and hair may break out of it */}
+      <rect x="-39" y="-40" width="78" height="77" rx="17" fill={c(PAPER)} stroke={ink} strokeWidth="3.4" />
       {!small && <path d={headPath} fill={cloak} opacity="0.2" transform="translate(3 -2)" />}
-
-      {look.hair === 3 && hat === 'none' && shape('M-27 -8Q-30 -32 0 -34Q30 -32 27 -8L29 20Q22 26 17 20L-4 34L-17 20Q-22 26 -29 20Z', ink)}
-
-      {/* torso and collar */}
-      {shape(silhouette(build.torso, neckY), cloak)}
-      <path d={`M-9 ${neckY - 60}Q0 ${neckY - 46} 9 ${neckY - 60}M0 ${neckY - 50}V${neckY}`} fill="none" stroke={ink} strokeWidth="2.2" />
-      <circle cx="0" cy={neckY - 40} r="2.6" fill={c(BRASS)} stroke={ink} strokeWidth="1" />
+      {shape(`M${-shoulder} 36Q${-shoulder} 22 -12 20H12Q${shoulder} 22 ${shoulder} 36Z`, cloak)}
+      <path d="M-13 26Q0 36 13 26" fill="none" stroke={c(BRASS)} strokeWidth="3" />
+      {hat === 'none' && hair(false)}
 
       {/* carved line: heavy on the shadow side, thin on the lit side */}
       <path d={headPath} fill={ink} transform="translate(2.4 1.8)" />
       {shape(headPath, skin)}
 
       {/* face: the same paths the 3D atlas paints, pixel space -> centimetres */}
-      <g transform="translate(0 -4) scale(0.36 0.43) translate(0 -128)" strokeLinecap="round" strokeLinejoin="round">
+      <g transform="translate(0 -4) scale(0.37 0.45) translate(0 -128)" strokeLinecap="round" strokeLinejoin="round">
         {face.map((m, i) => (
           <path
             key={i}
             d={m.d}
             fill={m.fill ? c(m.fill) : 'none'}
             stroke={m.stroke ? c(m.stroke) : 'none'}
-            strokeWidth={m.width && m.width * (small ? 1.7 : 1.15)}
+            strokeWidth={m.width && Math.max(m.width * 1.15, small ? 8.5 : 0)}
             opacity={m.alpha}
           />
         ))}
       </g>
 
-      {hat === 'none' && look.hair === 0 && (
+      {hat === 'none' && (
         <>
-          <path d="M-22 -22Q0 -40 22 -22Q12 -27 0 -27Q-12 -27 -22 -22Z" fill={ink} />
-          {shape('M-9 -37a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z', ink)}
-          <path d="M-16 -33L15 -47" stroke={c(SON)} strokeWidth="3" strokeLinecap="round" />
+          {look.hair !== 6 && <path d="M-23 -20Q-6 -41 23 -20Q9 -29 1 -28Q-10 -23 -23 -20Z" fill={ink} />}
+          {hair(true)}
         </>
       )}
-      {hat === 'none' && look.hair === 1 && (
-        <>
-          {shape('M-25 -13Q-28 -34 0 -35Q28 -34 25 -13Q0 -25 -25 -13Z', c('#31456B'))}
-          <path d="M-23 -20Q0 -32 23 -20M-18 -28Q0 -36 18 -28" fill="none" stroke={ink} strokeWidth="1.8" />
-        </>
-      )}
-      {hat === 'none' && look.hair === 2 && (
-        <>
-          <path d="M-23 -19Q0 -40 23 -19Q10 -26 0 -26Q-10 -26 -23 -19Z" fill={ink} />
-          {shape('M-6.5 -34a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0ZM-25 -23a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0ZM12 -23a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0Z', ink)}
-          <path d="M0 -40v-6M-19 -29l-5 -4M19 -29l5 -4" stroke={c(SON)} strokeWidth="3" strokeLinecap="round" />
-        </>
-      )}
-      {hat === 'none' && look.hair === 3 && <path d="M-25 -10Q-22 -34 0 -34Q22 -34 25 -10Q10 -26 2 -27Q-10 -18 -25 -10Z" fill={ink} />}
 
       {hat === 'witch' && (
         <>
@@ -162,8 +159,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
         </>
       )}
 
-      {!alive && <rect x={x} y={y} width={w} height={w} rx="20" fill={JADE} opacity="0.16" />}
-      <rect x={x + 2} y={y + 2} width={w - 4} height={w - 4} rx="18" fill="none" stroke={ink} strokeWidth="3.4" />
+      {!alive && <rect x="-39" y="-40" width="78" height="77" rx="17" fill={JADE} opacity="0.16" />}
     </svg>
   );
 };
