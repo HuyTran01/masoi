@@ -900,11 +900,20 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       .filter((p) => !p.isAlive && p.id !== target.id && players.find((b) => b.id === p.id)?.isAlive)
       .map((p) => p.name);
     const cascadeNotice =
-      alsoFallen.length > 0
-        ? lang === 'vi'
-          ? `${target.name} bị treo cổ. Cùng chết theo: ${alsoFallen.join(', ')}.`
-          : `${target.name} was executed. Also gone: ${alsoFallen.join(', ')}.`
-        : null;
+      [
+        alsoFallen.length > 0
+          ? lang === 'vi'
+            ? `${target.name} bị treo cổ. Cùng chết theo: ${alsoFallen.join(', ')}.`
+            : `${target.name} was executed. Also gone: ${alsoFallen.join(', ')}.`
+          : '',
+        elderLynchedPenalty
+          ? lang === 'vi'
+            ? 'Dân làng đã treo Già Làng: từ nay phe Dân mất hết quyền năng.'
+            : 'The village hanged the Elder: from now on the Village has no powers.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ') || null;
 
     setPlayers(updatedPlayers);
     const lynchedId = selectedLynchTargetId;
@@ -1134,6 +1143,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             actions={nightActions}
             setActions={setNightActions}
             frenzy={wolfPupFrenzy}
+            sealed={elderSealActive}
             onPlayCallout={triggerRoleVoice}
             onToast={showToast}
             onResolve={handleResolveNight}

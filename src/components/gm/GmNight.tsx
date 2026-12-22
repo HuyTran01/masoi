@@ -25,6 +25,8 @@ interface GmNightProps {
   actions: NightActions;
   setActions: Dispatch<SetStateAction<NightActions>>;
   frenzy: boolean;
+  /** The Elder was hanged: the village's powers are gone for the rest of the match. */
+  sealed?: boolean;
   onPlayCallout: (roleId: RoleId) => void;
   onToast: (msg: string) => void;
   onResolve: () => void;
@@ -32,7 +34,7 @@ interface GmNightProps {
   onUndo: () => void;
 }
 
-export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, onPlayCallout, onToast, onResolve, undoCount, onUndo }: GmNightProps) {
+export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, undoCount, onUndo }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
@@ -107,7 +109,9 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         .map((id) => players.find((p) => p.id === id && dying.includes(p.id)))
         .filter((p): p is Player => Boolean(p));
       const bitten = victims.map((v) => v.name).join(vi ? ' và ' : ' and ');
-      if (!healUsed || !poisonUsed) {
+      if (witch && healUsed && poisonUsed) {
+        task = vi ? `Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi bấm “${nextLabel}”.` : `Both potions are used: read the line, wait a moment, then tap “${nextLabel}”.`;
+      } else if (!healUsed || !poisonUsed) {
         // Only a Witch who can still heal may learn (or be shown) who was bitten.
         const point = !healUsed && victims.length ? (vi ? 'Chỉ tay vào người bị cắn. ' : 'Point at the victim. ') : '';
         task = point + (vi ? `Không dùng bình nào cũng được: bấm “${nextLabel}”.` : `Using no potion is fine: tap “${nextLabel}”.`);
@@ -269,6 +273,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-sm font-bold ${fake ? 'ui-panel px-4 py-3' : 'text-fg-muted'}`}>
               {task}
             </p>
+            {sealed && (
+              <p data-testid="gm-village-sealed" className="text-sm font-bold text-accent">
+                {vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}
+              </p>
+            )}
             {answer && (
               <p role="status" className="ui-panel p-3 font-title text-[1.625rem] leading-9 text-accent">
                 {answer}
