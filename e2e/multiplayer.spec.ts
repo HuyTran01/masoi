@@ -184,6 +184,7 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       await expect(guest2Page.getByTestId('gm-host-standalone-shell')).toHaveCount(0);
 
       // Host resets match for rematch redeal
+      await hostPage.getByTestId('gm-menu-btn').click();
       await hostPage.getByTestId('gm-reset-match-btn').click();
       await hostPage.getByTestId('gm-confirm-reset-btn').click();
       await expect(hostPage.getByTestId('gm-setup-panel')).toBeVisible();

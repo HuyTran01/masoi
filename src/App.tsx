@@ -6807,7 +6807,6 @@ export default function App() {
         roomId={roomId}
         villageSize={villageSize}
         gmDeckMode={gmDeckMode}
-        setVirtualCardRoomId={setVirtualCardRoomId}
       />
     );
   }
