@@ -650,6 +650,8 @@ export default function App() {
   const botVoteTimeoutRef = useRef<number | null>(null);
   const botPropTimeoutRef = useRef<number | null>(null);
   const phaseRef = useRef<Phase>(phase);
+  const shellStateRef = useRef(shellState);
+  shellStateRef.current = shellState;
   const matchInstanceIdRef = useRef<number>(matchInstanceId);
   const onlineClockOffsetRef = useRef<number>(0);
   const onlinePhaseEndsAtRef = useRef<number>(0);
@@ -4426,6 +4428,20 @@ export default function App() {
           if (defenseBeat) scheduleBotBeats([{ ...defenseBeat, delayMs: 2200 }], ['day_voting'], mid);
         }
       };
+      // Pause holds the voters: only unpaused time counts, so order and spacing survive and no ballot is lost.
+      const after = (ms: number, fn: () => void) => {
+        let left = ms;
+        let last = Date.now();
+        const tick = () => {
+          const now = Date.now();
+          const paused = shellStateRef.current === 'paused';
+          if (!paused) left -= now - last;
+          last = now;
+          if (left <= 0 && !paused) return fn();
+          botVoteTimersRef.current.push(window.setTimeout(tick, paused ? 250 : Math.min(250, left)));
+        };
+        tick();
+      };
       // One bot decides: LLM answer if it arrives within waitMs (the table talk as it is NOW), else the scripted pick.
       const decideAndCast = async (botId: string, waitMs: number, via: 'slot' | 'chot' = 'slot') => {
         if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
@@ -4458,12 +4474,16 @@ export default function App() {
           const w = window as unknown as { __voteFallback?: Array<{ round: number; bot: string; via: string; waitMs: number }> };
           (w.__voteFallback ??= []).push({ round, bot: botId, via, waitMs });
         }
-        target ??= scriptedPick(botId);
-        if (target && !stale()) cast(botId, target);
+        // The answer can arrive while paused: cast once the game is running again.
+        after(0, () => {
+          if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
+          const pick = target ?? scriptedPick(botId);
+          if (pick) cast(botId, pick);
+        });
       };
       bots.forEach((bot, i) => {
         const { askAt, castAt } = slots[i];
-        botVoteTimersRef.current.push(window.setTimeout(() => void decideAndCast(bot.id, castAt - askAt), askAt));
+        after(askAt, () => void decideAndCast(bot.id, castAt - askAt));
       });
       // "Chốt": the player ends the vote. Bots that have not voted yet still decide (AI first, a few seconds at most, then the script),
       // one after another instead of all at once.
