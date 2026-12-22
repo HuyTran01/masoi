@@ -2,7 +2,7 @@
 const phase01 = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
 
 /** Public death (art bible "Chết công khai"): jerk, strings snap, the body hits the floor, lies, then fades; tombstone. */
-export const DEATH = { jerk: 0.25, snap: 0.45, down: 0.9, fade: 1.1, gone: 1.5, steleFrom: 1.25, steleTo: 1.75 } as const;
+export const DEATH = { jerk: 0.25, snap: 0.45, down: 0.9, fade: 1.1, gone: 1.5, steleFrom: 1.5, steleTo: 2 } as const;
 
 /** The falling body (and its stool): joints go slack, `fall` 0..1 is upright..lying, `fade` only starts once it lies. */
 export const deathPose = (t: number) => ({

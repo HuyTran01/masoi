@@ -334,7 +334,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         nightDirector.hardResetSeats(seats);
       }
 
-      thrown.update({ st, simDt, elapsedTotal, activePlayers });
+      thrown.update({ st, simDt, elapsedTotal, activePlayers, activeDeathCinematic });
 
       // Compute Latest Vote Lookup Map so Seated Adventurers Physically Point at Their Suspect!
       const latestVoteByVoter = new Map<string, string>();

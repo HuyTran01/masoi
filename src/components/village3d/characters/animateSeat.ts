@@ -93,7 +93,7 @@ export function animateSeat(
   seat.rightHipPivot.rotation.z = pose.cross[0] * sitting;
 
   // The stele rises out of the ground with five puffs of dust once the body has sunk.
-  const rise = reduced ? 1 : phase01(deathT, DEATH.steleFrom, DEATH.steleTo);
+  const rise = reduced ? (deathT >= 0.15 ? 1 : 0) : phase01(deathT, DEATH.steleFrom, DEATH.steleTo);
   seat.tombstoneGroup.visible = !p.isAlive && !activeDeathCinematic && !(isMe && isFirstPerson) && rise > 0;
   seat.tombstoneGroup.position.y = -0.7 * (1 - rise * rise * (3 - 2 * rise));
   seat.dustPuffs.visible = !reduced && deathT > DEATH.steleFrom && deathT < DEATH.steleFrom + 1;

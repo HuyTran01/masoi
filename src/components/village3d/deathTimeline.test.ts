@@ -16,6 +16,7 @@ test('the body lands before it starts to fade', () => {
   assert.equal(deathPose(DEATH.fade).fade, 0);
   assert.ok(DEATH.fade > DEATH.down);
   assert.equal(deathPose(DEATH.gone).fade, 1);
+  assert.ok(DEATH.steleFrom >= DEATH.gone, 'the stele never rises through the body');
 });
 
 test('strings pull taut, then snap away', () => {
