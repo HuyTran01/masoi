@@ -746,6 +746,7 @@ export function applyDayLynch(
     if (!victim || !victim.isAlive) continue;
 
     victim.isAlive = false;
+    if (id === lynchedId) victim.lynched = true;
 
     // If the village directly lynched the Elder, all Villager special powers are sealed!
     if (id === lynchedId && victim.roleId === 'elder') {
@@ -1073,11 +1074,12 @@ export function checkWinCondition(
 
 /** Whether a player (alive or dead) won under the match's final winner. */
 export function didPlayerWin(
-  player: Pick<Player, 'roleId' | 'isAlive' | 'loverId'>,
+  player: Pick<Player, 'roleId' | 'isAlive' | 'loverId' | 'lynched'>,
   winner: string | null | undefined
 ): boolean {
   if (!winner || winner === 'draw') return false;
-  if (winner === 'tanner') return player.roleId === 'tanner';
+  // Only the hanged Tanner: a second one (the Doppelganger's inheritance) takes no share.
+  if (winner === 'tanner') return player.roleId === 'tanner' && Boolean(player.lynched);
   if (winner === 'lovers') return Boolean(player.isAlive && player.loverId);
   if (winner === 'villagers') return ROLES[player.roleId].faction === 'villager';
   if (winner === 'werewolves') return ROLES[player.roleId].faction === 'werewolf';
@@ -1086,7 +1088,7 @@ export function didPlayerWin(
 
 /** Personal win/loss pill label for GameOverModal (VI/EN), including Traitor winning with Werewolves. */
 export function getPersonalGameOverResult(
-  player: Pick<Player, 'roleId' | 'isAlive' | 'loverId'>,
+  player: Pick<Player, 'roleId' | 'isAlive' | 'loverId' | 'lynched'>,
   winner: string | null | undefined,
   lang: Language,
   wonOverride?: boolean

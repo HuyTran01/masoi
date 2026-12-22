@@ -1862,3 +1862,13 @@ test('dusk with no lynch and no tie says nobody was chosen, not "tied"', () => {
   const ann = buildDuskGMAnnouncement({ round: 1, beforePlayers: players, afterPlayers: players, lynchedVictim: null, voteCounts: {}, isTie: false, humanPlayerId: 'a', lang: 'en' });
   assert.match(ann.headline, /No verdict/);
 });
+
+test('Solo: with two Tanners only the hanged one counts as a winner (vi + en)', () => {
+  const p = (id: string, roleId: Player['roleId'], isAlive = true): Player => ({ id, name: id, avatar: '', roleId, isAlive });
+  // The first Tanner died at night; the Doppelganger inherited the role and is then hanged.
+  const table = [p('dead', 'tanner', false), p('heir', 'tanner'), p('v', 'villager'), p('w', 'werewolf')];
+  const after = applyDayLynch(table, 'heir').updatedPlayers;
+  assert.equal(checkWinCondition(after, 'heir').winner, 'tanner');
+  assert.deepEqual(after.filter((x) => didPlayerWin(x, 'tanner')).map((x) => x.id), ['heir']);
+  for (const lang of ['vi', 'en'] as const) assert.equal(getPersonalGameOverResult(after[0], 'tanner', lang).won, false);
+});

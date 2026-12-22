@@ -46,6 +46,7 @@ export interface Player {
   avatar: string;
   roleId: RoleId;
   isAlive: boolean;
+  lynched?: boolean; // hanged by the day vote, which the whole village saw
   isHost?: boolean;
   isBot?: boolean;
   isSpeaking?: boolean;
