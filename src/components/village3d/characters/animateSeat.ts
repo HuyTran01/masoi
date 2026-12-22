@@ -1,3 +1,4 @@
+import { BITE, DEATH, biteWolf } from '../deathTimeline';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import { applyAdventurerBodyPose, type AgrouSeatVisual } from '../buildAgrouAdventurer';
@@ -245,11 +246,14 @@ export function animateSeat(
 
   if (isDeathKiller && activeDeathCinematic) {
     if (activeDeathCinematic.causeType === 'werewolf') {
-      const slashSwing = Math.sin(Math.min(1, st.deathCinematicElapsed * 2.2) * Math.PI);
-      seat.rightArm.rotation.x = -2.35 + slashSwing * 1.65;
-      seat.leftArm.rotation.x = -2.2 + slashSwing * 1.45;
-      seat.rightArm.rotation.z = -0.35;
-      seat.leftArm.rotation.z = 0.35;
+      // claws raised, one swipe down, then the howl with arms thrown back
+      const { swing, howl } = biteWolf(st.deathCinematicElapsed, reduced);
+      const raised = -2.9 + 2.1 * swing - 0.8 * phase01(st.deathCinematicElapsed, BITE.strike + 0.35, BITE.howl);
+      seat.rightArm.rotation.x = THREE.MathUtils.lerp(raised, 0.35, howl);
+      seat.leftArm.rotation.x = THREE.MathUtils.lerp(raised + 0.15, 0.35, howl);
+      const spread = 0.65 * (1 - swing) + 0.8 * howl; // claws beside the face, never over it
+      seat.rightArm.rotation.z = spread - 0.3 * swing;
+      seat.leftArm.rotation.z = -spread + 0.3 * swing;
     } else if (activeDeathCinematic.causeType === 'witch_poison') {
       seat.rightArm.rotation.x = -2.1 + Math.sin(t12 * 6) * 0.25;
       seat.leftArm.rotation.x = -1.2;
@@ -429,16 +433,25 @@ export function animateSeat(
     seat.headGroup.rotation.z = pose.head[1] * sitting + Math.sin((t12 * Math.PI * 2) / 5.1 + i * 1.3) * 0.03;
   }
 
+  if (isDeathKiller && activeDeathCinematic?.causeType === 'werewolf') {
+    const { howl } = biteWolf(st.deathCinematicElapsed, reduced);
+    seat.headGroup.rotation.set(-0.6 * howl, 0, 0);
+    seat.torsoGroup.rotation.x = 0.22 * (1 - howl) - 0.2 * howl; // leaning in, then thrown back
+  }
+
   // Cut-strings death: jerk back, joints go slack, sink and fade. Identical for every cause.
   if (deathT >= 0 && showLivingOrDyingBody) {
-    const jerk = phase01(deathT, 0, 0.25);
-    const slack = reduced ? 0 : phase01(deathT, 0.25, 0.95);
-    const sink = reduced ? phase01(deathT, 0, 0.15) : phase01(deathT, 0.95, 1.5);
-    seat.torsoGroup.rotation.set(reduced ? 0 : -0.35 * jerk * (1 - slack) + 0.35 * slack, 0, 0);
-    seat.headGroup.rotation.set(reduced ? 0 : -0.35 * jerk * (1 - slack) + 0.9 * slack, 0, 0.25 * slack);
-    seat.leftArm.rotation.set(-0.36 * (1 - slack), 0, 0.12 * (1 - slack));
-    seat.rightArm.rotation.set(-0.36 * (1 - slack), 0, -0.12 * (1 - slack));
-    if (!reduced) seat.bodyGroup.position.y -= 0.6 * sink;
+    // yanked up by the strings (arms out, head back), then they snap and everything folds sideways
+    const jerk = reduced ? 0 : phase01(deathT, 0, DEATH.jerk);
+    const slack = reduced ? 0 : phase01(deathT, DEATH.snap, DEATH.down - 0.2);
+    const taut = st.verdictIds?.includes(p.id) ? jerk * (1 - slack) : 0; // only the strings lift
+    const sink = reduced ? phase01(deathT, 0, 0.15) : phase01(deathT, DEATH.down, DEATH.gone);
+    const back = 0.3 * jerk * (1 - slack);
+    seat.torsoGroup.rotation.set(-back + 0.55 * slack, 0, 0.45 * slack);
+    seat.headGroup.rotation.set(-1.8 * back + 1.0 * slack, 0, 0.55 * slack);
+    seat.leftArm.rotation.set(-0.36 * (1 - slack), 0, 0.12 * (1 - slack) - 2.0 * taut);
+    seat.rightArm.rotation.set(-0.36 * (1 - slack), 0, -0.12 * (1 - slack) + 2.0 * taut);
+    if (!reduced) seat.bodyGroup.position.y += 0.6 * taut - 0.2 * slack * slack - 0.6 * sink;
     seat.bodyGroup.rotation.z = 0;
     seat.setFade(1 - sink);
   } else {

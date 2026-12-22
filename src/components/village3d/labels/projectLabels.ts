@@ -70,7 +70,7 @@ export function projectLabels(
       isNightBlindfolded ||
       (activeDeathCinematic && id !== activeDeathCinematic.victimId);
     _projVec.copy(seat.worldPos);
-    if (id === glancedAt) _projVec.y += 1.1; // dawn: the village is looking at their slumped body, clear it
+    if (id === glancedAt || st.verdictIds?.includes(id)) _projVec.y += 1.1; // dawn: the village is looking at their slumped body, clear it
     if (onTomb) {
       const stele = stelePoint(seat.homePos, 0.55);
       _projVec.set(stele.x, seat.homePos.y + 1.15, stele.z);

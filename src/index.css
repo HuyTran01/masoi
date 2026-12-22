@@ -265,6 +265,11 @@
   }
 }
 
+/* The name over the bite film waits for the claw. */
+@keyframes film-name {
+  from { opacity: 0; }
+}
+
 /* Sheet: a fade at the foot while there is more to scroll. It takes no space and, without a scrollable body, never shows.
    ponytail: browsers without scroll-driven animations (Safari < 26) show no fade; add a JS observer if that matters. */
 @supports (animation-timeline: scroll()) {

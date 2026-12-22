@@ -36,6 +36,7 @@ import { updateSeatRings, updateWolfMarkers } from './village3d/characters/seatM
 import { updateGhostSeat } from './village3d/characters/ghostSeat';
 import { createSurfaceVfx } from './village3d/effects/surfaceVfx';
 import { createDeathVfx } from './village3d/effects/deathVfx';
+import { createVerdictStrings } from './village3d/effects/verdictStrings';
 import { createThrownProps } from './village3d/effects/thrownProps';
 import { updateFootsteps } from './village3d/effects/footsteps';
 import { Nameplates } from './village3d/labels/Nameplates';
@@ -75,6 +76,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   ghostVerticalRate = 0,
   allowTitleOrbit = false,
   gameWinner = null,
+  verdictIds = null,
   isUiOverlayOpen = false,
   remotePlayerPosesRef,
   onLocalPlayerPose,
@@ -105,7 +107,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-      ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+      ghostVerticalRate, allowTitleOrbit, gameWinner, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
       onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
       onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire,
     },
@@ -166,6 +168,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     let phaseStartedAt = 0;
     const surfaceVfx = createSurfaceVfx(scene);
     const deathVfx = createDeathVfx(scene);
+    const verdictStrings = createVerdictStrings(scene);
     const thrown = createThrownProps(scene, camera, seats, processedPropsRef);
 
     if (!isSoftwareGl) {
@@ -361,12 +364,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         st.refitCamera = false;
         st.polarAngle = framing.polar;
       }
+      const isStaged = Boolean(st.verdictIds?.length); // a public death is on stage: watch it from outside
       const isFirstPerson =
-        !st.isTitleScreen && !activeDeathCinematic && st.cameraPreset === 'first_person';
+        !st.isTitleScreen && !activeDeathCinematic && !isStaged && st.cameraPreset === 'first_person';
       const isThirdPerson =
-        !st.isTitleScreen && !activeDeathCinematic && st.cameraPreset === 'third_person';
+        !st.isTitleScreen && !activeDeathCinematic && !isStaged && st.cameraPreset === 'third_person';
       const isDirectLook = isFirstPerson || isThirdPerson;
-      const isUserGhost = !st.isTitleScreen && !activeDeathCinematic && Boolean(me && !me.isAlive);
+      const isUserGhost = !st.isTitleScreen && !activeDeathCinematic && !isStaged && Boolean(me && !me.isAlive);
       const canTitleOrbit = st.isTitleScreen && Boolean(st.allowTitleOrbit);
 
       input.cancelDragIfBlocked(st, canTitleOrbit);
@@ -460,6 +464,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
       surfaceVfx.update(frame, rig);
       deathVfx.update(frame, rig);
+      verdictStrings.update(st.verdictIds ?? null, activePlayers, seats);
       const fpvHeadRoll = cameraRig.update(frame, rig);
       cameraRig.apply(frame, fpvHeadRoll);
       moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
@@ -497,6 +502,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       nightDirector.dispose();
       surfaceVfx.dispose();
       deathVfx.dispose();
+      verdictStrings.dispose();
       lights.dirLight.shadow.map?.dispose();
       moon.dispose();
       dawnGlance.dispose();

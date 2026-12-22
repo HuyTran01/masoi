@@ -32,6 +32,8 @@ export function updateWolfMarkers(frame: Frame, slot: SeatSlot, { isAngryReactin
   seat.eyeLeftMat.color.setHex(eyeColorHex);
   seat.eyeRightMat.color.setHex(eyeColorHex);
   seat.eyeLeftMat.visible = seat.eyeRightMat.visible = eyeColorHex !== 0x111827;
+  for (const eye of seat.eyes) eye.scale.setScalar(revealAsDeathWolf ? 2.6 : 1);
+  for (const claw of seat.claws) claw.visible = revealAsDeathWolf;
 
   return { isWolfRole, canSeeWolf };
 }

@@ -100,7 +100,7 @@ function hairParts(hair: number, level: PuppetLevel): THREE.BufferGeometry[] {
   const s = SEGMENTS[level];
   const seg = level === 'low' ? 5 : 7;
   const cap = part(new THREE.SphereGeometry(0.262, s.head, 3, 0, Math.PI * 2, 0, Math.PI * 0.3), INK, CELL_PAINT, { at: [0, 0.062, -0.006], rot: [-0.22, 0, 0] });
-  const pieces = HAIRS[hair].map((h) => {
+  const pieces = (HAIRS[hair] ?? []).map((h) => { // -1: nothing but the cap, under a wolf mask
     if ('ring' in h) {
       const [y, r, tube] = h.ring;
       return part(new THREE.TorusGeometry(r - tube / 2, tube, seg - 2, s.head), h.color ?? INK, CELL_PAINT, { at: [0, y, 0], rot: [Math.PI / 2, 0, 0] });

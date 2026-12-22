@@ -2,6 +2,7 @@ import React from 'react';
 import { Language, NightDeathCinematicState } from '../types/game';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button } from './ui/Button';
+import { BITE } from './village3d/deathTimeline';
 
 interface NightDeathCinematicOverlayProps {
   cinematic: NightDeathCinematicState;
@@ -39,6 +40,16 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
 
+  // The bite film ends by itself once the wolf has gone (the 3D stage says when; 2D keeps the button).
+  React.useEffect(() => {
+    if (!isWolfKillFilm) return;
+    window.addEventListener('village:film-end', onContinue);
+    return () => window.removeEventListener('village:film-end', onContinue);
+  }, [isWolfKillFilm, onContinue]);
+  // The name comes after the claw lands.
+  const isBite = cinematic.causeType === 'werewolf' && Boolean(document.querySelector('canvas[data-engine]'));
+  const afterClaw = isBite ? { animation: `film-name 0.15s ${BITE.title}s both` } : undefined;
+
   return (
     <div
       ref={dialogRef}
@@ -52,12 +63,14 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
       className="fixed inset-0 z-40 pointer-events-auto flex flex-col justify-between overflow-y-auto text-fg"
     >
       <div className="shrink-0 bg-bg border-b-4 border-ink px-4 py-3 [@media(max-height:500px)]:py-1 pt-[max(0.75rem,env(safe-area-inset-top))] text-center">
-        <h2 className="font-title text-title leading-[1.15] [@media(max-height:500px)]:text-name">{title}</h2>
+        <h2
+          style={afterClaw}
+          className="font-title text-title leading-[1.15] [@media(max-height:500px)]:text-name">{title}</h2>
       </div>
 
       <div className="shrink-0 bg-bg border-t-4 border-ink px-4 pt-3 [@media(max-height:500px)]:pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-xl flex flex-col items-center gap-1.5 [@media(max-height:500px)]:gap-1 text-center">
-          {what && <p className="text-[0.9375rem] leading-snug text-balance">{what}</p>}
+          {what && <p style={afterClaw} className="text-[0.9375rem] leading-snug text-balance">{what}</p>}
           {who && (
             <p data-testid="ghost-death-cause-reveal" className="text-[0.875rem] font-bold text-accent">
               {who}

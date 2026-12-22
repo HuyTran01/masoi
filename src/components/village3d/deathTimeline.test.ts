@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BITE, DEATH, FLIGHT, VERDICT_HOLD_MS, biteWolf, clawOpacity, strings, verdictHoldMs } from './deathTimeline';
+
+test('the poster waits only for a public death, and never with reduced motion', () => {
+  const dusk = { kind: 'dusk', victims: [{}] };
+  assert.equal(verdictHoldMs(dusk, false), VERDICT_HOLD_MS);
+  assert.equal(verdictHoldMs(dusk, true), 0);
+  assert.equal(verdictHoldMs({ kind: 'dusk', victims: [] }, false), 0);
+  assert.equal(verdictHoldMs({ kind: 'dawn', victims: [{}] }, false), 0);
+  assert.ok(VERDICT_HOLD_MS / 1000 >= DEATH.gone, 'the body is gone before the poster covers it');
+});
+
+test('strings pull taut, then snap away', () => {
+  assert.equal(strings(-1).opacity, 0);
+  assert.equal(strings(0.4).opacity, 1);
+  assert.equal(strings(DEATH.snap + 0.3).opacity, 0);
+  assert.ok(strings(DEATH.snap + 0.1).lift > 0);
+});
+
+test('bite: claws only on the swing, name after, howl after the victim is gone', () => {
+  assert.equal(clawOpacity(BITE.strike - 0.1), 0);
+  assert.ok(clawOpacity(BITE.strike + 0.1) > 0.5);
+  assert.equal(clawOpacity(BITE.strike + 0.4), 0);
+  assert.ok(BITE.title >= BITE.clawsGone);
+  assert.ok(BITE.howl >= BITE.strike + DEATH.gone);
+  assert.ok(biteWolf(0).dist > biteWolf(BITE.strike).dist);
+  assert.equal(biteWolf(BITE.end).howl, 1, 'the film ends on the howl');
+  assert.ok(BITE.end - BITE.howl < 1, 'no still frames after it');
+  assert.ok(FLIGHT.ms + FLIGHT.restMs <= FLIGHT.capMs && FLIGHT.capMs <= 1400);
+});

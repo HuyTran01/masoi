@@ -29,7 +29,7 @@ function initialSceneState(input: SceneInputs) {
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-    ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+    ghostVerticalRate, allowTitleOrbit, gameWinner, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   return {
@@ -65,6 +65,7 @@ function initialSceneState(input: SceneInputs) {
     ghostVerticalRate,
     allowTitleOrbit,
     gameWinner,
+    verdictIds,
     isUiOverlayOpen,
     remotePlayerPosesRef,
     onLocalPlayerPose,
@@ -135,7 +136,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-    ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+    ghostVerticalRate, allowTitleOrbit, gameWinner, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   const stateRef = useRef<SceneState>(null as unknown as SceneState);
@@ -162,10 +163,11 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
         ? players.map((p, idx) => ({ ...p, isAlive: !deadSet.has(idx) }))
         : players,
       userPlayerId,
-      phase: dbg?.phase ?? phase,
+      // the night (and its blindfold) waits behind the dusk poster: the same on every machine
+      phase: dbg?.phase ?? (verdictIds ? 'day_voting' : phase),
       round,
       isTitleScreen: dbg ? false : isTitleScreen,
-      isPlayerAwakeAtNight: dbg ? true : isPlayerAwakeAtNight,
+      isPlayerAwakeAtNight: dbg || verdictIds ? true : isPlayerAwakeAtNight,
       freeLook360,
       moveVector,
       thrownProps,
@@ -191,6 +193,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       ghostVerticalRate,
       allowTitleOrbit,
       gameWinner,
+      verdictIds,
       isUiOverlayOpen,
       remotePlayerPosesRef,
       onLocalPlayerPose,
@@ -369,6 +372,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     ghostVerticalRate,
     allowTitleOrbit,
     gameWinner,
+    verdictIds,
     isUiOverlayOpen,
     remotePlayerPosesRef,
     onLocalPlayerPose,
