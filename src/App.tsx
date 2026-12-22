@@ -7472,6 +7472,7 @@ export default function App() {
           setIncomingRoomInvite={setIncomingRoomInvite}
           setLobbyJoinCode={setLobbyJoinCode}
           setLobbyModalState={setLobbyModalState}
+          setIsMicOn={setIsMicOn}
         />
       )}
     </div>

@@ -9,6 +9,7 @@ interface IncomingInviteToastProps {
   setIncomingRoomInvite: (value: null) => void;
   setLobbyJoinCode: (code: string) => void;
   setLobbyModalState: (state: { isOpen: boolean; mode: 'online' }) => void;
+  setIsMicOn: (on: boolean) => void;
 }
 
 export function IncomingInviteToast({
@@ -17,6 +18,7 @@ export function IncomingInviteToast({
   setIncomingRoomInvite,
   setLobbyJoinCode,
   setLobbyModalState,
+  setIsMicOn,
 }: IncomingInviteToastProps) {
   const m = MENU_TEXT[lang];
   const code = incomingRoomInvite.roomCode;
@@ -40,6 +42,7 @@ export function IncomingInviteToast({
           data-testid="accept-room-invite-btn"
           onClick={() => {
             setIncomingRoomInvite(null);
+            setIsMicOn(false); // joining that room leaves this one before roomId changes
             setLobbyJoinCode(code);
             setLobbyModalState({ isOpen: true, mode: 'online' });
           }}
