@@ -34,7 +34,7 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
       <span className="block line-clamp-2 text-balance">{children}</span>
     </>
   );
-  const cls = `ui-panel block max-w-full px-4 py-1.5 font-semibold leading-snug ${
+  const cls = `ui-panel !bg-none block max-w-full px-4 py-1.5 font-semibold leading-snug ${
     kind === 'L' ? 'text-lead' : 'text-body'
   } ${kind === 'S' ? 'text-left !py-1' : 'text-center'}`;
   return (
@@ -57,6 +57,9 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
     </div>
   );
 }
+
+/** A locked primary button must not pass for a live one: dashed outline and a padlock, no seal. */
+export const LOCKED_PRIMARY = '!text-fg-muted border-[3px] border-dashed border-fg-muted rounded-cut bg-surface/90 before:!hidden after:!hidden';
 
 const SEEN = 'masoi_tips_seen';
 const OFF = 'masoi_tips_off';
@@ -100,7 +103,7 @@ export function HudTip({ id, lang, className }: { id: TipId; lang: Language; cla
   const underBoard = kind === 'S' ? 'fixed z-20 left-2 top-[4.5rem]' : `fixed z-20 left-1/2 -translate-x-1/2 ${kind === 'P' ? 'top-[11rem]' : 'top-[11.75rem]'}`;
   const text = { night: h.tipNight, day: h.tipDay, vote: h.tipVote, ghost: h.tipGhost, sleep: h.tipSleep }[id];
   return (
-    <div role="status" data-testid="hud-tip" className={`ui-panel pointer-events-auto flex items-center gap-2 w-max max-w-[min(360px,calc(100vw-16px))] px-3 py-1 text-body leading-snug ${className ?? underBoard}`}>
+    <div role="status" data-testid="hud-tip" className={`ui-panel !bg-none pointer-events-auto flex items-center gap-2 w-max max-w-[min(360px,calc(100vw-16px))] px-3 py-1 text-body leading-snug ${className ?? underBoard}`}>
       <span className="min-w-0 flex-1">{text}</span>
       <span className="flex shrink-0 flex-col">
         <button type="button" onClick={() => setShow(false)} className="ui-link !min-h-[44px] px-1 font-bold cursor-pointer">

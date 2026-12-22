@@ -54,7 +54,7 @@ export function FpvCrosshair({
             else if (aimedPlayer) handleSelect3DPlayer(aimedPlayer.id);
             else if (aimedCampfire && phase === 'day_voting') handleVoteCampfireAbstain();
           }}
-          className={`ui-panel mt-8 min-h-touch max-w-[90vw] px-3.5 py-1.5 flex flex-col items-center gap-0.5 ${
+          className={`ui-panel !bg-none mt-8 min-h-touch max-w-[90vw] px-3.5 py-1.5 flex flex-col items-center gap-0.5 ${
             fpvPrompt.canInteract ? 'pointer-events-auto !border-accent cursor-pointer' : 'pointer-events-none cursor-default'
           }`}
         >

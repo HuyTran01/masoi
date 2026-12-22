@@ -1,6 +1,6 @@
 import { useSecondsLeft, type Countdown } from './ui/countdown';
 import React from 'react';
-import { FlaskConical } from 'lucide-react';
+import { FlaskConical, Lock } from 'lucide-react';
 import { GhostNightSpectatorView, Language, Player } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
@@ -10,7 +10,7 @@ import { PlayerPortrait } from './PlayerPortrait';
 import { FactionSeal } from './art/FactionSeal';
 import { Button } from './ui/Button';
 import { useHud } from './hud/HudFrame';
-import { HudBoard, HudTip } from './hud/HudBoard';
+import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
 import { actionTargets } from './hud/seatLogic';
 
@@ -255,7 +255,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
       {spent && <span className="absolute left-[-3px] top-1/2 h-[3px] w-[30px] -rotate-45 bg-current" />}
     </span>
   );
-  const potion = 'ui-panel flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-caption font-semibold leading-tight';
+  const potion = 'ui-panel !bg-none flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-caption font-semibold leading-tight';
 
   const picks =
     (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && key === 'werewolf' && wolfPackPicks
@@ -326,7 +326,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         <div
           aria-live="assertive"
           data-testid="role-console-seer-result"
-          className="[grid-area:extra] ui-panel pointer-events-auto flex w-full max-w-[360px] items-center gap-3 justify-self-end px-3 py-1 max-sm:justify-self-center"
+          className="[grid-area:extra] ui-panel !bg-none pointer-events-auto flex w-full max-w-[360px] items-center gap-3 justify-self-end px-3 py-1 max-sm:justify-self-center"
         >
           {inspected && <PlayerPortrait seat={players.indexOf(inspected)} avatar={inspected} size={44} />}
           <FactionSeal faction={isWolfResult ? 'werewolf' : 'villager'} size={36} />
@@ -356,9 +356,14 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 data-testid={primary?.testId}
                 busy={primary?.busy}
                 disabled={!primary || offline}
-                lockedLabel={offline ? h.waitNet : locked}
+                lockedLabel={
+                  <>
+                    <Lock className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
+                    <span className="leading-tight">{offline ? h.waitNet : locked}</span>
+                  </>
+                }
                 onClick={primary?.onClick}
-                className={primaryCls}
+                className={`${primaryCls} ${!primary || offline ? LOCKED_PRIMARY : ''}`}
               >
                 <span className="line-clamp-2 leading-tight">{primary?.label ?? locked}</span>
               </Button>

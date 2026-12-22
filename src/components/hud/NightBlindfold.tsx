@@ -28,6 +28,8 @@ interface NightBlindfoldProps {
   handleAdvancePhaseFast: () => void;
   onOpenChat: () => void;
   onToggleNotebook: () => void;
+  /** The role card is open on top: keep the dark, drop the board and buttons behind it. */
+  covered?: boolean;
 }
 
 /**
@@ -51,12 +53,14 @@ export function NightBlindfold({
   handleAdvancePhaseFast,
   onOpenChat,
   onToggleNotebook,
+  covered = false,
 }: NightBlindfoldProps) {
   const h = HUD[lang];
   const { kind } = useHud();
   const solo = gameMode !== 'online';
   const role = currentNightStep ? ROLES[currentNightStep.roleId].name[lang].replace(/\s*\(.*\)$/, '') : undefined;
   const turnAhead = myNightStepIdx > nightStepIndex;
+  const wide = kind === 'P' ? 'flex-1 min-w-0' : 'w-[200px]';
   const tool = '!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0 pointer-events-auto';
   return (
     <>
@@ -68,12 +72,13 @@ export function NightBlindfold({
             'radial-gradient(circle at 50% 52%, transparent 0%, color-mix(in srgb, var(--color-indigo-950) 30%, transparent) 30%, color-mix(in srgb, var(--color-indigo-950) 88%, transparent) 72%, var(--color-indigo-950) 100%)',
         }}
       />
-      <HudBoard phaseName={dialLabel('night', round, lang)}>{h.asleep(role)}</HudBoard>
+      {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{h.asleep(role)}</HudBoard>}
 
       <div
-        className={`fixed z-20 inset-x-2 bottom-2 flex flex-col items-center gap-1.5 pointer-events-none mb-[env(safe-area-inset-bottom)]`}
+        hidden={covered}
+        className={`${covered ? '!hidden ' : ''}fixed z-20 inset-x-2 bottom-2 flex flex-col items-center gap-1.5 pointer-events-none mb-[env(safe-area-inset-bottom)]`}
       >
-        <HudTip key="sleep" id="sleep" lang={lang} />
+        {!covered && <HudTip key="sleep" id="sleep" lang={lang} />}
         {solo && !myWakeGuidance.wakesTonight && gameMode === 'ai_practice' && preferredRole === 'random' && (
           <button
             type="button"
@@ -92,24 +97,23 @@ export function NightBlindfold({
           <IconButton label={t.notebookBtn} data-testid="toggle-notebook-btn" onClick={onToggleNotebook} className={tool}>
             <BookMarked className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
+          {/* The screen says "close your eyes": neither button shouts. */}
           {solo && (
             <>
-              <button
-                type="button"
+              <Button
                 data-testid="blindfold-skip-step-btn"
                 onClick={() => {
                   clearSkillCutscenes();
                   handleAdvanceNightStep();
                 }}
-                className="ui-link pointer-events-auto shrink-0 max-w-[104px] rounded-cut bg-surface/90 px-2 text-body font-bold leading-tight text-fg cursor-pointer"
+                className={`pointer-events-auto !px-2 leading-tight ${wide}`}
               >
-                {h.oneStep}
-              </button>
+                {h.passTurn}
+              </Button>
               <Button
-                variant="primary"
                 data-testid={turnAhead ? 'blindfold-jump-my-turn-btn' : 'blindfold-skip-night-btn'}
                 onClick={turnAhead ? handleJumpToMyNightTurn : handleAdvancePhaseFast}
-                className={`pointer-events-auto !px-3 ${kind === 'P' ? 'flex-1 !min-h-[58px] !text-[19px]' : kind === 'S' ? 'w-[260px] !min-h-[50px] !text-[18px]' : 'w-[300px] !min-h-[56px]'}`}
+                className={`pointer-events-auto !px-2 leading-tight ${wide}`}
               >
                 {turnAhead ? h.myTurn : h.toDawn}
               </Button>

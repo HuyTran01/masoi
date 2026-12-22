@@ -1,11 +1,12 @@
 import React from 'react';
+import { Lock } from 'lucide-react';
 import { Language, Phase, Player, VoteRecord } from '../types/game';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { Button } from './ui/Button';
 import { useHud } from './hud/HudFrame';
-import { HudBoard, HudTip } from './hud/HudBoard';
+import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
 
 interface DayActionBarProps {
@@ -75,7 +76,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const phaseName = dialLabel(phase, round, lang);
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
-  const note = 'ui-panel grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
+  const note = 'ui-panel !bg-none grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
   // While voting the top of the screen holds the prints, so the tip goes above the buttons.
   const tip = (id: 'day' | 'vote' | 'ghost') => (
     <HudTip key={id} id={id} lang={lang} className={phase === 'day_voting' ? '[grid-area:extra] justify-self-center' : undefined} />
@@ -123,7 +124,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 {h.readied(dayReadyCount, dayReadyRequired)}
               </Button>
             ) : (
-              <Button variant="primary" data-testid="day-ready-vote-btn" aria-pressed={false} disabled={offline} lockedLabel={h.waitNet} onClick={onToggleDayReady} className={primaryCls}>
+              <Button variant="primary" data-testid="day-ready-vote-btn" aria-pressed={false} disabled={offline} lockedLabel={h.waitNet} onClick={onToggleDayReady} className={`${primaryCls} ${offline ? LOCKED_PRIMARY : ''}`}>
                 <span className="line-clamp-2 leading-tight">{h.ready(dayReadyCount, dayReadyRequired)}</span>
               </Button>
             )
@@ -174,7 +175,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 : 'ui-link shrink-0 min-w-[56px] rounded-cut bg-surface/90 px-2 text-body font-bold text-fg cursor-pointer'
             }
           >
-            {abstaining ? h.blankOn : h.blank}
+            {h.blank}
             {blanks > 0 && <span className="tabular-nums"> ({blanks})</span>}
           </button>
         )}
@@ -192,9 +193,14 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 data-testid="voting-console-confirm-btn"
                 busy={voteLocked}
                 disabled={!chosen && !abstaining}
-                lockedLabel={h.chooseOne}
+                lockedLabel={
+                  <>
+                    <Lock className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
+                    <span className="leading-tight">{h.chooseOne}</span>
+                  </>
+                }
                 onClick={onResolveDayVoting}
-                className={primaryCls}
+                className={`${primaryCls} ${!chosen && !abstaining ? LOCKED_PRIMARY : ''}`}
               >
                 <span className="line-clamp-2 leading-tight">{chosen ? h.lockVote(chosen.name) : h.lockBlank}</span>
               </Button>
