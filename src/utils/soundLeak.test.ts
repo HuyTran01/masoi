@@ -89,13 +89,15 @@ test('night audio is identical on every machine and personal actions are silent'
       assert.ok(log.length > 0, String(act));
     }
 
-    // Countdown: once per second per deadline, late ticks dropped.
+    // Countdown: booked up to 1.2 s ahead, once per deadline, late seconds dropped.
     sound.setNight(false);
-    sound.tickLastSeconds('m:day:1', 4990);
-    assert.ok(log.length > 0);
     log.length = 0;
-    sound.tickLastSeconds('m:day:1', 4800);
-    sound.tickLastSeconds('m:day:1', 3200);
+    sound.tickLastSeconds('m:day:1', 5500);
+    assert.ok(log.some((l: string) => l.endsWith('@100.5')), 'booked on the audio clock');
+    log.length = 0;
+    sound.tickLastSeconds('m:day:1', 5300); // reconnect: same second again
+    assert.deepEqual(log, []);
+    sound.tickLastSeconds('m:day:2', 500); // second 1 is 500 ms late, the rest long gone
     assert.deepEqual(log, []);
   } finally {
     sound.setNight(false);
