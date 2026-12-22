@@ -1,6 +1,5 @@
 import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
-import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
@@ -12,20 +11,13 @@ import {
   Check,
   Shield,
   Smartphone,
-  Zap,
-  Turtle,
-  Timer,
-  Scale,
-  Moon,
-  Sun,
+  AlertCircle,
+  ChevronRight,
   Layers,
-  Play,
+  Share2,
   X,
-  Sparkles,
-  Globe,
   Bot,
   Minus,
-  Wifi,
   WifiOff,
   RefreshCw,
   Lock,
@@ -36,6 +28,10 @@ import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } fro
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG, WOLF_PACK_BONUS_SEC } from '../game/autoGM';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
+import { MENU_TEXT } from '../utils/i18nMenu';
+import { BiomeThumbSvg } from './BiomeThumbSvg';
+import { PlayerPortrait } from './PlayerPortrait';
+import { Button, IconButton } from './ui/Button';
 import { realtimeClient } from '../utils/realtimeClient';
 import type {
   OpenRoomSummary,
@@ -95,6 +91,9 @@ interface RoomLobbyModalProps {
 function generateRoomCode(prefix: 'ONL-' | 'GM-'): string {
   return prefix + Math.floor(1000 + Math.random() * 9000);
 }
+
+const LABEL = 'block text-body font-bold mb-1';
+const NUMBER = 'bg-bg border-2 border-fg-muted rounded-cut text-center text-base font-bold text-fg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
 
 function getStoredAuthToken(): string | undefined {
   try {
@@ -220,7 +219,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>('virtual_deck');
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
-  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
 
@@ -467,14 +465,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           sound.playPhaseMo();
           setLobbyNotice(
             lang === 'vi'
-              ? `👑 Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ Phòng mới!`
-              : `👑 Previous host (${evt.previousHostName}) ${evt.reason === 'afk' ? 'went AFK' : 'left'} — You are now the Room Host!`
+              ? `Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ Phòng mới!`
+              : `Previous host (${evt.previousHostName}) ${evt.reason === 'afk' ? 'went AFK' : 'left'} — You are now the Room Host!`
           );
         } else {
           setLobbyNotice(
             lang === 'vi'
-              ? `👑 ${evt.newHostName} vừa trở thành Chủ Phòng mới.`
-              : `👑 ${evt.newHostName} is now the new Room Host.`
+              ? `${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              : `${evt.newHostName} is now the new Room Host.`
           );
         }
       } else if (evt.type === 'room:closed') {
@@ -873,944 +871,540 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     });
   };
 
+  const m = MENU_TEXT[lang];
+  const isJoinTab = actionTab === 'join';
+  const isOnline = modeTab === 'online';
+  const hostName = participants.find((p) => p.isHost)?.name || currentUser.name;
+  const title = isJoinTab ? m.joinTitle : isOnline ? m.roomOf(hostName) : m.gmTitle;
+  const showTabs = !isGuestInOnlineRoom && !(isInJoinedOnlineRoom && (!isHost || participants.length >= 2));
+  const canStart = isHost && !isHostSyncing && !isStarting && participants.length >= 4;
+  const timerName =
+    effectiveTimer.nightActionSec <= 15 ? t.lbTimerFast : effectiveTimer.nightActionSec >= 45 ? t.lbTimerRelaxed : t.lbTimerStandard;
+
+  const openCreateTab = () => {
+    sound.playCardFlip();
+    clearJoinTimeout();
+    pendingJoinCodeRef.current = null;
+    setIsJoining(false);
+    if (isOnline) setCreatedRoomId(liveRoomRef.current?.code || preservedCodesRef.current.online);
+    setActionTab('create');
+    setJoinError('');
+    setLobbyNotice('');
+  };
+  const openJoinTab = () => {
+    sound.playCardFlip();
+    // The auto-created empty room is useless once the host goes to join: drop it so it does not clutter the public list.
+    const room = liveRoomRef.current;
+    if (isOnline && room && room.code === autoCreatedCodeRef.current && room.hostId === currentUser.id && room.participants.length === 1) {
+      leaveActiveOnlineRoomIfAny();
+      const nextOnlineCode = generateRoomCode('ONL-');
+      preservedCodesRef.current.online = nextOnlineCode;
+      setCreatedRoomId(nextOnlineCode);
+    }
+    setActionTab('join');
+    setJoinError('');
+    setLobbyNotice('');
+    realtimeClient.requestRoomList();
+    fetchOpenGMRooms();
+  };
+
+  // ponytail: shares the code as text; add a ?join=CODE deep link when the app can open the lobby from a URL.
+  const handleShareCode = () => {
+    const text = m.shareText(activeRoomCode, window.location.origin);
+    if (navigator.share) navigator.share({ text }).catch(() => {});
+    else {
+      sound.playCardFlip();
+      navigator.clipboard?.writeText(text).catch(() => {});
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  // Accepts a full invite message, a bare code, or just the four digits typed on a phone keypad.
+  const handleCodeInput = (raw: string) => {
+    const upper = raw.toUpperCase();
+    setJoinCodeInput(upper.match(/(?:ONL|GM)-\d{3,}/)?.[0] ?? upper.trim());
+    setJoinError('');
+  };
+  const submitJoin = () => {
+    const typed = joinCodeInput.trim();
+    handleJoinRoomSubmit(/^\d+$/.test(typed) ? `${isOnline ? 'ONL-' : 'GM-'}${typed}` : typed);
+  };
+
+  const codeBlock = (
+    <div className="text-center">
+      <span className="block text-caption text-fg-muted">{isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel}</span>
+      <span data-testid="lobby-room-code" className="block font-title text-clock leading-tight tracking-[0.1em] text-accent whitespace-nowrap select-all">
+        {activeRoomCode}
+      </span>
+      <div className="flex justify-center gap-2 mt-1">
+        <Button onClick={handleCopyCode} data-testid="lobby-copy-code-btn" className="flex-1 max-w-[180px]">
+          {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Copy className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
+          {copied ? t.copiedCode : t.copyCode}
+        </Button>
+        <Button onClick={handleShareCode} data-testid="lobby-share-code-btn" className="flex-1 max-w-[180px]">
+          <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+          {m.share}
+        </Button>
+      </div>
+    </div>
+  );
+
+  const sizePicker = (
+    <div>
+      <span className={LABEL}>{t.maxSeatsLabel(effectiveSize)}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <IconButton
+            label={t.decreasePlayersAria}
+            data-testid="lobby-custom-size-dec"
+            disabled={effectiveSize <= Math.max(4, isOnline ? humanCount : 4)}
+            onClick={() => handleChangeSize(latestSizeRef.current - 1)}
+          >
+            <Minus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+          <NumericDraftInput
+            min={isOnline ? Math.max(4, humanCount) : 4}
+            max={20}
+            data-testid="lobby-custom-size-input"
+            aria-label={t.lbMaxSeats}
+            value={effectiveSize}
+            onCommit={handleChangeSize}
+            className={`w-14 h-12 ${NUMBER}`}
+          />
+          <IconButton label={t.increasePlayersAria} data-testid="lobby-custom-size-inc" disabled={effectiveSize >= 20} onClick={() => handleChangeSize(latestSizeRef.current + 1)}>
+            <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        </div>
+        {[6, 8, 12, 16].map((cnt) => (
+          <Button key={cnt} aria-label={`${cnt} ${m.playerCount}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
+            {cnt}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const seatsBlock = (
+    <div className="space-y-2">
+      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-2 text-body font-bold">
+        <span>{m.seated(participants.length, effectiveSize)}</span>
+        <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
+          {t.humanCountBadge(humanCount)}
+        </span>
+        {botCount > 0 && (
+          <span data-testid="lobby-bot-count" className="text-caption font-normal text-fg-muted">
+            {t.botCountBadge(botCount)}
+          </span>
+        )}
+        {isHost && participants.length < effectiveSize && (
+          <span className="ml-auto flex items-center gap-2">
+            <Button variant="ghost" data-testid="lobby-add-bot-btn" onClick={handleAddOneBot} className="!px-1 !text-caption">
+              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              {m.addBot}
+            </Button>
+            <Button variant="ghost" data-testid="lobby-fill-bots-btn" onClick={handleFillRemainingWithBots} className="!px-1 !text-caption">
+              <Bot className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              {m.fillBots}
+            </Button>
+          </span>
+        )}
+      </div>
+
+      <ul data-testid="lobby-seats-grid" className="grid grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2">
+        {Array.from({ length: effectiveSize }).map((_, i) => {
+          const peer = participants[i];
+          const isSelf = peer?.id === currentUser.id;
+          return (
+            <li
+              key={peer ? peer.id : `empty_${i}`}
+              data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
+              className={`relative min-h-[96px] [@media(max-height:500px)]:min-h-[78px] min-w-0 rounded-cut flex flex-col items-center justify-start gap-0.5 px-1 pt-2 pb-1 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0 ${
+                peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
+              }`}
+            >
+              {peer ? (
+                <>
+                  <PlayerPortrait seat={i} avatar={isSelf ? avatarConfig : undefined} size={44} className="shrink-0 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
+                  <span className="w-full text-center line-clamp-2 break-words text-xs leading-4 font-bold" title={peer.name}>
+                    {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '')}
+                  </span>
+                  {peer.isHost ? (
+                    <span className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-hoe text-ink" title={t.hostRoleLabel}>
+                      <Crown className="w-3 h-3" aria-label={t.hostRoleLabel} />
+                    </span>
+                  ) : peer.isBot ? (
+                    <span className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-bg text-fg-muted" title={t.botRoleLabel}>
+                      <Bot className="w-3 h-3" aria-label={t.botRoleLabel} />
+                    </span>
+                  ) : null}
+                  {!peer.isBot && !isSelf && renderQuickFriend && (
+                    <span className="absolute top-1 left-1">{renderQuickFriend(peer.id)}</span>
+                  )}
+                  {isHost && !peer.isHost && (
+                    <button
+                      type="button"
+                      onClick={() => handleKickParticipant(peer.id)}
+                      aria-label={m.kick(peer.name)}
+                      className="absolute -top-3 -right-3 w-11 h-11 grid place-items-center cursor-pointer"
+                    >
+                      <span className="w-5 h-5 grid place-items-center rounded-cut bg-bg border-2 border-danger text-danger">
+                        <X className="w-3.5 h-3.5" strokeWidth={3} aria-hidden />
+                      </span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="my-auto text-caption">{i + 1}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {onInviteFriend && onlineFriends.length > 0 && liveRoom && (
+        <div>
+          <span className={LABEL}>{m.inviteOnline(onlineFriends.length)}</span>
+          <div className="flex flex-wrap gap-2">
+            {onlineFriends.slice(0, 6).map((fr) => {
+              const alreadyInRoom = participants.some((p) => p.id === fr.userId);
+              const invited = Boolean(invitedFriendIds[fr.userId]);
+              return (
+                <Button
+                  key={fr.userId}
+                  disabled={alreadyInRoom || invited}
+                  onClick={() => {
+                    sound.playCardFlip();
+                    onInviteFriend(fr.userId, liveRoom.code);
+                    setInvitedFriendIds((prev) => ({ ...prev, [fr.userId]: true }));
+                  }}
+                  className="!px-3 !text-caption"
+                >
+                  <span className="max-w-[120px] truncate">{fr.displayName}</span>
+                  {alreadyInRoom ? (
+                    <Check className="w-4 h-4" strokeWidth={3} aria-label={m.inRoom} />
+                  ) : (
+                    <span className="font-normal">{invited ? m.invited : `+ ${m.invite}`}</span>
+                  )}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // Room rules stay folded: only the host can change them, guests read one summary line.
+  const rulesBlock =
+    liveRoom && !isGuestInOnlineRoom ? (
+      <details data-testid="lobby-room-rules" className="ui-panel px-3">
+        <summary className="min-h-[48px] flex items-center gap-2 text-body font-bold cursor-pointer">
+          <ChevronRight className="w-5 h-5 shrink-0 text-accent [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
+          <span className="min-w-0 truncate">
+            {m.roomRules}: {AGROU_BIOMES[liveBiome].name[lang]}, {timerName}
+          </span>
+        </summary>
+        <div className="space-y-4 pt-1 pb-3">
+          {sizePicker}
+          <div data-testid="room-map-picker">
+            <span className={LABEL}>{m.scene}</span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ALL_MAP_BIOMES.map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  aria-pressed={liveBiome === b}
+                  data-testid={`room-map-${b}`}
+                  onClick={() => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { mapBiome: b })}
+                  className={`min-w-0 rounded-cut border-2 overflow-hidden text-left cursor-pointer bg-surface-2 ${liveBiome === b ? 'border-accent ring-2 ring-accent' : 'border-edge'}`}
+                >
+                  <BiomeThumbSvg biome={b} className="block w-full aspect-[2/1]" />
+                  <span className="block px-1.5 py-1 text-xs leading-4 font-bold">{AGROU_BIOMES[b].name[lang]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <RolePoolPicker
+            value={liveRoom.rolePool}
+            playerCount={liveRoom.villageSize}
+            disabled={!isHost}
+            lang={lang}
+            // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.
+            onChange={(p) => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { rolePool: p ?? ALL_ROLE_IDS })}
+          />
+          {onChangeTimerConfig && isHost && (
+            <div data-testid="lobby-host-timer-controls" className="space-y-2">
+              <span className={LABEL}>{t.lbPhaseTimers}</span>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'fast', label: t.lbTimerFast, cfg: { ...timerConfig, nightActionSec: 15, botStepSec: 3, dayDiscussSec: 25, dayVoteSec: 15 } },
+                    { id: 'standard', label: t.lbTimerStandard, cfg: DEFAULT_TIMER_CONFIG },
+                    { id: 'relaxed', label: t.lbTimerRelaxed, cfg: { ...timerConfig, nightActionSec: 45, botStepSec: 6, dayDiscussSec: 75, dayVoteSec: 45 } },
+                  ] as const
+                ).map((p) => (
+                  <Button
+                    key={p.id}
+                    data-testid={`lobby-timer-preset-${p.id}`}
+                    aria-pressed={
+                      effectiveTimer.nightActionSec === p.cfg.nightActionSec &&
+                      effectiveTimer.dayDiscussSec === p.cfg.dayDiscussSec &&
+                      effectiveTimer.dayVoteSec === p.cfg.dayVoteSec
+                    }
+                    onClick={() => handleChangeTimers(p.cfg)}
+                    className="!px-1"
+                  >
+                    {p.label}
+                  </Button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { key: 'nightActionSec', label: t.lbTimerNight, min: 15, max: 120 },
+                    { key: 'dayDiscussSec', label: t.lbTimerDebate, min: 20, max: 300 },
+                    { key: 'dayVoteSec', label: t.lbTimerVote, min: 15, max: 180 },
+                  ] as const
+                ).map((f) => (
+                  <label key={f.key} className="text-caption text-fg-muted">
+                    {f.label} (s)
+                    <NumericDraftInput
+                      min={f.min}
+                      max={f.max}
+                      value={effectiveTimer[f.key]}
+                      onCommit={(v) => handleChangeTimers({ ...timerConfig, ...effectiveTimer, [f.key]: v })}
+                      className={`w-full h-12 ${NUMBER}`}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </details>
+    ) : isGuestInOnlineRoom ? (
+      <p data-testid="lobby-guest-room-settings-summary" className="ui-panel px-3 py-2 text-caption text-fg-muted">
+        {m.roomRules}: {AGROU_BIOMES[liveBiome].name[lang]} · {effectiveSize} {t.lbSeats} · {t.lbTimerNight} {effectiveTimer.nightActionSec}s ({m.wolves}{' '}
+        {effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · {t.lbTimerDebate} {effectiveTimer.dayDiscussSec}s · {t.lbTimerVote} {effectiveTimer.dayVoteSec}s
+      </p>
+    ) : null;
+
+  const footer = isJoinTab ? (
+    <Button variant="primary" data-cta data-testid="lobby-join-submit-btn" busy={isJoining} onClick={submitJoin} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
+      {isJoining ? (isOnline ? t.lbJoining : t.lbChecking) : isOnline ? m.enterRoom : t.joinGMCardBtn}
+    </Button>
+  ) : !isOnline ? (
+    <Button variant="primary" data-cta data-testid="lobby-open-gm-panel-btn" onClick={() => onLaunchGMHost(createdRoomId, villageSize, gmDeckMode)} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
+      {m.openGmTable}
+    </Button>
+  ) : isGuestInOnlineRoom ? (
+    <p data-testid="lobby-waiting-host" role="status" className="min-h-[48px] flex items-center justify-center gap-2 text-lead font-bold">
+      <RefreshCw className="w-5 h-5 animate-spin text-accent" strokeWidth={2.5} aria-hidden />
+      {m.waitHost}
+    </p>
+  ) : (
+    <Button
+      variant="primary"
+      data-cta
+      data-testid="lobby-start-online-btn"
+      disabled={!canStart}
+      busy={isStarting || isHostSyncing}
+      lockedLabel={m.needPlayers}
+      onClick={handleStartOnlineClick}
+      className="w-full [@media(max-height:500px)]:!min-h-[48px]"
+    >
+      {isStarting ? t.lbStarting : isHostSyncing ? t.lbSyncingRoom : t.startOnlineMatchBtn(participants.length, effectiveSize)}
+    </Button>
+  );
+
+  const openList = isOnline ? openRooms : openGMRooms;
+
   return (
     <div
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label={modeTab === 'online' ? t.lobbyOnlineTitle : t.lobbyGMTitle}
+      aria-label={isOnline ? t.lobbyOnlineTitle : t.lobbyGMTitle}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isStarting) {
-          handleCloseModal();
-        }
+        if (e.target === e.currentTarget && !isStarting) handleCloseModal();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 pointer-events-auto"
-      style={{ backgroundColor: 'rgba(12, 8, 5, 0.9)' }}
+      className="fixed inset-0 z-50 flex bg-bg/50 pointer-events-auto"
       data-testid="room-lobby-modal"
     >
-      <div className={`w-full max-w-2xl ${modeTab === 'online' && actionTab === 'create' ? 'lg:max-w-5xl' : ''} bg-wood-900 border border-wood-border rounded-3xl shadow-2xl max-h-[92dvh] [@media(max-height:450px)]:max-h-[97dvh] flex flex-col overflow-hidden`}>
-        {/* Dedicated Header outside scroll body so it never clips tabs or content on 844×390 */}
-        <div className="shrink-0 px-4 sm:px-6 [@media(max-height:450px)]:px-3 pt-4 sm:pt-5 [@media(max-height:450px)]:pt-2 pb-3 [@media(max-height:450px)]:pb-1.5 bg-wood-900 flex items-center justify-between border-b border-wood-border gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-wood-border text-amber-400 shrink-0">
-              {modeTab === 'online' ? <Globe className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-amber-400">
-                  {t.lobbyBadge}
-                </span>
-                {modeTab === 'online' && (
-                  <span
-                    data-testid="ws-connection-badge"
-                    className={`px-1.5 py-0.5 rounded text-xs font-bold flex items-center gap-1 whitespace-nowrap ${
-                      wsStatus === 'connected'
-                        ? 'bg-emerald-950 border border-emerald-500/50 text-emerald-300'
-                        : 'bg-wood-900 border border-wood-border text-parchment-200'
-                    }`}
-                  >
-                    {wsStatus === 'connected' ? (
-                      <Wifi className="w-2.5 h-2.5" />
-                    ) : (
-                      <WifiOff className="w-2.5 h-2.5" />
-                    )}
-                    <span>
-                      {wsStatus === 'connected'
-                        ? t.lbLiveServer
-                        : t.lbConnecting}
-                    </span>
-                  </span>
-                )}
-              </div>
-              <h3 className="sr-only">
-                {modeTab === 'online' ? t.lobbyOnlineTitle : t.lobbyGMTitle}
-              </h3>
-            </div>
-          </div>
+      <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden">
+        <header className="shrink-0 flex items-center gap-2 pl-4 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+          <h3 className="flex-1 min-w-0 line-clamp-2 break-words font-title text-name max-sm:text-lead text-accent">{title}</h3>
+          {isInJoinedOnlineRoom && !isJoinTab && (
+            <Button variant="danger" data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
+              <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              {t.lbLeaveRoom}
+            </Button>
+          )}
+          <IconButton label={t.closeAria} disabled={isStarting} onClick={handleCloseModal}>
+            <X className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        </header>
 
-          <button
-            type="button"
-            disabled={isStarting}
-            onClick={handleCloseModal}
-            className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-200 cursor-pointer shrink-0"
-            aria-label={t.closeAria}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 [@media(max-height:450px)]:p-2.5 [@media(max-height:450px)]:pt-2.5 [@media(max-height:450px)]:pb-4 space-y-3.5 [@media(max-height:450px)]:space-y-2">
-        {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-wood-800/50 p-1 sm:p-1.5 rounded-2xl border border-wood-border">
-          <button
-            type="button"
-            onClick={() => {
-              sound.playCardFlip();
-              if (modeTab === 'online') return;
-              setModeTab('online');
-              setActionTab('create');
-              setCreatedRoomId(liveRoomRef.current?.code || preservedCodesRef.current.online);
-              setJoinError('');
-              setLobbyNotice('');
-            }}
-            className={`min-h-[44px] sm:min-h-[36px] py-2 px-2 sm:py-2.5 sm:px-3 rounded-xl text-xs sm:text-xs font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
-              modeTab === 'online'
-                ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
-                : 'text-parchment-200 hover:text-parchment-100'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="sm:hidden">{t.tabOnline3DShort}</span>
-            <span className="hidden sm:inline truncate">{t.tabOnline3D}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              sound.playCardFlip();
-              if (modeTab === 'gm') return;
-              setModeTab('gm');
-              setActionTab('create');
-              setCreatedRoomId(preservedCodesRef.current.gm);
-              setJoinError('');
-              setLobbyNotice('');
-              fetchOpenGMRooms();
-            }}
-            className={`min-h-[44px] sm:min-h-[36px] py-2 px-2 sm:py-2.5 sm:px-3 rounded-xl text-xs sm:text-xs font-extrabold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
-              modeTab === 'gm'
-                ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
-                : 'text-parchment-200 hover:text-parchment-100'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="sm:hidden">{t.lbGMToolShort}</span>
-            <span className="hidden sm:inline truncate">{t.tabGMOffline}</span>
-          </button>
-        </div>
-
-        {/* Action Sub-Tabs (Hidden when Guest is inside a joined room; replaced by Guest Status + Leave button) */}
-        {isGuestInOnlineRoom ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-wood-border pb-3">
-            <div
-              data-testid="lobby-guest-readonly-badge"
-              className="px-3 py-1.5 rounded-xl bg-sky-950/70 border border-sky-500/50 text-xs font-bold text-sky-200 flex items-center gap-1.5"
-            >
-              <Lock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span>
-                {t.lbGuestReadonly}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              data-testid="lobby-leave-room-btn"
-              onClick={handleLeaveJoinedRoom}
-              className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{t.lbLeaveRoom}</span>
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-wood-border pb-3">
-            {!(isInJoinedOnlineRoom && (!isHost || participants.length >= 2)) ? (
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {showTabs && (
+          <div role="tablist" className="shrink-0 grid grid-cols-2 border-b-2 border-edge">
+            {([
+              ['create', t.subTabCreate, openCreateTab],
+              ['join', t.subTabJoin, openJoinTab],
+            ] as const).map(([id, label, open]) => (
               <button
+                key={id}
                 type="button"
-                data-testid="lobby-subtab-create"
-                onClick={() => {
-                  sound.playCardFlip();
-                  clearJoinTimeout();
-                  pendingJoinCodeRef.current = null;
-                  setIsJoining(false);
-                  if (modeTab === 'online') {
-                    setCreatedRoomId(liveRoomRef.current?.code || preservedCodesRef.current.online);
-                  }
-                  setActionTab('create');
-                  setJoinError('');
-                  setLobbyNotice('');
-                }}
-                className={`min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  actionTab === 'create'
-                    ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
-                    : 'bg-wood-900 border border-wood-border text-parchment-200 hover:text-parchment-100'
-                }`}
+                role="tab"
+                aria-selected={actionTab === id}
+                data-testid={`lobby-subtab-${id}`}
+                onClick={open}
+                className={`min-h-[44px] text-body cursor-pointer border-b-4 ${actionTab === id ? 'border-accent bg-surface-2 font-bold text-fg' : 'border-transparent text-fg-muted'}`}
               >
-                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>{t.subTabCreate}</span>
+                {label}
               </button>
-
-              <button
-                type="button"
-                data-testid="lobby-subtab-join"
-                onClick={() => {
-                  sound.playCardFlip();
-                  // The auto-created empty room is useless once the host goes to join: drop it so it does not clutter the public list.
-                  const room = liveRoomRef.current;
-                  if (
-                    modeTab === 'online' &&
-                    room &&
-                    room.code === autoCreatedCodeRef.current &&
-                    room.hostId === currentUser.id &&
-                    room.participants.length === 1
-                  ) {
-                    leaveActiveOnlineRoomIfAny();
-                    setLiveRoom(null);
-                    liveRoomRef.current = null;
-                    const nextOnlineCode = generateRoomCode('ONL-');
-                    preservedCodesRef.current.online = nextOnlineCode;
-                    setCreatedRoomId(nextOnlineCode);
-                  }
-                  setActionTab('join');
-                  setJoinError('');
-                  setLobbyNotice('');
-                  realtimeClient.requestRoomList();
-                  fetchOpenGMRooms();
-                }}
-                className={`min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  actionTab === 'join'
-                    ? 'bg-gold-400/15 border border-wood-border-active text-gold-400'
-                    : 'bg-wood-900 border border-wood-border text-parchment-200 hover:text-parchment-100'
-                }`}
-              >
-                <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>{t.subTabJoin}</span>
-              </button>
-            </div>
-            ) : null}
-
-            {isInJoinedOnlineRoom && isHost && actionTab === 'create' && (
-              <div className="flex items-center gap-1.5">
-                <span
-                  data-testid="lobby-host-badge"
-                  className="px-2.5 py-1 rounded-lg bg-amber-950/70 border border-wood-border text-xs font-bold text-amber-300 flex items-center gap-1"
-                >
-                  <Crown className="w-3.5 h-3.5" />
-                  <span>{t.lbRoomHost}</span>
-                </span>
-                <button
-                  type="button"
-                  data-testid="lobby-leave-room-btn"
-                  disabled={isStarting}
-                  onClick={handleLeaveJoinedRoom}
-                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 border border-wood-border text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
-                >
-                  <LogOut className="w-3 h-3" />
-                  <span>{t.lbLeaveRoom}</span>
-                </button>
-              </div>
-            )}
+            ))}
           </div>
         )}
 
-        {/* CREATE / ACTIVE ROOM LOBBY CONTENT */}
-        {actionTab === 'create' ? (
-          <div className={modeTab === 'online' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start' : 'space-y-3.5'}>
-            {/* Room Code + Size Banner (online: two cards, code left / size right on desktop) */}
-            <div className={modeTab === 'online' ? 'contents' : 'bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3'}>
-              <div className={modeTab === 'online' ? 'bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-1 lg:row-start-1' : undefined}>
-                <span className="text-xs font-bold uppercase tracking-wider text-parchment-200 block">
-                  {isGuestInOnlineRoom
-                    ? t.lbJoinedRoomCode
-                    : t.yourRoomCodeLabel}
-                </span>
-                <div className="flex items-center gap-2.5 mt-1">
-                  <span
-                    data-testid="lobby-room-code"
-                    className="text-xl sm:text-2xl font-mono font-bold text-amber-300 tracking-widest"
-                  >
-                    {activeRoomCode}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyCode}
-                    className="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>{t.copiedCode}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{t.copyCode}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-3 [@media(max-height:500px)]:py-2">
+          {isOnline && wsStatus !== 'connected' && (
+            <p data-testid="ws-connection-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
+              <WifiOff className="w-4 h-4" aria-hidden />
+              {t.lbConnecting}
+            </p>
+          )}
+          {isGuestInOnlineRoom && (
+            <p data-testid="lobby-guest-readonly-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
+              <Lock className="w-4 h-4 shrink-0" aria-hidden />
+              {t.lbGuestReadonly}
+            </p>
+          )}
+          {connectTimedOut && isHostSyncing && !isJoinTab && (
+            <div role="alert" data-testid="lobby-connect-timeout-banner" className="flex flex-wrap items-center justify-between gap-2 border-2 border-danger rounded-cut p-2 text-body">
+              <span className="text-danger">{t.lbConnectTimeout}</span>
+              <Button onClick={handleRetryOnlineConnect}>
+                <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                {t.lbRetry}
+              </Button>
+            </div>
+          )}
+          {lobbyNotice && !isJoinTab && (
+            <p role="status" className="border-2 border-accent rounded-cut px-3 py-2 text-body font-bold">
+              {lobbyNotice}
+            </p>
+          )}
+
+          {isJoinTab ? (
+            <>
+              <div>
+                <label htmlFor="lobby-join-code-input" className={LABEL}>
+                  {t.enterRoomCodeLabel}
+                </label>
+                <input
+                  id="lobby-join-code-input"
+                  data-testid="lobby-join-code-input"
+                  type="text"
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-describedby={joinError ? 'lobby-join-error' : undefined}
+                  value={joinCodeInput}
+                  onChange={(e) => handleCodeInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && !isJoining && submitJoin()}
+                  placeholder={isOnline ? 'ONL-4829' : 'GM-7391'}
+                  className={`w-full h-16 [@media(max-height:320px)]:h-12 font-title text-title tracking-[0.12em] uppercase text-center bg-bg border-2 rounded-cut text-fg placeholder:text-fg-muted/50 ${joinError ? 'border-danger' : 'border-fg-muted'}`}
+                />
+                {joinError && (
+                  <p id="lobby-join-error" role="alert" data-testid="lobby-join-error" className="flex items-center gap-1.5 mt-1 text-caption font-bold text-danger">
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden />
+                    {joinError}
+                  </p>
+                )}
               </div>
 
-              {isHost ? (
-                <div className={modeTab === 'online' ? 'bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-1' : undefined}>
-                  <span className="text-xs font-bold uppercase tracking-wider text-parchment-200 block mb-1">
-                    {t.maxSeatsLabel(effectiveSize)}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[6, 8, 10, 12].map((cnt) => (
-                      <button
-                        key={cnt}
-                        type="button"
-                        onClick={() => handleChangeSize(cnt)}
-                        className={`min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                          effectiveSize === cnt
-                            ? 'bg-amber-500 text-wood-950 border-amber-400'
-                            : 'bg-wood-900 text-parchment-200 border-wood-border'
-                        }`}
-                      >
-                        {cnt}
-                      </button>
-                    ))}
-
-                    <div className="flex items-center gap-1 bg-wood-900 border border-wood-border rounded-lg px-1.5 py-1">
-                      <button
-                        type="button"
-                        data-testid="lobby-custom-size-dec"
-                        disabled={effectiveSize <= Math.max(4, modeTab === 'online' ? humanCount : 4)}
-                        onClick={() => handleChangeSize(latestSizeRef.current - 1)}
-                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
-                        aria-label={t.decreasePlayersAria}
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <NumericDraftInput
-                        min={modeTab === 'online' ? Math.max(4, humanCount) : 4}
-                        max={20}
-                        data-testid="lobby-custom-size-input"
-                        aria-label={t.lbMaxSeats}
-                        value={effectiveSize}
-                        onCommit={handleChangeSize}
-                        className="w-10 px-0 min-h-[44px] sm:min-h-0 text-center bg-wood-950 border border-wood-border rounded py-0.5 text-xs font-mono font-extrabold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      />
-                      <button
-                        type="button"
-                        data-testid="lobby-custom-size-inc"
-                        disabled={effectiveSize >= 20}
-                        onClick={() => handleChangeSize(latestSizeRef.current + 1)}
-                        className="p-1 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-parchment-100 cursor-pointer"
-                        aria-label={t.increasePlayersAria}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-body font-bold">{isOnline ? t.lbOpenOnlineRooms : t.lbOpenGMRooms}</span>
+                  <IconButton
+                    label={t.lbRefresh}
+                    onClick={() => {
+                      if (isOnline) {
+                        realtimeClient.requestRoomList();
+                        fetchOpenOnlineRooms();
+                      } else fetchOpenGMRooms();
+                    }}
+                  >
+                    <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                  </IconButton>
                 </div>
-              ) : (
-                <div
-                  data-testid="lobby-guest-room-settings-summary"
-                  className="bg-wood-950/80 border border-wood-border rounded-xl px-3.5 py-2 text-right space-y-0.5 lg:col-start-2 lg:row-start-1"
-                >
-                  <div className="text-xs font-bold uppercase tracking-wider text-parchment-200">
-                    {t.lbRoomHost}
-                  </div>
-                  <div className="text-xs font-extrabold text-amber-300">
-                    {effectiveSize} {t.lbSeats} · <Moon className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{effectiveTimer.nightActionSec}s ({effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · <Sun className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{effectiveTimer.dayDiscussSec}s · <Scale className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{effectiveTimer.dayVoteSec}s
-                  </div>
-                </div>
-              )}
-            </div>
-
-
-
-            {modeTab === 'online' ? (
-              <>
-                <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 space-y-3 lg:col-start-1 lg:row-start-2 lg:row-span-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div
-                      data-testid="lobby-participant-summary"
-                      className="text-xs font-bold text-parchment-100 flex flex-wrap items-center gap-1.5"
-                    >
-                      <Users className="w-4 h-4 text-rose-400" />
-                      <span>{t.roomListHeader(participants.length, effectiveSize)}</span>
-                      <span
-                        data-testid="lobby-human-count"
-                        className="px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/40 text-xs text-emerald-300"
-                      >
-                        {t.humanCountBadge(humanCount)}
-                      </span>
-                      {botCount > 0 && (
-                        <span
-                          data-testid="lobby-bot-count"
-                          className="px-2 py-0.5 rounded-md bg-sky-950/90 border border-sky-500/40 text-xs text-sky-300"
-                        >
-                          {t.botCountBadge(botCount)}
+                {openList.length === 0 ? (
+                  <p className="text-caption text-fg-muted py-2">{isOnline ? t.lbNoOpenRooms : t.lbNoGMRooms}</p>
+                ) : (
+                  <ul className="divide-y-2 divide-edge" data-testid={isOnline ? 'lobby-open-rooms-list' : 'lobby-open-gm-rooms-list'}>
+                    {openList.map((r) => (
+                      <li key={r.code} className="flex items-center justify-between gap-2 min-h-[56px] py-1">
+                        <span className="min-w-0 text-caption">
+                          <span className="font-title text-lead text-accent mr-2">{r.code}</span>
+                          {'hostName' in r
+                            ? `${r.hostName} · ${r.playerCount}/${r.villageSize}${r.status === 'in_match' ? ` (${t.lbInMatch})` : ''}`
+                            : `${r.deckMode === 'physical_cards' ? t.lbPhysical : t.lbVirtual} · ${r.claimedCount}/${r.playerCount}`}
                         </span>
-                      )}
-                    </div>
-
-                    {isHost && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          data-testid="lobby-add-bot-btn"
-                          onClick={handleAddOneBot}
-                          disabled={participants.length >= effectiveSize}
-                          className="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-xs font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Bot className="w-3.5 h-3.5" />
-                          <span>{t.addOneBotBtn}</span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="lobby-fill-bots-btn"
-                          onClick={handleFillRemainingWithBots}
-                          disabled={participants.length >= effectiveSize}
-                          className="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg bg-wood-800 hover:bg-wood-700 disabled:opacity-40 text-xs font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>{t.fillBotsBtn}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {!isHost && <p className="text-xs text-parchment-200">{t.lbRoomHost}</p>}
-
-                  {connectTimedOut && isHostSyncing && (
-                    <div
-                      role="alert"
-                      data-testid="lobby-connect-timeout-banner"
-                      className="px-3 py-2.5 rounded-xl bg-rose-950/70 border border-rose-500/60 text-xs text-rose-200 font-semibold flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <span>
-                        {t.lbConnectTimeout}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleRetryOnlineConnect}
-                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>{t.lbRetry}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {lobbyNotice && (
-                    <div className="px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-500/50 text-xs text-parchment-100 font-semibold">
-                      {lobbyNotice}
-                    </div>
-                  )}
-
-                  {/* Real-time Synchronized Seats Grid */}
-                  <div className="grid grid-cols-2 gap-2 auto-rows-fr" data-testid="lobby-seats-grid">
-                    {Array.from({ length: effectiveSize }).map((_, i) => {
-                      const peer = participants[i];
-                      const isSelf = peer?.id === currentUser.id;
-                      return (
-                        <div
-                          key={peer ? peer.id : `empty_${i}`}
-                          data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
-                          className={`p-2 min-h-[60px] rounded-xl border text-xs flex items-center justify-between gap-1.5 ${
-                            peer
-                              ? peer.isBot
-                                ? 'bg-wood-800/50 border-sky-500/40 text-parchment-100 font-bold'
-                                : isSelf
-                                ? 'bg-[#261b14] border-emerald-400 text-emerald-100 font-bold'
-                                : 'bg-[#261b14] border-emerald-500/50 text-emerald-100 font-bold'
-                              : 'bg-wood-950/60 border-wood-border/80 text-parchment-muted border-dashed'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-amber-400 font-mono text-xs shrink-0">
-                              #{i + 1}
-                            </span>
-                            {peer ? (
-                              <>
-                                <span className="shrink-0">{peer.avatar}</span>
-                                <div className="min-w-0">
-                                  <div className="truncate text-xs leading-tight">
-                                    {peer.name}
-                                    {isSelf && (
-                                      <span className="ml-1 text-xs text-amber-300">
-                                        ({t.lbYou})
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-xs font-normal text-parchment-200">
-                                    {peer.isHost
-                                      ? t.hostRoleLabel
-                                      : peer.isBot
-                                      ? t.botRoleLabel
-                                      : t.humanRoleLabel}
-                                  </div>
-                                </div>
-                              </>
-                            ) : (
-                              <span className="truncate text-xs">{t.emptySeat}</span>
-                            )}
-                          </div>
-
-                          {peer && !peer.isBot && !isSelf && renderQuickFriend?.(peer.id)}
-
-                          {peer && isHost && !peer.isHost && (
-                            <button
-                              type="button"
-                              onClick={() => handleKickParticipant(peer.id)}
-                              aria-label={`Remove ${peer.name}`}
-                              className="p-1 rounded-lg bg-rose-950/80 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 shrink-0 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Quick Invite Online Friends Strip */}
-                  {onInviteFriend && onlineFriends.length > 0 && liveRoom && (
-                    <div className="pt-2 border-t border-wood-border space-y-1.5">
-                      <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                        {lang === 'vi'
-                          ? `Mời bạn đang online (${onlineFriends.length})`
-                          : `Invite Online Friends (${onlineFriends.length})`}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {onlineFriends.slice(0, 6).map((fr) => {
-                          const alreadyInRoom = participants.some((p) => p.id === fr.userId);
-                          const invited = Boolean(invitedFriendIds[fr.userId]);
-                          return (
-                            <button
-                              key={fr.userId}
-                              type="button"
-                              disabled={alreadyInRoom || invited}
-                              onClick={() => {
-                                sound.playCardFlip();
-                                onInviteFriend(fr.userId, liveRoom.code);
-                                setInvitedFriendIds((prev) => ({ ...prev, [fr.userId]: true }));
-                              }}
-                              className="px-2.5 py-1 rounded-xl bg-emerald-950/70 hover:bg-emerald-900 disabled:opacity-45 border border-emerald-500/40 text-xs font-bold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <span>{fr.avatar}</span>
-                              <span className="max-w-[90px] truncate">{fr.displayName}</span>
-                              <span className="text-xs text-emerald-400">
-                                {alreadyInRoom
-                                  ? '✓'
-                                  : invited
-                                  ? lang === 'vi'
-                                    ? 'Đã mời'
-                                    : 'Sent'
-                                  : `+ ${lang === 'vi' ? 'Mời' : 'Invite'}`}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                </div>
-
-            {liveRoom && (
-              <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-2">
-              <div data-testid="room-map-picker" className="mb-3 space-y-1.5">
-                <div className="text-xs font-bold text-parchment-100">{lang === 'vi' ? 'Bản đồ' : 'Map'}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {ALL_MAP_BIOMES.map((b) => (
-                    <button
-                      key={b}
-                      type="button"
-                      aria-pressed={liveBiome === b}
-                      disabled={!isHost}
-                      data-testid={`room-map-${b}`}
-                      data-compact-touch
-                      onClick={() => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { mapBiome: b })}
-                      className={`px-2 py-1 rounded-lg border text-xs font-semibold cursor-pointer disabled:cursor-default ${
-                        liveBiome === b ? 'bg-wood-800 border-gold-400 text-parchment-100' : 'bg-wood-950 border-wood-border text-parchment-muted opacity-70'
-                      }`}
-                    >
-                      {AGROU_BIOMES[b].icon} {AGROU_BIOMES[b].name[lang]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <RolePoolPicker
-                value={liveRoom.rolePool}
-                playerCount={liveRoom.villageSize}
-                disabled={!isHost}
-                lang={lang}
-                // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.
-                onChange={(p) => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { rolePool: p ?? ALL_ROLE_IDS })}
-              />
-              </div>
-            )}
-
-                  {/* Host-Only Phase Timers (Guests never see editable controls) */}
-                  {onChangeTimerConfig && isHost && (
-                    <div
-                      data-testid="lobby-host-timer-controls"
-                      className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 sm:p-4 lg:col-start-2 lg:row-start-3"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between flex-wrap gap-1">
-                          <span className="text-xs font-extrabold text-amber-300">
-                            <Timer className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbPhaseTimers}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            {(
-                              [
-                                { id: 'fast', label: t.lbTimerFast, Icon: Zap, cfg: { ...timerConfig, nightActionSec: 15, botStepSec: 3, dayDiscussSec: 25, dayVoteSec: 15 } },
-                                { id: 'standard', label: t.lbTimerStandard, Icon: Scale, cfg: DEFAULT_TIMER_CONFIG },
-                                { id: 'relaxed', label: t.lbTimerRelaxed, Icon: Turtle, cfg: { ...timerConfig, nightActionSec: 45, botStepSec: 6, dayDiscussSec: 75, dayVoteSec: 45 } },
-                              ] as const
-                            ).map((p) => {
-                              const active =
-                                effectiveTimer.nightActionSec === p.cfg.nightActionSec &&
-                                effectiveTimer.dayDiscussSec === p.cfg.dayDiscussSec &&
-                                effectiveTimer.dayVoteSec === p.cfg.dayVoteSec;
-                              return (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  data-testid={`lobby-timer-preset-${p.id}`}
-                                  aria-pressed={active}
-                                  onClick={() => handleChangeTimers(p.cfg)}
-                                  className={`px-2 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg border text-xs font-semibold cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${
-                                    active
-                                      ? 'bg-gold-400/15 border-wood-border-active text-gold-400'
-                                      : 'bg-wood-800 border-wood-border text-parchment-200 hover:text-parchment-100'
-                                  }`}
-                                >
-                                  <p.Icon className="w-3.5 h-3.5" aria-hidden />
-                                  {p.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
-                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
-                              <Moon className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerNight}
-                            </span>
-                            <span className="inline-flex items-center gap-0.5"><NumericDraftInput
-                              min={15}
-                              max={120}
-                              value={effectiveTimer.nightActionSec}
-                              onCommit={(v) =>
-                                handleChangeTimers({
-                                  ...timerConfig,
-                                  ...effectiveTimer,
-                                  nightActionSec: v,
-                                })
-                              }
-                              className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
-                            /><span className="text-parchment-200">s</span></span>
-                          </label>
-                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
-                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
-                              <Sun className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerDebate}
-                            </span>
-                            <span className="inline-flex items-center gap-0.5"><NumericDraftInput
-                              min={20}
-                              max={300}
-                              value={effectiveTimer.dayDiscussSec}
-                              onCommit={(v) =>
-                                handleChangeTimers({
-                                  ...timerConfig,
-                                  ...effectiveTimer,
-                                  dayDiscussSec: v,
-                                })
-                              }
-                              className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
-                            /><span className="text-parchment-200">s</span></span>
-                          </label>
-                          <label className="flex items-center justify-between gap-1 bg-wood-900 border border-wood-border rounded-lg pl-1.5 pr-3 py-1">
-                            <span className="text-parchment-200 font-semibold whitespace-nowrap">
-                              <Scale className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbTimerVote}
-                            </span>
-                            <span className="inline-flex items-center gap-0.5"><NumericDraftInput
-                              min={15}
-                              max={180}
-                              value={effectiveTimer.dayVoteSec}
-                              onCommit={(v) =>
-                                handleChangeTimers({
-                                  ...timerConfig,
-                                  ...effectiveTimer,
-                                  dayVoteSec: v,
-                                })
-                              }
-                              className="w-12 text-center bg-wood-950 border border-wood-border rounded py-0.5 font-mono font-bold text-amber-300"
-                            /><span className="text-parchment-200">s</span></span>
-                          </label>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                {footerEl && createPortal(
-                <button
-                  type="button"
-                  data-cta
-                  data-testid="lobby-start-online-btn"
-                  disabled={!isHost || isHostSyncing || isStarting}
-                  onClick={handleStartOnlineClick}
-                  className={`w-full min-h-[44px] [@media(max-height:450px)]:min-h-[36px] py-3.5 [@media(max-height:450px)]:py-2 rounded-2xl font-bold text-sm shadow-xl flex items-center justify-center gap-2 ${
-                    isHost && !isHostSyncing && !isStarting
-                      ? 'bg-ember-600 hover:bg-ember-500 text-parchment-100 cursor-pointer'
-                      : 'bg-wood-800 text-parchment-200 border border-wood-border cursor-not-allowed'
-                  }`}
-                >
-                  {isHost && !isHostSyncing && !isStarting ? (
-                    <Play className="w-4 h-4 fill-white" />
-                  ) : isHostSyncing || isStarting ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Lock className="w-4 h-4" />
-                  )}
-                  <span>
-                    {isStarting
-                      ? t.lbStarting
-                      : isHostSyncing
-                      ? t.lbSyncingRoom
-                      : isHost
-                      ? t.startOnlineMatchBtn(participants.length, effectiveSize)
-                      : t.lbWaitingHostStart}
-                  </span>
-                </button>,
-                footerEl
+                        <Button disabled={isJoining || ('status' in r && r.status === 'in_match')} onClick={() => handleJoinRoomSubmit(r.code)} className="disabled:opacity-50">
+                          {t.lbJoin}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              </>
-            ) : (
-              <div className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    data-testid="lobby-gm-virtual-deck-btn"
-                    onClick={() => {
-                      sound.playCardFlip();
-                      setGmDeckMode('virtual_deck');
-                    }}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                      gmDeckMode === 'virtual_deck'
-                        ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
-                        : 'bg-wood-800/50 border-wood-border text-parchment-200 hover:text-parchment-100'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">
-                      <Smartphone className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbNoPhysicalDeck}
-                    </div>
-                    <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
-                      {t.lbNoPhysicalDeckDesc}
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="lobby-gm-physical-cards-btn"
-                    onClick={() => {
-                      sound.playCardFlip();
-                      setGmDeckMode('physical_cards');
-                    }}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                      gmDeckMode === 'physical_cards'
-                        ? 'bg-gold-400/15 border-wood-border-active text-parchment-100'
-                        : 'bg-wood-800/50 border-wood-border text-parchment-200 hover:text-parchment-100'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">
-                      <Layers className="w-3.5 h-3.5 inline -mt-0.5 mr-1" aria-hidden />{t.lbHavePhysicalDeck}
-                    </div>
-                    <p className="text-xs text-parchment-200 mt-1 leading-relaxed">
-                      {t.lbHavePhysicalDeckDesc}
-                    </p>
-                  </button>
-                </div>
-
-                <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 text-xs text-parchment-200 space-y-1.5 leading-relaxed">
-                  <p className="font-bold text-amber-300">
-                    {t.lbCompanionTitle}
-                  </p>
-                  <p>
-                    {t.lbCompanionStep1(createdRoomId)}
-                  </p>
-                  <p>
-                    {t.lbCompanionStep2(createdRoomId)}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  data-testid="lobby-open-gm-panel-btn"
-                  onClick={() => onLaunchGMHost(createdRoomId, villageSize, gmDeckMode)}
-                  className="w-full min-h-[44px] py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Shield className="w-4 h-4" />
-                  <span>{t.openGMPanelBtn(createdRoomId)}</span>
-                </button>
               </div>
-            )}
-          </div>
-        ) : (
-          /* JOIN EXISTING ROOM */
-          <div className="space-y-4">
-            <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-4 space-y-3">
-              <label
-                htmlFor="lobby-join-code-input"
-                className="text-xs font-bold text-amber-300 block"
-              >
-                {t.enterRoomCodeLabel}
-              </label>
-              <input
-                id="lobby-join-code-input"
-                data-testid="lobby-join-code-input"
-                type="text"
-                value={joinCodeInput}
-                onChange={(e) => {
-                  setJoinCodeInput(e.target.value.toUpperCase());
-                  setJoinError('');
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && !isJoining && handleJoinRoomSubmit()}
-                placeholder={modeTab === 'online' ? 'ONL-4829' : 'GM-7391'}
-                className="w-full bg-wood-950 border-2 border-wood-border focus:border-amber-400 rounded-xl px-4 py-3 text-base font-mono font-extrabold text-parchment-100 uppercase tracking-widest focus:outline-none"
-              />
-              {joinError && (
-                <p role="alert" data-testid="lobby-join-error" className="text-xs text-rose-400 font-semibold">
-                  {joinError}
-                </p>
-              )}
+            </>
+          ) : isOnline ? (
+            <div className="flex flex-col gap-3 [&>*]:min-w-0 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:grid-rows-[auto_1fr] [@media(max-height:500px)]:min-[640px]:items-start">
+              {codeBlock}
+              <div className="[@media(max-height:500px)]:min-[640px]:col-start-2 [@media(max-height:500px)]:min-[640px]:row-start-1 [@media(max-height:500px)]:min-[640px]:row-span-2">{seatsBlock}</div>
+              {rulesBlock}
             </div>
-
-            {modeTab === 'online' ? (
-              <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-parchment-200">
-                    {t.lbOpenOnlineRooms}
-                  </span>
+          ) : (
+            <>
+              {codeBlock}
+              <div role="radiogroup" aria-label={t.tabGMOffline} className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ['virtual_deck', 'lobby-gm-virtual-deck-btn', Smartphone, t.lbNoPhysicalDeck, t.lbNoPhysicalDeckDesc],
+                    ['physical_cards', 'lobby-gm-physical-cards-btn', Layers, t.lbHavePhysicalDeck, t.lbHavePhysicalDeckDesc],
+                  ] as const
+                ).map(([mode, testId, Icon, name, desc]) => (
                   <button
+                    key={mode}
                     type="button"
+                    role="radio"
+                    aria-checked={gmDeckMode === mode}
+                    data-testid={testId}
                     onClick={() => {
-                      realtimeClient.requestRoomList();
-                      fetchOpenOnlineRooms();
+                      sound.playCardFlip();
+                      setGmDeckMode(mode);
                     }}
-                    className="px-2 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
+                    className={`flex flex-col items-start p-3 rounded-cut border-2 text-left cursor-pointer ${gmDeckMode === mode ? 'border-accent bg-surface-2' : 'border-edge'}`}
                   >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>{t.lbRefresh}</span>
+                    <Icon className="w-7 h-7 text-accent" aria-hidden />
+                    <span className="block text-body font-bold mt-1">{name}</span>
+                    <span className="block text-caption text-fg-muted">{desc}</span>
                   </button>
-                </div>
-
-                {openRooms.length === 0 ? (
-                  <p className="text-xs text-parchment-muted py-2 text-center">
-                    {t.lbNoOpenRooms}
-                  </p>
-                ) : (
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto" data-testid="lobby-open-rooms-list">
-                    {openRooms.map((r) => (
-                      <div
-                        key={r.code}
-                        className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-xl px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-mono font-bold text-amber-300">{r.code}</span>
-                          <span className="text-parchment-200 ml-2">
-                            {r.hostName} · {r.playerCount}/{r.villageSize}
-                            {r.status === 'in_match' && (
-                              <span className="ml-1.5 text-rose-400 font-bold">
-                                ({t.lbInMatch})
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isJoining || r.status === 'in_match'}
-                          onClick={() => handleJoinRoomSubmit(r.code)}
-                          className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-xs cursor-pointer"
-                        >
-                          {t.lbJoin}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                ))}
               </div>
-            ) : (
-              <div className="bg-wood-800/50 border border-wood-border rounded-2xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-parchment-200">
-                    {t.lbOpenGMRooms}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={fetchOpenGMRooms}
-                    className="px-2 py-1 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>{t.lbRefresh}</span>
-                  </button>
-                </div>
-
-                {openGMRooms.length === 0 ? (
-                  <p className="text-xs text-parchment-muted py-2 text-center">
-                    {t.lbNoGMRooms}
-                  </p>
-                ) : (
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto" data-testid="lobby-open-gm-rooms-list">
-                    {openGMRooms.map((r) => (
-                      <div
-                        key={r.code}
-                        className="flex items-center justify-between bg-wood-900 border border-wood-border rounded-xl px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-mono font-bold text-amber-300">{r.code}</span>
-                          <span className="text-parchment-200 ml-2">
-                            {r.deckMode === 'physical_cards'
-                              ? t.lbPhysical
-                              : t.lbVirtual}{' '}
-                            · {r.claimedCount}/{r.playerCount}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isJoining}
-                          onClick={() => handleJoinRoomSubmit(r.code)}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-wood-950 font-bold text-xs cursor-pointer"
-                        >
-                          {t.lbJoin}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <button
-              type="button"
-              data-testid="lobby-join-submit-btn"
-              disabled={isJoining}
-              onClick={() => handleJoinRoomSubmit()}
-              className="w-full min-h-[44px] py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-wood-950 font-extrabold text-xs sm:text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {modeTab === 'online' ? (
-                <>
-                  <LogIn className="w-4 h-4" />
-                  <span>
-                    {isJoining
-                      ? t.lbJoining
-                      : t.joinOnlineBtn}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Smartphone className="w-4 h-4" />
-                  <span>
-                    {isJoining
-                      ? t.lbChecking
-                      : t.joinGMCardBtn}
-                  </span>
-                </>
-              )}
-            </button>
-          </div>
-        )}
+              {sizePicker}
+              <p className="text-caption text-fg-muted">
+                {t.lbCompanionStep1(createdRoomId)}
+                <br />
+                {t.lbCompanionStep2(createdRoomId)}
+              </p>
+            </>
+          )}
         </div>
-        <div ref={setFooterEl} className="shrink-0 bg-[#18110d] border-t border-[rgba(232,188,128,0.16)] px-4 sm:px-6 [@media(max-height:450px)]:px-3 py-3 [@media(max-height:450px)]:py-1.5 empty:hidden" />
+
+        <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>
       </div>
     </div>
   );
 };
-

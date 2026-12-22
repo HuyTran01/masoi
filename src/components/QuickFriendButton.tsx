@@ -85,12 +85,13 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`w-[18px] h-[18px] min-w-[18px] min-h-[18px] aspect-square self-center rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+      // 18px dot with a 44px hit area
+      className={`relative before:absolute before:-inset-[13px] w-[18px] h-[18px] min-w-[18px] min-h-[18px] aspect-square self-center rounded-full border flex items-center justify-center shrink-0 transition-colors ${
         outgoing
-          ? 'bg-slate-800/90 border-slate-500/60 text-slate-300 opacity-70 cursor-default'
+          ? 'bg-surface-2 border-fg-muted text-fg-muted opacity-70 cursor-default'
           : incoming
-          ? 'bg-emerald-600 border-emerald-200/70 text-white cursor-pointer animate-pulse'
-          : 'bg-[#1a110a] border-emerald-400/70 text-emerald-300 hover:bg-emerald-600 hover:text-white cursor-pointer'
+          ? 'bg-calm border-ivory text-ink cursor-pointer animate-pulse'
+          : 'bg-bg border-calm text-calm hover:bg-calm hover:text-ink cursor-pointer'
       }`}
     >
       <Icon className="w-2.5 h-2.5" />
