@@ -299,7 +299,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="title-corner flex items-center gap-2">
             <IconButton label={isMuted ? m.soundOn : m.soundOff} aria-pressed={isMuted} onClick={onToggleMute} className="pointer-events-auto">
               {isMuted ? <VolumeX className="w-6 h-6" strokeWidth={2.5} aria-hidden /> : <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />}
             </IconButton>

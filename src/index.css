@@ -294,3 +294,9 @@
     opacity: 0;
   }
 }
+/* Menu: beside the lobby the sound and menu buttons look pressable but only close it, so they hide while it is open. */
+@media (min-width: 640px) {
+  body:has([data-testid='room-lobby-modal']) .title-corner {
+    visibility: hidden;
+  }
+}
