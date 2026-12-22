@@ -130,12 +130,12 @@ export function GameOverModal({
       aria-modal="true"
       aria-label={t.finalResultBadge}
       data-testid="game-over-modal"
-      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:justify-end [@media(max-height:500px)]:!p-2 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:!justify-start [@media(max-height:500px)]:!p-2 pointer-events-auto"
     >
-      <div className="ui-panel animate-sheet-up flex flex-col w-full max-h-[78dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-full [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]">
+      <div className="ui-panel animate-sheet-up flex flex-col w-full max-h-[78dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]">
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
-        {/* Short landscape: result and moments on the left, the village on the right. The fade says "there is more below". */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-3 flex flex-col gap-3 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] [@media(max-height:500px)]:grid-rows-[auto_1fr] [@media(max-height:500px)]:gap-x-4 [@media(max-height:500px)]:items-start [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
+        {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-3 flex flex-col gap-3 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
           <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
             <div className="relative shrink-0 w-28 sm:w-36 [@media(max-height:500px)]:!w-24">
@@ -165,13 +165,13 @@ export function GameOverModal({
             </div>
           </div>
 
-          <div className={`shrink-0 min-w-0 [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-2 order-3`}>
+          <div className="shrink-0 min-w-0 order-3">
             <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
           </div>
 
           {keyMoments.length > 0 && (
             // Above the cards, newest first: the death that ended the match is the first line.
-            <section data-testid="gameover-moments" className={`shrink-0 space-y-1 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 order-2`}>
+            <section data-testid="gameover-moments" className="shrink-0 space-y-1 order-2">
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {keyMoments.map((ev) => (
@@ -184,9 +184,9 @@ export function GameOverModal({
           )}
         </div>
 
-        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-3 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
+        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-3 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:flex-wrap [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
           {waitingHost ? (
-            <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted">
+            <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted [@media(max-height:500px)]:basis-full [@media(max-height:500px)]:!py-0 [@media(max-height:500px)]:text-caption">
               {t.waitingHostRematch.replace(/^⏳\s*/, '')}
             </p>
           ) : (
@@ -205,7 +205,7 @@ export function GameOverModal({
               {t.playAgainBtn}
             </Button>
           )}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 [@media(max-height:500px)]:flex-1">
             <Button variant="ghost" onClick={goHome} className="whitespace-nowrap !px-1">
               {t.backToTitleBtn}
             </Button>
