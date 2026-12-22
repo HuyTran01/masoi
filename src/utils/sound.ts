@@ -1159,7 +1159,8 @@ class SoundEngine {
 
   private ensureFrostPadRunning() {
     const ctx = this.ctx;
-    if (!ctx || !this.bgmDuckGain || this.frostPadRig) return;
+    // Only on the snow map: a silent pad elsewhere still costs four of the oscillator budget.
+    if (!ctx || !this.bgmDuckGain || this.frostPadRig || this.currentBiome !== 'frostpeak') return;
 
     try {
       const now = ctx.currentTime;
@@ -3342,9 +3343,10 @@ class SoundEngine {
     });
   }
 
-  public playLastSeconds(second: number) {
+  public playLastSeconds(second: number, delaySec = 0) {
     if (second < 1 || second > 5) return;
-    this.sfx((_ctx, now) => {
+    this.sfx((_ctx, ctxNow) => {
+      const now = ctxNow + delaySec;
       this.trong(now, 1 + 0.03 * (5 - second), [0.55, 0.41, 0.33, 0.28, 0.25][second - 1]);
       if (second === 1) this.mo(now + 0.5, 540, 0.3);
     });
@@ -3352,16 +3354,18 @@ class SoundEngine {
 
   /**
    * Countdown driven by the authoritative deadline. `key` identifies that deadline (match, phase, round, endsAt)
-   * so a reconnect cannot strike twice. Late or hidden-tab seconds are dropped, never replayed.
+   * so a reconnect cannot strike twice. Strikes are booked on the audio clock up to 1.2 s ahead, so a busy
+   * main thread does not delay or drop them; late or hidden-tab seconds are dropped, never replayed.
    */
-  public tickLastSeconds(key: string, msLeft: number): void {
-    const second = Math.ceil(msLeft / 1000);
-    if (second < 1 || second > 5 || second * 1000 - msLeft > 400) return;
-    const id = `${key}:${second}`;
-    if (this.firedSeconds.has(id)) return;
-    this.firedSeconds.add(id);
-    if (typeof document !== 'undefined' && document.hidden) return;
-    this.playLastSeconds(second);
+  public tickLastSeconds(key: string, msLeft: number, bookAheadMs = 1200): void {
+    for (let second = 5; second >= 1; second--) {
+      const wait = msLeft - second * 1000;
+      const id = `${key}:${second}`;
+      if (wait > bookAheadMs || wait < -400 || this.firedSeconds.has(id)) continue;
+      this.firedSeconds.add(id);
+      if (typeof document !== 'undefined' && document.hidden) continue;
+      this.playLastSeconds(second, Math.max(0, wait) / 1000);
+    }
   }
 
   /** Vote result / dusk verdict. */

@@ -1111,7 +1111,8 @@ export default function App() {
     if (gameMode !== 'online') {
       // Follow the countdown store directly: App no longer redraws every second.
       const key = `solo:${matchInstanceId}:${round}:${phase}`;
-      const tick = () => sound.tickLastSeconds(key, countdown.get() * 1000);
+      // Whole seconds: no booking ahead, or a paused clock or an early vote would leave a stray strike.
+      const tick = () => sound.tickLastSeconds(key, countdown.get() * 1000, 0);
       tick();
       return countdown.subscribe(tick);
     }
@@ -1524,11 +1525,6 @@ export default function App() {
       setActiveDrawer('none');
     }
   }, []);
-
-  // Sounds only the acting player would hear. Solo has nobody to leak to; Online stays silent (neighbours can hear).
-  const soloSfx = (play: () => void) => {
-    if (gameMode !== 'online') play();
-  };
 
   // Trigger dramatic Role Callout sound + voice quote when Quản Trò Máy calls a role
   const triggerNightRoleCallout = useCallback(
@@ -2885,7 +2881,12 @@ export default function App() {
   const applyOnlineMatchView = useCallback(
     (view: OnlinePlayerMatchView, serverNow?: number) => {
       const effectiveServerNow = typeof serverNow === 'number' ? serverNow : view.serverNow;
-      onlineClockOffsetRef.current = effectiveServerNow - Date.now();
+      // Each sample is true offset minus that message's latency, so the largest is the closest. This keeps every
+      // machine's countdown on the same beat. ponytail: never decays; a mid-match device clock change needs a rejoin.
+      const offsetSample = effectiveServerNow - Date.now();
+      onlineClockOffsetRef.current = onlineClockOffsetRef.current
+        ? Math.max(onlineClockOffsetRef.current, offsetSample)
+        : offsetSample;
       onlinePhaseEndsAtRef.current = view.phaseEndsAt;
       onlineStepCapSecRef.current =
         view.phase === 'night' && typeof view.currentNightStep?.humanDurationSec === 'number'
@@ -2942,6 +2943,10 @@ export default function App() {
             )
           : 0
       );
+
+      // Public sounds play a fixed beat after the server's send time, so a slower delivery does not shift them.
+      const beatMs = Math.min(450, Math.max(0, effectiveServerNow + 450 - (Date.now() + onlineClockOffsetRef.current)));
+      const onBeat = (play: () => void) => void window.setTimeout(play, beatMs);
 
       const myId = currentUserRef.current.id;
       const myCosmetics = avatarConfigRef.current;
@@ -3138,12 +3143,14 @@ export default function App() {
 
       if (stepChanged) {
         if (view.phase === 'night' && view.currentNightStep) {
-          if (phaseChanged) {
-            sound.playNightBell();
-          } else {
-            sound.playNightStepEnd();
-          }
-          triggerNightRoleCallout(view.currentNightStep.roleId);
+          // The first night has no previous phase to change from.
+          const nightFalls = phaseChanged || (prevPhase === null && view.round === 1 && view.nightStepIndex === 0);
+          const calledRole = view.currentNightStep.roleId;
+          onBeat(() => {
+            if (nightFalls) sound.playNightBell();
+            else sound.playNightStepEnd();
+            triggerNightRoleCallout(calledRole);
+          });
           setEventBanner(
             view.isMyNightTurn
               ? `${view.currentNightStep.gmNarration[curLang]} · ${view.currentNightStep.playerInstruction[curLang]}`
@@ -3156,10 +3163,10 @@ export default function App() {
               : `${curT.dayDiscussTitle(view.round)} · ${curT.funPropsLabel}`
           );
         } else if (view.phase === 'hunter_revenge') {
-          if (phaseChanged) sound.playPhaseMo();
+          if (phaseChanged) onBeat(() => sound.playPhaseMo());
         } else if (view.phase === 'day_voting') {
           if (phaseChanged) {
-            sound.playVoteDrum();
+            onBeat(() => sound.playVoteDrum());
           }
           setEventBanner(
             curLang === 'vi'
@@ -3234,11 +3241,9 @@ export default function App() {
           lastSeenAnnouncementKeyRef.current = annKey;
           setPendingDawnAfterDeath(view.announcement);
           // Same moment as machines without a film; the cause of death is never audible.
-          sound.playGMAnnouncement(
-            view.announcement.kind,
-            view.announcement.victims.length > 0,
-            view.announcement.spokenNarration,
-            curLang
+          const ann = view.announcement;
+          onBeat(() =>
+            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
           );
           if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
           appendAnnouncementToNotebook(view.announcement);
@@ -3246,11 +3251,9 @@ export default function App() {
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
         setGmAnnouncement(view.announcement);
-        sound.playGMAnnouncement(
-          view.announcement.kind,
-          view.announcement.victims.length > 0,
-          view.announcement.spokenNarration,
-          curLang
+        const ann = view.announcement;
+        onBeat(() =>
+          sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
         );
         appendAnnouncementToNotebook(view.announcement);
       }
@@ -5326,7 +5329,7 @@ export default function App() {
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
     if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
-    soloSfx(() => sound.playCardFlip());
+    sound.playCardFlip();
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
@@ -6807,7 +6810,6 @@ export default function App() {
         roomId={roomId}
         villageSize={villageSize}
         gmDeckMode={gmDeckMode}
-        setVirtualCardRoomId={setVirtualCardRoomId}
       />
     );
   }
@@ -6839,7 +6841,6 @@ export default function App() {
         userPlayerId={me.id}
         phase={phase}
         round={round}
-        muteSkillSfx={gameMode === 'online'}
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}

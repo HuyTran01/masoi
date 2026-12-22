@@ -29,9 +29,10 @@ const ctx = {
   createBuffer: (_c: number, len: number, sr: number) => ({ sampleRate: sr, getChannelData: () => new Float32Array(len) }),
 };
 
-test('night audio is identical on every machine and personal actions are silent', () => {
-  const engine = sound as any;
-  const roles = Object.keys(ROLE_CALLOUT_LINES) as RoleId[];
+const engine = sound as any;
+
+/** Run `body` against the recording AudioContext. */
+function withMockAudio(body: () => void) {
   const g = globalThis as any;
   const hadWindow = g.window;
   g.window = { setTimeout: () => 1, clearTimeout: () => {} };
@@ -40,6 +41,54 @@ test('night audio is identical on every machine and personal actions are silent'
   engine.preloadStarted = true;
   for (const key of ['wolf-howl', 'cauldron-bubble', 'mystic-chime']) engine.sampleBuffers.set(key, { duration: 6 });
   try {
+    body();
+  } finally {
+    sound.setNight(false);
+    engine.sampleBuffers.clear();
+    engine.ctx = null;
+    engine.sfxBus = null;
+    g.window = hadWindow;
+  }
+}
+
+// One row per seat type, with the flags each view passes to setNight:
+// App sends { solo, ghost }; GMAssistantView and VirtualCardPlayerView send none.
+const PERSONAL = {
+  tap: () => sound.playCardFlip(),
+  cardFlip: () => sound.playCardReveal(),
+  seal: () => sound.playSealStamp(),
+  publicSeal: () => sound.playSealStamp(0.12),
+  footstep: () => sound.playFootstep('dirt'),
+  skillScene: () => sound.playSkillCutsceneSfx('bodyguard'),
+};
+const ALL = Object.keys(PERSONAL) as Array<keyof typeof PERSONAL>;
+const ROWS: Array<[string, { solo?: boolean; ghost?: boolean } | undefined, Array<keyof typeof PERSONAL>]> = [
+  ['Solo, alive: hears everything', { solo: true }, ALL],
+  ['Solo, ghost: hears everything', { solo: true, ghost: true }, ALL],
+  ['Online, alive: silent at night', { solo: false, ghost: false }, []],
+  ['Online, ghost: only the skill scene', { solo: false, ghost: true }, ['skillScene']],
+  ['GM assistant (moderator): silent at night', undefined, []],
+  ['GM player card: silent at night', undefined, []],
+];
+
+for (const [row, flags, audible] of ROWS) {
+  test(row, () => {
+    withMockAudio(() => {
+      sound.setNight(true, flags);
+      for (const name of ALL) {
+        log.length = 0;
+        engine.lastTapAt = -10;
+        engine.lastOtherSealAt = -10;
+        PERSONAL[name]();
+        assert.equal(log.length > 0, audible.includes(name), name);
+      }
+    });
+  });
+}
+
+test('night audio is identical on every machine; countdown strikes once', () => {
+  const roles = Object.keys(ROLE_CALLOUT_LINES) as RoleId[];
+  withMockAudio(() => {
     const night = () => {
       log.length = 0;
       engine.lastNightBellAt = -10;
@@ -58,50 +107,20 @@ test('night audio is identical on every machine and personal actions are silent'
     const at = first.findIndex((v, i) => v !== second[i]);
     assert.equal(at, -1, `differs at ${at}: ${first[at]} vs ${second[at]} (${first.length}/${second.length})`);
 
-    log.length = 0;
-    sound.playCardFlip();
-    sound.playCardReveal();
-    sound.playSealStamp();
-    sound.playSealStamp(0.12);
-    sound.playFootstep('dirt');
-    assert.deepEqual(log, []);
-
-    // Skill scenes: silent for a living actor in a shared room, audible for a ghost.
-    log.length = 0;
-    sound.playSkillCutsceneSfx('bodyguard');
-    assert.deepEqual(log, []);
-    sound.setNight(true, { ghost: true });
-    sound.playSkillCutsceneSfx('bodyguard');
-    assert.ok(log.length > 0);
-
-    // Solo: nobody to leak to, so tap, seal, flip, footsteps and skill scenes all play at night.
-    sound.setNight(true, { solo: true });
-    for (const act of [
-      () => sound.playCardFlip(),
-      () => sound.playCardReveal(),
-      () => sound.playSealStamp(),
-      () => sound.playFootstep('dirt'),
-      () => sound.playSkillCutsceneSfx('bodyguard'),
-    ]) {
-      log.length = 0;
-      engine.lastTapAt = -10;
-      act();
-      assert.ok(log.length > 0, String(act));
-    }
-
-    // Countdown: once per second per deadline, late ticks dropped.
+    // Countdown: booked up to 1.2 s ahead, once per deadline, late seconds dropped.
     sound.setNight(false);
-    sound.tickLastSeconds('m:day:1', 4990);
-    assert.ok(log.length > 0);
     log.length = 0;
-    sound.tickLastSeconds('m:day:1', 4800);
-    sound.tickLastSeconds('m:day:1', 3200);
+    sound.tickLastSeconds('m:day:1', 5500);
+    assert.ok(log.some((l: string) => l.endsWith('@100.5')), 'booked on the audio clock');
+    log.length = 0;
+    sound.tickLastSeconds('m:day:1', 5300); // reconnect: same second again
     assert.deepEqual(log, []);
-  } finally {
-    sound.setNight(false);
-    engine.sampleBuffers.clear();
-    engine.ctx = null;
-    engine.sfxBus = null;
-    g.window = hadWindow;
-  }
+    sound.tickLastSeconds('m:day:2', 500); // second 1 is 500 ms late, the rest long gone
+    assert.deepEqual(log, []);
+    // Solo passes 0: nothing may be booked beyond the second being shown.
+    sound.tickLastSeconds('solo', 6000, 0);
+    assert.deepEqual(log, []);
+    sound.tickLastSeconds('solo', 5000, 0);
+    assert.ok(log.length > 0 && !log.some((l: string) => l.includes('@101')));
+  });
 });
