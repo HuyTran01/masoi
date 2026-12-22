@@ -19,17 +19,25 @@ export const STEP_ZONES: SpotlightZone[] = ['action-console', 'bottom-dock', 'to
 /** What each step circles. Step one covers the clock and the board together. */
 const TARGETS: Record<SpotlightZone, string> = {
   'action-console': '[data-testid="moon-dial"], [data-tour-id="action-console"]',
-  'bottom-dock': '[data-tour-id="bottom-dock"]',
+  'bottom-dock': '[data-tour-id="seats"], [data-tour-id="action"]',
   'top-left': '[data-tour-id="top-left"]',
 };
-/** Lit as well, but the card is not placed against it: notebook and chat beside the seats. */
+/** Lit as well, as one box, but the card is not placed against it: chat and notebook beside the seats. */
 const ALSO_LIT: Partial<Record<SpotlightZone, string>> = {
-  'top-left': ':has(> [data-testid="toggle-notebook-btn"])',
+  'top-left': ':has(+ [data-testid="toggle-notebook-btn"]), [data-testid="toggle-notebook-btn"]',
 };
+/** Clock and turn board: never left half under the card. */
+const CLOCK_AND_BOARD = '[data-testid="moon-dial"], [data-tour-id="action-console"]';
 const visibleRects = (selector: string) =>
   Array.from(document.querySelectorAll(selector))
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
+
+const union = (rects: DOMRect[]) => {
+  const left = Math.min(...rects.map((r) => r.left));
+  const top = Math.min(...rects.map((r) => r.top));
+  return { left, top, width: Math.max(...rects.map((r) => r.right)) - left, height: Math.max(...rects.map((r) => r.bottom)) - top };
+};
 
 export interface SpotlightLayoutResult {
   top: number;
@@ -157,22 +165,40 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
   const [holes, setHoles] = useState<{ left: number; top: number; width: number; height: number }[]>([]);
   const hasTarget = holes.length > 0;
 
+  // Which corner each thing sits in on this screen, for the text of the last step.
+  const [corners, setCorners] = useState<{ cards: [boolean, boolean]; tools: [boolean, boolean] }>({ cards: [true, true], tools: [false, false] });
+  const [clockCovered, setClockCovered] = useState(false);
+
   const measure = useCallback(() => {
     const rects = visibleRects(TARGETS[zone]);
-    const left = Math.min(...rects.map((r) => r.left));
-    const top = Math.min(...rects.map((r) => r.top));
+    const lit = ALSO_LIT[zone] ? visibleRects(ALSO_LIT[zone]) : [];
+    const clock = visibleRects(CLOCK_AND_BOARD);
+    // The last step talks about the corners, so its card also stays below the clock and board.
+    const around = zone === 'top-left' ? [...rects, ...clock] : rects;
     const next = computeNonOverlappingTourLayout(
       window.innerWidth,
       window.innerHeight,
       zone,
-      rects.length
-        ? { left, top, width: Math.max(...rects.map((r) => r.right)) - left, height: Math.max(...rects.map((r) => r.bottom)) - top }
-        : null,
+      rects.length ? union(around) : null,
       cardRef.current ? Math.max(170, Math.ceil(cardRef.current.getBoundingClientRect().height)) : 200
     );
-    const nextHoles = [...rects, ...(ALSO_LIT[zone] ? visibleRects(ALSO_LIT[zone]) : [])].map((r) => ({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 }));
+    const boxes = [...rects, ...(lit.length ? [union(lit)] : [])];
+    const nextHoles = boxes.map((r) => ({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 }));
     setHoles((prev) => (JSON.stringify(prev) === JSON.stringify(nextHoles) ? prev : nextHoles));
     setLayout((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+
+    if (rects.length && lit.length) {
+      const corner = (r: { left: number; top: number; width: number; height: number }): [boolean, boolean] => [
+        r.top + r.height / 2 < window.innerHeight / 2,
+        r.left + r.width / 2 < window.innerWidth / 2,
+      ];
+      const nextCorners = { cards: corner(union(rects)), tools: corner(union(lit)) };
+      setCorners((prev) => (JSON.stringify(prev) === JSON.stringify(nextCorners) ? prev : nextCorners));
+    }
+    const card = cardRef.current?.getBoundingClientRect();
+    setClockCovered(
+      Boolean(card) && clock.some((r) => r.left < card!.right && r.right > card!.left && r.top < card!.bottom && r.bottom > card!.top)
+    );
   }, [zone]);
 
   useEffect(() => {
@@ -199,7 +225,8 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
   if (!isOpen) return null;
 
   const m = MENU_TEXT[lang];
-  const [title, description] = m.tour[activeStepIdx] || m.tour[0];
+  const [title, text] = m.tour[activeStepIdx] || m.tour[0];
+  const description = text.replace('{cards}', m.corner(...corners.cards)).replace('{tools}', m.corner(...corners.tools));
   const isLast = activeStepIdx === m.tour.length - 1;
   const viewportH = typeof window !== 'undefined' ? window.innerHeight : 860;
 
@@ -226,7 +253,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
       data-active-zone={zone}
     >
       {/* HUD text the tour is not describing is hidden, so the card never sits on half a sentence (tips can mount late). */}
-      <style>{`[data-testid="hud-tip"]${zone === 'action-console' ? '' : ', [data-tour-id="action-console"], [data-testid="moon-dial"]'} { visibility: hidden !important; }`}</style>
+      <style>{`[data-testid="hud-tip"]${zone !== 'action-console' && clockCovered ? `, ${CLOCK_AND_BOARD}` : ''} { visibility: hidden !important; }`}</style>
       {/* Veil with one cut-out per thing being described (step one has two: clock and board) */}
       <div
         aria-hidden

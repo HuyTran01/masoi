@@ -991,7 +991,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     maxSeatsLabel: (s) => `Seats (${s})`,
     roomListHeader: (c, m) => `Seats (${c}/${m})`,
     humanCountBadge: (c) => `${c} Human`,
-    botCountBadge: (c) => `${c} Bot`,
+    botCountBadge: (c) => `${c} ${c === 1 ? 'Bot' : 'Bots'}`,
     addOneBotBtn: '+1 Bot',
     fillBotsBtn: 'Fill bots',
     clearAllBotsBtn: 'Remove All Bots',

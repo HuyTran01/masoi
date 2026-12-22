@@ -415,6 +415,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         <div className="[grid-area:seats] min-w-0">
           <div
             ref={seatStripRef}
+            data-tour-id="seats"
             className={
               chips.cols
                 ? 'mx-auto grid w-fit max-w-full items-stretch py-1'
