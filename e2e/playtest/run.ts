@@ -27,6 +27,8 @@ const machineLoad = () => ({
 const BASE = `http://127.0.0.1:${PORT}`;
 // tsx/esbuild wraps functions in __name(); page.evaluate bodies need it defined in the page.
 const NAME_SHIM = 'window.__name = (f) => f;';
+/** Every context loads this: nothing reaches the owner's speakers, audio stays testable via window.__audio. */
+const QUIET = { path: path.join(import.meta.dirname, 'quiet-audio.js') };
 const ALL_ROLES = ['villager', 'werewolf', 'seer', 'bodyguard', 'witch', 'hunter', 'cupid', 'wolf_pup', 'tanner', 'doppelganger', 'elder', 'cursed', 'traitor'];
 const VIEWPORTS = {
   desktop: { viewport: { width: 1280, height: 800 } },
@@ -106,6 +108,7 @@ async function newClient(run: string, name: string, view: keyof typeof VIEWPORTS
   const store = { werewolf_graphics_quality: 'low', werewolf_timer_config: JSON.stringify(FAST), ...prefs };
   await ctx.addInitScript(`for (const [k, v] of Object.entries(${JSON.stringify(store)})) if (!localStorage.getItem(k)) localStorage.setItem(k, v);
     window.__ws = []; const W = window.WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws.push(this); } };`);
+  await ctx.addInitScript(QUIET);
   await ctx.addInitScript(NAME_SHIM + glProbe);
   const page = await ctx.newPage();
   const c: Client = { name, ctx, page, dir, errors: [], leaks: new Set(), blocked: {}, phases: [], uid: '', frames: 0, roles: [], inspected: new Set() };
@@ -551,9 +554,12 @@ async function selftest() {
   assert(scanPayload(view('seer'), 'me', truth).length > 0, 'planted roleId not caught');
   assert(scanPayload(view('villager', { hunterMarkId: 'me' }), 'me', truth).length > 0, 'planted private flag not caught');
   await scenario('selftest', async () => {
-    const page = await browser.newPage();
-    await page.addInitScript(NAME_SHIM);
+    const ctx = await browser.newContext();
+    await ctx.addInitScript(QUIET);
+    await ctx.addInitScript(NAME_SHIM);
+    const page = await ctx.newPage();
     await page.goto('about:blank');
+    assert(await page.evaluate(() => Boolean((window as any).__audio)), 'quiet-audio.js not loaded');
     await page.setContent('<button data-testid="dock-player-b" title="Bình">Bình</button>');
     assert.strictEqual((await page.evaluate(scanDomInPage, domLeakArgs('me', truth))).length, 0);
     await page.setContent('<button data-testid="dock-player-b" title="Bình — Tiên Tri">Bình</button>');

@@ -21,7 +21,8 @@ npx tsx e2e/playtest/run.ts all                # tất cả, khoảng 1 giờ: c
 
 Máy dùng chung: bọc lệnh bằng slot trình duyệt, viết thẳng lệnh (zsh không tách chữ trong biến):
 `bash ~/.hermes/skills/software-development/masoi-lead/scripts/masoi-browser-slot.sh run q0 1 -- npx tsx e2e/playtest/run.ts online`
-Không truyền cờ GL: bản vá Playwright chung đã vẽ bằng GPU và tắt tiếng loa. Trên máy không có bản vá, số FPS là vẽ bằng CPU.
+Không truyền cờ GL: bản vá Playwright chung đã vẽ bằng GPU. Trên máy không có bản vá, số FPS là vẽ bằng CPU.
+Tiếng: mọi context nạp `quiet-audio.js`, không gì ra loa; kiểm âm thanh bằng `window.__audio` (`speech`, `peak()`, `media`).
 
 ## Kết quả
 
