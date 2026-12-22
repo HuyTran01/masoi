@@ -22,8 +22,9 @@ export function createDeathVfx(scene: THREE.Scene) {
     opacity: 0.92,
     side: THREE.DoubleSide,
     depthWrite: false,
+    depthTest: false, // drawn across the victim, whichever side of them the camera is on
   });
-  const clawCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe9d0, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const clawCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe9d0, transparent: true, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
   // A rip, not a bar: curved, needle-thin at both ends, with a pale core.
   const rip = (width: number) => {
     const shape = new THREE.Shape();
@@ -36,11 +37,13 @@ export function createDeathVfx(scene: THREE.Scene) {
   const clawCoreGeo = rip(0.035);
   for (let s = -1; s <= 1; s++) {
     const slash = new THREE.Mesh(clawSlashGeo, clawSlashMat);
-    slash.position.set(s * 0.24, 1.15 - Math.abs(s) * 0.08, 0.42);
+    slash.position.set(s * 0.24, -Math.abs(s) * 0.08, 0);
+    slash.renderOrder = 10;
     slash.rotation.z = -0.62;
     slash.scale.setScalar(s === 0 ? 1 : 0.82);
     const core = new THREE.Mesh(clawCoreGeo, clawCoreMat);
     core.position.z = 0.005;
+    core.renderOrder = 11;
     slash.add(core);
     deathClawGroup.add(slash);
   }
@@ -104,7 +107,10 @@ export function createDeathVfx(scene: THREE.Scene) {
       deathClawGroup.visible = claw > 0;
       if (claw > 0) {
         const slash = Math.min(1, (t - BITE.strike) / 0.15);
-        deathClawGroup.scale.set(1.1, 0.4 + slash, 1.1);
+        // on the victim's chest, turned to the three-quarter camera when it is there
+        deathClawGroup.position.set(0, 0.95, 0);
+        deathClawGroup.rotation.y = activeDeathCinematic.revealKiller ? Math.atan2(-0.72, -0.62) : 0;
+        deathClawGroup.scale.set(0.7, (0.4 + slash) * 0.45, 0.7);
         clawSlashMat.opacity = claw;
         clawCoreMat.opacity = claw;
       }
