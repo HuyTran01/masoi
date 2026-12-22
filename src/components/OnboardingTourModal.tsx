@@ -472,7 +472,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
                 type="button"
                 data-testid="tour-finish-btn"
                 onClick={() => {
-                  sound.playDayGong();
+                  sound.playCardFlip();
                   onComplete();
                 }}
                 className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 shadow-lg cursor-pointer"

@@ -8,7 +8,8 @@ export type AudioBiome =
   | 'cau_vang'
   | 'ha_long'
   | 'son_doong'
-  | 'hoi_an';
+  | 'hoi_an'
+  | 'san_dinh';
 export type FootstepSurface = 'dirt' | 'grass' | 'snow' | 'water';
 
 export interface SpatialVec3 {
@@ -51,10 +52,8 @@ export const AUDIO_SAMPLE_MANIFEST = [
   { key: 'campfire-loop', url: '/audio/sfx/campfire-loop.mp3' },
   { key: 'night-forest-loop', url: '/audio/sfx/night-forest-loop.mp3' },
   { key: 'day-birds-loop', url: '/audio/sfx/day-birds-loop.mp3' },
-  { key: 'church-bell', url: '/audio/sfx/church-bell.mp3' },
   { key: 'cauldron-bubble', url: '/audio/sfx/cauldron-bubble.mp3' },
   { key: 'shotgun-blast', url: '/audio/sfx/shotgun-blast.mp3' },
-  { key: 'wood-gavel', url: '/audio/sfx/wood-gavel.mp3' },
   { key: 'card-flip', url: '/audio/sfx/card-flip.mp3' },
   { key: 'mystic-chime', url: '/audio/sfx/mystic-chime.mp3' },
   { key: 'stream-loop', url: '/audio/sfx/stream-loop.mp3' },
@@ -137,7 +136,7 @@ export const ROLE_CALLOUT_LINES: Record<RoleId, RoleCalloutMeta> = {
       vi: 'Cạch rốp! Khẩu súng săn đã lên nòng... Kẻ nào hạ gục ta sẽ phải trả giá!',
       en: 'Click-clack! My hunting shotgun is loaded... Whoever strikes me down will pay the price!',
     },
-    sfxLabel: '🔫 Tiếng Lên Nòng Súng Săn & Phát Bắn Rừng Đêm',
+    sfxLabel: '🔫 Tiếng Lên Nòng Súng Săn',
     musicTitle: '🎵 Hành Khúc Xạ Thủ Rừng Già (Iron Shotgun March)',
   },
   seer: {
@@ -155,7 +154,7 @@ export const ROLE_CALLOUT_LINES: Record<RoleId, RoleCalloutMeta> = {
       vi: 'Keng! Khiên thép đã giương cao! Đêm nay không con sói nào bước qua được xác ta!',
       en: 'Clang! My iron shield is raised! No werewolf shall pass my watch tonight!',
     },
-    sfxLabel: '🛡️ Tiếng Khiên Thép Va Chạm & Tù Và Hộ Vệ',
+    sfxLabel: '🛡️ Tiếng Mõ Canh & Khiên Va Chạm',
     musicTitle: '🎵 Khúc Ca Kỵ Sĩ Hộ Vệ (Citadel Shield Fanfare)',
   },
   cupid: {
@@ -274,7 +273,7 @@ export const PROP_REACTION_META: Record<PropType, PropReactionMeta> = {
   },
 };
 
-type BgmMode = 'night' | 'day' | 'lobby';
+type BgmMode = 'night' | 'day' | 'voting' | 'lobby';
 type AmbientLoopKey =
   | 'campfire-loop'
   | 'night-forest-loop'
@@ -366,6 +365,14 @@ class SoundEngine {
   private lastTtsAt: number = 0;
   private cachedVoices: SpeechSynthesisVoice[] = [];
 
+  private nightQuiet: boolean = false;
+  private ghostViewer: boolean = false;
+  private calloutNotBefore: number = 0;
+  private lastNightBellAt: number = -10;
+  private lastTapAt: number = -10;
+  private lastOtherSealAt: number = -10;
+  private firedSeconds: Set<string> = new Set();
+
   constructor() {
     if (typeof window !== 'undefined') {
       this.isMuted = this.readStorageFlag('werewolf_muted');
@@ -388,6 +395,12 @@ class SoundEngine {
           // ignore
         }
       }
+      // Autoplay policy: the context is only created after a gesture, so start a pending soundscape then.
+      const onFirstGesture = () => {
+        if (this.isBgmActive) this.ensureSoundscapeActive();
+      };
+      window.addEventListener?.('pointerup', onFirstGesture, { once: true });
+      window.addEventListener?.('keyup', onFirstGesture, { once: true });
     }
   }
 
@@ -424,6 +437,8 @@ class SoundEngine {
     if (typeof window === 'undefined') return null;
 
     if (!this.ctx) {
+      // Creating a context before any user gesture makes browsers complain in the console.
+      if (typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive === false) return null;
       const AudioCtxClass =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -755,9 +770,7 @@ class SoundEngine {
       'egg-crack-splat',
       'water-splash',
       'owl-forest-call',
-      'church-bell',
       'wolf-howl',
-      'wood-gavel',
       'mystic-chime',
       'cauldron-bubble',
       'shotgun-blast',
@@ -912,7 +925,7 @@ class SoundEngine {
   public speakLocalized(
     text: string,
     lang: Language = 'vi',
-    options?: { pitch?: number; rate?: number; volume?: number }
+    options?: { pitch?: number; rate?: number; volume?: number; delayMs?: number }
   ): boolean {
     if (!this.canPlaySfx() || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return false;
@@ -931,7 +944,7 @@ class SoundEngine {
       }
 
       const now = Date.now();
-      const delayMs = now - this.lastTtsAt < 280 ? 180 : 60;
+      const delayMs = (now - this.lastTtsAt < 280 ? 180 : 60) + (options?.delayMs ?? 0);
       this.lastTtsAt = now;
 
       this.ttsQueueTimer = window.setTimeout(() => {
@@ -1204,14 +1217,18 @@ class SoundEngine {
     const mode = this.bgmMode;
 
     const targets: Record<AmbientLoopKey, number> = {
-      'campfire-loop': mode === 'night' ? 0.62 : mode === 'day' ? 0.34 : 0.56,
+      'campfire-loop': mode === 'night' ? 0.62 : mode === 'day' ? 0.2 : mode === 'voting' ? 0.45 : 0.56,
       'night-forest-loop': 0.0001,
       'day-birds-loop': 0.0001,
       'stream-loop': 0.0001,
       'wind-howl-loop': 0.0001,
     };
 
-    if (biome === 'frostpeak') {
+    if (biome === 'san_dinh') {
+      targets['night-forest-loop'] = mode === 'night' || mode === 'lobby' ? 0.3 : 0.0001;
+      targets['day-birds-loop'] = mode === 'day' ? 0.4 : 0.0001;
+      targets['wind-howl-loop'] = mode === 'day' ? 0.05 : 0.1;
+    } else if (biome === 'frostpeak') {
       // Alpine blizzard bed completely silences summer birds and pond frogs
       targets['day-birds-loop'] = 0.0001;
       targets['night-forest-loop'] = 0.0001;
@@ -1265,9 +1282,9 @@ class SoundEngine {
     });
 
     if (this.droneRig) {
-      const baseDrone = mode === 'night' ? 0.085 : mode === 'lobby' ? 0.055 : 0.012;
+      const baseDrone = mode === 'voting' ? 0.1 : mode === 'night' ? 0.085 : mode === 'lobby' ? 0.055 : 0.012;
       const droneTarget = biome === 'frostpeak' ? baseDrone * 0.55 : baseDrone;
-      const cutoffTarget = mode === 'day' ? 320 : 240;
+      const cutoffTarget = mode === 'voting' ? 300 : mode === 'day' ? 320 : 240;
       try {
         this.droneRig.gain.gain.setTargetAtTime(droneTarget, now, tau);
         this.droneRig.filter.frequency.setTargetAtTime(cutoffTarget, now, tau);
@@ -1378,15 +1395,14 @@ class SoundEngine {
     }
 
     // Randomized 3D perimeter directional ambient one-shot scheduler (every 5-11s)
-    if (this.isBgmActive && this.canPlayBgm() && !frame.isNightBlindfolded) {
+    // Not gated on the blindfold: a machine that stays noisier than the others would mark who is awake.
+    if (this.isBgmActive && this.canPlayBgm()) {
       if (this.nextAmbientOneShotAt <= 0) {
         this.nextAmbientOneShotAt = now + 4.0 + Math.random() * 4.0;
       } else if (now >= this.nextAmbientOneShotAt) {
         this.nextAmbientOneShotAt = now + 5.0 + Math.random() * 6.0;
         this.triggerBiomeAmbientOneShot(frame.biome, frame.isDay, x, z);
       }
-    } else if (frame.isNightBlindfolded) {
-      this.nextAmbientOneShotAt = Math.max(this.nextAmbientOneShotAt, now + 2.5);
     }
   }
 
@@ -1448,7 +1464,7 @@ class SoundEngine {
           // Real tawny owl hoot perched high in forest canopy (y = 10m)
           this.playSampleBuffer('owl-forest-call', {
             rate: isDay ? 1.08 : 0.96,
-            gain: isDay ? 0.32 : 0.62,
+            gain: isDay ? 0.18 : 0.25,
             fadeIn: 0.06,
             fadeOut: 0.28,
             pos: { x: px, y: 10.0, z: pz },
@@ -1458,51 +1474,19 @@ class SoundEngine {
             extraReverb: 0.45,
           });
         } else if (roll < 0.84) {
-          // Distant crisp twig snap on forest floor
-          const snapPos: SpatialVec3 = { x: px * 0.72, y: 0.4, z: pz * 0.72 };
-          const played = this.playSampleBuffer('wood-gavel', {
-            rate: 1.72,
-            gain: 0.34,
-            duration: 0.16,
-            fadeIn: 0.003,
-            fadeOut: 0.06,
-            filterType: 'highpass',
-            filterFreq: 900,
-            pos: snapPos,
-            refDistance: 7,
-            maxDistance: 46,
-            extraReverb: 0.25,
-          });
-          if (!played) {
-            const snap = ctx.createBufferSource();
-            snap.buffer = this.createNoiseBuffer(ctx, 0.09);
-            const bp = ctx.createBiquadFilter();
-            bp.type = 'bandpass';
-            bp.frequency.setValueAtTime(2100, now);
-            bp.Q.setValueAtTime(3.0, now);
-            const g = ctx.createGain();
-            g.gain.setValueAtTime(0.18, now);
-            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-            snap.connect(bp);
-            bp.connect(g);
-            this.connectToSfx(ctx, g, 0, 0.25, snapPos, { refDistance: 7, maxDistance: 46 });
-            snap.start(now);
-          }
+          // Distant wooden knock on the forest floor
+          this.mo(now, 300, 0.1, { x: px * 0.72, y: 0.4, z: pz * 0.72 });
         } else if (!isDay) {
-          // Distant muffled nocturnal wolf/animal call echoing beyond the pines
-          this.playSampleBuffer('wolf-howl', {
-            rate: 0.92 + Math.random() * 0.14,
-            gain: 0.32,
+          this.playSampleBuffer('wind-howl-loop', {
+            rate: 0.8,
+            gain: 0.3,
             duration: 2.5,
-            fadeIn: 0.25,
-            fadeOut: 0.7,
-            filterType: 'lowpass',
-            filterFreq: 760,
-            pos: { x: px, y: 1.4, z: pz },
+            fadeIn: 0.7,
+            fadeOut: 0.9,
+            pos: { x: px, y: 4, z: pz },
             refDistance: 12,
             maxDistance: 65,
-            rolloffFactor: 0.75,
-            extraReverb: 0.55,
+            extraReverb: 0.4,
           });
         }
       } else if (biome === 'frostpeak') {
@@ -1587,27 +1571,24 @@ class SoundEngine {
             osc.stop(t + 1.25);
           });
         } else {
-          // Distant Arctic wolf howl echoing off snowy ridges at night
-          this.playSampleBuffer('wolf-howl', {
-            rate: 0.94,
-            gain: 0.44,
+          // Distant ridge wind at night
+          this.playSampleBuffer('wind-howl-loop', {
+            rate: 0.82,
+            gain: 0.36,
             duration: 3.1,
-            fadeIn: 0.18,
-            fadeOut: 0.85,
-            filterType: 'lowpass',
-            filterFreq: 1650,
+            fadeIn: 0.8,
+            fadeOut: 1.0,
             pos: { x: (Math.random() - 0.5) * 34, y: 3.5, z: -20 - Math.random() * 14 },
             refDistance: 13,
             maxDistance: 70,
-            rolloffFactor: 0.72,
-            extraReverb: 0.6,
+            extraReverb: 0.5,
           });
         }
       } else if (!isDay && Math.random() < 0.45) {
         // Autumn riverside night: occasional distant canopy owl across the creek
         this.playSampleBuffer('owl-forest-call', {
           rate: 1.0,
-          gain: 0.38,
+          gain: 0.25,
           fadeIn: 0.08,
           fadeOut: 0.3,
           pos: { x: (Math.random() - 0.5) * 28, y: 9.0, z: -22 - Math.random() * 8 },
@@ -1640,7 +1621,7 @@ class SoundEngine {
     this.motifTimer = window.setTimeout(() => {
       this.motifTimer = null;
       if (!this.isBgmActive) return;
-      if (this.canPlayBgm()) {
+      if (this.canPlayBgm() && this.bgmMode !== 'voting') {
         this.playAmbientHarmonicSwell();
       }
       this.scheduleNextAtmosphereMotif();
@@ -1656,35 +1637,13 @@ class SoundEngine {
       const step = this.motifStep++;
 
       if (this.bgmMode === 'day') {
-        // Warm medieval D-Dorian plucked harp/lute whisper
-        const dorianPhrases = [
-          [293.66, 349.23, 440.0], // Dm
-          [261.63, 329.63, 392.0], // C
-          [293.66, 392.0, 493.88], // G/D
-          [220.0, 293.66, 329.63], // Asus4
+        const phrases = [
+          [293.66, 369.99, 440.0],
+          [329.63, 440.0, 493.88],
+          [293.66, 440.0, 587.33],
         ];
-        const phrase = dorianPhrases[step % dorianPhrases.length];
-        phrase.forEach((freq, i) => {
-          const t = now + i * (0.48 + Math.random() * 0.14);
-          const osc = ctx.createOscillator();
-          const filter = ctx.createBiquadFilter();
-          const gain = ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(freq, t);
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(1400, t);
-          filter.frequency.exponentialRampToValueAtTime(420, t + 1.8);
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.linearRampToValueAtTime(0.022, t + 0.04);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
-
-          const pan = this.createPanner(ctx, (i - 1) * 0.35);
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(pan);
-          pan.connect(this.bgmDuckGain!);
-          osc.start(t);
-          osc.stop(t + 2.2);
+        phrases[step % phrases.length].forEach((freq, i) => {
+          this.danBau(now + i * 0.55, freq, 0.022, 0, 2.1, this.bgmDuckGain!);
         });
       } else {
         // Haunting D-Phrygian / minor-9th distant glass-harp resonance + occasional subtle forest breeze
@@ -1832,7 +1791,160 @@ class SoundEngine {
   }
 
   // =========================================================================
-  // ROLE CALLOUTS & HYBRID ACOUSTIC + WEB AUDIO DSP SFX
+  // INSTRUMENTS (mõ, trống đình, đàn bầu, chuông, triện) - every village sound is built from these
+  // =========================================================================
+
+  private sfx(render: (ctx: AudioContext, now: number) => void): void {
+    if (!this.canPlaySfx()) return;
+    const ctx = this.initCtx();
+    if (!ctx) return;
+    try {
+      render(ctx, ctx.currentTime);
+    } catch {
+      // audio must never break the game
+    }
+  }
+
+  /** Runs `render` through a temporary attenuator in front of the SFX bus. */
+  private withGain(level: number, render: () => void): void {
+    const bus = this.sfxBus;
+    if (!this.ctx || !bus) return render();
+    const sub = this.ctx.createGain();
+    sub.gain.setValueAtTime(level, this.ctx.currentTime);
+    sub.connect(bus);
+    this.sfxBus = sub;
+    try {
+      render();
+    } finally {
+      this.sfxBus = bus;
+    }
+  }
+
+  private tone(
+    t: number,
+    type: OscillatorType,
+    freq: number,
+    gain: number,
+    dur: number,
+    opts: { to?: number; glide?: number; attack?: number; reverb?: number; pos?: SpatialVec3 } = {}
+  ): void {
+    const ctx = this.ctx!;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (opts.to) osc.frequency.exponentialRampToValueAtTime(opts.to, t + (opts.glide ?? dur));
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(gain, t + (opts.attack ?? 0.002));
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(env);
+    this.connectToSfx(ctx, env, 0, opts.reverb ?? 0, opts.pos);
+    osc.start(t);
+    osc.stop(t + dur + 0.04);
+  }
+
+  private noise(
+    t: number,
+    dur: number,
+    type: BiquadFilterType,
+    freq: number,
+    q: number,
+    gain: number,
+    reverb = 0,
+    pos?: SpatialVec3
+  ): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.createNoiseBuffer(ctx, Math.max(0.05, dur));
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.setValueAtTime(freq, t);
+    filter.Q.setValueAtTime(q, t);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(gain, t);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter);
+    filter.connect(env);
+    this.connectToSfx(ctx, env, 0, reverb, pos);
+    src.start(t);
+    src.stop(t + dur + 0.04);
+  }
+
+  private mo(t: number, f: number, g: number, pos?: SpatialVec3): void {
+    this.tone(t, 'sine', f, g, 0.14, { to: f * 0.86, glide: 0.06, reverb: 0.12, pos });
+    this.tone(t, 'triangle', f * 2.41, g * 0.38, 0.05, { reverb: 0.12, pos });
+    this.noise(t, 0.03, 'bandpass', f * 2.1, 6, g * 0.43, 0.12, pos);
+  }
+
+  private trong(t: number, k: number, g: number): void {
+    this.tone(t, 'sine', 118 * k, g, 0.9, { to: 62 * k, glide: 0.09, reverb: 0.22 });
+    // Upper partial and skin slap stay above 150 Hz so phone speakers still play a drum.
+    this.tone(t, 'triangle', 372 * k, g * 0.75, 0.4, { to: 216 * k, glide: 0.09, reverb: 0.22 });
+    this.noise(t, 0.07, 'lowpass', 1500, 0.7, g * 0.7, 0.22);
+  }
+
+  private danBau(t: number, f: number, g: number, bend = 0, dur = 1.9, dest?: AudioNode): void {
+    const ctx = this.ctx!;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600, t);
+    lp.frequency.exponentialRampToValueAtTime(900, t + 1.2);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(g, t + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lp.connect(env);
+    if (dest) env.connect(dest);
+    else this.connectToSfx(ctx, env, 0, 0.35);
+
+    const lfo = ctx.createOscillator();
+    const depth = ctx.createGain();
+    lfo.frequency.setValueAtTime(5.6, t);
+    depth.gain.setValueAtTime(0, t + 0.25);
+    depth.gain.linearRampToValueAtTime(14, t + 0.6);
+    lfo.connect(depth);
+    const voices: Array<[OscillatorType, number, number]> = [
+      ['sine', f, 1],
+      ['sine', f * 2, 0.28],
+      ['triangle', f, 0.25],
+    ];
+    for (const [type, freq, amp] of voices) {
+      const osc = ctx.createOscillator();
+      const mix = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (bend && osc.detune) {
+        osc.detune.setValueAtTime(0, t + 0.45);
+        osc.detune.linearRampToValueAtTime(bend, t + 0.73);
+      }
+      if (osc.detune) depth.connect(osc.detune);
+      mix.gain.setValueAtTime(amp, t);
+      osc.connect(mix);
+      mix.connect(lp);
+      osc.start(t);
+      osc.stop(t + dur + 0.04);
+    }
+    lfo.start(t);
+    lfo.stop(t + dur + 0.04);
+  }
+
+  private chuong(t: number, f: number, g: number, maxDur = 9): void {
+    const ratios = [0.5, 1, 1.19, 1.5, 2, 2.74, 3.76];
+    const amps = [0.62, 1, 0.62, 0.38, 0.5, 0.25, 0.16];
+    const tails = [3.2, 2.8, 2.2, 1.8, 1.5, 0.9, 0.6];
+    ratios.forEach((r, i) =>
+      this.tone(t, 'sine', f * r, g * amps[i], Math.min(tails[i], maxDur), { attack: 0.004, reverb: 0.55 })
+    );
+  }
+
+  private trien(t: number, g: number): void {
+    this.tone(t, 'sine', 150, g, 0.17, { to: 58, glide: 0.07, reverb: 0.08 });
+    this.noise(t, 0.035, 'lowpass', 1400, 0.7, g * 1.2, 0.08);
+    this.noise(t + 0.11, 0.04, 'bandpass', 2400, 1.5, g * 0.35, 0.08);
+  }
+
+  // =========================================================================
+  // ROLE CALLOUTS (same sound for every machine: no randomness, no panning, at most 1.2 s)
   // =========================================================================
 
   /**
@@ -1846,48 +1958,24 @@ class SoundEngine {
     const localizedQuote = info.quotes[lang] || info.quote;
 
     if (this.canPlaySfx()) {
-      switch (roleId) {
-        case 'werewolf':
-          this.playWolfHowl();
-          break;
-        case 'wolf_pup':
-          this.playWolfPupBark();
-          break;
-        case 'witch':
-          this.playWitchCauldron();
-          break;
-        case 'hunter':
-          this.playShotgunCock();
-          break;
-        case 'seer':
-          this.playMysticChime();
-          break;
-        case 'bodyguard':
-          this.playShieldClang();
-          break;
-        case 'cupid':
-          this.playCupidHarp();
-          break;
-        case 'doppelganger':
-          this.playDoppelgangerMirror();
-          break;
-        case 'elder':
-          this.playElderGong();
-          break;
-        case 'cursed':
-          this.playCursedHeartbeat();
-          break;
-        case 'traitor':
-          this.playTraitorDagger();
-          break;
-        case 'tanner':
-          this.playTannerJester();
-          break;
-        case 'villager':
-        default:
-          this.playNightBell();
-          break;
-      }
+      const callouts: Record<RoleId, () => void> = {
+        werewolf: () => this.playWolfHowl(),
+        wolf_pup: () => this.playWolfPupBark(),
+        witch: () => this.playWitchCauldron(),
+        hunter: () => this.playShotgunCock(),
+        seer: () => this.playMysticChime(),
+        bodyguard: () => this.playShieldClang(),
+        cupid: () => this.playCupidHarp(),
+        doppelganger: () => this.playDoppelgangerMirror(),
+        elder: () => this.playElderGong(),
+        // Never called at night (wakeOrder 0): GM assistant preview only, half volume.
+        cursed: () => this.withGain(0.5, () => this.playCursedHeartbeat()),
+        traitor: () => this.withGain(0.5, () => this.playTraitorDagger()),
+        tanner: () => this.withGain(0.5, () => this.playTannerJester()),
+        villager: () => this.withGain(0.5, () => this.playPhaseMo()),
+      };
+      this.initCtx();
+      (callouts[roleId] || callouts.villager)();
 
       const pitchMap: Partial<Record<RoleId, { pitch: number; rate: number }>> = {
         werewolf: { pitch: 0.65, rate: 0.94 },
@@ -1896,7 +1984,7 @@ class SoundEngine {
         hunter: { pitch: 0.82, rate: 1.02 },
         elder: { pitch: 0.72, rate: 0.9 },
       };
-      this.speakLocalized(localizedQuote, lang, pitchMap[roleId]);
+      this.speakLocalized(localizedQuote, lang, { ...pitchMap[roleId], delayMs: 1200 });
     }
 
     return {
@@ -1906,600 +1994,125 @@ class SoundEngine {
     };
   }
 
-  /**
-   * 1. WEREWOLF: Real Wolf Pack Howl recording + sub-bass dark night wind swell
-   */
+  private calloutStart(ctx: AudioContext): number {
+    return Math.max(ctx.currentTime, this.calloutNotBefore);
+  }
+
+  private calloutSample(key: AudioSampleKey, t: number, gain: number, rate = 1, duration = 1.2): boolean {
+    return this.playSampleBuffer(key, {
+      startTime: t,
+      gain,
+      rate,
+      duration,
+      jitter: false,
+      pan: 0,
+      fadeIn: 0.06,
+      fadeOut: 0.35,
+      extraReverb: 0.4,
+    });
+  }
+
   public playWolfHowl() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-
-      // Dark forest wind gust bed (always layered for sinister depth)
-      const windSrc = ctx.createBufferSource();
-      windSrc.buffer = this.createNoiseBuffer(ctx, 2.8);
-      const windFilter = ctx.createBiquadFilter();
-      windFilter.type = 'bandpass';
-      windFilter.frequency.setValueAtTime(300, now);
-      windFilter.frequency.exponentialRampToValueAtTime(640, now + 1.2);
-      windFilter.frequency.exponentialRampToValueAtTime(220, now + 2.7);
-      windFilter.Q.setValueAtTime(2.6, now);
-      const windGain = ctx.createGain();
-      windGain.gain.setValueAtTime(0.0001, now);
-      windGain.gain.linearRampToValueAtTime(0.14, now + 0.55);
-      windGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.75);
-      windSrc.connect(windFilter);
-      windFilter.connect(windGain);
-      this.connectToSfx(ctx, windGain, -0.18, 0.35);
-      windSrc.start(now);
-
-      // Sub-bass dread swell
-      const sub = ctx.createOscillator();
-      const subGain = ctx.createGain();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(68, now);
-      sub.frequency.exponentialRampToValueAtTime(48, now + 2.5);
-      subGain.gain.setValueAtTime(0.0001, now);
-      subGain.gain.linearRampToValueAtTime(0.16, now + 0.45);
-      subGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
-      sub.connect(subGain);
-      this.connectToSfx(ctx, subGain, 0);
-      sub.start(now);
-      sub.stop(now + 2.65);
-
-      const playedReal = this.playSampleBuffer('wolf-howl', {
-        gain: 1.05,
-        duration: 3.6,
-        fadeIn: 0.08,
-        fadeOut: 0.65,
-        pan: 0.12,
-        extraReverb: 0.42,
-      });
-
-      if (!playedReal) {
-        // Organic reverb-drenched formant fallback if sample not yet cached
-        const alphaOsc = ctx.createOscillator();
-        const lfo = ctx.createOscillator();
-        const lfoGain = ctx.createGain();
-        const formant = ctx.createBiquadFilter();
-        const alphaGain = ctx.createGain();
-        alphaOsc.type = 'sawtooth';
-        alphaOsc.frequency.setValueAtTime(155, now);
-        alphaOsc.frequency.exponentialRampToValueAtTime(415, now + 0.55);
-        alphaOsc.frequency.exponentialRampToValueAtTime(375, now + 1.45);
-        alphaOsc.frequency.exponentialRampToValueAtTime(165, now + 2.4);
-        lfo.frequency.setValueAtTime(5.4, now);
-        lfoGain.gain.setValueAtTime(8.5, now);
-        lfo.connect(lfoGain);
-        lfoGain.connect(alphaOsc.frequency);
-        formant.type = 'bandpass';
-        formant.frequency.setValueAtTime(360, now);
-        formant.frequency.exponentialRampToValueAtTime(720, now + 0.6);
-        formant.frequency.exponentialRampToValueAtTime(290, now + 2.4);
-        formant.Q.setValueAtTime(4.0, now);
-        alphaGain.gain.setValueAtTime(0.0001, now);
-        alphaGain.gain.linearRampToValueAtTime(0.22, now + 0.35);
-        alphaGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.45);
-        alphaOsc.connect(formant);
-        formant.connect(alphaGain);
-        this.connectToSfx(ctx, alphaGain, 0.1, 0.45);
-        alphaOsc.start(now);
-        lfo.start(now);
-        alphaOsc.stop(now + 2.5);
-        lfo.stop(now + 2.5);
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      this.noise(t, 1.2, 'bandpass', 420, 2.6, 0.06, 0.35);
+      if (!this.calloutSample('wolf-howl', t, 0.85)) {
+        this.tone(t, 'sawtooth', 210, 0.08, 1.2, { to: 392, glide: 0.5, attack: 0.3, reverb: 0.45 });
       }
-    } catch {
-      // silent
-    }
+    });
   }
 
-  /**
-   * 2. WOLF PUP: Pitched young wolf howl + organic cub yip + frame drum thump
-   */
   public playWolfPupBark() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      // Two warm resonant cub yips + low tribal drum pulse
-      [0, 0.22].forEach((offset, idx) => {
-        const bark = ctx.createOscillator();
-        const filter = ctx.createBiquadFilter();
-        const bGain = ctx.createGain();
-        bark.type = 'sawtooth';
-        bark.frequency.setValueAtTime(340 + idx * 35, now + offset);
-        bark.frequency.exponentialRampToValueAtTime(620, now + offset + 0.045);
-        bark.frequency.exponentialRampToValueAtTime(195, now + offset + 0.16);
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(740, now + offset);
-        filter.Q.setValueAtTime(3.2, now + offset);
-        bGain.gain.setValueAtTime(0.16, now + offset);
-        bGain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.18);
-        bark.connect(filter);
-        filter.connect(bGain);
-        this.connectToSfx(ctx, bGain, idx === 0 ? -0.18 : 0.18, 0.25);
-        bark.start(now + offset);
-        bark.stop(now + offset + 0.19);
-
-        // Soft war drum accent
-        const drum = ctx.createOscillator();
-        const dGain = ctx.createGain();
-        drum.type = 'sine';
-        drum.frequency.setValueAtTime(115, now + offset);
-        drum.frequency.exponentialRampToValueAtTime(46, now + offset + 0.16);
-        dGain.gain.setValueAtTime(0.18, now + offset);
-        dGain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.2);
-        drum.connect(dGain);
-        this.connectToSfx(ctx, dGain, 0);
-        drum.start(now + offset);
-        drum.stop(now + offset + 0.22);
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      [0, 0.22].forEach((off, i) => {
+        this.tone(t + off, 'sawtooth', 620 + i * 35, 0.06, 0.18, { to: 195, reverb: 0.25 });
+        this.tone(t + off, 'sine', 115, 0.063, 0.2, { to: 46 });
       });
-
-      // Higher-pitched real wolf cub howl tail
-      const playedReal = this.playSampleBuffer('wolf-howl', {
-        startTime: now + 0.36,
-        rate: 1.46,
-        gain: 0.78,
-        duration: 1.8,
-        fadeIn: 0.08,
-        fadeOut: 0.45,
-        pan: -0.1,
-        extraReverb: 0.38,
-      });
-
-      if (!playedReal) {
-        const howl = ctx.createOscillator();
-        const filter = ctx.createBiquadFilter();
-        const hGain = ctx.createGain();
-        howl.type = 'sawtooth';
-        howl.frequency.setValueAtTime(310, now + 0.4);
-        howl.frequency.exponentialRampToValueAtTime(640, now + 0.78);
-        howl.frequency.exponentialRampToValueAtTime(330, now + 1.65);
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(820, now + 0.4);
-        filter.Q.setValueAtTime(3.2, now + 0.4);
-        hGain.gain.setValueAtTime(0.0001, now + 0.4);
-        hGain.gain.linearRampToValueAtTime(0.15, now + 0.68);
-        hGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.7);
-        howl.connect(filter);
-        filter.connect(hGain);
-        this.connectToSfx(ctx, hGain, 0, 0.35);
-        howl.start(now + 0.4);
-        howl.stop(now + 1.75);
+      if (!this.calloutSample('wolf-howl', t + 0.36, 0.65, 1.46, 0.8)) {
+        this.tone(t + 0.36, 'triangle', 640, 0.05, 0.8, { to: 330, attack: 0.2, reverb: 0.35 });
       }
-    } catch {
-      // silent
-    }
+    });
   }
 
-  /**
-   * 3. WITCH: Real boiling cauldron recording + eerie dark alchemy tritone whisper
-   */
   public playWitchCauldron() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const playedReal = this.playSampleBuffer('cauldron-bubble', {
-        gain: 0.72,
-        fadeIn: 0.04,
-        fadeOut: 0.32,
-        filterType: 'lowpass',
-        filterFreq: 3800,
-        pan: 0.14,
-        extraReverb: 0.25,
-      });
-
-      if (!playedReal) {
-        // Organic resonant water bubbles fallback
-        [290, 430, 360, 560, 410, 650, 480, 590].forEach((f, idx) => {
-          const t = now + idx * 0.11;
-          const bOsc = ctx.createOscillator();
-          const bGain = ctx.createGain();
-          bOsc.type = 'sine';
-          bOsc.frequency.setValueAtTime(f * 0.72, t);
-          bOsc.frequency.exponentialRampToValueAtTime(f * 1.48, t + 0.07);
-          bGain.gain.setValueAtTime(0.0001, t);
-          bGain.gain.linearRampToValueAtTime(0.11, t + 0.015);
-          bGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
-          bOsc.connect(bGain);
-          this.connectToSfx(ctx, bGain, idx % 2 === 0 ? -0.2 : 0.2, 0.25);
-          bOsc.start(t);
-          bOsc.stop(t + 0.09);
-        });
-      }
-
-      // Eerie breathy witch whisper resonance + dark tritone harmonic (replaces cartoon sawtooth)
-      const steam = ctx.createBufferSource();
-      steam.buffer = this.createNoiseBuffer(ctx, 1.5);
-      const sFilter = ctx.createBiquadFilter();
-      sFilter.type = 'bandpass';
-      sFilter.frequency.setValueAtTime(920, now + 0.15);
-      sFilter.frequency.exponentialRampToValueAtTime(2100, now + 0.85);
-      sFilter.frequency.exponentialRampToValueAtTime(680, now + 1.55);
-      sFilter.Q.setValueAtTime(4.5, now + 0.15);
-      const sGain = ctx.createGain();
-      sGain.gain.setValueAtTime(0.0001, now + 0.15);
-      sGain.gain.linearRampToValueAtTime(0.11, now + 0.55);
-      sGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
-      steam.connect(sFilter);
-      sFilter.connect(sGain);
-      this.connectToSfx(ctx, sGain, -0.22, 0.45);
-      steam.start(now + 0.15);
-
-      // Sinister soft glass tritone shimmer (F#4 + C5)
-      [369.99, 523.25].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + 0.25);
-        osc.frequency.exponentialRampToValueAtTime(freq * 0.985, now + 1.85);
-        g.gain.setValueAtTime(0.0001, now + 0.25);
-        g.gain.linearRampToValueAtTime(0.055 / (i + 1), now + 0.65);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
-        osc.connect(g);
-        this.connectToSfx(ctx, g, i === 0 ? -0.35 : 0.35, 0.55);
-        osc.start(now + 0.25);
-        osc.stop(now + 1.95);
-      });
-    } catch {
-      // silent
-    }
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      // The recording sits low; the chirps on top keep it audible on phone speakers.
+      this.calloutSample('cauldron-bubble', t, 0.18);
+      [290, 430, 360, 560, 410, 650, 480, 590].forEach((f, i) =>
+        this.tone(t + i * 0.13, 'sine', f * 0.72, 0.11, 0.09, { to: f * 1.48, attack: 0.015, reverb: 0.25 })
+      );
+    });
   }
 
-  /**
-   * 4. HUNTER: Crisp metallic shotgun pump rack + real gunshot blast echoing in the forest
-   */
+  /** Hunter wake-up: only the two cocking clicks. The blast belongs to playGunshot. */
   public playShotgunCock(pos?: SpatialVec3) {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      // Metallic slide rack clicks ("Cạch - Rốp!")
-      [0, 0.15].forEach((offset, idx) => {
-        const noise = ctx.createBufferSource();
-        noise.buffer = this.createNoiseBuffer(ctx, 0.11);
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(idx === 0 ? 1550 : 2150, now + offset);
-        bp.Q.setValueAtTime(5.2, now + offset);
-        const nGain = ctx.createGain();
-        nGain.gain.setValueAtTime(0.28, now + offset);
-        nGain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.085);
-        noise.connect(bp);
-        bp.connect(nGain);
-        this.connectToSfx(ctx, nGain, idx === 0 ? -0.1 : 0.1, 0.15, pos);
-        noise.start(now + offset);
-
-        const body = ctx.createOscillator();
-        const bFilter = ctx.createBiquadFilter();
-        const bGain = ctx.createGain();
-        body.type = 'triangle';
-        body.frequency.setValueAtTime(idx === 0 ? 290 : 210, now + offset);
-        body.frequency.exponentialRampToValueAtTime(62, now + offset + 0.08);
-        bFilter.type = 'lowpass';
-        bFilter.frequency.setValueAtTime(900, now + offset);
-        bGain.gain.setValueAtTime(0.2, now + offset);
-        bGain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.09);
-        body.connect(bFilter);
-        bFilter.connect(bGain);
-        this.connectToSfx(ctx, bGain, 0, 0, pos);
-        body.start(now + offset);
-        body.stop(now + offset + 0.095);
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      [0, 0.15].forEach((off, i) => {
+        this.noise(t + off, 0.085, 'bandpass', i ? 2150 : 1550, 2, 0.6, 0.15, pos);
+        this.tone(t + off, 'triangle', i ? 210 : 290, 0.35, 0.09, { to: 62, pos });
       });
+    });
+  }
 
-      // Real acoustic gunshot blast at +0.34s + chest-thump sub punch
-      const playedReal = this.playSampleBuffer('shotgun-blast', {
-        startTime: now + 0.34,
+  public playGunshot(pos?: SpatialVec3) {
+    this.sfx((_ctx, now) => {
+      const played = this.playSampleBuffer('shotgun-blast', {
         gain: 0.85,
+        jitter: false,
         fadeIn: 0.005,
         fadeOut: 0.18,
         pan: 0,
         pos,
         extraReverb: 0.45,
       });
-
-      const sub = ctx.createOscillator();
-      const sGain = ctx.createGain();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(118, now + 0.34);
-      sub.frequency.exponentialRampToValueAtTime(28, now + 0.78);
-      sGain.gain.setValueAtTime(0.26, now + 0.34);
-      sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
-      sub.connect(sGain);
-      this.connectToSfx(ctx, sGain, 0, 0.2, pos);
-      sub.start(now + 0.34);
-      sub.stop(now + 0.85);
-
-      if (!playedReal) {
-        const blast = ctx.createBufferSource();
-        blast.buffer = this.createNoiseBuffer(ctx, 0.65);
-        const lp = ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(1900, now + 0.34);
-        lp.frequency.exponentialRampToValueAtTime(180, now + 0.95);
-        const bGain = ctx.createGain();
-        bGain.gain.setValueAtTime(0.32, now + 0.34);
-        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.98);
-        blast.connect(lp);
-        lp.connect(bGain);
-        this.connectToSfx(ctx, bGain, 0, 0.45, pos);
-        blast.start(now + 0.34);
-      }
-    } catch {
-      // silent
-    }
+      this.tone(now, 'sine', 118, 0.26, 0.48, { to: 28, reverb: 0.2, pos });
+      if (!played) this.noise(now, 0.64, 'lowpass', 1900, 0.7, 0.32, 0.45, pos);
+    });
   }
 
-  /**
-   * 5. SEER: Real Tibetan singing bowl shimmer + celestial harmonic crystal chimes
-   */
   public playMysticChime() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const playedReal = this.playSampleBuffer('mystic-chime', {
-        gain: 0.88,
-        duration: 3.4,
-        fadeIn: 0.06,
-        fadeOut: 0.95,
-        pan: 0,
-        extraReverb: 0.55,
-      });
-
-      // Delicate ethereal overtone sparkles
-      const notes = playedReal
-        ? [587.33, 880.0, 1318.51] // D5, A5, E6 subtle halo
-        : [523.25, 659.25, 783.99, 1046.5, 1318.51];
-      notes.forEach((freq, idx) => {
-        const t = now + idx * 0.11;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, t);
-        const amp = playedReal ? 0.045 : 0.09;
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(amp, t + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.85);
-        osc.connect(gain);
-        this.connectToSfx(ctx, gain, (idx % 2 === 0 ? -1 : 1) * 0.35, 0.5);
-        osc.start(t);
-        osc.stop(t + 1.9);
-      });
-    } catch {
-      // silent
-    }
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      if (!this.calloutSample('mystic-chime', t, 0.8)) {
+        [587.33, 880.0, 1318.51].forEach((f, i) =>
+          this.tone(t + i * 0.11, 'sine', f, 0.09, 0.9, { attack: 0.05, reverb: 0.5 })
+        );
+      }
+    });
   }
 
-  /**
-   * 6. BODYGUARD: Heavy iron shield metallic ring + deep medieval watch-horn fifth
-   */
   public playShieldClang() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      // Sharp steel impact transient
-      const hit = ctx.createBufferSource();
-      hit.buffer = this.createNoiseBuffer(ctx, 0.14);
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'bandpass';
-      hp.frequency.setValueAtTime(2800, now);
-      hp.Q.setValueAtTime(3.5, now);
-      const hGain = ctx.createGain();
-      hGain.gain.setValueAtTime(0.24, now);
-      hGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-      hit.connect(hp);
-      hp.connect(hGain);
-      this.connectToSfx(ctx, hGain, 0, 0.25);
-      hit.start(now);
-
-      // Pitched-up bronze bell ring gives real metallic resonance
-      this.playSampleBuffer('church-bell', {
-        rate: 1.52,
-        gain: 0.36,
-        duration: 1.2,
-        fadeIn: 0.008,
-        fadeOut: 0.55,
-        filterType: 'highpass',
-        filterFreq: 420,
-        pan: 0.08,
-        extraReverb: 0.35,
-      });
-
-      // Inharmonic iron shield overtones
-      [293.66, 440.0, 658.4, 932.33, 1480.0].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const lp = ctx.createBiquadFilter();
-        const gain = ctx.createGain();
-        osc.type = i < 2 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(3200, now);
-        lp.frequency.exponentialRampToValueAtTime(600, now + 1.0);
-        gain.gain.setValueAtTime(0.14 / (i + 1), now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
-        osc.connect(lp);
-        lp.connect(gain);
-        this.connectToSfx(ctx, gain, (i - 2) * 0.12, 0.3);
-        osc.start(now);
-        osc.stop(now + 1.1);
-      });
-    } catch {
-      // silent
-    }
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      this.mo(t, 310, 0.5);
+      this.tone(t, 'triangle', 920, 0.18, 0.4, { reverb: 0.3 });
+    });
   }
 
-  /**
-   * 7. CUPID: Silky arrow whoosh panning L->R + lush reverberant celestial harp glissando
-   */
   public playCupidHarp() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const whoosh = ctx.createBufferSource();
-      whoosh.buffer = this.createNoiseBuffer(ctx, 0.32);
-      const wFilter = ctx.createBiquadFilter();
-      wFilter.type = 'bandpass';
-      wFilter.frequency.setValueAtTime(520, now);
-      wFilter.frequency.exponentialRampToValueAtTime(2400, now + 0.22);
-      wFilter.Q.setValueAtTime(2.8, now);
-      const wGain = ctx.createGain();
-      wGain.gain.setValueAtTime(0.0001, now);
-      wGain.gain.linearRampToValueAtTime(0.18, now + 0.08);
-      wGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-      whoosh.connect(wFilter);
-      wFilter.connect(wGain);
-      this.connectToSfx(ctx, wGain, -0.35, 0.25);
-      whoosh.start(now);
-
-      this.playSampleBuffer('mystic-chime', {
-        startTime: now + 0.16,
-        rate: 1.32,
-        gain: 0.34,
-        duration: 2.2,
-        fadeIn: 0.12,
-        fadeOut: 0.85,
-        pan: 0.2,
-        extraReverb: 0.45,
-      });
-
-      // Warm plucked harp glissando panning across stereo stage
-      const harpNotes = [293.66, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0];
-      harpNotes.forEach((freq, i) => {
-        const t = now + 0.16 + i * 0.068;
-        const osc = ctx.createOscillator();
-        const lp = ctx.createBiquadFilter();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, t);
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(2600, t);
-        lp.frequency.exponentialRampToValueAtTime(520, t + 1.1);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
-        osc.connect(lp);
-        lp.connect(gain);
-        const pan = -0.55 + (i / (harpNotes.length - 1)) * 1.1;
-        this.connectToSfx(ctx, gain, pan, 0.45);
-        osc.start(t);
-        osc.stop(t + 1.3);
-      });
-    } catch {
-      // silent
-    }
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      this.danBau(t, 587.33, 0.11, 0, 0.9);
+      this.danBau(t + 0.28, 739.99, 0.11, 0, 0.9);
+    });
   }
 
-  /**
-   * 8. DOPPELGANGER: Stereo-mirrored glass reflection + haunted reverse-feel shimmer
-   */
   public playDoppelgangerMirror() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      this.playSampleBuffer('mystic-chime', {
-        rate: 0.82,
-        gain: 0.44,
-        duration: 2.2,
-        fadeIn: 0.45,
-        fadeOut: 0.7,
-        pan: 0,
-        extraReverb: 0.55,
-      });
-
-      const forward = [329.63, 392.0, 493.88, 659.25];
-      const mirror = [659.25, 493.88, 392.0, 329.63];
-      forward.forEach((f, i) => {
-        const t = now + i * 0.095;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.095, t + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
-        osc.connect(gain);
-        this.connectToSfx(ctx, gain, -0.55, 0.5);
-        osc.start(t);
-        osc.stop(t + 0.75);
-      });
-      mirror.forEach((f, i) => {
-        const t = now + 0.36 + i * 0.095;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f * 1.007, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.08, t + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
-        osc.connect(gain);
-        this.connectToSfx(ctx, gain, 0.55, 0.55);
-        osc.start(t);
-        osc.stop(t + 0.9);
-      });
-    } catch {
-      // silent
-    }
+    this.sfx((ctx) => {
+      const t = this.calloutStart(ctx);
+      if (!this.calloutSample('mystic-chime', t, 0.8, 0.8)) {
+        [329.63, 493.88, 493.88, 329.63].forEach((f, i) =>
+          this.tone(t + i * 0.12, 'sine', f, 0.09, 0.7, { attack: 0.02, reverb: 0.5 })
+        );
+      }
+    });
   }
 
-  /**
-   * 9. ELDER: Deep resonant ancient bronze temple bell toll + low beating harmonics
-   */
   public playElderGong() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      this.playSampleBuffer('church-bell', {
-        rate: 0.76,
-        gain: 0.82,
-        fadeIn: 0.015,
-        fadeOut: 0.85,
-        filterType: 'lowpass',
-        filterFreq: 2600,
-        pan: 0,
-        extraReverb: 0.55,
-      });
-
-      // Deep bronze temple fundamental + beating fifth
-      [73.42, 110.0, 146.83, 221.2].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = i === 0 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(0.14 / (i + 1), now + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.7);
-        osc.connect(gain);
-        this.connectToSfx(ctx, gain, 0, 0.4);
-        osc.start(now);
-        osc.stop(now + 2.75);
-      });
-    } catch {
-      // silent
-    }
+    this.sfx((ctx) => this.chuong(this.calloutStart(ctx), 147, 0.12, 1.2));
   }
 
   /**
@@ -2534,6 +2147,7 @@ class SoundEngine {
       this.playSampleBuffer('wolf-howl', {
         startTime: now + 0.35,
         rate: 0.72,
+        jitter: false,
         gain: 0.32,
         duration: 1.5,
         fadeIn: 0.2,
@@ -2664,7 +2278,8 @@ class SoundEngine {
     isSprint: boolean = false,
     isLanding: boolean = false
   ): void {
-    if (!this.canPlaySfx()) return;
+    // Night director can walk actors on their own screen only: footsteps would give them away.
+    if (this.nightQuiet || !this.canPlaySfx()) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -3315,13 +2930,19 @@ class SoundEngine {
    * Distinct atmospheric 3D spatial foley for all 8 NightSkillCutsceneKind events.
    */
   public playSkillCutsceneSfx(kind: NightSkillCutsceneKind, pos?: SpatialVec3): void {
-    if (!this.canPlaySfx()) return;
+    if (!this.canPlaySfx() || (this.nightQuiet && !this.ghostViewer)) return;
+    this.initCtx();
+    this.withGain(0.35, () => this.renderSkillCutsceneSfx(kind, pos));
+  }
+
+  private renderSkillCutsceneSfx(kind: NightSkillCutsceneKind, pos?: SpatialVec3): void {
     if (kind === 'hunter_shot') {
       this.playShotgunCock(pos);
+      this.playGunshot(pos);
       return;
     }
 
-    const ctx = this.initCtx();
+    const ctx = this.ctx;
     if (!ctx) return;
 
     try {
@@ -3469,17 +3090,7 @@ class SoundEngine {
           this.connectToSfx(ctx, cGain, 0, 0.28, pos);
           clang.start(now);
 
-          this.playSampleBuffer('church-bell', {
-            rate: 1.48,
-            gain: 0.42,
-            duration: 1.2,
-            fadeIn: 0.006,
-            fadeOut: 0.55,
-            filterType: 'highpass',
-            filterFreq: 450,
-            pos,
-            extraReverb: 0.38,
-          });
+          this.mo(now, 310, 0.25, pos);
 
           // Resonant protective barrier hum (D3 + A3 + D4)
           [146.83, 220.0, 293.66].forEach((freq, i) => {
@@ -3655,226 +3266,143 @@ class SoundEngine {
     }
   }
 
+  // =========================================================================
+  // MATCH EVENTS - one public event, one function, same parameters on every machine
+  // =========================================================================
+
   /**
-   * Ethereal stereo-panned ghost wind wail drifting left-to-right in Dark Forest reverb
+   * The one place that decides night silence. With other people in the room (online, GM) personal actions
+   * are silent so nobody can be heard acting; Solo has nobody to leak to. Online ghosts still hear skill scenes.
    */
-  public playGhostWail() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const panner = this.createPanner(ctx, -0.75);
-      if ('pan' in panner && (panner as StereoPannerNode).pan) {
-        (panner as StereoPannerNode).pan.linearRampToValueAtTime(0.75, now + 2.1);
-      }
-      const outBus = this.sfxBus || this.masterGain || ctx.destination;
-      panner.connect(outBus);
-      if (this.reverbNode) {
-        const wet = ctx.createGain();
-        wet.gain.setValueAtTime(0.68, now);
-        panner.connect(wet);
-        wet.connect(this.reverbNode);
-      }
-
-      // Eerie breathy wind formant
-      const breath = ctx.createBufferSource();
-      breath.buffer = this.createNoiseBuffer(ctx, 2.2);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(340, now);
-      bp.frequency.exponentialRampToValueAtTime(880, now + 0.8);
-      bp.frequency.exponentialRampToValueAtTime(260, now + 2.1);
-      bp.Q.setValueAtTime(5.2, now);
-      const bGain = ctx.createGain();
-      bGain.gain.setValueAtTime(0.0001, now);
-      bGain.gain.linearRampToValueAtTime(0.14, now + 0.5);
-      bGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.15);
-      breath.connect(bp);
-      bp.connect(bGain);
-      bGain.connect(panner);
-      breath.start(now);
-
-      // Dual haunting ghostly voices with vibrato
-      [1, 1.008].forEach((detuneRatio, idx) => {
-        const osc = ctx.createOscillator();
-        const lfo = ctx.createOscillator();
-        const lfoGain = ctx.createGain();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(392 * detuneRatio, now);
-        osc.frequency.exponentialRampToValueAtTime(587.33 * detuneRatio, now + 0.72);
-        osc.frequency.exponentialRampToValueAtTime(311.13 * detuneRatio, now + 2.0);
-        lfo.frequency.setValueAtTime(4.8 + idx * 0.4, now);
-        lfoGain.gain.setValueAtTime(6.5, now);
-        lfo.connect(lfoGain);
-        lfoGain.connect(osc.frequency);
-
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.065, now + 0.45);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
-        osc.connect(g);
-        g.connect(panner);
-        osc.start(now);
-        lfo.start(now);
-        osc.stop(now + 2.15);
-        lfo.stop(now + 2.15);
-      });
-    } catch {
-      // silent
-    }
+  public setNight(isNight: boolean, { solo = false, ghost = false } = {}): void {
+    this.nightQuiet = isNight && !solo;
+    this.ghostViewer = ghost;
   }
 
-  /**
-   * Night Falls: Real resonant bronze church bell toll + minor-3rd hum tail
-   */
+  private phaseMo(t: number): void {
+    this.mo(t, 620, 0.42);
+    this.mo(t + 0.24, 620, 0.42);
+    this.mo(t + 0.4, 540, 0.42);
+  }
+
+  public playPhaseMo() {
+    this.sfx((_ctx, now) => this.phaseMo(now));
+  }
+
   public playNightBell() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const playedReal = this.playSampleBuffer('church-bell', {
-        rate: 0.92,
-        gain: 0.78,
-        fadeIn: 0.015,
-        fadeOut: 0.75,
-        pan: 0,
-        extraReverb: 0.5,
+    this.sfx((_ctx, now) => {
+      // A rematch reaches this from two code paths in the same tick.
+      if (now - this.lastNightBellAt < 1 && now >= this.lastNightBellAt) return;
+      this.lastNightBellAt = now;
+      this.calloutNotBefore = now + 1.6;
+      this.phaseMo(now);
+      this.trong(now + 0.7, 0.85, 0.4);
+      const howled = this.playSampleBuffer('wolf-howl', {
+        startTime: now + 2.1,
+        rate: 0.9,
+        jitter: false,
+        gain: 0.2,
+        duration: 3.0,
+        fadeIn: 0.3,
+        fadeOut: 1.1,
+        filterType: 'lowpass',
+        filterFreq: 1100,
+        pan: -0.35,
+        extraReverb: 0.7,
       });
-
-      // Subtle dark minor-3rd bell hum tail (full bronze partial stack if sample not cached yet)
-      const partials = playedReal
-        ? [110.0, 261.63] // A2 hum + C4 minor-3rd haunting ghost partial
-        : [110.0, 220.0, 261.63, 329.63, 440.0, 659.25];
-      partials.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        const amp = playedReal ? 0.055 / (idx + 1) : 0.14 / (idx + 1);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(amp, now + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
-        osc.connect(gain);
-        this.connectToSfx(ctx, gain, 0, 0.45);
-        osc.start(now);
-        osc.stop(now + 2.85);
-      });
-    } catch {
-      // silent
-    }
+      if (!howled) this.tone(now + 2.1, 'sawtooth', 210, 0.05, 2.6, { to: 392, glide: 0.7, attack: 0.5, reverb: 0.7 });
+    });
   }
 
-  /**
-   * Dawn Breaks: Warm morning resonance + uplifting Dorian bronze chime
-   */
+  /** Fired on every machine when the server (or Solo GM) moves to the next night step. */
+  public playNightStepEnd() {
+    this.sfx((_ctx, now) => {
+      this.calloutNotBefore = now + 0.2;
+      this.mo(now, 480, 0.38);
+    });
+  }
+
+  /** Dawn: đàn bầu phrase. */
   public playDayGong() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
+    this.sfx((_ctx, now) => {
+      this.phaseMo(now);
+      this.danBau(now, 440, 0.2);
+      this.danBau(now + 0.42, 587.33, 0.2);
+      this.danBau(now + 0.8, 659.25, 0.2, -200);
+      this.danBau(now + 1.7, 440, 0.2);
+    });
+  }
 
-    try {
-      const now = ctx.currentTime;
-      this.playSampleBuffer('mystic-chime', {
-        rate: 1.14,
-        gain: 0.46,
-        duration: 2.2,
-        fadeIn: 0.04,
-        fadeOut: 0.85,
-        pan: -0.1,
-        extraReverb: 0.35,
-      });
+  public playVoteDrum() {
+    this.sfx((_ctx, now) => {
+      this.phaseMo(now);
+      [0, 0.42, 0.72, 0.94, 1.1].forEach((off, i) =>
+        this.trong(now + off, 1, 0.55 * [0.7, 0.75, 0.85, 0.95, 1][i])
+      );
+    });
+  }
 
-      [293.66, 440.0, 587.33, 739.99].forEach((f, idx) => {
-        const t = now + idx * 0.085;
-        const osc = ctx.createOscillator();
-        const lp = ctx.createBiquadFilter();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f, t);
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(2200, t);
-        lp.frequency.exponentialRampToValueAtTime(620, t + 1.6);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.11 / (idx * 0.35 + 1), t + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.85);
-        osc.connect(lp);
-        lp.connect(gain);
-        this.connectToSfx(ctx, gain, (idx - 1.5) * 0.18, 0.35);
-        osc.start(t);
-        osc.stop(t + 1.9);
-      });
-    } catch {
-      // silent
-    }
+  public playLastSeconds(second: number) {
+    if (second < 1 || second > 5) return;
+    this.sfx((_ctx, now) => {
+      this.trong(now, 1 + 0.03 * (5 - second), [0.55, 0.41, 0.33, 0.28, 0.25][second - 1]);
+      if (second === 1) this.mo(now + 0.5, 540, 0.3);
+    });
   }
 
   /**
-   * Day Voting / Dusk Verdict: Real wooden gavel knock + tight court-table resonance
+   * Countdown driven by the authoritative deadline. `key` identifies that deadline (match, phase, round, endsAt)
+   * so a reconnect cannot strike twice. Late or hidden-tab seconds are dropped, never replayed.
    */
+  public tickLastSeconds(key: string, msLeft: number): void {
+    const second = Math.ceil(msLeft / 1000);
+    if (second < 1 || second > 5 || second * 1000 - msLeft > 400) return;
+    const id = `${key}:${second}`;
+    if (this.firedSeconds.has(id)) return;
+    this.firedSeconds.add(id);
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.playLastSeconds(second);
+  }
+
+  /** Vote result / dusk verdict. */
   public playGavel() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const playedReal = this.playSampleBuffer('wood-gavel', {
-        gain: 0.92,
-        fadeIn: 0.004,
-        fadeOut: 0.14,
-        pan: 0,
-        extraReverb: 0.25,
-      });
-
-      // Authoritative sub-wood table body
-      const thump = ctx.createOscillator();
-      const tGain = ctx.createGain();
-      thump.type = 'sine';
-      thump.frequency.setValueAtTime(115, now);
-      thump.frequency.exponentialRampToValueAtTime(42, now + 0.13);
-      tGain.gain.setValueAtTime(playedReal ? 0.18 : 0.28, now);
-      tGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-      thump.connect(tGain);
-      this.connectToSfx(ctx, tGain, 0, 0.15);
-      thump.start(now);
-      thump.stop(now + 0.18);
-
-      if (!playedReal) {
-        const knock = ctx.createBufferSource();
-        knock.buffer = this.createNoiseBuffer(ctx, 0.12);
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(680, now);
-        bp.Q.setValueAtTime(4.2, now);
-        const kGain = ctx.createGain();
-        kGain.gain.setValueAtTime(0.32, now);
-        kGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
-        knock.connect(bp);
-        bp.connect(kGain);
-        this.connectToSfx(ctx, kGain, 0, 0.2);
-        knock.start(now);
-      }
-    } catch {
-      // silent
-    }
+    this.sfx((_ctx, now) => {
+      this.trong(now, 0.92, 0.5);
+      this.mo(now + 0.28, 540, 0.3);
+    });
   }
 
-  /**
-   * UI & Role Card Flip: Crisp real parchment page flick (replaces harsh 800Hz sine beep!)
-   */
-  public playCardFlip() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
+  /** Daytime seal: `level` .5 for my own vote, .12 for somebody else's public vote (rate limited). */
+  public playSealStamp(level = 0.5) {
+    if (this.nightQuiet) return;
+    this.sfx((_ctx, now) => {
+      if (level < 0.5) {
+        if (now - this.lastOtherSealAt < 0.25 && now >= this.lastOtherSealAt) return;
+        this.lastOtherSealAt = now;
+      }
+      this.trien(now, level);
+    });
+  }
 
-    try {
-      const now = ctx.currentTime;
-      const playedReal = this.playSampleBuffer('card-flip', {
-        gain: 0.92,
+  /** Light tap for every button (historical name: ~90 call sites). Real card flips use playCardReveal. */
+  public playCardFlip() {
+    if (this.nightQuiet) return;
+    this.sfx((_ctx, now) => {
+      if (now - this.lastTapAt < 0.04 && now > this.lastTapAt) return;
+      this.lastTapAt = now;
+      this.tone(now, 'triangle', 740, 0.22, 0.045, { to: 610, glide: 0.028 });
+      this.noise(now, 0.012, 'bandpass', 3200, 2, 0.09);
+    });
+  }
+
+  /** A role card actually changing face. */
+  public playCardReveal() {
+    if (this.nightQuiet) return;
+    this.sfx((_ctx, now) => {
+      const played = this.playSampleBuffer('card-flip', {
+        gain: 0.72,
+        jitter: false,
+        pan: 0,
         offset: 0.06,
         duration: 0.38,
         fadeIn: 0.006,
@@ -3884,144 +3412,90 @@ class SoundEngine {
         filterQ: 0.7,
         extraReverb: 0.08,
       });
+      if (!played) this.noise(now, 0.12, 'bandpass', 1800, 1.6, 0.14, 0.08);
+      this.mo(now + 0.3, 760, 0.1);
+    });
+  }
 
-      if (!playedReal) {
-        // Tactile filtered parchment brush fallback (zero robotic sine beep)
-        const rustle = ctx.createBufferSource();
-        rustle.buffer = this.createNoiseBuffer(ctx, 0.12);
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(1100, now);
-        bp.frequency.exponentialRampToValueAtTime(2400, now + 0.08);
-        bp.Q.setValueAtTime(1.6, now);
-        const rGain = ctx.createGain();
-        rGain.gain.setValueAtTime(0.0001, now);
-        rGain.gain.linearRampToValueAtTime(0.14, now + 0.015);
-        rGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
-        rustle.connect(bp);
-        bp.connect(rGain);
-        this.connectToSfx(ctx, rGain, Math.random() * 0.2 - 0.1, 0.08);
-        rustle.start(now);
+  public playDeath(delaySec = 0) {
+    this.sfx((_ctx, now) => {
+      const t = now + delaySec;
+      this.trong(t, 0.8, 0.44);
+      this.chuong(t + 0.25, 196, 0.16);
+      this.mo(t + 1.0, 460, 0.22);
+      this.mo(t + 1.7, 460, 0.16);
+      this.mo(t + 2.4, 460, 0.1);
+    });
+  }
+
+  /** Flute-like wail drifting left to right. Only call once the death is public. */
+  public playGhostWail(delaySec = 0) {
+    this.sfx((ctx, now) => {
+      const t = now + delaySec;
+      const panner = this.createPanner(ctx, 0);
+      const stereo = (panner as StereoPannerNode).pan;
+      if (stereo) {
+        stereo.setValueAtTime(-0.4, t);
+        stereo.linearRampToValueAtTime(0.4, t + 2.2);
       }
-    } catch {
-      // silent
-    }
-  }
-
-  /**
-   * Elimination / Death: Deep mournful funeral bell toll + dark minor choir chord in cathedral reverb
-   */
-  public playDeath() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      this.playSampleBuffer('church-bell', {
-        rate: 0.7,
-        gain: 0.62,
-        duration: 2.8,
-        fadeIn: 0.02,
-        fadeOut: 0.9,
-        filterType: 'lowpass',
-        filterFreq: 1650,
-        pan: 0,
-        extraReverb: 0.6,
-      });
-
-      // Mournful D-minor funeral choir/cello descent (F3, D3, C3, A2)
-      [174.61, 146.83, 130.81, 110.0].forEach((f, i) => {
-        const t = now + i * 0.18;
+      this.connectToSfx(ctx, panner, 0, 0.6);
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      lfo.frequency.setValueAtTime(4.6, t);
+      depth.gain.setValueAtTime(18, t);
+      lfo.connect(depth);
+      [1, 3].forEach((mult) => {
         const osc = ctx.createOscillator();
-        const detuned = ctx.createOscillator();
-        const lp = ctx.createBiquadFilter();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        detuned.type = 'triangle';
-        osc.frequency.setValueAtTime(f, t);
-        detuned.frequency.setValueAtTime(f * 1.005, t);
-
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(620, t);
-        lp.frequency.exponentialRampToValueAtTime(240, t + 1.8);
-
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.075, t + 0.22);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
-
-        osc.connect(lp);
-        detuned.connect(lp);
-        lp.connect(gain);
-        this.connectToSfx(ctx, gain, (i - 1.5) * 0.22, 0.55);
+        const env = ctx.createGain();
+        osc.frequency.setValueAtTime(587.33 * mult, t);
+        osc.frequency.exponentialRampToValueAtTime(523.25 * mult, t + 1.4);
+        if (osc.detune) depth.connect(osc.detune);
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(mult === 1 ? 0.14 : 0.0084, t + 0.35);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+        osc.connect(env);
+        env.connect(panner);
         osc.start(t);
-        detuned.start(t);
-        osc.stop(t + 2.15);
-        detuned.stop(t + 2.15);
+        osc.stop(t + 2.24);
       });
-    } catch {
-      // silent
-    }
+      const breath = ctx.createBufferSource();
+      breath.buffer = this.createNoiseBuffer(ctx, 2.2);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(8, t);
+      bp.frequency.setValueAtTime(900, t);
+      bp.frequency.exponentialRampToValueAtTime(1300, t + 2.2);
+      const air = ctx.createGain();
+      air.gain.setValueAtTime(0.0001, t);
+      air.gain.linearRampToValueAtTime(0.1, t + 0.4);
+      air.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      breath.connect(bp);
+      bp.connect(air);
+      air.connect(panner);
+      breath.start(t);
+      lfo.start(t);
+      lfo.stop(t + 2.24);
+    });
   }
 
-  /**
-   * Victory: Majestic warm medieval horn fifth + triumphant harp/chime fanfare
-   */
   public playVictory() {
-    if (!this.canPlaySfx()) return;
-    const ctx = this.initCtx();
-    if (!ctx) return;
+    this.sfx((_ctx, now) => {
+      [0, 0.22, 0.44].forEach((off) => this.trong(now + off, 1, 0.42));
+      [293.66, 369.99, 440, 493.88, 587.33, 739.99].forEach((f, i) =>
+        this.tone(now + 0.55 + i * 0.11, 'triangle', f, 0.11, 1.4, { attack: 0.02, reverb: 0.45 })
+      );
+      this.chuong(now + 1.25, 293.66, 0.1);
+    });
+  }
 
-    try {
-      const now = ctx.currentTime;
-      this.playSampleBuffer('mystic-chime', {
-        startTime: now + 0.22,
-        rate: 1.24,
-        gain: 0.56,
-        duration: 2.6,
-        fadeIn: 0.08,
-        fadeOut: 0.9,
-        pan: 0,
-        extraReverb: 0.45,
-      });
-
-      // Warm brass/horn open fifth pad (D3 + A3)
-      [146.83, 220.0].forEach((f, idx) => {
-        const osc = ctx.createOscillator();
-        const lp = ctx.createBiquadFilter();
-        const g = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(f, now);
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(740, now);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.075, now + 0.15);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
-        osc.connect(lp);
-        lp.connect(g);
-        this.connectToSfx(ctx, g, idx === 0 ? -0.25 : 0.25, 0.4);
-        osc.start(now);
-        osc.stop(now + 2.15);
-      });
-
-      // Triumphant D-major harp fanfare
-      [293.66, 369.99, 440.0, 587.33, 739.99, 880.0].forEach((f, i) => {
-        const t = now + i * 0.095;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.12, t + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.75);
-        osc.connect(gain);
-        this.connectToSfx(ctx, gain, -0.4 + i * 0.16, 0.45);
-        osc.start(t);
-        osc.stop(t + 1.8);
-      });
-    } catch {
-      // silent
-    }
+  public playDefeat() {
+    this.sfx((_ctx, now) => {
+      this.danBau(now, 587.33, 0.18);
+      this.danBau(now + 0.55, 440, 0.18);
+      this.danBau(now + 1.1, 349.23, 0.18, -100);
+      this.danBau(now + 1.65, 293.66, 0.18);
+      this.trong(now + 2.3, 0.8, 0.28);
+    });
   }
 
   public playGMAnnouncement(
@@ -4034,28 +3508,19 @@ class SoundEngine {
 
     if (kind === 'dawn') {
       this.playDayGong();
-      if (hasDeaths && typeof window !== 'undefined') {
-        window.setTimeout(() => {
-          this.playDeath();
-        }, 320);
-      }
+      if (hasDeaths) this.playDeath(3.8);
     } else {
       this.playGavel();
-      if (hasDeaths && typeof window !== 'undefined') {
-        window.setTimeout(() => {
-          this.playDeath();
-        }, 220);
-      }
+      if (hasDeaths) this.playDeath(1.3);
     }
 
     if (spokenText && typeof window !== 'undefined') {
-      window.setTimeout(() => {
-        this.speakLocalized(spokenText, lang, {
-          pitch: kind === 'dawn' ? 0.96 : 0.88,
-          rate: 0.98,
-          volume: 0.9,
-        });
-      }, 380);
+      this.speakLocalized(spokenText, lang, {
+        pitch: kind === 'dawn' ? 0.96 : 0.88,
+        rate: 0.98,
+        volume: 0.9,
+        delayMs: 320,
+      });
     }
   }
 }
