@@ -12,7 +12,6 @@ import { RoleEmblem } from './icons/RoleEmblems';
 import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
 import { DrawerTabs } from './RoleListModal';
-import { shortRoleName } from './RoleRevealRoster';
 
 interface AgrouNotebookDrawerProps {
   isOpen: boolean;
@@ -240,7 +239,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                             data-testid={`notebook-guess-${p.id}-${id}`}
                             aria-pressed={guess === id}
                             aria-label={ROLES[id].name[lang]}
-                            title={shortRoleName(ROLES[id].name[lang])}
+                            title={ROLES[id].name[lang]}
                             onClick={() => onUpdatePlayerNote(p.id, { guessedRole: guess === id ? 'unknown' : id })}
                             className={`${CELL} ${guess === id ? 'border-accent bg-surface-2' : 'border-edge'}`}
                           >
@@ -248,7 +247,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                           </button>
                         ))}
                       </div>
-                      {guess && <p className="text-caption font-bold">{shortRoleName(ROLES[guess].name[lang])}</p>}
+                      {guess && <p className="text-caption font-bold">{ROLES[guess].name[lang]}</p>}
                       <input
                         type="text"
                         value={entry.memo}

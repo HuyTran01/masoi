@@ -3,7 +3,6 @@ import { Language, NightDeathCinematicState } from '../types/game';
 import { ROLES } from '../game/roles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button } from './ui/Button';
-import { shortRoleName } from './RoleRevealRoster';
 
 interface NightDeathCinematicOverlayProps {
   cinematic: NightDeathCinematicState;
@@ -67,7 +66,7 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
           {!isWolfKillFilm && cinematic.revealKiller && (cinematic.killerName || cinematic.linkedLoverName) && (
             <p data-testid="ghost-death-cause-reveal" className="text-[0.875rem] font-bold text-accent">
               {cinematic.killerName && cinematic.causeType !== 'cupid_lover'
-                ? `${t.by}: ${cinematic.killerName}${killerRole ? ` · ${shortRoleName(killerRole.name[lang] || killerRole.name.vi)}` : ''}`
+                ? `${t.by}: ${cinematic.killerName}${killerRole ? ` · ${killerRole.name[lang] || killerRole.name.vi}` : ''}`
                 : `${t.lover}: ${cinematic.linkedLoverName}`}
             </p>
           )}

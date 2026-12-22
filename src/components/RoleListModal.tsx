@@ -3,6 +3,7 @@ import { ROLES } from '../game/roles';
 import type { Language, RoleId } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleEmblem } from './icons/RoleEmblems';
+import { FactionSeal } from './art/FactionSeal';
 import { Sheet } from './ui/Sheet';
 
 /** "Notebook | Roles": one drawer, two tabs, so the two HUD buttons open the same place. */
@@ -97,7 +98,10 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, ali
           if (rows.length === 0) return null;
           return (
             <section key={f.key} className="mb-3" data-testid={`role-list-${f.key}`}>
-              <h3 className={`text-caption font-bold font-body border-b-2 pb-0.5 mb-1.5 ${f.tone}`}>{t[f.label]}</h3>
+              <h3 className={`flex items-center gap-1.5 text-caption font-bold font-body border-b-2 pb-0.5 mb-1.5 ${f.tone}`}>
+                <FactionSeal faction={f.key} size={22} />
+                {t[f.label]}
+              </h3>
               <ul className="space-y-2">
                 {rows.map((id) => {
                   const r = ROLES[id];

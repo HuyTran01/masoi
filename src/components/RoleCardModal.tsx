@@ -6,7 +6,7 @@ import { sound } from '../utils/sound';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { CardBack } from './art/CardBack';
 import { RoleArt } from './art/RoleArt';
-import { shortRoleName } from './RoleRevealRoster';
+import { FactionSeal } from './art/FactionSeal';
 import { Button } from './ui/Button';
 
 interface RoleCardModalProps {
@@ -91,6 +91,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const t = TEXT[lang] || TEXT.en;
   const role = ROLES[roleId];
+  const [, name, gloss] = /^(.*?)(\s*\(.*\))?$/.exec(role.name[lang] || role.name.vi)!;
 
   let isFirstVisit = false;
   try {
@@ -155,13 +156,15 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
               <RoleArt role={roleId} className="block w-full aspect-[300/380] shrink-0" />
               <span className="flex-1 min-h-0 flex flex-col justify-center px-2.5 border-t-4 border-ink text-left">
                 <span className="flex items-baseline justify-between gap-1.5 flex-wrap">
-                  <span className="font-title text-[1.375rem] leading-[1.15] [@media(max-height:500px)]:text-[1.125rem]">
-                    {shortRoleName(role.name[lang] || role.name.vi)}
-                  </span>
-                  <span className={`text-caption font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
+                  <span className="font-title text-[1.375rem] leading-[1.15] [@media(max-height:500px)]:text-[1.125rem]">{name}</span>
+                  <span className={`inline-flex items-center gap-1 text-caption font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
+                    {/* The seal sits in the caption: on the picture it covered figures. */}
+                    <FactionSeal faction={role.faction} size={18} />
                     {t.factions[role.faction]}
                   </span>
                 </span>
+                {/* "Bán Sói (Kẻ Bị Nguyền)": the gloss takes its own line instead of being cut. */}
+                {gloss && <span className="block text-caption font-bold leading-[1.2]">{gloss}</span>}
                 <span className="block mt-0.5 text-[0.875rem] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
               </span>
             </span>

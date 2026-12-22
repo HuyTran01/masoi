@@ -1,8 +1,9 @@
 import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
-import { RoleRevealRoster, shortRoleName } from './RoleRevealRoster';
+import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
+import { FactionSeal } from './art/FactionSeal';
 import { ROLES } from '../game/roles';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
 import { getPersonalGameOverResult } from '../game/rules';
@@ -136,7 +137,10 @@ export function GameOverModal({
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
               {/* Says whose picture this is: it is the winning side, not the viewer's role. */}
-              <figcaption className="mt-0.5 text-center text-[12px] font-bold text-fg-muted">{tx.side[winner]}</figcaption>
+              <figcaption className="mt-0.5 flex items-center justify-center gap-1 text-[12px] font-bold text-fg-muted">
+                {art && <FactionSeal faction={ROLES[art].faction} size={18} />}
+                {tx.side[winner]}
+              </figcaption>
             </figure>
             <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-1">
               <div className="flex items-center gap-3">
@@ -152,7 +156,7 @@ export function GameOverModal({
               {/* The viewer's own result comes first, then which side won and why. */}
               <p data-testid="gameover-personal-result" className="text-[1.0625rem] font-bold leading-snug">
                 {personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '').replace(/([^!.])$/, '$1.')}{' '}
-                {tx.youAre(shortRoleName(myRole.name[lang] || myRole.name.vi).replace(/ /g, '\u00a0'))}
+                {tx.youAre((myRole.name[lang] || myRole.name.vi).replace(/ (?!\()/g, '\u00a0'))}
               </p>
               <h3 className="font-title text-name sm:text-title leading-[1.15] text-accent [@media(max-height:500px)]:!text-name">{tx.title[winner]}</h3>
               <p className="hidden sm:block [@media(max-height:500px)]:!hidden text-caption text-fg-muted text-balance">{reason}</p>
@@ -183,7 +187,7 @@ export function GameOverModal({
           </div>
         </div>
 
-        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-1.5 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
+        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-2 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
           {waitingHost ? (
             <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted">
               {t.waitingHostRematch.replace(/^⏳\s*/, '')}
