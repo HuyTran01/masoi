@@ -99,7 +99,7 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
         }}
         className="ui-panel ui-sheet pointer-events-auto flex flex-col w-full max-h-[88dvh] [@media(max-height:500px)]:max-h-dvh animate-sheet-up sm:w-[26rem] sm:[@media(max-height:500px)]:w-[clamp(20rem,100vw-484px,26rem)] sm:max-h-dvh sm:h-full sm:animate-sheet-left"
       >
-        <header className="shrink-0 flex items-center gap-2 mx-1 px-2 pb-1 border-b-4 border-double border-accent/70 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0px,env(safe-area-inset-right))]">
+        <header className="shrink-0 flex items-center gap-2 mx-1 px-2 pb-1 border-b-4 border-double border-accent/70 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))]">
           {motif && (
             <span aria-hidden className="shrink-0 w-11 h-11 grid place-items-center rounded-cut bg-bg border-2 border-ink outline outline-1 -outline-offset-4 outline-accent/70 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9 [&>svg]:w-8 [&>svg]:h-8 [@media(max-height:500px)]:[&>svg]:w-6 [@media(max-height:500px)]:[&>svg]:h-6">
               {motif}
