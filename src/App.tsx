@@ -47,6 +47,7 @@ import {
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
+import { ReturnToSeatButton } from './components/hud/ReturnToSeatButton';
 import { RoomNotices } from './components/hud/RoomNotices';
 import { BottomSeatDock } from './components/BottomSeatDock';
 import { ChatDrawerModal } from './components/ChatDrawerModal';
@@ -7542,17 +7543,10 @@ export default function App() {
             me.isAlive &&
             !isNightBlindfolded &&
             !nightDeathCinematic && (
-              <div className="mx-auto mb-2 pointer-events-auto hidden lg:flex justify-center">
-                <button
-                  type="button"
-                  data-testid="return-to-seat-btn"
-                  onClick={handleReturnToSeat}
-                  className="px-4 py-2 rounded-2xl bg-[#382313]/95 hover:bg-[#b84b10] border-2 border-[#f5b82e] text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-2xl transition-all active:scale-95 cursor-pointer"
-                >
-                  <span>🪑</span>
-                  <span>{t.sitBackBtn}</span>
-                </button>
-              </div>
+              <ReturnToSeatButton
+                t={t}
+                handleReturnToSeat={handleReturnToSeat}
+              />
             )}
 
           {/* MOBILE & TOUCH 360° FOOTBALL-STYLE ANALOG THUMBSTICK (Hidden on lg desktop) */}
