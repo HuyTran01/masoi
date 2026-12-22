@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore, useLayoutEffect } from 'react';
 import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
@@ -62,6 +62,8 @@ import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOver
 import { VICTORY_CONFETTI } from './components/RoleRevealRoster';
 import { FriendsModal } from './components/FriendsModal';
 import { realtimeClient } from './utils/realtimeClient';
+import { EMPTY_SEAT, seatLobby } from './components/village3d/characters/lobbySeat';
+import type { RealtimeRoomState } from './server/realtimeRooms';
 import { useOnlineVoice } from './utils/useOnlineVoice';
 import type {
   RealtimeChatMessage,
@@ -6498,10 +6500,34 @@ export default function App() {
     const hidden = (p: Player) => p.id !== self.id && isPackRole(p.roleId) && (isNew(self) || isNew(p));
     return players.some(hidden) ? players.map((p) => (hidden(p) ? { ...p, roleId: 'villager' as RoleId } : p)) : players;
   }, [players, currentUser.id, gameMode, phase, round]);
-  const scenePlayers = useMemo(
-    () => (shellState === 'title' ? uiPlayers.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : uiPlayers),
-    [shellState, uiPlayers]
-  );
+  // Waiting room: the scene behind the panel seats the real room members; free chairs stay empty.
+  const [lobbyRoom, setLobbyRoom] = useState<RealtimeRoomState | null>(null);
+  const lobbySeatsRef = useRef<Array<string | null>>([]);
+  useEffect(() => realtimeClient.subscribe((evt) => { if ('room' in evt && evt.room && 'participants' in evt.room) setLobbyRoom(evt.room); }), []);
+  const scenePlayers = useMemo(() => {
+    const room = shellState === 'title' && lobbyModalState.isOpen && lobbyRoomCode === lobbyRoom?.code ? lobbyRoom : null;
+    if (room) {
+      lobbySeatsRef.current = seatLobby(lobbySeatsRef.current, room.participants.map((p) => p.id), room.villageSize);
+      return lobbySeatsRef.current.map((id, i): Player => {
+        const p = room.participants.find((m) => m.id === id);
+        return { id: p?.id ?? `${EMPTY_SEAT}${i}`, name: p?.name ?? '', avatar: p?.avatar ?? '', hat: p?.hat as Player['hat'], cloakColor: p?.cloakColor, roleId: 'villager', isAlive: true };
+      });
+    }
+    lobbySeatsRef.current = [];
+    return shellState === 'title' ? uiPlayers.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : uiPlayers;
+  }, [shellState, uiPlayers, lobbyRoom, lobbyRoomCode, lobbyModalState.isOpen]);
+
+  // Leaving the title, the camera flies into the ring for 900ms before the role card covers it.
+  const [flyingIn, setFlyingIn] = useState(false);
+  const wasTitleRef = useRef(shellState === 'title');
+  useLayoutEffect(() => {
+    const left = wasTitleRef.current && shellState === 'playing';
+    wasTitleRef.current = shellState === 'title';
+    if (!left || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    setFlyingIn(true);
+    const id = window.setTimeout(() => setFlyingIn(false), 900);
+    return () => window.clearTimeout(id);
+  }, [shellState]);
 
   // Dawn/dusk announcement, death film, role card and result screen own the screen: everything behind them is hidden.
   const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic || showMyRoleModal));
@@ -7359,7 +7385,7 @@ export default function App() {
           onClose={() => setShowRoleList(false)}
         />
       )}
-      {showMyRoleModal && (
+      {showMyRoleModal && !flyingIn && (
         <RoleCardModal
           roleId={me.roleId}
           playerName={me.name}

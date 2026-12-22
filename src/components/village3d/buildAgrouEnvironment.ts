@@ -2861,7 +2861,7 @@ export function buildAgrouEnvironment(
       Math.cos(elapsed * 11.1) * 0.08
     );
     fireLight.color.lerpColors(fireWarmLow, fireWarmHigh, THREE.MathUtils.clamp(0.5 + flicker * 2.6, 0, 1));
-    fireLight.intensity = light.fire * Math.min(1.9, Math.pow(ringRadius / 5.65, 1.3)) * (1 + flicker);
+    fireLight.intensity = light.fire * Math.min(1.9, Math.pow(ringRadius / 5.65, 1.3)) * (1 + flicker * (isTitleScreen ? 2 : 1)); // livelier on the title faces
     fireLight.distance = light.fireDist;
     fireLight.decay = 1.45;
     if (fireGlowSprite) {

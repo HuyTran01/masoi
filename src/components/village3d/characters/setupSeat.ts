@@ -2,6 +2,7 @@ import { seatAngle } from '../../../game/fpvCamera';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
 import type { Frame, SeatSlot } from '../scene/types';
+import { isEmptySeat, leaveSeat } from './lobbySeat';
 
 /** Binds a seat to its player, anchors it in the circle and applies blindfold / death-film visibility. Null = empty seat. */
 export function setupSeat(frame: Frame, i: number, seat: AgrouSeatVisual): SeatSlot | null {
@@ -19,6 +20,17 @@ export function setupSeat(frame: Frame, i: number, seat: AgrouSeatVisual): SeatS
   }
 
   const p = activePlayers[i];
+  if (isEmptySeat(p.id)) {
+    const a = seatAngle(i, count);
+    const [x, z] = [Math.cos(a) * radius, Math.sin(a) * radius];
+    seat.seatAnchorGroup.position.set(x, sampleTerrainHeight(x, z, activeBiomeKey), z);
+    seat.seatAnchorGroup.rotation.y = -a - Math.PI / 2;
+    seat.seatAnchorGroup.visible = true;
+    seat.ghostGroup.visible = false;
+    seat.playerId = seat.hitbox.userData.playerId = seat.ghostGroup.userData.playerId = seat.ghostHitbox.userData.playerId = '';
+    leaveSeat(seat, frame.elapsedTotal, frame.reducedMotion);
+    return null;
+  }
   seat.playerId = p.id;
   seat.hitbox.userData.playerId = p.id;
   seat.ghostGroup.userData.playerId = p.id;

@@ -2,6 +2,7 @@
  * "Sân Đình", the default map (art bible 1.6): brick courtyard, curved-roof village temple, banyan,
  * lotus pond, bamboo hedge. Static pieces are merged per material so the whole map is ~25 draw calls.
  */
+import { sound } from '../../utils/sound';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRidgedMountainRingGeometry } from './buildScenicBackdrop';
@@ -582,6 +583,7 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   wolf.visible = false;
   group.add(wolf);
 
+  let howlAt = -1; // next howl on the title screen, every 12-18s
   const update = ({ elapsed, light, isTitleScreen }: { elapsed: number; light: LightState; isTitleScreen: boolean }) => {
     lampCore.emissiveIntensity = light.isDay ? 0 : 1.4;
     lampCore.color.setHex(light.isDay ? 0x6e5a3a : 0xffb04a);
@@ -597,7 +599,19 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     u.uStreak.value = light.moon;
     wolf.visible = isTitleScreen;
     ridge.visible = !isTitleScreen;
-    if (isTitleScreen) wolf.rotation.y = Math.sin(elapsed * 0.18) * 0.1;
+    if (!isTitleScreen) {
+      howlAt = -1;
+      return;
+    }
+    wolf.rotation.y = Math.sin(elapsed * 0.18) * 0.1;
+    if (howlAt < 0) howlAt = elapsed + 4;
+    if (elapsed >= howlAt + 2) howlAt = elapsed + 10 + Math.random() * 6;
+    const t = (elapsed - howlAt) / 2;
+    const lift = t > 0 && t < 1 ? Math.sin(Math.PI * t) ** 0.6 : 0;
+    if (lift && !wolf.userData.howling) sound.playTitleHowl(); // silent until the player has touched the page
+    wolf.userData.howling = lift > 0;
+    wolf.rotation.z = lift * 0.16; // head thrown back
+    wolf.scale.set(1.45, 1.45 * (1 + lift * 0.07), 1.45);
   };
 
   return { group, update };

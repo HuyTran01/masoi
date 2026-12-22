@@ -469,8 +469,21 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     return fpvHeadRoll;
   };
 
-  const apply = ({ st, dt, shake, isDirectLook, targetFov }: Frame, fpvHeadRoll: number) => {
-    if (st.snapCameraImmediate) {
+  // Leaving the title: a 900ms flight into the campfire ring instead of a cut.
+  let wasTitle = false;
+  let flight: { t: number; pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+
+  const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion }: Frame, fpvHeadRoll: number) => {
+    if (wasTitle && !st.isTitleScreen && !reducedMotion) flight = { t: 0, pos: camera.position.clone(), look: _currentLookAt.clone() };
+    wasTitle = st.isTitleScreen;
+    if (flight) {
+      st.snapCameraImmediate = false;
+      flight.t = Math.min(1, flight.t + dt / 0.9);
+      const k = flight.t * flight.t * (3 - 2 * flight.t);
+      camera.position.lerpVectors(flight.pos, _targetCamPos, k);
+      _currentLookAt.lerpVectors(flight.look, _targetLookAt, k);
+      if (flight.t === 1) flight = null;
+    } else if (st.snapCameraImmediate) {
       st.snapCameraImmediate = false;
       camera.position.copy(_targetCamPos);
       _currentLookAt.copy(_targetLookAt);
@@ -491,6 +504,21 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       camera.rotateZ(fpvHeadRoll);
     }
     panAboveSheet(st.isUiOverlayOpen, dt);
+    panBesideLobby(st.isTitleScreen, reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
+  };
+
+  // Wide screens: the waiting-room panel covers the left side, so slide the ring into what is left of the view.
+  let side = 0;
+  const panBesideLobby = (title: boolean, ease: number) => {
+    const rect = title ? document.querySelector('[data-testid="room-lobby-modal"] > *')?.getBoundingClientRect() : undefined;
+    const { innerWidth: w, innerHeight: h } = window;
+    const target = rect && rect.width < w * 0.6 && rect.left < w * 0.1 ? rect.right / 2 : 0;
+    if (target === 0 && side === 0) return;
+    side += (target - side) * ease;
+    if (target === 0 && side < 0.5) {
+      side = 0;
+      camera.clearViewOffset();
+    } else camera.setViewOffset(w, h, -side, 0, w, h);
   };
 
   // Phones: the chat sheet covers the lower screen, so pan the view up to keep the ring visible above it.

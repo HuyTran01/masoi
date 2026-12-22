@@ -56,6 +56,30 @@ const haloTexture = () =>
     g.fillRect(0, 0, 512, 512);
   });
 
+/** A thin dark cloud that drifts across the title moon. */
+function cloudTexture() {
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [256, 64];
+  const g = c.getContext('2d')!;
+  for (const [x, y, rx, a] of [[70, 36, 62, 0.9], [128, 30, 80, 1], [190, 38, 58, 0.85], [150, 42, 70, 0.7]]) {
+    g.setTransform(1, 0, 0, 0.32, 0, y);
+    const grad = g.createRadialGradient(x, 0, 0, x, 0, rx);
+    grad.addColorStop(0, `rgba(30,34,58,${a})`);
+    grad.addColorStop(1, 'rgba(30,34,58,0)');
+    g.fillStyle = grad;
+    g.fillRect(x - rx, -rx, rx * 2, rx * 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Maps whose far skyline fills the sky the camera sees: [azimuth, elevation, distance]. Hung nearer than that
+ * backdrop (it reads as night sky), at an azimuth clear of the near scenery; same size on screen.
+ */
+const MOON_SPOT: Record<string, readonly [number, number, number]> = { cau_vang: [20, 6, 65], ha_long: [14, 6, 65] };
+
 export function createMoon(scene: THREE.Scene, low: boolean) {
   const radius = DIST * Math.tan(5.5 * DEG);
   const disc = new THREE.Mesh(
@@ -72,6 +96,21 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
   halo.frustumCulled = disc.frustumCulled = false;
   scene.add(halo, disc);
 
+  // Title only, never on low quality (one draw call).
+  const cloud = low
+    ? null
+    : new THREE.Mesh(
+        new THREE.PlaneGeometry(radius * 4.4, radius * 1.1),
+        new THREE.MeshBasicMaterial({ map: cloudTexture(), fog: false, toneMapped: false, transparent: true, depthWrite: false })
+      );
+  if (cloud) {
+    cloud.renderOrder = -7;
+    cloud.frustumCulled = false;
+    cloud.visible = false;
+    scene.add(cloud);
+  }
+  let drift = 0.3;
+
   const dir = new THREE.Vector3();
   const ndc = new THREE.Vector3();
   let wasNight = false;
@@ -85,12 +124,14 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     rise = Math.min(1, rise + dt / 2.4);
     const e = rise * rise * (3 - 2 * rise);
     const cave = biome === 'son_doong';
-    moonDirection(cave ? 0 : MOON_AZIMUTH, cave ? 34 * DEG : (1 + 5 * e) * DEG, dir);
+    const [az, el, dist] = MOON_SPOT[biome] ?? [MOON_AZIMUTH / DEG, 6, DIST];
+    moonDirection(cave ? 0 : az * DEG, cave ? 34 * DEG : (el - 5 + 5 * e) * DEG, dir);
     if (behind) dir.subVectors(behind, camera.position).normalize();
     const visible = light.moon > 0.01;
     disc.visible = halo.visible = visible;
+    if (cloud && (!visible || !behind)) cloud.visible = false;
     if (!visible) return;
-    disc.position.copy(camera.position).addScaledVector(dir, DIST);
+    disc.position.copy(camera.position).addScaledVector(dir, dist);
     halo.position.copy(disc.position);
     disc.quaternion.copy(camera.quaternion);
     halo.quaternion.copy(camera.quaternion);
@@ -102,8 +143,15 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
       const ry = radius / DIST / Math.tan((cam.fov * DEG) / 2);
       size = Math.max(0.65, Math.min(1.1, (0.95 - p.y) / ry, ((0.96 - Math.abs(p.x)) * cam.aspect) / ry));
     }
-    disc.scale.setScalar(size);
+    disc.scale.setScalar((size * dist) / DIST); // same size on screen whatever the distance
     halo.scale.copy(disc.scale);
+    if (cloud) {
+      cloud.visible = Boolean(behind) && !reducedMotion;
+      drift = (drift + dt / 28) % 1; // one pass every 28s
+      cloud.position.copy(disc.position).add(ndc.set((drift - 0.5) * radius * 6, -radius * 0.2, 0).applyQuaternion(camera.quaternion));
+      cloud.quaternion.copy(camera.quaternion);
+      (cloud.material as THREE.MeshBasicMaterial).opacity = 0.75 * Math.sin(Math.PI * drift);
+    }
     const dm = disc.material as THREE.MeshBasicMaterial;
     const hm = halo.material as THREE.MeshBasicMaterial;
     dm.color.copy(light.moonDisc);
@@ -113,7 +161,7 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
   };
 
   const dispose = () => {
-    for (const m of [disc, halo]) {
+    for (const m of cloud ? [disc, halo, cloud] : [disc, halo]) {
       m.geometry.dispose();
       (m.material as THREE.MeshBasicMaterial).map?.dispose();
       (m.material as THREE.Material).dispose();

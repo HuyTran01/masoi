@@ -17,6 +17,8 @@ import { createLightBlender, resolveLightState } from './village3d/lightState';
 import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
+import { createDawnGlance } from './village3d/characters/dawnGlance';
+import { isEmptySeat, takeSeat } from './village3d/characters/lobbySeat';
 import { createCoverReader, createRingFramer } from './village3d/camera/framing';
 import { createFpvRig } from './village3d/camera/fpvRig';
 import { createInputControls } from './village3d/camera/inputControls';
@@ -170,6 +172,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const input = createInputControls(stateRef, renderer, camera, seats, clickables);
     const cameraRig = createCameraRig(camera, fpv);
     const ringFramer = createRingFramer();
+    const dawnGlance = createDawnGlance();
     const readCover = createCoverReader();
     installVillageDebugHooks(stateRef, camera, seats);
 
@@ -431,7 +434,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         updateGhostSeat(frame, slot, motion, wolf, rig);
         broadcastLocalPose(frame, slot, placed);
         updateSeatRings(frame, slot);
+        takeSeat(seat, elapsedTotal, reducedMotion);
       }
+      dawnGlance(st.phase, activePlayers, isNightBlindfolded || Boolean(activeDeathCinematic), elapsedTotal, seats, reducedMotion);
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
       nightDirector.update({
@@ -500,7 +505,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   if (webglUnavailable) {
     return (
       <Village2DFallback
-        players={players}
+        players={players.filter((p) => !isEmptySeat(p.id))}
         userPlayerId={userPlayerId}
         phase={phase}
         lang={lang}
