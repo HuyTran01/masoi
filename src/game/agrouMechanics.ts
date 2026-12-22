@@ -839,6 +839,7 @@ export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase, roleId?:
  * A mic switched on belongs to one voice channel of one match in one room: the mic is turned off whenever this key
  * changes, so words meant for one audience (wolf pack, ghosts, village) never carry over to another.
  * '' outside a match (pause keeps it); the match part is sticky while the view is briefly missing, e.g. on reconnect.
+ * The result screen is a session of its own: voice stays up (the server puts everyone in 'living'), the mic starts off.
  */
 export function micSessionKey(
   prev: string,
@@ -847,9 +848,9 @@ export function micSessionKey(
   matchId: number | undefined,
   channel: ReturnType<typeof resolveClientVoiceChannel> | 'locked'
 ): string {
-  if (shellState !== 'playing' && shellState !== 'paused') return '';
+  if (shellState !== 'playing' && shellState !== 'paused' && shellState !== 'gameover') return '';
   const match = matchId ?? (prev.startsWith(`${roomId}:`) ? prev.slice(roomId.length + 1).split(':')[0] : '');
-  return `${roomId}:${match}:${channel}`;
+  return `${roomId}:${match}:${channel}${shellState === 'gameover' ? ':result' : ''}`;
 }
 
 /** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */

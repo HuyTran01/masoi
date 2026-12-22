@@ -1979,8 +1979,8 @@ export default function App() {
   }, [micSession]);
 
   const onlineVoice = useOnlineVoice({
-    // An online match keeps running under the pause menu, so voice stays connected.
-    enabled: shellState === 'playing' || shellState === 'paused',
+    // An online match keeps running under the pause menu, and on the result screen people want to talk it over.
+    enabled: shellState === 'playing' || shellState === 'paused' || shellState === 'gameover',
     onlineRoomCode: gameMode === 'online' ? roomId : null,
     userPlayerId: me.id,
     channel: onlineVoiceChannel,

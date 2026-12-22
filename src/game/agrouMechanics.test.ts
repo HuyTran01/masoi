@@ -218,7 +218,12 @@ test('Mic choice does not survive leaving the match, another room or a rematch; 
   assert.notEqual(key(a, 'playing', 'ONL-2', 1), a);
   assert.notEqual(key(a, 'playing', 'ONL-2', undefined), a);
   assert.equal(key(a, 'title', 'ONL-1', 1), '');
-  assert.equal(key(a, 'gameover', 'ONL-1', 1), '');
+  // The result screen keeps voice running, but the mic starts off there, and again at a rematch.
+  const result = key(a, 'gameover', 'ONL-1', 1);
+  assert.notEqual(result, a);
+  assert.notEqual(result, '');
+  assert.equal(key(result, 'gameover', 'ONL-1', undefined), result);
+  assert.notEqual(key(result, 'playing', 'ONL-1', 2), result);
 });
 
 test('Mic choice does not survive a voice channel change, in any direction', () => {
