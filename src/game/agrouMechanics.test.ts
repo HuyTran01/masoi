@@ -221,8 +221,11 @@ test('Mic choice does not survive leaving the match, another room or a rematch; 
 });
 
 test('localizeAutoGuestName flips auto guest prefix across vi/en and preserves custom names', () => {
-  assert.equal(localizeAutoGuestName('Người Chơi #662', 'en'), 'Player #662');
-  assert.equal(localizeAutoGuestName('Player #662', 'vi'), 'Người Chơi #662');
+  assert.equal(localizeAutoGuestName('Khách 662', 'en'), 'Guest 662');
+  assert.equal(localizeAutoGuestName('Guest 662', 'vi'), 'Khách 662');
+  // names stored by older builds
+  assert.equal(localizeAutoGuestName('Người Chơi #662', 'vi'), 'Khách 662');
+  assert.equal(localizeAutoGuestName('Player #662', 'en'), 'Guest 662');
   assert.equal(localizeAutoGuestName('Sói Già', 'en'), 'Sói Già');
 });
 

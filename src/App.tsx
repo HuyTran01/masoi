@@ -64,7 +64,7 @@ const AgrouAvatarLockerModal = React.lazy(() =>
 import { AgrouNotebookDrawer } from './components/AgrouNotebookDrawer';
 import { AgrouEmoteWheel } from './components/AgrouEmoteWheel';
 import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOverlay';
-import { RoleRevealRoster } from './components/RoleRevealRoster';
+import { VICTORY_CONFETTI } from './components/RoleRevealRoster';
 import { FriendsModal } from './components/FriendsModal';
 import { realtimeClient } from './utils/realtimeClient';
 import { useOnlineVoice } from './utils/useOnlineVoice';
@@ -125,6 +125,7 @@ import {
   isVoiceMicLockedAtNight,
   loadAgrouAvatarConfig,
   localizeAutoGuestName,
+  AUTO_GUEST_NAME,
   micSessionKey,
   resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
@@ -363,15 +364,15 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
     const prefix = UI_TEXT[savedLang && UI_TEXT[savedLang] ? savedLang : 'vi'].guestPlayerPrefix;
     let guestName = sessionStorage.getItem('werewolf_guest_name');
     if (!guestName || guestName === 'Thợ Săn Đêm' || /^Thợ Săn #\d+$/.test(guestName)) {
-      guestName = `${prefix} #${randomSuffix()}`;
+      guestName = `${prefix} ${randomSuffix()}`;
       sessionStorage.setItem('werewolf_guest_name', guestName);
     }
-    return { id: uid, defaultName: guestName };
+    return { id: uid, defaultName: localizeAutoGuestName(guestName, savedLang === 'en' ? 'en' : 'vi') };
   } catch {
     const suf = randomSuffix();
     return {
       id: `usr_${Date.now().toString(36)}_${suf}`,
-      defaultName: `${UI_TEXT.vi.guestPlayerPrefix} #${suf}`,
+      defaultName: `${UI_TEXT.vi.guestPlayerPrefix} ${suf}`,
     };
   }
 }
@@ -380,9 +381,6 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
 function capOnlineCountdown(remaining: number, capSec: number): number {
   return capSec > 0 ? Math.min(remaining, capSec) : remaining;
 }
-
-/** Token colours (vermilion, pagoda yellow, indigo, lotus pink), under the z-50 result panel so it never covers text. */
-const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
@@ -502,18 +500,11 @@ export default function App() {
   const [notebook, setNotebook] = useState<AgrouNotebookState>(() => createInitialNotebook());
   const [emoteEvents, setEmoteEvents] = useState<AgrouEmoteEvent[]>([]);
 
-  // Role Callout Voice Toast Banner & Non-Blocking Action Warning Toast
-  const [roleCalloutToast, setRoleCalloutToast] = useState<{
-    roleId: RoleId;
-    quote: string;
-    sfxLabel: string;
-  } | null>(null);
+  // Non-Blocking Action Warning Toast
   const [actionWarningToast, setActionWarningToast] = useState<string | null>(null);
   const [isSeerInspectPending, setIsSeerInspectPending] = useState<boolean>(false);
   const [isRoleCardInitialOpen, setIsRoleCardInitialOpen] = useState<boolean>(false);
 
-  // Anti-Cheat Night Blindfold Override (allows player to close eyes after acting)
-  const [hasClosedEyesTonight, setHasClosedEyesTonight] = useState<boolean>(false);
   const [lobbyResetKey, setLobbyResetKey] = useState<number>(0);
 
   // Authentic Real-Life AI Game Master Dawn/Dusk Announcements & Night Death Cinematic
@@ -565,9 +556,7 @@ export default function App() {
             typeof parsed.name === 'string' &&
             (parsed.name.trim() === 'Thợ Săn Đêm' ||
               /^Thợ Săn #\d+$/.test(parsed.name.trim()) ||
-              Object.values(UI_TEXT).some((tx) =>
-                new RegExp(`^${tx.guestPlayerPrefix} #\\d+$`).test(parsed.name.trim())
-              ));
+              AUTO_GUEST_NAME.test(parsed.name.trim()));
           const resolvedName =
             typeof parsed.name === 'string' &&
             parsed.name.trim() &&
@@ -1308,7 +1297,7 @@ export default function App() {
       ? onlineMatchView.isMyNightTurn
       : isPlayerAwakeForNightStep(me, currentNightStep?.key || null, round);
   const isPlayerAwakeAtNight =
-    phase === 'night' && me.isAlive && isMyTurnInNightStep && !hasClosedEyesTonight;
+    phase === 'night' && me.isAlive && isMyTurnInNightStep;
 
   // Mirror shellState to document.body.dataset.state & keep <html lang> synced
   useEffect(() => {
@@ -1537,28 +1526,14 @@ export default function App() {
     }
   }, []);
 
-  // Trigger dramatic Role Callout sound + voice quote when Quản Trò Máy calls a role
+  // Role callout sound and voice when Quản Trò Máy calls a role
   const triggerNightRoleCallout = useCallback(
     (roleId: RoleId) => {
       const callRole = ROLES[roleId].wakeOrder > 0 ? roleId : 'werewolf';
-      const info = sound.playRoleCallout(callRole, lang);
-      setRoleCalloutToast({
-        roleId: callRole,
-        quote: info.quote,
-        sfxLabel: info.sfxLabel,
-      });
+      sound.playRoleCallout(callRole, lang);
     },
     [lang]
   );
-
-  // Auto-dismiss roleCalloutToast after 4s so it never blocks the 3D screen
-  useEffect(() => {
-    if (!roleCalloutToast) return;
-    const timer = window.setTimeout(() => {
-      setRoleCalloutToast(null);
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, [roleCalloutToast]);
 
   // Auto-dismiss actionWarningToast after 3.5s
   useEffect(() => {
@@ -1577,7 +1552,6 @@ export default function App() {
   // Clear stale night callouts when entering daytime phases (BUG-33)
   useEffect(() => {
     if (phase !== 'night') {
-      setRoleCalloutToast(null);
       setIsSeerInspectPending(false);
     }
   }, [phase]);
@@ -1667,7 +1641,6 @@ export default function App() {
       setTimerSeconds(prepared.initialTimerSec);
       setHasInspectedTonight(false);
       setIsSeerInspectPending(false);
-      setHasClosedEyesTonight(false);
       setActivePropTool(null);
       setActiveToolPopover('none');
       setSelectedTargetId(null);
@@ -1805,7 +1778,6 @@ export default function App() {
     lastNightStepRunRef.current = nightStepRunKey;
 
     const awakeNow = isPlayerAwakeForNightStep(me, currentNightStep.key, round);
-    setHasClosedEyesTonight(false);
     setSelectedTargetId(null); // a previous step's dock selection must not stay [pressed]
     setTimerSeconds(
       getStepInitialTimerSeconds(currentNightStep, myNightStepIdx, nightStepIndex, !me.isAlive)
@@ -2923,7 +2895,6 @@ export default function App() {
         setDeferredGameOver(null); // the previous match's result must not open over the new one
         setSuspectTags({});
         setNotebook(createInitialNotebook());
-        setHasClosedEyesTonight(false);
         setActivePropTool(null);
         setEmoteEvents([]);
         setThrownProps([]);
@@ -3017,7 +2988,6 @@ export default function App() {
       lastOnlineStepKeyRef.current = onlineStepKey;
 
       if (stepChanged) {
-        setHasClosedEyesTonight(false);
         setIsSeerInspectPending(false);
         if (view.phase !== 'night') {
           setTonightWolfVictimId(null);
@@ -3028,7 +2998,6 @@ export default function App() {
           setWitchPoisonTargetId(null);
           setSeerTargetTonightId(null);
           setDoppelgangerTargetId(null);
-          setRoleCalloutToast(null);
         }
         if (view.phase === 'night' || view.phase === 'day_voting') {
           setActivePropTool(null);
@@ -3378,7 +3347,6 @@ export default function App() {
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
     setDeferredGameOver(null);
-    setRoleCalloutToast(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
     isResolvingVoteRef.current = false;
@@ -3603,7 +3571,6 @@ export default function App() {
         setNightStepIndex(0);
         setTimerSeconds(serverTimerConfig?.nightActionSec ?? timerConfig.nightActionSec);
         setHasInspectedTonight(false);
-        setHasClosedEyesTonight(false);
         setActivePropTool(null);
         setSelectedTargetId(null);
         setSecondWolfTargetId(null);
@@ -3982,7 +3949,6 @@ export default function App() {
     setSeerInspectResult(null);
     setWitchHealTargetTonightId(null);
     setWitchPoisonTargetId(null);
-    setRoleCalloutToast(null);
     if (round === 1 && resolvedCupidLovers) {
       setCupidLovers(resolvedCupidLovers);
     }
@@ -4223,7 +4189,6 @@ export default function App() {
     if (nextIdx < nightSchedule.length) {
       const nextStep = nightSchedule[nextIdx] || null;
       const nextTimer = getStepInitialTimerSeconds(nextStep, myNightStepIdx, nextIdx, !me.isAlive);
-      setHasClosedEyesTonight(false);
       setSelectedTargetId(null);
       setTimerSeconds(nextTimer);
       setNightStepIndex(nextIdx);
@@ -4434,10 +4399,8 @@ export default function App() {
       if (simLovers) setCupidLovers(simLovers);
       if (simDoppel) setDoppelgangerTargetId(simDoppel);
 
-      setHasClosedEyesTonight(false);
       setNightStepIndex(myNightStepIdx);
     } else if (myNightStepIdx === nightStepIndex) {
-      setHasClosedEyesTonight(false);
     } else {
       handleResolveNight();
     }
@@ -7216,7 +7179,7 @@ export default function App() {
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} currentUser={currentUser} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} players={players} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} round={round} setActiveDrawer={setActiveDrawer} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} />
+        <PauseModal cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} currentUser={currentUser} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} players={players} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} round={round} setActiveDrawer={setActiveDrawer} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
@@ -7316,7 +7279,6 @@ export default function App() {
           setVillageSize(size);
           setActiveDrawer('none');
           setGmAnnouncement(null);
-          setRoleCalloutToast(null);
           setGameResult(null);
           setShellState('gm_host');
         }}
@@ -7329,7 +7291,6 @@ export default function App() {
           setVirtualCardRoomId(code);
           setActiveDrawer('none');
           setGmAnnouncement(null);
-          setRoleCalloutToast(null);
           setGameResult(null);
           setShellState('gm_player');
           try {

@@ -170,7 +170,7 @@ const ACCOUNT_I18N: Record<
   },
 };
 
-const makeDefaultGuestName = (prefix: string) => `${prefix} #${Math.floor(100 + Math.random() * 900)}`;
+const makeDefaultGuestName = (prefix: string) => `${prefix} ${Math.floor(100 + Math.random() * 900)}`;
 
 export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   currentUser,

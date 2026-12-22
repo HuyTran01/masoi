@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { UserProfileData } from './SocialLoginModal';
@@ -46,6 +46,8 @@ export interface PauseModalProps {
   setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
   setShowOnboardingTour: Dispatch<SetStateAction<boolean>>;
   setTimerSeconds: Dispatch<SetStateAction<number>>;
+  /** Solo, random role that sleeps tonight: restart with a role that wakes. */
+  onSwitchNightRole?: () => void;
   t: UITranslationSchema;
 }
 
@@ -80,6 +82,7 @@ export function PauseModal({
   setShellState,
   setShowOnboardingTour,
   setTimerSeconds,
+  onSwitchNightRole,
   t,
 }: PauseModalProps) {
   const m = MENU_TEXT[lang];
@@ -102,6 +105,27 @@ export function PauseModal({
   };
   const is360Active = freeLook360 || (cameraPreset !== 'first_person' && cameraPreset !== 'third_person');
   const LABEL = 'block text-body font-bold mb-1';
+
+  // Same key as HudTip (hud/HudBoard.tsx). Turning tips back on also forgets which ones were seen.
+  const [tipsOn, setTipsOn] = useState(() => {
+    try {
+      return localStorage.getItem('masoi_tips_off') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const toggleTips = () => {
+    try {
+      if (tipsOn) localStorage.setItem('masoi_tips_off', '1');
+      else {
+        localStorage.removeItem('masoi_tips_off');
+        localStorage.removeItem('masoi_tips_seen');
+      }
+    } catch {
+      // storage blocked: the switch only changes this view
+    }
+    setTipsOn(!tipsOn);
+  };
 
   /** Square tick + label; the whole row is the switch. */
   const soundSwitch = (testId: string, label: string, on: boolean, toggle: () => void) => (
@@ -174,7 +198,14 @@ export function PauseModal({
         <div className="grid grid-cols-2 gap-6">
           {soundSwitch('pause-toggle-bgm-btn', tr(lang, { vi: 'Nhạc nền', en: 'Music' }), !isBgmMuted, () => setIsBgmMuted(sound.toggleBgmMute()))}
           {soundSwitch('pause-toggle-sfx-btn', tr(lang, { vi: 'Hiệu ứng', en: 'Effects' }), !isSfxMuted, () => setIsSfxMuted(sound.toggleSfxMute()))}
+          {soundSwitch('pause-toggle-tips-btn', tr(lang, { vi: 'Mẹo chơi', en: 'Tips' }), tipsOn, toggleTips)}
         </div>
+
+        {onSwitchNightRole && (
+          <Button data-testid="pause-switch-night-role-btn" onClick={onSwitchNightRole} className="w-full">
+            {t.switchToNightRole}
+          </Button>
+        )}
 
         <div>
           <span className={LABEL}>{m.view}</span>

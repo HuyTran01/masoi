@@ -856,9 +856,12 @@ export function resolveClientVoiceChannel(
   return 'living';
 }
 
-/** Updates an auto-generated guest prefix (`Người Chơi #N` <-> `Player #N`); leaves custom nicknames untouched. */
+/** Auto-generated guest names, including the longer ones older builds stored. */
+export const AUTO_GUEST_NAME = /^(?:Khách|Guest|Người Chơi|Player)\s+#?(\d+)$/;
+
+/** `Khách N` <-> `Guest N`; leaves custom nicknames untouched. */
 export function localizeAutoGuestName(name: string, nextLang: Language): string {
-  const m = /^(?:Người Chơi|Player)\s+#(\d+)$/.exec((name || '').trim());
+  const m = AUTO_GUEST_NAME.exec((name || '').trim());
   if (!m) return name;
-  return `${nextLang === 'en' ? 'Player' : 'Người Chơi'} #${m[1]}`;
+  return `${nextLang === 'en' ? 'Guest' : 'Khách'} ${m[1]}`;
 }
