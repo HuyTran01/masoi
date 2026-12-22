@@ -773,6 +773,26 @@ export function updateNotebookPlayerEntry(
   };
 }
 
+/**
+ * The notebook line for a server announcement. Its own round, not the view's: a day's verdict arrives when
+ * the view has already moved on to the next round.
+ */
+export function announcementTimelineEvent(
+  ann: { kind: 'dawn' | 'dusk'; round: number; headline: string; dayBarSummary?: string; victims: unknown[] },
+  lang: Language
+) {
+  return {
+    round: ann.round,
+    // Dawn reports the night, dusk the day.
+    phaseLabel:
+      ann.kind === 'dawn'
+        ? lang === 'vi' ? `Đêm ${ann.round}` : `Night ${ann.round}`
+        : lang === 'vi' ? `Ngày ${ann.round}` : `Day ${ann.round}`,
+    text: ann.dayBarSummary || ann.headline,
+    tone: ann.victims.length > 0 ? ('death' as const) : ('info' as const),
+  };
+}
+
 export function appendNotebookTimelineEvent(
   state: AgrouNotebookState,
   event: Omit<NotebookTimelineEvent, 'id'>

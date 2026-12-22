@@ -1016,7 +1016,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
         </IconButton>
         <div className="min-w-0 text-center">
-          <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight truncate">{title}</h1>
+          <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight text-balance">{title}</h1>
           <p className="text-sm text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
         </div>
         <Button

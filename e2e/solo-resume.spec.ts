@@ -162,3 +162,39 @@ test('reload on the final board opens the result and records the match exactly o
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
   expect(await record()).toEqual(after);
 });
+
+// Every point of a print (and of a bottom button) must press that very button: a vote-count disc once sat on
+// half the face and opened the tally instead, and the mic button covered "blank vote".
+const stolenTaps = (page: Page) =>
+  page.evaluate(() => {
+    const name = (e: Element | null | undefined) => e?.getAttribute('data-testid') || e?.getAttribute('aria-label') || e?.tagName || 'nothing';
+    const bad = new Set<string>();
+    for (const t of document.querySelectorAll('[data-testid^="dock-player-"]:not([disabled]), [data-tour-id="bottom-dock"] button')) {
+      const r = t.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 5; j++) {
+          const hit = document.elementFromPoint(r.left + r.width * (0.1 + 0.2 * i), r.top + r.height * (0.1 + 0.2 * j))?.closest('button');
+          if (hit !== t) bad.add(`${name(t)} <- ${name(hit)}`);
+        }
+    }
+    return [...bad];
+  });
+
+for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
+  test(`every print and bottom button takes its own tap (${size} players, ${lang})`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem('werewolf_lang', l), lang);
+    await startSolo(page, 'werewolf', size);
+    await toVote(page);
+    await expect(page.locator('[data-testid^="vote-count-"]').first()).toBeVisible({ timeout: 30_000 });
+    await print(page).click();
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(900); // the layout and the seal settle
+      expect(await stolenTaps(page), `${width}x${height}`).toEqual([]);
+    }
+    // the tally has its own button, outside the prints
+    await page.getByTestId('vote-tally-btn').click();
+    await expect(page.getByTestId('live-vote-breakdown')).toBeVisible();
+  });
+}

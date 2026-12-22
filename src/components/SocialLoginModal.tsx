@@ -342,6 +342,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       gid.renderButton(googleBtnRef.current, { theme: 'filled_black', size: 'large', text: 'signin_with', locale: lang });
       setGoogleReady(true);
     };
+    // a script loaded for the other language is replaced
+    const loaded = document.querySelector<HTMLScriptElement>('script[data-gsi-client]');
+    if (loaded && !loaded.src.includes(`hl=${lang}`)) {
+      loaded.remove();
+      delete window.google;
+    }
     if (window.google?.accounts?.id) {
       render();
       return;
@@ -349,7 +355,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     let script = document.querySelector<HTMLScriptElement>('script[data-gsi-client]');
     if (!script) {
       script = document.createElement('script');
-      script.src = 'https://accounts.google.com/gsi/client';
+      // `hl` follows the game's language; without it the button speaks the browser's.
+      script.src = `https://accounts.google.com/gsi/client?hl=${lang}`;
       script.async = true;
       script.dataset.gsiClient = '1';
       document.head.appendChild(script);

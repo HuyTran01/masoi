@@ -119,6 +119,7 @@ import {
   CAMPFIRE_ABSTAIN_ID,
   PlayerNotebookNote,
   appendNotebookTimelineEvent,
+  announcementTimelineEvent,
   createInitialNotebook,
   electMayorForVillage,
   formatNotebookShareSummary,
@@ -3181,23 +3182,11 @@ export default function App() {
       }
 
       const appendAnnouncementToNotebook = (ann: NonNullable<typeof view.announcement>) => {
-        setNotebook((prevNb) =>
-          appendNotebookTimelineEvent(prevNb, {
-            round: view.round,
-            // Dawn reports the night, dusk the day.
-            phaseLabel:
-              ann.kind === 'dawn'
-                ? curLang === 'vi' ? `Đêm ${view.round}` : `Night ${view.round}`
-                : curLang === 'vi' ? `Ngày ${view.round}` : `Day ${view.round}`,
-            text: ann.dayBarSummary || ann.headline,
-            tone: ann.victims.length > 0 ? 'death' : 'info',
-          })
-        );
+        setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(ann, curLang)));
         // The dusk poster closes by itself: what it told only me stays readable.
         const note = ann.kind === 'dusk' ? ann.privateNotice : null;
         if (note) {
-          const day = curLang === 'vi' ? `Ngày ${view.round}` : `Day ${view.round}`;
-          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { round: view.round, phaseLabel: day, text: note, tone: 'info' }));
+          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info' }));
         }
       };
 
