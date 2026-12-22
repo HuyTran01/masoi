@@ -4,7 +4,9 @@ import { test, expect, type Page } from '@playwright/test';
 test('Online 3D sync: guest walking and throwing a prop is seen by the host', async ({ browser }) => {
   test.setTimeout(240_000); // a full night includes +15s wolf pack step and 10s Night 1 start grace
   const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await hostCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await guestCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   try {
     const host = await hostCtx.newPage();
     const guest = await guestCtx.newPage();
