@@ -111,7 +111,7 @@ export function SeatTile({
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   // Big seal on the lower left of the portrait: it may cover a shoulder, never the face, the seat number or the name.
   const sealSize = Math.max(30, Math.round(width * 0.42));
-  const sealLeft = Math.max(-14, Math.round((width - face + 4) / 2 + (face - 4) * 0.3 - sealSize));
+  const sealLeft = Math.max(-14, Math.round((width - face + 4) / 2 + (face - 4) * 0.2 - sealSize));
   const sealTop = Math.max(pill - 3, face + 4 - sealSize);
   // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
   // so the name is never covered and nothing jumps when it lands.
