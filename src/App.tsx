@@ -202,6 +202,7 @@ import {
 } from './game/smartAI';
 import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
+import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
@@ -1847,7 +1848,7 @@ export default function App() {
           prev.map((p) => {
             if (p.id === l1) return { ...p, loverId: l2 };
             if (p.id === l2) return { ...p, loverId: l1 };
-            return p;
+            return p.loverId ? { ...p, loverId: undefined } : p;
           })
         );
       }
@@ -1908,7 +1909,7 @@ export default function App() {
               const [l1, l2] = u.cupidLovers;
               setCupidLovers([l1, l2]);
               setPlayers((prev) =>
-                prev.map((p) => (p.id === l1 ? { ...p, loverId: l2 } : p.id === l2 ? { ...p, loverId: l1 } : p))
+                prev.map((p) => (p.id === l1 ? { ...p, loverId: l2 } : p.id === l2 ? { ...p, loverId: l1 } : p.loverId ? { ...p, loverId: undefined } : p))
               );
             }
             const victimShown = wolfVictimLockRef.current === aiToken;
@@ -3937,8 +3938,9 @@ export default function App() {
     noteCursedBites(players, updatedPlayers, round);
 
     // Only track bot Seer's inspections AFTER night deaths — dead Bot Seer NEVER leaks telepathy!
+    // Only a bot that was the Seer BEFORE tonight: a Doppelganger who just inherited the role did no inspecting.
     const livingBotSeer = updatedPlayers.find(
-      (p) => p.roleId === 'seer' && Boolean(p.isBot) && p.isAlive
+      (p) => p.roleId === 'seer' && Boolean(p.isBot) && p.isAlive && players.some((o) => o.id === p.id && o.roleId === 'seer')
     );
     const isBotSeerAlive = Boolean(livingBotSeer);
     if (livingBotSeer && result.seerInspection) {
@@ -4698,7 +4700,7 @@ export default function App() {
             lynchedVictim: null,
             voteCounts: tally.counts,
             votes: playerTargetVotes,
-            isTie: true,
+            isTie: tally.isTie,
             humanPlayerId: me.id,
             lang,
           }),
@@ -6503,9 +6505,18 @@ export default function App() {
       : [];
 
   // The title backdrop must not show the finished match's corpses.
+  // Solo: a Cursed bitten last night meets the pack only from the next night, so neither side sees the other yet.
+  // Online views already arrive filtered this way from the server.
+  const uiPlayers = useMemo(() => {
+    const self = players.find((p) => p.id === currentUser.id) || players[0];
+    if (gameMode === 'online' || phase === 'game_over' || !self?.isAlive || !isPackRole(self.roleId)) return players;
+    const isNew = (p: Player) => (cursedWolfSince.get(p.id) ?? 0) >= round;
+    const hidden = (p: Player) => p.id !== self.id && isPackRole(p.roleId) && (isNew(self) || isNew(p));
+    return players.some(hidden) ? players.map((p) => (hidden(p) ? { ...p, roleId: 'villager' as RoleId } : p)) : players;
+  }, [players, currentUser.id, gameMode, phase, round]);
   const scenePlayers = useMemo(
-    () => (shellState === 'title' ? players.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : players),
-    [shellState, players]
+    () => (shellState === 'title' ? uiPlayers.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : uiPlayers),
+    [shellState, uiPlayers]
   );
 
   const isNightBlindfolded =
@@ -7418,7 +7429,7 @@ export default function App() {
                   eventBanner={eventBanner}
                   morningSummary={lastDawnAnnouncement?.dayBarSummary || null}
                   messages={messages}
-                  players={players}
+                  players={uiPlayers}
                   me={me}
                   votes={votes}
                   mayorId={mayorId}
@@ -7596,14 +7607,14 @@ export default function App() {
 
           {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
-        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
+        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
           )}
         </div>
       )}
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
@@ -7884,7 +7895,7 @@ export default function App() {
       <AgrouNotebookDrawer
         isOpen={isNotebookOpen}
         lang={lang}
-        players={players}
+        players={uiPlayers}
         meId={me.id}
         isAlive={me.isAlive}
         isWolf={canSeeWolfChat(me)}

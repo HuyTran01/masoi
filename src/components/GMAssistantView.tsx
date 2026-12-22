@@ -45,7 +45,7 @@ import {
   rosterBalance,
   resolveNightActions,
   applyDayLynch,
-  checkWinCondition,
+  checkWinCondition, getDyingWolfVictimsForWitch,
 } from '../game/rules';
 import { sound, ROLE_CALLOUT_LINES } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
@@ -2022,8 +2022,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     );
                     const healUsed = !maskFake && (isFake || !witchObj || Boolean(witchObj.hasUsedHeal || witchObj.hasUsedPower));
                     const poisonUsed = !maskFake && (isFake || !witchObj || Boolean(witchObj.hasUsedPoison || witchObj.hasUsedPower));
-                    const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId);
-                    const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId);
+                    // Same rule as Online: only someone who would really die can be healed (not shielded, not an Elder with a life left).
+                    const dying = getDyingWolfVictimsForWitch(players, nightActions, wolfPupFrenzy);
+                    const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId && dying.includes(p.id));
+                    const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId && dying.includes(p.id));
                     const handleToggleHeal = (victimId: string | null | undefined) => {
                       if (isFake) {
                         if (hideRolesForPrivacy) setDecoyKey((k) => (k === 'heal' ? '' : 'heal'));
@@ -2045,8 +2047,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <button
-                            disabled={healUsed || (!maskFake && !nightActions.wolfTargetId)}
-                            onClick={() => handleToggleHeal(nightActions.wolfTargetId)}
+                            disabled={healUsed || !primaryVictim}
+                            onClick={() => handleToggleHeal(primaryVictim?.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                               (maskFake ? decoyKey === 'heal' : nightActions.witchHealTargetId === nightActions.wolfTargetId &&
                               nightActions.wolfTargetId)
