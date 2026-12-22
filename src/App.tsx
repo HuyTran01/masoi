@@ -4892,8 +4892,17 @@ export default function App() {
 
   // "Chốt" / fast-forward of the vote (Solo): the player is done, but the table is not. Wait (bounded) for bots still answering the player's
   // plea, let the bots that have not voted yet decide one after another (AI first, script after a few seconds), then end the vote.
+  // Bot votes land during the waits below, so the resolver must be read at the END (its closure holds the votes it was rendered with).
+  const handleResolveDayVotingRef = useRef(handleResolveDayVoting);
+  handleResolveDayVotingRef.current = handleResolveDayVoting;
   const handleConfirmVoteEarly = useCallback(async () => {
     if (gameMode === 'online' || phaseRef.current !== 'day_voting' || voteFastForwardingRef.current) return;
+    // Ending the vote without having voted is a blank vote, the same as letting the timer run out.
+    if (me.isAlive && !votesRef.current.some((v) => v.voterId === me.id && v.targetId)) {
+      votesRef.current = castSingleDayVote(votesRef.current, me.id, CAMPFIRE_ABSTAIN_ID);
+      setVotes(votesRef.current);
+      setHasVoted(true);
+    }
     const mid = matchInstanceIdRef.current;
     const live = () => phaseRef.current === 'day_voting' && matchInstanceIdRef.current === mid;
     voteFastForwardingRef.current = true;
@@ -4906,8 +4915,8 @@ export default function App() {
     } finally {
       voteFastForwardingRef.current = false;
     }
-    if (live()) handleResolveDayVoting();
-  }, [gameMode, handleResolveDayVoting]);
+    if (live()) handleResolveDayVotingRef.current(votesRef.current);
+  }, [gameMode, me.id, me.isAlive]);
 
   // Dismiss Active GM Announcement (and trigger pending transition to next Night if Dusk in local mode)
   const handleDismissGMAnnouncement = useCallback(() => {
