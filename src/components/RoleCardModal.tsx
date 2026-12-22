@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Compass, EyeOff } from 'lucide-react';
+import { ChevronDown, Compass } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { HUD } from '../utils/i18nHud';
 import { ROLES } from '../game/roles';
@@ -20,6 +20,8 @@ interface RoleCardModalProps {
   lang: Language;
   onClose: () => void;
   onStartTour?: () => void;
+  /** Solo only: nobody sits beside the player, so the faction may have its own sound. */
+  privateSound?: boolean;
 }
 
 /** One sentence per role: what to do. Short enough for two lines on the narrowest card (220px). */
@@ -50,7 +52,6 @@ const TEXT = {
     wakeNight1Only: 'Chỉ thức đêm đầu',
     wakeEveryNight: 'Thức mỗi đêm',
     tips: 'Mẹo chơi',
-    hide: 'Úp thẻ',
     enter: 'Vào trận',
     close: 'Đóng',
     tour: 'Hướng dẫn chơi',
@@ -65,7 +66,6 @@ const TEXT = {
     wakeNight1Only: 'Wakes the first night only',
     wakeEveryNight: 'Wakes every night',
     tips: 'Tips',
-    hide: 'Hide card',
     enter: 'Play',
     close: 'Close',
     tour: 'How to play',
@@ -75,8 +75,44 @@ const TEXT = {
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
 
 /** The shared frame: 3:5, art 300x380 over a 300x120 paper block. Each screen adds only its height. */
-export const CARD_FRAME = 'relative block shrink-0 aspect-[3/5] rounded-[5px] border-4 border-ink overflow-hidden transition-transform duration-200 ease-carve';
-const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-16rem,28rem)] [@media(max-height:500px)]:h-[min(366px,100dvh-1.5rem)] cursor-pointer`;
+export const CARD_FRAME = 'relative block shrink-0 aspect-[3/5] rounded-[5px] border-4 border-ink overflow-hidden transition-transform duration-200 ease-carve [container-type:inline-size]';
+// The deal is the climax: as tall as the screen allows (about 80%), limited by the width on phones.
+const CARD_BOX = `${CARD_FRAME} h-[min(80dvh,100dvh-10.5rem,166.6vw-2.5rem)] [@media(max-height:500px)]:h-[calc(100dvh-1.5rem)] cursor-pointer`;
+
+/** The sân đình at night with a fire in the yard: flat shapes, the same for every role, nothing from the live 3D scene. */
+const Courtyard: React.FC<{ dimFire: boolean }> = ({ dimFire }) => (
+  <svg aria-hidden viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" className="absolute inset-0 w-full h-full pointer-events-none">
+    <circle cx="742" cy="150" r="74" className="fill-son" opacity=".28" />
+    <g className="fill-wood" opacity=".42">
+      {/* roof with the upturned đao đình corners */}
+      <path d="M150 292C190 334 244 334 300 324Q384 298 420 236Q600 190 780 236Q816 298 900 324C956 334 1010 334 1050 292C1046 338 1012 356 960 358H240C188 356 154 338 150 292Z" />
+      <path d="M470 222Q600 160 730 222Z" />
+      {[300, 430, 560, 640, 770, 900].map((x) => (
+        <path key={x} d={`M${x - 13} 352h26v268h-26z`} />
+      ))}
+      <path d="M240 620h720v26H240z" />
+    </g>
+    <g className="stroke-wood" strokeWidth="3" opacity=".5">
+      {[668, 704, 752].map((y) => (
+        <path key={y} d={`M0 ${y}H1200`} />
+      ))}
+      {[-3, -2, -1, 0, 1, 2, 3].map((i) => (
+        <path key={i} d={`M${600 + i * 70} 646L${600 + i * 220} 800`} />
+      ))}
+    </g>
+    {/* firelight: stacked flat discs instead of a gradient */}
+    {[460, 340, 230, 130].map((r) => (
+      <ellipse key={r} cx="600" cy="790" rx={r} ry={r * 0.56} className="fill-hoe" opacity=".07" />
+    ))}
+    {/* The buttons sit over the fire once the card is up: dim the flames so they stay readable. */}
+    <g opacity={dimFire ? 0.25 : 1}>
+    <path d="M556 800Q540 752 570 728Q566 756 586 758Q574 700 612 676Q602 724 630 742Q636 718 650 712Q668 758 644 800Z" className="fill-son" opacity=".9" />
+    <path d="M578 800Q570 770 592 752Q592 772 604 772Q602 738 622 722Q618 752 634 766Q642 784 626 800Z" className="fill-hoe" />
+    </g>
+  </svg>
+);
+
+const FACTION_STING = { villager: () => sound.playPhaseMo(), werewolf: () => sound.playWolfHowl(), neutral: () => sound.playMysticChime() };
 
 /** Face-up side of a role card; fills a `CARD_FRAME`. Never mount it on a face-down card. */
 export const RoleCardFace: React.FC<{ roleId: RoleId; lang: Language; nameTestId?: string }> = ({ roleId, lang, nameTestId }) => {
@@ -89,17 +125,17 @@ export const RoleCardFace: React.FC<{ roleId: RoleId; lang: Language; nameTestId
       <RoleArt role={roleId} className="block w-full aspect-[300/380] shrink-0" />
       <span className="flex-1 min-h-0 flex flex-col justify-center px-2.5 border-t-4 border-ink text-left">
         <span className="flex items-baseline justify-between gap-1.5 flex-wrap">
-          <span data-testid={nameTestId} className="font-title text-[1.375rem] leading-[1.15] [@media(max-height:500px)]:text-[1.125rem]">
+          <span data-testid={nameTestId} className="font-title text-[clamp(1.125rem,7cqw,1.875rem)] leading-[1.15]">
             {name}
           </span>
-          <span className={`inline-flex items-center gap-1 text-caption font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
+          <span className={`inline-flex items-center gap-1 text-[clamp(0.8125rem,4cqw,1rem)] font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
             {/* The seal sits in the caption: on the picture it covered figures. */}
             <FactionSeal faction={role.faction} size={18} />
             {t.factions[role.faction]}
           </span>
         </span>
         {gloss && <span className="block text-caption font-bold leading-[1.2]">{gloss}</span>}
-        <span className="block mt-0.5 text-[0.875rem] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
+        <span className="block mt-0.5 text-[clamp(0.875rem,4.4cqw,1.125rem)] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
       </span>
     </span>
   );
@@ -114,14 +150,31 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   lang,
   onClose,
   onStartTour,
+  privateSound = false,
 }) => {
   // A new match deals the card face down; reopening it mid-match shows it at once.
   const [isUp, setIsUp] = useState(isMidMatch);
   const [turning, setTurning] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const cardRef = useRef<HTMLButtonElement>(null);
+  const sweepRef = useRef<HTMLSpanElement>(null);
+  const sweep = useRef(false);
   const t = TEXT[lang] || TEXT.en;
   const role = ROLES[roleId];
+
+  // Light crosses the face once, right after it turns up.
+  useEffect(() => {
+    if (!isUp || !sweep.current) return;
+    sweep.current = false;
+    sweepRef.current?.animate?.(
+      [
+        { transform: 'translateX(-160%) skewX(-18deg)', opacity: 0.55 },
+        { transform: 'translateX(420%) skewX(-18deg)', opacity: 0.2 },
+      ],
+      { duration: 620, easing: 'cubic-bezier(.3,0,.1,1)' },
+    );
+  }, [isUp]);
 
   let isFirstVisit = false;
   try {
@@ -130,7 +183,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
     isFirstVisit = false;
   }
 
-  /** Covering is instant (someone is peeking); revealing turns the card. Same timing and sound for every role. */
+  /** Covering is instant (someone is peeking); revealing lifts and turns the card. Same motion for every role. */
   const flip = () => {
     if (turning) return;
     sound.playCardReveal();
@@ -138,15 +191,28 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       setIsUp(false);
       return;
     }
+    if (privateSound) timers.current.push(setTimeout(FACTION_STING[role.faction], 420));
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setIsUp(true);
       return;
     }
     setTurning(true);
-    timer.current = setTimeout(() => {
-      setIsUp(true);
-      setTurning(false);
-    }, 200);
+    const rest = 'perspective(1100px) translateY(0) scale(1) rotateY(0deg)';
+    cardRef.current?.animate?.(
+      [
+        { transform: rest, easing: 'cubic-bezier(.3,0,.7,.4)' },
+        { transform: 'perspective(1100px) translateY(-22px) scale(1.05) rotateY(90deg)', offset: 0.5, easing: 'cubic-bezier(.2,.6,.1,1)' },
+        { transform: rest },
+      ],
+      { duration: 480 },
+    );
+    timers.current.push(
+      setTimeout(() => {
+        sweep.current = true;
+        setIsUp(true);
+        setTurning(false);
+      }, 240),
+    );
   };
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -163,14 +229,15 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       onClick={isMidMatch ? onClose : undefined}
       className={`fixed inset-0 z-50 flex overflow-y-auto p-3 pointer-events-auto text-fg ${isMidMatch ? 'bg-bg/[.92]' : 'bg-bg'}`}
     >
+      {!isMidMatch && <Courtyard dimFire={isUp} />}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="m-auto flex flex-col items-center gap-3 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_minmax(0,18rem)] [@media(max-height:500px)]:grid-rows-[1fr_auto_auto_1fr] [@media(max-height:500px)]:gap-x-6 [@media(max-height:500px)]:gap-y-2"
+        className="relative m-auto flex flex-col items-center gap-2 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_minmax(0,18rem)] [@media(max-height:500px)]:grid-rows-[1fr_auto_auto_1fr] [@media(max-height:500px)]:gap-x-6"
       >
         <header className="text-center [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-2">
-          <h2 id="role-card-modal-title" className="text-name text-fg">{playerName}</h2>
+          <h2 id="role-card-modal-title" className="sr-only">{playerName}</h2>
           {!isAlive && <p className="text-caption font-bold text-danger">{t.dead}</p>}
-          <p className="text-caption text-fg-muted">{isUp ? t.tapToHide : t.tapToSee}</p>
+          <p className={isUp ? 'text-caption text-fg-muted' : 'text-body font-bold text-fg'}>{isUp ? t.tapToHide : t.tapToSee}</p>
           {/* only on a face-up card: the HUD button must not give the Elder away */}
           {isUp && elderLives !== null && (
             <p data-testid="role-card-elder-lives" className="text-caption font-bold text-accent first-letter:uppercase">{HUD[lang].elderLives(elderLives)}</p>
@@ -178,21 +245,25 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
         </header>
 
         <button
+          ref={cardRef}
           type="button"
           data-testid="role-card"
           data-face={isUp ? 'up' : 'down'}
           onClick={flip}
           aria-label={isUp ? undefined : t.faceDownAria}
-          className={`${CARD_BOX} ${turning ? '[transform:rotateY(90deg)]' : ''} [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4`}
+          className={`${CARD_BOX} [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4`}
         >
           {isUp ? (
-            <RoleCardFace roleId={roleId} lang={lang} />
+            <>
+              <RoleCardFace roleId={roleId} lang={lang} />
+              <span ref={sweepRef} aria-hidden className="absolute inset-y-0 left-0 w-1/3 bg-ivory opacity-0 pointer-events-none" />
+            </>
           ) : (
             <CardBack className="absolute inset-0 w-full h-full" />
           )}
         </button>
 
-        <div className="flex flex-col items-center gap-1 w-[min(20rem,100%)] [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:w-full">
+        <div className="flex flex-col items-center gap-1 mt-1 w-[min(20rem,100%)] [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:w-full">
           {/* One primary per screen: it only turns vermilion once the card has been read. */}
           <Button
             variant={isUp && !isMidMatch ? 'primary' : 'secondary'}
@@ -206,10 +277,6 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           </Button>
           {isUp && (
             <>
-              <Button variant="ghost" data-testid="role-card-hide-btn" onClick={flip} className="!min-h-11">
-                <EyeOff className="w-4 h-4" aria-hidden />
-                {t.hide}
-              </Button>
               {/* Tips sit outside the card so the card never changes size. */}
               <details data-testid="role-card-tips" className="w-full group">
                 <summary className="flex items-center justify-center gap-1.5 min-h-11 text-caption font-bold text-accent cursor-pointer list-none [&::-webkit-details-marker]:hidden">

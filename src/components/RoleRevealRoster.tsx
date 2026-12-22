@@ -5,7 +5,7 @@ import { ROLES } from '../game/roles';
 import { didPlayerWin } from '../game/rules';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleArt } from './art/RoleArt';
-import { FactionSeal } from './art/FactionSeal';
+import { tagMe } from '../utils/tagMe';
 import { Seal } from './ui/Seal';
 
 interface RoleRevealRosterEntry {
@@ -51,8 +51,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
       </p>
       {/* Outer cards sit on the edges, in line with the header above. */}
       <ul
-        className={`grid gap-1 justify-between grid-cols-[repeat(4,minmax(0,5.5rem))] ${
-          entries.length <= 8 ? '' : 'sm:grid-cols-[repeat(auto-fill,5.5rem)]'
+        className={`grid gap-1 justify-between ${
+          entries.length <= 8 ? 'grid-cols-[repeat(4,minmax(0,5.5rem))]' : 'grid-cols-[repeat(auto-fill,4.25rem)]'
         } ${scroll ? 'max-h-[40dvh] overflow-y-auto' : ''}`}
       >
         {entries
@@ -74,16 +74,15 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 isWolfSide ? 'border-danger' : won ? 'border-calm' : 'border-ink'
               }`}
             >
-              {/* Short landscape: trim the feet so two rows of cards fit on screen. */}
-              <span className="relative block [@media(max-height:500px)]:aspect-[300/280] [@media(max-height:500px)]:overflow-hidden">
+              {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
+              <span className="relative block aspect-[300/280] overflow-hidden">
                 <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>
                 </Seal>
-                <FactionSeal faction={role.faction} size={20} className="absolute left-0.5 bottom-0.5" />
                 {!player.isAlive && (
                   // Stele: the dead are marked by shape, not only by the grey.
-                  <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className="absolute right-0.5 bottom-0.5 w-6 h-7">
+                  <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className="absolute right-0.5 bottom-0.5 w-5 h-6">
                     <path d="M4 25V10a8 8 0 0 1 16 0v15ZM1 25h22v2H1Z" className="fill-paper stroke-ink" strokeWidth="1.6" />
                     <path d="M12 8v10M8 12h8" className="stroke-ink" strokeWidth="2" />
                   </svg>
@@ -95,7 +94,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 )}
               </span>
               <span className="block py-0.5 border-t-2 border-ink text-center leading-tight">
-                <span className="block text-[12px] font-bold break-words line-clamp-2 [@media(max-height:500px)]:line-clamp-1" title={player.name}>{isMe ? (vi ? 'Bạn' : 'You') : player.name}</span>
+                {/* Same "(bạn)" mark as chat, notebook and the key moments below. */}
+                <span className={`block text-[12px] font-bold break-words line-clamp-2 ${isMe ? '' : '[@media(max-height:500px)]:line-clamp-1'}`} title={player.name}>{isMe ? tagMe(player.name, player.name, lang) : player.name}</span>
                 <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
               </span>
             </li>

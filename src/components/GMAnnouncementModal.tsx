@@ -83,8 +83,22 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   const busy = useRef({ hover: false, focus: false });
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(true, panelRef);
-  const onContinueRef = useRef(onContinue);
-  onContinueRef.current = onContinue;
+  // Leaves as it came (art bible 5.4: in 260 ms, out 180 ms); a second tap jumps to the end.
+  const leaving = useRef(false);
+  const leave = () => {
+    const el = panelRef.current;
+    if (leaving.current || !el?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return onContinue();
+    leaving.current = true;
+    const out = el.animate([{ transform: 'translateY(110%)' }], { duration: 180, easing: 'cubic-bezier(.3,0,.1,1)', fill: 'forwards' });
+    out.onfinish = () => {
+      onContinue();
+      // The same node may show the next announcement: let it slide in from a clean state.
+      out.cancel();
+      leaving.current = false;
+    };
+  };
+  const onContinueRef = useRef(leave);
+  onContinueRef.current = leave;
   const keepOpen = Boolean(announcement.privateNotice);
   useEffect(() => {
     if (keepOpen) return;
@@ -229,7 +243,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           <Button
             variant="primary"
             data-testid="gm-announcement-continue-btn"
-            onClick={onContinue}
+            onClick={leave}
             className="w-full max-w-[20rem] [@media(max-height:500px)]:!min-h-11"
           >
             {cta}

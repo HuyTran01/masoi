@@ -7365,6 +7365,7 @@ export default function App() {
           playerName={me.name}
           isAlive={me.isAlive}
           isMidMatch={!isRoleCardInitialOpen}
+          privateSound={gameMode === 'ai_practice'}
           elderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           lang={lang}
           onClose={() => {
