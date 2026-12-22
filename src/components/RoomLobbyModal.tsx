@@ -1280,7 +1280,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget && !isStarting) handleCloseModal();
       }}
-      className="fixed inset-0 z-50 flex bg-bg/50 pointer-events-auto"
+      className="fixed inset-0 z-50 flex bg-bg/50 sm:bg-bg/[.17] pointer-events-auto"
       data-testid="room-lobby-modal"
     >
       <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden">
