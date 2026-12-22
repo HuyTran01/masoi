@@ -23,15 +23,15 @@ const tomato = (x: number, y: number, r: number, deg: number) =>
 export const tanner = () => {
   // empty communal yard
   const back =
-    rays(164, 100, 74, 16, '#f7df7e', 60, 130, 9) +
+    rays(164, 100, 74, 13, '#f7df7e', 60, 130, 11) +
     part('M0 318Q150 306 300 318V380H0Z', '#c98a24') +
     line('M0 340Q150 330 300 340M40 317L16 366M92 313L78 366M262 315L278 366', CUT, '#8a5a10');
 
   // stone block
   let s =
-    shape('M128 304L252 300L262 368H122Z', '#a9a69c') +
-    part('M128 304Q136 290 150 290H244Q256 292 258 304Q196 314 128 304Z', '#d5d0c0', OUT) +
-    hatch(comb([176, 326], [240, 322], 4, 24, 84, 96), '#5f5c56');
+    shape('M128 304L252 300L262 368H130Z', '#a9a69c') +
+    part('M128 304Q136 290 150 290H238Q250 292 252 301Q196 314 128 304Z', '#d5d0c0', OUT) +
+    hatch(comb([176, 326], [240, 322], 3, 24, 84, 96), '#5f5c56');
 
   // legs: one foot on the ground, the other shin thrown over it
   const under = arm([178, 288], [116, 300], [116, 334], { col: PANTS, carve: BLUES, w: [18, 17, 15] });
@@ -41,9 +41,9 @@ export const tanner = () => {
     part('M106 336H128L129 366H78Q76 352 104 350Z', SKIN, OUT) +
     line('M86 354V365M95 352V364', CUT) +
     under.cuff +
+    line('M181.5 305.5Q188 297 186 286') +
     shape('M110 206H218Q222 250 216 292Q164 302 116 290Q106 250 110 206Z', COAT) +
     hatch(comb([184, 228], [206, 236], 3, 34, 92, 84), FOLD) +
-    part('M134 230L162 226L166 252L138 256Z', HOE, CUT) +
     over.sleeve +
     part('M56 298L74 318Q62 330 50 332Q36 336 26 322Q14 304 18 292Q24 284 32 292Q40 306 48 306Z', SKIN, OUT) +
     line('M22 303L31 299M27 313L36 306', CUT) +
@@ -51,8 +51,24 @@ export const tanner = () => {
     part('M104 262L126 260L128 284L106 286Z', '#b5432a', CUT) +
     line('M110 257V264M101 268H108M125 268H132', CUT, IVORY);
 
-  // jacket hem covers the hip of the raised leg
-  s += part('M148 258Q186 270 218 250L216 292Q188 304 156 296Z', COAT, OUT);
+  // the jacket runs down over the hip of the raised leg
+  s +=
+    fill('M111 244L216 240V292Q188 304 156 296L150 266Q130 270 112 262Z', COAT) +
+    part('M134 230L162 226L166 252L138 256Z', HOE, CUT) +
+    line('M216 246V292Q188 304 156 296L150 266Q130 270 112 262');
+
+  // palm-spathe fan
+  const grip = fist(42, 196, 5, { flip: -1, rot: 4 });
+  const fan = arm([114, 210], [80, 256], grip.wrist, { col: COAT, carve: FOLD, w: [19, 17, 14] });
+  s +=
+    fan.sleeve +
+    '<g transform="translate(42 196) rotate(-3)">' +
+    shape('M-9-20Q-28-36-30-66Q-30-98 0-104Q30-98 30-66Q28-36 9-20Z', '#f6e6bd') +
+    line('M0-24V-94M-4-28Q-19-54-17-86M4-28Q19-54 17-86', DET, '#a8641f') +
+    band('M0 30V-26', '#8a4a1c', 6) +
+    '</g>' +
+    grip.art +
+    fan.cuff;
 
   // the other hand leans on the block
   const lean = arm([198, 224], [252, 252], [238, 286], { col: COAT, carve: FOLD, w: [20, 17, 15] });
@@ -99,19 +115,6 @@ export const tanner = () => {
     part('M-27 16Q0 25 27 16Q26 25 21 29Q0 36-21 29Q-26 25-27 16Z', IVORY, CUT) +
     line('M-14 21V31M0 22V33M14 21V31', CUT) +
     '</g>';
-
-  // palm-spathe fan
-  const grip = fist(42, 196, 5, { flip: -1, rot: 4 });
-  const fan = arm([128, 224], [82, 258], grip.wrist, { col: COAT, carve: FOLD, w: [19, 17, 14] });
-  s +=
-    fan.sleeve +
-    '<g transform="translate(42 196) rotate(-3)">' +
-    shape('M-9-20Q-28-36-30-66Q-30-98 0-104Q30-98 30-66Q28-36 9-20Z', '#f6e6bd') +
-    line('M0-24V-94M-4-28Q-19-54-17-86M4-28Q19-54 17-86', DET, '#a8641f') +
-    band('M0 30V-26', '#8a4a1c', 6) +
-    '</g>' +
-    grip.art +
-    fan.cuff;
 
   s += tomato(236, 40, 16, 10) + tomato(268, 78, 14, 40) + tomato(262, 122, 15, -20);
 

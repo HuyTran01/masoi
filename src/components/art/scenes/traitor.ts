@@ -48,7 +48,7 @@ export const traitor = () => {
     part('M150 172q3 10 10 8q5-3 3-10z', SON, CUT);
 
   const hold = fist(222, 256, 5, { flip: -1, rot: 30 });
-  const front = arm([190, 228], [268, 316], hold.wrist, { col: robe, carve: carved });
+  const front = arm([190, 228], [250, 308], hold.wrist, { col: robe, carve: carved });
 
   const M = 'M168 170C168 138 190 120 218 120C246 120 268 138 268 170C268 204 246 228 218 228C190 228 168 204 168 170Z';
   const mask =
@@ -74,9 +74,16 @@ export const traitor = () => {
     rear.cuff +
     head +
     front.sleeve +
+    // the deep hanging sleeve of the ao: round elbow, grown out of the flank
+    fill('M196 212Q244 222 264 276Q284 322 254 338Q230 350 200 336L196 262Z', robe) +
+    line('M234 232Q256 250 264 276Q284 322 254 338Q232 349 204 338Q196 322 197 298') +
+    hatch([[244, 272, 40, 68], [220, 316, 30, 24]], carved) +
     mask +
     hold.art +
-    front.cuff;
+    // mouth of that sleeve: one rim round the wrist, no side strokes to stick out
+    fill('M252.5 252Q236 262 235 282Q250 292 264 276Q261 261 252.5 252Z', robe) +
+    line('M234 232Q256 250 264 276Q250 292 235 282Q236 262 252.5 252') +
+    line('M249 266Q244 272 244 279', CUT, carved);
 
   return card(ROLES.traitor.color, back, figure);
 };

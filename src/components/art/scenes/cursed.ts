@@ -2,7 +2,7 @@
 import { ROLES } from '../../../game/roles.ts';
 import {
   CUT, DET, HEAD, HOE, INK, IVORY, OUT, SKIN, SKINLINE, SON,
-  arm, card, cheeks, circle, comb, digit, fist, hatch, ink, knife, lens, line, neck, part, shape,
+  arm, card, fill, cheeks, circle, comb, digit, fist, hatch, ink, knife, lens, line, neck, part, shape,
 } from '../kit.ts';
 
 const SHIRT = '#ead9b4';
@@ -53,8 +53,17 @@ export const cursed = () => {
   const wild = arm([146, 220], [236, 240], [222, 150], { col: PELT, carve: FLUFF, w: [17, 17, 14] });
   s +=
     wild.sleeve +
-    part('M148 200L214 214L204 223L217 231L203 239L208 256L140 240Z', SHIRT, OUT) +
-    hatch([[158, 214, 34, 13], [156, 230, 30, 13]], FOLD) +
+    fill('M122 198L150 200L204 213L207 233L216 224L224 241L234 229L243 244L256 234Q264 251 251 261Q234 273 206 258L140 240Z', SHIRT) +
+    line('M122 198L150 200L204 213L207 233L216 224L224 241L234 229L243 244L256 234Q264 251 251 261Q234 273 206 258L140 240') +
+    hatch([[158, 214, 34, 13], [156, 230, 30, 13], [214, 256, 26, -12]], FOLD) +
+    // the dark mouth of the torn sleeve, and the forearm coming up out of it
+    fill('M210 232Q218 220 235 219Q251 220 256 234Q246 247 234 247Q218 244 210 232Z', '#3a1c16') +
+    fill('M218 240L208 152L236 148L251 238Z', PELT) +
+    line('M208 152L219 236M250 231L236 148') +
+    hatch([[217, 186, 24, 82], [232, 200, 20, 82]], FLUFF) +
+    // the ripped lip of the sleeve lies over the forearm, so the arm comes out of it
+    fill('M204 231L214 240L220 229L228 241L236 228L243 240L251 227L257 234Q260 251 248 260Q228 268 208 256Z', SHIRT) +
+    line('M204 231L214 240L220 229L228 241L236 228L243 240L251 227L257 234Q260 251 248 260Q228 268 208 256') +
     '<g transform="translate(219 124) rotate(-8)">' +
     [[-13, -8, -32], [0, -12, 0], [13, -8, 32]].map(([x, y, a]) =>
       `<g transform="translate(${x} ${y}) rotate(${a})">` + part('M-6-14Q-8-30 6-40Q3-28 7-14Z', IVORY, DET) + digit([0, 2], [0, -11], PELT, 8) + '</g>').join('') +
@@ -64,8 +73,14 @@ export const cursed = () => {
 
   // his own hand clamps the wrist
   const clamp = fist(227, 190, 15, { rot: -9 });
-  const grab = arm([98, 228], [150, 274], clamp.wrist, { col: SHIRT, carve: FOLD, cuff: PANTS, w: [20, 18, 15] });
-  s += grab.sleeve + clamp.art + grab.cuff;
+  const grab = arm([82, 222], [110, 276], clamp.wrist, { col: SHIRT, carve: FOLD, cuff: PANTS, w: [20, 18, 15] });
+  s +=
+    grab.sleeve +
+    // shoulder of the shirt laid over the root of the sleeve: the arm grows from the body
+    fill('M64.2 231.2Q68 206 97 199L99.8 212.8L80 236Z', SHIRT) +
+    line('M64.2 231.2Q68 206 97 199L99.8 212.8') +
+    clamp.art +
+    grab.cuff;
 
   // head thrown back: one eye his, one the wolf's
   s +=
