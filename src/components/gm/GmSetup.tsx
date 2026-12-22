@@ -68,9 +68,9 @@ export function GmSetup(props: GmSetupProps) {
         </PrimaryCta>
       }
     >
-      <div data-testid="gm-setup-panel" className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start">
-        <section className="flex flex-col items-center gap-2 text-center">
-          <p data-testid="gm-host-room-code" className="font-title text-[3rem] leading-[1.15] tracking-[0.08em] text-accent">
+      <div data-testid="gm-setup-panel" className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-4 [@media(max-height:500px)]:items-start">
+        <section className="flex flex-col items-center gap-2 [@media(max-height:500px)]:gap-0.5 text-center">
+          <p data-testid="gm-host-room-code" className="font-title text-[3rem] leading-[1.15] [@media(max-height:500px)]:text-[1.75rem] tracking-[0.08em] text-accent">
             {roomId}
           </p>
           <button
@@ -78,9 +78,9 @@ export function GmSetup(props: GmSetupProps) {
             data-testid="gm-room-qr"
             onClick={props.onZoomQr}
             aria-label={`${t.gmZoomQr.replace(/^🔍\s*/, '')} (${roomId})`}
-            className="bg-ivory p-2 border-4 border-ink rounded-cut cursor-pointer"
+            className="bg-ivory p-2 [@media(max-height:500px)]:p-1 border-4 border-ink rounded-cut cursor-pointer"
           >
-            <Qr url={props.joinUrl} label={`QR ${roomId}`} className="block w-60 h-60 [@media(max-height:500px)]:w-44 [@media(max-height:500px)]:h-44" />
+            <Qr url={props.joinUrl} label={`QR ${roomId}`} className="block w-60 h-60 [@media(max-height:500px)]:w-36 [@media(max-height:500px)]:h-36" />
           </button>
           <div className="flex flex-wrap items-center justify-center gap-x-4">
             <p className="font-bold" aria-live="polite">
@@ -239,13 +239,13 @@ export function GmSetup(props: GmSetupProps) {
           )}
 
           {duplicateNames.length > 0 && (
-            <p role="alert" data-testid="gm-duplicate-names-warning" className="ui-panel font-bold text-sm">
+            <p role="alert" data-testid="gm-duplicate-names-warning" className="ui-panel p-3 font-bold text-sm">
               <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1.5 text-accent" aria-hidden />
               {vi ? `Trùng tên: ${duplicateNames.join(', ')}. Đổi tên để gọi không nhầm.` : `Same name twice: ${duplicateNames.join(', ')}. Rename to avoid mix-ups.`}
             </p>
           )}
           {warning && (
-            <p role="alert" className="ui-panel font-bold text-sm border-danger">
+            <p role="alert" className="ui-panel p-3 font-bold text-sm border-danger">
               <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1.5 text-danger" aria-hidden />
               {warning}
             </p>

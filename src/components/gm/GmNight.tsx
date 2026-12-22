@@ -3,7 +3,7 @@ import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch } from '../../game/rules';
 import { Button, IconButton } from '../ui/Button';
-import { PrimaryCta, READ_TEXT, ReadAloud, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
+import { PRESSED, PrimaryCta, READ_TEXT, ReadAloud, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
 
 export interface NightStepDef {
   id: string;
@@ -124,7 +124,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                     }
                     setActions((prev) => ({ ...prev, witchHealTargetId: heal }));
                   }}
-                  className="w-full min-h-14"
+                  className={`w-full min-h-14 ${PRESSED}`}
                 >
                   {vi ? `Cứu ${v.name}` : `Heal ${v.name}`}
                 </Button>
@@ -185,7 +185,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             disabled={fake}
             aria-pressed={!fake && !actions.hunterTargetId}
             onClick={() => setActions((prev) => ({ ...prev, hunterTargetId: null }))}
-            className="w-full"
+            className={`w-full ${PRESSED}`}
           >
             {vi ? 'Không ghim' : 'No mark'}
           </Button>
@@ -252,11 +252,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               </div>
               <p className={READ_TEXT}>“{step.say}”</p>
             </ReadAloud>
-            <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-sm font-bold ${fake ? 'ui-panel' : 'text-fg-muted'}`}>
+            <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-sm font-bold ${fake ? 'ui-panel px-4 py-3' : 'text-fg-muted'}`}>
               {task}
             </p>
             {answer && (
-              <p role="status" className="ui-panel font-title text-[1.625rem] leading-9 text-accent">
+              <p role="status" className="ui-panel p-3 font-title text-[1.625rem] leading-9 text-accent">
                 {answer}
               </p>
             )}

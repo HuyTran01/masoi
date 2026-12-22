@@ -18,7 +18,8 @@ import { Sheet } from './ui/Sheet';
 import { GmSetup } from './gm/GmSetup';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, type DayStage } from './gm/GmDay';
-import { PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName } from './gm/shared';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName } from './gm/shared';
 import confetti from 'canvas-confetti';
 
 interface GMAssistantViewProps {
@@ -201,6 +202,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   } | null>(stored?.gameResult ?? null);
 
   const [showQrModal, setShowQrModal] = useState<boolean>(false);
+  const qrRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(showQrModal, qrRef);
   // Last 10 night/lynch resolutions, newest last, so a GM can step back more than once.
   const [undoStack, setUndoStack] = useState<GMUndoSnapshot[]>(stored?.undoStack ?? []);
   const [syncError, setSyncError] = useState<string>('');
@@ -992,12 +995,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   return (
     <div data-phase={phaseSkin} className="flex-1 min-h-0 flex flex-col bg-bg text-fg">
-      <header className="shrink-0 flex items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] border-b-2 border-edge bg-surface">
+      <header className="shrink-0 flex items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))] border-b-2 border-edge bg-surface">
         <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)}>
           <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
         </IconButton>
         <div className="flex-1 min-w-0 text-center">
-          <h1 className="text-name leading-tight truncate">{title}</h1>
+          <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight truncate">{title}</h1>
           <p className="text-xs text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
         </div>
         <Button
@@ -1009,7 +1012,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setCopyToast('');
             setHideRolesForPrivacy((prev) => !prev);
           }}
-          className="shrink-0 min-h-12 !px-3 !text-sm"
+          className={`shrink-0 min-h-12 !px-3 !text-sm ${PRESSED}`}
         >
           {hideRolesForPrivacy ? <Eye className="w-5 h-5" aria-hidden /> : <EyeOff className="w-5 h-5" aria-hidden />}
           {hideRolesForPrivacy ? (vi ? 'Mở' : 'Show') : vi ? 'Che' : 'Hide'}
@@ -1026,7 +1029,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       )}
 
       {copyToast && (
-        <div role="status" data-testid="gm-copy-toast" className="ui-panel fixed top-[4.5rem] left-1/2 [transform:translateX(-50%)] z-[60] w-max max-w-[92vw] flex items-center gap-2 text-sm font-bold">
+        <div role="status" data-testid="gm-copy-toast" className="ui-panel p-3 fixed bottom-28 left-1/2 [transform:translateX(-50%)] z-[60] w-max max-w-[92vw] flex items-center gap-2 text-sm font-bold">
           <CheckCircle2 className="w-4 h-4 text-calm shrink-0" aria-hidden />
           <span>{copyToast}</span>
         </div>
@@ -1100,7 +1103,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             <p className="text-fg-muted">{gameResult?.reason}</p>
             {lynchCascadeBanner && <p className="font-bold">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
-            <RoleRevealRoster players={players} lang={lang} />
+            <div data-phase="night" className="ui-panel p-3 [&_.grid]:max-h-none">
+              <RoleRevealRoster players={players} lang={lang} />
+            </div>
           </div>
         </Screen>
       ) : lynchCascadeBanner ? (
@@ -1169,7 +1174,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <Sheet title="Menu" closeLabel={ut.closeEsc} onClose={() => setMenuOpen(false)} data-testid="gm-menu">
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              <Button onClick={closeMenuThen(() => setShowQrModal(true))} data-testid="gm-zoom-qr-btn">
+              <Button onClick={closeMenuThen(() => window.setTimeout(() => setShowQrModal(true), 50))} data-testid="gm-zoom-qr-btn">
                 <QrCode className="w-5 h-5" aria-hidden />
                 {vi ? 'Hiện QR' : 'Show QR'}
               </Button>
@@ -1230,6 +1235,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
       {showQrModal && (
         <div
+          ref={qrRef}
           role="dialog"
           aria-modal="true"
           aria-label={`QR ${roomId}`}
@@ -1248,7 +1254,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <Copy className="w-5 h-5" aria-hidden />
               {t.gmCopyCode}
             </Button>
-            <Button data-testid="gm-qr-modal-close-btn" autoFocus onClick={() => setShowQrModal(false)}>
+            <Button data-testid="gm-qr-modal-close-btn" onClick={() => setShowQrModal(false)}>
               <X className="w-5 h-5" aria-hidden />
               {vi ? 'Đóng' : 'Close'}
             </Button>

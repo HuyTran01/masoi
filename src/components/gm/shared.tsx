@@ -13,10 +13,10 @@ export function Screen({ children, footer }: { children: React.ReactNode; footer
   return (
     <>
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="mx-auto w-full max-w-xl lg:max-w-5xl p-3 sm:p-5 space-y-3">{children}</div>
+        <div className="mx-auto w-full max-w-xl lg:max-w-5xl [@media(max-height:500px)]:max-w-5xl p-3 sm:p-5 [@media(max-height:500px)]:p-2 space-y-3 [@media(max-height:500px)]:space-y-2">{children}</div>
       </div>
       {footer && (
-        <div className="shrink-0 border-t-2 border-edge bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 border-t-2 border-edge bg-surface px-3 pt-2 [@media(max-height:500px)]:pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto w-full max-w-xl flex items-stretch gap-2">{footer}</div>
         </div>
       )}
@@ -26,22 +26,25 @@ export function Screen({ children, footer }: { children: React.ReactNode; footer
 
 /** Two columns on desktop: what to read / do on the right, seats on the left. */
 export const Split = ({ read, children }: { read: React.ReactNode; children: React.ReactNode }) => (
-  <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start">
-    <div className="space-y-3 lg:order-2">{read}</div>
-    <div className="space-y-3 lg:order-1">{children}</div>
+  <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:items-start">
+    <div className="space-y-3 lg:order-2 [@media(max-height:500px)]:order-2 [@media(max-height:500px)]:space-y-2">{read}</div>
+    <div className="space-y-3 lg:order-1 [@media(max-height:500px)]:order-1">{children}</div>
   </div>
 );
 
 /** The sentence the moderator reads out loud: big, ink on shell paper. */
 export const ReadAloud = ({ children, ...rest }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div data-phase="day" className="ui-panel p-4 sm:p-5 space-y-2" {...rest}>
+  <div data-phase="day" className="ui-panel p-4 sm:p-5 [@media(max-height:500px)]:p-3 space-y-2 [@media(max-height:500px)]:space-y-1" {...rest}>
     {children}
   </div>
 );
-export const READ_TEXT = 'text-[1.375rem] leading-8 lg:text-[1.625rem] lg:leading-9 font-bold text-balance';
+export const READ_TEXT = 'text-[1.375rem] leading-8 lg:text-[1.625rem] lg:leading-9 [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-6 font-bold text-balance';
+
+/** `.ui-plaque:hover` outranks its pressed look (tap leaves hover on touch), so pin it with utilities. */
+export const PRESSED = 'aria-pressed:bg-accent aria-pressed:text-bg';
 
 export const PrimaryCta = (props: React.ComponentProps<typeof Button>) => (
-  <Button variant="primary" {...props} className="flex-1 min-h-[74px] [@media(max-height:500px)]:min-h-[52px]" />
+  <Button variant="primary" {...props} className="flex-1 min-h-[74px] [@media(max-height:500px)]:min-h-12" />
 );
 
 export const UndoButton = ({ label, count, onClick }: { label: string; count: number; onClick: () => void }) => (

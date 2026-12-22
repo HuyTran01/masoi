@@ -72,7 +72,7 @@ export function GmDay(props: GmDayProps) {
           {victims.length > 0 && (
             <ul className="space-y-2">
               {victims.map((v) => (
-                <li key={v.playerId} className="ui-panel flex items-center gap-2 font-title text-name">
+                <li key={v.playerId} className="ui-panel p-3 flex items-center gap-2 font-title text-name">
                   <Skull className="w-6 h-6 text-danger shrink-0" aria-hidden />
                   <span className="text-accent">#{players.findIndex((p) => p.id === v.playerId) + 1}</span>
                   <span className="break-words min-w-0">{v.name}</span>
@@ -90,19 +90,19 @@ export function GmDay(props: GmDayProps) {
             {showSecret && (
               <ul className="space-y-2 text-sm">
                 {victims.map((v) => (
-                  <li key={v.playerId} className="ui-panel">
+                  <li key={v.playerId} className="ui-panel p-3">
                     <strong>{v.name}</strong> · {roleName(v.roleId, lang)} · {v.causes.join(', ')}
                   </li>
                 ))}
                 {result?.logicExplanations?.length
                   ? result.logicExplanations.map((s, i) => (
-                      <li key={`l${i}`} className="ui-panel">
+                      <li key={`l${i}`} className="ui-panel p-3">
                         <strong className="block">{s.title}</strong>
                         <span className="text-fg-muted">{s.detail}</span>
                       </li>
                     ))
                   : props.summary.map((m, i) => (
-                      <li key={`s${i}`} className="ui-panel">
+                      <li key={`s${i}`} className="ui-panel p-3">
                         {m}
                       </li>
                     ))}

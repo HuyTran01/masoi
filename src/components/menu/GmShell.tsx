@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useRef, type Dispatch, type SetStateAction } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { BookOpen, House, Volume2, VolumeX, X } from 'lucide-react';
 import type { GMDeckMode } from '../../server/gmRooms';
 import type { DrawerTool, Language } from '../../types/game';
@@ -50,6 +51,10 @@ export function GmShell({
   villageSize,
   gmDeckMode,
 }: GmShellProps) {
+  // Stacks above the host menu, so Tab must stay in here.
+  const rulesRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(activeDrawer === 'encyclopedia', rulesRef);
+
   const exit = () => {
     try {
       sessionStorage.removeItem(gmHostStorageKey);
@@ -124,6 +129,7 @@ export function GmShell({
       {/* Role quick reference */}
       {activeDrawer === 'encyclopedia' && (
         <div
+          ref={rulesRef}
           role="dialog"
           aria-modal="true"
           aria-label={t.drawerRulesTitle}
@@ -133,7 +139,7 @@ export function GmShell({
           <div onClick={(e) => e.stopPropagation()} className="ui-panel w-full max-w-4xl max-h-full !p-0 flex flex-col">
             <div className="shrink-0 flex items-center justify-between gap-2 p-2 pl-4 border-b-2 border-edge">
               <h2 className="text-name text-accent">{t.drawerRulesTitle}</h2>
-              <IconButton label={t.closeEsc} autoFocus onClick={() => setActiveDrawer('none')}>
+              <IconButton label={t.closeEsc} onClick={() => setActiveDrawer('none')}>
                 <X className="w-6 h-6" strokeWidth={2.5} aria-hidden />
               </IconButton>
             </div>
