@@ -2,7 +2,7 @@
 import { ROLES } from '../../../game/roles.ts';
 import {
   CUT, DET, HOE, INK, IVORY, OUT, SKIN, SKINLINE, SON,
-  arm, card, cheeks, circle, comb, carve, hatch, ink, knife, line, neck, part, rays, rimHold, shape, HEAD,
+  arm, card, cheeks, circle, comb, hatch, ink, knife, line, neck, part, rays, rimHold, shape, HEAD,
 } from '../kit.ts';
 
 export const seer = () => {
@@ -14,16 +14,14 @@ export const seer = () => {
   // night sky: halo and the Dipper
   const stars: [number, number][] = [[30, 46], [52, 62], [48, 92], [70, 112], [228, 36], [262, 52], [250, 84]];
   const back =
-    carve('#6a5cb8', 8, 28) +
     rays(150, 112, 96, 26, '#8c7fd0', 56, 120, 6) +
     circle(150, 112, 92, '#e8e0f2', DET) +
     line('M30 46 52 62 48 92 70 112M228 36 262 52 250 84', CUT, IVORY) +
     stars.map(([x, y]) => circle(x, y, 4.5, IVORY, CUT)).join('');
 
   let s =
-    shape('M40 400Q42 266 118 226Q150 244 182 226Q258 266 260 400Z', shawl) +
+    shape('M38 400Q38 250 108 224Q150 244 192 224Q262 250 262 400Z', shawl) +
     hatch([...comb([112, 238], [78, 280], 5, 34, 112, 120), ...comb([188, 238], [222, 280], 5, 34, 68, 60)], fold) +
-    part('M118 172L96 232L124 224L132 190H168L176 224L204 232L182 172Z', silk) +
     neck(150, 202, SKIN, 40) +
     part('M118 230L150 272L182 230L176 226Q150 250 124 226Z', '#f3e7cb');
 
@@ -49,7 +47,7 @@ export const seer = () => {
   const R = 56;
   const left = rimHold(X, Y, R, 138);
   const right = rimHold(X, Y, R, 42);
-  const style = { col: shawl, carve: fold, cuff: fold, w: [18, 19, 11] as [number, number, number] };
+  const style = { col: shawl, carve: fold, cuff: fold, w: [20, 18, 15] as [number, number, number] };
   const la = arm([104, 246], [50, 308], left.wrist, style);
   const ra = arm([196, 246], [250, 308], right.wrist, style);
   s +=

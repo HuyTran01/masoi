@@ -166,7 +166,20 @@ function saveCachedPlayerSecret(code: string, userId: string, secret: string): v
 
 class WerewolfRealtimeClient {
   private msg(k: keyof typeof MSG): string {
-    return MSG[k][this.activeRoomJoin?.lang === 'en' ? 1 : 0];
+    let lang: string | null | undefined = this.activeRoomJoin?.lang;
+    if (!lang) {
+      // Kicked/closed/GM messages have no active room: fall back to the saved UI language.
+      try {
+        lang = localStorage.getItem('werewolf_lang');
+      } catch {
+        // storage blocked: Vietnamese default
+      }
+    }
+    return MSG[k][lang === 'en' ? 1 : 0];
+  }
+
+  private isCurrentRoom(code: string): boolean {
+    return Boolean(this.activeRoomJoin) && normalizeClientCode(this.activeRoomJoin!.code) === normalizeClientCode(code);
   }
 
   private ws: WebSocket | null = null;
@@ -271,6 +284,7 @@ class WerewolfRealtimeClient {
     const resume = () => {
       if (document.hidden) return;
       if (this.transportMode === 'http') {
+        this.probeWsSoon();
         if (this.activeRoomJoin) void this.pollOnlineRoomOnce();
         if (this.activeGmSub) void this.pollGMRoomOnce();
       } else {
@@ -453,7 +467,8 @@ class WerewolfRealtimeClient {
         return;
       }
     }
-    if (this.roomWs && this.roomWsCode !== code) {
+    // Also when the old socket already died: its queued actions and reconnect state belong to the old room.
+    if (this.roomWsCode && this.roomWsCode !== code) {
       this.closeRoomSocket();
     }
 
@@ -768,20 +783,27 @@ class WerewolfRealtimeClient {
     };
   }
 
-  private scheduleWsUpgradeProbe() {
+  /** Network/tab is back while on HTTP fallback (no voice/poses there): do not sit out a long probe backoff. */
+  private probeWsSoon() {
+    if (this.wsUpgradeProbe) return;
+    this.clearWsUpgradeProbe();
+    this.wsUpgradeAttempts = 0;
+    this.scheduleWsUpgradeProbe(500);
+  }
+
+  private scheduleWsUpgradeProbe(firstDelayMs?: number) {
     if (
       typeof window === 'undefined' ||
       typeof WebSocket === 'undefined' ||
       this.transportMode !== 'http' ||
       this.listeners.size === 0 ||
       this.wsUpgradeProbe !== null ||
-      this.wsUpgradeTimer !== null ||
-      false
+      this.wsUpgradeTimer !== null
     ) {
       return;
     }
 
-    const baseDelay = Math.min(60_000, 5000 * 2 ** this.wsUpgradeAttempts);
+    const baseDelay = firstDelayMs ?? Math.min(60_000, 5000 * 2 ** this.wsUpgradeAttempts);
     const delay = computeQuotaBackoffDelayMs(baseDelay, this.quotaBackoffUntil);
     this.wsUpgradeAttempts += 1;
     this.wsUpgradeTimer = window.setTimeout(() => {
@@ -1167,13 +1189,8 @@ class WerewolfRealtimeClient {
   }) {
     const room = data.room;
     if (!room) return;
-    // A late poll for a previous room must not poison lastRoomVersion of the current one.
-    if (
-      this.activeRoomJoin &&
-      normalizeClientCode(room.code) !== normalizeClientCode(this.activeRoomJoin.code)
-    ) {
-      return;
-    }
+    // A late reply for a left/previous room must not pull the UI back in or poison lastRoomVersion.
+    if (!this.isCurrentRoom(room.code)) return;
     if (typeof room.version === 'number' && room.version > 0 && room.version < this.lastRoomVersion) {
       // server restart may rewind versions: accept after 3 consecutive lower ones
       if (++this.lowerVersionStreak < 3) return;
@@ -1274,12 +1291,14 @@ class WerewolfRealtimeClient {
         });
         if (this.handleHttpQuotaResponse(res.status)) return;
         const data = await res.json();
+        // Saved even if the user already left: the queued leave needs it.
+        if (data?.ok && typeof data.playerSecret === 'string' && data.playerSecret) {
+          this.setPlayerSecret(code, params.user.id, data.playerSecret);
+        }
+        if (!this.isCurrentRoom(code)) return;
         if (!data?.ok) {
           this.emit({ type: 'error', message: data?.error || this.msg('join') });
           return;
-        }
-        if (typeof data.playerSecret === 'string' && data.playerSecret) {
-          this.setPlayerSecret(code, params.user.id, data.playerSecret);
         }
         this.lastRoomUpdatedAt = 0;
         this.lastRoomVersion = 0;
@@ -1321,13 +1340,14 @@ class WerewolfRealtimeClient {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/state?${qs.toString()}`, {
         headers: { 'x-room-player-secret': secret },
       });
-      if (this.handleHttpQuotaResponse(res.status)) return;
+      if (this.handleHttpQuotaResponse(res.status) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
         this.stopRoomHttpPolling();
         this.emit({ type: 'error', message: this.msg('join') });
         return;
       }
       const data = await res.json();
+      if (!this.isCurrentRoom(code)) return;
       if (data?.kicked) {
         this.stopRoomHttpPolling();
         this.activeRoomJoin = null;
@@ -1340,6 +1360,8 @@ class WerewolfRealtimeClient {
         return;
       }
       if (!data?.ok) {
+        // Failures of a room we already left (including the leave itself) are not news.
+        if (!this.isCurrentRoom(code)) return;
         if (res.status === 404 || data?.roomClosed) {
           this.stopRoomHttpPolling();
           this.activeRoomJoin = null;
@@ -1392,6 +1414,8 @@ class WerewolfRealtimeClient {
       if (this.handleHttpQuotaResponse(res.status)) return;
       const data = await res.json();
       if (!data?.ok) {
+        // Failures of a room we already left (including the leave itself) are not news.
+        if (!this.isCurrentRoom(code)) return;
         if (res.status === 404 || data?.roomClosed) {
           this.stopRoomHttpPolling();
           this.activeRoomJoin = null;
@@ -1574,15 +1598,6 @@ class WerewolfRealtimeClient {
         });
         break;
       }
-      case 'room:advance_phase':
-        void this.sendRoomActionHttp(
-          code,
-          'advance_phase',
-          typeof payload.expectedStepIndex === 'number'
-            ? { expectedStepIndex: payload.expectedStepIndex }
-            : {}
-        );
-        break;
       case 'room:day_ready':
         void this.sendRoomActionHttp(code, 'day_ready', { ready: Boolean(payload.ready) });
         break;
@@ -1745,14 +1760,6 @@ class WerewolfRealtimeClient {
     }
   ) {
     this.send({ type: 'room:night_action', code, action });
-  }
-
-  sendAdvancePhase(code: string, expectedStepIndex?: number) {
-    this.send({
-      type: 'room:advance_phase',
-      code,
-      ...(typeof expectedStepIndex === 'number' ? { expectedStepIndex } : {}),
-    });
   }
 
   sendDayReady(code: string, ready: boolean) {

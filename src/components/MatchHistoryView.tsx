@@ -3,7 +3,7 @@ import { History, Award, Calendar, Users, Moon } from 'lucide-react';
 import { GameHistoryRecord, Language } from '../types/game';
 import { loadHistory } from '../utils/storage';
 import { ROLES } from '../game/roles';
-import { TRANSLATIONS } from '../utils/i18n';
+import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 
 interface MatchHistoryViewProps {
   lang: Language;
@@ -15,9 +15,9 @@ const DEMO_HISTORY_IDS = new Set(['match_1092', 'match_1091']);
 export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, history: historyProp }) => {
   const t = TRANSLATIONS[lang];
   const isVi = lang === 'vi';
-  // Old records saved en-US strings; reparse so the date follows the UI language (falls back to the raw text).
+  // New records store ISO. Older ones hold a localized string: re-parsing a vi-VN one swaps day and month, so print it as is.
   const fmtDate = (raw: string) => {
-    const d = new Date(raw);
+    const d = new Date(/^\d{4}-/.test(raw) ? raw : NaN);
     return Number.isNaN(d.getTime()) ? raw : d.toLocaleString(isVi ? 'vi-VN' : 'en-US');
   };
   const allRecords: GameHistoryRecord[] = historyProp ?? loadHistory();
@@ -66,7 +66,9 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
           const isTannerWin = record.winner === 'tanner';
           const isLoversWin = record.winner === 'lovers';
 
-          const winnerText = isWolfWin
+          const winnerText = record.winner === 'draw'
+            ? UI_TEXT[lang].winDraw
+            : isWolfWin
             ? isVi
               ? 'Phe Ma Sói Thắng'
               : 'Werewolves Win'

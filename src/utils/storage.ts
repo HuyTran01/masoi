@@ -1,3 +1,4 @@
+import { ROLES } from '../game/roles';
 import { GameHistoryRecord, LeaderboardUser } from '../types/game';
 
 const INITIAL_LEADERBOARD: LeaderboardUser[] = [
@@ -110,32 +111,26 @@ const INITIAL_HISTORY: GameHistoryRecord[] = [
   },
 ];
 
-export function loadLeaderboard(): LeaderboardUser[] {
+// Stored data may be corrupt or written by an older build: the views index into it without checks.
+function readList(key: string): any[] | null {
   try {
-    const raw = localStorage.getItem('werewolf_leaderboard');
-    if (raw) return JSON.parse(raw);
+    const parsed = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(parsed) ? parsed.filter(Boolean) : null;
   } catch {
-    // fallback
+    return null;
   }
-  return INITIAL_LEADERBOARD;
 }
 
-export function saveLeaderboard(users: LeaderboardUser[]) {
-  try {
-    localStorage.setItem('werewolf_leaderboard', JSON.stringify(users));
-  } catch {
-    // ignore
-  }
+export function loadLeaderboard(): LeaderboardUser[] {
+  const users = readList('werewolf_leaderboard')?.filter((u) => typeof u.elo === 'number' && Array.isArray(u.badges));
+  return users?.length ? users : INITIAL_LEADERBOARD;
 }
 
 export function loadHistory(): GameHistoryRecord[] {
-  try {
-    const raw = localStorage.getItem('werewolf_history');
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // fallback
-  }
-  return INITIAL_HISTORY;
+  const records = readList('werewolf_history')
+    ?.filter((r) => Array.isArray(r.roster))
+    .map((r) => ({ ...r, roster: r.roster.filter((p: any) => p && p.roleId in ROLES) }));
+  return records?.length ? records : INITIAL_HISTORY;
 }
 
 export function addMatchHistory(record: GameHistoryRecord) {

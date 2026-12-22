@@ -1918,8 +1918,9 @@ test('[Rare 1] Cursed bitten converts to Werewolf (no death), stays masked to vi
   assert.equal(c.isAlive, true, 'Cursed must survive the bite');
   assert.equal(c.roleId, 'werewolf', 'Cursed converts to Werewolf');
   assert.equal(rolesOf(mgr, 'RARE-01', 'v1', t0)['c'], 'villager', 'living villager must not see the conversion');
-  assert.equal(rolesOf(mgr, 'RARE-01', 'c', t0)['w'], 'werewolf', 'converted Cursed sees the pack');
+  assert.equal(rolesOf(mgr, 'RARE-01', 'c', t0)['w'], 'villager', 'converted Cursed meets the pack only from the next night');
   rareDay(mgr, 'RARE-01', null);
+  assert.equal(rolesOf(mgr, 'RARE-01', 'c', t0)['w'], 'werewolf', 'next night the pack is complete');
   rareNight(mgr, 'RARE-01', { werewolf: [['c', { actionType: 'wolf_bite', targetId: 'v1' }]] });
   assert.equal(mgr.getMatchState('RARE-01')!.players.find((p) => p.id === 'v1')!.isAlive, false, 'converted Cursed bites');
 });

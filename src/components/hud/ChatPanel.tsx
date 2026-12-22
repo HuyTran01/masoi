@@ -1,14 +1,76 @@
 import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
-import { Ghost, Lock, Send, Skull } from 'lucide-react';
+import { ArrowDown, Ghost, Lock, Mic, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
 import { stripMarkdownAsterisks } from '../../game/autoGM';
 import { canSeeWolfChat } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
-import { tr } from '../../utils/tr';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
+import { RoleEmblem } from '../icons/RoleEmblems';
 import { VoiceChatBar } from '../VoiceChatBar';
+
+type ChatTab = 'ghost' | 'main' | 'wolf';
+
+const TEXT = {
+  vi: {
+    tab: { main: 'Làng', wolf: 'Bầy Sói', ghost: 'Hồn Ma' },
+    to: { main: 'Gửi tới: Cả làng', wolf: 'Gửi tới: Bầy Sói (chỉ Sói đọc)', ghost: 'Gửi tới: Hồn Ma (người sống không thấy)' },
+    write: { wolf: 'Nhắn cho bầy Sói…', ghost: 'Nhắn cho hồn ma…' },
+    deadLocked: 'Bạn đã chết: làng không nghe được bạn.',
+    nightLocked: 'Đêm nay cả làng im lặng.',
+    goGhost: 'Sang Hồn Ma',
+    goWolf: 'Sang Bầy Sói',
+    newer: 'Tin mới',
+    empty: 'Chưa có tin nào.',
+    voiced: 'nói',
+  },
+  en: {
+    tab: { main: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
+    to: { main: 'To: the village', wolf: 'To: the pack (wolves only)', ghost: 'To: ghosts (the living cannot see)' },
+    write: { wolf: 'Message the pack…', ghost: 'Message the ghosts…' },
+    deadLocked: 'You are dead: the village cannot hear you.',
+    nightLocked: 'The village is silent tonight.',
+    goGhost: 'Go to Ghosts',
+    goWolf: 'Go to Wolf pack',
+    newer: 'New messages',
+    empty: 'No messages yet.',
+    voiced: 'spoke',
+  },
+} as const;
+
+/** Each channel differs by icon, label and colour so nothing is sent to the wrong one. */
+const CHANNEL = {
+  main: { icon: <Users className="w-4 h-4" aria-hidden />, text: 'text-accent', edge: 'border-accent', send: 'bg-accent', bubble: 'bg-surface-2' },
+  wolf: { icon: <RoleEmblem roleId="werewolf" size={18} />, text: 'text-danger', edge: 'border-danger', send: 'bg-danger', bubble: 'bg-danger/15' },
+  ghost: { icon: <Ghost className="w-4 h-4" aria-hidden />, text: 'text-calm', edge: 'border-calm', send: 'bg-calm', bubble: 'bg-calm/15' },
+} as const;
+
+/** The channel tabs sit in the sheet header: one row instead of a title plus tabs. */
+export function ChatTabs({ chatTab, setChatTab, phase, me, lang }: { chatTab: ChatTab; setChatTab: (t: ChatTab) => void; phase: Phase; me: Player; lang: Language }) {
+  const tx = TEXT[lang] || TEXT.en;
+  const tabs: ChatTab[] = ['main', ...(phase === 'night' && canSeeWolfChat(me) ? (['wolf'] as const) : []), ...(!me.isAlive ? (['ghost'] as const) : [])];
+  return (
+    <span role="tablist" className="flex gap-1 font-body">
+      {tabs.map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={chatTab === tab}
+          data-testid={`chat-${tab}-tab-btn`}
+          onClick={() => setChatTab(tab)}
+          className={`min-h-11 px-2.5 inline-flex items-center gap-1.5 rounded-cut border-b-4 text-[0.875rem] font-bold whitespace-nowrap cursor-pointer ${
+            chatTab === tab ? `bg-surface-2 ${CHANNEL[tab].edge} ${CHANNEL[tab].text}` : 'border-transparent text-fg-muted'
+          }`}
+        >
+          {CHANNEL[tab].icon}
+          {tx.tab[tab]}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 interface ChatPanelProps {
   activeDrawer: DrawerTool;
@@ -16,7 +78,7 @@ interface ChatPanelProps {
   chatBottomRef: RefObject<HTMLDivElement | null>;
   chatInput: string;
   chatNotice: string;
-  chatTab: "ghost" | "main" | "wolf";
+  chatTab: ChatTab;
   gameMode: GameMode;
   handleSendMessage: () => void;
   handleToggleMicSafe: () => void;
@@ -31,9 +93,8 @@ interface ChatPanelProps {
   players: Player[];
   roomId: string;
   setChatInput: Dispatch<SetStateAction<string>>;
-  setChatTab: Dispatch<SetStateAction<"ghost" | "main" | "wolf">>;
+  setChatTab: Dispatch<SetStateAction<ChatTab>>;
   t: UITranslationSchema;
-  panelRef: RefObject<HTMLDivElement | null>;
 }
 
 export function ChatPanel({
@@ -59,209 +120,159 @@ export function ChatPanel({
   setChatInput,
   setChatTab,
   t,
-  panelRef,
 }: ChatPanelProps) {
-  const msgListRef = React.useRef<HTMLDivElement>(null);
+  const tx = TEXT[lang] || TEXT.en;
+  const visible = messages.filter((m) =>
+    chatTab === 'wolf'
+      ? Boolean(m.isWolf) && canSeeWolfChat(me)
+      : !me.isAlive && chatTab === 'ghost'
+        ? Boolean(m.isGhost)
+        : !m.isGhost && !m.isWolf
+  );
+
+  // Newest at the bottom. Follow it unless the reader scrolled up to older lines: then offer a jump button.
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const atBottom = React.useRef(true);
+  const [hasNewer, setHasNewer] = React.useState(false);
+  const toBottom = React.useCallback(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    atBottom.current = true;
+    setHasNewer(false);
+  }, []);
+  React.useLayoutEffect(toBottom, [chatTab, activeDrawer, toBottom]);
+  const last = visible[visible.length - 1];
   React.useLayoutEffect(() => {
-    if (activeDrawer !== 'chat') return;
-    const el = msgListRef.current;
-    if (!el) return;
-    if (panelRef.current) panelRef.current.scrollTop = 0;
-    el.scrollTop = el.scrollHeight;
-  }, [activeDrawer, chatTab, messages.length]);
+    if (atBottom.current || last?.senderId === me.id) toBottom();
+    else setHasNewer(true);
+  }, [last?.id]);
   React.useEffect(() => {
-    if (activeDrawer !== 'chat') return;
-    const el = msgListRef.current;
-    if (!el) return;
-    let rafId = 0;
-    const scrollToBottom = () => {
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        if (panelRef.current) {
-          panelRef.current.scrollTop = 0;
-        }
-        el.scrollTop = el.scrollHeight;
-      });
-    };
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scrollToBottom) : null;
-    ro?.observe(el);
-    window.addEventListener('resize', scrollToBottom);
-    return () => {
-      cancelAnimationFrame(rafId);
-      ro?.disconnect();
-      window.removeEventListener('resize', scrollToBottom);
-    };
-  }, [activeDrawer]);
-  // Short landscape phones ([@media(max-height:500px)]): the panel scrolls instead of squeezing the message list to ~0 px.
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    // The keyboard opening shrinks the list: keep the newest line in view.
+    const ro = new ResizeObserver(() => atBottom.current && toBottom());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [toBottom]);
+
+  // Main room is closed at night (all modes) and to the dead during the match; the wolf channel is open at night only.
+  const isNightLocked = phase === 'night' && me.isAlive && chatTab === 'main';
+  const isDeadLocked = !me.isAlive && phase !== 'game_over' && chatTab === 'main';
+  const channel = CHANNEL[chatTab];
+  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
+
   return (
-    <div className="flex flex-col h-[430px] sm:h-[460px] max-h-[calc(88dvh-6.5rem)] [@media(max-height:500px)]:h-auto [@media(max-height:500px)]:max-h-none">
-      {/* Very short viewports (keyboard open): the voice bar moves below the input so tabs + messages + input stay on screen. */}
-      <div className="[@media(max-height:320px)]:order-last">
-      <VoiceChatBar
-        players={players}
-        userPlayerId={me.id}
-        phase={phase}
-        isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-        isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
-        isMicConnecting={onlineVoice.isMicConnecting}
-        onlineRoomCode={gameMode === 'online' ? roomId : null}
-        voicePeers={onlineVoice.voicePeers}
-        micLevel={onlineVoice.micLevel}
-        audioBlocked={onlineVoice.audioBlocked}
-        onUnlockAudio={onlineVoice.unlockAudio}
-        mutedPeerIds={onlineVoice.mutedPeerIds}
-        onTogglePeerMute={onlineVoice.togglePeerMute}
-        onToggleMic={handleToggleMicSafe}
-        activeSpeakers={activeSpeakers}
-        onTriggerUserSpeech={handleTriggerUserSpeech}
-        lang={lang}
-        compact={false}
-      />
+    <div className="h-[calc(60dvh-4.5rem)] [@media(max-height:500px)]:h-[calc(88dvh-4.5rem)] sm:!h-full flex flex-col gap-1.5">
+      {/* Keyboard open on a short screen: messages and the input matter more than the mic. */}
+      <div className="shrink-0 [@media(max-height:450px)]:hidden">
+        <VoiceChatBar
+          players={players}
+          userPlayerId={me.id}
+          phase={phase}
+          isPlayerAwakeAtNight={isPlayerAwakeAtNight}
+          isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
+          isMicConnecting={onlineVoice.isMicConnecting}
+          onlineRoomCode={gameMode === 'online' ? roomId : null}
+          voicePeers={onlineVoice.voicePeers}
+          micLevel={onlineVoice.micLevel}
+          audioBlocked={onlineVoice.audioBlocked}
+          onUnlockAudio={onlineVoice.unlockAudio}
+          mutedPeerIds={onlineVoice.mutedPeerIds}
+          onTogglePeerMute={onlineVoice.togglePeerMute}
+          onToggleMic={handleToggleMicSafe}
+          activeSpeakers={activeSpeakers}
+          onTriggerUserSpeech={handleTriggerUserSpeech}
+          lang={lang}
+        />
       </div>
-      <div className="sticky top-[var(--drawer-hdr,2.75rem)] z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-1 flex flex-wrap items-center justify-between pb-2 [@media(max-height:320px)]:!pb-1 mb-2 [@media(max-height:320px)]:!mb-1 border-b border-wood-border gap-2 [@media(max-height:320px)]:!gap-1">
-        <div className="flex gap-2">
+
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={listRef}
+          data-testid="chat-message-list"
+          aria-live="polite"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+            if (atBottom.current) setHasNewer(false);
+          }}
+          className="h-full overflow-y-auto space-y-1.5 [@media(max-height:320px)]:space-y-0.5 pr-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
+        >
+          {visible.length === 0 && <p className="text-center text-caption text-fg-muted">{tx.empty}</p>}
+          {visible.map((msg) => {
+            if (msg.isSystem || msg.senderId === 'sys') {
+              return (
+                <p key={msg.id} className="text-center italic text-caption text-fg-muted whitespace-pre-line px-2">
+                  {stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')}
+                </p>
+              );
+            }
+            const own = msg.senderId === me.id;
+            const seat = players.findIndex((p) => p.id === msg.senderId) + 1;
+            const spoken = msg.senderName.includes('🎙️');
+            return (
+              // Keyboard open on a tiny screen: name and text share a line so two messages still fit.
+              <div key={msg.id} className={`rounded-cut ${channel.bubble} border-l-4 px-2.5 py-1 [@media(max-height:320px)]:py-0 [@media(max-height:320px)]:flex [@media(max-height:320px)]:gap-1.5 ${channel.edge} ${own ? 'ml-8' : 'mr-4'}`}>
+                <p className="flex items-center gap-1.5 text-caption font-bold text-fg-muted shrink-0 [@media(max-height:320px)]:max-w-[40%]">
+                  {seat > 0 && <span className={`tabular-nums ${channel.text}`}>{seat}</span>}
+                  <span className="min-w-0 truncate">{msg.senderName.replace(/^(👻|🎙️|\s)+/u, '')}</span>
+                  {spoken && <Mic className="w-3.5 h-3.5 shrink-0" role="img" aria-label={tx.voiced} />}
+                  <time className="ml-auto shrink-0 font-normal [@media(max-height:320px)]:hidden">
+                    {new Date(msg.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+                  </time>
+                </p>
+                <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
+              </div>
+            );
+          })}
+          <div ref={chatBottomRef} />
+        </div>
+        {hasNewer && (
           <button
             type="button"
-            data-testid="chat-main-tab-btn"
-            onClick={() => setChatTab('main')}
-            className={`px-3 py-1.5 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!text-[11px] [@media(max-height:320px)]:!min-h-0 rounded-lg text-xs font-bold cursor-pointer ${
-              chatTab === 'main'
-                ? 'bg-rose-800 text-white'
-                : 'bg-wood-900 text-parchment-200'
-            }`}
+            data-testid="chat-jump-latest-btn"
+            onClick={toBottom}
+            className="absolute bottom-1 left-1/2 -translate-x-1/2 min-h-11 px-3 inline-flex items-center gap-1.5 rounded-cut border-2 border-ink bg-accent text-bg text-caption font-bold cursor-pointer whitespace-nowrap"
           >
-            {t.chatMainTab}
+            <ArrowDown className="w-4 h-4" aria-hidden />
+            {tx.newer}
           </button>
-          {phase === 'night' && canSeeWolfChat(me) && (
-            <button
-              type="button"
-              data-testid="chat-wolf-tab-btn"
-              onClick={() => setChatTab('wolf')}
-              className={`px-3 py-1.5 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!text-[11px] [@media(max-height:320px)]:!min-h-0 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                chatTab === 'wolf'
-                  ? 'bg-red-900 text-white'
-                  : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
-              }`}
-            >
-              <span>🐺 {tr(lang, { vi: 'Kênh Sói', en: 'Wolf Pack' })}</span>
-            </button>
-          )}
-          {!me.isAlive && (
-            <button
-              type="button"
-              data-testid="chat-ghost-tab-btn"
-              onClick={() => setChatTab('ghost')}
-              className={`px-3 py-1.5 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!text-[11px] [@media(max-height:320px)]:!min-h-0 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                chatTab === 'ghost'
-                  ? 'bg-purple-800 text-white'
-                  : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
-              }`}
-            >
-              <Skull className="w-3.5 h-3.5" />
-              <span>{t.chatGhostTab}</span>
-            </button>
-          )}
-        </div>
-        {chatNotice && (
-          <span className="text-xs text-amber-400 font-semibold">
-            {chatNotice}
-          </span>
         )}
       </div>
 
-      {!me.isAlive && chatTab === 'ghost' && (
-        <p data-testid="ghost-channel-hint" className="shrink-0 mb-1.5 [@media(max-height:320px)]:!mb-1 pb-1.5 [@media(max-height:320px)]:!pb-1 border-b border-purple-800/40 text-[11px] leading-snug text-purple-300/80">
-          👻 {tr(lang, { vi: 'Kênh này chỉ hồn ma đọc được, người sống không thấy.', en: 'Only ghosts can read this channel; the living cannot see it.' })}
+      {chatNotice && (
+        <p role="status" className="shrink-0 text-caption font-bold text-danger">
+          {chatNotice}
         </p>
       )}
-      {/* The list auto-scrolls to the newest message; fade the top 8px so a card clipped there reads as "scrolled", not as covered by the line above. */}
-      <div
-        ref={msgListRef}
-        aria-live="polite"
-        className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 pb-2 scroll-pb-2 text-xs [mask-image:linear-gradient(to_bottom,transparent,#000_8px)] [@media(max-height:500px)]:min-h-[9rem] [@media(max-height:500px)]:max-h-[45dvh] [@media(max-height:320px)]:!min-h-[4rem] [@media(max-height:320px)]:!max-h-[calc(97dvh-6.75rem)] [@media(max-height:320px)]:!space-y-1 [@media(max-height:320px)]:!pb-1.5"
-      >
-        {messages
-          .filter((m) =>
-            chatTab === 'wolf'
-              ? Boolean(m.isWolf) && canSeeWolfChat(me)
-              : !me.isAlive && chatTab === 'ghost'
-              ? Boolean(m.isGhost)
-              : !m.isGhost && !m.isWolf
-          )
-          .map((msg) => (
-            <div
-              key={msg.id}
-              className={`p-2.5 [@media(max-height:320px)]:!p-1.5 [@media(max-height:320px)]:!text-[11px] rounded-xl border ${
-                msg.isSystem
-                  ? 'bg-rose-950/40 border-rose-800/50 text-rose-200'
-                  : msg.isGhost
-                  ? 'bg-purple-950/45 border-purple-700/60 text-purple-100'
-                  : msg.isWolf
-                  ? 'bg-red-950/50 border-red-800/60 text-red-100'
-                  : 'bg-wood-900 border-wood-border text-parchment-100'
-              }`}
-            >
-              <div className="flex justify-between text-xs [@media(max-height:320px)]:!text-[10px] text-amber-400 font-bold mb-0.5 [@media(max-height:320px)]:!mb-0">
-                <span>{msg.senderId === 'sys' ? t.autoGmSenderName : msg.senderName}</span>
-                <span>
-                  {new Date(msg.timestamp).toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              </div>
-              <p className="whitespace-pre-line">
-                {msg.isSystem
-                  ? stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')
-                  : msg.text}
-              </p>
-            </div>
-          ))}
-        <div ref={chatBottomRef} className="scroll-mb-2" />
-      </div>
 
-      {!me.isAlive && phase !== 'game_over' && chatTab === 'main' ? (
+      {isNightLocked || isDeadLocked ? (
         <div
-          data-testid="dead-chat-locked-banner"
-          className="mt-3 [@media(max-height:320px)]:!mt-1 rounded-xl bg-rose-950/75 border border-rose-500/60 px-3 py-2.5 [@media(max-height:320px)]:!py-1 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200 font-bold"
+          data-testid={isDeadLocked ? 'dead-chat-locked-banner' : 'night-chat-locked-banner'}
+          className="shrink-0 flex flex-wrap items-center gap-2 min-h-11 text-[0.875rem] font-bold text-fg-muted"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <Lock className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>{t.deadChatLockedBanner}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setChatTab('ghost')}
-            className="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-xs font-extrabold cursor-pointer shrink-0"
+          <Lock className="w-4 h-4 shrink-0" aria-hidden />
+          <span className="flex-1 min-w-0">{isDeadLocked ? tx.deadLocked : tx.nightLocked}</span>
+          {(isDeadLocked || canSeeWolfChat(me)) && (
+            <button type="button" onClick={() => setChatTab(isDeadLocked ? 'ghost' : 'wolf')} className="ui-link min-h-11 cursor-pointer">
+              {isDeadLocked ? tx.goGhost : tx.goWolf}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="shrink-0">
+          <p
+            data-testid={chatTab === 'ghost' ? 'ghost-channel-hint' : 'chat-send-to'}
+            className={`flex items-center gap-1.5 text-caption font-bold [@media(max-height:320px)]:sr-only ${channel.text}`}
           >
-            👻 {t.openGhostRealmBtn}
-          </button>
-        </div>
-      ) : !me.isAlive && phase !== 'game_over' && chatTab === 'ghost' ? (
-        <div
-          data-testid="ghost-chat-isolated-banner"
-          className="mt-3 [@media(max-height:320px)]:!mt-1 rounded-xl bg-purple-950/75 border border-purple-500/60 px-3 py-2 [@media(max-height:320px)]:!py-1 flex items-center gap-2 text-xs text-purple-200 font-bold"
-        >
-          <Ghost className="w-4 h-4 text-purple-300 shrink-0" />
-          <span>{t.ghostChatIsolatedBanner}</span>
-        </div>
-      ) : null}
-
-      {(() => {
-        // Main room is closed at night (all modes); the wolf channel is open at night only.
-        const isNightChatLocked = phase === 'night' && me.isAlive && chatTab === 'main';
-        const isWolfTab = chatTab === 'wolf';
-        const isGhostComposer = !me.isAlive && chatTab === 'ghost' && phase !== 'game_over';
-        const isChatInputLocked =
-          (!me.isAlive && phase !== 'game_over' && chatTab === 'main') || isNightChatLocked;
-        // Input row pinned to the bottom of the scrolling panel (solid bg, owns the panel's bottom padding):
-        // a short viewport or open keyboard can never push it out of view.
-        return (
-          <div className="sticky bottom-0 z-10 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-2 pb-3.5 sm:pb-5 [@media(max-height:320px)]:!pt-1 [@media(max-height:320px)]:!pb-1.5 flex gap-2">
+            {channel.icon}
+            {tx.to[chatTab]}
+          </p>
+          <div className="flex gap-1.5 pt-0.5">
             <input
               type="text"
               data-testid="chat-message-input"
-              disabled={isChatInputLocked}
+              aria-label={tx.to[chatTab]}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               onKeyDown={(e) => {
@@ -270,50 +281,22 @@ export function ChatPanel({
                   handleSendMessage();
                 }
               }}
-              placeholder={
-                isWolfTab
-                  ? tr(lang, { vi: '🐺 Chat bí mật với bầy Sói...', en: '🐺 Secret pack chat...' })
-                  : isNightChatLocked
-                  ? lang === 'vi'
-                    ? '🌙 Ban đêm tắt chat công khai...'
-                    : '🌙 Public chat locked at night...'
-                  : isChatInputLocked
-                  ? tr(lang, { vi: '👻 Hồn ma: chat ở Khu Vực Ma', en: '👻 Ghost: chat in the Ghost channel' })
-                  : isGhostComposer
-                  ? tr(lang, { vi: '👻 Chat riêng của hồn ma', en: '👻 Ghost-only chat' })
-                  : t.chatPlaceholder
-              }
-              className={`flex-1 bg-wood-900 border rounded-xl px-3 py-2 [@media(max-height:320px)]:!py-1 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
-                isChatInputLocked
-                  ? 'border-rose-900/60 text-parchment-muted cursor-not-allowed opacity-65'
-                  : isGhostComposer
-                  ? 'border-purple-600/80 text-purple-100 focus:border-purple-400'
-                  : 'border-wood-border text-parchment-100 focus:border-amber-500'
-              }`}
+              placeholder={chatTab === 'main' ? t.chatPlaceholder : tx.write[chatTab]}
+              className={`flex-1 min-w-0 h-11 rounded-cut border-2 bg-bg text-fg text-base px-3 ${channel.edge}`}
             />
             <button
               type="button"
               data-testid="chat-send-btn"
-              disabled={isChatInputLocked}
+              aria-label={t.sendBtn}
+              title={t.sendBtn}
               onClick={handleSendMessage}
-              className={`px-4 py-2 [@media(max-height:320px)]:!py-1 rounded-xl text-xs font-bold flex items-center gap-1 ${
-                isChatInputLocked
-                  ? 'bg-wood-800 border border-wood-border text-parchment-muted cursor-not-allowed'
-                  : isGhostComposer
-                  ? 'bg-purple-700 hover:bg-purple-600 text-white cursor-pointer'
-                  : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
-              }`}
+              className={`shrink-0 w-12 h-11 grid place-items-center rounded-cut border-2 border-ink text-bg cursor-pointer ${channel.send}`}
             >
-              {isChatInputLocked ? (
-                <Lock className="w-3.5 h-3.5" />
-              ) : (
-                <Send className="w-3.5 h-3.5" />
-              )}
-              <span>{isChatInputLocked ? t.lockedBtn : t.sendBtn}</span>
+              <Send className="w-5 h-5" aria-hidden />
             </button>
           </div>
-        );
-      })()}
+        </div>
+      )}
     </div>
   );
 }

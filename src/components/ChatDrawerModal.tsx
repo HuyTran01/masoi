@@ -7,7 +7,8 @@ import { UITranslationSchema } from '../utils/i18n';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { X } from 'lucide-react';
-import { ChatPanel } from './hud/ChatPanel';
+import { ChatPanel, ChatTabs } from './hud/ChatPanel';
+import { Sheet } from './ui/Sheet';
 import { MenuDrawerBody } from './menu/MenuDrawerBody';
 
 export interface ChatDrawerModalProps {
@@ -75,21 +76,59 @@ export function ChatDrawerModal({
   villageSize,
   virtualCardRoomId,
 }: ChatDrawerModalProps) {
-  // The sticky header's height feeds `--drawer-hdr`, so the chat tab row can stick right below it (a focused input in a short
-  // landscape viewport scrolls the whole panel; without this the tabs slid under the header).
   const dialogRef = React.useRef<HTMLDivElement>(null);
-  useFocusTrap(activeDrawer !== 'none', dialogRef);
-  const hdrRef = React.useRef<HTMLDivElement>(null);
-  const panelRef = React.useRef<HTMLDivElement>(null);
+  useFocusTrap(activeDrawer !== 'none' && activeDrawer !== 'chat', dialogRef);
+  if (activeDrawer === 'chat') {
+    // In the match the village stays visible and clickable beside the chat; over the result screen it is a dialog.
+    return (
+      <div className="relative z-[55] sm:[@media(min-height:501px)]:[&_[role=dialog]]:!w-[22.5rem]">
+        <Sheet
+          title={
+            <>
+              <span className="sr-only">{t.drawerChatTitle}</span>
+              <ChatTabs chatTab={chatTab} setChatTab={setChatTab} phase={phase} me={me} lang={lang} />
+            </>
+          }
+          closeLabel={t.closeEsc}
+          onClose={() => setActiveDrawer('none')}
+          modal={phase === 'game_over'}
+          data-testid="chat-drawer"
+        >
+          <ChatPanel
+            activeDrawer={activeDrawer}
+            activeSpeakers={activeSpeakers}
+            chatBottomRef={chatBottomRef}
+            chatInput={chatInput}
+            chatNotice={chatNotice}
+            chatTab={chatTab}
+            gameMode={gameMode}
+            handleSendMessage={handleSendMessage}
+            handleToggleMicSafe={handleToggleMicSafe}
+            handleTriggerUserSpeech={handleTriggerUserSpeech}
+            isMicOn={isMicOn}
+            isPlayerAwakeAtNight={isPlayerAwakeAtNight}
+            lang={lang}
+            me={me}
+            messages={messages}
+            onlineVoice={onlineVoice}
+            phase={phase}
+            players={players}
+            roomId={roomId}
+            setChatInput={setChatInput}
+            setChatTab={setChatTab}
+            t={t}
+          />
+        </Sheet>
+      </div>
+    );
+  }
   return (
         <div
           ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={
-            activeDrawer === 'chat'
-              ? t.drawerChatTitle
-              : activeDrawer === 'gm'
+            activeDrawer === 'gm'
               ? t.drawerGMTitle
               : activeDrawer === 'cards'
               ? t.drawerCardsTitle
@@ -112,15 +151,12 @@ export function ChatDrawerModal({
           style={{ backgroundColor: 'rgba(12, 8, 5, 0.84)' }}
         >
           <div
-            ref={panelRef}
             onClick={(e) => e.stopPropagation()}
-            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 scroll-pb-14 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 ${activeDrawer === 'chat' ? '' : 'pb-3.5 sm:pb-5'} overflow-y-auto shadow-2xl`}
+            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 scroll-pb-14 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 pb-3.5 sm:pb-5 overflow-y-auto shadow-2xl`}
           >
-            <div ref={hdrRef} className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 [@media(max-height:320px)]:!pt-1.5 flex items-center justify-between border-b border-wood-border pb-3 [@media(max-height:320px)]:!pb-1 mb-4 [@media(max-height:320px)]:!mb-1 gap-2">
+            <div className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 [@media(max-height:320px)]:!pt-1.5 flex items-center justify-between border-b border-wood-border pb-3 [@media(max-height:320px)]:!pb-1 mb-4 [@media(max-height:320px)]:!mb-1 gap-2">
               <span className="text-xs [@media(max-height:320px)]:!text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 [@media(max-height:320px)]:!line-clamp-1 break-words">
-                {activeDrawer === 'chat'
-                  ? t.drawerChatTitle
-                  : activeDrawer === 'gm'
+                {activeDrawer === 'gm'
                   ? t.drawerGMTitle
                   : activeDrawer === 'cards'
                   ? t.drawerCardsTitle
@@ -152,34 +188,6 @@ export function ChatDrawerModal({
                 </span>
               </button>
             </div>
-
-            {activeDrawer === 'chat' && (
-              <ChatPanel
-                activeDrawer={activeDrawer}
-                activeSpeakers={activeSpeakers}
-                chatBottomRef={chatBottomRef}
-                chatInput={chatInput}
-                chatNotice={chatNotice}
-                chatTab={chatTab}
-                gameMode={gameMode}
-                handleSendMessage={handleSendMessage}
-                handleToggleMicSafe={handleToggleMicSafe}
-                handleTriggerUserSpeech={handleTriggerUserSpeech}
-                isMicOn={isMicOn}
-                isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                lang={lang}
-                me={me}
-                messages={messages}
-                onlineVoice={onlineVoice}
-                phase={phase}
-                players={players}
-                roomId={roomId}
-                setChatInput={setChatInput}
-                setChatTab={setChatTab}
-                t={t}
-                panelRef={panelRef}
-              />
-            )}
 
             <MenuDrawerBody
               activeDrawer={activeDrawer}
