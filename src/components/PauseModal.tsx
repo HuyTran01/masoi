@@ -32,6 +32,8 @@ export interface PauseModalProps {
   pauseTimerDraft: { nightActionSec: string; dayDiscussSec: string; dayVoteSec: string; };
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
+  /** Leaving drops the Solo snapshot, so a reload does not offer the abandoned match again. */
+  clearSavedMatch: () => void;
   roomId: string;
   setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
   setActiveOnlineRoomCode: (code: string | null) => void;
@@ -66,6 +68,7 @@ export function PauseModal({
   pauseTimerDraft,
   remotePlayerPosesRef,
   resetMatchUiState,
+  clearSavedMatch,
   roomId,
   setActiveDrawer,
   setActiveOnlineRoomCode,
@@ -95,6 +98,7 @@ export function PauseModal({
       remotePlayerPosesRef.current = {};
       setOnlineMatchView(null);
     }
+    if (gameMode === 'ai_practice') clearSavedMatch();
     resetMatchUiState();
     setLobbyResetKey((k) => k + 1);
     setShellState('title');
