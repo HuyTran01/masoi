@@ -94,3 +94,9 @@ test('a nudged plate returns to its own puppet as soon as there is room', () => 
   const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], first.memory).placed;
   assert.deepEqual([p.x + p.w / 2, p.y + p.h], [400, 300]);
 });
+
+test('a plate at the screen edge slides inward and stays on its own head', () => {
+  const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
+  const [p] = layoutNameplates([{ ...a, x: 19, y: 549, w: 28, h: 22 }], { w: 390, h: 844 }, []).placed;
+  assert.deepEqual([p.x, p.y + p.h, p.leader], [6, 549, false]);
+});

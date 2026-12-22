@@ -85,7 +85,9 @@ export function layoutNameplates(
       : FOCUS_OFFSETS[offset];
     const box = (offset: number, w: number, h: number): Rect => {
       const [dx, dy] = delta(offset, h);
-      return { x: item.x + dx - w / 2, y: item.y + dy - h, w, h };
+      // Slide in from the screen edge rather than fail by a few pixels and get nudged onto a neighbour.
+      const x = Math.max(MARGIN, Math.min(viewport.w - MARGIN - w, item.x + dx - w / 2));
+      return { x, y: item.y + dy - h, w, h };
     };
     const inside = (r: Rect) =>
       r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;

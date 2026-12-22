@@ -100,7 +100,24 @@ export function projectLabels(
     }
   }
 
-  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...faces], memory, bodies);
+  // The abstain pill over the fire: placed first so no nameplate covers it.
+  const campfire: Rect[] = [];
+  const cfEl = campfireLabelRef.current;
+  if (cfEl) {
+    _projVec.set(0, 1.15, 0).project(camera); // low over the fire, under the faces of the far seats
+    if (isVotingPhase && _projVec.z >= -1 && _projVec.z <= 1) {
+      const sx = (_projVec.x + 1) * 0.5 * cW;
+      const sy = (-_projVec.y + 1) * 0.5 * cH;
+      cfEl.style.display = 'flex';
+      cfEl.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
+      const [w, h] = [cfEl.offsetWidth, cfEl.offsetHeight];
+      campfire.push({ x: sx - w / 2, y: sy - h, w, h });
+    } else {
+      cfEl.style.display = 'none';
+    }
+  }
+
+  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...campfire, ...faces], memory, bodies);
   memory = res.memory;
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {
@@ -120,23 +137,6 @@ export function projectLabels(
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-    }
-  }
-
-  const cfEl = campfireLabelRef.current;
-  if (cfEl) {
-    if (isVotingPhase) {
-      _projVec.set(0, 1.15, 0).project(camera); // low over the fire, under the faces of the far seats
-      if (_projVec.z >= -1 && _projVec.z <= 1) {
-        const sx = (_projVec.x + 1) * 0.5 * cW;
-        const sy = (-_projVec.y + 1) * 0.5 * cH;
-        cfEl.style.display = 'flex';
-        cfEl.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
-      } else {
-        cfEl.style.display = 'none';
-      }
-    } else {
-      cfEl.style.display = 'none';
     }
   }
 }
