@@ -52,6 +52,7 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       ]);
 
       // Verify language selector strictly exposes only vi & en
+      await hostPage.getByTestId('language-select').waitFor();
       const langOptions = await hostPage
         .getByTestId('language-select')
         .locator('option')
