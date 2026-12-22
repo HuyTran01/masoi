@@ -19,7 +19,7 @@ npx tsx e2e/playtest/run.ts all                # tất cả, khoảng 1 giờ: c
 | `PLAYTEST_OUT` | thư mục kết quả |
 | `PLAYTEST_ROOT` | thử cây mã khác (worktree khác): cần `dist/` đã build ở đó; server, luật, i18n được nạp từ cây đó |
 
-Máy dùng chung: bọc lệnh bằng slot trình duyệt, viết thẳng lệnh (zsh không tách chữ trong biến):
+Máy dùng chung: mọi kịch bản chỉ mở **một** trình duyệt (nhiều máy là nhiều context trong đó) nên chỉ cần 1 slot. Bọc lệnh bằng slot, viết thẳng lệnh (zsh không tách chữ trong biến):
 `bash ~/.hermes/skills/software-development/masoi-lead/scripts/masoi-browser-slot.sh run q0 1 -- npx tsx e2e/playtest/run.ts online`
 Không truyền cờ GL: bản vá Playwright chung đã vẽ bằng GPU. Trên máy không có bản vá, số FPS là vẽ bằng CPU.
 Tiếng: mọi context nạp `quiet-audio.js`, không gì ra loa; kiểm âm thanh bằng `window.__audio` (`speech`, `peak()`, `media`).
@@ -37,7 +37,8 @@ Tiếng: mọi context nạp `quiet-audio.js`, không gì ra loa; kiểm âm tha
 ## Khi đổi giao diện phải giữ hoặc sửa
 
 - Toàn bộ `data-testid` mà `run.ts` gọi. Đáng chú ý: `dock-player-<id>` (chọn mục tiêu), các nút `role-console-*`, `voting-console-*`, `day-*`, `blindfold-*`, các lớp phủ trong `OVERLAYS`.
-- Kiểm lộ vai trên DOM gắn chữ với người chơi qua `dock-player-<id>`, `data-player-id`, `live-vote-row-<id>`.
+- Kiểm lộ vai trên DOM gắn chữ với người chơi qua `dock-player-<id>`, `data-player-id`, `live-vote-row-<id>`; bỏ qua `role-list-modal`, `role-reveal-roster`, `<select>` (danh sách vai công khai).
+- Không chỗ nào còn dựa vào cấu trúc DOM, màu hay bố cục.
 - Hai chỗ chưa có testid, đang dùng tên nút lấy từ i18n (vi/en). Nên thêm testid, bộ này tự dùng nếu có:
   - Nút về Trang chủ trong menu tạm dừng: `pause-home-btn` (hoặc nhãn `backToTitleBtn`).
   - Màn Quản trò: `gm-night-next-btn` (`gmNextStep`), `gm-night-resolve-btn` (`gmResolveNight`), `gm-lynch-confirm-btn` (`gmConfirmLynchBtn`), `gm-lynch-skip-btn` (`gmSkipLynchBtn`).
