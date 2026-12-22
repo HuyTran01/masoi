@@ -243,14 +243,18 @@ export function getDyingWolfVictimsForWitch(
   return dying;
 }
 
+/** Sentences shown to people are written in the caller's language (Vietnamese when it does not say). */
+const inLang = (lang: Language = 'vi') => (vi: string, en: string) => (lang === 'en' ? en : vi);
+
 /**
  * Resolves all night actions with traditional werewolf logic + detailed causal explanation for GM
  */
 export function resolveNightActions(
   players: Player[],
   actions: NightActions,
-  options: { wolfPupTriggered?: boolean; roundNumber?: number; elderSealActive?: boolean } = {}
+  options: { wolfPupTriggered?: boolean; roundNumber?: number; elderSealActive?: boolean; lang?: Language } = {}
 ): { updatedPlayers: Player[]; result: NightResult & { hunterShots: HunterShotRecord[] } } {
+  const tr = inLang(options.lang);
   const previousProtectedIds = new Set(
     players.filter((p) => p.protectedLastNight).map((p) => p.id)
   );
@@ -312,11 +316,11 @@ export function resolveNightActions(
     if (doppel && target && doppel.id !== target.id) {
       doppel.targetPlayerId = target.id;
       doppel.targetRoleId = target.roleId;
-      summary.push(`Nhân Bản đã chọn ${target.name} làm hình mẫu sao chép.`);
+      summary.push(tr(`Nhân Bản đã chọn ${target.name} làm hình mẫu sao chép.`, `The Doppelgänger picked ${target.name} as the model to copy.`));
       logicExplanations.push({
-        badge: '🪞 Nhân Bản',
-        title: `${doppel.name} chọn hình mẫu ${target.name}`,
-        detail: `Nếu ${target.name} (${ROLES[target.roleId].name.vi}) chết ở bất kỳ vòng nào, ${doppel.name} sẽ lập tức kế thừa vai trò và toàn bộ trạng thái kỹ năng của vai đó.`,
+        badge: tr('🪞 Nhân Bản', '🪞 Doppelgänger'),
+        title: tr(`${doppel.name} chọn hình mẫu ${target.name}`, `${doppel.name} picks ${target.name} as their model`),
+        detail: tr(`Nếu ${target.name} (${ROLES[target.roleId].name.vi}) chết ở bất kỳ vòng nào, ${doppel.name} sẽ lập tức kế thừa vai trò và toàn bộ trạng thái kỹ năng của vai đó.`, `If ${target.name} (${ROLES[target.roleId].name.en}) dies in any round, ${doppel.name} immediately inherits that role with all of its powers and their state.`),
         category: 'info',
       });
     }
@@ -335,11 +339,11 @@ export function resolveNightActions(
         p1.loverId = p2Id;
         p2.loverId = p1Id;
         loversLinked = [p1Id, p2Id];
-        summary.push(`Cupid đã bắn mũi tên tình ái kết nối ${p1.name} và ${p2.name}.`);
+        summary.push(tr(`Cupid đã bắn mũi tên tình ái kết nối ${p1.name} và ${p2.name}.`, `Cupid's arrow linked ${p1.name} and ${p2.name}.`));
         logicExplanations.push({
-          badge: '💘 Cupid Ghép Đôi',
-          title: `${p1.name} & ${p2.name} trở thành Tình Nhân`,
-          detail: `Hai người đã gắn kết sinh tử (${ROLES[p1.roleId].name.vi} + ${ROLES[p2.roleId].name.vi}). Nếu 1 trong 2 người chết (do Sói cắn, trúng độc, bị bắn hoặc bị treo cổ), người còn lại sẽ lập tức quyên sinh chết theo.`,
+          badge: tr('💘 Cupid Ghép Đôi', '💘 Cupid Pairing'),
+          title: tr(`${p1.name} & ${p2.name} trở thành Tình Nhân`, `${p1.name} & ${p2.name} become Lovers`),
+          detail: tr(`Hai người đã gắn kết sinh tử (${ROLES[p1.roleId].name.vi} + ${ROLES[p2.roleId].name.vi}). Nếu 1 trong 2 người chết (do Sói cắn, trúng độc, bị bắn hoặc bị treo cổ), người còn lại sẽ lập tức quyên sinh chết theo.`, `Their lives are now tied (${ROLES[p1.roleId].name.en} + ${ROLES[p2.roleId].name.en}). If either one dies (bitten, poisoned, shot or hanged), the other dies with them at once.`),
           category: 'info',
         });
       }
@@ -359,20 +363,20 @@ export function resolveNightActions(
       guardedId = guardedPlayer.id;
       guardedPlayer.protectedLastNight = true;
       logicExplanations.push({
-        badge: '🛡️ Bảo Vệ',
-        title: `Bảo Vệ đặt khiên che chở cho ${guardedPlayer.name}`,
-        detail: `Nếu Đàn Sói cắn trúng ${guardedPlayer.name} đêm nay, khiên Bảo Vệ sẽ chặn toàn bộ sát thương vết cắn (nhưng không chặn được Bình Độc của Phù Thủy). Đêm sau Bảo Vệ không được bảo vệ lặp lại ${guardedPlayer.name}.`,
+        badge: tr('🛡️ Bảo Vệ', '🛡️ Bodyguard'),
+        title: tr(`Bảo Vệ đặt khiên che chở cho ${guardedPlayer.name}`, `The Bodyguard shields ${guardedPlayer.name}`),
+        detail: tr(`Nếu Đàn Sói cắn trúng ${guardedPlayer.name} đêm nay, khiên Bảo Vệ sẽ chặn toàn bộ sát thương vết cắn (nhưng không chặn được Bình Độc của Phù Thủy). Đêm sau Bảo Vệ không được bảo vệ lặp lại ${guardedPlayer.name}.`, `If the Werewolves bite ${guardedPlayer.name} tonight, the shield blocks the whole bite (but not the Witch's poison). The Bodyguard cannot protect ${guardedPlayer.name} again tomorrow night.`),
         category: 'info',
       });
     }
   } else if (actions.guardTargetId && previousProtectedIds.has(actions.guardTargetId)) {
     const repeatPlayer = updated.find((p) => p.id === actions.guardTargetId);
     if (repeatPlayer) {
-      summary.push(`Bảo Vệ không thể che chở ${repeatPlayer.name} 2 đêm liên tiếp!`);
+      summary.push(tr(`Bảo Vệ không thể che chở ${repeatPlayer.name} 2 đêm liên tiếp!`, `The Bodyguard cannot protect ${repeatPlayer.name} two nights in a row!`));
       logicExplanations.push({
-        badge: '⚠️ Luật Bảo Vệ',
-        title: `Hủy khiên trên ${repeatPlayer.name} (Trùng 2 đêm liên tiếp)`,
-        detail: `${repeatPlayer.name} đã được bảo vệ ở đêm ngay trước đó nên theo luật không thể nhận khiên 2 đêm liên tục.`,
+        badge: tr('⚠️ Luật Bảo Vệ', '⚠️ Bodyguard Rule'),
+        title: tr(`Hủy khiên trên ${repeatPlayer.name} (Trùng 2 đêm liên tiếp)`, `Shield on ${repeatPlayer.name} cancelled (two nights in a row)`),
+        detail: tr(`${repeatPlayer.name} đã được bảo vệ ở đêm ngay trước đó nên theo luật không thể nhận khiên 2 đêm liên tục.`, `${repeatPlayer.name} was protected the night before, so by the rules cannot be shielded two nights running.`),
         category: 'info',
       });
     }
@@ -390,17 +394,17 @@ export function resolveNightActions(
         roleId: target.roleId,
         isWerewolf,
       };
-      summary.push(`Tiên Tri đã soi thấu ${target.name} thuộc ${isWerewolf ? 'Phe Ma Sói' : 'Phe Dân Làng'}.`);
+      summary.push(tr(`Tiên Tri đã soi thấu ${target.name} thuộc ${isWerewolf ? 'Phe Ma Sói' : 'Phe Dân Làng'}.`, `The Seer saw that ${target.name} belongs to the ${isWerewolf ? 'Werewolves' : 'Village'}.`));
       const stealthNote =
         target.roleId === 'traitor'
-          ? ' (Lưu ý cho Quản Trò: Kẻ Phản Bội tuy theo phe Sói nhưng khi Tiên Tri soi sẽ luôn hiện là Dân Làng 👍).'
+          ? tr(' (Lưu ý cho Quản Trò: Kẻ Phản Bội tuy theo phe Sói nhưng khi Tiên Tri soi sẽ luôn hiện là Dân Làng 👍).', ' (Moderator note: the Traitor sides with the wolves but always reads as Villager 👍 to the Seer.)')
           : target.roleId === 'wolf_pup'
-          ? ' (Lưu ý: Sói Con hiện kết quả là Ma Sói 👎).'
+          ? tr(' (Lưu ý: Sói Con hiện kết quả là Ma Sói 👎).', ' (Note: the Wolf Pup reads as Werewolf 👎.)')
           : '';
       logicExplanations.push({
-        badge: '🔮 Tiên Tri Soi',
-        title: `Tiên Tri soi ${target.name} → Kết quả báo: ${isWerewolf ? '👎 MA SÓI' : '👍 DÂN LÀNG'}`,
-        detail: `Vai thật của ${target.name} là ${ROLES[target.roleId].name.vi}.${stealthNote}`,
+        badge: tr('🔮 Tiên Tri Soi', '🔮 Seer Check'),
+        title: tr(`Tiên Tri soi ${target.name} → Kết quả báo: ${isWerewolf ? '👎 MA SÓI' : '👍 DÂN LÀNG'}`, `Seer checks ${target.name} → shown: ${isWerewolf ? '👎 WEREWOLF' : '👍 VILLAGER'}`),
+        detail: tr(`Vai thật của ${target.name} là ${ROLES[target.roleId].name.vi}.${stealthNote}`, `The true role of ${target.name} is ${ROLES[target.roleId].name.en}.${stealthNote}`),
         category: 'info',
       });
     }
@@ -423,9 +427,9 @@ export function resolveNightActions(
     if (markTarget) {
       hunter.hunterMarkId = markTarget.id;
       logicExplanations.push({
-        badge: '🎯 Ghim Đạn Thợ Săn',
-        title: `Thợ Săn ${hunter.name} ghim đạn vào ${markTarget.name}`,
-        detail: `Nếu ${hunter.name} chết trong đêm nay, phát đạn ghim sẽ tự động bắn hạ ${markTarget.name} (xuyên qua cả Khiên Bảo Vệ và Bình Cứu Phù Thủy).`,
+        badge: tr('🎯 Ghim Đạn Thợ Săn', '🎯 Hunter Mark'),
+        title: tr(`Thợ Săn ${hunter.name} ghim đạn vào ${markTarget.name}`, `Hunter ${hunter.name} marks ${markTarget.name}`),
+        detail: tr(`Nếu ${hunter.name} chết trong đêm nay, phát đạn ghim sẽ tự động bắn hạ ${markTarget.name} (xuyên qua cả Khiên Bảo Vệ và Bình Cứu Phù Thủy).`, `If ${hunter.name} dies tonight, the marked shot takes ${markTarget.name} down too (through both the Bodyguard's shield and the Witch's healing potion).`),
         category: 'info',
       });
     } else {
@@ -452,32 +456,32 @@ export function resolveNightActions(
 
     if (guardedId === wTargetId) {
       savedPlayerIds.add(wTargetId);
-      summary.push(`Khiên của Bảo Vệ đã cứu ${target.name} thoát khỏi hàm răng Ma Sói!`);
+      summary.push(tr(`Khiên của Bảo Vệ đã cứu ${target.name} thoát khỏi hàm răng Ma Sói!`, `The Bodyguard's shield saved ${target.name} from the wolves' jaws!`));
       logicExplanations.push({
-        badge: '🛡️ Cứu Sống (Bảo Vệ)',
-        title: `${target.name} bị Ma Sói cắn nhưng KHÔNG CHẾT`,
-        detail: `Đàn Ma Sói chọn cắn ${target.name}, nhưng trùng khớp với mục tiêu được Bảo Vệ che chở đêm qua → Vết cắn bị chặn đứng hoàn toàn.`,
+        badge: tr('🛡️ Cứu Sống (Bảo Vệ)', '🛡️ Saved (Bodyguard)'),
+        title: tr(`${target.name} bị Ma Sói cắn nhưng KHÔNG CHẾT`, `${target.name} is bitten but does NOT die`),
+        detail: tr(`Đàn Ma Sói chọn cắn ${target.name}, nhưng trùng khớp với mục tiêu được Bảo Vệ che chở đêm qua → Vết cắn bị chặn đứng hoàn toàn.`, `The pack bit ${target.name}, who was under the Bodyguard's shield last night → the bite is blocked completely.`),
         category: 'saved',
       });
     } else if (target.roleId === 'cursed') {
       target.roleId = 'werewolf';
       savedPlayerIds.add(wTargetId);
-      summary.push(`${target.name} (Bán Sói) bị cắn nhưng không chết mà thức tỉnh thành Ma Sói!`);
+      summary.push(tr(`${target.name} (Bán Sói) bị cắn nhưng không chết mà thức tỉnh thành Ma Sói!`, `${target.name} (Cursed) was bitten, did not die and wakes as a Werewolf!`));
       logicExplanations.push({
-        badge: '🌓 Hóa Sói (Bán Sói)',
-        title: `${target.name} bị Sói cắn → Biến hình thành Ma Sói (Không chết)`,
-        detail: `${target.name} giữ vai Bán Sói (Kẻ Bị Nguyền). Khi bị Ma Sói cắn và không có Bảo Vệ đỡ, nội tại Bán Sói kích hoạt: người này KHÔNG CHẾT mà âm thầm gia nhập phe Ma Sói từ đêm sau (Quản trò nhớ gọi dậy cùng đàn Sói).`,
+        badge: tr('🌓 Hóa Sói (Bán Sói)', '🌓 Turns Wolf (Cursed)'),
+        title: tr(`${target.name} bị Sói cắn → Biến hình thành Ma Sói (Không chết)`, `${target.name} is bitten → becomes a Werewolf (does not die)`),
+        detail: tr(`${target.name} giữ vai Bán Sói (Kẻ Bị Nguyền). Khi bị Ma Sói cắn và không có Bảo Vệ đỡ, nội tại Bán Sói kích hoạt: người này KHÔNG CHẾT mà âm thầm gia nhập phe Ma Sói từ đêm sau (Quản trò nhớ gọi dậy cùng đàn Sói).`, `${target.name} is the Cursed. Bitten without a shield, the curse takes hold: they do NOT die and quietly join the Werewolves from next night (wake them with the pack).`),
         category: 'special',
       });
     } else if (target.roleId === 'elder' && (target.elderLives ?? 2) > 1) {
       target.elderLives = (target.elderLives ?? 2) - 1;
       elderAttacked = true;
       savedPlayerIds.add(wTargetId);
-      summary.push(`Già Làng ${target.name} kiên cường chống đỡ phát cắn đầu tiên của bầy sói!`);
+      summary.push(tr(`Già Làng ${target.name} kiên cường chống đỡ phát cắn đầu tiên của bầy sói!`, `Elder ${target.name} holds out against the pack's first bite!`));
       logicExplanations.push({
-        badge: '👑 Nội Tại Già Làng',
-        title: `Già Làng ${target.name} chịu vết cắn đầu tiên → Còn 1 mạng (Không chết)`,
-        detail: `${target.name} là Già Làng (bắt đầu với 2 mạng trước Ma Sói). Bị Sói cắn đêm qua và không có Bảo Vệ đỡ nên mất 1 mạng nội tại, hiện còn 1 mạng và vẫn sống sót khi trời sáng.`,
+        badge: tr('👑 Nội Tại Già Làng', '👑 Elder Power'),
+        title: tr(`Già Làng ${target.name} chịu vết cắn đầu tiên → Còn 1 mạng (Không chết)`, `Elder ${target.name} takes the first bite → 1 life left (does not die)`),
+        detail: tr(`${target.name} là Già Làng (bắt đầu với 2 mạng trước Ma Sói). Bị Sói cắn đêm qua và không có Bảo Vệ đỡ nên mất 1 mạng nội tại, hiện còn 1 mạng và vẫn sống sót khi trời sáng.`, `${target.name} is the Elder (2 lives against the wolves). Bitten last night without a shield, they lose one life and are still alive in the morning.`),
         category: 'saved',
       });
     } else {
@@ -498,11 +502,11 @@ export function resolveNightActions(
       const idx = victimsOfWolves.indexOf(actions.witchHealTargetId);
       if (idx !== -1) victimsOfWolves.splice(idx, 1);
       witchPlayer.hasUsedHeal = true;
-      summary.push(`Phù Thủy đã trao bình thuốc Cứu Sống cho ${savedPlayer.name}!`);
+      summary.push(tr(`Phù Thủy đã trao bình thuốc Cứu Sống cho ${savedPlayer.name}!`, `The Witch used the healing potion on ${savedPlayer.name}!`));
       logicExplanations.push({
-        badge: '💚 Cứu Sống (Phù Thủy)',
-        title: `${savedPlayer.name} bị Ma Sói cắn nhưng được Phù Thủy cứu sống`,
-        detail: `${savedPlayer.name} bị Đàn Sói cắn trúng (không có Bảo Vệ đỡ), nhưng Phù Thủy đã quyết định tung Bình Cứu Sống (1 lần/ván) → ${savedPlayer.name} hồi sinh an toàn.`,
+        badge: tr('💚 Cứu Sống (Phù Thủy)', '💚 Saved (Witch)'),
+        title: tr(`${savedPlayer.name} bị Ma Sói cắn nhưng được Phù Thủy cứu sống`, `${savedPlayer.name} is bitten but saved by the Witch`),
+        detail: tr(`${savedPlayer.name} bị Đàn Sói cắn trúng (không có Bảo Vệ đỡ), nhưng Phù Thủy đã quyết định tung Bình Cứu Sống (1 lần/ván) → ${savedPlayer.name} hồi sinh an toàn.`, `${savedPlayer.name} was bitten (no shield), but the Witch used the healing potion (once per match) → ${savedPlayer.name} survives.`),
         category: 'saved',
       });
     }
@@ -519,20 +523,20 @@ export function resolveNightActions(
     if (victimObj) {
       const wasElderSecondBite = victimObj.roleId === 'elder';
       const detailText = wasElderSecondBite
-        ? `Già Làng ${victimObj.name} đã mất mạng đầu tiên từ trước, đêm qua tiếp tục bị Đàn Ma Sói cắn lần thứ 2 mà không có Bảo Vệ che chở hay Bình Cứu của Phù Thủy → Tử vong.`
-        : `${victimObj.name} (${ROLES[victimObj.roleId].name.vi}) bị Đàn Ma Sói chọn cắn đêm qua. Không được Bảo Vệ che chở và Phù Thủy không dùng Bình Cứu → Tử vong vì vết cắn Ma Sói.`;
+        ? tr(`Già Làng ${victimObj.name} đã mất mạng đầu tiên từ trước, đêm qua tiếp tục bị Đàn Ma Sói cắn lần thứ 2 mà không có Bảo Vệ che chở hay Bình Cứu của Phù Thủy → Tử vong.`, `Elder ${victimObj.name} had already lost one life and was bitten a second time last night, with no shield and no healing potion → dies.`)
+        : tr(`${victimObj.name} (${ROLES[victimObj.roleId].name.vi}) bị Đàn Ma Sói chọn cắn đêm qua. Không được Bảo Vệ che chở và Phù Thủy không dùng Bình Cứu → Tử vong vì vết cắn Ma Sói.`, `${victimObj.name} (${ROLES[victimObj.roleId].name.en}) was chosen by the pack last night. No shield and no healing potion → dies of the wolf bite.`);
       const attacker =
         updated.find((p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup') && p.id !== vId) ||
         alphaWolf;
-      addVictimReason(vId, '🐺 Bị Ma Sói cắn', detailText, {
+      addVictimReason(vId, tr('🐺 Bị Ma Sói cắn', '🐺 Bitten by Werewolves'), detailText, {
         causeType: 'werewolf',
         killerId: attacker?.id ?? null,
         killerName: attacker?.name ?? null,
         killerRoleId: attacker?.roleId ?? 'werewolf',
       });
       logicExplanations.push({
-        badge: '🐺 Ma Sói Cắn Chết',
-        title: `${victimObj.name} tử vong do bị Ma Sói cắn`,
+        badge: tr('🐺 Ma Sói Cắn Chết', '🐺 Wolf Kill'),
+        title: tr(`${victimObj.name} tử vong do bị Ma Sói cắn`, `${victimObj.name} is killed by the Werewolves`),
         detail: detailText,
         category: 'death',
       });
@@ -548,20 +552,20 @@ export function resolveNightActions(
     if (poisoned) {
       killedPlayerIds.add(actions.witchPoisonTargetId);
       witchPlayer.hasUsedPoison = true;
-      summary.push(`Bình độc kịch độc của Phù Thủy đã hạ gục ${poisoned.name}.`);
+      summary.push(tr(`Bình độc kịch độc của Phù Thủy đã hạ gục ${poisoned.name}.`, `The Witch's deadly poison took ${poisoned.name}.`));
       const wasAlsoGuarded = guardedId === poisoned.id;
       const poisonDetail = wasAlsoGuarded
-        ? `${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy quăng Bình Độc. Dù người này có Khiên Bảo Vệ đêm qua, độc dược của Phù Thủy xuyên qua mọi lớp bảo vệ → Tử vong.`
-        : `${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy chỉ định ném Bình Độc (xuyên qua khiên Bảo Vệ và xuyên qua 2 mạng Già Làng) → Tử vong ngay trong đêm.`;
-      addVictimReason(poisoned.id, '🧪 Trúng Bình Độc Phù Thủy', poisonDetail, {
+        ? tr(`${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy quăng Bình Độc. Dù người này có Khiên Bảo Vệ đêm qua, độc dược của Phù Thủy xuyên qua mọi lớp bảo vệ → Tử vong.`, `${poisoned.name} (${ROLES[poisoned.roleId].name.en}) was hit by the Witch's poison. The Bodyguard's shield does not stop poison → dies.`)
+        : tr(`${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy chỉ định ném Bình Độc (xuyên qua khiên Bảo Vệ và xuyên qua 2 mạng Già Làng) → Tử vong ngay trong đêm.`, `${poisoned.name} (${ROLES[poisoned.roleId].name.en}) was hit by the Witch's poison (it goes through the shield and through the Elder's two lives) → dies this night.`);
+      addVictimReason(poisoned.id, tr('🧪 Trúng Bình Độc Phù Thủy', '🧪 Poisoned by the Witch'), poisonDetail, {
         causeType: 'witch_poison',
         killerId: witchPlayer?.id ?? null,
         killerName: witchPlayer?.name ?? null,
         killerRoleId: 'witch',
       });
       logicExplanations.push({
-        badge: '🧪 Phù Thủy Đầu Độc',
-        title: `${poisoned.name} tử vong do trúng Bình Độc của Phù Thủy`,
+        badge: tr('🧪 Phù Thủy Đầu Độc', '🧪 Witch Poison'),
+        title: tr(`${poisoned.name} tử vong do trúng Bình Độc của Phù Thủy`, `${poisoned.name} dies of the Witch's poison`),
         detail: poisonDetail,
         category: 'death',
       });
@@ -578,11 +582,11 @@ export function resolveNightActions(
 
       if (victim.roleId === 'wolf_pup') {
         wolfPupTriggeredNextNight = true;
-        summary.push(`Sói Con (${victim.name}) đã tử mạng! Đêm tới bầy Sói sẽ cuồng nộ cắn 2 người!`);
+        summary.push(tr(`Sói Con (${victim.name}) đã tử mạng! Đêm tới bầy Sói sẽ cuồng nộ cắn 2 người!`, `The Wolf Pup (${victim.name}) has died! Next night the enraged pack bites 2 people!`));
         logicExplanations.push({
-          badge: '🔥 Di Chúc Sói Con',
-          title: `Sói Con ${victim.name} chết → Đêm tới Đàn Sói được cắn 2 người!`,
-          detail: `Vì ${victim.name} giữ vai Sói Con và đã thiệt mạng, nội tại Cuồng Nộ được kích hoạt: vào Đêm kế tiếp, Quản Trò cho Đàn Sói chọn cắn tới 2 nạn nhân.`,
+          badge: tr('🔥 Di Chúc Sói Con', '🔥 Wolf Pup Legacy'),
+          title: tr(`Sói Con ${victim.name} chết → Đêm tới Đàn Sói được cắn 2 người!`, `Wolf Pup ${victim.name} dies → the pack bites 2 next night!`),
+          detail: tr(`Vì ${victim.name} giữ vai Sói Con và đã thiệt mạng, nội tại Cuồng Nộ được kích hoạt: vào Đêm kế tiếp, Quản Trò cho Đàn Sói chọn cắn tới 2 nạn nhân.`, `${victim.name} was the Wolf Pup, so the pack is enraged: next night the Moderator lets them choose up to 2 victims.`),
           category: 'special',
         });
       }
@@ -595,17 +599,17 @@ export function resolveNightActions(
             killedPlayerIds.add(mark.id);
             toProcess.push(mark.id);
             hunterShots.push({ hunterId: victim.id, targetId: mark.id });
-            summary.push(`Thợ Săn ${victim.name} tử trận đã kéo theo ${mark.name} bằng phát đạn đã ghim!`);
-            const shotDetail = `${mark.name} (${ROLES[mark.roleId].name.vi}) bị Thợ Săn ${victim.name} ghim đạn ban đêm bắn hạ theo cùng (xuyên qua cả Khiên Bảo Vệ và Bình Cứu Phù Thủy) → Tử vong.`;
-            addVictimReason(mark.id, '🎯 Trúng đạn Thợ Săn', shotDetail, {
+            summary.push(tr(`Thợ Săn ${victim.name} tử trận đã kéo theo ${mark.name} bằng phát đạn đã ghim!`, `Hunter ${victim.name} died and took ${mark.name} with the marked shot!`));
+            const shotDetail = tr(`${mark.name} (${ROLES[mark.roleId].name.vi}) bị Thợ Săn ${victim.name} ghim đạn ban đêm bắn hạ theo cùng (xuyên qua cả Khiên Bảo Vệ và Bình Cứu Phù Thủy) → Tử vong.`, `${mark.name} (${ROLES[mark.roleId].name.en}) was shot by the mark Hunter ${victim.name} set at night (through both the shield and the healing potion) → dies.`);
+            addVictimReason(mark.id, tr('🎯 Trúng đạn Thợ Săn', '🎯 Shot by the Hunter'), shotDetail, {
               causeType: 'hunter_shot',
               killerId: victim.id,
               killerName: victim.name,
               killerRoleId: 'hunter',
             });
             logicExplanations.push({
-              badge: '🎯 Phát Đạn Thợ Săn',
-              title: `Thợ Săn ${victim.name} chết → ${mark.name} trúng đạn ghim theo cùng`,
+              badge: tr('🎯 Phát Đạn Thợ Săn', '🎯 Hunter Shot'),
+              title: tr(`Thợ Săn ${victim.name} chết → ${mark.name} trúng đạn ghim theo cùng`, `Hunter ${victim.name} dies → ${mark.name} is hit by the marked shot`),
               detail: shotDetail,
               category: 'death',
             });
@@ -623,11 +627,11 @@ export function resolveNightActions(
       );
       if (doppel && victim.roleId !== 'doppelganger') {
         applyDoppelgangerInheritance(doppel, victim.roleId, Boolean(options.elderSealActive));
-        summary.push(`Nhân Bản ${doppel.name} đã kế thừa hoàn toàn thân phận ${ROLES[victim.roleId].name.vi}!`);
+        summary.push(tr(`Nhân Bản ${doppel.name} đã kế thừa hoàn toàn thân phận ${ROLES[victim.roleId].name.vi}!`, `Doppelgänger ${doppel.name} has fully taken over the ${ROLES[victim.roleId].name.en} identity!`));
         logicExplanations.push({
-          badge: '🪞 Kế Thừa Nhân Bản',
-          title: `Nhân Bản ${doppel.name} hóa thành ${ROLES[victim.roleId].name.vi}`,
-          detail: `Do mục tiêu hình mẫu ${victim.name} đã chết đêm qua, ${doppel.name} chính thức nhận vai ${ROLES[victim.roleId].name.vi} (với đầy đủ bình thuốc/quyền năng mới) từ vòng này.`,
+          badge: tr('🪞 Kế Thừa Nhân Bản', '🪞 Doppelgänger Inherits'),
+          title: tr(`Nhân Bản ${doppel.name} hóa thành ${ROLES[victim.roleId].name.vi}`, `Doppelgänger ${doppel.name} becomes the ${ROLES[victim.roleId].name.en}`),
+          detail: tr(`Do mục tiêu hình mẫu ${victim.name} đã chết đêm qua, ${doppel.name} chính thức nhận vai ${ROLES[victim.roleId].name.vi} (với đầy đủ bình thuốc/quyền năng mới) từ vòng này.`, `Their model ${victim.name} died last night, so ${doppel.name} takes the ${ROLES[victim.roleId].name.en} role (with fresh potions and powers) from this round.`),
           category: 'special',
         });
       }
@@ -638,9 +642,9 @@ export function resolveNightActions(
         if (lover && lover.isAlive && !killedPlayerIds.has(lover.id)) {
           killedPlayerIds.add(lover.id);
           toProcess.push(lover.id);
-          summary.push(`💔 Tình nhân ${lover.name} không chịu nổi nỗi đau mất ${victim.name} nên đã quyên sinh!`);
-          const loverReason = `${lover.name} (${ROLES[lover.roleId].name.vi}) không bị Sói cắn hay trúng độc trực tiếp, nhưng vì được Cupid ghép đôi Tình Nhân với ${victim.name} (đã tử vong đêm qua) nên phải quyên sinh chết theo luật dây chuyền.`;
-          addVictimReason(lover.id, `💔 Quyên sinh theo Tình Nhân (${victim.name})`, loverReason, {
+          summary.push(tr(`💔 Tình nhân ${lover.name} không chịu nổi nỗi đau mất ${victim.name} nên đã quyên sinh!`, `💔 ${lover.name} could not bear losing ${victim.name} and died of a broken heart!`));
+          const loverReason = tr(`${lover.name} (${ROLES[lover.roleId].name.vi}) không bị Sói cắn hay trúng độc trực tiếp, nhưng vì được Cupid ghép đôi Tình Nhân với ${victim.name} (đã tử vong đêm qua) nên phải quyên sinh chết theo luật dây chuyền.`, `${lover.name} (${ROLES[lover.roleId].name.en}) was not bitten or poisoned, but Cupid paired them with ${victim.name} (who died last night), so they die too.`);
+          addVictimReason(lover.id, tr(`💔 Quyên sinh theo Tình Nhân (${victim.name})`, `💔 Died with their Lover (${victim.name})`), loverReason, {
             causeType: 'cupid_lover',
             killerId: victim.id,
             killerName: victim.name,
@@ -649,8 +653,8 @@ export function resolveNightActions(
             linkedLoverName: victim.name,
           });
           logicExplanations.push({
-            badge: '💔 Tình Nhân Quyên Sinh',
-            title: `${lover.name} chết dây chuyền theo Tình Nhân ${victim.name}`,
+            badge: tr('💔 Tình Nhân Quyên Sinh', '💔 Lover Follows'),
+            title: tr(`${lover.name} chết dây chuyền theo Tình Nhân ${victim.name}`, `${lover.name} dies after their Lover ${victim.name}`),
             detail: loverReason,
             category: 'death',
           });
@@ -662,9 +666,9 @@ export function resolveNightActions(
   // If nobody died and no special save/attack happened, add a clear explanation for GM
   if (killedPlayerIds.size === 0 && savedPlayerIds.size === 0) {
     logicExplanations.push({
-      badge: '🌙 Đêm Bình Yên',
-      title: 'Không có nạn nhân nào thiệt mạng trong đêm qua',
-      detail: 'Đàn Ma Sói chưa chọn mục tiêu hoặc không có đòn tấn công chí mạng nào xảy ra trong đêm.',
+      badge: tr('🌙 Đêm Bình Yên', '🌙 Quiet Night'),
+      title: tr('Không có nạn nhân nào thiệt mạng trong đêm qua', 'Nobody died last night'),
+      detail: tr('Đàn Ma Sói chưa chọn mục tiêu hoặc không có đòn tấn công chí mạng nào xảy ra trong đêm.', 'The Werewolves chose no target, or no deadly attack happened during the night.'),
       category: 'saved',
     });
   }
@@ -673,8 +677,8 @@ export function resolveNightActions(
     .map((id) => {
       const p = updated.find((item) => item.id === id);
       if (!p) return null;
-      const causes = victimCausesMap.get(id) || ['🐺 Tử vong trong đêm'];
-      const reasons = victimLogicMap.get(id) || ['Thiệt mạng trong đêm qua.'];
+      const causes = victimCausesMap.get(id) || [tr('🐺 Tử vong trong đêm', '🐺 Died in the night')];
+      const reasons = victimLogicMap.get(id) || [tr('Thiệt mạng trong đêm qua.', 'Died last night.')];
       const meta = victimMetaMap.get(id);
       return {
         playerId: p.id,
@@ -715,7 +719,7 @@ export function resolveNightActions(
 export function applyDayLynch(
   players: Player[],
   lynchedId: string,
-  options: { elderSealActive?: boolean } = {}
+  options: { elderSealActive?: boolean; lang?: Language } = {}
 ): {
   updatedPlayers: Player[];
   wolfPupTriggeredNextNight: boolean;
@@ -723,6 +727,7 @@ export function applyDayLynch(
   elderLynchedPenalty: boolean;
   cascadeMessages: string[];
 } {
+  const tr = inLang(options.lang);
   const updated = players.map((p) => ({ ...p }));
   const cascadeMessages: string[] = [];
   let wolfPupTriggeredNextNight = false;
@@ -754,13 +759,13 @@ export function applyDayLynch(
         }
       }
       cascadeMessages.push(
-        `⚠️ Già Làng ${victim.name} bị dân làng treo cổ oan! Toàn bộ quyền năng của Phe Dân Làng bị phong ấn!`
+        tr(`⚠️ Già Làng ${victim.name} bị dân làng treo cổ oan! Toàn bộ quyền năng của Phe Dân Làng bị phong ấn!`, `⚠️ The village wrongly hanged Elder ${victim.name}! Every power of the Village is sealed!`)
       );
     }
 
     if (victim.roleId === 'wolf_pup') {
       wolfPupTriggeredNextNight = true;
-      cascadeMessages.push(`Sói Con ${victim.name} bị treo cổ! Đêm tới đàn Sói được cắn 2 mục tiêu!`);
+      cascadeMessages.push(tr(`Sói Con ${victim.name} bị treo cổ! Đêm tới đàn Sói được cắn 2 mục tiêu!`, `Wolf Pup ${victim.name} was hanged! Next night the pack bites 2 targets!`));
     }
 
     if (victim.roleId === 'hunter') {
@@ -780,14 +785,14 @@ export function applyDayLynch(
         victim.roleId,
         Boolean(options.elderSealActive || elderLynchedPenalty)
       );
-      cascadeMessages.push(`Nhân Bản ${doppel.name} đã thức tỉnh thành ${ROLES[victim.roleId].name.vi}!`);
+      cascadeMessages.push(tr(`Nhân Bản ${doppel.name} đã thức tỉnh thành ${ROLES[victim.roleId].name.vi}!`, `Doppelgänger ${doppel.name} has awakened as the ${ROLES[victim.roleId].name.en}!`));
     }
 
     if (victim.loverId) {
       const lover = updated.find((p) => p.id === victim.loverId);
       if (lover && lover.isAlive && !processed.has(lover.id)) {
         toKill.push(lover.id);
-        cascadeMessages.push(`💔 Tình nhân ${lover.name} đã tự vẫn theo ${victim.name} tại pháp trường!`);
+        cascadeMessages.push(tr(`💔 Tình nhân ${lover.name} đã tự vẫn theo ${victim.name} tại pháp trường!`, `💔 ${lover.name} followed ${victim.name} to the grave at the gallows!`));
       }
     }
   }
@@ -968,12 +973,13 @@ export function computeFactionAliveCounts(players: Player[]): {
 export function checkWinCondition(
   players: Player[],
   lastLynchedPlayerId?: string,
-  options?: { hasPendingDeathCascade?: boolean }
+  options?: { hasPendingDeathCascade?: boolean; lang?: Language }
 ): {
   isOver: boolean;
   winner: 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw' | null;
   reason: string;
 } {
+  const tr = inLang(options?.lang);
   if (options?.hasPendingDeathCascade) {
     return {
       isOver: false,
@@ -988,7 +994,7 @@ export function checkWinCondition(
       return {
         isOver: true,
         winner: 'tanner',
-        reason: `Kẻ Chán Đời (${lynched.name}) đã lừa cả làng treo cổ mình thành công và giành chiến thắng tuyệt đối!`,
+        reason: tr(`Kẻ Chán Đời (${lynched.name}) đã lừa cả làng treo cổ mình thành công và giành chiến thắng tuyệt đối!`, `The Tanner (${lynched.name}) fooled the whole village into hanging them and wins alone!`),
       };
     }
   }
@@ -999,7 +1005,7 @@ export function checkWinCondition(
     return {
       isOver: true,
       winner: 'draw',
-      reason: 'Không còn ai sống sót trong ngôi làng. Trận đấu khép lại với kết quả Hòa!',
+      reason: tr('Không còn ai sống sót trong ngôi làng. Trận đấu khép lại với kết quả Hòa!', 'Nobody survived. The match ends in a draw!'),
     };
   }
 
@@ -1011,7 +1017,7 @@ export function checkWinCondition(
       return {
         isOver: true,
         winner: 'lovers',
-        reason: `Cặp đôi Tình Nhân khác phe (${alivePlayers[0].name} & ${alivePlayers[1].name}) đã vượt qua định kiến và chiến thắng!`,
+        reason: tr(`Cặp đôi Tình Nhân khác phe (${alivePlayers[0].name} & ${alivePlayers[1].name}) đã vượt qua định kiến và chiến thắng!`, `The cross-faction Lovers (${alivePlayers[0].name} & ${alivePlayers[1].name}) beat the odds and win!`),
       };
     }
   }
@@ -1029,7 +1035,7 @@ export function checkWinCondition(
     return {
       isOver: true,
       winner: 'villagers',
-      reason: 'Toàn bộ Ma Sói đã bị tiêu diệt! Bình minh thực sự đã trở lại với Phe Dân Làng!',
+      reason: tr('Toàn bộ Ma Sói đã bị tiêu diệt! Bình minh thực sự đã trở lại với Phe Dân Làng!', 'Every Werewolf is gone! A true dawn returns to the Village!'),
     };
   }
 
@@ -1053,7 +1059,7 @@ export function checkWinCondition(
       return {
         isOver: true,
         winner: 'werewolves',
-        reason: `Bầy Ma Sói đã làm chủ hoàn toàn ngôi làng (${bitingWolves.length} Sói vs ${nonBitingPlayers.length} Dân). Phe Ma Sói thắng!`,
+        reason: tr(`Bầy Ma Sói đã làm chủ hoàn toàn ngôi làng (${bitingWolves.length} Sói vs ${nonBitingPlayers.length} Dân). Phe Ma Sói thắng!`, `The Werewolves now control the village (${bitingWolves.length} wolves vs ${nonBitingPlayers.length} villagers). The Werewolves win!`),
       };
     }
   }

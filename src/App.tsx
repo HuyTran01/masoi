@@ -3870,6 +3870,7 @@ export default function App() {
       wolfPupTriggered: wolfPupFrenzy,
       roundNumber: round,
       elderSealActive,
+      lang,
     });
     noteCursedBites(players, updatedPlayers, round);
 
@@ -4010,7 +4011,7 @@ export default function App() {
     sound.playGMAnnouncement('dawn', dawnAnnouncement.victims.length > 0, dawnAnnouncement.spokenNarration, lang);
     if (humanDiedTonight) sound.playGhostWail(7.6);
 
-    const winCheck = checkWinCondition(effectivePlayers);
+    const winCheck = checkWinCondition(effectivePlayers, undefined, { lang });
     if (winCheck.isOver) {
       // Night functions are fully resolved: play the last night's death film / dawn announcement, then show the result.
       setPhase('day_discussion');
@@ -4681,7 +4682,7 @@ export default function App() {
         updatedPlayers,
         wolfPupTriggeredNextNight,
         elderLynchedPenalty,
-      } = applyDayLynch(beforeVotePlayers, victim.id, { elderSealActive });
+      } = applyDayLynch(beforeVotePlayers, victim.id, { elderSealActive, lang });
 
       if (elderLynchedPenalty) {
         setElderSealActive(true);
@@ -4777,7 +4778,7 @@ export default function App() {
       };
       setMessages((prev) => [...prev, duskMsg]);
 
-      const winCheck = checkWinCondition(effectivePlayers, victim.id);
+      const winCheck = checkWinCondition(effectivePlayers, victim.id, { lang });
       if (winCheck.isOver) {
         // The lynch announcement (and who died) plays first, then the result screen.
         setEventBanner(duskAnnouncement.headline);

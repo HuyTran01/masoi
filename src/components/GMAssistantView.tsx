@@ -844,6 +844,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       wolfPupTriggered: wolfPupFrenzy,
       roundNumber,
       elderSealActive,
+      lang,
     });
 
     setPlayers(updatedPlayers);
@@ -855,7 +856,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setTimerSeconds(customDiscussDefaultSec);
     setIsTimerRunning(false);
 
-    const winCheck = checkWinCondition(updatedPlayers);
+    const winCheck = checkWinCondition(updatedPlayers, undefined, { lang });
     if (winCheck.isOver) {
       recordVictory(winCheck, updatedPlayers, lang === 'vi' ? 'Quản Trò Vận Hành' : 'Game Master');
     }
@@ -879,7 +880,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       wolfPupTriggeredNextNight,
       elderLynchedPenalty,
       cascadeMessages,
-    } = applyDayLynch(players, selectedLynchTargetId, { elderSealActive });
+    } = applyDayLynch(players, selectedLynchTargetId, { elderSealActive, lang });
 
     if (elderLynchedPenalty) {
       setElderSealActive(true);
@@ -908,7 +909,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
     // Tanner wins immediately on lynch (auto-fired Hunter mark already applied inside applyDayLynch)
     if (target.roleId === 'tanner') {
-      const tannerWin = checkWinCondition(updatedPlayers, lynchedId);
+      const tannerWin = checkWinCondition(updatedPlayers, lynchedId, { lang });
       if (tannerWin.isOver) {
         setLynchCascadeBanner(cascadeNotice);
         recordVictory(tannerWin, updatedPlayers, target.name);
@@ -916,7 +917,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       }
     }
 
-    const winCheck = checkWinCondition(updatedPlayers, lynchedId);
+    const winCheck = checkWinCondition(updatedPlayers, lynchedId, { lang });
     if (winCheck.isOver) {
       setLynchCascadeBanner(cascadeNotice);
       recordVictory(winCheck, updatedPlayers, target.name);
@@ -1098,8 +1099,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         >
           <div data-testid="gm-victory-modal" className="space-y-3 text-center">
             <h2 className="text-title">{winTitle}</h2>
-            {/* ponytail: checkWinCondition only writes Vietnamese; show it in English once rules.ts takes a lang */}
-            {vi && <p className="text-fg-muted">{gameResult?.reason}</p>}
+            <p className="text-fg-muted">{gameResult?.reason}</p>
             {lynchCascadeBanner && <p className="font-bold">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
             <RoleRevealRoster players={players} lang={lang} scroll={false} />
