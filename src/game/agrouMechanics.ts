@@ -835,6 +835,15 @@ export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase, roleId?:
   return isAlive && phase === 'night' && roleId !== 'werewolf' && roleId !== 'wolf_pup';
 }
 
+/**
+ * A mic switched on belongs to one match in one room: the mic is turned off whenever this key changes.
+ * '' outside a match (pause keeps it); sticky while the match view is briefly missing, e.g. on reconnect.
+ */
+export function micSessionKey(prev: string, shellState: string, roomId: string, matchId?: number): string {
+  if (shellState !== 'playing' && shellState !== 'paused') return '';
+  return matchId === undefined && prev.startsWith(`${roomId}:`) ? prev : `${roomId}:${matchId ?? ''}`;
+}
+
 /** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */
 export function resolveClientVoiceChannel(
   isAlive: boolean,
