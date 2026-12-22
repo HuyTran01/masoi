@@ -101,10 +101,10 @@ test('a plate at the screen edge slides inward and stays on its own head', () =>
   assert.deepEqual([p.x, p.y + p.h, p.leader], [6, 549, false]);
 });
 
-test('a name plate at the screen edge narrows instead of sliding over the neighbour', () => {
+test('a name that cannot stay centred at the screen edge becomes the seat number, never cut', () => {
   const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
   const [p] = layoutNameplates([{ ...a, mode: 'focus', speaking: true, x: 344, y: 500, w: 112, h: 28 }], { w: 390, h: 844 }, []).placed;
-  assert.deepEqual([p.x + p.w / 2, p.w], [344, 80]);
+  assert.deepEqual([p.x + p.w / 2, p.mode], [344, 'pill']);
   const [q] = layoutNameplates([{ ...a, mode: 'focus', speaking: true, x: 364, y: 500, w: 112, h: 28 }], { w: 390, h: 844 }, []).placed;
   assert.deepEqual([q.x + q.w / 2, q.mode], [364, 'pill']); // too close to the edge for a name
 });

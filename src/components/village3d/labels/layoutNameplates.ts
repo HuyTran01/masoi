@@ -107,12 +107,11 @@ export function layoutNameplates(
     Math.hypot(r.x + r.w / 2 - s.x, Math.max(0, s.top - r.y - r.h / 2, r.y + r.h / 2 - s.bottom));
 
   for (const raw of order) {
-    // Slid sideways off a screen edge a plate reads as the neighbour's: near the edge the name truncates to
-    // stay centred, or the plate becomes the seat number. The one you picked keeps its name regardless.
+    // Slid sideways off a screen edge a plate reads as the neighbour's: when the whole name cannot stay centred
+    // the plate becomes the seat number (a cut "4 Mi…" names nobody). The one you picked keeps its name.
     const half = Math.min(raw.x - MARGIN, viewport.w - MARGIN - raw.x);
     const item =
       raw.selected || raw.mode === 'pill' || half * 2 >= raw.w ? raw
-      : half >= 28 ? { ...raw, w: Math.floor(half * 2) }
       : { ...raw, mode: 'pill' as const, ...PILL, speaking: false, mayor: false, hovered: false };
     const onBack = FOCUS_OFFSETS.length; // on its own torso: covers no face and cannot be read as anyone else's
     const delta = (offset: number): readonly [number, number] =>

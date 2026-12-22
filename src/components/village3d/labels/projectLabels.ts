@@ -93,8 +93,6 @@ export function projectLabels(
     const mode: PlateMode = isVotingPhase && !selected ? 'pill' : full;
     el.dataset.mode = mode;
     el.style.display = 'flex';
-    const chip = el.lastElementChild as HTMLElement;
-    chip.style.maxWidth = ''; // measure the natural width; the layout may narrow it again
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     items.push({
       id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
@@ -126,7 +124,6 @@ export function projectLabels(
       continue;
     }
     el.dataset.mode = p.mode;
-    if (p.mode !== 'pill' && p.w < item.w) (el.lastElementChild as HTMLElement).style.maxWidth = `${p.w}px`;
     el.style.zIndex = String(item.selected || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
     el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h)}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
