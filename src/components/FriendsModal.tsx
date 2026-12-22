@@ -13,6 +13,7 @@ import { PlayerPortrait } from './PlayerPortrait';
 import { Tabs } from './menu/Tabs';
 import { Button, IconButton } from './ui/Button';
 import { RoleEmblem } from './icons/RoleEmblems';
+import { RoleArt } from './art/RoleArt';
 import { Sheet } from './ui/Sheet';
 
 interface FriendsModalProps {
@@ -63,6 +64,9 @@ function PersonRow({ id, name, detail, live, testId, children }: { id: string; n
     </li>
   );
 }
+
+/** A framed print from the card art fills an empty tab. */
+const EMPTY_PRINT = 'block w-40 mx-auto rounded-cut border-4 border-double border-ink [@media(max-height:500px)]:hidden';
 
 export const FriendsModal: React.FC<FriendsModalProps> = ({
   isOpen,
@@ -332,6 +336,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         {activeTab === 'friends' &&
           (friends.length === 0 ? (
             <div className="py-8 text-center space-y-3">
+              <RoleArt role="cupid" className={EMPTY_PRINT} />
               <p className="text-body text-fg-muted">{m.noFriends}</p>
               <Button onClick={() => setActiveTab('search')}>
                 <UserPlus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
@@ -432,6 +437,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 </ul>
               )}
             </div>
+            {incomingRequests.length + outgoingRequests.length === 0 && <RoleArt role="villager" className={EMPTY_PRINT} />}
           </div>
         )}
 

@@ -1,3 +1,4 @@
+import { RoleArt } from './art/RoleArt';
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
 import { GameHistoryRecord, Language } from '../types/game';
@@ -73,6 +74,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
           );
         })}
       </ul>
+      {showingDemoFallback && <RoleArt role="elder" className="block w-40 mx-auto rounded-cut border-4 border-double border-ink [@media(max-height:500px)]:hidden" />}
     </div>
   );
 };

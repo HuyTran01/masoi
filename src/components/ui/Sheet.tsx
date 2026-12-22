@@ -20,10 +20,7 @@ export interface SheetProps {
   'data-testid'?: string;
 }
 
-/**
- * Slide-out without asking every opener to delay its unmount: leave an inert copy behind and animate that.
- * ponytail: a <canvas> in the sheet is blank in the copy; keep the node mounted instead if that ever shows.
- */
+/** Slide-out without asking every opener to delay its unmount: leave an inert copy behind and animate that. */
 function useLeaveAnimation(rootRef: React.RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -31,6 +28,9 @@ function useLeaveAnimation(rootRef: React.RefObject<HTMLDivElement | null>) {
     return () => {
       if (!root.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const ghost = root.cloneNode(true) as HTMLDivElement;
+      // A cloned canvas is empty: copy the last frame now, before the owner of the canvas tears it down.
+      const canvases = root.querySelectorAll('canvas');
+      ghost.querySelectorAll('canvas').forEach((copy, i) => copy.getContext('2d')?.drawImage(canvases[i], 0, 0));
       const phase = root.closest<HTMLElement>('[data-phase]')?.dataset.phase;
       const scrolled = root.querySelector('.sheet-body')?.scrollTop ?? 0;
       const parent = root.parentElement;
@@ -99,7 +99,7 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
         }}
         className="ui-panel ui-sheet pointer-events-auto flex flex-col w-full max-h-[88dvh] [@media(max-height:500px)]:max-h-dvh animate-sheet-up sm:w-[26rem] sm:[@media(max-height:500px)]:w-[clamp(20rem,100vw-484px,26rem)] sm:max-h-dvh sm:h-full sm:animate-sheet-left"
       >
-        <header className="shrink-0 flex items-center gap-2 mx-2 pl-2 pb-1 border-b-4 border-double border-accent/70 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0px,env(safe-area-inset-right))]">
+        <header className="shrink-0 flex items-center gap-2 mx-1 px-2 pb-1 border-b-4 border-double border-accent/70 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0px,env(safe-area-inset-right))]">
           {motif && (
             <span aria-hidden className="shrink-0 w-11 h-11 grid place-items-center rounded-cut bg-bg border-2 border-ink outline outline-1 -outline-offset-4 outline-accent/70 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9 [&>svg]:w-8 [&>svg]:h-8 [@media(max-height:500px)]:[&>svg]:w-6 [@media(max-height:500px)]:[&>svg]:h-6">
               {motif}
@@ -112,10 +112,10 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
             <X className="w-5 h-5" aria-hidden />
           </IconButton>
         </header>
-        <div className="sheet-body flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-2 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="sheet-body flex-1 min-h-0 overflow-y-auto overscroll-contain mx-1.5 px-2.5 py-2 last:mb-1.5 pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {children}
         </div>
-        {footer && <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>}
+        {footer && <footer className="shrink-0 border-t-2 border-edge mx-1.5 px-2.5 py-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]">{footer}</footer>}
       </div>
     </div>
   );

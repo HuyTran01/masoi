@@ -324,7 +324,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           </div>
         </div>
 
-        <h1 className="self-center sm:self-start mt-2 sm:mt-10 sm:ml-6 w-[260px] max-w-[89vw] sm:w-[420px] [@media(max-height:500px)]:!mt-2 [@media(max-height:500px)]:!-ml-1 [@media(max-height:500px)]:!w-[250px] [@media(max-height:320px)]:hidden">
+        <h1 className="title-logo self-center sm:self-start mt-2 sm:mt-10 sm:ml-6 w-[260px] max-w-[89vw] sm:w-[420px] [@media(max-height:500px)]:!mt-2 [@media(max-height:500px)]:!-ml-1 [@media(max-height:500px)]:!w-[250px] [@media(max-height:320px)]:hidden">
           <Logo className="block w-full h-auto" />
         </h1>
 

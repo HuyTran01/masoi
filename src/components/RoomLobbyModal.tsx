@@ -1029,11 +1029,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   const seatsBlock = (
     <div className="space-y-2">
-      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-2 text-body font-bold">
+      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-1.5 text-body font-bold">
         <span>{m.seated(participants.length, effectiveSize)}</span>
+        <span aria-hidden>·</span>
         <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
           {t.humanCountBadge(humanCount)}
         </span>
+        {botCount > 0 && <span aria-hidden>·</span>}
         {botCount > 0 && (
           <span data-testid="lobby-bot-count" className="text-caption font-normal text-fg-muted">
             {t.botCountBadge(botCount)}

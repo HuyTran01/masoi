@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Check, RotateCw } from 'lucide-react';
 import { Language } from '../types/game';
 import { AGROU_CLOAK_COLORS, AGROU_HATS, AGROU_TITLES, AgrouAvatarConfig } from '../game/agrouMechanics';
@@ -42,12 +42,6 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
   const [cloak, setCloak] = useState(config.cloakColor);
   const [titleId, setTitleId] = useState(config.titleId);
   const [confirming, setConfirming] = useState(false);
-  // Trying a hat on spins the puppet once. ponytail: a flat CSS turn of the canvas; a real 3D spin lives in AvatarPreview3D.
-  const spinRef = useRef<HTMLDivElement>(null);
-  const spin = () => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    spinRef.current?.animate?.([{ transform: 'perspective(700px) rotateY(0deg)' }, { transform: 'perspective(700px) rotateY(360deg)' }], { duration: 480, easing: 'cubic-bezier(.3,0,.1,1)' });
-  };
   const dirty = hat !== config.hat || cloak !== config.cloakColor || titleId !== config.titleId;
   const titleText = (AGROU_TITLES.find((ti) => ti.id === titleId) || AGROU_TITLES[0]).label[lang];
 
@@ -61,7 +55,7 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
     if (dirty) setConfirming(!confirming);
     else onClose();
   };
-  const tick = <Check className="absolute top-1 right-1 w-4 h-4 text-accent" strokeWidth={3} aria-hidden />;
+  const tick = <Check className="absolute top-0.5 right-0.5 w-4 h-4 rounded-cut bg-accent text-bg" strokeWidth={3} aria-hidden />;
 
   return (
     <Sheet
@@ -108,7 +102,7 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
             <svg aria-hidden viewBox="7 11 40 38" preserveAspectRatio="xMidYMax meet" className="absolute inset-x-0 bottom-[30%] w-full h-[55%] fill-ink/45">
               <path d="M7 27C16 25 22 19 27 11C32 19 38 25 47 27L45 31 9 31ZM13 33h6v12h-6ZM24 33h6v12h-6ZM35 33h6v12h-6ZM9 45h36v4H9Z" />
             </svg>
-            <div ref={spinRef} className="absolute inset-0 [&>[data-testid]]:!bg-none [&>[data-testid]]:!bg-transparent">
+            <div className="absolute inset-0 [&>*]:!bg-none [&>*]:!bg-transparent">
               <AvatarPreview3D hat={hat} cloakColor={cloak} mapBiome={config.mapBiome} lang={lang} />
             </div>
             <span className="pointer-events-none absolute top-1 left-1 w-8 h-8 grid place-items-center rounded-cut bg-bg/80 text-fg" title={m.drag}>
@@ -137,12 +131,12 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
           <div role="tabpanel" className={`grid gap-2 p-0.5 ${tab === 'title' ? 'grid-cols-2 [@media(max-height:500px)]:grid-cols-1' : 'grid-cols-4 [@media(max-height:500px)]:grid-cols-2'}`}>
             {tab === 'hat' &&
               AGROU_HATS.map((h) => (
-                <button key={h.id} type="button" data-testid={`locker-hat-${h.id}`} aria-pressed={hat === h.id} onClick={pick(() => { setHat(h.id); spin(); })} className={cellClass(hat === h.id)}>
+                <button key={h.id} type="button" data-testid={`locker-hat-${h.id}`} aria-pressed={hat === h.id} onClick={pick(() => setHat(h.id))} className={cellClass(hat === h.id)}>
                   {/* Crop to the hat: every face is the same, the hat is what differs */}
-                  <span aria-hidden className="block h-12 w-[76px] max-w-full overflow-hidden">
+                  <span aria-hidden className="block h-12 w-[76px] max-w-full overflow-hidden rounded-cut bg-ivory">
                     <PlayerPortrait seat={0} avatar={{ hat: h.id, cloakColor: cloak }} size={88} className="max-w-none -ml-[6px] -mt-[2px]" />
                   </span>
-                  {h.label[lang]}
+                  <span className="h-8 grid place-items-center">{h.label[lang]}</span>
                   {hat === h.id && tick}
                 </button>
               ))}
