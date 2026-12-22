@@ -14,7 +14,7 @@ interface RoomNoticesProps {
   setRoomStatusNotice: (value: null) => void;
 }
 
-const note = 'ui-panel !bg-none fixed left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 w-max max-w-[min(92vw,420px)] px-3 py-2 text-body font-semibold leading-snug';
+const note = 'ui-panel !bg-none pointer-events-auto flex items-center gap-2 w-max max-w-[min(92vw,420px)] px-3 py-2 text-body font-semibold leading-snug';
 
 export function RoomNotices({
   lang,
@@ -25,9 +25,10 @@ export function RoomNotices({
   setRoomStatusNotice,
 }: RoomNoticesProps) {
   return (
-    <>
+    // A third of the way down: the top of the screen belongs to the countdown dial.
+    <div className="fixed inset-x-0 top-1/3 z-[66] flex flex-col items-center gap-2 pointer-events-none">
       {roomSuperseded && (
-        <div data-testid="room-superseded-notice" role="alert" className={`${note} !border-danger top-1 z-[66]`}>
+        <div data-testid="room-superseded-notice" role="alert" className={`${note} !border-danger`}>
           <AppWindow className="w-5 h-5 shrink-0" aria-hidden />
           <span>{t.roomOtherTab}</span>
           <Button
@@ -49,7 +50,7 @@ export function RoomNotices({
           data-testid="room-status-notice"
           role="status"
           aria-live="assertive"
-          className={`${note} ${roomStatusNotice.tone === 'host' ? '!border-accent' : '!border-danger'} top-14 z-[65]`}
+          className={`${note} ${roomStatusNotice.tone === 'host' ? '!border-accent' : '!border-danger'}`}
         >
           <span>{roomStatusNotice.text}</span>
           <IconButton label={lang === 'vi' ? 'Đóng thông báo' : 'Dismiss notification'} onClick={() => setRoomStatusNotice(null)}>
@@ -57,6 +58,6 @@ export function RoomNotices({
           </IconButton>
         </div>
       )}
-    </>
+    </div>
   );
 }
