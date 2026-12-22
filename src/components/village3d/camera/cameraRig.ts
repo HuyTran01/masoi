@@ -44,6 +44,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
   } = fpv;
   let lastSpatialAudioSync = 0;
 
+  let sheet: DOMRect | null = null; // phone waiting-room sheet seen by this frame's update
   const update = (frame: Frame, { seats }: SeatRig) => {
   const { st, dt, simDt, elapsedTotal, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded,
     activeBiomeKey, isVotingPhase, latestVoteByVoter, radius, framing, reducedMotion,
@@ -51,6 +52,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     staticEnvObstacles } = frame;
 
     let fpvHeadRoll = 0;
+    sheet = null;
 
     if (activeDeathCinematic) {
       fpvRigGroup.visible = false;
@@ -95,6 +97,15 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.aimedCampfire = false;
       st.aimedOwnSeat = false;
       frameResult(st.gameWinner, activePlayers, seats, framing.fov);
+      _targetCamPos.copy(result!.pos);
+      _targetLookAt.copy(result!.look);
+    } else if (st.isTitleScreen && (sheet = lobbySheet())) {
+      // Phone waiting room: the whole ring, empty stools included, in the strip above the bottom sheet.
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      frameLobby(activePlayers.length, seats, framing.fov, sheet);
       _targetCamPos.copy(result!.pos);
       _targetLookAt.copy(result!.look);
     } else if (st.isTitleScreen) {
@@ -515,7 +526,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     }
     panAboveSheet(st.isUiOverlayOpen, dt);
     panBesideLobby(st.isTitleScreen, reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
-    panToResult(Boolean(st.gameWinner), reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
+    panToResult(Boolean(st.gameWinner) || (st.isTitleScreen && sheet !== null), reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
   };
 
   // Wide screens: the waiting-room panel covers the left side, so slide the ring into what is left of the view.
@@ -545,6 +556,21 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     if (key === resultKey) return;
     resultKey = key;
     result = frameWinners(spots, free, { w, h, fov }, focus.fallen);
+  };
+  const frameLobby = (count: number, seats: SeatRig['seats'], fov: number, sheet: DOMRect) => {
+    const { innerWidth: w, innerHeight: h } = window;
+    const free = freeArea(w, h, sheet);
+    const key = `lobby|${w}x${h}|${fov}|${Math.round(free.h)}|${count}`;
+    if (key === resultKey) return;
+    resultKey = key;
+    // The anchor is placed for empty stools too. Higher than the result shot so the far seats clear the near ones.
+    const spots = Array.from({ length: count }, (_, i) => seats[i].seatAnchorGroup.position);
+    result = frameWinners(spots, free, { w, h, fov }, false, 0.55);
+  };
+  /** The waiting-room panel when it sits at the bottom of a narrow screen. */
+  const lobbySheet = () => {
+    const rect = document.querySelector('[data-testid="room-lobby-modal"] > *')?.getBoundingClientRect();
+    return rect && rect.width >= window.innerWidth * 0.75 && rect.top > window.innerHeight * 0.15 ? rect : null;
   };
   let shift = { x: 0, y: 0 };
   const panToResult = (on: boolean, ease: number) => {

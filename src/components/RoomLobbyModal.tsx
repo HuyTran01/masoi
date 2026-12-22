@@ -974,12 +974,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   };
 
   const codeBlock = (
-    <div className="text-center">
-      <span className="block text-caption text-fg-muted">{isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel}</span>
-      <span data-testid="lobby-room-code" className="block font-title text-clock leading-tight tracking-[0.1em] text-accent whitespace-nowrap select-all">
-        {activeRoomCode}
-      </span>
-      <div className="flex justify-center gap-2 mt-1">
+    <div className="text-center max-sm:portrait:flex max-sm:portrait:items-center max-sm:portrait:gap-2 max-sm:portrait:text-left">
+      <div className="max-sm:portrait:flex-1 max-sm:portrait:min-w-0">
+        <span className="block text-caption text-fg-muted">{isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel}</span>
+        <span data-testid="lobby-room-code" className="block font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap select-all">
+          {activeRoomCode}
+        </span>
+      </div>
+      <div className="flex justify-center gap-2 mt-1 max-sm:portrait:mt-0 max-sm:portrait:[&>button]:flex-col max-sm:portrait:[&>button]:gap-0 max-sm:portrait:[&>button]:!px-2 max-sm:portrait:[&>button]:text-xs max-sm:portrait:[&>button]:flex-none max-sm:portrait:[&>button]:whitespace-nowrap">
         <Button onClick={handleCopyCode} data-testid="lobby-copy-code-btn" className="flex-1 max-w-[180px]">
           {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Copy className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
           {copied ? t.copiedCode : t.copyCode}
@@ -1056,7 +1058,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       </div>
 
       {/* Small rooms get three wide seats a row on phones, so the seats fill the sheet */}
-      <ul data-testid="lobby-seats-grid" className={`grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
+      <ul data-testid="lobby-seats-grid" className={`grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} max-sm:portrait:!grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
         {Array.from({ length: effectiveSize }).map((_, i) => {
           const peer = participants[i];
           const isSelf = peer?.id === currentUser.id;
@@ -1066,7 +1068,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <li
               key={peer ? peer.id : `empty_${i}`}
               data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
-              className={`relative min-h-[124px] sm:min-h-[116px] [@media(max-height:500px)]:!min-h-[78px] min-w-0 rounded-cut flex flex-col items-center justify-center gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0 ${
+              className={`relative min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 [@media(max-height:500px)]:!min-h-[78px] min-w-0 rounded-cut flex flex-col items-center justify-center gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0 ${
                 peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
               }`}
             >
@@ -1076,7 +1078,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {canKick && (
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
-                  <PlayerPortrait seat={i} avatar={isSelf ? avatarConfig : undefined} size={64} className="pointer-events-none shrink-0 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
+                  <PlayerPortrait seat={i} avatar={isSelf ? avatarConfig : undefined} size={64} className="pointer-events-none shrink-0 max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
                   <span className="pointer-events-none relative w-full text-center line-clamp-2 break-words text-xs leading-4 font-bold" title={peer.name}>
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '')}
                   </span>
@@ -1280,11 +1282,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget && !isStarting) handleCloseModal();
       }}
-      className="fixed inset-0 z-50 flex bg-bg/50 sm:bg-bg/[.17] pointer-events-auto"
+      className="fixed inset-0 z-50 flex bg-bg/50 sm:bg-bg/[.17] max-sm:portrait:bg-transparent pointer-events-auto"
       data-testid="room-lobby-modal"
     >
-      <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden">
-        <header className="shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+      <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden max-sm:portrait:mt-auto max-sm:portrait:max-h-[72dvh]">
+        <header className="shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1">
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
           <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
             <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
@@ -1312,7 +1314,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-3 [@media(max-height:500px)]:py-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2">
           {isOnline && wsStatus !== 'connected' && (
             <p data-testid="ws-connection-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
               <WifiOff className="w-4 h-4" aria-hidden />
@@ -1405,7 +1407,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </div>
             </>
           ) : isOnline ? (
-            <div className="flex flex-col gap-3 [&>*]:min-w-0 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:grid-rows-[auto_1fr] [@media(max-height:500px)]:min-[640px]:items-start">
+            <div className="flex flex-col gap-3 [&>*]:min-w-0 max-sm:portrait:gap-2 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:grid-rows-[auto_1fr] [@media(max-height:500px)]:min-[640px]:items-start">
               {codeBlock}
               <div className="[@media(max-height:500px)]:min-[640px]:col-start-2 [@media(max-height:500px)]:min-[640px]:row-start-1 [@media(max-height:500px)]:min-[640px]:row-span-2">{seatsBlock}</div>
               {rulesBlock}
