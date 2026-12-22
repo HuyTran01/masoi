@@ -83,6 +83,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             source={countdown}
             phase={phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day'}
             lang={lang}
+            label={compactPhaseLabel}
             size={40}
           />
           <span className="text-[10px] sm:text-xs font-extrabold text-[#f5b82e] whitespace-nowrap truncate">

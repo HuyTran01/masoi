@@ -87,6 +87,100 @@
 }
 
 @layer components {
+  /* Primary: vermilion block with a chiselled edge and ivory frame. The cut is on ::before so the focus ring survives. */
+  .ui-seal {
+    position: relative;
+    isolation: isolate;
+    min-height: 60px;
+    color: var(--color-ivory);
+    font-family: var(--font-title);
+    font-synthesis-weight: none;
+  }
+  .ui-seal::before,
+  .ui-seal::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .ui-seal::before {
+    inset: 0;
+    background: var(--color-son) var(--tex-khac);
+    clip-path: polygon(0 5%, 1.2% 0, 18% 2.5%, 41% 0, 63% 3%, 86% 0, 99% 2%, 100% 14%, 99.2% 38%, 100% 61%, 99% 88%, 98% 100%, 78% 97.5%, 55% 100%, 33% 97%, 12% 100%, 0.8% 98%, 0 82%, 0.8% 57%, 0 31%);
+  }
+  .ui-seal::after {
+    inset: 6px;
+    border: 2px solid currentColor;
+    border-radius: 2px;
+    opacity: 0.85;
+  }
+  .ui-seal:hover:not(:disabled)::before {
+    background-color: color-mix(in srgb, var(--color-son) 85%, var(--color-ink));
+  }
+  .ui-seal:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* Locked (not merely busy): new ground, full-strength text, never faded. */
+  .ui-seal:disabled:not([aria-busy]) {
+    color: var(--fg);
+  }
+  .ui-seal:disabled:not([aria-busy])::before {
+    background: var(--surface-2);
+  }
+  .ui-seal:disabled:not([aria-busy])::after {
+    opacity: 0.35;
+  }
+
+  /* Secondary: carved wooden plaque, the same in every phase. */
+  .ui-plaque {
+    min-height: 48px;
+    min-width: 48px;
+    background: var(--plaque);
+    color: var(--plaque-fg);
+    border: 3px solid var(--color-ink);
+    border-radius: var(--radius-cut);
+    box-shadow: inset 0 0 0 2px var(--plaque), inset 0 0 0 3px var(--plaque-line);
+  }
+  @media (max-width: 639px), (max-height: 500px) {
+    .ui-plaque {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+  .ui-plaque:hover:not(:disabled) {
+    background: var(--plaque-hi);
+  }
+  .ui-plaque:active:not(:disabled) {
+    transform: translateY(2px);
+  }
+  .ui-plaque:focus-visible {
+    box-shadow: 0 0 0 7px var(--color-ink);
+  }
+  .ui-plaque[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .ui-plaque[aria-pressed='true']:not([aria-label])::before {
+    content: '✓';
+    content: '✓' / '';
+  }
+  .ui-plaque:disabled:not([aria-busy]) {
+    background: var(--surface-2);
+    color: var(--fg-muted);
+  }
+
+  /* Ghost: plain underlined text. */
+  .ui-link {
+    min-height: 44px;
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+  }
+  .ui-link:hover:not(:disabled) {
+    text-decoration-thickness: 3px;
+  }
+
   /* Lacquer at night, shell paper by day: ink contour, chisel-cut corners, hairline inner rule. */
   .ui-panel {
     background-color: var(--surface);

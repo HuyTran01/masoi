@@ -6706,7 +6706,11 @@ export default function App() {
   const uiPhase =
     shellState === 'gameover'
       ? 'gameover'
-      : shellState === 'title' || isNightBlindfolded || phase === 'night' || phase === 'lobby'
+      : shellState === 'title' || isNightBlindfolded
+      ? 'night'
+      : gmAnnouncement?.kind === 'dawn' && !nightDeathCinematic
+      ? 'dawn'
+      : phase === 'night' || phase === 'lobby'
       ? 'night'
       : phase === 'day_voting'
       ? 'voting'
@@ -6715,7 +6719,7 @@ export default function App() {
       : 'day';
 
   return (
-    <div data-phase={uiPhase} className="relative w-screen h-dvh overflow-hidden select-none bg-indigo-950 text-ivory">
+    <div data-phase={uiPhase} data-ghost={(shellState !== 'title' && !me.isAlive) || undefined} className="relative w-screen h-dvh overflow-hidden select-none bg-indigo-950 text-ivory">
       {/* 1. FULL-VIEWPORT INTERACTIVE AGROU LOW-POLY 3D VILLAGE SCENE */}
       <React.Suspense fallback={<div className="fixed inset-0 bg-indigo-950" />}>
       <WerewolfVillage3D

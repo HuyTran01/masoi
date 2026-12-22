@@ -1,23 +1,25 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 const VARIANTS = {
-  /** Vermilion, one per screen. */
-  primary: 'bg-son text-ivory border-2 border-ink outline outline-1 -outline-offset-[5px] outline-ivory/70 hover:brightness-110',
-  secondary: 'bg-surface-2 text-fg border-2 border-edge hover:brightness-110',
-  ghost: 'border-2 border-transparent text-inherit underline-offset-4 hover:underline',
-  danger: 'border-2 border-danger text-danger hover:bg-danger/10',
+  /** Vermilion block, at most one per screen. */
+  primary: 'ui-seal',
+  /** Carved wooden plaque. `aria-pressed` turns it on. */
+  secondary: 'ui-plaque',
+  ghost: 'ui-link text-inherit',
+  danger: 'min-h-touch border-2 border-danger rounded-cut text-danger hover:bg-danger/10',
 } as const;
 
 const BASE =
-  'relative inline-flex items-center justify-center gap-2 min-h-touch min-w-touch rounded-cut font-bold cursor-pointer ' +
-  'transition-transform active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55 disabled:active:translate-y-0';
+  'relative inline-flex items-center justify-center gap-2 min-w-touch font-bold cursor-pointer transition-transform disabled:cursor-not-allowed';
 
 export type ButtonVariant = keyof typeof VARIANTS;
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
-  /** Shows a spinner and blocks clicks. */
+  /** Shows a spinner and blocks clicks; the label stays. */
   busy?: boolean;
+  /** While `disabled`, shown instead of the label: say what is missing ("Chọn một người"). */
+  lockedLabel?: ReactNode;
   children: ReactNode;
 }
 
@@ -27,27 +29,28 @@ const Spinner = () => (
   </svg>
 );
 
-export function Button({ variant = 'secondary', busy = false, disabled, className = '', type = 'button', children, ...rest }: ButtonProps) {
+export function Button({ variant = 'secondary', busy = false, disabled, lockedLabel, className = '', type = 'button', children, ...rest }: ButtonProps) {
   return (
     <button
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={`${BASE} px-4 py-2 text-body ${VARIANTS[variant]} ${className}`}
+      className={`${BASE} ${variant === 'primary' ? 'px-6 py-2 text-name' : 'px-4 py-2 text-body'} ${VARIANTS[variant]} ${className}`}
       {...rest}
     >
       {busy && <Spinner />}
-      {children}
+      {disabled && !busy && lockedLabel ? lockedLabel : children}
     </button>
   );
 }
 
-export interface IconButtonProps extends Omit<ButtonProps, 'aria-label'> {
+export interface IconButtonProps extends Omit<ButtonProps, 'aria-label' | 'lockedLabel'> {
   /** Required: read by screen readers and shown as the tooltip. */
   label: string;
 }
 
-export function IconButton({ label, variant = 'ghost', busy = false, disabled, className = '', type = 'button', children, ...rest }: IconButtonProps) {
+/** Square plaque; give the icon 24px and a 2.5px stroke. */
+export function IconButton({ label, variant = 'secondary', busy = false, disabled, className = '', type = 'button', children, ...rest }: IconButtonProps) {
   return (
     <button
       type={type}
