@@ -7326,7 +7326,17 @@ export default function App() {
 
       {/* 9. SECRET 3D ROLE CARD MODAL */}
       {showRoleList && shellState === 'playing' && matchRoleDeck.length > 0 && (
-        <RoleListModal lang={lang} roleIds={matchRoleDeck} onClose={() => setShowRoleList(false)} />
+        <RoleListModal
+          lang={lang}
+          roleIds={matchRoleDeck}
+          alive={players.filter((p) => p.isAlive).length}
+          total={players.length}
+          onShowNotebook={() => {
+            setShowRoleList(false);
+            setIsNotebookOpen(true);
+          }}
+          onClose={() => setShowRoleList(false)}
+        />
       )}
       {showMyRoleModal && (
         <RoleCardModal
@@ -7360,11 +7370,9 @@ export default function App() {
       {shellState === 'playing' && gmAnnouncement && !nightDeathCinematic && (
         <GMAnnouncementModal
           // The match is over: the button leads to the result screen, not to the next night.
-          announcement={
-            deferredGameOver || pendingSoloFinish
-              ? { ...gmAnnouncement, ctaLabel: lang === 'vi' ? 'Xem kết quả' : 'See result' }
-              : gmAnnouncement
-          }
+          isMatchOver={Boolean(deferredGameOver || pendingSoloFinish)}
+          announcement={gmAnnouncement}
+          players={players}
           lang={lang}
           isMuted={isMuted}
           mayorId={mayorId}
@@ -7473,6 +7481,14 @@ export default function App() {
           setNotebook((prev) => ({ ...prev, freeText }))
         }
         onShareSummaryToChat={handleShareNotebookToChat}
+        onShowRoles={
+          shellState === 'playing' && matchRoleDeck.length > 0
+            ? () => {
+                setIsNotebookOpen(false);
+                setShowRoleList(true);
+              }
+            : undefined
+        }
         onClose={() => setIsNotebookOpen(false)}
       />
 
