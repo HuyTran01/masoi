@@ -47,6 +47,7 @@ import {
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { GmShell } from './components/menu/GmShell';
+import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -6947,30 +6948,13 @@ export default function App() {
           onOpenRulesEncyclopedia={() => setActiveDrawer('encyclopedia')}
           resumeBanner={
             savedMatchSnapshot ? (
-              <div
-                data-testid="resume-match-banner"
-                className="flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-2xl agrou-wood-panel border-2 border-[#f4c062]/80 shadow-2xl"
-              >
-                <span className="text-xs font-bold text-[#ffebc2]">
-                  {`💾 ${t.roundStat} ${savedMatchSnapshot.round} · ${savedMatchSnapshot.players.filter((p) => p.isAlive).length}/${savedMatchSnapshot.players.length} ${t.aliveStatus}`}
-                </span>
-                <button
-                  type="button"
-                  data-testid="resume-match-btn"
-                  onClick={handleResumeSavedMatch}
-                  className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shadow"
-                >
-                  {t.resumeMatchBtn}
-                </button>
-                <button
-                  type="button"
-                  data-testid="dismiss-saved-match-btn"
-                  onClick={handleDismissSavedMatch}
-                  className="px-2.5 py-1 rounded-xl bg-[#2a1d14] hover:bg-[#3d2a1c] border border-[#6a4c32] text-[#d6be9c] text-xs font-bold cursor-pointer"
-                >
-                  {t.dismissBtn}
-                </button>
-              </div>
+              <ResumeMatchBanner
+                t={t}
+                round={savedMatchSnapshot.round}
+                players={savedMatchSnapshot.players}
+                handleResumeSavedMatch={handleResumeSavedMatch}
+                handleDismissSavedMatch={handleDismissSavedMatch}
+              />
             ) : null
           }
         />
