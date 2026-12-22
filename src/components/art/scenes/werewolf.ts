@@ -20,19 +20,25 @@ export const werewolf = () => {
     shape('M34 400Q40 300 78 246Q112 206 160 208Q214 206 238 250Q262 300 264 400Z', ROBE) +
     hatch([...comb([150, 262], [176, 330], 4, 40, 96, 84), ...comb([196, 330], [226, 350], 3, 34, 84, 74)], FOLD);
 
-  // two paws raised to pounce: the right one up by the ear, the left one thrust forward
+  // one paw for both hands, fingers apart, thumb turned in towards the head
   const paw =
-    [40, 54, 68].map((x) => part(`M${x - 5} 114q-3-14 7-24q-1 12 5 24z`, IVORY, CUT)).join('') +
-    part('M70 164C72 148 80 136 90 138C98 144 92 162 76 172Z', FUR, OUT) +
-    part('M42 184C32 160 26 126 36 112Q54 102 72 112C82 126 78 160 72 184Z', FUR, OUT) +
-    line('M48 111V128M61 111V128', CUT, FURLINE) +
-    fill('M40 146Q54 128 69 146Q67 160 54 158Q41 160 40 146Z', '#8d6f69');
+    part('M-32 26Q-39 36 -32 44Q-32 35 -24 32ZM-20 43Q-25 56 -14 63Q-16 52 -8 47ZM-2 50Q-4 65 8 71Q4 60 7 51ZM15 41Q16 54 27 57Q22 48 23 38Z', IVORY, DET) +
+    part('M-15 -5C-16 5 -20 8 -25 11Q-36 20 -31 30Q-23 34 -19 23L-16 21Q-25 36 -17 45Q-7 51 -6 37L-5 28Q-8 49 2 52Q13 51 8 28L8 27Q11 46 20 43Q28 38 22 28L18 18Q24 7 15 -5Z', FUR, OUT);
   const raised = arm([116, 238], [40, 238], [52, 158], { col: ROBE, carve: FOLD, w: [24, 19, 17] });
-  s += raised.sleeve + `<g transform="translate(-4 -14)">${paw}</g>` + raised.cuff;
+  s +=
+    raised.sleeve +
+    // the shoulder of the robe covers the root of the sleeve: the upper arm grows from the body
+    fill('M70.5 250L128 232V274H70.5Z', ROBE) +
+    // turned over, palm and pads to us
+    `<g transform="translate(53 151) rotate(174)">${paw}${fill('M-11 0Q-10 20 3 14Q15 18 13 0Q1-6-11 0ZM-19 36q6-8 10 0q-4 7-10 0ZM-3 44q6-9 11 0q-5 8-11 0ZM15 34q8-8 10 0q-3 8-10 0Z', '#8d6f69')}</g>` +
+    raised.cuff;
 
-  // thrust arm goes under the ruff, which hides its root
-  const lunge = arm([204, 250], [184, 344], [232, 304], { col: '#7089d0', carve: FOLD, w: [26, 20, 17] });
-  s += lunge.sleeve;
+  // the other arm grows from the shoulder and reaches forward in one open curve; the ruff hides its root
+  s +=
+    fill('M192 222C262 222 288 266 276 308L242 316C240 290 224 268 180 258Z', ROBE) +
+    line('M214 214C262 228 288 266 276 308', OUT) +
+    line('M184 259C224 268 240 290 242 316', OUT) +
+    hatch([[232, 240, 40, 44], [254, 262, 34, 72], [224, 262, 24, 34]], FOLD);
 
   // ruff, lower jaw, mouth, skull
   s +=
@@ -52,11 +58,17 @@ export const werewolf = () => {
     ink('M262 99Q287 99 286 116Q280 125 269 120Q260 112 262 99Z') +
     ink(knife([255, 136], [228, 138], [184, 159], 3)) +
     hatch([...comb([119, 105], [123, 172], 5, 28, 172, 146), ...comb([148, 91], [150, 159], 4, 22, 150, 128), ...comb([222, 105], [249, 107], 3, 14, 100, 100)], FURLINE) +
-    part('M168 118Q184 96 213 109Q197 125 168 118Z', HOE) +
-    ink('M193 103Q200 112 194 122Q186 112 193 103Z') +
-    ink(knife([155, 105], [184, 87], [220, 107], OUT));
+    part('M170 109Q192 105 216 116Q200 128 185 122Q176 118 170 109Z', HOE) +
+    ink('M200 110Q205 116 200 123Q195 116 200 110Z') +
+    ink(knife([150, 87], [184, 96], [226, 121], 10) + knife([206, 99], [222, 103], [236, 112], 3), INK);
 
-  s += `<g transform="translate(232 304) rotate(30) translate(-56 -172)">${paw}</g>` + lunge.cuff;
+  // its paw hangs ready to snatch, back of the hand to us, so the thumb is on the inner side
+  s +=
+    line('M241 310Q258 313 275 301', OUT) +
+    '<g transform="translate(256 303) rotate(-6)">' +
+    paw +
+    line('M-10 8Q-12 18-15 24M1 10V27M11 8Q14 18 16 24', CUT, FURLINE) +
+    '</g>';
 
   return card(ROLES.werewolf.color, back, s);
 };

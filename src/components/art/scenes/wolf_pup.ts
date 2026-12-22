@@ -62,14 +62,14 @@ export const wolf_pup = () => {
     line('M0 24V45') +
     fill([-28, -20, -26, 20, 28, 26].map((x, i) => `M${x} ${i % 3 === 1 ? 36 : 30}h2v2h-2z`).join(''), INK, ` stroke-width="${CUT}"`) +
     '</g>';
-  // the clog hangs by its broad strap, seen side on: thin toe, tall square heel
+  // the clog in its jaws, seen side on: thin toe with its red strap, tall square heel
   const CLOG = 'M-80-10Q-86 6-68 10Q-28 16 4 8Q20 8 24 22L22 44H68L74 0Q80-10 72-16Q40-14 10-10Q-30-18-80-10Z';
   s +=
-    '<g transform="translate(155 192) rotate(17) translate(36 50)">' +
+    '<g transform="translate(152 204) rotate(9) scale(-1 1)">' +
     shape(CLOG, WOOD) +
     part('M-80-10Q-30-18 10-10Q40-14 72-16Q76-8 68-6Q40-4 10 0Q-30-8-76-2Z', '#fbe6b4', CUT) +
     line('M-60 4Q-34 8-10 4M32 20H62M30 32H60', CUT, GRAIN) +
-    band('M-60-9Q-52-52-36-52Q-18-50-10-10', SON, 14) +
+    band('M-80-11Q-72-27-62-27Q-52-26-48-12', '#4a2a16', 11) +
     '</g>' +
     '<g transform="translate(150 134) rotate(-5)">' +
     part('M-26 59L-20 80L-12 60ZM26 59L20 80L12 60Z', IVORY, DET) +
