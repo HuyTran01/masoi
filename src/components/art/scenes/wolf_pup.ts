@@ -62,15 +62,14 @@ export const wolf_pup = () => {
     line('M0 24V45') +
     fill([-28, -20, -26, 20, 28, 26].map((x, i) => `M${x} ${i % 3 === 1 ? 36 : 30}h2v2h-2z`).join(''), INK, ` stroke-width="${CUT}"`) +
     '</g>';
-  // the clog dangles from its red strap: foot-shaped sole with its wooden thickness, seen whole
-  const SOLE = 'M0-52C27-52 34-32 30-14C27 0 21 6 24 20C30 40 24 56 2 57C-20 56-28 42-23 22C-19 6-27 0-30-16C-34-34-25-52 0-52Z';
+  // the clog hangs by its broad strap, seen side on: thin toe, tall square heel
+  const CLOG = 'M-80-10Q-86 6-68 10Q-28 16 4 8Q20 8 24 22L22 44H68L74 0Q80-10 72-16Q40-14 10-10Q-30-18-80-10Z';
   s +=
-    '<g transform="translate(150 284) rotate(12)">' +
-    `<g transform="translate(11 8)">${part(SOLE, '#a5682a', OUT)}</g>` +
-    shape(SOLE, WOOD) +
-    line('M-12-36Q-18 4-9 44M2-28Q-3 6 6 46M15-38Q9-14 17-2', CUT, GRAIN) +
-    band('M-28-18Q-30-58-14-91Q14-62 28-18', SON, 9) +
-    band('M-29-17Q0-36 29-17', SON, 13) +
+    '<g transform="translate(155 192) rotate(17) translate(36 50)">' +
+    shape(CLOG, WOOD) +
+    part('M-80-10Q-30-18 10-10Q40-14 72-16Q76-8 68-6Q40-4 10 0Q-30-8-76-2Z', '#fbe6b4', CUT) +
+    line('M-60 4Q-34 8-10 4M32 20H62M30 32H60', CUT, GRAIN) +
+    band('M-60-9Q-52-52-36-52Q-18-50-10-10', SON, 14) +
     '</g>' +
     '<g transform="translate(150 134) rotate(-5)">' +
     part('M-26 59L-20 80L-12 60ZM26 59L20 80L12 60Z', IVORY, DET) +
