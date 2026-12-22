@@ -19,6 +19,7 @@ import {
   type OnlinePlayerMatchView,
   tickOnlineMatchIfDue,
   nextVotingEventAt,
+  isInPack,
   noteVotingTalk,
 } from './onlineMatchEngine.ts';
 
@@ -444,7 +445,7 @@ export class RealtimeRoomManager {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isGhost);
     }
     // Wolf pack channel: living wolves of an active match only (never ghosts, never lobby/post-game snapshots).
-    if (!match || match.phase === 'game_over' || !canSeeWolfChat(viewer)) {
+    if (!match || match.phase === 'game_over' || !canSeeWolfChat(viewer) || !isInPack(match, viewer)) {
       cloned.chatMessages = cloned.chatMessages.filter((m) => !m.isWolf);
     }
     const viewerLang: Language =
@@ -464,9 +465,9 @@ export class RealtimeRoomManager {
         if (viewerId && roleLookup[viewerId]) {
           const myRole = roleLookup[viewerId];
           filtered[viewerId] = myRole;
-          if (myRole === 'werewolf' || myRole === 'wolf_pup') {
+          if ((myRole === 'werewolf' || myRole === 'wolf_pup') && (!match || isInPack(match, viewer))) {
             for (const [pid, role] of Object.entries(roleLookup)) {
-              if (role === 'werewolf' || role === 'wolf_pup') {
+              if ((role === 'werewolf' || role === 'wolf_pup') && (!match || isInPack(match, match.players.find((p) => p.id === pid)))) {
                 filtered[pid] = role;
               }
             }
@@ -638,6 +639,13 @@ export class RealtimeRoomManager {
       if (match && !options?.preservePhaseClocks && hadConnectedHuman && downtime > 0 && match.phase !== 'game_over') {
         match.phaseStartedAt += downtime;
         match.phaseEndsAt += downtime;
+        // Everything scheduled inside the phase moves with it, or all bots would vote on the first tick.
+        if (match.dayVotingBaseEndsAt) match.dayVotingBaseEndsAt += downtime;
+        if (match.voteTalkAt) match.voteTalkAt += downtime;
+        for (const slot of match.botVotePlan ?? []) {
+          slot.at += downtime;
+          slot.askAt += downtime;
+        }
       }
       loaded += 1;
     }

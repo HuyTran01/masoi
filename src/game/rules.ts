@@ -310,6 +310,8 @@ export function resolveNightActions(
       const p1 = updated.find((p) => p.id === p1Id);
       const p2 = updated.find((p) => p.id === p2Id);
       if (p1 && p2) {
+        // Only one couple exists: a later pick replaces an earlier one, never adds to it.
+        for (const p of updated) if (p.loverId) p.loverId = undefined;
         p1.loverId = p2Id;
         p2.loverId = p1Id;
         loversLinked = [p1Id, p2Id];

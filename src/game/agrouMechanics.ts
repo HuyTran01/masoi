@@ -739,7 +739,9 @@ export function appendNotebookTimelineEvent(
   state: AgrouNotebookState,
   event: Omit<NotebookTimelineEvent, 'id'>
 ): AgrouNotebookState {
-  const id = `nb_${state.timeline.length + 1}_${event.round}_${event.tone}`;
+  // Numbered after the last id, not the list length: the list is capped, so length repeats.
+  const seq = Number(state.timeline[state.timeline.length - 1]?.id.split('_')[1] ?? 0) + 1;
+  const id = `nb_${seq}_${event.round}_${event.tone}`;
   return {
     ...state,
     timeline: [...state.timeline.slice(-24), { ...event, id }],

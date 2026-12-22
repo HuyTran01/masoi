@@ -287,6 +287,11 @@ function toCustomTimerConfig(cfg: RealtimeTimerConfig): CustomTimerConfig {
   };
 }
 
+/** A Cursed bitten last night is a Wolf already but meets (and is known to) the pack only from the next night. */
+export function isInPack(match: Pick<OnlineMatchState, 'round' | 'cursedWolfSince'>, p: Player | undefined): boolean {
+  return Boolean(p && isWolfRole(p.roleId) && !((match.cursedWolfSince?.[p.id] ?? 0) >= match.round));
+}
+
 function getSeatNumber(players: Player[], playerId: string): number {
   const idx = players.findIndex((p) => p.id === playerId);
   return idx >= 0 ? idx + 1 : 0;
@@ -480,12 +485,12 @@ function computeWolfConsensus(
     match.players.filter((p) => p.isAlive && isWolfRole(p.roleId)).map((p) => p.id)
   );
 
-  const tallyPick = (field: 'primary' | 'secondary', tieBreaker?: string | null): string | null => {
+  const tallyPick = (field: 'primary' | 'secondary', tieBreaker?: string | null, exclude?: string | null): string | null => {
     const counts = new Map<string, number>();
     for (const [wolfId, pick] of Object.entries(match.wolfPackPicks)) {
       if (!livingWolfIds.has(wolfId)) continue;
       const targetId = pick[field];
-      if (!targetId) continue;
+      if (!targetId || targetId === exclude) continue;
       const target = match.players.find((p) => p.id === targetId && p.isAlive);
       if (!target) continue;
       counts.set(targetId, (counts.get(targetId) || 0) + 1);
@@ -515,8 +520,7 @@ function computeWolfConsensus(
   };
 
   const primary = tallyPick('primary', tieBreakerPrimary);
-  let secondary = match.wolfPupFrenzy ? tallyPick('secondary', tieBreakerSecondary) : null;
-  if (secondary && secondary === primary) secondary = null;
+  const secondary = match.wolfPupFrenzy ? tallyPick('secondary', tieBreakerSecondary, primary) : null;
   return { primary, secondary };
 }
 
@@ -583,7 +587,8 @@ function runBotActionsForCurrentNightStep(
   // A living human wolf named a victim in the pack channel tonight: the bots follow their teammate.
   if (step.key === 'werewolf') {
     const wish = humanWolfWish(match, ctx.chatMessages);
-    if (wish) match.nightActions.wolfTargetId = wish;
+    // ...unless a human wolf already picked on the board: that explicit choice wins over chat.
+    if (wish && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) match.nightActions.wolfTargetId = wish;
   }
 
   if (
@@ -954,7 +959,9 @@ function finalizeDawn(
 
   // Generate AI Bot discussion lines once on server
   const botSeerAlive = match.players.some(
-    (p) => p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower
+    (p) =>
+      p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower &&
+      match.pendingDawnBeforePlayers?.find((b) => b.id === p.id)?.roleId === 'seer'
   );
   const botArgs = [
     match.players,
@@ -1096,7 +1103,12 @@ function finalizeDusk(
     ann.voteBreakdown = weightedBreakdown;
     const nextRound = match.round + 1;
     let chatMsg: string;
-    if (Boolean(match.pendingDuskIsTie) || !lynchedVictim) {
+    if (!match.pendingDuskIsTie && !lynchedVictim) {
+      chatMsg =
+        lang === 'vi'
+          ? `⚖️ [Hoàng Hôn Ngày ${match.round}] Không đủ phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`
+          : `⚖️ [Day ${match.round} Dusk] No verdict! Nobody was executed today. Preparing for Night ${nextRound}.`;
+    } else if (Boolean(match.pendingDuskIsTie) || !lynchedVictim) {
       chatMsg =
         lang === 'vi'
           ? `⚖️ [Hoàng Hôn Ngày ${match.round}] Biểu quyết hòa phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`
@@ -1201,21 +1213,13 @@ function advanceNightStepOrResolveDawn(
   }
   match.wolfPupFrenzy = Boolean(result.wolfPupTriggeredNextNight);
 
-  if (result.seerInspection && match.players.some((p) => p.isBot && p.roleId === 'seer')) {
+  const botSeer = keepBotSeerKnowledge(match, beforePlayers);
+  if (botSeer && result.seerInspection) {
     (match.checkedIdsByBotSeer ??= []).push(result.seerInspection.playerId);
-  }
-
-  // Record known wolf ONLY when a surviving BOT Seer performed the inspection (dead seer must not leak!)
-  if (result.seerInspection?.isWerewolf) {
-    const botSeer = match.players.find((p) => p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower);
-    if (botSeer && !match.knownWolfIdsByBotSeer.includes(result.seerInspection.playerId)) {
-      match.knownWolfIdsByBotSeer.push(result.seerInspection.playerId);
+    const found = result.seerInspection.playerId;
+    if (result.seerInspection.isWerewolf && !botSeer.hasUsedPower && !match.knownWolfIdsByBotSeer.includes(found)) {
+      match.knownWolfIdsByBotSeer.push(found);
     }
-  }
-
-  // A dead bot seer's private results must not keep steering votes.
-  if (!match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer')) {
-    match.knownWolfIdsByBotSeer = [];
   }
 
   match.pendingDawnBeforePlayers = beforePlayers;
@@ -1224,6 +1228,15 @@ function advanceNightStepOrResolveDawn(
   match.pendingDawnHunterShots = [...(result.hunterShots || [])];
 
   return finalizeDawn(match, ctx, now);
+}
+
+/** The bot Seer's private results die with it: an heir (Doppelganger) starts from nothing. */
+function keepBotSeerKnowledge(match: OnlineMatchState, before: Player[]): Player | undefined {
+  const seer = match.players.find((p) => p.isBot && p.isAlive && p.roleId === 'seer');
+  if (seer && before.find((b) => b.id === seer.id)?.roleId === 'seer') return seer;
+  match.knownWolfIdsByBotSeer = [];
+  match.checkedIdsByBotSeer = [];
+  return undefined;
 }
 
 function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge): Player[] {
@@ -1346,8 +1359,13 @@ export function applyBotAiNightDecision(
   switch (d.step) {
     case 'werewolf': {
       if (!d.target) return false;
+      const previous = a.wolfTargetId;
       a.wolfTargetId = d.target;
-      if (match.wolfPupFrenzy && d.second) a.secondWolfTargetId = d.second;
+      if (match.wolfPupFrenzy) {
+        if (d.second) a.secondWolfTargetId = d.second;
+        // The new first victim may equal the scripted second one: swap so frenzy still bites two.
+        if (a.secondWolfTargetId === d.target) a.secondWolfTargetId = previous !== d.target ? previous : null;
+      }
       for (const w of job.actors) {
         match.wolfPackPicks[w.id] = { primary: a.wolfTargetId ?? undefined, secondary: a.secondWolfTargetId ?? undefined };
       }
@@ -1593,7 +1611,8 @@ export function applyOnlineNightAction(
       }
       const prev = match.wolfPackPicks[userId] || {};
       match.wolfPackPicks[userId] = { ...prev, secondary: targetId ?? undefined };
-      const consensus = computeWolfConsensus(match, null, targetId);
+      // Keep the current primary on ties: choosing a second target must not flip the first.
+      const consensus = computeWolfConsensus(match, match.nightActions.wolfTargetId, targetId);
       match.nightActions.wolfTargetId = consensus.primary;
       match.nightActions.secondWolfTargetId = consensus.secondary;
       return { ok: true };
@@ -2003,6 +2022,14 @@ function buildGhostNightSpectatorView(
   };
 }
 
+const WIN_REASON_EN: Record<string, string> = {
+  villagers: 'All Werewolves have been eliminated. The Village wins!',
+  werewolves: 'The Werewolves have taken over the village!',
+  lovers: 'The cross-faction Lovers survived together and win!',
+  tanner: 'The Tanner fooled the village into hanging him and wins alone!',
+  draw: 'Nobody survived. The match is a draw!',
+};
+
 /**
  * Projects full authoritative server OnlineMatchState into a strictly zero-leak
  * OnlinePlayerMatchView tailored to `viewerId`.
@@ -2017,13 +2044,13 @@ export function buildPlayerMatchView(
   const lang: Language = viewerLang === 'en' ? 'en' : 'vi';
   const viewer = match.players.find((p) => p.id === viewerId);
   const canSeeAll = match.phase === 'game_over' || Boolean(viewer && !viewer.isAlive);
-  const viewerIsWolf = Boolean(viewer && isWolfRole(viewer.roleId));
+  const viewerIsWolf = isInPack(match, viewer);
   const viewerIsCupid = Boolean(viewer && viewer.roleId === 'cupid');
   const viewerIsGuard = Boolean(viewer && viewer.isAlive && viewer.roleId === 'bodyguard');
 
   const sanitizedPlayers: Player[] = match.players.map((p) => {
     const isSelf = p.id === viewerId;
-    const revealRole = canSeeAll || isSelf || (viewerIsWolf && isWolfRole(p.roleId));
+    const revealRole = canSeeAll || isSelf || (viewerIsWolf && isInPack(match, p));
     const revealLover =
       canSeeAll ||
       viewerIsCupid ||
@@ -2203,6 +2230,7 @@ export function buildPlayerMatchView(
     gameResult: match.gameResult
       ? {
           ...match.gameResult,
+          ...(lang === 'en' && match.gameResult.winner ? { reason: WIN_REASON_EN[match.gameResult.winner] } : {}),
           myEloDelta: match.eloEntries?.some((e) => e.userId === viewerId)
             ? match.eloDeltasByPlayer?.[viewerId] ?? 0
             : null,
