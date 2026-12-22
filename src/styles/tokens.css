@@ -1,0 +1,162 @@
+/* Ma Soi 3D - design tokens: "Wooden puppets under a Blood Moon".
+   Paste after @import "tailwindcss"; keep ./fonts next to this file.
+   Set data-phase="night|dawn|day|voting|gameover" on the app root; components read only the semantic vars below. */
+@font-face { font-family: 'Protest Strike'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/ProtestStrike-400-latin.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Protest Strike'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/ProtestStrike-400-vietnamese.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/BeVietnamPro-400-latin.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/BeVietnamPro-400-vietnamese.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/BeVietnamPro-600-latin.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/BeVietnamPro-600-vietnamese.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 700; font-style: normal; font-display: swap; src: url('./fonts/BeVietnamPro-700-latin.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 700; font-style: normal; font-display: swap; src: url('./fonts/BeVietnamPro-700-vietnamese.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+
+@theme {
+  /* pigments: Dong Ho ink, shell paper, vermilion, pagoda-flower yellow, celadon, night indigo */
+  --color-ink: #1b1512;
+  --color-paper: #f3e7cb;
+  --color-paper-2: #e4d1a4;
+  --color-ivory: #fbf1da;
+  --color-son: #b3261a;      /* vermilion: THE primary button, seals, danger. Nothing else in the UI */
+  --color-son-hi: #d8412a;   /* art only, too light for text on ivory */
+  --color-son-lo: #6e130f;
+  --color-hoe: #e9ae2b;
+  --color-hoe-lo: #7d4d08;
+  --color-celadon: #93c4ad;  /* ghosts, protection, "me" */
+  --color-celadon-lo: #2c5f51;
+  --color-indigo-950: #0b1026;
+  --color-indigo-900: #131c42;
+  --color-indigo-800: #1f2e63;
+  --color-indigo-700: #34498a;
+  --color-maroon-950: #210a12;
+  --color-maroon-900: #3a1218;
+  --color-wood: #5a2c1c;
+
+  --font-title: 'Protest Strike', 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-body: 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-sans: var(--font-body);
+  /* digits: the body face with tabular numerals (see .font-mono) */
+  --font-mono: var(--font-body);
+
+  --text-caption: 0.8125rem;  /* 13px, floor for UI captions is 12px */
+  --text-body: 0.9375rem;     /* 15px, floor for body is 14px */
+  --text-lead: 1.0625rem;
+  --text-name: 1.375rem;
+  --text-title: 2rem;
+  --text-clock: 2.5rem;
+
+  --radius-cut: 3px;          /* chisel-cut corner; no pill shapes, no blur, no soft shadow */
+  --spacing-touch: 44px;
+
+  --ease-stamp: cubic-bezier(.2, 1.5, .4, 1);
+  --ease-carve: cubic-bezier(.3, 0, .1, 1);
+  --animate-stamp: stamp .42s var(--ease-stamp) both;
+  --animate-drumbeat: drumbeat 1s var(--ease-carve) infinite;
+  --animate-sheet-up: sheet-up .26s var(--ease-carve) both;
+  --animate-sheet-left: sheet-left .26s var(--ease-carve) both;
+
+  @keyframes stamp {
+    0% { opacity: 0; transform: scale(2.8) rotate(-22deg); }
+    55% { opacity: 1; transform: scale(.9) rotate(var(--stamp-rot, -6deg)); }
+    100% { opacity: 1; transform: scale(1) rotate(var(--stamp-rot, -6deg)); }
+  }
+  @keyframes sheet-up {
+    from { transform: translateY(100%); }
+  }
+  @keyframes sheet-left {
+    from { transform: translateX(100%); }
+  }
+  @keyframes drumbeat {
+    0% { transform: scale(1.28); }
+    40%, 100% { transform: scale(1); }
+  }
+}
+
+/* Phase colours resolve where they are used, so data-phase may sit on any ancestor (not only :root). */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-accent: var(--accent);
+  --color-calm: var(--calm);
+  --color-danger: var(--danger-text);
+  --color-edge: var(--edge);
+  --color-moon: var(--moon);
+}
+
+:root {
+  /* flecked shell paper and shallow gouge marks, tileable */
+  --tex-diep: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cpath fill='%23fffdf4' d='M163 69l4 -1l4 2l-4 1zM170 17l3 -1l3 2l-3 2zM226 67l5 -1l2 2l-5 1zM191 59l5 -3l2 4l-5 2zM44 199l2 -2l4 3l-2 1zM37 4l2 -2l2 3l-2 1zM227 46l4 -3l2 4l-4 3zM228 177l3 -2l2 3l-3 2zM80 9l4 -4l2 5l-4 1zM71 20l4 -3l1 4l-4 3zM177 185l4 -1l3 2l-4 2zM213 82l5 -3l2 4l-5 2zM124 184l3 -1l3 2l-3 1zM247 195l4 -4l1 5l-4 3zM205 111l4 -4l1 5l-4 2zM15 185l3 -2l1 3l-3 1zM241 213l5 -3l3 4l-5 3zM68 202l5 -1l3 2l-5 2zM13 114l2 -2l3 3l-2 3zM160 96l3 -3l3 4l-3 3zM143 27l4 -3l3 4l-4 1zM208 24l3 -3l4 4l-3 1zM188 16l2 -4l1 5l-2 1zM193 156l4 -3l4 4l-4 3zM111 41l2 -1l4 2l-2 2zM218 57l3 -2l4 3l-3 1zM47 115l4 -2l1 3l-4 2zM79 40l5 -2l4 3l-5 2zM180 190l4 -4l3 5l-4 2zM124 107l3 -1l4 2l-3 3zM49 164l5 -3l2 4l-5 1zM129 73l6 -3l1 4l-6 2zM181 154l2 -3l3 4l-2 3zM184 175l4 -4l3 5l-4 3z'/%3E%3Cpath fill='%23d9c391' d='M187 79l4 -2l1 3l-4 2zM144 202l4 -3l3 4l-4 2zM77 213l6 -3l3 4l-6 2zM168 92l5 -3l2 4l-5 3zM119 97l4 -2l2 3l-4 1zM218 96l5 -3l1 4l-5 3zM175 190l5 -2l4 3l-5 2zM163 145l4 -1l2 2l-4 1zM154 116l6 -2l2 3l-6 3zM50 165l2 -4l2 5l-2 1zM17 232l3 -1l3 2l-3 1zM127 53l6 -1l4 2l-6 2zM93 101l6 -1l2 2l-6 1zM187 235l4 -1l3 2l-4 2zM247 75l5 -1l3 2l-5 1zM144 161l4 -1l3 2l-4 3zM135 90l6 -3l3 4l-6 1zM111 108l6 -3l4 4l-6 1zM44 156l5 -4l2 5l-5 1zM159 27l4 -1l4 2l-4 1zM87 148l6 -2l3 3l-6 3zM228 232l6 -4l4 5l-6 2zM61 130l4 -4l4 5l-4 2zM222 237l3 -3l3 4l-3 2zM68 110l2 -3l3 4l-2 2zM241 77l3 -4l1 5l-3 1zM172 163l5 -2l3 3l-5 1zM204 38l5 -1l4 2l-5 3zM147 74l3 -4l1 5l-3 1zM129 72l3 -3l3 4l-3 2zM159 125l6 -1l1 2l-6 1zM80 76l6 -3l3 4l-6 3zM139 10l5 -3l3 4l-5 3zM194 212l6 -2l1 3l-6 1z'/%3E%3Cpath fill='%23c7b078' d='M68 145l5 -1l2 2l-5 1zM113 203l5 -4l4 5l-5 2zM104 178l3 -3l4 4l-3 1zM81 218l2 -4l3 5l-2 3zM203 124l4 -2l2 3l-4 2zM181 144l5 -3l2 4l-5 2zM153 142l2 -1l2 2l-2 2zM213 25l2 -1l3 2l-2 3zM113 21l5 -4l1 5l-5 1zM219 35l3 -1l2 2l-3 2zM184 239l5 -2l2 3l-5 3zM51 109l3 -1l2 2l-3 1zM146 31l5 -1l3 2l-5 1zM150 151l2 -4l2 5l-2 1zM114 27l4 -4l4 5l-4 2zM244 171l4 -1l2 2l-4 3zM79 42l6 -3l2 4l-6 2zM20 145l3 -3l3 4l-3 3zM38 210l3 -3l4 4l-3 3zM103 49l3 -1l3 2l-3 1zM150 174l2 -1l1 2l-2 3zM156 120l3 -4l4 5l-3 2zM86 31l6 -1l4 2l-6 1zM221 42l5 -2l1 3l-5 1zM237 174l5 -2l2 3l-5 3zM163 100l4 -2l3 3l-4 2zM242 161l4 -4l4 5l-4 1zM189 216l4 -3l4 4l-4 2zM136 13l6 -2l2 3l-6 2zM20 28l2 -1l2 2l-2 1zM54 14l5 -4l3 5l-5 1zM113 124l4 -4l3 5l-4 2zM122 29l3 -2l2 3l-3 1zM99 226l5 -4l2 5l-5 3z'/%3E%3C/svg%3E");
+  --tex-khac: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cpath fill='%23fff' fill-opacity='.06' d='M65 32q15-3 31 0q-15 3-31 0zM41 196q16-3 32 0q-16 3-32 0zM172 64q8-3 16 0q-8 3-16 0zM123 233q8-3 16 0q-8 3-16 0zM88 196q18-3 37 0q-18 3-37 0zM80 19q7-3 15 0q-7 3-15 0zM172 120q22-3 44 0q-22 3-44 0zM39 34q17-3 34 0q-17 3-34 0zM74 120q14-3 29 0q-14 3-29 0zM186 45q8-3 16 0q-8 3-16 0zM51 186q7-3 15 0q-7 3-15 0zM147 63q9-3 19 0q-9 3-19 0zM158 106q18-3 37 0q-18 3-37 0zM174 83q12-3 25 0q-12 3-25 0zM119 96q16-3 32 0q-16 3-32 0zM17 191q21-3 43 0q-21 3-43 0zM41 202q14-3 29 0q-14 3-29 0zM44 176q13-3 27 0q-13 3-27 0zM11 169q20-3 41 0q-20 3-41 0zM185 73q7-3 14 0q-7 3-14 0zM118 19q21-3 42 0q-21 3-42 0zM174 109q12-3 24 0q-12 3-24 0zM11 12q24-3 49 0q-24 3-49 0zM132 148q18-3 36 0q-18 3-36 0zM24 187q9-3 18 0q-9 3-18 0zM60 234q22-3 45 0q-22 3-45 0zM23 124q8-3 17 0q-8 3-17 0zM174 66q8-3 17 0q-8 3-17 0zM127 105q8-3 17 0q-8 3-17 0zM12 69q20-3 40 0q-20 3-40 0z'/%3E%3C/svg%3E");
+}
+
+/* indigo lacquer, ivory text */
+:root, [data-phase=night] {
+  --bg: var(--color-indigo-950);
+  --surface: var(--color-indigo-900);
+  --surface-2: var(--color-indigo-800);
+  --fg: var(--color-ivory);
+  --fg-muted: #bcc3dc;
+  --accent: var(--color-hoe);
+  --calm: var(--color-celadon);
+  --danger-text: #ff9d86;     /* outline + label of destructive buttons (leave, delete) */
+  --edge: var(--color-ink);   /* outer ink contour */
+  --btn-bg: var(--color-son);
+  --btn-fg: var(--color-ivory);
+  --moon: #fbe6b8;
+  --tex: var(--tex-khac);
+}
+/* light leaks into the lacquer */
+[data-phase=dawn] {
+  --bg: #3a2a3c;
+  --surface: #4a3344;
+  --surface-2: #61434f;
+  --fg: var(--color-ivory);
+  --fg-muted: #e6cdbd;
+  --accent: #f5c765;
+  --calm: #a9d6c0;
+  --danger-text: #ffb3a0;
+  --moon: #f3bd5c;
+  --tex: var(--tex-khac);
+}
+/* shell paper, ink text */
+[data-phase=day] {
+  --bg: var(--color-paper);
+  --surface: var(--color-ivory);
+  --surface-2: var(--color-paper-2);
+  --fg: var(--color-ink);
+  --fg-muted: #594636;
+  --accent: var(--color-hoe-lo);
+  --calm: var(--color-celadon-lo);
+  --danger-text: #96200f;
+  --moon: var(--color-hoe);
+  --tex: var(--tex-diep);
+}
+/* blood moon */
+[data-phase=voting] {
+  --bg: var(--color-maroon-950);
+  --surface: var(--color-maroon-900);
+  --surface-2: #56201f;
+  --fg: var(--color-ivory);
+  --fg-muted: #e3bfae;
+  --accent: var(--color-hoe);
+  --calm: var(--color-celadon);
+  --danger-text: #ffab95;
+  --moon: #c8372a;
+  --tex: var(--tex-khac);
+}
+/* the final print: paper sheet, celadon for the village, vermilion seal for the verdict */
+[data-phase=gameover] {
+  --bg: var(--color-paper-2);
+  --surface: var(--color-paper);
+  --surface-2: #d8c08a;
+  --fg: var(--color-ink);
+  --fg-muted: #513f30;
+  --accent: #6d4206;
+  --calm: #25544a;
+  --danger-text: #8a1c0d;
+  --moon: var(--color-son);
+  --tex: var(--tex-diep);
+}
+
