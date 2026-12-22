@@ -17,7 +17,6 @@ const ROOT = path.resolve(process.env.PLAYTEST_ROOT || path.join(import.meta.dir
 process.chdir(ROOT);
 const load = (file: string) => import(pathToFileURL(path.join(ROOT, file)).href);
 const { createRealtimeAppServer } = (await load('src/server/realtimeServer.ts')) as typeof import('../../src/server/realtimeServer');
-const { UI_TEXT, TRANSLATIONS } = (await load('src/utils/i18n.ts')) as typeof import('../../src/utils/i18n');
 setRoles((await load('src/game/roles.ts')).ROLES);
 const SLOT = path.join(os.homedir(), '.hermes/skills/software-development/masoi-lead/scripts/masoi-browser-slot.sh');
 /** Recorded next to frame times: numbers taken while other browsers run are not comparable. */
@@ -153,7 +152,8 @@ async function readIds(c: Client): Promise<Ids> {
   return new Map(list);
 }
 
-const OVERLAYS = ['role-card-enter-match-btn', 'tour-skip-btn', 'night-death-continue-btn', 'gm-announcement-continue-btn', 'skip-skill-cutscene-btn'];
+// The card is dealt face down: 'role-card' flips it, which is what makes the enter button show up.
+const OVERLAYS = ['role-card-enter-match-btn', 'role-card', 'tour-skip-btn', 'night-death-continue-btn', 'gm-announcement-continue-btn', 'skip-skill-cutscene-btn'];
 const SKIPS = ['blindfold-open-eyes-btn', 'blindfold-jump-my-turn-btn', 'blindfold-skip-night-btn', 'blindfold-skip-step-btn', 'auto-gm-next-step-btn', 'auto-gm-skip-step-btn'];
 
 function classify(ids: Ids, last: string): string {
@@ -307,18 +307,40 @@ async function scenario(run: string, body: (clients: Client[]) => Promise<void>)
 }
 
 // ---------- scenarios ----------
-const solo = (role: string) => scenario(`solo-${role}`, async (cs) => {
-  const c = await newClient(`solo-${role}`, 'solo', 'desktop', { werewolf_pref_role: role, werewolf_pref_village_size: '8' });
+const solo = (role: string, run = `solo-${role}`, view: keyof typeof VIEWPORTS = 'desktop', prefs: Record<string, string> = {}, opts: (c: Client) => PlayOpts = () => ({})) => scenario(run, async (cs) => {
+  const c = await newClient(run, 'solo', view, { werewolf_pref_role: role, werewolf_pref_village_size: '8', ...prefs });
   cs.push(c);
   await go(c, 'title-quick-play-ai-btn');
-  await play(c);
+  await play(c, opts(c));
 });
+
+/** Vietnamese words left on an English screen (player names excluded) are written to vi-on-en.json. */
+function viWatch(c: Client): PlayOpts {
+  const found: Record<string, string> = {};
+  return {
+    onPhase: async (phase) => {
+      const names = (await truthOf(c)).players.map((p) => p.name);
+      const texts = await c.page.evaluate(() => [...document.body.querySelectorAll<HTMLElement>('*')]
+        .filter((e) => (e as any).checkVisibility({ visibilityProperty: true }) && !e.closest('script, style'))
+        .flatMap((e) => [e.title, e.getAttribute('aria-label'), [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')]));
+      for (const t of texts) {
+        const rest = names.reduce((s, n) => s.split(n).join(''), t ?? '').trim();
+        if (/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(rest)) found[rest.slice(0, 160)] ??= phase;
+      }
+      fs.writeFileSync(path.join(c.dir, 'vi-on-en.json'), JSON.stringify(found, null, 1));
+    },
+  };
+}
+const soloEn = () => solo('witch', 'solo-en', 'desktop', { werewolf_lang: 'en' }, viWatch);
+const soloLandscape = () => solo('seer', 'solo-landscape', 'landscape');
 
 const ONLINE: Record<string, { size: number; humans: string[]; bots: string[] }> = {
   wolves: { size: 7, humans: ['werewolf', 'werewolf', 'seer'], bots: ['bodyguard', 'villager', 'villager', 'villager'] },
   cupid: { size: 8, humans: ['cupid', 'witch', 'hunter'], bots: ['werewolf', 'werewolf', 'seer', 'villager', 'villager'] },
   traitor: { size: 8, humans: ['traitor', 'elder', 'cursed'], bots: ['werewolf', 'werewolf', 'seer', 'villager', 'villager'] },
   pup: { size: 8, humans: ['wolf_pup', 'doppelganger', 'tanner'], bots: ['werewolf', 'seer', 'bodyguard', 'villager', 'villager'] },
+  '4': { size: 4, humans: ['werewolf', 'seer', 'villager'], bots: ['villager'] },
+  '20': { size: 20, humans: ['witch', 'hunter', 'werewolf'], bots: ['werewolf', 'werewolf', 'werewolf', 'wolf_pup', 'seer', 'bodyguard', 'cupid', 'elder', 'cursed', 'traitor', 'tanner', 'doppelganger', ...Array(5).fill('villager')] },
 };
 
 async function uidOf(c: Client) {
@@ -343,12 +365,19 @@ async function setupOnline(run: string, cs: Client[], plan: (typeof ONLINE)[stri
     await uidOf(g);
   }
   const size = tid(host, 'lobby-custom-size-input');
-  for (let i = 0; i < 25 && Number(await size.inputValue()) !== plan.size; i++) {
-    await tap(host, Number(await size.inputValue()) > plan.size ? 'lobby-custom-size-dec' : 'lobby-custom-size-inc');
+  if (!(await size.isVisible())) await tid(host, 'lobby-room-rules').locator('summary').click(); // picker sits in a folded section
+  // Steer by the server's table size: the input repaints a frame late, so reading it double-clicks.
+  const room = () => (server.roomManager as any).getRoom(code);
+  for (let i = 0; i < 25 && room().villageSize !== plan.size; i++) {
+    await tap(host, room().villageSize > plan.size ? 'lobby-custom-size-dec' : 'lobby-custom-size-inc');
+    await host.page.waitForTimeout(500);
   }
   await host.page.waitForTimeout(600);
+  assert.strictEqual(Number(await size.inputValue()), plan.size, 'the size input disagrees with the room');
   await go(host, 'lobby-fill-bots-btn');
   await host.page.waitForTimeout(1000);
+  const seated = room().participants.length;
+  assert.strictEqual(seated, plan.size, `room has ${seated} seats, the scenario wants ${plan.size}`); // never pass with the wrong table
   await go(host, 'lobby-start-online-btn');
   await tid(host, 'role-card-modal').waitFor({ timeout: 20_000 });
   return code;
@@ -366,9 +395,11 @@ const rejoin = () => scenario('rejoin', async (cs) => {
   const others = Promise.all([play(host), play(g2)]);
   await play(g1, { until: (p) => p.startsWith('night') });
   await g1.ctx.setOffline(true);
-  await g1.page.evaluate(() => (window as any).__ws.forEach((w: WebSocket) => w.close()));
+  // Game sockets only: closing Vite's own (vite-hmr) makes the dev client reload into a browser error page.
+  await g1.page.evaluate(() => (window as any).__ws.forEach((w: WebSocket) => w.protocol.startsWith('vite') || w.close()));
   await g1.page.waitForTimeout(8000);
   await g1.page.screenshot({ path: path.join(g1.dir, 'offline.png') });
+  assert((await readIds(g1)).size > 0, 'page went blank while offline');
   await g1.ctx.setOffline(false);
   await g1.page.waitForTimeout(6000);
   await g1.page.screenshot({ path: path.join(g1.dir, 'back-online.png') });
@@ -379,13 +410,6 @@ const rejoin = () => scenario('rejoin', async (cs) => {
   await Promise.all([play(g1), others]);
 });
 
-/** A testid the redesign may add, else the button whose accessible name is the i18n string (vi or en). */
-function byIdOrName(page: Page, testId: string, [vi, en]: string[]) {
-  const esc = (v: unknown) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const name = new RegExp(`^\\s*(${esc(vi)}|${esc(en)})\\s*$`);
-  return page.getByTestId(testId).or(page.getByRole('button', { name })).first();
-}
-
 /** One guest leaves via the pause menu, another just closes the tab; the host must still reach the end. */
 const leave = () => scenario('leave', async (cs) => {
   await setupOnline('leave', cs, ONLINE.wolves);
@@ -393,7 +417,8 @@ const leave = () => scenario('leave', async (cs) => {
   const h = play(host);
   await play(g1, { until: (p, ids) => ids.has('hud-pause-btn') && !ids.has('role-card-modal') });
   await tap(g1, 'hud-pause-btn');
-  await byIdOrName(g1.page, 'pause-home-btn', [UI_TEXT.vi.backToTitleBtn, UI_TEXT.en.backToTitleBtn]).click();
+  await go(g1, 'pause-leave-btn');
+  await tid(g1, 'pause-modal').getByRole('alert').getByRole('button').first().click(); // confirm; the second button is "stay"
   await tid(g1, 'title-command-dock').waitFor({ timeout: 10_000 });
   await g1.page.screenshot({ path: path.join(g1.dir, 'left.png') });
   await play(g2, { until: (p) => p === 'day' || p === 'vote' });
@@ -408,6 +433,7 @@ const twotab = () => scenario('twotab', async (cs) => {
   assert(reg.token && reg.account?.id, `register failed: ${JSON.stringify(reg)}`);
   const code = await setupOnline('twotab', cs, ONLINE.wolves, { werewolf_auth_token: reg.token }, ['desktop', 'portrait'], reg.account.id);
   const [a, b] = cs;
+  await tap(a, 'role-card');
   await tap(a, 'role-card-enter-match-btn');
   const second = await a.ctx.newPage();
   const c: Client = { ...a, name: 'host-tab2', page: second, errors: [], leaks: new Set(), blocked: {}, phases: [], roles: [], inspected: new Set() };
@@ -468,40 +494,40 @@ const gm = () => scenario('gm', async (cs) => {
   await go(player, 'gm-reveal-my-card-btn');
   player.roles.push((await tid(player, 'gm-revealed-role-name').innerText()).trim());
   await player.page.screenshot({ path: path.join(host.dir, 'player-revealed.png') });
-  // Targets are found by seat name, controls by testid or i18n label: no layout or colour assumptions.
-  const both = (k: keyof typeof TRANSLATIONS.vi) => [String(TRANSLATIONS.vi[k]), String(TRANSLATIONS.en[k])];
-  const next = byIdOrName(host.page, 'gm-night-next-btn', both('gmNextStep'));
-  const resolve = byIdOrName(host.page, 'gm-night-resolve-btn', both('gmResolveNight'));
-  const lynch = byIdOrName(host.page, 'gm-lynch-confirm-btn', both('gmConfirmLynchBtn'));
-  const skip = byIdOrName(host.page, 'gm-lynch-skip-btn', both('gmSkipLynchBtn'));
-  const pick = async (count: number) => {
-    const seats = (server.gmRoomManager as any).rooms.get(code).seats.filter((x: any) => x.isAlive !== false);
-    for (const seat of seats.sort(() => Math.random() - 0.5)) {
-      if (!count) return;
-      const btn = host.page.getByRole('button', { name: new RegExp(`^(🎯\\s*)?${seat.name}`) }).first();
-      if (await btn.isEnabled({ timeout: 100 }).catch(() => false)) {
-        await btn.click({ timeout: 1500 }).catch(() => {});
-        count--;
-      }
-    }
+  // Seats are the aria-pressed buttons of the moderator's seat list; every other control has a testid.
+  const seatBtns = host.page.locator('ul button[aria-pressed]');
+  const pickOne = async () => {
+    const free = host.page.locator('ul button[aria-pressed="false"]:not([disabled])');
+    const n = await free.count();
+    if (n) await free.nth(Math.floor(Math.random() * n)).click({ timeout: 1500 }).catch(() => {});
   };
+  const seatsNow = () => (server.gmRoomManager as any).rooms.get(code).seats as any[];
   let steps = 0, idle = 0;
-  for (; steps < 200 && idle < 10; steps++) {
+  for (; steps < 300 && idle < 10; steps++) {
     const ids = await readIds(host);
     if (ids.has('gm-victory-modal')) break;
-    if (ids.has('gm-dismiss-lynch-banner-btn')) await tap(host, 'gm-dismiss-lynch-banner-btn');
-    const advance = (await resolve.isVisible()) ? resolve : (await next.isVisible()) ? next : null;
-    if (advance) {
-      idle = 0;
-      await pick(2); // single-target steps keep the last pick; Cupid needs both
-      if (await advance.isEnabled()) await advance.click();
-    } else if (await skip.isVisible()) {
-      idle = 0;
-      await pick(1);
-      await ((await lynch.isEnabled()) ? lynch : skip).click();
+    const usable = (id: string) => ids.has(id) && !ids.get(id)!.off;
+    const night = ids.has('gm-next-step-btn') ? 'gm-next-step-btn' : ids.has('gm-resolve-night-btn') ? 'gm-resolve-night-btn' : '';
+    idle = 0;
+    if (ids.has('gm-cover')) await tap(host, 'gm-cover');
+    else if (night) {
+      if (await seatBtns.count() && !(await host.page.locator('ul button[aria-pressed="true"]').count())) await pickOne();
+      if (await tid(host, night).isDisabled()) await pickOne(); // Cupid needs both lovers
+      else await tap(host, night);
+    } else if (usable('gm-to-talk-btn')) await tap(host, 'gm-to-talk-btn');
+    else if (usable('gm-to-vote-btn')) await tap(host, 'gm-to-vote-btn');
+    else if (ids.has('gm-execute-lynch-btn')) {
+      if (!usable('gm-execute-lynch-btn')) await pickOne();
+      await tap(host, (await tid(host, 'gm-execute-lynch-btn').isEnabled()) ? 'gm-execute-lynch-btn' : 'gm-skip-lynch-btn');
     } else idle++;
     if (steps % 6 === 0) await host.page.screenshot({ path: path.join(host.dir, `gm-step-${String(steps).padStart(3, '0')}.png`) });
     await host.page.waitForTimeout(800);
+    // The player's page must not tie another living seat to its role before the result.
+    if (!(await readIds(host)).has('gm-victory-modal')) {
+      const seats = seatsNow().map((x) => ({ id: x.id, name: x.name, roleId: x.roleId, isAlive: x.isAlive !== false }));
+      const mine = seats.find((x) => x.name === 'Playtest');
+      if (mine?.isAlive) for (const l of await player.page.evaluate(scanDomInPage, domLeakArgs(mine.id, seats))) player.leaks.add(`dom ${l}`);
+    }
   }
   await host.page.screenshot({ path: path.join(host.dir, 'victory.png') });
   await player.page.screenshot({ path: path.join(host.dir, 'player-end.png') });
@@ -594,28 +620,68 @@ async function selftest() {
   });
 }
 
+/** Plants leaks, one at a time, into a real match HUD: each channel must turn the scanner red. */
+const selftestHud = () => scenario('selftest-hud', async (cs) => {
+  const c = await newClient('selftest-hud', 'solo', 'desktop', { werewolf_pref_role: 'villager', werewolf_pref_village_size: '8' });
+  cs.push(c);
+  await go(c, 'title-quick-play-ai-btn');
+  await play(c, { skip: false, until: (_p, ids) => !ids.has('role-card-modal') && [...ids.keys()].some((id) => id.startsWith('dock-player-')) });
+  await c.page.waitForTimeout(2000); // snapshot debounce
+  const { me, players } = await truthOf(c);
+  const targets = domLeakArgs(me, players);
+  const t = targets.find((x) => x.roleId === 'werewolf');
+  assert(t, `no living hidden wolf to plant on (me=${me}, ${players.length} players)`);
+  const scan = () => c.page.evaluate(scanDomInPage, targets);
+  assert.deepStrictEqual(await scan(), [], 'the untouched HUD must be clean');
+  const seat = `[data-testid="dock-player-${t.id}"]`, plate = `[data-testid="player-nameplate"][data-player-id="${t.id}"]`;
+  const plants: [string, string, string, string][] = [
+    ['seat title', seat, 'title', `x ${t.roles[0]}`],
+    ['seat emblem', `${seat} span`, 'data-role-emblem', t.roleId],
+    ['pack badge', `${seat} span`, 'data-badge', 'packmate'],
+    ['card art in seat', `${seat} span`, 'viewBox', '0 0 300 380'],
+    ['nameplate role line', plate, 'data-role', 'true'],
+    ['nameplate text', `${plate} span`, 'aria-label', t.roles[0]],
+  ];
+  const report: Record<string, string[]> = {};
+  for (const [what, selector, attr, value] of plants) {
+    assert(await c.page.locator(selector).count(), `HUD element for "${what}" not found: ${selector}`);
+    const set = (v: string | null) => c.page.evaluate(([sel, a, val]) => {
+      const el = document.querySelector(sel!)!, old = el.getAttribute(a!);
+      val === null ? el.removeAttribute(a!) : el.setAttribute(a!, val!);
+      return old;
+    }, [selector, attr, v]);
+    const old = await set(value);
+    report[what] = await scan();
+    await set(old);
+    assert(report[what]!.length, `planted leak not caught: ${what}`);
+  }
+  assert.deepStrictEqual(await scan(), [], 'HUD must be clean again after removing the plants');
+  fs.writeFileSync(path.join(c.dir, 'planted.json'), JSON.stringify(report, null, 1));
+});
+
 const [cmd = 'all', ...args] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
-if (cmd === 'selftest') await selftest();
-else {
-  const want = (name: string) => cmd === name || cmd === 'all';
-  if (cmd !== 'metrics') {
-    await startServer(true);
-    if (want('solo')) for (const r of args.length && cmd === 'solo' ? args : ALL_ROLES) await solo(r);
-    if (want('online')) for (const k of args.length && cmd === 'online' ? args : Object.keys(ONLINE)) await online(k);
-    if (want('gm')) await gm();
-    if (want('rejoin')) await rejoin();
-    if (want('leave')) await leave();
-    if (want('twotab')) await twotab();
-    await server.close();
+const want = (name: string) => cmd === name || cmd === 'all';
+if (cmd === 'selftest') await selftest(); // synthetic DOM first; then the real HUD below
+if (cmd !== 'metrics') {
+  await startServer(true);
+  if (want('selftest')) await selftestHud();
+  if (want('solo')) for (const r of args.length && cmd === 'solo' ? args : ALL_ROLES) await solo(r);
+  if (want('solo-en')) await soloEn();
+  if (want('solo-landscape')) await soloLandscape();
+  if (want('online')) for (const k of args.length && cmd === 'online' ? args : Object.keys(ONLINE)) await online(k);
+  if (want('gm')) await gm();
+  if (want('rejoin')) await rejoin();
+  if (want('leave')) await leave();
+  if (want('twotab')) await twotab();
+  await server.close();
+}
+if (want('metrics')) {
+  await startServer(false);
+  bundleSizes();
+  for (const v of Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]) for (const q of ['high', 'low'] as const) {
+    if (!args.length || cmd !== 'metrics' || args.includes(v)) await metrics(v, q);
   }
-  if (want('metrics')) {
-    await startServer(false);
-    bundleSizes();
-    for (const v of Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]) for (const q of ['high', 'low'] as const) {
-      if (!args.length || cmd !== 'metrics' || args.includes(v)) await metrics(v, q);
-    }
-    await server.close();
-  }
+  await server.close();
 }
 process.exit(0);

@@ -8,10 +8,12 @@ npm run build                                  # chỉ cần cho metrics (và al
 export PLAYTEST_OUT=~/playtest-out             # mặc định: $TMPDIR/masoi-playtest
 npx tsx e2e/playtest/run.ts selftest           # bộ kiểm lộ vai phải bắt được lỗi cài sẵn
 npx tsx e2e/playtest/run.ts solo [vai...]      # mặc định đủ 13 vai, 8 ghế
-npx tsx e2e/playtest/run.ts online [wolves cupid traitor pup]   # 3 người (máy tính, dọc, ngang) + bot
+npx tsx e2e/playtest/run.ts solo-en            # giao diện tiếng Anh, chữ Việt sót ghi vào vi-on-en.json
+npx tsx e2e/playtest/run.ts solo-landscape     # 844x390
+npx tsx e2e/playtest/run.ts online [wolves cupid traitor pup 4 20]   # 3 người (máy tính, dọc, ngang) + bot
 npx tsx e2e/playtest/run.ts gm | rejoin | leave | twotab
 npx tsx e2e/playtest/run.ts metrics [desktop portrait landscape] # số đo + ảnh, mức Cao và Nhẹ
-npx tsx e2e/playtest/run.ts all                # tất cả, khoảng 1 giờ: chạy nền
+npx tsx e2e/playtest/run.ts all                # tất cả, hơn 1 giờ: chạy nền
 ```
 
 | Biến | Ý nghĩa |
@@ -50,11 +52,10 @@ Ghi kèm `load1` và `browserSlotsUsed` (đã có trong từng pha của JSON, t
 
 ## Khi đổi giao diện phải giữ hoặc sửa
 
-- Toàn bộ `data-testid` mà `run.ts` gọi. Đáng chú ý: `dock-player-<id>` (chọn mục tiêu), các nút `role-console-*`, `voting-console-*`, `day-*`, `blindfold-*`, các lớp phủ trong `OVERLAYS`.
-- Kiểm lộ vai trên DOM gắn chữ với người chơi qua `dock-player-<id>`, `data-player-id`, `live-vote-row-<id>`; bỏ qua `role-list-modal`, `role-reveal-roster`, `<select>` (danh sách vai công khai).
-- Không chỗ nào còn dựa vào cấu trúc DOM, màu hay bố cục.
-- Hai chỗ chưa có testid, đang dùng tên nút lấy từ i18n (vi/en). Nên thêm testid, bộ này tự dùng nếu có:
-  - Nút về Trang chủ trong menu tạm dừng: `pause-home-btn` (hoặc nhãn `backToTitleBtn`).
-  - Màn Quản trò: `gm-night-next-btn` (`gmNextStep`), `gm-night-resolve-btn` (`gmResolveNight`), `gm-lynch-confirm-btn` (`gmConfirmLynchBtn`), `gm-lynch-skip-btn` (`gmSkipLynchBtn`).
-  - Mục tiêu của Quản trò: nút có tên bắt đầu bằng tên ghế (`🎯` đứng trước cũng được). Đổi thành thứ không phải `button` thì sửa hàm `pick`.
+- Toàn bộ `data-testid` mà `run.ts` gọi. Đáng chú ý: `dock-player-<id>` (chọn mục tiêu), `role-card` (lật lá trước khi vào ván), các nút `role-console-*`, `voting-console-*`, `day-*`, `blindfold-*`, `gm-*`, các lớp phủ trong `OVERLAYS`, ô số người trong `lobby-room-rules > summary`.
+- Vai trò ARIA đang dựa vào: nút xác nhận rời ván là nút đầu trong `role="alert"` của `pause-modal`; ghế bên Quản trò là `ul button[aria-pressed]`.
+- Kiểm lộ vai trên DOM gắn chữ và **hình** với người chơi qua `dock-player-<id>`, `data-player-id`, `live-vote-row-<id>`, `vote-count-<id>`, `gm-victim-card-<id>`, `gm-vote-tally-row-<id>`: `data-role-emblem`, `data-badge="packmate"`, `data-role="true"` trên bảng tên, lá tranh vai (`viewBox="0 0 300 380"`). Thêm cách vẽ vai mới thì thêm vào `scanDomInPage` và vào `selftest`. Bỏ qua `role-list-modal`, `role-reveal-roster`, `<select>` (công khai).
+- `selftest` mở một ván Solo thật, cấy từng chỗ lộ vào HUD và đòi bộ soi phải báo (`selftest-hud/planted.json`).
+- Chữ vẽ trong canvas 3D không soi được.
 - Solo đọc bảng vai từ `sessionStorage.werewolf_active_match_v1`; đổi khóa này thì sửa `truthOf`.
+
