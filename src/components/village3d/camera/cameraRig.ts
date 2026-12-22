@@ -489,6 +489,25 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     if (isDirectLook && Math.abs(fpvHeadRoll) > 0.0005) {
       camera.rotateZ(fpvHeadRoll);
     }
+    panAboveSheet(st.isUiOverlayOpen, dt);
+  };
+
+  // Phones: the chat sheet covers the lower screen, so pan the view up to keep the ring visible above it.
+  let pan = 0;
+  const fire = new THREE.Vector3();
+  const panAboveSheet = (overlayOpen: boolean, dt: number) => {
+    const rect = overlayOpen ? document.querySelector('[data-testid="chat-drawer"]')?.getBoundingClientRect() : undefined;
+    const { innerWidth: w, innerHeight: h } = window;
+    const covered = rect && rect.width >= w * 0.9 && rect.top > 0 ? rect : null;
+    if (!covered && pan === 0) return;
+    camera.updateMatrixWorld();
+    const fireY = ((1 - fire.set(0, 1, 0).project(camera).y) / 2) * h + pan; // where the fire sits without the pan
+    const target = covered ? Math.min(h * 0.45, Math.max(0, fireY - (56 + covered.top) / 2)) : 0;
+    pan += (target - pan) * (1 - Math.exp(-8 * dt));
+    if (target === 0 && pan < 0.5) {
+      pan = 0;
+      camera.clearViewOffset();
+    } else camera.setViewOffset(w, h, 0, pan, w, h);
   };
 
   const syncAudioListener = (
