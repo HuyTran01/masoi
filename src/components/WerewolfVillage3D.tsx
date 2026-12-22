@@ -107,6 +107,8 @@ interface WerewolfVillage3DProps {
   votes?: VoteRecord[];
   activeSpeakers: string[];
   revealAllRoles?: boolean;
+  /** Online: the night skill film must not be audible on the actor's device. */
+  muteSkillSfx?: boolean;
   cameraPreset: CameraViewPreset;
   activePropTool?: PropType | null;
   fpvLookTurnRate?: number;
@@ -245,6 +247,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   votes = [],
   activeSpeakers,
   revealAllRoles,
+  muteSkillSfx,
   cameraPreset,
   activePropTool = null,
   fpvLookTurnRate = 0,
@@ -284,6 +287,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   // Mutable ref holding latest props so 60Hz WebGL loop never tears down on React state changes
+  const muteSkillSfxRef = useRef(muteSkillSfx);
+  muteSkillSfxRef.current = muteSkillSfx;
   const stateRef = useRef({
     players,
     userPlayerId,
@@ -3913,6 +3918,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         dt,
         simDt,
         elapsed: elapsedTotal,
+        onPlaySfx: (kind, pos) => {
+          if (!muteSkillSfxRef.current) sound.playSkillCutsceneSfx(kind, pos);
+        },
       });
 
       // Frostpeak subtle frost-breath puffs every ~2.6s from living adventurers

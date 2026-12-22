@@ -1520,6 +1520,11 @@ export default function App() {
     }
   }, []);
 
+  // Sounds only the acting player would hear. Solo has nobody to leak to; Online stays silent (neighbours can hear).
+  const soloSfx = (play: () => void) => {
+    if (gameMode !== 'online') play();
+  };
+
   // Trigger dramatic Role Callout sound + voice quote when Quản Trò Máy calls a role
   const triggerNightRoleCallout = useCallback(
     (roleId: RoleId) => {
@@ -1800,8 +1805,7 @@ export default function App() {
         : currentNightStep.gmNarration[lang]
     );
 
-    // Same voice on every device, the Seer's included: a silent phone gives the role away.
-    if (shellState === 'playing') {
+    if (shellState === 'playing' && !(awakeNow && currentNightStep.key === 'seer')) {
       triggerNightRoleCallout(currentNightStep.roleId);
     }
 
@@ -4012,6 +4016,23 @@ export default function App() {
     });
 
 
+    if (deathRevealState) {
+      if (humanDiedTonight) {
+        if (deathRevealState.causeType === 'witch_poison') {
+          sound.playWitchCauldron();
+        } else if (deathRevealState.causeType === 'cupid_lover') {
+          sound.playCupidHarp();
+        } else if (deathRevealState.causeType === 'hunter_shot') {
+          sound.playShotgunCock();
+        } else {
+          sound.playDeath();
+        }
+        sound.playGhostWail();
+      } else {
+        sound.playDeath();
+      }
+    }
+
     // Build authentic, ZERO-LEAK real-life Game Master Dawn Announcement (public text stays neutral; privateNotice tells dead Ghost why they died)
     const dawnAnnouncement = enrichDawnCupidNotices(
       buildDawnGMAnnouncement({
@@ -5139,6 +5160,7 @@ export default function App() {
             );
             return;
           }
+          soloSfx(() => sound.playShieldClang());
           setGuardTargetTonightId(targetId);
           setSelectedTargetId(targetId);
           setEventBanner(`🛡️ ${target.name}!`);
@@ -5158,6 +5180,7 @@ export default function App() {
             return;
           }
           const nextMark = hunterTargetTonightId === targetId ? null : targetId;
+          soloSfx(() => sound.playShotgunCock());
           setHunterTargetTonightId(nextMark);
           setSelectedTargetId(nextMark);
           setEventBanner(nextMark ? `🎯 ${target.name}!` : '🎯 —');
@@ -5178,6 +5201,7 @@ export default function App() {
             return;
           }
           if (!me.hasUsedPoison) {
+            soloSfx(() => sound.playWitchCauldron());
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
             setWitchPoisonTargetId(nextPoison);
             setSelectedTargetId(nextPoison);
@@ -5190,6 +5214,7 @@ export default function App() {
             }
           }
         } else if (me.roleId === 'cupid' && round === 1 && currentNightStep?.key === 'cupid') {
+          soloSfx(() => sound.playCupidHarp());
           if (cupidLovers && cupidLovers[0] === targetId && !cupidLovers[1]) {
             setCupidLovers(null);
             setSelectedTargetId(null);
@@ -5286,6 +5311,7 @@ export default function App() {
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
     if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
+    soloSfx(() => sound.playCardFlip());
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
@@ -5330,6 +5356,10 @@ export default function App() {
     setHasInspectedTonight(true);
     setSeerTargetTonightId(targetId);
     setSelectedTargetId(targetId);
+    soloSfx(() => {
+      sound.playMysticChime();
+      triggerNightRoleCallout('seer');
+    });
     const isWolf = target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
     setSuspectTags((prev) => ({
       ...prev,
@@ -6921,6 +6951,7 @@ export default function App() {
         players={scenePlayers}
         userPlayerId={me.id}
         phase={phase}
+        muteSkillSfx={gameMode === 'online'}
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
@@ -7374,6 +7405,7 @@ export default function App() {
                     );
                     return;
                   }
+                  soloSfx(() => sound.playWitchCauldron());
                   setWitchHealTargetTonightId(victimId);
                   if (gameMode === 'online') {
                     realtimeClient.sendNightAction(roomId, {
