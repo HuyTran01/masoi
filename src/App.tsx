@@ -3400,7 +3400,8 @@ export default function App() {
         customParticipants && customParticipants.length >= 4
           ? customParticipants.length
           : customCount || villageSize || 8;
-      setVillageSize(count);
+      // An online room's head count is not the Solo preference the title screen keeps.
+      if (nextMode !== 'online') setVillageSize(count);
       const effectiveRoomCode = customRoomId || roomId;
       if (customRoomId) setRoomId(customRoomId);
 
