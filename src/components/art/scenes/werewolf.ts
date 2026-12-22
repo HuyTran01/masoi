@@ -21,9 +21,10 @@ export const werewolf = () => {
     hatch([...comb([150, 262], [176, 330], 4, 40, 96, 84), ...comb([196, 330], [226, 350], 3, 34, 84, 74)], FOLD);
 
   // one paw for both hands, fingers apart, thumb turned in towards the head
+  const PAW = 'M-15 -5C-16 5 -20 8 -25 11Q-36 20 -31 30Q-23 34 -19 23L-16 21Q-25 36 -17 45Q-7 51 -6 37L-5 28Q-8 49 2 52Q13 51 8 28L8 27Q11 46 20 43Q28 38 22 28L18 18Q24 7 15 -5Z';
   const paw =
-    part('M-32 26Q-39 36 -32 44Q-32 35 -24 32ZM-20 43Q-25 56 -14 63Q-16 52 -8 47ZM-2 50Q-4 65 8 71Q4 60 7 51ZM15 41Q16 54 27 57Q22 48 23 38Z', IVORY, DET) +
-    part('M-15 -5C-16 5 -20 8 -25 11Q-36 20 -31 30Q-23 34 -19 23L-16 21Q-25 36 -17 45Q-7 51 -6 37L-5 28Q-8 49 2 52Q13 51 8 28L8 27Q11 46 20 43Q28 38 22 28L18 18Q24 7 15 -5Z', FUR, OUT);
+    part('M-33 25Q-43 37-33 49Q-33 36-23 31ZM-21 42Q-28 59-13 69Q-17 53-7 46ZM-3 49Q-6 70 10 77Q4 62 8 50ZM14 40Q16 57 31 62Q22 50 24 37Z', IVORY, DET) +
+    part(PAW, FUR, OUT);
   const raised = arm([116, 238], [40, 238], [52, 158], { col: ROBE, carve: FOLD, w: [24, 19, 17] });
   s +=
     raised.sleeve +
@@ -35,9 +36,9 @@ export const werewolf = () => {
 
   // the other arm grows from the shoulder and reaches forward in one open curve; the ruff hides its root
   s +=
-    fill('M192 222C262 222 288 266 276 308L242 316C240 290 224 268 180 258Z', ROBE) +
-    line('M214 214C262 228 288 266 276 308', OUT) +
-    line('M184 259C224 268 240 290 242 316', OUT) +
+    fill('M192 222C260 222 282 260 270 302L236 310C234 286 220 268 180 258Z', '#6480cc') +
+    line('M214 214C260 226 282 260 270 302', OUT) +
+    line('M184 259C220 268 234 286 236 310', OUT) +
     hatch([[232, 240, 40, 44], [254, 262, 34, 72], [224, 262, 24, 34]], FOLD);
 
   // ruff, lower jaw, mouth, skull
@@ -64,11 +65,14 @@ export const werewolf = () => {
 
   // its paw hangs ready to snatch, back of the hand to us, so the thumb is on the inner side
   s +=
-    line('M241 310Q258 313 275 301', OUT) +
-    '<g transform="translate(256 303) rotate(-6)">' +
+    '<g transform="translate(248 290) rotate(-6)">' +
+    // a cut of bare paper round the dark fur, so hand and claws hold on the red at thumbnail size
+    line(PAW, 8, IVORY) +
     paw +
     line('M-10 8Q-12 18-15 24M1 10V27M11 8Q14 18 16 24', CUT, FURLINE) +
-    '</g>';
+    '</g>' +
+    // cuff over the wrist
+    part('M229 286Q248 292 267 280L271 298Q252 312 233 307Z', '#6480cc', OUT);
 
   return card(ROLES.werewolf.color, back, s);
 };
