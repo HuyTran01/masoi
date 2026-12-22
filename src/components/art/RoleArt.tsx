@@ -3,13 +3,13 @@ import type { RoleId } from '../../types/game.ts';
 import { roleArtMarkup } from './scenes/index.ts';
 
 /**
- * Card face, 5:7, without any text: lay the role name over the blank plate
- * (left 5.6%, top 85.7%, width 88.8%, height 10.3%). Never mount it on a face-down card.
+ * Picture part of the card face, 300x380, no text. The card is 300x500: put name, faction and one
+ * sentence as HTML in the 300x120 paper block below. Never mount it on a face-down card.
  * Decorative unless `label` is given.
  */
 export const RoleArt: React.FC<{ role: RoleId; className?: string; label?: string }> = ({ role, className, label }) => (
   <svg
-    viewBox="0 0 500 700"
+    viewBox="0 0 300 380"
     className={className}
     role={label ? 'img' : undefined}
     aria-label={label}

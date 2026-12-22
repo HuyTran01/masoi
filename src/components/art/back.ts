@@ -1,38 +1,44 @@
-import { CHAM, HOE, IVORY, PAPER, SON, frame } from './ink.ts';
+// The one card back, 300x500: upper half drawn once and turned 180 degrees, so a card has no way up.
+import { CUT, DET, HOE, INK, OUT, carve, circle, cloud, fill, line } from './kit.ts';
 
-const at = (deg: number, r: number) => [
-  +(250 + Math.cos((deg * Math.PI) / 180) * r).toFixed(1),
-  +(350 + Math.sin((deg * Math.PI) / 180) * r).toFixed(1),
-];
+const NIGHT = '#141f4a';
 
-// Cloud-wave scales on the top half; the bottom half is the same turned 180 degrees.
-const waves = Array.from({ length: 5 }, (_, row) =>
-  Array.from({ length: 7 }, (_, col) => {
-    const x = 28 + col * 74 + (row % 2 ? 37 : 0);
-    const y = 76 + row * 62;
-    return `M${x - 38} ${y}a38 38 0 0 1 76 0M${x - 24} ${y}a24 24 0 0 1 48 0M${x - 10} ${y}a10 10 0 0 1 20 0`;
-  }).join(''),
-).join('');
-const turned = (body: string) => `${body}<g transform="rotate(180 250 350)">${body}</g>`;
+/** Dong Son bronze-drum disc: 12-point star, 6 flying birds, tick ring. All even, so it turns onto itself. */
+const drum = (x: number, y: number, r: number) => {
+  const at = (q: number, a: number) => `${+(x + Math.cos(a) * q).toFixed(1)} ${+(y + Math.sin(a) * q).toFixed(1)}`;
+  const T = Math.PI * 2;
+  let star = '';
+  let tick = '';
+  let birds = '';
+  for (let k = 0; k < 12; k++) star += `${k ? 'L' : 'M'}${at(r * 0.42, (k / 12) * T)}L${at(r * 0.17, ((k + 0.5) / 12) * T)}`;
+  for (let k = 0; k < 36; k++) tick += `M${at(r * 0.82, (k / 36) * T)}L${at(r * 0.92, (k / 36) * T)}`;
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * T;
+    const o = r * 0.63;
+    birds += `M${at(o, a - 0.34)}L${at(o + r * 0.07, a - 0.08)}L${at(o + r * 0.15, a - 0.2)}L${at(o + r * 0.1, a + 0.06)}L${at(o + r * 0.02, a + 0.34)}L${at(o - r * 0.05, a + 0.06)}L${at(o - r * 0.13, a - 0.14)}L${at(o - r * 0.05, a - 0.06)}Z`;
+  }
+  return (
+    circle(x, y, r, HOE, OUT) +
+    circle(x, y, r * 0.78, 'none', CUT) +
+    circle(x, y, r * 0.47, 'none', CUT) +
+    line(tick, CUT) +
+    fill(birds + star + 'Z', NIGHT)
+  );
+};
 
-/** Communal-house roof seen head on: upturned eaves, ridge, two posts. */
-const roof =
-  `<path d="M165 338C186 336 197 323 201 304C214 312 230 314 250 314S286 312 299 304C303 323 314 336 335 338C326 348 314 349 303 345L197 345C186 349 174 348 165 338Z" fill="${CHAM}"/>` +
-  `<path d="M213 303C225 298 236 296 250 280C264 296 275 298 287 303ZM210 345h14v-2h52v2h14v3h-80Z" fill="${CHAM}"/>`;
+const half =
+  `<svg x="21" y="21" width="258" height="229" viewBox="21 21 258 229">${carve('#3a5096', 19, 36, 230)}</svg>` +
+  cloud(84, 110, 0.56, '#4a62a8') +
+  cloud(216, 110, 0.56, '#4a62a8', -1) +
+  cloud(150, 68, 0.46, '#4a62a8');
 
-const dots = Array.from({ length: 12 }, (_, i) => {
-  const [x, y] = at(i * 30 - 90, 150);
-  return `<circle cx="${x}" cy="${y}" r="6" fill="${SON}" stroke="${PAPER}" stroke-width="2"/>`;
-}).join('');
-
-// Exactly the same picture upside down: no flecks or one-way detail.
 export const backMarkup: string =
-  `<rect width="500" height="700" rx="22" fill="${PAPER}"/>` +
-  `<svg x="28" y="28" width="444" height="644" viewBox="28 28 444 644"><rect x="28" y="28" width="444" height="644" fill="${CHAM}"/>` +
-  `<g fill="none" stroke="${PAPER}" stroke-width="3" opacity=".3">${turned(`<path d="${waves}"/>`)}</g></svg>` +
-  `<circle cx="250" cy="350" r="128" fill="${CHAM}" stroke="${HOE}" stroke-width="4"/>` +
-  `<circle cx="250" cy="350" r="112" fill="${IVORY}"/>` +
-  turned(`<g transform="translate(0 -6)">${roof}</g>`) +
-  `<path d="M160 350h180" stroke="${HOE}" stroke-width="5" stroke-linecap="round"/>` +
-  dots +
-  frame();
+  `<g stroke="${INK}" stroke-width="0" stroke-linecap="round" stroke-linejoin="round">` +
+  fill('M0 0H300V500H0Z', NIGHT) +
+  line('M6 6H294V494H6Z', OUT) +
+  line('M14 14H286V486H14Z', DET, HOE) +
+  line('M21 21H279V479H21Z', CUT, HOE) +
+  half +
+  `<g transform="rotate(180 150 250)">${half}</g>` +
+  drum(150, 250, 96) +
+  '</g>';
