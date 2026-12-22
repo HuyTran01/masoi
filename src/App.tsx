@@ -149,6 +149,7 @@ import {
   GMAnnouncementData,
   CustomTimerConfig,
   DEFAULT_TIMER_CONFIG,
+  enrichDuskAnnouncementVotes,
 } from './game/autoGM';
 import {
   AIMatchBrain,
@@ -376,6 +377,9 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
 function capOnlineCountdown(remaining: number, capSec: number): number {
   return capSec > 0 ? Math.min(remaining, capSec) : remaining;
 }
+
+/** Token colours (vermilion, pagoda yellow, indigo, lotus pink), under the z-50 result panel so it never covers text. */
+const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
@@ -3268,7 +3272,7 @@ export default function App() {
         if (view.gameResult.winner === 'draw') sound.playGavel();
         else if (view.gameResult.myWon) sound.playVictory();
         else sound.playDefeat();
-        if (view.gameResult.myWon) confetti({ particleCount: 100, spread: 75 });
+        if (view.gameResult.myWon) confetti(VICTORY_CONFETTI);
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
@@ -3368,52 +3372,6 @@ export default function App() {
     setFpvLookTurnRate(0);
     setGhostVerticalRate(0);
   }, [clearScheduledBotChats, clearSkillCutscenes]);
-
-  // Reconcile Dusk vote breakdown with Mayor x2 weight and Campfire Abstain row (BUG-08)
-  const enrichDuskAnnouncementVotes = useCallback(
-    (
-      announcement: GMAnnouncementData,
-      allVotes: VoteRecord[],
-      beforePlayers: Player[],
-      currentMayorId: string | null,
-      curLang: Language
-    ): GMAnnouncementData => {
-      const tally = tallyVotesWithMayor(allVotes, currentMayorId);
-      const playerVotesOnly = allVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
-      const weightedEntries = buildVoteTallyEntries(beforePlayers, playerVotesOnly).map((entry) => ({
-        ...entry,
-        votes: tally.counts[entry.playerId] ?? entry.votes,
-      }));
-      if (tally.abstainCount > 0) {
-        const abstainVoters = tally.abstainerIds
-          .map((id) => {
-            const idx = beforePlayers.findIndex((p) => p.id === id);
-            if (idx < 0) return null;
-            return {
-              id: beforePlayers[idx].id,
-              name: beforePlayers[idx].name,
-              avatar: beforePlayers[idx].avatar,
-              seatNumber: idx + 1,
-            };
-          })
-          .filter(
-            (v): v is { id: string; name: string; avatar: string; seatNumber: number } =>
-              Boolean(v)
-          );
-        weightedEntries.push({
-          playerId: CAMPFIRE_ABSTAIN_ID,
-          name: UI_TEXT[curLang].campfireAbstain,
-          avatar: '🔥',
-          seatNumber: 0,
-          votes: tally.abstainCount,
-          voters: abstainVoters,
-        });
-      }
-      weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
-      return { ...announcement, voteBreakdown: weightedEntries };
-    },
-    []
-  );
 
   // Ensure Cupid & pre-simulated human lovers get accurate Dawn private notices (BUG-07)
   const enrichDawnCupidNotices = useCallback(
@@ -3707,7 +3665,7 @@ export default function App() {
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
       // No confetti over a defeat.
-      if (didUserWin) confetti({ particleCount: 100, spread: 75 });
+      if (didUserWin) confetti(VICTORY_CONFETTI);
       if (winner === 'draw') sound.playGavel();
       else if (didUserWin) sound.playVictory();
       else sound.playDefeat();
@@ -4919,7 +4877,6 @@ export default function App() {
       roomId,
       finishGame,
       triggerNightRoleCallout,
-      enrichDuskAnnouncementVotes,
       gmAnnouncement,
       t,
       lang,

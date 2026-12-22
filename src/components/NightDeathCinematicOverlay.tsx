@@ -1,6 +1,5 @@
 import React from 'react';
 import { Language, NightDeathCinematicState } from '../types/game';
-import { ROLES } from '../game/roles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button } from './ui/Button';
 
@@ -14,8 +13,6 @@ const TEXT = {
   vi: {
     title: 'Bạn đã chết',
     prey: (name: string) => `${name} đã gục ngã`,
-    by: 'Thủ phạm',
-    lover: 'Tình nhân',
     unknown: 'Màn đêm đã lấy mạng bạn.',
     next: 'Hồn ma xem được mọi vai và trò chuyện riêng với người đã chết.',
     ghost: 'Thành hồn ma',
@@ -24,8 +21,6 @@ const TEXT = {
   en: {
     title: 'You are dead',
     prey: (name: string) => `${name} has fallen`,
-    by: 'Killed by',
-    lover: 'Lover',
     unknown: 'The night took your life.',
     next: 'Ghosts see every role and have a private chat with the dead.',
     ghost: 'Rise as a ghost',
@@ -37,9 +32,9 @@ const TEXT = {
 export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProps> = ({ cinematic, lang, onContinue }) => {
   const t = TEXT[lang] || TEXT.en;
   const isWolfKillFilm = cinematic.mode === 'wolf_kill';
-  const killerRole = cinematic.killerRoleId ? ROLES[cinematic.killerRoleId] : null;
   const title = isWolfKillFilm ? t.prey(cinematic.victimName) : t.title;
-  const reason = (cinematic.reasonText || (isWolfKillFilm ? '' : t.unknown)).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '');
+  // Victim films carry "what happened\nculprit: name" (only what the viewer may know).
+  const [what, who] = (cinematic.reasonText || (isWolfKillFilm ? '' : t.unknown)).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '').split('\n');
 
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
@@ -62,12 +57,10 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
 
       <div className="shrink-0 bg-bg border-t-4 border-ink px-4 pt-3 [@media(max-height:500px)]:pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-xl flex flex-col items-center gap-1.5 [@media(max-height:500px)]:gap-1 text-center">
-          {reason && <p className="text-[0.9375rem] leading-snug text-balance">{reason}</p>}
-          {!isWolfKillFilm && cinematic.revealKiller && (cinematic.killerName || cinematic.linkedLoverName) && !(cinematic.killerName && reason.includes(cinematic.killerName)) && (
+          {what && <p className="text-[0.9375rem] leading-snug text-balance">{what}</p>}
+          {who && (
             <p data-testid="ghost-death-cause-reveal" className="text-[0.875rem] font-bold text-accent">
-              {cinematic.killerName && cinematic.causeType !== 'cupid_lover'
-                ? `${t.by}: ${cinematic.killerName}${killerRole ? ` · ${killerRole.name[lang] || killerRole.name.vi}` : ''}`
-                : `${t.lover}: ${cinematic.linkedLoverName}`}
+              {who}
             </p>
           )}
           {!isWolfKillFilm && <p className="text-caption text-fg-muted text-balance">{t.next}</p>}

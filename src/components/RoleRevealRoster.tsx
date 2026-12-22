@@ -30,7 +30,10 @@ interface RoleRevealRosterProps {
 
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
 
-/** Everyone's role as small cards, in seat order. Only mount it when all roles are public to the viewer. */
+/** "Cupid (Thần Tình Yêu)" -> "Cupid": the gloss is only on the big card. */
+const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
+
+/** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
 export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
@@ -44,17 +47,21 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           {entries.filter((p) => p.isAlive).length}/{entries.length} {UI_TEXT[lang].aliveSuffix}
         </span>
       </p>
-      {/* 5.5rem cards: the longest names ("Kẻ Phản Bội (Tay Sai)") still take only two lines. */}
+      {/* Outer cards sit on the edges, in line with the header above. */}
       <ul
-        className={`grid gap-1 justify-items-center grid-cols-4 ${
-          entries.length <= 8 ? '' : 'sm:grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]'
+        className={`grid gap-1 justify-between grid-cols-[repeat(4,minmax(0,5.5rem))] ${
+          entries.length <= 8 ? '' : 'sm:grid-cols-[repeat(auto-fill,5.5rem)]'
         } ${scroll ? 'max-h-[40dvh] overflow-y-auto' : ''}`}
       >
-        {entries.map((player, idx) => {
+        {entries
+          .map((player, idx) => ({ player, idx }))
+          .sort((a, b) => Number(ROLES[b.player.roleId].faction === 'werewolf') - Number(ROLES[a.player.roleId].faction === 'werewolf') || a.idx - b.idx)
+          .map(({ player, idx }) => {
           const role = ROLES[player.roleId];
           const won = hasWinner && didPlayerWin({ roleId: player.roleId, isAlive: player.isAlive, loverId: player.loverId }, winner);
           const isMe = meId ? player.id === meId : Boolean(player.isHuman);
           const roleName = role.name[lang] || role.name.vi;
+          const isWolfSide = role.faction === 'werewolf';
           return (
             <li
               key={player.id || `${player.name}_${idx}`}
@@ -62,7 +69,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               data-phase="day"
               title={`#${idx + 1} ${player.name}: ${roleName}${player.isAlive ? '' : vi ? ' (đã chết)' : ' (dead)'}`}
               className={`relative w-full max-w-[5.5rem] min-w-0 flex flex-col overflow-hidden rounded-cut bg-surface text-fg border-4 ${
-                won ? 'border-calm' : 'border-ink'
+                isWolfSide ? 'border-danger' : won ? 'border-calm' : 'border-ink'
               }`}
             >
               {/* Short landscape: trim the feet so two rows of cards fit on screen. */}
@@ -87,7 +94,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               </span>
               <span className="block py-0.5 border-t-2 border-ink text-center leading-tight">
                 <span className="block text-[12px] font-bold break-words line-clamp-2 [@media(max-height:500px)]:line-clamp-1" title={player.name}>{isMe ? (vi ? 'Bạn' : 'You') : player.name}</span>
-                <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{roleName}</span>
+                <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
               </span>
             </li>
           );
