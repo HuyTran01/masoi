@@ -66,6 +66,29 @@ test('night audio is identical on every machine and personal actions are silent'
     sound.playFootstep('dirt');
     assert.deepEqual(log, []);
 
+    // Skill scenes: silent for a living actor in a shared room, audible for a ghost.
+    log.length = 0;
+    sound.playSkillCutsceneSfx('bodyguard');
+    assert.deepEqual(log, []);
+    sound.setNight(true, { ghost: true });
+    sound.playSkillCutsceneSfx('bodyguard');
+    assert.ok(log.length > 0);
+
+    // Solo: nobody to leak to, so tap, seal, flip, footsteps and skill scenes all play at night.
+    sound.setNight(true, { solo: true });
+    for (const act of [
+      () => sound.playCardFlip(),
+      () => sound.playCardReveal(),
+      () => sound.playSealStamp(),
+      () => sound.playFootstep('dirt'),
+      () => sound.playSkillCutsceneSfx('bodyguard'),
+    ]) {
+      log.length = 0;
+      engine.lastTapAt = -10;
+      act();
+      assert.ok(log.length > 0, String(act));
+    }
+
     // Countdown: once per second per deadline, late ticks dropped.
     sound.setNight(false);
     sound.tickLastSeconds('m:day:1', 4990);

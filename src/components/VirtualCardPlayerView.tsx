@@ -112,6 +112,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [statusNotice, setStatusNotice] = useState<string>('');
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
+  // Everyone at the table holds a phone: stay quiet while the room sleeps.
+  useEffect(() => {
+    sound.setNight(playerView?.phase === 'night');
+    return () => sound.setNight(false);
+  }, [playerView?.phase]);
 
   // Physical-card self-input state
   const [isEditingOwnRole, setIsEditingOwnRole] = useState<boolean>(false);

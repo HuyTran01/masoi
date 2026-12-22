@@ -536,6 +536,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     }
   }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult]);
 
+  // The moderator sits with the players: taps at night must not be audible.
+  useEffect(() => {
+    sound.setNight(currentPhase === 'night');
+    return () => sound.setNight(false);
+  }, [currentPhase]);
+
   const triggerRoleVoice = (roleId: RoleId) => {
     const info = sound.playRoleCallout(roleId, lang);
     setActiveCalloutBanner(`${info.sfxLabel}: "${info.quote}"`);

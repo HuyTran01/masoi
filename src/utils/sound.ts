@@ -364,7 +364,8 @@ class SoundEngine {
   private lastTtsAt: number = 0;
   private cachedVoices: SpeechSynthesisVoice[] = [];
 
-  private isNight: boolean = false;
+  private nightQuiet: boolean = false;
+  private ghostViewer: boolean = false;
   private calloutNotBefore: number = 0;
   private lastNightBellAt: number = -10;
   private lastTapAt: number = -10;
@@ -2277,7 +2278,7 @@ class SoundEngine {
     isLanding: boolean = false
   ): void {
     // Night director can walk actors on their own screen only: footsteps would give them away.
-    if (this.isNight || !this.canPlaySfx()) return;
+    if (this.nightQuiet || !this.canPlaySfx()) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -2928,7 +2929,7 @@ class SoundEngine {
    * Distinct atmospheric 3D spatial foley for all 8 NightSkillCutsceneKind events.
    */
   public playSkillCutsceneSfx(kind: NightSkillCutsceneKind, pos?: SpatialVec3): void {
-    if (!this.canPlaySfx()) return;
+    if (!this.canPlaySfx() || (this.nightQuiet && !this.ghostViewer)) return;
     this.initCtx();
     this.withGain(0.35, () => this.renderSkillCutsceneSfx(kind, pos));
   }
@@ -3268,9 +3269,13 @@ class SoundEngine {
   // MATCH EVENTS - one public event, one function, same parameters on every machine
   // =========================================================================
 
-  /** While true, personal actions (taps, seals, card flips) are silent so nobody can be heard acting. */
-  public setNight(isNight: boolean): void {
-    this.isNight = isNight;
+  /**
+   * The one place that decides night silence. With other people in the room (online, GM) personal actions
+   * are silent so nobody can be heard acting; Solo has nobody to leak to. Online ghosts still hear skill scenes.
+   */
+  public setNight(isNight: boolean, { solo = false, ghost = false } = {}): void {
+    this.nightQuiet = isNight && !solo;
+    this.ghostViewer = ghost;
   }
 
   private phaseMo(t: number): void {
@@ -3368,7 +3373,7 @@ class SoundEngine {
 
   /** Daytime seal: `level` .5 for my own vote, .12 for somebody else's public vote (rate limited). */
   public playSealStamp(level = 0.5) {
-    if (this.isNight) return;
+    if (this.nightQuiet) return;
     this.sfx((_ctx, now) => {
       if (level < 0.5) {
         if (now - this.lastOtherSealAt < 0.25 && now >= this.lastOtherSealAt) return;
@@ -3380,7 +3385,7 @@ class SoundEngine {
 
   /** Light tap for every button (historical name: ~90 call sites). Real card flips use playCardReveal. */
   public playCardFlip() {
-    if (this.isNight) return;
+    if (this.nightQuiet) return;
     this.sfx((_ctx, now) => {
       if (now - this.lastTapAt < 0.04 && now > this.lastTapAt) return;
       this.lastTapAt = now;
@@ -3391,7 +3396,7 @@ class SoundEngine {
 
   /** A role card actually changing face. */
   public playCardReveal() {
-    if (this.isNight) return;
+    if (this.nightQuiet) return;
     this.sfx((_ctx, now) => {
       const played = this.playSampleBuffer('card-flip', {
         gain: 0.72,

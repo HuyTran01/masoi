@@ -1454,13 +1454,19 @@ export default function App() {
 
   // Sync Ambient BGM with current phase (strictly ONLY during 3D 'playing' mode)
   useEffect(() => {
-    sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'));
+    // GM views set their own night flag.
+    if (shellState !== 'gm_host' && shellState !== 'gm_player') {
+      sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'), {
+        solo: gameMode === 'ai_practice',
+        ghost: !me?.isAlive,
+      });
+    }
     if (shellState === 'playing') {
       sound.setBGMMode(phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day');
     } else {
       sound.stopBGM();
     }
-  }, [shellState, phase]);
+  }, [shellState, phase, gameMode, me?.isAlive]);
 
   // Sync spatial biome audio soundscape whenever mapBiome changes (Title, Locker, live matches)
   const activeBiome: AgrouMapBiome =
@@ -4249,7 +4255,7 @@ export default function App() {
 
     if (gameMode === 'online') {
       if (onlineMatchView?.hasConfirmedNightStep) return;
-      sound.playCardFlip();
+      sound.playSealStamp();
       realtimeClient.sendNightAction(roomId, { actionType: 'confirm_done' });
       if (me.isAlive && currentNightStep && currentNightStep.key !== 'seer') {
         const confirmCutscenes = buildNightSkillCutsceneForStep({
@@ -4275,6 +4281,7 @@ export default function App() {
     }
 
     if (pendingNightAdvanceRef.current !== null) return;
+    sound.playSealStamp();
 
     if (phase === 'night' && me.isAlive && currentNightStep) {
       const cutscenes = buildNightSkillCutsceneForStep({
@@ -5270,6 +5277,7 @@ export default function App() {
     if (!targetId || targetId === me.id) return;
     const target = players.find((p) => p.id === targetId && p.isAlive);
     if (!target) return;
+    sound.playSealStamp();
 
     if (gameMode === 'online') {
       setIsSeerInspectPending(true);
@@ -7008,6 +7016,7 @@ export default function App() {
                     );
                     return;
                   }
+                  sound.playCardFlip();
                   setWitchHealTargetTonightId(victimId);
                   if (gameMode === 'online') {
                     realtimeClient.sendNightAction(roomId, {
