@@ -120,7 +120,7 @@ export function projectLabels(
   const cfEl = campfireLabelRef.current;
   if (cfEl) {
     if (isVotingPhase) {
-      _projVec.set(0, 2.05, 0).project(camera);
+      _projVec.set(0, 1.15, 0).project(camera); // low over the fire, under the faces of the far seats
       if (_projVec.z >= -1 && _projVec.z <= 1) {
         const sx = (_projVec.x + 1) * 0.5 * cW;
         const sy = (-_projVec.y + 1) * 0.5 * cH;

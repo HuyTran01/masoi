@@ -37,6 +37,8 @@ export interface Placed extends Rect {
 export type LayoutMemory = Map<string, { offset: number; bad: number }>;
 
 const OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [0, -26], [-34, -12], [34, -12], [0, -52], [-68, -12], [68, -12]];
+/** Extra places only a focused plate (own seat, chosen, speaking...) is allowed to move to. */
+const FOCUS_OFFSETS: ReadonlyArray<readonly [number, number]> = [...OFFSETS, [-90, -40], [90, -40], [0, -84], [-130, -12], [130, -12], [0, 34]];
 export const PILL = { w: 28, h: 22 };
 const MARGIN = 6;
 
@@ -72,15 +74,16 @@ export function layoutNameplates(
 
   for (const item of order) {
     const box = (offset: number, w: number, h: number): Rect => {
-      const [dx, dy] = OFFSETS[offset];
+      const [dx, dy] = FOCUS_OFFSETS[offset];
       return { x: item.x + dx - w / 2, y: item.y + dy - h, w, h };
     };
-    const free = (r: Rect) =>
-      r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN &&
-      !placed.some((p) => overlaps(r, p, 3)) && !blocked.some((b) => overlaps(r, b));
+    const inside = (r: Rect) =>
+      r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
+    const clear = (r: Rect) => inside(r) && !placed.some((p) => overlaps(r, p, 3));
+    const free = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b));
     const take = (offset: number, mode: PlateMode, w: number, h: number, bad = 0) => {
       const r = box(offset, w, h);
-      placed.push({ id: item.id, mode, leader: Math.hypot(...OFFSETS[offset]) > 20, ...r });
+      placed.push({ id: item.id, mode, leader: Math.hypot(...FOCUS_OFFSETS[offset]) > 20, ...r });
       memory.set(item.id, { offset, bad });
     };
     const before = prev.get(item.id);
@@ -95,8 +98,11 @@ export function layoutNameplates(
         continue;
       }
     }
-    const fit = (w: number, h: number) => OFFSETS.findIndex((_, k) => free(box(k, w, h)));
-    const full = fit(item.w, item.h);
+    const tries = isFocus(item) ? FOCUS_OFFSETS : OFFSETS;
+    const fit = (w: number, h: number, test = free) => tries.findIndex((_, k) => test(box(k, w, h)));
+    let full = fit(item.w, item.h);
+    // A focused plate may sit over a face or panel rather than over another plate.
+    if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
     if (full >= 0) {
       take(full, item.mode, item.w, item.h);
       continue;
