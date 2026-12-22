@@ -180,8 +180,8 @@ export const HA_LONG_JUNK_ROUTES: ReadonlyArray<{
   phase: number;
   scale: number;
 }> = [
-  // North open central bay channel (clearly separated from Hòn Trống Mái & both white cruises!)
-  { cx: 1.5, cz: -49.5, rx: 13.5, rz: 4.0, speed: 0.08, phase: 0.4, scale: 1.12 },
+  // North-west bay channel, west of the moon notch (clear of Hòn Trống Mái & both white cruises)
+  { cx: -12.0, cz: -48.0, rx: 7.0, rz: 3.0, speed: 0.08, phase: 0.4, scale: 1.12 },
   // East open sea channel (clearly separated from karst (33.5, 4.5) & NE cruise (52, -40)!)
   { cx: 51.0, cz: -10.0, rx: 4.5, rz: 10.5, speed: -0.072, phase: 1.9, scale: 1.04 },
   // South-East open bay channel (clearly separated from sandbar (0, 28), Ti Tốp (-28, 34) & lookouts!)
@@ -815,7 +815,9 @@ export function buildHoiAnObstacles(): EnvObstacle[] {
   obs.push({ kind: 'obb', x: 13.5, z: 26.8, hx: 7.4, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
   // North bank shophouses across the Hoài River (z = -31.0 -> spacious 9.5m north riverside promenade!)
   obs.push({ kind: 'obb', x: -14.5, z: -31.2, hx: 10.5, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
-  obs.push({ kind: 'obb', x: 12.5, z: -31.2, hx: 11.5, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
+  // East row: one storey inside the moon notch, two storeys beyond it.
+  obs.push({ kind: 'obb', x: 5.65, z: -31.2, hx: 4.65, hz: 3.2, rotY: 0, baseY: -0.5, topY: 3.0 });
+  obs.push({ kind: 'obb', x: 17.15, z: -31.2, hx: 6.85, hz: 3.2, rotY: 0, baseY: -0.5, topY: 8.5 });
 
   // 5. Jumpable Lantern Market Stalls, Tea Tables & Terracotta Bonsai Planters (topY = 0.72..0.98!)
   obs.push({ kind: 'obb', x: -14.8, z: 12.6, hx: 1.7, hz: 1.05, rotY: 0.5, baseY: -0.2, topY: 0.96 });
