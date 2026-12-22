@@ -244,7 +244,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       data-testid="role-card-modal"
       data-phase="night"
       onClick={isMidMatch ? onClose : undefined}
-      className={`fixed inset-0 z-50 flex overflow-y-auto p-3 pointer-events-auto text-fg ${isMidMatch ? 'bg-bg/[.92]' : 'bg-bg'} overflow-x-hidden`}
+      className={`fixed inset-0 z-50 flex overflow-y-auto p-3 pointer-events-auto text-fg ${isMidMatch ? 'bg-bg/[.92]' : 'bg-bg transition-opacity duration-[260ms] starting:opacity-0 motion-reduce:transition-none'} overflow-x-hidden`}
     >
       {!isMidMatch && <Courtyard />}
       <div
@@ -261,7 +261,8 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           )}
         </header>
 
-        <div className="relative [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4">
+        {/* Dealt from above while the yard fades in (CSS only; clickable at once). Same for every role. */}
+        <div className={`relative [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4 ${isMidMatch ? '' : 'transition-transform duration-[260ms] ease-carve starting:-translate-y-8 motion-reduce:transition-none'}`}>
           {/* Firelight behind the card only: brightest at its edge, fading to nothing; the same for every role. */}
           <span
             ref={glowRef}
