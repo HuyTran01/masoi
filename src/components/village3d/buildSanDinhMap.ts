@@ -2,6 +2,7 @@
  * "Sân Đình", the default map (art bible 1.6): brick courtyard, curved-roof village temple, banyan,
  * lotus pond, bamboo hedge. Static pieces are merged per material so the whole map is ~25 draw calls.
  */
+import { sound } from '../../utils/sound';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRidgedMountainRingGeometry } from './buildScenicBackdrop';
@@ -196,22 +197,41 @@ const lathe = (pts: [number, number][], seg: number) => new THREE.LatheGeometry(
 const tube = (pts: [number, number, number][], r: number, seg = 10, radial = 5) =>
   new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, radial, false);
 
-/** Howling wolf, sitting, muzzle to the sky: a flat ink silhouette that reads against the moon. */
-function howlingWolfGeometry(): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  const pts: [number, number][] = [
-    [-0.75, 0.15], [-1.25, 0.14], [-1.65, 0.42], [-1.78, 0.95], [-1.52, 0.74], [-1.22, 0.48], [-0.82, 0.5], // tail
-    [-0.76, 0.75], [-0.55, 1.08], [-0.2, 1.38], [0.02, 1.68], [0.12, 2.02], // back
-    [-0.16, 2.4], [0.3, 2.3], [0.48, 2.36], [0.68, 2.66], [0.96, 3.0], [1.18, 2.84], // ear, skull, nose
-    [0.96, 2.56], [0.88, 2.42], [1.2, 2.6], [1.12, 2.4], [0.86, 2.12], // open jaw, throat
-    [0.84, 1.82], [1.0, 1.54], [0.84, 1.52], [0.92, 1.24], [0.76, 1.04], // chest ruff
-    [0.76, 0.14], [0.96, 0.07], [0.96, 0], [0.54, 0], [0.52, 0.9], [0.38, 0.9], [0.36, 0], [0.02, 0], // forelegs
-    [0.02, 0.1], [0.16, 0.18], [0.12, 0.45], [-0.16, 0.2], [-0.28, 0], [-0.72, 0],
-  ];
-  s.moveTo(...pts[0]);
-  for (let i = 1; i < pts.length; i++) s.lineTo(...pts[i]);
-  return new THREE.ShapeGeometry(s);
+type Pt = [number, number];
+/** Howling wolf, sitting on its haunches: jagged mane, ears swept back, open jaws to the sky. Body, then tail. */
+const WOLF_BODY: Pt[] = [
+  [-0.55, 0], [-0.82, 0.18], [-0.95, 0.45], [-0.97, 0.75], [-0.9, 1.05], [-0.74, 1.33], [-0.52, 1.56], // haunch and arched back
+  [-0.36, 1.74], [-0.28, 1.94], [-0.36, 2.04], [-0.22, 2.16], [-0.2, 2.36], [-0.24, 2.46], [-0.08, 2.54], [0.02, 2.66], // low mane
+  [-0.54, 3.3], [0.0, 3.08], [0.0, 3.5], [0.36, 3.02], // two swept-back ears with a clear notch between them
+  [0.56, 3.14], [0.76, 3.4], [0.98, 3.66], [1.14, 3.84], [1.28, 3.74], [1.22, 3.58], [1.1, 3.44], // tapered muzzle, angled nose
+  [0.98, 3.14], [1.16, 3.24], [1.36, 3.34], [1.38, 3.18], [1.16, 2.94], [0.9, 2.76], // open lower jaw, chin
+  [0.84, 2.48], [0.86, 2.2], [1.0, 1.9], [0.76, 1.94], [0.84, 1.56], [0.7, 1.6], [0.76, 1.26], // chest ruff
+  [0.72, 0.8], [0.72, 0.24], [0.9, 0.18], [0.98, 0.07], [0.96, 0], [0.48, 0], [0.45, 0.18], [0.36, 0.92], // near foreleg
+  [0.24, 0.88], [0.18, 0.22], [0.32, 0.14], [0.36, 0.05], [0.32, 0], [-0.04, 0], [-0.02, 0.5], // far foreleg
+  [-0.14, 0.74], [-0.28, 0.46], [0.02, 0.2], [0.08, 0.07], [0.04, 0],
+];
+const WOLF_TAIL: Pt[] = [
+  [-0.72, 0.34], [-1.12, 0.28], [-1.52, 0.38], [-1.86, 0.66], [-2.06, 1.1], [-2.08, 1.64], // tip
+  [-1.8, 1.26], [-1.62, 1.04], [-1.4, 0.82], [-1.14, 0.68], [-0.8, 0.7],
+];
+
+/** Outline pushed outwards by `d` (mitre, clamped at sharp tips): drawn behind the ink it reads as moon rim light. */
+function inflate(pts: Pt[], d: number): Pt[] {
+  const area = pts.reduce((sum, [x, y], i) => sum + x * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * y, 0);
+  const normal = ([ax, ay]: Pt, [bx, by]: Pt): Pt => {
+    const k = (area > 0 ? 1 : -1) / Math.hypot(bx - ax, by - ay);
+    return [(by - ay) * k, (ax - bx) * k];
+  };
+  return pts.map((p, i) => {
+    const a = normal(pts[(i + pts.length - 1) % pts.length], p);
+    const b = normal(p, pts[(i + 1) % pts.length]);
+    const k = d / Math.max(0.4, 1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+  });
 }
+
+const wolfGeometry = (grow: number): THREE.BufferGeometry =>
+  new THREE.ShapeGeometry([WOLF_BODY, WOLF_TAIL].map((pts) => new THREE.Shape(inflate(pts, grow).map(([x, y]) => new THREE.Vector2(x, y)))));
 
 export function buildSanDinhMap(res: VietnamMapSharedResources) {
   const { trackGeo, trackMat, trackTex, woodGrainTex, stoneTex, quality } = res;
@@ -483,6 +503,8 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     const z = -Math.cos(az) * r;
     const deg = THREE.MathUtils.radToDeg(az);
     const h = deg > 1 && deg < 19 ? 2.6 : 5.4 + hash(i + 13) * 2.2;
+    // A leaf mound at the foot, so a clump seen across the dark meadow does not look like it floats.
+    batch.add(bambooLeaf, new THREE.SphereGeometry(1.1, 9, 3, 0, Math.PI * 2, 0, Math.PI / 2), { p: [x, 0, z], s: [1.7, 0.6, 1.3] });
     for (let c = 0; c < (low ? 3 : 5); c++) {
       const ox = (hash(i * 7 + c) - 0.5) * 2.4;
       const oz = (hash(i * 11 + c) - 0.5) * 2.4;
@@ -573,15 +595,25 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
 
   // 10. Title-screen only: the howling wolf on the temple's eave, black against the giant moon.
   const wolf = new THREE.Mesh(
-    trackGeo(howlingWolfGeometry()),
+    trackGeo(wolfGeometry(0)),
     trackMat(new THREE.MeshBasicMaterial({ color: 0x0b0910, side: THREE.DoubleSide, fog: false }))
   );
+  if (!low) {
+    const rim = new THREE.Mesh(
+      trackGeo(wolfGeometry(0.045)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0xcfdcff, side: THREE.DoubleSide, fog: false }))
+    );
+    rim.position.z = -0.02;
+    wolf.add(rim);
+  }
   wolf.position.copy(dinhEaveTip());
   wolf.position.y += 0.25;
-  wolf.scale.setScalar(1.45);
+  wolf.scale.setScalar(1.55);
   wolf.visible = false;
   group.add(wolf);
 
+  let wolfUntil = 0;
+  let howlAt = -1; // next howl on the title screen, every 12-18s
   const update = ({ elapsed, light, isTitleScreen }: { elapsed: number; light: LightState; isTitleScreen: boolean }) => {
     lampCore.emissiveIntensity = light.isDay ? 0 : 1.4;
     lampCore.color.setHex(light.isDay ? 0x6e5a3a : 0xffb04a);
@@ -595,9 +627,22 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     u.uSky.value.copy(light.isDay ? light.skyMid : light.skyHorizon); // the cream day horizon turned the pond into a paper plate
     u.uMoon.value.copy(light.moonDisc);
     u.uStreak.value = light.moon;
-    wolf.visible = isTitleScreen;
-    ridge.visible = !isTitleScreen;
-    if (isTitleScreen) wolf.rotation.y = Math.sin(elapsed * 0.18) * 0.1;
+    if (isTitleScreen) wolfUntil = elapsed + 0.9; // stays through the flight into the ring
+    wolf.visible = elapsed < wolfUntil;
+    ridge.visible = !wolf.visible;
+    if (!isTitleScreen) {
+      howlAt = -1;
+      return;
+    }
+    wolf.rotation.y = Math.sin(elapsed * 0.18) * 0.1;
+    if (howlAt < 0) howlAt = elapsed + 4;
+    if (elapsed >= howlAt + 2) howlAt = elapsed + 10 + Math.random() * 6;
+    const t = (elapsed - howlAt) / 2;
+    const lift = t > 0 && t < 1 ? Math.sin(Math.PI * t) ** 0.6 : 0;
+    if (lift && !wolf.userData.howling) sound.playTitleHowl(); // silent until the player has touched the page
+    wolf.userData.howling = lift > 0;
+    wolf.rotation.z = lift * 0.24; // head thrown back
+    wolf.scale.set(1.55, 1.55 * (1 + lift * 0.11), 1.55);
   };
 
   return { group, update };

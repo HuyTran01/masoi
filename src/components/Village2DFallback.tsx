@@ -268,10 +268,11 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 const isSpeaking = activeSpeakers.includes(p.name) && p.isAlive;
                 const isWolf = p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
                 const showRole =
-                  revealAllRoles ||
-                  phase === 'game_over' ||
-                  isMe ||
-                  (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf);
+                  !isTitleScreen && // the title chips are a demo: no roles
+                  (revealAllRoles ||
+                    phase === 'game_over' ||
+                    isMe ||
+                    (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf));
 
                 return (
                   <button
@@ -382,10 +383,11 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
             const isSpeaking = activeSpeakers.includes(p.name) && p.isAlive;
             const isWolf = p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
             const showRole =
-              revealAllRoles ||
-              phase === 'game_over' ||
-              isMe ||
-              (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf);
+              !isTitleScreen &&
+              (revealAllRoles ||
+                phase === 'game_over' ||
+                isMe ||
+                (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf));
 
             return (
               <button
@@ -417,7 +419,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                   {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
                   {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
                 </div>
-                <div className="mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1">
+                {/* title demo chips: avatar only on phones, or neighbours overlap */}
+                <div className={`mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1 ${isTitleScreen ? 'max-sm:hidden' : ''}`}>
                   <span className="text-hoe font-mono">#{idx + 1}</span>
                   <span className="max-w-[60px] sm:max-w-[78px] truncate">{p.name}</span>
                   {isMe && <span className="hidden sm:inline text-celadon text-[10px]">{t.youSuffix}</span>}

@@ -2019,6 +2019,11 @@ class SoundEngine {
     });
   }
 
+  /** The roof wolf on the title screen: the callout howl, barely there. */
+  public playTitleHowl() {
+    this.withGain(0.18, () => this.playWolfHowl());
+  }
+
   public playWolfPupBark() {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);

@@ -33,11 +33,14 @@ export function projectLabels(
   { seats }: SeatRig,
   camera: THREE.PerspectiveCamera,
   container: HTMLDivElement,
-  labelElsRef: RefObject<(HTMLDivElement | null)[]>
+  labelElsRef: RefObject<(HTMLDivElement | null)[]>,
+  glancedAt: string | null = null
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
   const common = commonPlateMode(activePlayers.length, cW, cH);
+  // The HUD already names everyone (vote board; phone seat grid at night): seat numbers only, except the one you picked.
+  const numbersOnly = isVotingPhase || (st.phase === 'night' && Math.min(cW, cH) < 500);
   const now = performance.now();
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
@@ -58,9 +61,12 @@ export function projectLabels(
       !id ||
       (!seat.group.visible && !seat.ghostGroup.visible) ||
       st.isTitleScreen ||
+      Boolean(st.gameWinner) || // the result sheet names everyone
       isNightBlindfolded ||
       (activeDeathCinematic && id !== activeDeathCinematic.victimId);
-    _projVec.copy(seat.worldPos).project(camera);
+    _projVec.copy(seat.worldPos);
+    if (id === glancedAt) _projVec.y += 1.1; // dawn: the village is looking at their slumped body, clear it
+    _projVec.project(camera);
     const x = (_projVec.x + 1) * 0.5 * cW;
     const y = (-_projVec.y + 1) * 0.5 * cH;
     // No plate for yourself (the HUD names you), but other plates still keep off your puppet.
@@ -86,11 +92,11 @@ export function projectLabels(
     const alive = el.dataset.alive === 'true';
     const selected = id === st.selectedTargetId || id === st.secondaryTargetId;
     // At vote the HUD board has every name and portrait: seat numbers only, except the one you picked.
-    const speaking = !isVotingPhase && el.dataset.speaking === 'true';
-    const mayor = !isVotingPhase && el.dataset.mayor === 'true';
-    const hover = !isVotingPhase && (hoverUntil.get(id) ?? 0) > now;
+    const speaking = !numbersOnly && el.dataset.speaking === 'true';
+    const mayor = !numbersOnly && el.dataset.mayor === 'true';
+    const hover = !numbersOnly && (hoverUntil.get(id) ?? 0) > now;
     const full = el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
-    let mode: PlateMode = isVotingPhase && !selected ? 'pill' : full;
+    let mode: PlateMode = numbersOnly && !selected ? 'pill' : full;
     el.dataset.mode = mode;
     el.style.display = 'flex';
     // A name that does not fit its chip becomes the seat number: "Minh Ho…" names nobody.

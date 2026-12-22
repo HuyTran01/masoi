@@ -42,6 +42,8 @@ export interface WerewolfVillage3DProps {
   jumpTriggerSeq?: number;
   ghostVerticalRate?: number;
   allowTitleOrbit?: boolean;
+  /** Set on the result screen only: who won, so the camera can find them. */
+  gameWinner?: string | null;
   isUiOverlayOpen?: boolean;
   remotePlayerPosesRef?: React.MutableRefObject<Record<string, RealtimePlayerPose>>;
   onLocalPlayerPose?: (pose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'>) => void;

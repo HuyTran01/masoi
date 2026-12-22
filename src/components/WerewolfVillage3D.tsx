@@ -17,6 +17,10 @@ import { createLightBlender, resolveLightState } from './village3d/lightState';
 import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
+import { didPlayerWin } from '../game/rules';
+import { celebrate, stageWinners } from './village3d/camera/victory';
+import { createDawnGlance } from './village3d/characters/dawnGlance';
+import { isEmptySeat, takeSeat } from './village3d/characters/lobbySeat';
 import { createCoverReader, createRingFramer } from './village3d/camera/framing';
 import { createFpvRig } from './village3d/camera/fpvRig';
 import { createInputControls } from './village3d/camera/inputControls';
@@ -70,6 +74,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   jumpTriggerSeq = 0,
   ghostVerticalRate = 0,
   allowTitleOrbit = false,
+  gameWinner = null,
   isUiOverlayOpen = false,
   remotePlayerPosesRef,
   onLocalPlayerPose,
@@ -100,7 +105,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-      ghostVerticalRate, allowTitleOrbit, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+      ghostVerticalRate, allowTitleOrbit, gameWinner, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
       onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
       onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire,
     },
@@ -151,7 +156,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const rig: SeatRig = { seats, remoteSmoothers, poseSeen };
 
     const moon = createMoon(scene, isLowQuality);
-    const titleMoonAnchor = dinhEaveTip().add(new THREE.Vector3(0, 2.1, 0));
+    const titleMoonAnchor = dinhEaveTip().add(new THREE.Vector3(0, 2.6, 0));
     const blendLight = createLightBlender();
     let envBiome: AgrouMapBiome | null = null;
     let envRefl: ReturnType<typeof createEnvReflections> | null = null;
@@ -170,6 +175,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const input = createInputControls(stateRef, renderer, camera, seats, clickables);
     const cameraRig = createCameraRig(camera, fpv);
     const ringFramer = createRingFramer();
+    const dawnGlance = createDawnGlance(scene);
     const readCover = createCoverReader();
     installVillageDebugHooks(stateRef, camera, seats);
 
@@ -431,7 +437,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         updateGhostSeat(frame, slot, motion, wolf, rig);
         broadcastLocalPose(frame, slot, placed);
         updateSeatRings(frame, slot);
+        takeSeat(seat, elapsedTotal, reducedMotion);
+        if (st.gameWinner && slot.p.isAlive && didPlayerWin(slot.p, st.gameWinner)) celebrate(seat, elapsedTotal, i, reducedMotion);
       }
+      const glancedAt = dawnGlance(st.phase, activePlayers, isNightBlindfolded || Boolean(activeDeathCinematic), elapsedTotal, seats, reducedMotion);
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
       nightDirector.update({
@@ -455,6 +464,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       cameraRig.apply(frame, fpvHeadRoll);
       moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
 
+      if (st.gameWinner) stageWinners(seats, activePlayers, st.gameWinner, camera, lights.fxLight);
+
       renderer.render(scene, camera);
 
       const nowMs = performance.now();
@@ -463,7 +474,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Project 3D seat positions to 2D floating HTML nameplates at ~15Hz
       if (nowMs - lastLabelSync > 65 && labelContainerRef.current && container) {
         lastLabelSync = nowMs;
-        projectLabels(frame, rig, camera, container, labelElsRef);
+        projectLabels(frame, rig, camera, container, labelElsRef, glancedAt);
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -488,6 +499,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       deathVfx.dispose();
       lights.dirLight.shadow.map?.dispose();
       moon.dispose();
+      dawnGlance.dispose();
       envRefl?.dispose();
       processedPropsRef.current.clear();
       processedEmotesRef.current.clear();
@@ -500,7 +512,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   if (webglUnavailable) {
     return (
       <Village2DFallback
-        players={players}
+        players={players.filter((p) => !isEmptySeat(p.id))}
         userPlayerId={userPlayerId}
         phase={phase}
         lang={lang}

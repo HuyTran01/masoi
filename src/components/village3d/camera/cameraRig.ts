@@ -1,3 +1,4 @@
+import { frameWinners, freeArea, resultFocus } from './victory';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import {
@@ -87,6 +88,15 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
         Math.sin(myAngle) * eyeDist
       );
       _targetLookAt.set(0, 0.58, 0);
+    } else if (st.gameWinner) {
+      // Result screen: the living winners, in whatever the sheet leaves free.
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      frameResult(st.gameWinner, activePlayers, seats, framing.fov);
+      _targetCamPos.copy(result!.pos);
+      _targetLookAt.copy(result!.look);
     } else if (st.isTitleScreen) {
       fpvRigGroup.visible = false;
       st.aimedPlayerId = null;
@@ -469,8 +479,21 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     return fpvHeadRoll;
   };
 
-  const apply = ({ st, dt, shake, isDirectLook, targetFov }: Frame, fpvHeadRoll: number) => {
-    if (st.snapCameraImmediate) {
+  // Leaving the title: a 900ms flight into the campfire ring instead of a cut.
+  let wasTitle = false;
+  let flight: { t: number; pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+
+  const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion }: Frame, fpvHeadRoll: number) => {
+    if (wasTitle && !st.isTitleScreen && !reducedMotion) flight = { t: 0, pos: camera.position.clone(), look: _currentLookAt.clone() };
+    wasTitle = st.isTitleScreen;
+    if (flight) {
+      st.snapCameraImmediate = false;
+      flight.t = Math.min(1, flight.t + dt / 0.9);
+      const k = flight.t * flight.t * (3 - 2 * flight.t);
+      camera.position.lerpVectors(flight.pos, _targetCamPos, k);
+      _currentLookAt.lerpVectors(flight.look, _targetLookAt, k);
+      if (flight.t === 1) flight = null;
+    } else if (st.snapCameraImmediate) {
       st.snapCameraImmediate = false;
       camera.position.copy(_targetCamPos);
       _currentLookAt.copy(_targetLookAt);
@@ -491,6 +514,48 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       camera.rotateZ(fpvHeadRoll);
     }
     panAboveSheet(st.isUiOverlayOpen, dt);
+    panBesideLobby(st.isTitleScreen, reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
+    panToResult(Boolean(st.gameWinner), reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
+  };
+
+  // Wide screens: the waiting-room panel covers the left side, so slide the ring into what is left of the view.
+  let side = 0;
+  const panBesideLobby = (title: boolean, ease: number) => {
+    const rect = title ? document.querySelector('[data-testid="room-lobby-modal"] > *')?.getBoundingClientRect() : undefined;
+    const { innerWidth: w, innerHeight: h } = window;
+    // no panel: on landscape the title still leans right, clear of the logo column
+    const target = rect && rect.width < w * 0.6 && rect.left < w * 0.1 ? rect.right / 2 : title && w >= h * 1.2 ? w * 0.082 : 0;
+    if (target === 0 && side === 0) return;
+    side += (target - side) * ease;
+    if (target === 0 && side < 0.5) {
+      side = 0;
+      camera.clearViewOffset();
+    } else camera.setViewOffset(w, h, -side, 0, w, h);
+  };
+
+  let result: ReturnType<typeof frameWinners> | null = null;
+  let resultKey = '';
+  const frameResult = (winner: string, players: Frame['activePlayers'], seats: SeatRig['seats'], fov: number) => {
+    const { innerWidth: w, innerHeight: h } = window;
+    const rect = document.querySelector('[data-testid="game-over-modal"] > .ui-panel')?.getBoundingClientRect() ?? null;
+    const free = freeArea(w, h, rect);
+    const focus = resultFocus(players, winner);
+    const spots = focus.seats.map((i) => seats[i].homePos);
+    const key = `${w}x${h}|${fov}|${focus.fallen}|${Object.values(free).map(Math.round)}|${spots.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`)}`;
+    if (key === resultKey) return;
+    resultKey = key;
+    result = frameWinners(spots, free, { w, h, fov }, focus.fallen);
+  };
+  let shift = { x: 0, y: 0 };
+  const panToResult = (on: boolean, ease: number) => {
+    const to = on && result ? { x: result.offX, y: result.offY } : { x: 0, y: 0 };
+    if (!on && shift.x === 0 && shift.y === 0) return;
+    const { innerWidth: w, innerHeight: h } = window;
+    shift = { x: shift.x + (to.x - shift.x) * ease, y: shift.y + (to.y - shift.y) * ease };
+    if (!on && Math.abs(shift.x) < 0.5 && Math.abs(shift.y) < 0.5) {
+      shift = { x: 0, y: 0 };
+      camera.clearViewOffset();
+    } else camera.setViewOffset(w, h, shift.x, shift.y, w, h);
   };
 
   // Phones: the chat sheet covers the lower screen, so pan the view up to keep the ring visible above it.

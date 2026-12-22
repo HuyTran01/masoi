@@ -1259,8 +1259,6 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     { a: new THREE.Vector3(-23, 6.45, -8.8), b: new THREE.Vector3(24, 6.45, -8.8), count: 14 },
     { a: new THREE.Vector3(-23, 6.2, 1.5), b: new THREE.Vector3(-6, 6.2, 1.5), count: 6 },
     { a: new THREE.Vector3(6, 6.2, 1.5), b: new THREE.Vector3(24, 6.2, 1.5), count: 6 },
-    { a: new THREE.Vector3(-23, 6.1, 13.5), b: new THREE.Vector3(24, 6.1, 13.5), count: 14 },
-    { a: new THREE.Vector3(-23, 6.0, 22.5), b: new THREE.Vector3(24, 6.0, 22.5), count: 12 },
     { a: new THREE.Vector3(-22, 6.35, -25.8), b: new THREE.Vector3(0.5, 6.35, -25.8), count: 7 },
     { a: new THREE.Vector3(10, 6.35, -25.8), b: new THREE.Vector3(23, 6.35, -25.8), count: 4 },
     { a: new THREE.Vector3(-22, 6.15, -12.5), b: new THREE.Vector3(-6, 6.15, 23.0), count: 11 },
