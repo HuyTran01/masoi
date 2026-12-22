@@ -478,7 +478,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         votesMap={votesMap}
         thrownProps={thrownProps}
         emoteEvents={emoteEvents}
-        deathCinematic={deathCinematic}
         labelContainerRef={labelContainerRef}
         labelElsRef={labelElsRef}
         campfireLabelRef={campfireLabelRef}
