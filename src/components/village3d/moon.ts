@@ -136,7 +136,10 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     if (behind) [hero, heroPoint] = [1, behind];
     else hero = reducedMotion ? 0 : Math.max(0, hero - dt / 0.9);
     const k = hero * hero * (3 - 2 * hero);
-    if (hero > 0) dir.lerp(ndc.subVectors(heroPoint, camera.position).normalize(), k).normalize();
+    if (hero > 0) {
+      dir.lerp(ndc.subVectors(heroPoint, camera.position).normalize(), k).normalize();
+      if ((camera as THREE.PerspectiveCamera).aspect < 0.75) dir.y -= 0.016 * k; // phones: clear of the logo above
+    }
     const visible = light.moon > 0.01;
     disc.visible = halo.visible = visible;
     if (cloud && (!visible || !behind)) cloud.visible = false;
@@ -168,7 +171,7 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
       const p = ndc.copy(heroPoint).project(cam);
       const ry = radius / DIST / Math.tan((cam.fov * DEG) / 2);
       // phones: the logo hangs just above, so the disc stays smaller there
-      const fit = Math.max(0.8, Math.min(cam.aspect < 0.75 ? 0.9 : 1.35, (0.97 - p.y) / ry, ((0.98 - Math.abs(p.x)) * cam.aspect) / ry));
+      const fit = Math.max(0.8, Math.min(cam.aspect < 0.75 ? 0.84 : 1.35, (0.97 - p.y) / ry, ((0.98 - Math.abs(p.x)) * cam.aspect) / ry));
       size += (fit - size) * k;
     }
     disc.scale.setScalar((size * dist) / DIST); // same size on screen whatever the distance
@@ -176,9 +179,9 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     if (cloud) {
       cloud.visible = Boolean(behind) && !reducedMotion;
       drift = (drift + dt / 28) % 1; // one pass every 28s
-      cloud.position.copy(disc.position).add(ndc.set((drift - 0.5) * radius * 6, radius * 0.7, 0).applyQuaternion(camera.quaternion));
+      cloud.position.copy(disc.position).add(ndc.set((drift - 0.5) * radius * 6, radius, 0).applyQuaternion(camera.quaternion));
       cloud.quaternion.copy(camera.quaternion);
-      (cloud.material as THREE.MeshBasicMaterial).opacity = 0.55 * Math.sin(Math.PI * drift);
+      (cloud.material as THREE.MeshBasicMaterial).opacity = 0.25 * Math.sin(Math.PI * drift);
     }
     const dm = disc.material as THREE.MeshBasicMaterial;
     const hm = halo.material as THREE.MeshBasicMaterial;

@@ -201,8 +201,8 @@ type Pt = [number, number];
 /** Howling wolf, sitting on its haunches: jagged mane, ears swept back, open jaws to the sky. Body, then tail. */
 const WOLF_BODY: Pt[] = [
   [-0.55, 0], [-0.82, 0.18], [-0.95, 0.45], [-0.97, 0.75], [-0.9, 1.05], [-0.74, 1.33], [-0.52, 1.56], // haunch and arched back
-  [-0.36, 1.74], [-0.24, 1.94], [-0.46, 2.02], [-0.14, 2.24], [-0.26, 2.46], [0.0, 2.58], // two short mane tufts
-  [-0.04, 2.72], [-0.56, 3.3], [-0.04, 3.08], [-0.1, 3.36], [0.34, 2.98], // swept-back ears: the near one long, the far tip behind
+  [-0.36, 1.74], [-0.28, 1.94], [-0.36, 2.04], [-0.22, 2.16], [-0.2, 2.36], [-0.24, 2.46], [-0.08, 2.54], [0.02, 2.66], // low mane
+  [-0.54, 3.3], [0.0, 3.08], [0.0, 3.5], [0.36, 3.02], // two swept-back ears with a clear notch between them
   [0.56, 3.14], [0.76, 3.4], [0.98, 3.66], [1.14, 3.84], [1.28, 3.74], [1.22, 3.58], [1.1, 3.44], // tapered muzzle, angled nose
   [0.98, 3.14], [1.16, 3.24], [1.36, 3.34], [1.38, 3.18], [1.16, 2.94], [0.9, 2.76], // open lower jaw, chin
   [0.84, 2.48], [0.86, 2.2], [1.0, 1.9], [0.76, 1.94], [0.84, 1.56], [0.7, 1.6], [0.76, 1.26], // chest ruff
@@ -503,6 +503,8 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     const z = -Math.cos(az) * r;
     const deg = THREE.MathUtils.radToDeg(az);
     const h = deg > 1 && deg < 19 ? 2.6 : 5.4 + hash(i + 13) * 2.2;
+    // A leaf mound at the foot, so a clump seen across the dark meadow does not look like it floats.
+    batch.add(bambooLeaf, new THREE.SphereGeometry(1.1, 9, 3, 0, Math.PI * 2, 0, Math.PI / 2), { p: [x, 0, z], s: [1.7, 0.6, 1.3] });
     for (let c = 0; c < (low ? 3 : 5); c++) {
       const ox = (hash(i * 7 + c) - 0.5) * 2.4;
       const oz = (hash(i * 11 + c) - 0.5) * 2.4;
