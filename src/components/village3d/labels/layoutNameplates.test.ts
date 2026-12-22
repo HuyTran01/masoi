@@ -83,3 +83,14 @@ test('a plate that only fits as a pill is never re-inflated by hysteresis', () =
     for (const p of res.placed) assert.ok(p.x >= 0, `pass ${pass}: ${p.mode} at ${p.x}`);
   }
 });
+
+test('a nudged plate returns to its own puppet as soon as there is room', () => {
+  const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
+  const item = { ...a, x: 400, y: 300, footY: 420 };
+  const blocked = [{ x: 340, y: 270, w: 120, h: 120 }]; // head, torso
+  const under = { x: 340, y: 390, w: 120, h: 60 };
+  const first = layoutNameplates([item], { w: 1280, h: 800 }, [...blocked, under]);
+  assert.notEqual(first.placed[0].y + first.placed[0].h, 300);
+  const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], first.memory).placed;
+  assert.deepEqual([p.x + p.w / 2, p.y + p.h], [400, 300]);
+});

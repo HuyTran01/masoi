@@ -101,9 +101,19 @@ export function layoutNameplates(
       take(onBack, item.mode, item.w, item.h);
       continue;
     }
+    // Your own plate rests on your own back; others sit above the head, on the torso, under the stool, or nudged.
+    const near = item.me ? [0, 1] : [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
+    const tries =
+      item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], onBack, under, ...near.slice(1)];
+    const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
+    // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
+    // a plate nudged further away reads as someone else's.
+    const home = tries.find((k) => (k === 0 || k === onBack || k === under) && offBodies(box(k, item.w, item.h))) ?? -1;
     const before = prev.get(item.id);
-    // Hysteresis: keep last offset; move only after three colliding passes in a row.
-    if (before) {
+    // Hysteresis: keep last offset; move only after three colliding passes in a row. A nudge is not kept once
+    // a place on the puppet itself opens up: camera moves would otherwise pin plates over neighbours.
+    const nudged = before && before.offset !== 0 && before.offset !== onBack && before.offset !== under;
+    if (before && !(nudged && home >= 0)) {
       if (free(box(before.offset, item.w, item.h))) {
         take(before.offset, item.mode, item.w, item.h);
         continue;
@@ -113,20 +123,12 @@ export function layoutNameplates(
         continue;
       }
     }
-    // Your own plate rests on your own back; others sit above the head, under the stool, or nudged.
-    const near = item.me ? [0, 1] : [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
-    const tries =
-      item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], onBack, under, ...near.slice(1)];
     const offset = (k: number) => tries[k];
     const fit = (w: number, h: number, test = free) => {
       const k = tries.findIndex((_, j) => test(box(offset(j), w, h)));
       return k < 0 ? -1 : offset(k);
     };
-    const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
-    // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
-    // a plate nudged further away reads as someone else's.
-    let full = tries.find((k) => (k === 0 || k === onBack || k === under) && offBodies(box(k, item.w, item.h))) ?? -1;
-    if (full < 0) full = fit(item.w, item.h);
+    let full = home >= 0 ? home : fit(item.w, item.h);
     // A focused plate may sit over a face or panel rather than over another plate.
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
     if (full >= 0) {
