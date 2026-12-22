@@ -182,8 +182,8 @@ export interface RealtimeCoreHandle {
   ready: Promise<void>;
 }
 
-// Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
 const WS_JOIN_DEADLINE_MS = 15_000;
+// Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
 const WS_ACT_BURST = 200;
 const WS_ACT_RATE_PER_SEC = 2;
 const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'presence:identify', 'friend:invite']);

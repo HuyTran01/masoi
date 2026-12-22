@@ -12,6 +12,7 @@ import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts'
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { checkGuestKey, guestCookies } from './guestKey.ts';
 import { hideNewWolves } from '../game/botAi.ts';
 import { botEyes, restoreCursedWolfSince } from '../game/soloAi.ts';
 import { applyAiSettingsPatch, createLocalAiSource, DEFAULT_AI_SETTINGS } from './aiService.ts';
@@ -325,4 +326,30 @@ test('Solo knows which wolves are new today', () => {
   const role = (round: number) => botEyes(conversionTable(), round).find((p) => p.id === 'c')!.roleId;
   assert.deepEqual([role(2), role(3)], ['cursed', 'werewolf']);
   restoreCursedWolfSince({});
+});
+
+test("many earlier tabs' guest cookies do not push out the current tab's", async () => {
+  const store = new MemoryStateStore();
+  const core = createRealtimeCore({ store, disableRateLimits: true });
+  await core.ready;
+  const then = Date.now() - 120_000;
+  const issue = async (id: string) => (await checkGuestKey(store, id, undefined, then)).setCookie!.split(';')[0];
+  assert.doesNotMatch((await checkGuestKey(store, 'usr_probe', undefined, then)).setCookie!, /Max-Age|Expires/i);
+  const jar = [];
+  for (let i = 0; i < 40; i++) jar.push(await issue(`usr_mb1x9k2a_old${i}`));
+  jar.push(await issue('usr_mb1x9k2a_now'));
+  const header = jar.join('; ');
+  assert.ok(guestCookies(header)!.length < 1000);
+  assert.ok(guestCookies(header)!.split('; ').every((c) => jar.includes(c)), 'no cookie is cut in half');
+  const longIds = Array.from({ length: 30 }, (_, i) => `mg_usr_${'x'.repeat(70)}${i}=${'t'.repeat(24)}`).join('; ');
+  assert.ok(guestCookies(longIds)!.length < 1000 && guestCookies(longIds)!.split('; ').every((c) => longIds.includes(c + ';') || longIds.endsWith(c)));
+
+  const owner = open(core, header);
+  await owner.send({ type: 'presence:identify', user: { userId: 'usr_mb1x9k2a_now', displayName: 'N', avatar: 'x' } });
+  const friend = open(core);
+  await friend.send({ type: 'room:join', code: 'COOK', user: user('usr_friend') });
+  await friend.send({ type: 'friend:invite', targetUserId: 'usr_mb1x9k2a_now', roomCode: 'COOK' });
+  await wait();
+  assert.ok(owner.sent.some((m) => m.type === 'friend:invite'));
+  core.closeAll();
 });

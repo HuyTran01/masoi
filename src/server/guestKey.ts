@@ -10,9 +10,15 @@ const CLAIM_SETTLE_MS = 60_000;
 const hash = (v: string) => createHash('sha256').update(v).digest('hex');
 const cookieName = (userId: string) => `mg_${encodeURIComponent(userId)}`;
 
-/** Only our own cookies, bounded, so they fit in a hibernated socket attachment. */
-export const guestCookies = (header: string | undefined): string | undefined =>
-  header?.split(';').map((c) => c.trim()).filter((c) => c.startsWith('mg_')).join('; ').slice(0, 1000) || undefined;
+/**
+ * Only our own cookies, bounded, so they fit in a hibernated socket attachment. Browsers send the oldest
+ * first and every tab is a new guest, so the newest are kept and a cookie is never cut in half.
+ */
+export const guestCookies = (header: string | undefined): string | undefined => {
+  const mine = header?.split(';').map((c) => c.trim()).filter((c) => c.startsWith('mg_')).slice(-15) ?? [];
+  while (mine.join('; ').length >= 1000) mine.shift();
+  return mine.join('; ') || undefined;
+};
 
 export async function checkGuestKey(
   store: StateStore,
@@ -35,7 +41,7 @@ export async function checkGuestKey(
   if (!claim) {
     const token = randomBytes(18).toString('base64url');
     if (await store.setJSONIfNew(key, { h: hash(token), at: now })) {
-      return { ok: true, setCookie: `${name}=${token}; Path=/; HttpOnly; Max-Age=34560000` };
+      return { ok: true, setCookie: `${name}=${token}; Path=/; HttpOnly` };
     }
     claim = await store.getJSON<{ h: string; at: number }>(key);
     if (!claim) return { ok: true };
