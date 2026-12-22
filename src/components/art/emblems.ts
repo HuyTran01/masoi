@@ -56,8 +56,9 @@ const SHAPES: Record<RoleId, (m: string) => string> = {
     );
   },
   hunter: (m) =>
+    `<circle cx="17" cy="17" r="12" fill="none" stroke="${P}" stroke-width="6"/>` +
+    rod('M17 1v9M17 24v9M1 17h9M24 17h9', m, 3) +
     `<circle cx="17" cy="17" r="12" fill="none" stroke="${m}" stroke-width="3"/>` +
-    line('M17 1v9M17 24v9M1 17h9M24 17h9', m, 3) +
     rod('M13 29 37 5', K, 3.6) +
     path('M1 31 11 27 15 22 20 27 14 32 10 39Z', m) +
     path('M13 25 24 14 27 17 17 28Z', m) +
