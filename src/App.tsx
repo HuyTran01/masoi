@@ -149,6 +149,7 @@ import {
   GMAnnouncementData,
   CustomTimerConfig,
   DEFAULT_TIMER_CONFIG,
+  enrichDuskAnnouncementVotes,
 } from './game/autoGM';
 import {
   AIMatchBrain,
@@ -376,6 +377,9 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
 function capOnlineCountdown(remaining: number, capSec: number): number {
   return capSec > 0 ? Math.min(remaining, capSec) : remaining;
 }
+
+/** Token colours (vermilion, pagoda yellow, indigo, lotus pink), under the z-50 result panel so it never covers text. */
+const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
@@ -2071,24 +2075,9 @@ export default function App() {
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
-    if (!me.isAlive && phase !== 'game_over') {
-      setIsMicOn((prev) => {
-        const next = !prev;
-        setEventBanner(
-          next
-            ? lang === 'vi'
-              ? '👻 Đã bật Mic Kênh Voice Hồn Ma — chỉ các Hồn Ma mới nghe được!'
-              : '👻 Private Ghost Voice Channel ON — only Ghosts can hear you!'
-            : lang === 'vi'
-            ? '👻 Đã tắt Mic Kênh Hồn Ma.'
-            : '👻 Ghost Voice Channel muted.'
-        );
-        return next;
-      });
-      return;
-    }
+    // No toast: the mic button itself names the state and the channel.
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, lang, onlineVoice.unlockAudio, onlineVoice.isMicConnecting]);
+  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -3283,7 +3272,7 @@ export default function App() {
         if (view.gameResult.winner === 'draw') sound.playGavel();
         else if (view.gameResult.myWon) sound.playVictory();
         else sound.playDefeat();
-        confetti({ particleCount: 100, spread: 75 });
+        if (view.gameResult.myWon) confetti(VICTORY_CONFETTI);
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
@@ -3383,52 +3372,6 @@ export default function App() {
     setFpvLookTurnRate(0);
     setGhostVerticalRate(0);
   }, [clearScheduledBotChats, clearSkillCutscenes]);
-
-  // Reconcile Dusk vote breakdown with Mayor x2 weight and Campfire Abstain row (BUG-08)
-  const enrichDuskAnnouncementVotes = useCallback(
-    (
-      announcement: GMAnnouncementData,
-      allVotes: VoteRecord[],
-      beforePlayers: Player[],
-      currentMayorId: string | null,
-      curLang: Language
-    ): GMAnnouncementData => {
-      const tally = tallyVotesWithMayor(allVotes, currentMayorId);
-      const playerVotesOnly = allVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
-      const weightedEntries = buildVoteTallyEntries(beforePlayers, playerVotesOnly).map((entry) => ({
-        ...entry,
-        votes: tally.counts[entry.playerId] ?? entry.votes,
-      }));
-      if (tally.abstainCount > 0) {
-        const abstainVoters = tally.abstainerIds
-          .map((id) => {
-            const idx = beforePlayers.findIndex((p) => p.id === id);
-            if (idx < 0) return null;
-            return {
-              id: beforePlayers[idx].id,
-              name: beforePlayers[idx].name,
-              avatar: beforePlayers[idx].avatar,
-              seatNumber: idx + 1,
-            };
-          })
-          .filter(
-            (v): v is { id: string; name: string; avatar: string; seatNumber: number } =>
-              Boolean(v)
-          );
-        weightedEntries.push({
-          playerId: CAMPFIRE_ABSTAIN_ID,
-          name: UI_TEXT[curLang].campfireAbstain,
-          avatar: '🔥',
-          seatNumber: 0,
-          votes: tally.abstainCount,
-          voters: abstainVoters,
-        });
-      }
-      weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
-      return { ...announcement, voteBreakdown: weightedEntries };
-    },
-    []
-  );
 
   // Ensure Cupid & pre-simulated human lovers get accurate Dawn private notices (BUG-07)
   const enrichDawnCupidNotices = useCallback(
@@ -3719,9 +3662,10 @@ export default function App() {
   // Finish Game & Freeze Snapshot
   const finishGame = useCallback(
     (winner: string, reason: string, finalPlayers: Player[], currentRound: number) => {
-      confetti({ particleCount: 100, spread: 75 });
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
+      // No confetti over a defeat.
+      if (didUserWin) confetti(VICTORY_CONFETTI);
       if (winner === 'draw') sound.playGavel();
       else if (didUserWin) sound.playVictory();
       else sound.playDefeat();
@@ -4933,7 +4877,6 @@ export default function App() {
       roomId,
       finishGame,
       triggerNightRoleCallout,
-      enrichDuskAnnouncementVotes,
       gmAnnouncement,
       t,
       lang,
@@ -7294,6 +7237,7 @@ export default function App() {
           me={me}
           onOpenChat={() => setActiveDrawer('chat')}
           onOpenNotebook={() => setIsNotebookOpen(true)}
+          moments={notebook.timeline}
           players={players}
           remotePlayerPosesRef={remotePlayerPosesRef}
           resetMatchUiState={resetMatchUiState}
@@ -7419,7 +7363,17 @@ export default function App() {
 
       {/* 9. SECRET 3D ROLE CARD MODAL */}
       {showRoleList && shellState === 'playing' && matchRoleDeck.length > 0 && (
-        <RoleListModal lang={lang} roleIds={matchRoleDeck} onClose={() => setShowRoleList(false)} />
+        <RoleListModal
+          lang={lang}
+          roleIds={matchRoleDeck}
+          alive={players.filter((p) => p.isAlive).length}
+          total={players.length}
+          onShowNotebook={() => {
+            setShowRoleList(false);
+            setIsNotebookOpen(true);
+          }}
+          onClose={() => setShowRoleList(false)}
+        />
       )}
       {showMyRoleModal && (
         <RoleCardModal
@@ -7453,11 +7407,9 @@ export default function App() {
       {shellState === 'playing' && gmAnnouncement && !nightDeathCinematic && (
         <GMAnnouncementModal
           // The match is over: the button leads to the result screen, not to the next night.
-          announcement={
-            deferredGameOver || pendingSoloFinish
-              ? { ...gmAnnouncement, ctaLabel: lang === 'vi' ? 'Xem kết quả' : 'See result' }
-              : gmAnnouncement
-          }
+          isMatchOver={Boolean(deferredGameOver || pendingSoloFinish)}
+          announcement={gmAnnouncement}
+          players={players}
           lang={lang}
           isMuted={isMuted}
           mayorId={mayorId}
@@ -7570,6 +7522,14 @@ export default function App() {
           setNotebook((prev) => ({ ...prev, freeText }))
         }
         onShareSummaryToChat={handleShareNotebookToChat}
+        onShowRoles={
+          shellState === 'playing' && matchRoleDeck.length > 0
+            ? () => {
+                setIsNotebookOpen(false);
+                setShowRoleList(true);
+              }
+            : undefined
+        }
         onClose={() => setIsNotebookOpen(false)}
       />
 

@@ -25,6 +25,7 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     await host.getByTestId('lobby-start-online-btn').click();
     for (const p of [host, guest]) {
       await expect(p.getByTestId('role-card-modal')).toBeVisible({ timeout: 20_000 });
+      await p.getByTestId('role-card').click(); // the button shows once the card is turned
       await p.getByTestId('role-card-enter-match-btn').click();
     }
 

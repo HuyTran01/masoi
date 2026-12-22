@@ -1,5 +1,5 @@
-import React from 'react';
-import { BookOpenCheck, Crown, Send, ShieldCheck, Skull, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { CircleDashed, Crown, Gavel, HelpCircle, Send, ShieldCheck, Skull } from 'lucide-react';
 import { Language, Phase, Player, RoleId } from '../types/game';
 import { ROLES } from '../game/roles';
 import {
@@ -7,6 +7,11 @@ import {
   DeductionTrustLevel,
   PlayerNotebookNote,
 } from '../game/agrouMechanics';
+import { PlayerPortrait } from './PlayerPortrait';
+import { RoleEmblem } from './icons/RoleEmblems';
+import { Sheet } from './ui/Sheet';
+import { Button } from './ui/Button';
+import { DrawerTabs } from './RoleListModal';
 
 interface AgrouNotebookDrawerProps {
   isOpen: boolean;
@@ -23,43 +28,65 @@ interface AgrouNotebookDrawerProps {
   onUpdateFreeText: (text: string) => void;
   onShareSummaryToChat: () => void;
   onVotePlayer?: (playerId: string) => void;
+  /** Present when the match's role list can be shown: adds the second tab. */
+  onShowRoles?: () => void;
   onClose: () => void;
 }
 
-const TRUST_BUTTONS: {
-  level: DeductionTrustLevel;
-  icon: string;
-  labelVi: string;
-  labelEn: string;
-  activeClass: string;
-}[] = [
-  {
-    level: 'trusted',
-    icon: '🛡️',
-    labelVi: 'Tin',
-    labelEn: 'Safe',
-    activeClass: 'bg-[#2a7b4f] text-white border-[#1b5736]',
+const TEXT = {
+  vi: {
+    close: 'Đóng sổ tay',
+    private: 'Chỉ mình bạn thấy',
+    alive: 'còn sống',
+    you: 'Bạn',
+    mayor: 'Thị Trưởng',
+    trust: { trusted: 'Tin', suspicious: 'Nghi', wolf_lock: 'Sói' },
+    role: 'Vai?',
+    vote: 'Bỏ phiếu cho',
+    voted: 'Đã bầu',
+    guess: (name: string) => `Đoán vai của ${name}`,
+    unknown: 'Chưa rõ vai',
+    memo: 'Ghi chú nhanh...',
+    notes: 'Ghi chép của bạn',
+    notesHint: 'VD: Đêm 1 không ai chết, chắc Bảo Vệ đỡ...',
+    log: 'Nhật ký ván',
+    shareVillage: 'Gửi vào chat Làng',
+    sharePack: 'Gửi vào kênh Sói',
+    ghostLocked: 'Hồn ma không gửi được vào làng',
+    nightLocked: 'Ban đêm chat làng đóng',
   },
-  {
-    level: 'suspicious',
-    icon: '❓',
-    labelVi: 'Nghi',
-    labelEn: 'Sus',
-    activeClass: 'bg-[#c97b1e] text-white border-[#8c520d]',
+  en: {
+    close: 'Close notebook',
+    private: 'Only you can see this',
+    alive: 'alive',
+    you: 'You',
+    mayor: 'Mayor',
+    trust: { trusted: 'Trust', suspicious: 'Unsure', wolf_lock: 'Wolf' },
+    role: 'Role?',
+    vote: 'Vote for',
+    voted: 'Voted',
+    guess: (name: string) => `Guess ${name}'s role`,
+    unknown: 'Unknown role',
+    memo: 'Quick clue...',
+    notes: 'Your notes',
+    notesHint: 'e.g. Quiet night 1, the Bodyguard probably blocked...',
+    log: 'Match log',
+    shareVillage: 'Send to village chat',
+    sharePack: 'Send to the pack',
+    ghostLocked: 'Ghosts cannot write to the village',
+    nightLocked: 'Village chat is closed at night',
   },
-  {
-    level: 'wolf_lock',
-    icon: '🐺',
-    labelVi: 'Sói!',
-    labelEn: 'Wolf!',
-    activeClass: 'bg-[#b92d2d] text-white border-[#7d1919]',
-  },
+} as const;
+
+/** One tap per suspicion level; the three differ by shape, then colour. */
+const TRUST: { level: Exclude<DeductionTrustLevel, 'unknown'>; icon: React.ReactNode; on: string }[] = [
+  { level: 'trusted', icon: <ShieldCheck className="w-5 h-5" aria-hidden />, on: 'bg-calm text-bg' },
+  { level: 'suspicious', icon: <HelpCircle className="w-5 h-5" aria-hidden />, on: 'bg-accent text-bg' },
+  { level: 'wolf_lock', icon: <RoleEmblem roleId="werewolf" size={24} />, on: 'bg-danger text-bg' },
 ];
 
-const QUICK_ROLE_GUESSES: (RoleId | 'unknown')[] = [
-  'unknown',
-  ...(Object.values(ROLES).map((r) => r.id) as RoleId[]),
-];
+const ROLE_IDS = Object.keys(ROLES) as RoleId[];
+const CELL = 'shrink-0 w-11 h-11 grid place-items-center rounded-cut border-2 cursor-pointer';
 
 export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   isOpen,
@@ -76,290 +103,194 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   onUpdateFreeText,
   onShareSummaryToChat,
   onVotePlayer,
+  onShowRoles,
   onClose,
 }) => {
+  const [openRow, setOpenRow] = useState<string | null>(null);
   if (!isOpen) return null;
+  const t = TEXT[lang] || TEXT.en;
+
+  // Share goes to the channel the button names: village by day, the pack for a living wolf at night.
+  const isGhostShareLocked = !isAlive && phase !== 'game_over';
+  const isNightShareLocked = phase === 'night' && isAlive && !isWolf;
+  const canShare = !isGhostShareLocked && !isNightShareLocked;
+  const toPack = phase === 'night' && isAlive && isWolf;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={lang === 'vi' ? 'Sổ Tay Suy Luận Lửa Trại' : 'Campfire Deduction Notebook'}
-      data-testid="agrou-notebook-drawer"
-      className="fixed top-16 bottom-3 md:bottom-[124px] right-3 z-[55] w-[min(410px,calc(100vw-24px))] pointer-events-auto flex flex-col agrou-parchment-panel rounded-2xl overflow-hidden"
-    >
-      {/* Parchment Header */}
-      <div className="px-4 py-3 bg-[#e6d1ae] border-b-2 border-[#b28450] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <BookOpenCheck className="w-5 h-5 text-[#7a3f15] shrink-0" />
-          <div className="min-w-0">
-            <h3 className="text-sm font-extrabold text-[#2c1b0e] truncate">
-              {lang === 'vi' ? 'Sổ Tay Suy Luận Lửa Trại' : 'Campfire Deduction Notebook'}
-            </h3>
-            <p className="text-[10px] font-semibold text-[#6b4829] truncate">
-              {lang === 'vi'
-                ? 'Ghi chú riêng của bạn — không ai khác thấy được'
-                : 'Private notes — only visible to you'}
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          data-testid="close-notebook-btn"
-          onClick={onClose}
-          aria-label={lang === 'vi' ? 'Đóng Sổ Tay' : 'Close Notebook'}
-          className="p-1.5 rounded-lg bg-[#d7bc92] hover:bg-[#c8a776] text-[#3a2210] cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-        {/* Per-Player Deduction Grid */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-extrabold text-[#5c3618] flex items-center justify-between">
-            <span>{lang === 'vi' ? 'Đánh dấu từng người chơi' : 'Tag each villager'}</span>
-            <span className="text-[10px] font-semibold text-[#7d5836]">
-              {players.filter((p) => p.isAlive).length}/{players.length}{' '}
-              {lang === 'vi' ? 'sống' : 'alive'}
+    <div className="relative z-[55]">
+      <Sheet
+        title={<DrawerTabs lang={lang} active="notebook" onShowRoles={onShowRoles} />}
+        closeLabel={t.close}
+        onClose={onClose}
+        modal={phase === 'game_over'}
+        data-testid="agrou-notebook-drawer"
+        footer={
+          <>
+            {!canShare && (
+              <p
+                data-testid={isGhostShareLocked ? 'notebook-ghost-share-notice' : 'notebook-night-share-notice'}
+                className="text-caption font-bold text-fg-muted text-center pb-1"
+              >
+                {isGhostShareLocked ? t.ghostLocked : t.nightLocked}
+              </p>
+            )}
+            <Button
+              data-testid="notebook-share-chat-btn"
+              disabled={!canShare}
+              onClick={() => canShare && onShareSummaryToChat()}
+              className="w-full !min-h-11"
+            >
+              <Send className="w-4 h-4" aria-hidden />
+              {toPack ? t.sharePack : t.shareVillage}
+            </Button>
+          </>
+        }
+      >
+        <div className="h-[calc(70dvh-9rem)] [@media(max-height:500px)]:h-auto sm:h-auto space-y-3">
+          <div className="flex items-end justify-between gap-2 text-caption text-fg-muted">
+            <span>
+              {t.private} · {players.filter((p) => p.isAlive).length}/{players.length} {t.alive}
+            </span>
+            {/* Column legend: the icons are learnt once. */}
+            <span className="flex gap-1 text-[12px] font-bold shrink-0">
+              {TRUST.map((tr) => (
+                <span key={tr.level} className="w-11 text-center">
+                  {t.trust[tr.level]}
+                </span>
+              ))}
+              <span className="w-11 text-center">{t.role}</span>
             </span>
           </div>
 
-          <div className="space-y-1.5">
+          <ul className="space-y-1">
             {players.map((p, idx) => {
-              const entry = notebook.playerNotes[p.id] || {
-                guessedRole: 'unknown' as const,
-                trust: 'unknown' as const,
-                memo: '',
-              };
+              const entry = notebook.playerNotes[p.id] || { guessedRole: 'unknown' as const, trust: 'unknown' as const, memo: '' };
               const isMe = p.id === meId;
-              const isMayor = p.id === mayorId;
-
+              const open = openRow === p.id;
+              const guess = entry.guessedRole === 'unknown' ? null : entry.guessedRole;
               return (
-                <div
-                  key={p.id}
-                  data-testid={`notebook-row-${p.id}`}
-                  className={`rounded-xl border px-2.5 py-2 space-y-1.5 ${
-                    !p.isAlive
-                      ? 'bg-[#e5d8c0]/75 border-[#b8a384] opacity-75'
-                      : 'bg-[#fbf4e6] border-[#c9a97c]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0 max-sm:basis-full">
-                      <span className="text-xs font-mono font-extrabold text-[#8a4d19]">
-                        #{idx + 1}
-                      </span>
-                      <span className="text-sm">{p.isAlive ? p.avatar : '👻'}</span>
-                      <span
-                        className={`text-xs font-extrabold line-clamp-2 break-words ${
-                          !p.isAlive ? 'line-through text-[#786552]' : 'text-[#2b1a0e]'
-                        }`}
-                      >
+                <li key={p.id} data-testid={`notebook-row-${p.id}`} className="border-b border-edge pb-1">
+                  <div className="flex items-center gap-1 min-h-14">
+                    <PlayerPortrait seat={idx} avatar={p} alive={p.isAlive} size={40} className="shrink-0 rounded-cut border-2 border-ink" />
+                    <div className="flex-1 min-w-0 pl-1" title={p.name}>
+                      <p className={`text-[0.875rem] font-bold leading-tight line-clamp-2 break-words ${p.isAlive ? '' : 'line-through text-fg-muted'}`}>
                         {p.name}
-                      </span>
-                      {isMe && (
-                        <span className="text-[9px] font-bold text-[#1d6396]">
-                          ({lang === 'vi' ? 'Bạn' : 'You'})
-                        </span>
-                      )}
-                      {isMayor && (
-                        <Crown
-                          className="w-3.5 h-3.5 text-[#c7860a] shrink-0"
-                          aria-label={lang === 'vi' ? 'Thị Trưởng' : 'Mayor'}
-                        />
-                      )}
+                      </p>
+                      <p className="flex items-center gap-1 text-[12px] text-fg-muted">
+                        <span className="tabular-nums">{idx + 1}</span>
+                        {isMe && <span className="text-calm font-bold">{t.you}</span>}
+                        {p.id === mayorId && <Crown className="w-3.5 h-3.5 text-accent" aria-label={t.mayor} />}
+                        {!p.isAlive && <Skull className="w-3.5 h-3.5" aria-hidden />}
+                        {entry.memo && <span className="truncate">{entry.memo}</span>}
+                      </p>
                     </div>
-
-                    {/* Quick Vote + Trust Buttons */}
-                    <div className="flex items-center gap-1 shrink-0">
-                      {phase === 'day_voting' && isAlive && p.isAlive && !isMe && onVotePlayer && (
+                    {phase === 'day_voting' && isAlive && p.isAlive && !isMe && onVotePlayer && (
+                      <button
+                        type="button"
+                        data-testid={`notebook-vote-${p.id}`}
+                        aria-pressed={selectedTargetId === p.id}
+                        aria-label={`${selectedTargetId === p.id ? t.voted : t.vote} ${p.name}`}
+                        onClick={() => onVotePlayer(p.id)}
+                        className={`${CELL} ${selectedTargetId === p.id ? 'bg-son text-ivory border-ivory' : 'border-ink bg-surface-2'}`}
+                      >
+                        <Gavel className="w-5 h-5" aria-hidden />
+                      </button>
+                    )}
+                    {!isMe && (
+                      <>
+                        {TRUST.map((tr) => {
+                          const active = entry.trust === tr.level;
+                          return (
+                            <button
+                              key={tr.level}
+                              type="button"
+                              data-testid={`notebook-trust-${p.id}-${tr.level}`}
+                              aria-pressed={active}
+                              aria-label={`${p.name}: ${t.trust[tr.level]}`}
+                              title={t.trust[tr.level]}
+                              onClick={() => onUpdatePlayerNote(p.id, { trust: active ? 'unknown' : tr.level })}
+                              className={`${CELL} ${active ? `${tr.on} border-ink` : 'border-edge bg-surface-2 text-fg-muted'}`}
+                            >
+                              <span className={active ? 'contents' : 'grayscale opacity-80'}>{tr.icon}</span>
+                            </button>
+                          );
+                        })}
                         <button
                           type="button"
-                          data-testid={`notebook-vote-${p.id}`}
-                          onClick={() => onVotePlayer(p.id)}
-                          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-black cursor-pointer transition-colors ${
-                            selectedTargetId === p.id
-                              ? 'bg-[#b92d2d] text-white border-[#7d1919]'
-                              : 'bg-[#7d241b] hover:bg-[#9c2d22] text-[#fff2e6] border-[#59150f]'
-                          }`}
+                          data-testid={`notebook-role-select-${p.id}`}
+                          aria-expanded={open}
+                          aria-label={`${t.guess(p.name)}${guess ? `: ${ROLES[guess].name[lang]}` : ''}`}
+                          title={guess ? ROLES[guess].name[lang] : t.unknown}
+                          onClick={() => setOpenRow(open ? null : p.id)}
+                          className={`${CELL} ${open ? 'border-accent' : 'border-transparent'}`}
                         >
-                          ⚖️ {selectedTargetId === p.id ? (lang === 'vi' ? 'Đã bầu' : 'Voted') : lang === 'vi' ? 'Bầu' : 'Vote'}
+                          {guess ? <RoleEmblem roleId={guess} size={28} /> : <CircleDashed className="w-6 h-6 text-fg-muted" aria-hidden />}
                         </button>
-                      )}
-                      {!isMe && TRUST_BUTTONS.map((tb) => {
-                        const active = entry.trust === tb.level;
-                        return (
+                      </>
+                    )}
+                  </div>
+                  {open && !isMe && (
+                    <div className="space-y-1.5 py-1">
+                      <div role="group" aria-label={t.guess(p.name)} className="flex flex-wrap gap-1">
+                        {ROLE_IDS.map((id) => (
                           <button
-                            key={tb.level}
+                            key={id}
                             type="button"
-                            data-testid={`notebook-trust-${p.id}-${tb.level}`}
-                            onClick={() =>
-                              onUpdatePlayerNote(p.id, {
-                                trust: active ? 'unknown' : tb.level,
-                              })
-                            }
-                            className={`px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold cursor-pointer transition-colors ${
-                              active
-                                ? tb.activeClass
-                                : 'bg-[#efe1c8] border-[#c4a77d] text-[#593b21] hover:bg-[#e5d0ad]'
-                            }`}
+                            data-testid={`notebook-guess-${p.id}-${id}`}
+                            aria-pressed={guess === id}
+                            aria-label={ROLES[id].name[lang]}
+                            title={ROLES[id].name[lang]}
+                            onClick={() => onUpdatePlayerNote(p.id, { guessedRole: guess === id ? 'unknown' : id })}
+                            className={`${CELL} ${guess === id ? 'border-accent bg-surface-2' : 'border-edge'}`}
                           >
-                            {tb.icon} {lang === 'vi' ? tb.labelVi : tb.labelEn}
+                            <RoleEmblem roleId={id} size={28} />
                           </button>
-                        );
-                      })}
+                        ))}
+                      </div>
+                      {guess && <p className="text-caption font-bold">{ROLES[guess].name[lang]}</p>}
+                      <input
+                        type="text"
+                        value={entry.memo}
+                        aria-label={`${p.name}: ${t.memo}`}
+                        onChange={(e) => onUpdatePlayerNote(p.id, { memo: e.target.value })}
+                        placeholder={t.memo}
+                        className="w-full h-11 rounded-cut border-2 border-fg-muted bg-bg text-fg text-base px-3"
+                      />
                     </div>
-                  </div>
-
-                  {/* Role Guess Select + Quick Memo */}
-                  <div className="flex items-center gap-1.5">
-                    {!isMe && <select
-                      value={entry.guessedRole}
-                      aria-label={lang === 'vi' ? `Đoán vai của ${p.name}` : `Guess role for ${p.name}`}
-                      data-testid={`notebook-role-select-${p.id}`}
-                      onChange={(e) =>
-                        onUpdatePlayerNote(p.id, {
-                          guessedRole: e.target.value as RoleId | 'unknown',
-                        })
-                      }
-                      className="bg-[#f2e5ce] border border-[#be9c6f] rounded-lg px-2 py-1 text-[11px] font-bold text-[#3a2311] focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 cursor-pointer"
-                    >
-                      {QUICK_ROLE_GUESSES.map((rKey) => (
-                        <option key={rKey} value={rKey}>
-                          {rKey === 'unknown'
-                            ? lang === 'vi'
-                              ? '❓ Chưa rõ vai'
-                              : '❓ Unknown role'
-                            : ROLES[rKey].name[lang]}
-                        </option>
-                      ))}
-                    </select>}
-
-                    <input
-                      type="text"
-                      value={entry.memo}
-                      onChange={(e) => onUpdatePlayerNote(p.id, { memo: e.target.value })}
-                      placeholder={
-                        lang === 'vi' ? 'Ghi chú nhanh...' : 'Quick clue...'
-                      }
-                      className="flex-1 min-w-0 bg-[#fffaf0] border border-[#cfb48e] rounded-lg px-2 py-1 text-[11px] text-[#2b1a0e] placeholder:text-[#9c8264] focus:outline-none focus:border-[#8f521a]"
-                    />
-                  </div>
-                </div>
+                  )}
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
 
-        {/* Free-Form Campfire Notes */}
-        <div className="space-y-1">
-          <label
-            htmlFor="agrou-notebook-freetext"
-            className="text-[11px] font-extrabold text-[#5c3618] block"
-          >
-            {lang === 'vi' ? 'Ghi chép suy luận tự do' : 'Free-form deduction notes'}
+          <label className="block space-y-1">
+            <span className="text-caption font-bold text-fg-muted">{t.notes}</span>
+            <textarea
+              data-testid="notebook-freetext-input"
+              rows={3}
+              value={notebook.freeText}
+              onChange={(e) => onUpdateFreeText(e.target.value)}
+              placeholder={t.notesHint}
+              className="w-full rounded-cut border-2 border-fg-muted bg-bg text-fg text-base px-3 py-2 resize-none"
+            />
           </label>
-          <textarea
-            id="agrou-notebook-freetext"
-            data-testid="notebook-freetext-input"
-            rows={3}
-            value={notebook.freeText}
-            onChange={(e) => onUpdateFreeText(e.target.value)}
-            placeholder={
-              lang === 'vi'
-                ? 'VD: Đêm 1 không ai chết -> Bảo Vệ đỡ chuẩn hoặc Phù Thủy đã cứu...'
-                : 'e.g. Night 1 peaceful -> Bodyguard shielded or Witch healed...'
-            }
-            className="w-full rounded-xl bg-[#fffaf0] border border-[#c4a172] px-2.5 py-2 text-xs text-[#2c1b0e] placeholder:text-[#9a7f60] focus:outline-none focus:border-[#8c521b] resize-none"
-          />
+
+          {notebook.timeline.length > 0 && (
+            <details>
+              <summary className="min-h-11 flex items-center text-caption font-bold text-accent cursor-pointer">
+                {t.log} ({notebook.timeline.length})
+              </summary>
+              <ul className="space-y-1 text-[0.875rem] leading-snug">
+                {notebook.timeline.map((ev) => (
+                  <li key={ev.id} className="border-l-4 border-edge pl-2">
+                    <b>{ev.phaseLabel}</b> · {ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '')}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
-
-        {/* Auto-Recorded Match Timeline */}
-        {notebook.timeline.length > 0 && (
-          <div className="space-y-1.5 pt-2 border-t border-[#caa87a]">
-            <div className="text-[11px] font-extrabold text-[#5c3618]">
-              {lang === 'vi' ? 'Nhật ký sự kiện ván đấu' : 'Auto-logged Match Timeline'}
-            </div>
-            <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
-              {notebook.timeline.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="text-[11px] rounded-lg bg-[#efe0c4] border border-[#cfb082] px-2.5 py-1.5 flex items-start gap-1.5 text-[#36200f]"
-                >
-                  <span className="shrink-0 mt-0.5">
-                    {ev.tone === 'death' ? (
-                      <Skull className="w-3.5 h-3.5 text-[#b52626]" />
-                    ) : ev.tone === 'mayor' ? (
-                      <Crown className="w-3.5 h-3.5 text-[#b57609]" />
-                    ) : (
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#226e44]" />
-                    )}
-                  </span>
-                  <div className="min-w-0 leading-snug">
-                    <span className="font-extrabold text-[#7d4314] mr-1">
-                      [{ev.phaseLabel}]
-                    </span>
-                    <span>{ev.text}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Footer Share Button */}
-      {(() => {
-        const isGhostShareLocked = !isAlive && phase !== 'game_over';
-        const isNightShareLocked = phase === 'night' && isAlive && !isWolf;
-        const canShareToChat = !isGhostShareLocked && !isNightShareLocked;
-        return (
-          <div className="px-4 py-2.5 bg-[#e6d1ae] border-t-2 border-[#b28450] space-y-1.5">
-            {isGhostShareLocked && (
-              <div
-                data-testid="notebook-ghost-share-notice"
-                className="text-[11px] font-extrabold text-[#7d1919] bg-[#f8e1dc] border border-[#cf7b6f] rounded-lg px-2.5 py-1 text-center"
-              >
-                {lang === 'vi'
-                  ? '👻 Hồn Ma không thể gửi lên Chat Làng'
-                  : '👻 Ghosts cannot share to Village Chat'}
-              </div>
-            )}
-            {isNightShareLocked && (
-              <div
-                data-testid="notebook-night-share-notice"
-                className="text-[11px] font-extrabold text-[#7d1919] bg-[#f8e1dc] border border-[#cf7b6f] rounded-lg px-2.5 py-1 text-center"
-              >
-                {lang === 'vi'
-                  ? '🌙 Ban đêm không thể chia sẻ vào chat công khai'
-                  : '🌙 Cannot share to public chat at night'}
-              </div>
-            )}
-            <button
-              type="button"
-              data-testid="notebook-share-chat-btn"
-              disabled={!canShareToChat}
-              onClick={() => {
-                if (!canShareToChat) return;
-                onShareSummaryToChat();
-              }}
-              className={`w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 shadow ${
-                canShareToChat
-                  ? 'bg-[#9e4716] hover:bg-[#b5531c] text-[#fff6e8] cursor-pointer'
-                  : 'bg-[#b39879] text-[#5e4630] opacity-65 cursor-not-allowed'
-              }`}
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>
-                {lang === 'vi' ? 'Chia sẻ suy luận lên Chat Làng' : 'Share Summary to Village Chat'}
-              </span>
-            </button>
-          </div>
-        );
-      })()}
+      </Sheet>
     </div>
   );
 };

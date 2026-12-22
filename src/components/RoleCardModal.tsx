@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
-import { ChevronDown, Eye, EyeOff, Play, X, Sparkles, Compass, Layers } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Compass, EyeOff } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
-import { RoleEmblem } from './icons/RoleEmblems';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { CardBack } from './art/CardBack';
+import { RoleArt } from './art/RoleArt';
+import { FactionSeal } from './art/FactionSeal';
+import { Button } from './ui/Button';
 
 interface RoleCardModalProps {
   roleId: RoleId;
@@ -16,69 +19,87 @@ interface RoleCardModalProps {
   onStartTour?: () => void;
 }
 
-const ROLE_CARD_TEXT: Record<
-  Language,
-  {
-    headerBadge: string;
-    alive: string;
-    dead: string;
-    closeAria: string;
-    factionWolf: string;
-    factionNeutral: string;
-    factionVillager: string;
-    sealTitle: string;
-    sealDesc: string;
-    revealBtn: string;
-    wakePassive: string;
-    wakeNight1Only: string;
-    wakeEveryNight: string;
-    tipsTitle: string;
-    hideBtn: string;
-    enterBtn: string;
-    closeCardBtn: string;
-    tourBtn: string;
-  }
-> = {
+/** One sentence per role: what to do. Short enough for two lines on the narrowest card (220px). */
+export const ROLE_JOB: Record<RoleId, Record<Language, string>> = {
+  villager: { vi: 'Tìm ra Sói rồi bỏ phiếu treo cổ.', en: 'Find the wolves and vote them out.' },
+  werewolf: { vi: 'Mỗi đêm cùng bầy cắn một người.', en: 'Each night the pack bites one player.' },
+  seer: { vi: 'Mỗi đêm soi xem một người có phải Sói.', en: 'Each night check one player for wolf.' },
+  bodyguard: { vi: 'Mỗi đêm che một người khỏi Sói.', en: 'Each night shield one player from wolves.' },
+  witch: { vi: 'Một bình cứu người, một bình độc.', en: 'One potion saves, one poisons.' },
+  hunter: { vi: 'Chết trong đêm thì bắn người đã ghim.', en: 'Die at night and your mark is shot.' },
+  cupid: { vi: 'Đêm đầu ghép hai người thành cặp đôi.', en: 'First night, bind two lovers.' },
+  wolf_pup: { vi: 'Bạn chết thì đêm sau bầy cắn hai người.', en: 'When you die the pack bites twice.' },
+  tanner: { vi: 'Lừa cả làng treo cổ bạn là bạn thắng.', en: 'Get yourself hanged and you win.' },
+  elder: { vi: 'Sói phải cắn hai lần mới hạ được bạn.', en: 'Wolves must bite you twice.' },
+  doppelganger: { vi: 'Đêm đầu chọn một người để thế vai.', en: 'First night, pick whose role to inherit.' },
+  cursed: { vi: 'Bị Sói cắn thì bạn hóa Sói.', en: 'Bitten by wolves, you turn wolf.' },
+  traitor: { vi: 'Che cho bầy Sói. Soi ra vẫn là Dân.', en: 'Cover the wolves. You read as villager.' },
+};
+
+const TEXT = {
   vi: {
-    headerBadge: 'Thẻ bài',
-    alive: 'Đang Sống',
-    dead: 'Đã Ngã Xuống',
-    closeAria: 'Đóng Thẻ Vai Trò',
-    factionWolf: 'Ma Sói',
-    factionNeutral: 'Thứ 3',
-    factionVillager: 'Phe Dân',
-    sealTitle: 'Thẻ đang úp',
-    sealDesc: 'Bấm để lật',
-    revealBtn: 'Lật thẻ',
-    wakePassive: 'Nội tại',
-    wakeNight1Only: 'Chỉ Đêm 1',
+    faceDownAria: 'Thẻ vai đang úp',
+    tapToSee: 'Chạm lá bài để xem vai',
+    tapToHide: 'Có người nhìn? Chạm lá bài để úp',
+    dead: 'Đã ngã xuống',
+    factions: { villager: 'Phe Dân', werewolf: 'Phe Sói', neutral: 'Phe riêng' },
+    wakePassive: 'Không thức ban đêm',
+    wakeNight1Only: 'Chỉ thức đêm đầu',
     wakeEveryNight: 'Thức mỗi đêm',
-    tipsTitle: 'Mẹo chơi',
-    hideBtn: 'Úp thẻ',
-    enterBtn: 'Vào trận',
-    closeCardBtn: 'Đóng',
-    tourBtn: 'Hướng dẫn',
+    tips: 'Mẹo chơi',
+    hide: 'Úp thẻ',
+    enter: 'Vào trận',
+    close: 'Đóng',
+    tour: 'Hướng dẫn chơi',
   },
   en: {
-    headerBadge: 'Role card',
-    alive: 'Alive',
+    faceDownAria: 'Face-down role card',
+    tapToSee: 'Tap the card to see your role',
+    tapToHide: 'Someone looking? Tap the card to hide',
     dead: 'Eliminated',
-    closeAria: 'Close Role Card',
-    factionWolf: 'Werewolf',
-    factionNeutral: 'Third party',
-    factionVillager: 'Villager',
-    sealTitle: 'Card hidden',
-    sealDesc: 'Tap to reveal',
-    revealBtn: 'Reveal',
-    wakePassive: 'Passive',
-    wakeNight1Only: 'Night 1 only',
+    factions: { villager: 'Village', werewolf: 'Wolves', neutral: 'On your own' },
+    wakePassive: 'Sleeps every night',
+    wakeNight1Only: 'Wakes the first night only',
     wakeEveryNight: 'Wakes every night',
-    tipsTitle: 'Tips',
-    hideBtn: 'Hide Card',
-    enterBtn: 'Play',
-    closeCardBtn: 'Close',
-    tourBtn: 'Guide',
+    tips: 'Tips',
+    hide: 'Hide card',
+    enter: 'Play',
+    close: 'Close',
+    tour: 'How to play',
   },
+} as const;
+
+const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
+
+/** The shared frame: 3:5, art 300x380 over a 300x120 paper block. Each screen adds only its height. */
+export const CARD_FRAME = 'relative block shrink-0 aspect-[3/5] rounded-[5px] border-4 border-ink overflow-hidden transition-transform duration-200 ease-carve';
+const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-16rem,28rem)] [@media(max-height:500px)]:h-[min(366px,100dvh-1.5rem)] cursor-pointer`;
+
+/** Face-up side of a role card; fills a `CARD_FRAME`. Never mount it on a face-down card. */
+export const RoleCardFace: React.FC<{ roleId: RoleId; lang: Language; nameTestId?: string }> = ({ roleId, lang, nameTestId }) => {
+  const t = TEXT[lang] || TEXT.en;
+  const role = ROLES[roleId];
+  // "Bán Sói (Kẻ Bị Nguyền)": the gloss takes its own line instead of being cut.
+  const [, name, gloss] = /^(.*?)(\s*\(.*\))?$/.exec(role.name[lang] || role.name.vi)!;
+  return (
+    <span data-phase="day" className="absolute inset-0 flex flex-col bg-surface text-fg">
+      <RoleArt role={roleId} className="block w-full aspect-[300/380] shrink-0" />
+      <span className="flex-1 min-h-0 flex flex-col justify-center px-2.5 border-t-4 border-ink text-left">
+        <span className="flex items-baseline justify-between gap-1.5 flex-wrap">
+          <span data-testid={nameTestId} className="font-title text-[1.375rem] leading-[1.15] [@media(max-height:500px)]:text-[1.125rem]">
+            {name}
+          </span>
+          <span className={`inline-flex items-center gap-1 text-caption font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
+            {/* The seal sits in the caption: on the picture it covered figures. */}
+            <FactionSeal faction={role.faction} size={18} />
+            {t.factions[role.faction]}
+          </span>
+        </span>
+        {gloss && <span className="block text-caption font-bold leading-[1.2]">{gloss}</span>}
+        <span className="block mt-0.5 text-[0.875rem] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
+      </span>
+    </span>
+  );
 };
 
 export const RoleCardModal: React.FC<RoleCardModalProps> = ({
@@ -90,9 +111,13 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   onClose,
   onStartTour,
 }) => {
-  const [isRevealed, setIsRevealed] = useState(true);
+  // A new match deals the card face down; reopening it mid-match shows it at once.
+  const [isUp, setIsUp] = useState(isMidMatch);
+  const [turning, setTurning] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const t = TEXT[lang] || TEXT.en;
   const role = ROLES[roleId];
-  const ct = ROLE_CARD_TEXT[lang] || ROLE_CARD_TEXT.en;
 
   let isFirstVisit = false;
   try {
@@ -101,29 +126,27 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
     isFirstVisit = false;
   }
 
-  const handleToggleReveal = () => {
+  /** Covering is instant (someone is peeking); revealing turns the card. Same timing and sound for every role. */
+  const flip = () => {
+    if (turning) return;
     sound.playCardReveal();
-    setIsRevealed(!isRevealed);
+    if (isUp) {
+      setIsUp(false);
+      return;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setIsUp(true);
+      return;
+    }
+    setTurning(true);
+    timer.current = setTimeout(() => {
+      setIsUp(true);
+      setTurning(false);
+    }, 200);
   };
 
-  const aura =
-    role.faction === 'werewolf'
-      ? { ring: 'border-red-700/70', glow: 'shadow-[0_0_48px_8px_rgba(185,28,28,0.45)]', emblem: 'text-red-400 border-red-600/70 bg-red-950/60', chip: 'text-red-300 border-red-700 bg-red-950/70', wash: 'from-red-950/70' }
-      : role.faction === 'neutral'
-      ? { ring: 'border-purple-600/70', glow: 'shadow-[0_0_48px_8px_rgba(147,51,234,0.4)]', emblem: 'text-purple-300 border-purple-500/70 bg-purple-950/60', chip: 'text-purple-300 border-purple-700 bg-purple-950/70', wash: 'from-purple-950/70' }
-      : { ring: 'border-amber-500/70', glow: 'shadow-[0_0_48px_8px_rgba(245,158,11,0.35)]', emblem: 'text-amber-300 border-amber-500/70 bg-amber-950/50', chip: 'text-amber-300 border-amber-700 bg-amber-950/70', wash: 'from-amber-950/60' };
-
-  const factionLabel =
-    role.faction === 'werewolf'
-      ? ct.factionWolf
-      : role.faction === 'neutral'
-      ? ct.factionNeutral
-      : ct.factionVillager;
-
-  const dialogRef = React.useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
-  // A face-down card must look identical for every role: neighbours can see the screen.
-  const frame = isRevealed ? aura : { ring: 'border-wood-border', glow: '', wash: 'from-wood-900' };
 
   return (
     <div
@@ -132,119 +155,88 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       aria-modal="true"
       aria-labelledby="role-card-modal-title"
       data-testid="role-card-modal"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex p-4 overflow-y-auto pointer-events-auto bg-[#0a0705]"
+      data-phase="night"
+      onClick={isMidMatch ? onClose : undefined}
+      className={`fixed inset-0 z-50 flex overflow-y-auto p-3 pointer-events-auto text-fg ${isMidMatch ? 'bg-bg/[.92]' : 'bg-bg'}`}
     >
-      <button
-        type="button"
-        onClick={onClose}
-        className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-wood-800/90 hover:bg-wood-700 border border-wood-border text-parchment-200 hover:text-white transition-colors cursor-pointer z-10"
-        aria-label={ct.closeAria}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="m-auto flex flex-col items-center gap-3 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_minmax(0,18rem)] [@media(max-height:500px)]:grid-rows-[1fr_auto_auto_1fr] [@media(max-height:500px)]:gap-x-6 [@media(max-height:500px)]:gap-y-2"
       >
-        <X className="w-5 h-5" />
-      </button>
+        <header className="text-center [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-2">
+          <h2 id="role-card-modal-title" className="text-name text-fg">{playerName}</h2>
+          {!isAlive && <p className="text-caption font-bold text-danger">{t.dead}</p>}
+          <p className="text-caption text-fg-muted">{isUp ? t.tapToHide : t.tapToSee}</p>
+        </header>
 
-      <div onClick={(e) => e.stopPropagation()} className="m-auto w-full max-w-sm flex flex-col items-center gap-4 text-parchment-100 [@media(max-height:500px)]:max-w-2xl [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[300px_1fr] [@media(max-height:500px)]:gap-x-6 [@media(max-height:500px)]:gap-y-2 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:py-2">
-        <div className="text-center [@media(max-height:500px)]:col-span-2">
-          <h3 id="role-card-modal-title" className="text-xl font-extrabold text-parchment-100 tracking-wide mt-0.5">
-            {playerName}
-          </h3>
-          {!isAlive && (
-            <span className="inline-block mt-1 text-[11px] font-bold px-2.5 py-0.5 rounded border border-rose-800 bg-rose-950 text-rose-300">
-              {ct.dead}
-            </span>
-          )}
-        </div>
-
-        {/* Tarot card: one frame, faction aura */}
-        <div
-          className={`relative w-full max-w-[300px] min-h-[300px] [@media(max-height:500px)]:min-h-0 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 rounded-[1.75rem] border-2 ${frame.ring} ${frame.glow} bg-gradient-to-b ${frame.wash} to-wood-950 flex flex-col items-center justify-center p-4 text-center`}
+        <button
+          type="button"
+          data-testid="role-card"
+          data-face={isUp ? 'up' : 'down'}
+          onClick={flip}
+          aria-label={isUp ? undefined : t.faceDownAria}
+          className={`${CARD_BOX} ${turning ? '[transform:rotateY(90deg)]' : ''} [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4`}
         >
-          <div className="absolute inset-2 rounded-[1.25rem] border border-white/10 pointer-events-none" />
-          {!isRevealed ? (
-            <div className="flex flex-col items-center justify-center space-y-4 py-8">
-              <div className="w-24 h-24 rounded-full bg-wood-900 border-2 border-gold-400/60 flex items-center justify-center shadow-lg text-gold-400">
-                <Layers className="w-10 h-10" />
-              </div>
-              <div>
-                <h4 className="font-bold text-lg text-parchment-100 tracking-widest uppercase">{ct.sealTitle}</h4>
-                <p className="text-xs text-parchment-200 mt-1 max-w-[220px]">{ct.sealDesc}</p>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleReveal}
-                className="mt-2 px-5 min-h-[44px] rounded-xl bg-ember-600 hover:bg-ember-500 text-white text-xs font-bold shadow-lg flex items-center gap-2 cursor-pointer"
-              >
-                <Eye className="w-4 h-4" />
-                {ct.revealBtn}
-              </button>
-            </div>
+          {isUp ? (
+            <RoleCardFace roleId={roleId} lang={lang} />
           ) : (
-            <div className="w-full flex flex-col items-center">
-              <div className={`w-24 h-24 [@media(max-height:500px)]:w-14 [@media(max-height:500px)]:h-14 rounded-full border-2 flex items-center justify-center mb-3 [@media(max-height:500px)]:mb-1.5 ${aura.emblem}`}>
-                <RoleEmblem roleId={role.id} className="w-14 h-14 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" strokeWidth={1.5} />
-              </div>
-              <h4 className="font-extrabold text-2xl text-parchment-100 tracking-wide">{role.name[lang] || role.name.vi}</h4>
-              <div className={`mt-1.5 px-3 py-0.5 rounded text-xs font-bold border ${aura.chip}`}>{factionLabel}</div>
-              <span className="mt-1 text-[11px] font-semibold text-parchment-muted">
-                {role.wakeOrder === 0
-                  ? ct.wakePassive
-                  : roleId === 'cupid' || roleId === 'doppelganger'
-                  ? ct.wakeNight1Only
-                  : ct.wakeEveryNight}
-              </span>
-              <p className="mt-3 text-xs text-parchment-100 leading-relaxed px-1 text-balance">
-                {role.description[lang] || role.description.vi}
-              </p>
-              <details data-testid="role-card-tips" className="mt-3 w-full bg-black/30 border border-wood-border rounded-xl px-3 py-1.5 text-left group">
-                <summary className="flex items-center gap-1.5 min-h-[32px] text-gold-400 font-bold text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                  <Sparkles className="w-4 h-4" aria-hidden />
-                  <span>{ct.tipsTitle}</span>
-                  <ChevronDown className="ml-auto w-5 h-5 transition-transform group-open:rotate-180" aria-hidden />
+            <CardBack className="absolute inset-0 w-full h-full" />
+          )}
+        </button>
+
+        <div className="flex flex-col items-center gap-1 w-[min(20rem,100%)] [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:w-full">
+          {/* One primary per screen: it only turns vermilion once the card has been read. */}
+          <Button
+            variant={isUp && !isMidMatch ? 'primary' : 'secondary'}
+            data-testid="role-card-enter-match-btn"
+            onClick={onClose}
+            disabled={!isUp && !isMidMatch}
+            // Dealt face down: the card is the only thing to do. `invisible` keeps the layout still.
+            className={`w-full ${isUp || isMidMatch ? '' : 'invisible'}`}
+          >
+            {isMidMatch ? t.close : t.enter}
+          </Button>
+          {isUp && (
+            <>
+              <Button variant="ghost" data-testid="role-card-hide-btn" onClick={flip} className="!min-h-11">
+                <EyeOff className="w-4 h-4" aria-hidden />
+                {t.hide}
+              </Button>
+              {/* Tips sit outside the card so the card never changes size. */}
+              <details data-testid="role-card-tips" className="w-full group">
+                <summary className="flex items-center justify-center gap-1.5 min-h-11 text-caption font-bold text-accent cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  {t.tips}
+                  <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" aria-hidden />
                 </summary>
-                <p className="mt-1 text-[11px] text-parchment-200 leading-normal">{role.guideForNewbie[lang] || role.guideForNewbie.vi}</p>
+                <div className="max-h-[30dvh] overflow-y-auto space-y-1.5 text-[0.875rem] leading-snug">
+                  <p>{role.description[lang] || role.description.vi}</p>
+                  <p className="text-fg-muted">{role.guideForNewbie[lang] || role.guideForNewbie.vi}</p>
+                  <p className="text-fg-muted">
+                    {role.wakeOrder === 0
+                      ? t.wakePassive
+                      : roleId === 'cupid' || roleId === 'doppelganger'
+                        ? t.wakeNight1Only
+                        : t.wakeEveryNight}
+                  </p>
+                  {isFirstVisit && onStartTour && (
+                    <Button
+                      variant="ghost"
+                      data-testid="role-card-start-tour-btn"
+                      onClick={() => {
+                        sound.playCardFlip();
+                        onStartTour();
+                      }}
+                      className="w-full"
+                    >
+                      <Compass className="w-4 h-4" aria-hidden />
+                      {t.tour}
+                    </Button>
+                  )}
+                </div>
               </details>
-            </div>
+            </>
           )}
         </div>
-
-        {/* Actions live outside the card; on short landscape phones the card and the actions sit side by side so nothing covers the description. */}
-        {isRevealed && (
-          <div className="w-full max-w-[300px] flex flex-col items-center gap-1 [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-2 [@media(max-height:500px)]:self-center">
-            <button
-              type="button"
-              data-testid="role-card-enter-match-btn"
-              onClick={onClose}
-              className="w-full min-h-[48px] rounded-xl bg-ember-500 hover:bg-ember-600 text-white text-sm font-extrabold shadow-lg cursor-pointer"
-            >
-              <span className="inline-flex items-center justify-center gap-1.5"><Play className="w-4 h-4 fill-current" aria-hidden />{isMidMatch ? ct.closeCardBtn : ct.enterBtn}</span>
-            </button>
-            <div className="flex items-center justify-center gap-4">
-              <button
-                type="button"
-                onClick={handleToggleReveal}
-                className="min-h-[44px] px-2 text-xs font-semibold text-parchment-200 hover:text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                {ct.hideBtn}
-              </button>
-              {isFirstVisit && onStartTour && (
-                <button
-                  type="button"
-                  data-testid="role-card-start-tour-btn"
-                  onClick={() => {
-                    sound.playCardFlip();
-                    onStartTour();
-                  }}
-                  className="min-h-[44px] px-2 text-xs font-semibold text-parchment-200 hover:text-white underline underline-offset-4 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  {ct.tourBtn}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

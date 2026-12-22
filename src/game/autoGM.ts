@@ -17,6 +17,7 @@ import {
   getDyingWolfVictimsForWitch,
   VoteTallyVoter,
 } from './rules';
+import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from './agrouMechanics';
 import {
   AIMatchBrain,
   computeSmartBotNightAction,
@@ -1783,6 +1784,52 @@ export function buildDawnGMAnnouncement(params: {
 }
 
 /**
+ * Dusk rows as shown to players: the Mayor's ballot weighs x2 (same numbers as the headline) plus the Campfire abstain row.
+ * `votes` in each row is already weighted: views must not add the Mayor's bonus again.
+ */
+export function enrichDuskAnnouncementVotes(
+  announcement: GMAnnouncementData,
+  allVotes: VoteRecord[],
+  beforePlayers: Player[],
+  currentMayorId: string | null,
+  curLang: Language
+): GMAnnouncementData {
+  const tally = tallyVotesWithMayor(allVotes, currentMayorId);
+  const playerVotesOnly = allVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
+  const weightedEntries = buildVoteTallyEntries(beforePlayers, playerVotesOnly).map((entry) => ({
+    ...entry,
+    votes: tally.counts[entry.playerId] ?? entry.votes,
+  }));
+  if (tally.abstainCount > 0) {
+    const abstainVoters = tally.abstainerIds
+      .map((id) => {
+        const idx = beforePlayers.findIndex((p) => p.id === id);
+        if (idx < 0) return null;
+        return {
+          id: beforePlayers[idx].id,
+          name: beforePlayers[idx].name,
+          avatar: beforePlayers[idx].avatar,
+          seatNumber: idx + 1,
+        };
+      })
+      .filter(
+        (v): v is { id: string; name: string; avatar: string; seatNumber: number } =>
+          Boolean(v)
+      );
+    weightedEntries.push({
+      playerId: CAMPFIRE_ABSTAIN_ID,
+      name: UI_TEXT[curLang].campfireAbstain,
+      avatar: '🔥',
+      seatNumber: 0,
+      votes: tally.abstainCount,
+      voters: abstainVoters,
+    });
+  }
+  weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
+  return { ...announcement, voteBreakdown: weightedEntries };
+}
+
+/**
  * Builds an authentic, real-life Werewolf Game Master Dusk/Vote Verdict Announcement
  * right after Day Voting concludes and before the village falls asleep for the next Night.
  */
@@ -2098,31 +2145,28 @@ export function determineEndOfNightCinematic(params: {
       const linkedLoverName = myDetail.linkedLoverName ?? null;
       let reasonText = myDetail.logicExplanation;
 
+      // First line: who did what. Second line (when the data names someone): the culprit, so it never reads as a victim list.
+      const culprit = (label: Record<Language, string>, name: string | null) => (name ? `\n${tr(lang, label)}: ${name}` : '');
       if (causeType === 'witch_poison') {
         reasonText =
-          lang === 'vi'
-            ? `🧪 Phù Thủy ${killerName || 'bí ẩn'} đã ném Bình Độc hạ sát bạn trong màn đêm!`
-            : `🧪 Witch ${killerName || 'unknown'} threw a lethal Poison potion at you during the night!`;
+          tr(lang, { vi: 'Đêm qua, Phù Thủy đã hạ độc bạn.', en: 'Last night the Witch poisoned you.' }) +
+          culprit({ vi: 'Thủ phạm', en: 'Culprit' }, killerName);
       } else if (causeType === 'cupid_lover') {
         reasonText =
-          lang === 'vi'
-            ? `💘 Tình nhân ${linkedLoverName || 'của bạn'} đã ngã xuống đêm qua — bạn qua đời theo lời nguyền Cupid!`
-            : `💘 Your Lover ${linkedLoverName || ''} fell last night — you perished from Cupid's heartbreak!`;
+          tr(lang, { vi: 'Người yêu của bạn chết đêm qua nên bạn chết theo.', en: 'Your lover died last night, so you died with them.' }) +
+          culprit({ vi: 'Người yêu', en: 'Lover' }, linkedLoverName);
       } else if (causeType === 'hunter_shot') {
         reasonText =
-          lang === 'vi'
-            ? `🎯 Thợ Săn ${killerName || ''} tử trận đêm qua và đã bóp cò bắn kéo bạn theo!`
-            : `🎯 Hunter ${killerName || ''} fell last night and fired a dying revenge shot at you!`;
+          tr(lang, { vi: 'Đêm qua, Thợ Săn gục ngã và bắn bạn theo.', en: 'Last night the Hunter fell and shot you on the way down.' }) +
+          culprit({ vi: 'Thủ phạm', en: 'Culprit' }, killerName);
       } else if (causeType === 'werewolf') {
         // The pack bites as one and the victim is now a ghost who sees everything: name the whole pack, never a single wolf.
         const pack = beforePlayers
           .filter((p) => p.isAlive && p.id !== beforeHuman.id && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'))
           .map((p) => p.name);
-        const names = pack.length > 0 ? pack.join(', ') : killerName || '';
         reasonText =
-          lang === 'vi'
-            ? `🐺 Bạn bị bầy Sói cắn chết trong màn đêm${names ? `: ${names}` : '!'}`
-            : `🐺 You were killed by the wolf pack during the night${names ? `: ${names}` : '!'}`;
+          tr(lang, { vi: 'Đêm qua, bầy Sói đã cắn bạn.', en: 'Last night the wolf pack bit you.' }) +
+          culprit({ vi: 'Thủ phạm', en: 'Culprit' }, pack.length > 0 ? pack.join(', ') : killerName);
       }
 
       return {
@@ -2160,10 +2204,10 @@ export function determineEndOfNightCinematic(params: {
         killerRoleId: 'hunter',
         linkedLoverId: null,
         linkedLoverName: null,
-        reasonText:
-          lang === 'vi'
-            ? `🎯 Thợ Săn ${hunterName} (#${hunterSeat}) tử trận đêm qua và phát đạn ghim đã bắn kéo bạn theo!`
-            : `🎯 Hunter ${hunterName} (#${hunterSeat}) died last night and shot you on the way out!`,
+        reasonText: tr(lang, {
+          vi: `Đêm qua, Thợ Săn gục ngã và bắn bạn theo.\nThủ phạm: ${hunterName} (#${hunterSeat})`,
+          en: `Last night the Hunter fell and shot you on the way down.\nCulprit: ${hunterName} (#${hunterSeat})`,
+        }),
       };
     }
 
@@ -2180,8 +2224,8 @@ export function determineEndOfNightCinematic(params: {
       linkedLoverId: null,
       linkedLoverName: null,
       reasonText: tr(lang, {
-        vi: 'Màn đêm đã cướp đi sinh mạng của bạn trước khi bình minh ló rạng.',
-        en: 'The dark night claimed your life before dawn could break.',
+        vi: 'Đêm qua, bạn đã chết trước khi trời sáng.',
+        en: 'You died last night, before dawn.',
       }),
     };
   }
