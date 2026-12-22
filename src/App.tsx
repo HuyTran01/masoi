@@ -7027,10 +7027,12 @@ export default function App() {
             setShowOnboardingTour(true);
           }}
           onOpenRulesEncyclopedia={() => setActiveDrawer('encyclopedia')}
+          onOpenLeaderboard={() => setActiveDrawer('leaderboard')}
+          onOpenHistory={() => setActiveDrawer('history')}
           resumeBanner={
             savedMatchSnapshot ? (
               <ResumeMatchBanner
-                t={t}
+                lang={lang}
                 round={savedMatchSnapshot.round}
                 players={savedMatchSnapshot.players}
                 handleResumeSavedMatch={handleResumeSavedMatch}

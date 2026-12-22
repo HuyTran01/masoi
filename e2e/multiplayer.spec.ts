@@ -15,9 +15,13 @@ async function attachErrorTracker(page: Page, label: string, errors: string[]) {
 }
 
 async function setLanguageOnTitle(page: Page, lang: 'vi' | 'en') {
+  // The language select lives in the title menu drawer
+  await page.getByTestId('title-menu-btn').click();
   const select = page.getByTestId('language-select');
   await expect(select).toBeVisible();
   await select.selectOption(lang);
+  await page.keyboard.press('Escape');
+  await expect(select).toBeHidden();
 }
 
 test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)', () => {
@@ -56,12 +60,13 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       ]);
 
       // Verify language selector strictly exposes only vi & en
-      await hostPage.getByTestId('language-select').waitFor();
+      await hostPage.getByTestId('title-menu-btn').click();
       const langOptions = await hostPage
         .getByTestId('language-select')
         .locator('option')
         .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
       expect(langOptions).toEqual(['vi', 'en']);
+      await hostPage.keyboard.press('Escape');
 
       // Set guestEn to English
       await setLanguageOnTitle(guestEnPage, 'en');

@@ -32,18 +32,18 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
   const verdict = useMemo(() => poolBalance(playerCount, value), [playerCount, poolKey]);
   const tone = (f: string) =>
     f === 'werewolf'
-      ? { dot: 'bg-blood-500', on: 'border-blood-500/70 text-parchment-100', check: 'text-blood-500' }
+      ? { dot: 'bg-danger', on: 'border-danger text-fg', check: 'text-danger' }
       : f === 'neutral'
-      ? { dot: 'bg-mystic-400', on: 'border-mystic-400/70 text-parchment-100', check: 'text-mystic-400' }
-      : { dot: 'bg-forest-500', on: 'border-forest-500/70 text-parchment-100', check: 'text-forest-500' };
+      ? { dot: 'bg-accent', on: 'border-accent text-fg', check: 'text-accent' }
+      : { dot: 'bg-calm', on: 'border-calm text-fg', check: 'text-calm' };
 
   return (
     <div data-testid="role-pool-picker" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-parchment-100 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Dices className="w-4 h-4 text-gold-400 shrink-0" aria-hidden />
+        <span className="text-body font-bold text-fg inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <Dices className="w-4 h-4 text-accent shrink-0" aria-hidden />
           {vi ? 'Bộ vai' : 'Role pool'}
-          <span className="font-mono text-parchment-200 font-medium" data-testid="role-pool-summary">
+          <span className="text-caption text-fg-muted font-normal" data-testid="role-pool-summary">
             {onRoles.length}/{roles.length} {vi ? 'vai' : 'roles'}
             {/* Balanced pool: a quiet green scale. Too narrow to balance: warning scale + which side it favours. */}
             {verdict.status === 'balanced' ? (
@@ -52,7 +52,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
                 data-balance="ok"
                 title={vi ? 'Vai sẽ được chia cân bằng' : 'Roles will be dealt balanced'}
                 aria-label={vi ? 'Vai sẽ được chia cân bằng' : 'Roles will be dealt balanced'}
-                className="ml-2 inline-flex items-center text-forest-500"
+                className="ml-2 inline-flex items-center text-calm"
               >
                 <Scale className="w-3.5 h-3.5" aria-hidden />
               </span>
@@ -66,7 +66,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
                     : `This role pool is too narrow to balance: games will favour the ${verdict.status === 'wolf' ? 'Wolves' : 'Village'}. Enable more roles.`
                 }
                 aria-label={vi ? (verdict.status === 'wolf' ? 'Lợi Sói' : 'Lợi Dân') : verdict.status === 'wolf' ? 'Wolf-sided' : 'Village-sided'}
-                className={`ml-2 inline-flex items-center gap-0.5 font-bold ${verdict.status === 'wolf' ? 'text-blood-500' : 'text-amber-400'}`}
+                className={`ml-2 inline-flex items-center gap-0.5 font-bold ${verdict.status === 'wolf' ? 'text-danger' : 'text-accent'}`}
               >
                 <Scale className="w-3.5 h-3.5" aria-hidden />
                 {vi ? (verdict.status === 'wolf' ? 'Lợi Sói' : 'Lợi Dân') : verdict.status === 'wolf' ? 'Wolf-sided' : 'Village-sided'}
@@ -78,8 +78,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
           type="button"
           disabled={disabled || !value}
           onClick={() => onChange(undefined)}
-          data-compact-touch
-          className="text-xs px-2.5 py-1 whitespace-nowrap shrink-0 rounded-lg border border-wood-border-active text-gold-400 font-semibold disabled:opacity-40 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400"
+          className="ui-link min-h-touch px-2 text-body whitespace-nowrap shrink-0 font-bold disabled:opacity-40 cursor-pointer"
         >
           {vi ? 'Tất cả' : 'All'}
         </button>
@@ -99,10 +98,9 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
               aria-pressed={on}
               disabled={disabled || locked}
               title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}`}
-              data-compact-touch
               onClick={() => toggle(r.id)}
-              className={`px-2 py-1 [@media(pointer:coarse)]:min-h-[40px] rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-gold-400 disabled:cursor-default ${
-                on ? `bg-wood-800 ${tn.on}` : 'bg-wood-950 border-wood-border text-parchment-muted opacity-60'
+              className={`min-h-touch px-3 rounded-cut border-2 text-caption font-bold inline-flex items-center gap-1 cursor-pointer disabled:cursor-default ${
+                on ? `bg-surface-2 ${tn.on}` : 'border-edge text-fg-muted'
               }`}
             >
               {on ? (
