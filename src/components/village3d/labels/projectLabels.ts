@@ -38,7 +38,8 @@ export function projectLabels(
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
-  const common = commonPlateMode(activePlayers.length, cW, cH);
+  // Short landscape vote: the board above already names every seat and leaves the ring ~150px, so numbers only.
+  const common = isVotingPhase && cH < 560 ? 'pill' : commonPlateMode(activePlayers.length, cW, cH);
   const now = performance.now();
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
@@ -117,7 +118,7 @@ export function projectLabels(
   const campfire: Rect[] = [];
   const cfEl = campfireLabelRef.current;
   if (cfEl) {
-    _projVec.set(0, 1.15, 0).project(camera); // low over the fire, under the faces of the far seats
+    _projVec.set(0, 0.5, 0).project(camera); // on the fire itself, clear of the far puppets and their plates
     if (isVotingPhase && _projVec.z >= -1 && _projVec.z <= 1) {
       const sx = (_projVec.x + 1) * 0.5 * cW;
       const sy = (-_projVec.y + 1) * 0.5 * cH;

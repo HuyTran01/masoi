@@ -69,9 +69,12 @@ export function placeBubble(plate: Rect, size: { w: number; h: number }, viewpor
     at(centred, plate.y + plate.h + 2),
     at(plate.x + plate.w + 4, plate.y),
     at(plate.x - size.w - 4, plate.y),
-    at(centred, above - size.h - 4),
+    ...[1, 2, 3].flatMap((k) => [0, -0.6, 0.6].map((dx) => at(centred + dx * size.w, above - k * (size.h + 4)))),
   ];
-  return options.find((o) => !taken.some((t) => overlaps(o, t))) ?? options[0];
+  // Crowded: no free spot, so take the one that hides the least.
+  const hidden = (r: Rect) =>
+    taken.reduce((sum, t) => sum + (overlaps(r, t) ? (Math.min(r.x + r.w, t.x + t.w) - Math.max(r.x, t.x)) * (Math.min(r.y + r.h, t.y + t.h) - Math.max(r.y, t.y)) : 0), 0);
+  return options.reduce((best, o) => (hidden(o) < hidden(best) ? o : best));
 }
 
 export function layoutNameplates(
@@ -117,7 +120,7 @@ export function layoutNameplates(
       memory.set(item.id, { offset, bad });
     };
     // Above the head, on the torso, under the stool, or nudged.
-    const near = [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
+    const near = [...(isFocus(item) || item.mode === 'role' ? FOCUS_OFFSETS : OFFSETS).keys()]; // two-line plates need the room
     const tries = item.footY === undefined ? near : [near[0], onBack, under, ...near.slice(1)];
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
     // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
