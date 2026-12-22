@@ -54,7 +54,7 @@ export function installVillageDebugHooks(
               z: Number(mySeat.currentPos.z.toFixed(3)),
             }
           : null,
-        activeBiome: st.mapBiome || 'forest',
+        activeBiome: st.mapBiome || 'san_dinh',
         bodyVisible: mySeat ? mySeat.bodyGroup.visible : false,
         myGhostVisible: mySeat ? mySeat.ghostGroup.visible : false,
         myGhostPos: mySeat
@@ -126,7 +126,7 @@ export function installVillageDebugHooks(
       st.isUserRoaming = true;
       st.dashTargetPos = null;
       mySeat.standFactor = 1;
-      const biomeNow = st.mapBiome || 'forest';
+      const biomeNow = st.mapBiome || 'san_dinh';
       const groundY = sampleTerrainHeight(opts.x, opts.z, biomeNow);
       const startY = typeof opts.y === 'number' ? opts.y : groundY;
       mySeat.currentPos.set(opts.x, startY, opts.z);

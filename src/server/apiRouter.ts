@@ -1,3 +1,4 @@
+import { isValidMapBiome } from '../game/agrouMechanics';
 import crypto from 'node:crypto';
 import type { StateStore } from './stateStore.ts';
 import {
@@ -537,12 +538,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           code,
           matchKey,
           pendingElo,
-          match ? buildOnlineMatchRecords(match, code, pendingElo) : undefined
+          match ? buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome) : undefined
         );
       } else {
         await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
         if (match) {
-          for (const rec of buildOnlineMatchRecords(match, code, pendingElo)) {
+          for (const rec of buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome)) {
             await recordMatchHistory(store, rec);
           }
         }
@@ -1201,15 +1202,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         ownerId: actor.userId,
         roomCode: typeof body.roomCode === 'string' ? normalizeRoomCode(body.roomCode) : undefined,
         mode: body.mode === 'gm' ? 'gm' : 'ai_practice',
-        biome:
-          body.biome === 'frostpeak' ||
-          body.biome === 'autumn' ||
-          body.biome === 'cau_vang' ||
-          body.biome === 'ha_long' ||
-          body.biome === 'son_doong' ||
-          body.biome === 'hoi_an'
-            ? body.biome
-            : 'forest',
+        biome: isValidMapBiome(body.biome) ? body.biome : 'san_dinh',
         roleId: String(body.roleId || 'villager'),
         faction:
           body.faction === 'werewolves' || body.faction === 'third_party'

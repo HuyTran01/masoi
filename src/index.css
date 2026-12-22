@@ -1,25 +1,29 @@
 @import "tailwindcss";
 
-/* "Ánh Lửa & Trăng Đêm" design tokens: warm wood surfaces, parchment ink, one meaning per accent. */
+@import "./styles/tokens.css";
+
+/* Legacy names, repointed to the new pigments so untouched screens restyle without becoming transparent.
+   Fixed (night) values on purpose: their text colours are hardcoded in places, so they must not flip with the phase.
+   New UI uses bg/surface/fg/accent/...; drop these names as screens are redone. */
 @theme static {
-  --color-wood-950: #100c09;
-  --color-wood-900: #18110d;
-  --color-wood-800: #261b14;
-  --color-wood-700: #36251a;
-  --color-wood-border: rgba(232, 188, 128, 0.16);
-  --color-wood-border-active: rgba(245, 184, 46, 0.65);
+  --color-wood-950: var(--color-indigo-950);
+  --color-wood-900: var(--color-indigo-900);
+  --color-wood-800: var(--color-indigo-800);
+  --color-wood-700: var(--color-indigo-700);
+  --color-wood-border: rgba(233, 174, 43, 0.24);
+  --color-wood-border-active: rgba(233, 174, 43, 0.7);
 
-  --color-parchment-100: #f7efe2;
-  --color-parchment-200: #cbb99f;
-  --color-parchment-muted: #8e7b64;
+  --color-parchment-100: var(--color-ivory);
+  --color-parchment-200: #d6d3df;
+  --color-parchment-muted: #aab2d0;
 
-  --color-ember-500: #e06d22;
-  --color-ember-600: #c65310; /* primary CTA */
-  --color-gold-400: #f2b84b; /* highlight / active / mayor / ELO */
-  --color-blood-500: #dc4c3e; /* werewolf / vote / danger */
-  --color-forest-500: #34a867; /* villagers / online / ready */
-  --color-spirit-400: #38bdf8; /* ghost / seer */
-  --color-mystic-400: #a855f7; /* third faction */
+  --color-ember-500: var(--color-son-hi);
+  --color-ember-600: var(--color-son); /* primary CTA */
+  --color-gold-400: var(--color-hoe);
+  --color-blood-500: var(--color-son-hi);
+  --color-forest-500: #3f8f76;
+  --color-spirit-400: var(--color-celadon);
+  --color-mystic-400: #a98ad8;
 
   --z-scene: 0;
   --z-nameplates: 10;
@@ -34,18 +38,26 @@
 
 @layer base {
   body {
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background-color: #15100c;
-    color: #f6ebd8;
+    font-family: var(--font-body);
+    background-color: var(--color-indigo-950);
+    color: var(--color-ivory);
   }
 
   h1, h2, h3, .font-display {
-    font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+    font-family: var(--font-title);
+    font-synthesis-weight: none; /* Protest Strike ships one weight: never fake-bold it */
+    text-wrap: balance;
   }
 
   .font-mono {
-    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Two-tone ring: the accent shows on indigo, the ink halo shows on paper. */
+  :where(a, button, input, select, textarea, summary, [tabindex], [role='button']):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 7px var(--color-ink);
   }
 
   /* Hide native WebKit/Gecko number spinners so compact steppers (- [8] +) center cleanly on mobile. */
@@ -60,41 +72,144 @@
   }
 }
 
-/* Warm Agrou carved-wood & parchment surfaces (zero backdrop-blur over WebGL) */
+/* Legacy panels (lacquer / shell paper). New UI uses components/ui/Panel. */
 .agrou-wood-panel {
-  background-color: rgba(28, 20, 14, 0.95);
-  border: 1px solid rgba(232, 188, 128, 0.28);
-  box-shadow:
-    0 12px 28px rgba(8, 5, 3, 0.65),
-    inset 0 1px 0 rgba(255, 224, 174, 0.14);
+  background-color: rgba(19, 28, 66, 0.96);
+  border: 1px solid rgba(233, 174, 43, 0.34);
+  box-shadow: 0 6px 0 rgba(27, 21, 18, 0.55);
 }
 
 .agrou-parchment-panel {
-  background-color: #f4e6cc;
-  color: #2c1d12;
-  border: 2px solid #8c5c30;
-  box-shadow:
-    0 18px 40px rgba(10, 6, 3, 0.65),
-    inset 0 0 24px rgba(139, 90, 43, 0.18);
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  border: 2px solid var(--color-ink);
+  box-shadow: 0 6px 0 rgba(27, 21, 18, 0.55);
 }
 
-/* Clean warm scrollbars */
+@layer components {
+  /* Primary: vermilion block with a chiselled edge and ivory frame. The cut is on ::before so the focus ring survives. */
+  .ui-seal {
+    position: relative;
+    isolation: isolate;
+    min-height: 60px;
+    color: var(--color-ivory);
+    font-family: var(--font-title);
+    font-synthesis-weight: none;
+  }
+  .ui-seal::before,
+  .ui-seal::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .ui-seal::before {
+    inset: 0;
+    background: var(--color-son) var(--tex-khac);
+    clip-path: polygon(0 5%, 1.2% 0, 18% 2.5%, 41% 0, 63% 3%, 86% 0, 99% 2%, 100% 14%, 99.2% 38%, 100% 61%, 99% 88%, 98% 100%, 78% 97.5%, 55% 100%, 33% 97%, 12% 100%, 0.8% 98%, 0 82%, 0.8% 57%, 0 31%);
+  }
+  .ui-seal::after {
+    inset: 6px;
+    border: 2px solid currentColor;
+    border-radius: 2px;
+    opacity: 0.85;
+  }
+  .ui-seal:hover:not(:disabled)::before {
+    background-color: color-mix(in srgb, var(--color-son) 85%, var(--color-ink));
+  }
+  .ui-seal:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* Locked (not merely busy): new ground, full-strength text, never faded. */
+  .ui-seal:disabled:not([aria-busy]) {
+    color: var(--fg);
+  }
+  .ui-seal:disabled:not([aria-busy])::before {
+    background: var(--surface-2);
+  }
+  .ui-seal:disabled:not([aria-busy])::after {
+    opacity: 0.35;
+  }
+
+  /* Secondary: carved wooden plaque, the same in every phase. */
+  .ui-plaque {
+    min-height: 48px;
+    min-width: 48px;
+    background: var(--plaque);
+    color: var(--plaque-fg);
+    border: 3px solid var(--color-ink);
+    border-radius: var(--radius-cut);
+    box-shadow: inset 0 0 0 2px var(--plaque), inset 0 0 0 3px var(--plaque-line);
+  }
+  @media (max-width: 639px), (max-height: 500px) {
+    .ui-plaque {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+  .ui-plaque:hover:not(:disabled) {
+    background: var(--plaque-hi);
+  }
+  .ui-plaque:active:not(:disabled) {
+    transform: translateY(2px);
+  }
+  .ui-plaque:focus-visible {
+    box-shadow: 0 0 0 7px var(--color-ink);
+  }
+  .ui-plaque[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .ui-plaque[aria-pressed='true']:not([aria-label])::before {
+    content: '✓';
+    content: '✓' / '';
+  }
+  .ui-plaque:disabled:not([aria-busy]) {
+    background: var(--surface-2);
+    color: var(--fg-muted);
+  }
+
+  /* Ghost: plain underlined text. */
+  .ui-link {
+    min-height: 44px;
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+  }
+  .ui-link:hover:not(:disabled) {
+    text-decoration-thickness: 3px;
+  }
+
+  /* Lacquer at night, shell paper by day: ink contour, chisel-cut corners, hairline inner rule. */
+  .ui-panel {
+    background-color: var(--surface);
+    background-image: var(--tex);
+    color: var(--fg);
+    border: 2px solid var(--edge);
+    border-radius: var(--radius-cut);
+    outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset: -5px;
+  }
+}
+
+/* Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(24, 17, 12, 0.6);
+  background: rgba(27, 21, 18, 0.35);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(180, 128, 62, 0.45);
-  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-hoe) 55%, transparent);
+  border-radius: var(--radius-cut);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(217, 152, 72, 0.72);
+  background: var(--color-hoe);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -134,23 +249,25 @@
 .pt-safe { padding-top: env(safe-area-inset-top); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 
-/* No 300ms tap delay / double-tap zoom on controls. */
-:where(button, summary, [role='button'], select) {
-  touch-action: manipulation;
-}
+@layer base {
+  /* No 300ms tap delay / double-tap zoom on controls. */
+  :where(button, summary, [role='button'], select) {
+    touch-action: manipulation;
+  }
 
-/* Primary actions get the full 44px touch target on touch screens. */
-@media (pointer: coarse) {
-  :where([data-cta]) {
-    min-height: 44px;
+  /* Primary actions get the full 44px touch target on touch screens. */
+  @media (pointer: coarse) {
+    :where([data-cta]) {
+      min-height: 44px;
+    }
   }
 }
 
 /* Always-visible thin wood scrollbar (WebKit + Firefox) */
 .locker-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(242, 184, 75, 0.55) rgba(16, 12, 9, 0.6);
+  scrollbar-color: var(--color-hoe) var(--color-indigo-950);
 }
 .locker-scroll::-webkit-scrollbar { width: 8px; }
-.locker-scroll::-webkit-scrollbar-track { background: rgba(16, 12, 9, 0.6); border-radius: 999px; }
-.locker-scroll::-webkit-scrollbar-thumb { background: rgba(242, 184, 75, 0.55); border-radius: 999px; }
+.locker-scroll::-webkit-scrollbar-track { background: var(--color-indigo-950); border-radius: var(--radius-cut); }
+.locker-scroll::-webkit-scrollbar-thumb { background: var(--color-hoe); border-radius: var(--radius-cut); }

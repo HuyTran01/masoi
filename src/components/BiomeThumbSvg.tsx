@@ -27,6 +27,10 @@ export const BIOME_DESCRIPTIONS: Record<AgrouMapBiome, Record<Language, string>>
     vi: 'Vòm hang khổng lồ, giếng trời rọi nắng, rừng nguyên sinh & sông ngầm xanh ngọc',
     en: 'Colossal cave chamber, doline sunbeam, underground jungle & turquoise cave stream',
   },
+  san_dinh: {
+    vi: 'Đình làng mái cong, cây đa, ao sen và lũy tre quanh sân gạch',
+    en: 'Village temple, banyan, lotus pond and bamboo around a brick courtyard',
+  },
   hoi_an: {
     vi: 'Nhà cổ tường vàng ngói đỏ, Chùa Cầu bắc qua sông Hoài, đèn lồng lụa & thuyền hoa đăng',
     en: 'Ochre shophouses, Japanese Covered Bridge, silk lanterns & canal boats',
@@ -120,6 +124,20 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
         <rect y="35" width="64" height="5" fill="#54473a" />
         <circle cx="44" cy="35" r="2.9" fill="#f97316" />
         <circle cx="44" cy="34.4" r="1.4" fill="#fde047" />
+      </svg>
+    );
+  }
+  if (biome === 'san_dinh') {
+    return (
+      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+        <rect width="64" height="40" fill="#182450" />
+        <circle cx="47" cy="13" r="9" fill="#f4ebd0" />
+        <path d="M4 24 Q10 22 13 16 Q22 12 32 16 Q35 22 41 24 Z" fill="#8e4a2e" />
+        <path d="M11 24h23v7H11z" fill="#c8321f" />
+        <path d="M15 24v7M22 24v7M30 24v7" stroke="#1e1a17" strokeWidth="1.5" />
+        <rect y="31" width="64" height="9" fill="#5a3a38" />
+        <ellipse cx="50" cy="34" rx="10" ry="3" fill="#24405a" />
+        <circle cx="34" cy="36" r="2.6" fill="#f97316" />
       </svg>
     );
   }

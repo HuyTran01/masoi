@@ -1,3 +1,4 @@
+import { POSE_KEEP_MS } from '../../../game/remotePoseSmoothing';
 import * as THREE from 'three';
 import {
   clampAndSlideCampfireCollision,
@@ -37,7 +38,7 @@ export function moveSeat(frame: Frame, slot: SeatSlot, { seats, remoteSmoothers,
     if (!seen || seen.updatedAt !== remotePoseRaw.updatedAt) {
       poseSeen.set(p.id, { updatedAt: remotePoseRaw.updatedAt, seenAt: Date.now() });
       remotePose = remotePoseRaw;
-    } else if (Date.now() - seen.seenAt < 65_000) {
+    } else if (Date.now() - seen.seenAt < POSE_KEEP_MS) {
       remotePose = remotePoseRaw;
     }
   }

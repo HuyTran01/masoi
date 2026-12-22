@@ -1,3 +1,4 @@
+import { useSecondsLeft, type Countdown } from './ui/countdown';
 import React from 'react';
 import { Ban, Crosshair, CheckCircle2, EyeOff, FastForward, FlaskConical, Moon, SkipForward } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
@@ -13,7 +14,7 @@ interface NightActionConsoleProps {
   players: Player[];
   currentNightStep: AutoGMNightStep;
   isPlayerAwakeAtNight: boolean;
-  timerSeconds: number;
+  countdown: Countdown;
   selectedTargetId: string | null;
   secondWolfTargetId: string | null;
   dyingWolfVictimIds: string[];
@@ -135,7 +136,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   players,
   currentNightStep,
   isPlayerAwakeAtNight,
-  timerSeconds,
+  countdown,
   selectedTargetId,
   secondWolfTargetId,
   dyingWolfVictimIds,
@@ -159,6 +160,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   onAdvanceBotStep,
   onCloseEyes,
 }) => {
+  const timerSeconds = useSecondsLeft(countdown);
   const t = UI_TEXT[lang];
 
   if (!me.isAlive) {

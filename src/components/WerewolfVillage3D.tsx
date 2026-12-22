@@ -4,7 +4,6 @@ import { Village2DFallback } from './Village2DFallback';
 import { CAMPFIRE_ABSTAIN_ID, type AgrouMapBiome } from '../game/agrouMechanics';
 import {
   computeCampfireCircleRadius,
-  computeResponsiveCameraFraming,
 } from '../game/fpvCamera';
 import { createRemotePoseSmootherState } from '../game/remotePoseSmoothing';
 import { sound } from '../utils/sound';
@@ -14,6 +13,11 @@ import { createNightActionDirector } from './village3d/nightActionDirector';
 import { MAX_SEATS, type Frame, type SeatRig, type WerewolfVillage3DProps } from './village3d/scene/types';
 import { useSceneState } from './village3d/scene/useSceneState';
 import { createSceneLights, createSceneRenderer, updateSkyAndLights } from './village3d/scene/renderer';
+import { createLightBlender, resolveLightState } from './village3d/lightState';
+import { createMoon } from './village3d/moon';
+import { dinhEaveTip } from './village3d/buildSanDinhMap';
+import { createEnvReflections } from './village3d/envReflection';
+import { createRingFramer } from './village3d/camera/framing';
 import { createFpvRig } from './village3d/camera/fpvRig';
 import { createInputControls } from './village3d/camera/inputControls';
 import { installVillageDebugHooks } from './village3d/camera/debugHooks';
@@ -37,6 +41,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   players,
   userPlayerId,
   phase,
+  round = 1,
   lang,
   isTitleScreen,
   isPlayerAwakeAtNight,
@@ -53,7 +58,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   cameraPreset,
   activePropTool = null,
   fpvLookTurnRate = 0,
-  mapBiome = 'forest',
+  mapBiome = 'san_dinh',
   graphicsQuality = 'auto',
   mayorId = null,
   emoteEvents = [],
@@ -87,10 +92,12 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const processedPropsRef = useRef<Set<string>>(new Set());
   const processedEmotesRef = useRef<Set<string>>(new Set());
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [sceneEpoch, setSceneEpoch] = useState(0); // bumped once to rebuild after a lost WebGL context
+  const retriedRef = useRef(false);
 
   const stateRef = useSceneState(
     {
-      players, userPlayerId, phase, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
+      players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
@@ -107,8 +114,12 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     if (!container) return;
     const poseSeen = new Map<string, { updatedAt: number; seenAt: number }>();
 
-    const initialBiome = stateRef.current.mapBiome || 'forest';
-    const world = createSceneRenderer(container, graphicsQuality, initialBiome, () => setWebglUnavailable(true));
+    const initialBiome = stateRef.current.mapBiome || 'san_dinh';
+    const world = createSceneRenderer(container, graphicsQuality, initialBiome, () => {
+      if (retriedRef.current) return setWebglUnavailable(true);
+      retriedRef.current = true;
+      window.setTimeout(() => setSceneEpoch((n) => n + 1), 1000);
+    });
     if (!world) return;
     const { renderer, scene, camera, isSoftwareGl, isLowQuality } = world;
     canvasElemRef.current = renderer.domElement;
@@ -140,6 +151,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const nightDirector = createNightActionDirector(scene);
     const rig: SeatRig = { seats, remoteSmoothers, poseSeen };
 
+    const moon = createMoon(scene, isLowQuality);
+    const titleMoonAnchor = dinhEaveTip().add(new THREE.Vector3(0, 2.1, 0));
+    const blendLight = createLightBlender();
+    let envBiome: AgrouMapBiome | null = null;
+    let envRefl: ReturnType<typeof createEnvReflections> | null = null;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let lastPhase = stateRef.current.phase;
+    let prevPhase: typeof lastPhase | null = null;
+    let phaseStartedAt = 0;
     const surfaceVfx = createSurfaceVfx(scene);
     const deathVfx = createDeathVfx(scene);
     const thrown = createThrownProps(scene, camera, seats, processedPropsRef);
@@ -150,6 +170,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
     const input = createInputControls(stateRef, renderer, camera, seats, clickables);
     const cameraRig = createCameraRig(camera, fpv);
+    const ringFramer = createRingFramer();
     installVillageDebugHooks(stateRef, camera, seats);
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -209,7 +230,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const simDt = st.hitstop > 0 ? dt * 0.15 : dt;
       elapsedTotal += simDt;
 
-      st.trauma = Math.max(0, st.trauma - dt * 1.8);
+      st.trauma = reducedMotion ? 0 : Math.max(0, st.trauma - dt * 1.8);
       const shake = st.trauma * st.trauma;
 
       const activePlayers = st.players;
@@ -223,7 +244,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         Boolean(me?.isAlive) &&
         !st.isPlayerAwakeAtNight;
 
-      const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'forest';
+      const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'san_dinh';
       // Title/Home scene is lit as a warm campfire dusk (night lighting) so the fire pit glows on the cast; in-match lighting is unchanged.
       const isDay =
         !activeDeathCinematic &&
@@ -232,12 +253,49 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const isVotingPhase = st.phase === 'day_voting' && !st.isTitleScreen;
       const isAbstaining = st.selectedTargetId === CAMPFIRE_ABSTAIN_ID;
 
-      updateSkyAndLights({ dt, activeDeathCinematic, isNightBlindfolded, activeBiomeKey, isDay }, scene, lights, isSoftwareGl);
+      if (st.phase !== lastPhase) {
+        prevPhase = lastPhase;
+        lastPhase = st.phase;
+        phaseStartedAt = elapsedTotal;
+      }
+      const light = blendLight(
+        resolveLightState({
+          phase: st.phase,
+          round: st.round ?? 1,
+          isTitleScreen: st.isTitleScreen,
+          isBlindfolded: isNightBlindfolded,
+          isDeathCinematic: Boolean(activeDeathCinematic),
+          mapBiome: activeBiomeKey,
+          sincePhase: elapsedTotal - phaseStartedAt,
+          prevPhase,
+          reducedMotion,
+        }),
+        dt,
+        reducedMotion
+      );
+      const ringRadius = computeCampfireCircleRadius(count);
+      const victimIdx = activeDeathCinematic ? activePlayers.findIndex((p) => p.id === activeDeathCinematic.victimId) : -1;
+      updateSkyAndLights(light, renderer, scene, lights, {
+        low: isLowQuality,
+        radius: ringRadius,
+        victimPos: victimIdx >= 0 ? seats[victimIdx].homePos : null,
+      });
+      if (!isSoftwareGl) {
+        if (envBiome !== activeBiomeKey) {
+          envRefl?.dispose();
+          envBiome = activeBiomeKey;
+          envRefl = createEnvReflections(renderer, activeBiomeKey, isLowQuality);
+        }
+        scene.environment = envRefl!.textureFor(light.name);
+      }
 
       // Update Procedural Agrou Environment (Terrain, Sky Dome, River, Redwoods, Campfire, Fireflies/Embers)
       envHandle.update({
         biomeKey: activeBiomeKey,
-        isDay,
+        isDay: light.isDay,
+        light,
+        ringRadius,
+        reducedMotion,
         isNightBlindfolded,
         isTitleScreen: st.isTitleScreen,
         isVotingPhase,
@@ -276,18 +334,26 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       }
 
       // Compute Dynamic Campfire Seating Circle Radius (expands cleanly for 10-20 players!)
-      const radius = computeCampfireCircleRadius(count);
+      const radius = ringRadius;
 
       // Compute WASD / Mobile D-Pad, Sprint (Shift), Crouch (Ctrl), Jump (Space) & Responsive Camera Framing
       const viewportAspect =
         container && container.clientHeight > 0
           ? container.clientWidth / container.clientHeight
           : window.innerWidth / Math.max(1, window.innerHeight);
-      const responsiveFraming = computeResponsiveCameraFraming({
-        aspect: viewportAspect,
-        baseFov: 46,
-        villageRadius: radius + 0.75,
+      const { framing, changed: framingChanged } = ringFramer({
+        width: container!.clientWidth || window.innerWidth,
+        height: container!.clientHeight || window.innerHeight,
+        radius,
+        seats: Math.max(4, count),
+        biome: activeBiomeKey,
+        preset: st.cameraPreset,
+        title: st.isTitleScreen,
       });
+      if (framingChanged || st.refitCamera) {
+        st.refitCamera = false;
+        st.polarAngle = framing.polar;
+      }
       const isFirstPerson =
         !st.isTitleScreen && !activeDeathCinematic && st.cameraPreset === 'first_person';
       const isThirdPerson =
@@ -304,7 +370,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         ? 62 + (isLivingSprinting && hasMoveInput && !isCrouching ? 5.5 : isCrouching ? -2.5 : 0)
         : isThirdPerson
         ? 56 + (isLivingSprinting && hasMoveInput && !isCrouching ? 4.5 : isCrouching ? -2.0 : 0)
-        : responsiveFraming.targetFov;
+        : activeDeathCinematic
+        ? 40
+        : framing.fov;
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 10, dt);
         camera.updateProjectionMatrix();
@@ -344,7 +412,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
       const frame: Frame = {
         st, dt, simDt, elapsedTotal, shake, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded,
-        activeBiomeKey, isDay, isVotingPhase, latestVoteByVoter, radius, viewportAspect, responsiveFraming,
+        activeBiomeKey, isDay, isVotingPhase, latestVoteByVoter, radius, viewportAspect, framing, reducedMotion,
         isFirstPerson, isThirdPerson, isDirectLook, isUserGhost, canTitleOrbit, targetFov, canUserRoamAlive,
         staticEnvObstacles, mySeatNow, ...move,
       };
@@ -385,6 +453,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       deathVfx.update(frame, rig);
       const fpvHeadRoll = cameraRig.update(frame, rig);
       cameraRig.apply(frame, fpvHeadRoll);
+      moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
 
       renderer.render(scene, camera);
 
@@ -418,14 +487,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       surfaceVfx.dispose();
       deathVfx.dispose();
       lights.dirLight.shadow.map?.dispose();
-      (scene.environment as THREE.Texture | null)?.dispose();
+      moon.dispose();
+      envRefl?.dispose();
       processedPropsRef.current.clear();
       processedEmotesRef.current.clear();
       renderer.dispose();
       renderer.forceContextLoss(); // free the GL context now; browsers cap live contexts
       renderer.domElement.remove();
     };
-  }, [webglUnavailable]);
+  }, [webglUnavailable, sceneEpoch]);
 
   if (webglUnavailable) {
     return (
@@ -443,6 +513,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         revealAllRoles={revealAllRoles}
         mapBiome={mapBiome}
         mayorId={mayorId}
+        round={round}
         onSelectPlayer={onSelectPlayer}
         onVoteCampfireAbstain={onSelectCampfire ?? onVoteCampfireAbstain}
       />
@@ -466,8 +537,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           // Night: deeper 4-corner vignette (pure CSS, no GPU cost); day keeps the light edge.
           background:
             phase === 'night' && !isTitleScreen
-              ? 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 42%, rgba(6,5,12,0.62) 100%)'
-              : 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.44) 100%)',
+              ? 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 42%, rgba(6,5,12,0.45) 100%)'
+              : 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.28) 100%)',
         }}
       />
 

@@ -1,3 +1,4 @@
+import { useSecondsLeft, type Countdown } from '../ui/countdown';
 import { Eye, FastForward, Moon, Shuffle, SkipForward, Sun } from 'lucide-react';
 import { type AutoGMNightStep, type getHumanRoleWakeGuidance, stripMarkdownAsterisks } from '../../game/autoGM';
 import { ROLES } from '../../game/roles';
@@ -16,7 +17,7 @@ interface NightBlindfoldProps {
   gameMode: GameMode;
   preferredRole: RoleId | 'random';
   handleSwitchToActiveNightRole: () => void;
-  timerSeconds: number;
+  countdown: Countdown;
   clearSkillCutscenes: () => void;
   handleAdvanceNightStep: () => void;
   handleJumpToMyNightTurn: () => void;
@@ -36,7 +37,7 @@ export function NightBlindfold({
   gameMode,
   preferredRole,
   handleSwitchToActiveNightRole,
-  timerSeconds,
+  countdown,
   clearSkillCutscenes,
   handleAdvanceNightStep,
   handleJumpToMyNightTurn,
@@ -44,6 +45,7 @@ export function NightBlindfold({
   setHasClosedEyesTonight,
   handleAdvancePhaseFast,
 }: NightBlindfoldProps) {
+  const timerSeconds = useSecondsLeft(countdown);
   return (
     <div
       data-testid="night-blindfold-overlay"

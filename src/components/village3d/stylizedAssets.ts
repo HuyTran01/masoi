@@ -740,6 +740,7 @@ export function createSpectralGhostShaderMaterial(options: {
         vec3 col = mix(coreCol, rimCol, clamp(fresnel * 1.15, 0.0, 1.0)) * shimmer;
         float alpha = clamp(uOpacity * (0.48 + fresnel * 0.68), 0.22, 0.88);
         gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,
@@ -1290,6 +1291,7 @@ export function createAnimatedWaterShaderMaterial(options: {
 
         float alpha = clamp(uOpacity + fresnel * 0.14 + fogFactor * 0.12, 0.74, 1.0);
         gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,
@@ -1318,6 +1320,7 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
       uNightFactor: { value: 0.0 },
       uCloudCoverage: { value: 0.52 },
       uCloudSpeed: { value: 0.012 },
+      uStars: { value: 0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -1338,6 +1341,7 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
       uniform float uNightFactor;
       uniform float uCloudCoverage;
       uniform float uCloudSpeed;
+      uniform float uStars;
 
       varying vec3 vWorldDir;
 
@@ -1370,13 +1374,18 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
         return val;
       }
 
+      float cloudField(vec2 uv) {
+        uv += 0.35 * vec2(sin(uv.y * 2.6 + noise2(uv * 1.3) * 4.0), cos(uv.x * 2.3 + noise2(uv * 1.7 + 3.1) * 4.0));
+        return noise2(uv) * 0.72 + noise2(uv * 2.1 + 7.3) * 0.28;
+      }
+
       void main() {
         vec3 dir = normalize(vWorldDir);
         float y = dir.y;
         float yPos = max(y, 0.0);
 
         // 1. Physically-inspired Rayleigh atmospheric gradient
-        float midT = smoothstep(0.0, 0.28, yPos);
+        float midT = smoothstep(0.0, 0.17, yPos);
         float zenT = smoothstep(0.18, 0.88, yPos);
         vec3 skyCol = mix(uHorizonColor, uMidSkyColor, midT);
         skyCol = mix(skyCol, uZenithColor, zenT);
@@ -1399,66 +1408,44 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
 
         // Night moon + silver halo + crisp twinkling starfield + soft Milky Way band
         if (uNightFactor > 0.02) {
-          vec3 moonDir = normalize(vec3(-sunDir.x * 0.85, max(0.32, sunDir.y + 0.1), sunDir.z));
-          float moonDot = max(dot(dir, moonDir), 0.0);
-          float moonGlow = pow(moonDot, 22.0) * 0.42 + pow(moonDot, 180.0) * 0.65;
-          float moonDisc = smoothstep(0.9982, 0.9992, moonDot) * 1.9;
-          skyCol += vec3(0.84, 0.92, 1.0) * (moonGlow + moonDisc) * uNightFactor;
-
           if (y > 0.04) {
             // Crisp procedural starfield projected onto sky dome
             vec2 starUv = dir.xz / (y + 0.35) * 95.0;
             vec2 cell = floor(starUv);
             vec2 local = fract(starUv) - 0.5;
             float rnd = hash21(cell);
-            if (rnd > 0.968) {
+            if (rnd > 0.982) {
               float d = length(local);
               float twinkle = 0.65 + 0.35 * sin(uTime * (2.0 + rnd * 6.0) + rnd * 80.0);
               float star = smoothstep(0.18, 0.02, d) * twinkle * smoothstep(0.04, 0.25, y);
               vec3 starTint = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.94, 0.82), fract(rnd * 17.3));
-              skyCol += starTint * star * 1.35 * uNightFactor;
+              skyCol += starTint * star * 1.35 * uStars;
             }
             // Subtle Milky Way nebula band arching across zenith
             float mwBand = exp(-pow((dir.x * 0.72 + dir.z * 0.55 - 0.15) * 3.8, 2.0)) * smoothstep(0.08, 0.45, y);
             float mwDust = fbmClouds(dir.xz * 4.5 + vec2(2.4, -1.7));
-            skyCol += vec3(0.14, 0.18, 0.32) * mwBand * mwDust * 0.75 * uNightFactor;
+            skyCol += vec3(0.14, 0.18, 0.32) * mwBand * mwDust * 0.75 * uStars;
           }
         }
 
         // 3. Multi-layer Volumetric Cumulus & High Cirrus Clouds projected on curved sky dome
         if (y > 0.01 && uCloudCoverage > 0.01) {
-          float planeScale = 1.0 / (y + 0.11);
-          vec2 uvCumulus = dir.xz * planeScale * 0.56 + vec2(uTime * uCloudSpeed, uTime * uCloudSpeed * 0.34);
-          float c1 = fbmClouds(uvCumulus);
-          float cDetail = fbmClouds(uvCumulus * 2.25 - vec2(uTime * uCloudSpeed * 0.55, 2.1));
-          float field = c1 * 0.72 + cDetail * 0.36;
-          float threshLow = 0.68 - uCloudCoverage * 0.38;
-          float threshHigh = threshLow + 0.24;
-          float density = smoothstep(threshLow, threshHigh, field);
-
-          // Sample slightly toward sun for crisp 3D sunlit cloud tops vs cool volumetric undersides!
-          vec2 sunStep = normalize(sunDir.xz + vec2(0.0001)) * 0.11;
-          float cSun = fbmClouds(uvCumulus + sunStep);
-          float lightReceive = clamp(0.56 + (c1 - cSun) * 3.1 + pow(sunDot, 3.0) * 0.42 + smoothstep(0.18, 0.65, y) * 0.14, 0.0, 1.0);
-
-          vec3 cloudBase = mix(uCloudShadowColor, uCloudLitColor, lightReceive);
-          // Warm golden-silver lining near sun direction
-          float silverLining = pow(sunDot, 7.0) * (1.0 - density * 0.48) * dayWeight;
-          cloudBase += uSunColor * silverLining * 0.68;
-
-          // High wispy sunlit cirrus streaks
-          vec2 uvCirrus = dir.xz * planeScale * 1.25 * vec2(1.0, 2.3) + vec2(uTime * uCloudSpeed * 0.5, 4.2);
-          float cirrus = smoothstep(0.50, 0.80, fbmClouds(uvCirrus)) * 0.34 * smoothstep(0.08, 0.42, y);
-
-          // Fade clouds softly into distant horizon haze while keeping rich cumulus right above mountains!
-          float horizonFade = smoothstep(0.01, 0.11, y);
-          float totalCloudAlpha = clamp((density * 0.92 + cirrus) * horizonFade, 0.0, 0.95);
-          // At night clouds become dramatic silver-rimmed nocturnal silhouettes
-          cloudBase = mix(cloudBase, mix(uZenithColor * 1.45, vec3(0.48, 0.58, 0.76), pow(sunDot, 2.0) * 0.35 + 0.25), uNightFactor * 0.82);
-          skyCol = mix(skyCol, cloudBase, totalCloudAlpha);
+          // Azimuth/elevation space keeps the scrolls round in the low band of sky the camera actually sees.
+          float az = atan(dir.x, -dir.z);
+          float drift = uTime * uCloudSpeed * 0.6;
+          float field = mix(cloudField(vec2(az * 2.6 + drift, y * 13.0)), cloudField(vec2((az - 6.28318) * 2.6 + drift, y * 13.0)), smoothstep(2.4, 3.14159, az));
+          float aa = fwidth(field) * 1.2 + 0.004;
+          float t = 0.86 - uCloudCoverage * 0.42;
+          float body = smoothstep(t - aa, t + aa, field);
+          float crest = smoothstep(t + 0.11 - aa, t + 0.11 + aa, field);
+          float horizonFade = smoothstep(0.02, 0.14, y);
+          vec3 cloud = mix(uCloudShadowColor, uCloudLitColor, 0.35 + 0.65 * crest);
+          cloud = mix(cloud, mix(uMidSkyColor, uCloudLitColor, 0.25 + 0.3 * crest), uNightFactor);
+          skyCol = mix(skyCol, cloud, body * horizonFade * 0.92);
         }
 
         gl_FragColor = vec4(skyCol, 1.0);
+        #include <colorspace_fragment>
       }
     `,
     side: THREE.BackSide,
@@ -1558,6 +1545,7 @@ export function createVolumetricCloudSeaShaderMaterial(options?: {
         float alpha = cloud * radialFade * uOpacity;
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,
