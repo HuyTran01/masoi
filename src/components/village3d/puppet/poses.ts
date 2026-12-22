@@ -17,7 +17,7 @@ export const SEAT_POSES: readonly SeatPose[] = [
   // hands on knees
   { left: [-0.45, 0.12], right: [-0.45, -0.12], lean: 0.05, head: [0, 0], cross: [0, 0] },
   // one arm propped out to the side, head cocked
-  { left: [-0.55, 0.1], right: [0.1, 0.75], lean: 0, head: [0, 0.22], cross: [0, 0] },
+  { left: [-0.55, 0.1], right: [0.05, 0.38], lean: 0, head: [0, 0.22], cross: [0, 0] },
   // hands clasped low in front
   { left: [-0.62, 0.52], right: [-0.62, -0.52], lean: -0.04, head: [-0.08, -0.08], cross: [0, 0] },
   // leaning back on both hands

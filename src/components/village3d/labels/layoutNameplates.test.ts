@@ -64,3 +64,11 @@ test('a plate that would cover a neighbour moves under its own stool, without a 
   assert.equal(p.y, 420);
   assert.equal(p.leader, false);
 });
+
+test('a plate stays on its own head rather than float up to dodge a neighbour body', () => {
+  const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
+  const item = { ...a, x: 400, y: 300 };
+  const neighbour = { id: 'other', x: 340, y: 280, w: 40, h: 45 };
+  const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], new Map(), [neighbour]).placed;
+  assert.deepEqual([p.x + p.w / 2, p.y + p.h], [400, 300]);
+});

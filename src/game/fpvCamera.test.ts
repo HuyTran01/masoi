@@ -420,7 +420,7 @@ test('fitCameraToRing keeps the ring between the HUD bars at the art-bible refer
   const fit = (width: number, height: number, radius: number, seats: number) =>
     fitCameraToRing({ width, height, radius, seats, ...ringCameraProfile(width, height) });
   const desktop = fitCameraToRing({ width: 1280, height: 800, radius: 5.65, seats: 8, ...ringCameraProfile(1280, 800), polar: 0.279 });
-  assert.ok(Math.abs(desktop.dist - 11.9) < 0.1 && Math.abs(desktop.lookY - 1.13) < 0.1, `dist ${desktop.dist} lookY ${desktop.lookY}`);
+  assert.ok(Math.abs(desktop.dist - 12.16) < 0.1 && Math.abs(desktop.lookY - 1.15) < 0.1, `dist ${desktop.dist} lookY ${desktop.lookY}`);
   for (const [w, h] of [[1280, 800], [390, 844], [844, 390]]) {
     for (const n of [8, 20]) {
       const radius = computeCampfireCircleRadius(n);

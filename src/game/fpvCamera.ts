@@ -64,13 +64,13 @@ export function computeCampfireCircleRadius(playerCount: number): number {
 }
 
 /**
- * World angle of seat `i` of `n` on the ring (PI/2 = camera side). The ring is turned half a step so no puppet
- * sits dead centre in front of the fire and the side seats do not stack. 10-12 seats measured better (almost)
- * unturned on a short landscape screen; the test beside this file holds the limits for 4-20 seats.
+ * World angle of seat `i` of `n` on the ring (PI/2 = camera side). Turned half a step so no puppet sits dead
+ * centre in front of the fire, then spread out at the two sides, where perspective stacks neighbours.
+ * The test beside this file holds the face / fire occlusion limits for 4-20 seats.
  */
 export function seatAngle(i: number, n: number): number {
-  const turn = n === 10 ? 0.1 : n === 11 || n === 12 ? 0 : 0.5;
-  return Math.PI / 2 + ((i + turn) / Math.max(1, n)) * Math.PI * 2;
+  const t = ((i + 0.5) / Math.max(1, n)) * Math.PI * 2;
+  return Math.PI / 2 + t - 0.15 * Math.sin(2 * t);
 }
 
 export interface ScreenSafeArea {

@@ -122,7 +122,9 @@ export function layoutNameplates(
       return k < 0 ? -1 : offset(k);
     };
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
-    let full = fit(item.w, item.h, offBodies);
+    // Only the two places touching your own puppet (head, stool) are worth dodging a neighbour's body for;
+    // a plate nudged further away reads as someone else's.
+    let full = tries.find((k) => (k === 0 || k === under) && offBodies(box(k, item.w, item.h))) ?? -1;
     if (full < 0) full = fit(item.w, item.h);
     // A focused plate may sit over a face or panel rather than over another plate.
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
