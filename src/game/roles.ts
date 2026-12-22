@@ -375,25 +375,3 @@ const STRIP_LEADING_EMOJI_RE = /^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u;
 export function getRoleBadge(roleId: RoleId, lang: Language): string {
   return ROLE_BADGES[roleId]?.[lang] ?? ROLES[roleId]?.badge ?? roleId;
 }
-
-export function localizeRoleArchetype(tag: string, lang: Language): string {
-  const trimmed = tag.trim();
-  if (!trimmed) return tag;
-  if (trimmed in ROLE_BADGES) {
-    return ROLE_BADGES[trimmed as RoleId][lang];
-  }
-  const strippedInput = trimmed.replace(STRIP_LEADING_EMOJI_RE, '');
-  const hasLeadingEmoji = strippedInput !== trimmed;
-  for (const badges of Object.values(ROLE_BADGES)) {
-    for (const candidate of Object.values(badges)) {
-      if (
-        trimmed === candidate ||
-        strippedInput === candidate.replace(STRIP_LEADING_EMOJI_RE, '')
-      ) {
-        const target = badges[lang];
-        return hasLeadingEmoji ? target : target.replace(STRIP_LEADING_EMOJI_RE, '');
-      }
-    }
-  }
-  return tag;
-}

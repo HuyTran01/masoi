@@ -381,11 +381,12 @@ export class GMRoomManager {
       : existing.matchId;
 
     let nextSeats: GMPlayerSeat[];
-    if (Array.isArray(payload.seats) && payload.seats.length > 0) {
+    const incomingSeats = (Array.isArray(payload.seats) ? payload.seats : []).filter((s) => s && typeof s === 'object');
+    if (incomingSeats.length > 0) {
       const existingById = new Map<string, GMPlayerSeat>(
         (existing?.seats || []).map((s) => [s.id, s])
       );
-      nextSeats = payload.seats.slice(0, 20).map((incoming, idx) => {
+      nextSeats = incomingSeats.slice(0, 20).map((incoming, idx) => {
         const seatId = String(incoming.id || `p_${idx + 1}`).slice(0, 48);
         const prev = existingById.get(seatId);
 
@@ -735,15 +736,6 @@ export class GMRoomManager {
     const room = this.rooms.get(code);
     if (!room) return null;
     return this.buildPlayerView(room, userId);
-  }
-
-  getClaimedUserIds(rawCode: string): string[] {
-    const code = normalizeRoomCode(rawCode);
-    const room = this.rooms.get(code);
-    if (!room) return [];
-    return room.seats
-      .map((s) => s.claimedByUserId)
-      .filter((id): id is string => Boolean(id));
   }
 
   private buildPlayerView(room: GMRoomHostState, userId: string): GMRoomPlayerView {

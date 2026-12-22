@@ -4,6 +4,7 @@ import {
   buildBaseView,
   buildPublicFacts,
   packFor,
+  hideNewWolves,
   type PublicFacts,
   toGhostTalk,
   toViewChat,
@@ -94,6 +95,9 @@ export interface SoloViewInput {
  * Exported helpers serialize/restore this map with the Solo resume snapshot so F5 does not leak the pack 1 day early.
  */
 export const cursedWolfSince = new Map<string, number>();
+
+/** Solo's players as scripted bots may see them in `round` (see hideNewWolves). */
+export const botEyes = (players: Player[], round: number): Player[] => hideNewWolves(players, serializeCursedWolfSince(), round);
 
 export const serializeCursedWolfSince = (): Record<string, number> => Object.fromEntries(cursedWolfSince);
 

@@ -841,7 +841,7 @@ test('[SmartAI beginner] generateHumanChatResponses answers a rules question wit
   assert.ok(who.some((r) => /#\d/.test(r.text)), who.map((r) => r.text).join(' | '));
 });
 
-test('[AI Fixer] seer private knowledge: villagers need a public accusation, traitor not exempt', () => {
+test('[AI Fixer] seer private knowledge: villagers need a public Seer claim, traitor not exempt', () => {
   const players = makeRoster([
     ['u1', 'Bạn', 'villager'],
     ['se', 'Seer', 'seer'],
@@ -856,7 +856,7 @@ test('[AI Fixer] seer private knowledge: villagers need a public accusation, tra
   }
   let forced = 0;
   let traitorOnWolf = 0;
-  const pub = { suspectsByVoter: { se: ['w1'] }, alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
+  const pub = { suspectsByVoter: { se: ['w1'] }, seerClaimSuspects: ['w1'], alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
   for (let i = 0; i < 300; i++) {
     const hit = (sig: never, id: string) => computeSmartBotDayVotes(players, ['w1'], null, sig).find((x) => x.voterId === id)!.targetId === 'w1';
     if (hit(pub, 'v1')) forced++;

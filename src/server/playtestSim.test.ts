@@ -384,7 +384,7 @@ async function runFullOnlineMatch(options: {
     let grieferProbedOnce = false;
     let deadGrieferProbedOnce = false;
 
-    for (let guard = 0; guard < 220; guard++) {
+    for (let guard = 0; guard < 600; guard++) {
       const host = getCurrentHost(clients);
       assert.ok(host, `Room ${roomCode} must always have an active human host`);
       view = host.view || view;
@@ -539,7 +539,9 @@ async function runFullOnlineMatch(options: {
           );
           if (deadClient) {
             deadGrieferProbedOnce = true;
-            const beforeBlocked = deadClient.blockedIllegals;
+            // the dead client may also be the spammer, whose refusals come back as RATE_LIMITED
+            const refusals = () => deadClient.blockedIllegals + deadClient.rateLimitHits;
+            const beforeBlocked = refusals();
             const aliveTarget = deadClient.view!.players.find((p) => p.isAlive);
             deadClient.send({
               type: 'room:chat',
@@ -566,9 +568,9 @@ async function runFullOnlineMatch(options: {
               });
             }
             // Poll instead of a fixed 50ms so a busy CI box does not flake.
-            for (let i = 0; i < 40 && deadClient.blockedIllegals < beforeBlocked + 2; i++) await delay(50);
+            for (let i = 0; i < 40 && refusals() < beforeBlocked + 2; i++) await delay(50);
             assert.ok(
-              deadClient.blockedIllegals >= beforeBlocked + 2,
+              refusals() >= beforeBlocked + 2,
               'Dead player main chat & prop throw must both be rejected by server'
             );
           }
@@ -607,9 +609,14 @@ async function runFullOnlineMatch(options: {
         }
         const curRound = view.round;
         const m = server.roomManager.getMatchState(roomCode);
+        // Forcing the deadline while votes are still in flight would be undone by the next one.
+        for (let i = 0; i < 50 && m?.phase === 'day_voting' && m.dayVotes.filter((v) => v.targetId).length < livingConnectedCount; i++) {
+          await delay(20);
+        }
         if (m && m.phase === 'day_voting') {
           // An all-human table closes right after the last vote; with bots the vote waits for their slots and a quiet moment.
-          if (livingConnectedCount > 0 && !m.players.some((p) => p.isBot && p.isAlive)) {
+          // (someone who just dropped holds the early close for a short grace, so only assert with everyone here)
+          if (livingConnectedCount === living.length && !m.players.some((p) => p.isBot && p.isAlive)) {
             for (let i = 0; i < 20 && m.phase === 'day_voting' && m.phaseEndsAt > Date.now() + 1600; i++) {
               await delay(20);
             }
@@ -667,6 +674,10 @@ async function runFullOnlineMatch(options: {
 }
 
 test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch), 8p (+host transfer), 12p, 20p & GM 8p', async (t) => {
+  // Fixed deal and role draws: a random table can drag on for dozens of rounds.
+  const realRandom = Math.random;
+  let seed = 20261222;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const server = await createRealtimeAppServer({
     port: 0,
     host: '127.0.0.1',
@@ -851,6 +862,7 @@ test('[Wave 5 Tier A] Autonomous multi-persona WS simulation across 6p (+rematch
       `[Wave 5 Playtest Summary] ${summaryLines.join(' | ')} | framesChecked=${totalFrames} reconnects=${totalReconnects} rateLimits=${totalRateLimits} blockedIllegals=${totalBlockedIllegals} | GM 8p + Rematch PASS`
     );
   } finally {
+    Math.random = realRandom;
     await server.close();
   }
 });

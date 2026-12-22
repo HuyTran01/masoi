@@ -2022,27 +2022,23 @@ export function generateGallowsDefenseBeat(
       vi: `Bình tĩnh đã! Tôi là ${roleLabel} đang âm thầm giữ mạng cho làng — mất tôi đêm nay bầy Sói sẽ làm loạn mất!`,
       en: `Hold on! I’m the ${roleLabel} keeping this village alive — losing me tonight hands the game to the Wolves!`,
     });
-  } else if (isBitingWolf(leader.roleId) || leader.roleId === 'traitor') {
-    const counter =
-      accuser ||
-      alive.find(
-        (p) => p.id !== leader.id && !isBitingWolf(p.roleId)
-      );
+  } else {
+    // One pool for wolves and villagers alike: role-specific wording would give the role away.
+    const counter = accuser || alive.find((p) => p.id !== leader.id && p.id !== leader.loverId);
     const blame = counter
       ? tr(lang, {
-        vi: `${counter.name} mới là kẻ vội vàng đẩy phiếu đáng nghi nhất`,
-        en: `${counter.name} is rushing this vote way too eagerly`,
-      })
+          vi: `${counter.name} mới là kẻ vội vàng đẩy phiếu đáng nghi nhất`,
+          en: `${counter.name} is rushing this vote way too eagerly`,
+        })
       : tr(lang, {
-        vi: 'Đàn Sói đang lợi dụng để đẩy một Dân Làng',
-        en: 'The real Wolves are steering this mislynch',
-      });
-    text = tr(lang, {
-      vi: `Cả làng đang bị dắt mũi rồi! ${blame} — xin hãy suy nghĩ lại trước khi hết giờ!`,
-      en: `You’re all being played! ${blame} — reconsider before time runs out!`,
-    });
-  } else {
+          vi: 'Đàn Sói đang lợi dụng để đẩy một Dân Làng',
+          en: 'The real Wolves are steering this mislynch',
+        });
     text = tr(lang, pickFrom([
+      {
+        vi: `Cả làng đang bị dắt mũi rồi! ${blame} — xin hãy suy nghĩ lại trước khi hết giờ!`,
+        en: `You’re all being played! ${blame} — reconsider before time runs out!`,
+      },
       {
         vi: `Tôi chỉ là Dân Làng vô tội! Hãy nhìn kỹ ai đang hùa theo đẩy phiếu cho tôi${accuser ? ` — ${accuser.name}, bạn giải thích đi!` : '!'}`,
         en: `I’m an innocent Villager! Watch closely who piled onto this wagon${accuser ? ` — ${accuser.name}, why the rush?` : '!'}`,
@@ -2469,24 +2465,22 @@ export function generateHumanChatResponses(
         aliveBots.find(
           (b) =>
             !used.has(b.id) &&
-            (isBitingWolf(b.roleId) ||
-              brain.personas[b.id] === 'detective' ||
+            (brain.personas[b.id] === 'detective' ||
               brain.personas[b.id] === 'manipulator')
         ) || aliveBots[0];
       if (challenger) {
         const roleLabel = ROLES[claimedRole].name[lang] || ROLES[claimedRole].name.en;
-        const isWolfChallenger = isBitingWolf(challenger.roleId);
         pushReply(
           challenger,
           claimedRole === 'seer'
             ? [
                 tr(lang, {
-                  vi: isWolfChallenger
-                    ? `Bạn nhận ${roleLabel} vội quá đấy — có gì đảm bảo bạn không phải Sói đóng kịch để dẫn phiếu?`
-                    : `Bạn nhận ${roleLabel} à? Vậy đêm qua bạn soi ai và có manh mối cụ thể nào để cả làng kiểm chứng không?`,
-                  en: isWolfChallenger
-                    ? `That ${roleLabel} claim came out fast — how do we know you aren’t a Wolf steering the vote?`
-                    : `Claiming ${roleLabel}? Name who you inspected and why we should trust your claim!`,
+                  vi: `Bạn nhận ${roleLabel} à? Vậy đêm qua bạn soi ai và có manh mối cụ thể nào để cả làng kiểm chứng không?`,
+                  en: `Claiming ${roleLabel}? Name who you inspected and why we should trust your claim!`,
+                }),
+                tr(lang, {
+                  vi: `Bạn nhận ${roleLabel} vội quá đấy — có gì đảm bảo bạn không phải Sói đóng kịch để dẫn phiếu?`,
+                  en: `That ${roleLabel} claim came out fast — how do we know you aren’t a Wolf steering the vote?`,
                 }),
               ]
             : [
@@ -2717,27 +2711,16 @@ export function generateHumanChatResponses(
             en: 'Feel free to pile votes on me — I’m tired of defending myself anyway!',
           }),
         ];
-      } else if (isBitingWolf(primaryMentioned.roleId)) {
-        const claimsSeer = brain.publicClaims.some(
-          (c) => c.speakerId === primaryMentioned.id && c.claimedRole === 'seer'
-        );
-        candidates = claimsSeer
-          ? [
+      } else if (
+        isBitingWolf(primaryMentioned.roleId) &&
+        brain.publicClaims.some((c) => c.speakerId === primaryMentioned.id && c.claimedRole === 'seer')
+      ) {
+        candidates = [
               tr(lang, {
                 vi: 'Tôi là Tiên Tri, soi được gì tôi đã báo cả làng rồi! Đổ tội cho tôi lúc này chỉ có lợi cho Sói thôi!',
                 en: 'I’m the Seer and I already shared my results! Pushing on me now only helps the Wolves!',
               }),
-            ]
-          : [
-              tr(lang, {
-                vi: 'Nghi vô cớ thế bạn? Tôi chỉ là Dân Làng thôi — bạn vội đổ tội cho tôi như vậy có khi mới đáng nghi đấy!',
-                en: 'Baseless accusation! I’m a regular Villager — pushing on me this fast makes you look pretty sus yourself!',
-              }),
-              tr(lang, {
-                vi: 'Tôi là Dân Làng đàng hoàng! Bạn có bằng chứng gì không hay chỉ đang đẩy phiếu cho nhanh?',
-                en: 'I’m just a Villager! Got any evidence, or are you only rushing the vote?',
-              }),
-            ];
+        ];
       } else if (primaryMentioned.roleId === 'seer') {
         candidates = [
           tr(lang, {
@@ -2750,7 +2733,16 @@ export function generateHumanChatResponses(
           }),
         ];
       } else {
+        // Shared by wolves and every other role: the wording must not tell them apart.
         candidates = [
+              tr(lang, {
+                vi: 'Nghi vô cớ thế bạn? Tôi chỉ là Dân Làng thôi — bạn vội đổ tội cho tôi như vậy có khi mới đáng nghi đấy!',
+                en: 'Baseless accusation! I’m a regular Villager — pushing on me this fast makes you look pretty sus yourself!',
+              }),
+              tr(lang, {
+                vi: 'Tôi là Dân Làng đàng hoàng! Bạn có bằng chứng gì không hay chỉ đang đẩy phiếu cho nhanh?',
+                en: 'I’m just a Villager! Got any evidence, or are you only rushing the vote?',
+              }),
           tr(lang, {
             vi: 'Khoan đã! Bạn dựa vào bằng chứng nào mà nghi tôi là Sói? Tôi phe Dân đàng hoàng, đừng để Sói thật cười thầm!',
             en: 'Wait a second! What evidence do you have against me? I’m town — don’t let the real Wolves hide behind this!',

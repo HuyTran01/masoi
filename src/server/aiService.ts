@@ -100,6 +100,8 @@ export function applyAiSettingsPatch(prev: AiSettings, patch: Record<string, unk
   if (patch.dailyLimit !== undefined) next.dailyLimit = intIn(patch.dailyLimit, 0, 100000, prev.dailyLimit);
   if (patch.perMatchLimit !== undefined) next.perMatchLimit = intIn(patch.perMatchLimit, 0, 10000, prev.perMatchLimit);
   if (!next.model) next.model = next.provider === 'workers_ai' ? DEFAULT_WORKERS_AI_MODEL : '';
+  // The saved key only ever goes to the address it was saved with.
+  if (prev.apiKey && next.baseUrl !== prev.baseUrl && typeof patch.apiKey !== 'string') return 'apiKeyRequired';
   // A stored URL is always checked, even when Workers AI is selected (it would silently come back on switching provider).
   if ((next.provider === 'openai' || next.baseUrl) && !isSafeBaseUrl(next.baseUrl)) return 'baseUrl';
   if (next.provider === 'openai' && !next.model) return 'model';
@@ -175,7 +177,7 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
         u.tokIn += tokens.in;
         u.tokOut += tokens.out;
         scheduleFlush();
-      });
+      }).catch(() => undefined); // counters are best effort
     },
     reportCall(e: AiCallLog): void {
       void getUsage().then((u) => {
@@ -184,7 +186,7 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
         else u.fail = (u.fail ?? 0) + 1;
         u.log = [...(u.log ?? []), e].slice(-LOG_MAX);
         scheduleFlush();
-      });
+      }).catch(() => undefined);
     },
     reportError(msg: string): void {
       void (async () => {

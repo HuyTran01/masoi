@@ -90,7 +90,6 @@ export interface SocialOverviewPayload {
   friends: FriendWithPresence[];
   incomingRequests: FriendRequestRecord[];
   outgoingRequests: FriendRequestRecord[];
-  onlinePlayers?: PresenceRecord[];
   onlineFriendCount: number;
   totalOnlineCount: number;
 }
@@ -689,7 +688,6 @@ export async function getSocialOverview(
     friends,
     incomingRequests: incomingRequests.map(toPublicFriendRequest),
     outgoingRequests: outgoingRequests.map(toPublicFriendRequest),
-    onlinePlayers,
     onlineFriendCount,
     totalOnlineCount: onlinePlayers.length,
   };
@@ -809,16 +807,6 @@ export async function searchSocialPlayers(
   return candidates.slice(0, cappedLimit).map((c) =>
     c.roomCode && c.relation !== 'friend' && !publicRoomCodes.has(c.roomCode) ? { ...c, roomCode: undefined } : c
   );
-}
-
-export async function getFriendUserIds(store: StateStore, userId: string): Promise<string[]> {
-  const friendships = await socialOf(store).friendsOf(userId);
-  const ids: string[] = [];
-  for (const f of friendships) {
-    if (!f.userIds.includes(userId)) continue;
-    ids.push(f.userIds[0] === userId ? f.userIds[1] : f.userIds[0]);
-  }
-  return ids;
 }
 
 export function buildMatchHistoryEntry(
