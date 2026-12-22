@@ -133,6 +133,14 @@ export const AvatarPreview3D: React.FC<AvatarPreview3DProps> = ({
   const rotRef = useRef({ yaw: 0, pitch: 0, dragging: false, interacted: false, lastX: 0, lastY: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [useFallback2D, setUseFallback2D] = useState(false);
+  // A new hat spins the puppet one full turn.
+  const spinRef = useRef(-Infinity);
+  const shownHatRef = useRef(hat);
+  useEffect(() => {
+    if (shownHatRef.current === hat) return;
+    shownHatRef.current = hat;
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) spinRef.current = performance.now();
+  }, [hat]);
 
   hatRef.current = hat;
   cloakRef.current = cloakColor;
@@ -148,7 +156,8 @@ export const AvatarPreview3D: React.FC<AvatarPreview3DProps> = ({
 
     let renderer: THREE.WebGLRenderer | null = null;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      // preserveDrawingBuffer: a closing Sheet copies the last frame into the copy it slides out.
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     } catch {
       setUseFallback2D(true);
       return;
@@ -170,8 +179,8 @@ export const AvatarPreview3D: React.FC<AvatarPreview3DProps> = ({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 40);
-    camera.position.set(0, 1.6, 5.1); // room for the tallest hat, with floor padding
-    camera.lookAt(0, 1.05, 0);
+    camera.position.set(0, 1.65, 4.4); // as close as the tallest hat allows
+    camera.lookAt(0, 1.12, 0);
 
     const initTheme = BIOME_PREVIEW_THEMES[biomeRef.current] || BIOME_PREVIEW_THEMES.forest;
     const hemiLight = new THREE.HemisphereLight(initTheme.hemiSky, initTheme.hemiGround, 1.35);
@@ -249,6 +258,8 @@ export const AvatarPreview3D: React.FC<AvatarPreview3DProps> = ({
         heroGroup.position.y = Math.sin(t * 2.2) * 0.03;
         rot.yaw = swayY;
       }
+      const p = Math.min(1, (performance.now() - spinRef.current) / 600);
+      if (p < 1) heroGroup.rotation.y += (p * p * (3 - 2 * p)) * Math.PI * 2;
       renderer?.render(scene, camera);
     };
     animate();

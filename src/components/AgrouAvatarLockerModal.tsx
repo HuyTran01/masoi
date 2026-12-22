@@ -5,6 +5,7 @@ import { AGROU_CLOAK_COLORS, AGROU_HATS, AGROU_TITLES, AgrouAvatarConfig } from 
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { sound } from '../utils/sound';
 import { AvatarPreview3D } from './AvatarPreview3D';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Tabs } from './menu/Tabs';
 import { Button } from './ui/Button';
@@ -19,7 +20,14 @@ interface AgrouAvatarLockerModalProps {
   onClose: () => void;
 }
 
-const CELL = 'relative min-h-[72px] min-w-0 rounded-cut border-2 flex flex-col items-center justify-center gap-1 px-1 py-1 text-xs leading-4 font-bold text-center cursor-pointer';
+const YARD = [
+  'radial-gradient(ellipse 60% 45% at 50% 62%, rgb(255 204 122 / .45), transparent 70%)',
+  'repeating-linear-gradient(90deg, transparent 0 38px, rgb(27 21 18 / .18) 38px 40px) bottom / 100% 30% no-repeat',
+  'repeating-linear-gradient(0deg, transparent 0 14px, rgb(27 21 18 / .18) 14px 16px) bottom / 100% 30% no-repeat',
+  'linear-gradient(#26335c 0, #5a4a72 70%, #a9603f 70%, #6e3a2a 100%)',
+].join(', ');
+
+const CELL = 'ui-press relative min-h-[72px] min-w-0 rounded-cut border-2 flex flex-col items-center justify-center gap-1 px-1 py-1 text-xs leading-4 font-bold text-center cursor-pointer';
 const cellClass = (on: boolean) => `${CELL} ${on ? 'border-accent ring-2 ring-accent bg-surface-2' : 'border-edge'}`;
 
 /** Wardrobe: hat, cloak, title. The map is picked in solo setup and in the lobby rules. */
@@ -47,13 +55,15 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
     if (dirty) setConfirming(!confirming);
     else onClose();
   };
-  const tick = <Check className="absolute top-1 right-1 w-4 h-4 text-accent" strokeWidth={3} aria-hidden />;
+  const tick = <Check className="absolute top-0.5 right-0.5 w-4 h-4 rounded-cut bg-accent text-bg" strokeWidth={3} aria-hidden />;
 
   return (
     <Sheet
       title={m.wardrobe}
       closeLabel={m.close}
       onClose={close}
+      motif={<RoleEmblem roleId="villager" />}
+      light
       data-testid="agrou-avatar-locker-modal"
       footer={
         confirming ? (
@@ -85,8 +95,16 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
     >
       <div className="space-y-3 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[112px_1fr] [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:items-start">
         <div className="[@media(max-height:500px)]:sticky [@media(max-height:500px)]:top-0">
-          <div className="relative h-[220px] sm:h-60 [@media(max-height:500px)]:!h-48 rounded-cut border-2 border-edge overflow-hidden">
-            <AvatarPreview3D hat={hat} cloakColor={cloak} mapBiome={config.mapBiome} lang={lang} />
+          {/* The puppet stands large in the village yard: dusk sky, brick courtyard and the temple roof, instead of the preview's dark backdrop */}
+          <div className="relative h-[32dvh] min-h-[220px] sm:h-[min(40dvh,360px)] [@media(max-height:500px)]:!h-48 [@media(max-height:500px)]:!min-h-0 rounded-cut border-2 border-edge overflow-hidden">
+            <div aria-hidden className="absolute inset-0" style={{ background: YARD }} />
+            {/* Same temple silhouette as the village faction seal (art/ink.ts) */}
+            <svg aria-hidden viewBox="7 11 40 38" preserveAspectRatio="xMidYMax meet" className="absolute inset-x-0 bottom-[30%] w-full h-[55%] fill-ink/45">
+              <path d="M7 27C16 25 22 19 27 11C32 19 38 25 47 27L45 31 9 31ZM13 33h6v12h-6ZM24 33h6v12h-6ZM35 33h6v12h-6ZM9 45h36v4H9Z" />
+            </svg>
+            <div className="absolute inset-0 [&>*]:!bg-none [&>*]:!bg-transparent">
+              <AvatarPreview3D hat={hat} cloakColor={cloak} mapBiome={config.mapBiome} lang={lang} />
+            </div>
             <span className="pointer-events-none absolute top-1 left-1 w-8 h-8 grid place-items-center rounded-cut bg-bg/80 text-fg" title={m.drag}>
               <RotateCw className="w-4 h-4" aria-label={m.drag} />
             </span>
@@ -114,8 +132,11 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
             {tab === 'hat' &&
               AGROU_HATS.map((h) => (
                 <button key={h.id} type="button" data-testid={`locker-hat-${h.id}`} aria-pressed={hat === h.id} onClick={pick(() => setHat(h.id))} className={cellClass(hat === h.id)}>
-                  <PlayerPortrait seat={0} avatar={{ hat: h.id, cloakColor: cloak }} size={44} />
-                  {h.label[lang]}
+                  {/* Crop to the hat: every face is the same, the hat is what differs */}
+                  <span aria-hidden className="block h-12 w-[76px] max-w-full overflow-hidden rounded-cut bg-ivory">
+                    <PlayerPortrait seat={0} avatar={{ hat: h.id, cloakColor: cloak }} size={88} className="max-w-none -ml-[6px] -mt-[2px]" />
+                  </span>
+                  <span className="h-8 grid place-items-center">{h.label[lang]}</span>
                   {hat === h.id && tick}
                 </button>
               ))}

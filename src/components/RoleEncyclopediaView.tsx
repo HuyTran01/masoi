@@ -89,7 +89,7 @@ export const RoleEncyclopediaView: React.FC<RoleEncyclopediaViewProps> = ({ lang
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] [@media(max-height:500px)]:grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2 p-0.5">
           {roles.map((role) => (
             <li key={role.id}>
-              <button type="button" onClick={() => setOpenId(role.id)} className="w-full h-full rounded-cut border-2 border-edge overflow-hidden bg-surface-2 text-left cursor-pointer">
+              <button type="button" onClick={() => setOpenId(role.id)} className="ui-press w-full h-full flex flex-col justify-start rounded-cut border-2 border-edge overflow-hidden bg-surface-2 text-left cursor-pointer">
                 <RoleArt role={role.id} className="block w-full h-auto" />
                 <span className="flex items-center gap-1.5 px-1.5 py-1">
                   <FactionSeal faction={role.faction} size={20} label={factionName[role.faction]} />

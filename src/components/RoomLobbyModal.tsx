@@ -222,6 +222,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
+  const [armedSeat, setArmedSeat] = useState<string | null>(null);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
   // "Invited" lasts 30s, or until that friend has been in the room and left.
   const inviteTimersRef = useRef(new Map<string, number>());
@@ -1028,11 +1029,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   const seatsBlock = (
     <div className="space-y-2">
-      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-2 text-body font-bold">
+      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-1.5 text-body font-bold">
         <span>{m.seated(participants.length, effectiveSize)}</span>
+        <span aria-hidden>·</span>
         <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
           {t.humanCountBadge(humanCount)}
         </span>
+        {botCount > 0 && <span aria-hidden>·</span>}
         {botCount > 0 && (
           <span data-testid="lobby-bot-count" className="text-caption font-normal text-fg-muted">
             {t.botCountBadge(botCount)}
@@ -1052,22 +1055,29 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         )}
       </div>
 
-      <ul data-testid="lobby-seats-grid" className="grid grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2">
+      {/* Small rooms get three wide seats a row on phones, so the seats fill the sheet */}
+      <ul data-testid="lobby-seats-grid" className={`grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
         {Array.from({ length: effectiveSize }).map((_, i) => {
           const peer = participants[i];
           const isSelf = peer?.id === currentUser.id;
+          const canKick = Boolean(peer && isHost && !peer.isHost);
+          const armed = canKick && armedSeat === peer!.id;
           return (
             <li
               key={peer ? peer.id : `empty_${i}`}
               data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
-              className={`relative min-h-[96px] [@media(max-height:500px)]:min-h-[78px] min-w-0 rounded-cut flex flex-col items-center justify-start gap-0.5 px-1 pt-2 pb-1 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0 ${
+              className={`relative min-h-[124px] sm:min-h-[116px] [@media(max-height:500px)]:!min-h-[78px] min-w-0 rounded-cut flex flex-col items-center justify-center gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0 ${
                 peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
               }`}
             >
               {peer ? (
                 <>
-                  <PlayerPortrait seat={i} avatar={isSelf ? avatarConfig : undefined} size={44} className="shrink-0 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
-                  <span className="w-full text-center line-clamp-2 break-words text-xs leading-4 font-bold" title={peer.name}>
+                  {/* Tapping a seat is what brings out its remove button */}
+                  {canKick && (
+                    <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
+                  )}
+                  <PlayerPortrait seat={i} avatar={isSelf ? avatarConfig : undefined} size={64} className="pointer-events-none shrink-0 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
+                  <span className="pointer-events-none relative w-full text-center line-clamp-2 break-words text-xs leading-4 font-bold" title={peer.name}>
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '')}
                   </span>
                   {peer.isHost ? (
@@ -1080,9 +1090,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     </span>
                   ) : null}
                   {!peer.isBot && !isSelf && renderQuickFriend && (
-                    <span className="absolute top-1 left-1">{renderQuickFriend(peer.id)}</span>
+                    <span className="absolute top-1 left-1 z-10">{renderQuickFriend(peer.id)}</span>
                   )}
-                  {isHost && !peer.isHost && (
+                  {armed && (
                     <button
                       type="button"
                       onClick={() => handleKickParticipant(peer.id)}
@@ -1270,7 +1280,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget && !isStarting) handleCloseModal();
       }}
-      className="fixed inset-0 z-50 flex bg-bg/50 pointer-events-auto"
+      className="fixed inset-0 z-50 flex bg-bg/50 sm:bg-bg/[.17] pointer-events-auto"
       data-testid="room-lobby-modal"
     >
       <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden">
@@ -1281,7 +1291,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </IconButton>
           <h3 className="flex-1 min-w-0 line-clamp-2 break-words font-title text-name max-sm:text-lead text-accent">{title}</h3>
           {isInJoinedOnlineRoom && !isJoinTab && (
-            <Button variant="danger" data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
+            <Button data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
               <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
               {t.lbLeaveRoom}
             </Button>

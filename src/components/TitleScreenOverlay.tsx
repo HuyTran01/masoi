@@ -34,6 +34,7 @@ import { BIOME_DESCRIPTIONS, BiomeThumbSvg } from './BiomeThumbSvg';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Logo } from './art';
 import { Button, IconButton } from './ui/Button';
+import { FactionSeal } from './art/FactionSeal';
 import { Sheet } from './ui/Sheet';
 
 export type GraphicsQuality = 'auto' | 'low' | 'high';
@@ -298,7 +299,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="title-corner flex items-center gap-2">
             <IconButton label={isMuted ? m.soundOn : m.soundOff} aria-pressed={isMuted} onClick={onToggleMute} className="pointer-events-auto">
               {isMuted ? <VolumeX className="w-6 h-6" strokeWidth={2.5} aria-hidden /> : <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />}
             </IconButton>
@@ -323,7 +324,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           </div>
         </div>
 
-        <h1 className="self-center sm:self-start mt-2 sm:mt-10 sm:ml-6 w-[260px] max-w-[89vw] sm:w-[420px] [@media(max-height:500px)]:!mt-2 [@media(max-height:500px)]:!-ml-1 [@media(max-height:500px)]:!w-[250px] [@media(max-height:320px)]:hidden">
+        <h1 className="title-logo self-center sm:self-start mt-2 sm:mt-10 sm:ml-6 w-[260px] max-w-[89vw] sm:w-[420px] [@media(max-height:500px)]:!mt-2 [@media(max-height:500px)]:!-ml-1 [@media(max-height:500px)]:!w-[250px] [@media(max-height:320px)]:hidden">
           <Logo className="block w-full h-auto" />
         </h1>
 
@@ -413,6 +414,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
         <Sheet
           modal={false}
           title={m.soloSettings}
+          motif={<FactionSeal faction="villager" />}
           closeLabel={m.close}
           onClose={() => setSettingsOpen(false)}
           data-testid="title-match-settings-panel"
