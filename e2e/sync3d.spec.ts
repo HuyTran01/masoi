@@ -112,7 +112,9 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     expect(dpadBox!.y + dpadBox!.height).toBeLessThanOrEqual(dockBox!.y + 4);
     const upBtn = guest.getByTestId('dpad-up-btn');
     const upCenter = (await upBtn.boundingBox())!;
-    await guest.mouse.move(upCenter.x + upCenter.width / 2, upCenter.y + upCenter.height / 2);
+    // Drag to the lower edge of the stick (walk back): pushing forward again can be a no-op, the W walk above may
+    // already have run the guest into the campfire.
+    await guest.mouse.move(upCenter.x + upCenter.width / 2, upCenter.y + upCenter.height / 2 + 70);
     await guest.mouse.down();
     await guest.waitForTimeout(1100);
     await guest.mouse.up();
