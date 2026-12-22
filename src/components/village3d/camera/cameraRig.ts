@@ -1,3 +1,4 @@
+import { FLIGHT, VERDICT_HOLD_MS } from '../deathTimeline';
 import { frameWinners, freeArea, resultFocus } from './victory';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
@@ -54,6 +55,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     let fpvHeadRoll = 0;
     sheet = null;
 
+    verdictShift = null;
     if (activeDeathCinematic) {
       fpvRigGroup.visible = false;
       st.aimedPlayerId = null;
@@ -64,17 +66,31 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       const vHome = vSeat.homePos;
       const inward = new THREE.Vector3(-vHome.x, 0, -vHome.z).normalize();
       const sideVec = new THREE.Vector3(-inward.z, 0, inward.x);
-      const orbitShift = Math.sin(st.deathCinematicElapsed * 0.65) * 0.85;
-      _targetCamPos.set(
-        vHome.x + inward.x * 3.8 + sideVec.x * (1.8 + orbitShift),
-        vHome.y + 2.05,
-        vHome.z + inward.z * 3.8 + sideVec.z * (1.8 + orbitShift)
-      );
-      _targetLookAt.set(
-        vHome.x + inward.x * 0.7,
-        vHome.y + 1.25,
-        vHome.z + inward.z * 0.7
-      );
+      if (activeDeathCinematic.causeType === 'werewolf' && activeDeathCinematic.revealKiller) {
+        // Three-quarter view of the wolf's face: beside the victim, a little outside the ring, both whole in frame.
+        const { innerWidth: w, innerHeight: h } = window;
+        const half = Math.tan(THREE.MathUtils.degToRad(framing.fov / 2));
+        const [top, bottom] = filmBands();
+        const free = Math.max(0.4, 1 - (top + bottom) / h);
+        const dist = Math.max(3.6, 3.1 / (2 * half * free), 3.6 / (2 * half * (w / h)));
+        _targetLookAt.set(vHome.x + inward.x * 0.75, vHome.y + 1.05, vHome.z + inward.z * 0.75);
+        const off = sideVec.clone().multiplyScalar(0.72).addScaledVector(inward, -0.62).normalize();
+        _targetCamPos.copy(_targetLookAt).addScaledVector(off, dist);
+        _targetCamPos.y += 0.35 + Math.sin(st.deathCinematicElapsed * 0.65) * 0.08;
+        verdictShift = (bottom - top) / 2;
+      } else {
+        const orbitShift = Math.sin(st.deathCinematicElapsed * 0.65) * 0.85;
+        _targetCamPos.set(
+          vHome.x + inward.x * 3.8 + sideVec.x * (1.8 + orbitShift),
+          vHome.y + 2.05,
+          vHome.z + inward.z * 3.8 + sideVec.z * (1.8 + orbitShift)
+        );
+        _targetLookAt.set(
+          vHome.x + inward.x * 0.7,
+          vHome.y + 1.25,
+          vHome.z + inward.z * 0.7
+        );
+      }
     } else if (isNightBlindfolded) {
       // Pitch-dark sleeping perspective gazing quietly into the lone glowing campfire embers
       fpvRigGroup.visible = false;
@@ -487,23 +503,66 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.onRoamingStateChange?.(st.isUserRoaming);
     }
 
+    if (st.verdictIds?.length && !activeDeathCinematic && !st.gameWinner && !reducedMotion) {
+      // A public death: move in on that seat, framed in what the dusk poster leaves free (it is laid out, unseen).
+      const spots = activePlayers.flatMap((p, i) => (st.verdictIds!.includes(p.id) ? [seats[i].homePos] : []));
+      if (spots.length) {
+        fpvRigGroup.visible = false;
+        const { innerWidth: w, innerHeight: h } = window;
+        const poster = document.querySelector<HTMLElement>('[data-testid="gm-announcement-overlay"] > .ui-panel')?.offsetHeight ?? 0;
+        const freeH = Math.max(90, h - poster - 16);
+        const centre = spots.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(spots.length);
+        const spread = Math.max(...spots.map((p) => p.distanceTo(centre)));
+        const half = Math.tan(THREE.MathUtils.degToRad(framing.fov / 2));
+        const need = Math.max(2.6 / (2 * half * 0.8 * (freeH / h)), (2.2 + spread * 2) / (2 * half * (w / h) * 0.8));
+        const from = _targetCamPos.clone().sub(centre);
+        const base = from.length();
+        from.normalize();
+        from.y = Math.max(from.y, 0.4);
+        _targetLookAt.copy(centre).setY(centre.y + 0.95);
+        _targetCamPos.copy(_targetLookAt).addScaledVector(from.normalize(), THREE.MathUtils.clamp(need, 4, Math.max(4, base)));
+        verdictShift = (h - freeH) / 2;
+      }
+    }
+
     return fpvHeadRoll;
   };
+  let verdictShift: number | null = null; // view offset that lifts a staged death clear of the poster or film bands
 
-  // Leaving the title: a 900ms flight into the campfire ring instead of a cut.
+  /** Heights of the two ink bands over the death film. */
+  const filmBands = (): [number, number] => {
+    const film = document.querySelector('[data-testid="night-death-cinematic-overlay"]');
+    return [film?.firstElementChild?.clientHeight ?? 0, film?.lastElementChild?.clientHeight ?? 0];
+  };
+
+  // Timed camera moves (wall clock, so a slow first frame cannot leave them behind): the flight from the title into
+  // the ring, and the push towards a public death.
   let wasTitle = false;
-  let flight: { t: number; pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  let wasStaged = false;
+  let wasFilm = false;
+  let flight: { start: number; ms: number; pos: THREE.Vector3; look: THREE.Vector3; arrive?: boolean } | null = null;
+  const fly = (ms: number, arrive?: boolean) => {
+    flight = { start: performance.now(), ms, pos: camera.position.clone(), look: _currentLookAt.clone(), arrive };
+  };
 
-  const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion }: Frame, fpvHeadRoll: number) => {
-    if (wasTitle && !st.isTitleScreen && !reducedMotion) flight = { t: 0, pos: camera.position.clone(), look: _currentLookAt.clone() };
+  const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion, activeDeathCinematic }: Frame, fpvHeadRoll: number) => {
+    if (wasTitle && !st.isTitleScreen && !reducedMotion) fly(FLIGHT.ms, true);
     wasTitle = st.isTitleScreen;
+    const staged = verdictShift !== null && !activeDeathCinematic;
+    if (activeDeathCinematic && !wasFilm) st.snapCameraImmediate = true; // framed from its first frame
+    wasFilm = Boolean(activeDeathCinematic);
+    if (staged && !wasStaged) fly(VERDICT_HOLD_MS);
+    wasStaged = staged;
     if (flight) {
       st.snapCameraImmediate = false;
-      flight.t = Math.min(1, flight.t + dt / 0.9);
-      const k = flight.t * flight.t * (3 - 2 * flight.t);
+      const t = Math.min(1, (performance.now() - flight.start) / flight.ms);
+      const k = t * t * (3 - 2 * t);
       camera.position.lerpVectors(flight.pos, _targetCamPos, k);
       _currentLookAt.lerpVectors(flight.look, _targetLookAt, k);
-      if (flight.t === 1) flight = null;
+      if (t === 1) {
+        if (flight.arrive) window.dispatchEvent(new Event('village:arrived')); // the role card may come now
+        flight = null;
+      }
     } else if (st.snapCameraImmediate) {
       st.snapCameraImmediate = false;
       camera.position.copy(_targetCamPos);
@@ -526,7 +585,11 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     }
     panAboveSheet(st.isUiOverlayOpen, dt);
     panBesideLobby(st.isTitleScreen, reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
-    panToResult(Boolean(st.gameWinner) || (st.isTitleScreen && sheet !== null), reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
+    if (verdictShift !== null) {
+      result = { pos: _targetCamPos, look: _targetLookAt, offX: 0, offY: verdictShift };
+      resultKey = '';
+    }
+    panToResult(Boolean(st.gameWinner) || (st.isTitleScreen && sheet !== null) || verdictShift !== null, reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
   };
 
   // Wide screens: the waiting-room panel covers the left side, so slide the ring into what is left of the view.

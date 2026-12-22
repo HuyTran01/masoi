@@ -21,6 +21,8 @@ interface GMAnnouncementModalProps {
   myName?: string;
   /** The match is decided: the button leads to the result screen. */
   isMatchOver?: boolean;
+  /** A public death is still playing behind: the poster is laid out but unseen and untouchable. */
+  held?: boolean;
   onReplayVoice: () => void;
   onContinue: () => void;
 }
@@ -62,6 +64,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   players = [],
   myName,
   isMatchOver = false,
+  held = false,
   onReplayVoice,
   onContinue,
 }) => {
@@ -82,7 +85,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   // Folds away by itself unless the reader is on it, the narrator is still talking, or there is a private message.
   const busy = useRef({ hover: false, focus: false });
   const panelRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(true, panelRef);
+  useFocusTrap(!held, panelRef);
   // Leaves as it came (art bible 5.4: in 260 ms, out 180 ms); a second tap jumps to the end.
   const leaving = useRef(false);
   const leave = () => {
@@ -101,7 +104,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   onContinueRef.current = leave;
   const keepOpen = Boolean(announcement.privateNotice);
   useEffect(() => {
-    if (keepOpen) return;
+    if (keepOpen || held) return;
     let idle = 0;
     const id = setInterval(() => {
       const speaking = typeof window.speechSynthesis !== 'undefined' && window.speechSynthesis.speaking;
@@ -112,7 +115,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       }
     }, 500);
     return () => clearInterval(id);
-  }, [announcement.id, keepOpen]);
+  }, [announcement.id, keepOpen, held]);
 
   const portrait = (v: { id: string; seatNumber: number }, size: number) => (
     <PlayerPortrait seat={v.seatNumber - 1} avatar={players.find((p) => p.id === v.id)} alive={false} size={size} className="shrink-0 rounded-cut border-2 border-ink" />
@@ -134,7 +137,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
         // Not onFocus: the trap focuses a button by itself.
         onKeyDown={() => (busy.current.focus = true)}
         onBlur={() => (busy.current.focus = false)}
-        className={`ui-panel animate-sheet-up flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh]'} [@media(max-height:500px)]:max-h-[82dvh] pb-[env(safe-area-inset-bottom)]`}
+        className={`ui-panel ${held ? 'invisible' : 'animate-sheet-up'} flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh]'} [@media(max-height:500px)]:max-h-[82dvh] pb-[env(safe-area-inset-bottom)]`}
       >
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-2 space-y-2">
           <div className="flex items-center gap-3">

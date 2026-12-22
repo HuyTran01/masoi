@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AgrouEmoteId } from '../../game/agrouMechanics';
 import {
   createSpectralGhostShaderMaterial,
@@ -62,6 +63,8 @@ export interface AgrouSeatVisual {
   shieldRing: THREE.Mesh;
   loverHeart: THREE.Mesh;
   wolfEarsGroup: THREE.Group;
+  eyes: THREE.Mesh[];
+  claws: THREE.Mesh[];
   angerAuraGroup: THREE.Group;
   happyAuraGroup: THREE.Group;
   mayorCrownGroup: THREE.Group;
@@ -309,6 +312,10 @@ export function buildAgrouAdventurerPool(
   const wolfMaskGeo = keep(buildWolfMaskGeometry(level));
   const emptyGeo = keep(new THREE.BufferGeometry());
   const eyeGeo = keep(new THREE.SphereGeometry(0.024, 8, 6));
+  // three curved claws at the end of a sleeve (the killer in the bite film only)
+  const clawGeo = keep(mergeGeometries([-1, 0, 1].map((x) =>
+    new THREE.ConeGeometry(0.022, 0.2, 5).rotateX(Math.PI - 0.5).translate(x * 0.05, -0.69, 0.17)))!);
+  const clawMat = keep(new THREE.MeshBasicMaterial({ color: 0xf5efdc }));
 
   // Shared stool + contact shadow: one draw call each for the whole circle.
   const woodTex = keep(createWoodGrainTexture());
@@ -529,11 +536,19 @@ export function buildAgrouAdventurerPool(
     // Eyes live in the face painting; these two only show when they must glow.
     const eyeLeftMat = keep(new THREE.MeshBasicMaterial({ color: 0x111827, visible: false, toneMapped: false }));
     const eyeRightMat = keep(eyeLeftMat.clone());
+    const eyes: THREE.Mesh[] = [];
     for (const [x, m] of [[-0.085, eyeLeftMat], [0.085, eyeRightMat]] as const) {
       const eye = new THREE.Mesh(eyeGeo, m);
       eye.position.set(x, 0.045, 0.258);
       headGroup.add(eye);
+      eyes.push(eye);
     }
+    const claws = [leftArm, rightArm].map((arm) => {
+      const claw = new THREE.Mesh(clawGeo, clawMat);
+      claw.visible = false;
+      arm.add(claw);
+      return claw;
+    });
 
     // index finger, shown only while pointing
     const pointGlowMesh = new THREE.Mesh(emptyGeo, cloakMat);
@@ -671,7 +686,8 @@ export function buildAgrouAdventurerPool(
     const applyLook = (avatar?: PuppetCosmetics | null) => {
       // A wolf mask (only ever shown to viewers allowed to see it) is worn bare-headed, so no hat pokes through.
       const masked = wolfEarsGroup.visible || ghostWolfEarsGroup.visible;
-      const style = puppetStyle(seatNumber, masked ? { cloakColor: avatar?.cloakColor, hat: 'none' } : avatar);
+      let style = puppetStyle(seatNumber, masked ? { cloakColor: avatar?.cloakColor, hat: 'none' } : avatar);
+      if (masked) style = { ...style, hair: -1 }; // the topknot hid the ears
       const key = puppetKey(style, level);
       if (key === wornKey) return;
       wornKey = key;
@@ -743,6 +759,8 @@ export function buildAgrouAdventurerPool(
       shieldRing,
       loverHeart,
       wolfEarsGroup,
+      eyes,
+      claws,
       angerAuraGroup,
       happyAuraGroup,
       mayorCrownGroup,

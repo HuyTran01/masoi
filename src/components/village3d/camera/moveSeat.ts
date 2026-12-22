@@ -1,3 +1,4 @@
+import { biteWolf } from '../deathTimeline';
 import { POSE_KEEP_MS } from '../../../game/remotePoseSmoothing';
 import * as THREE from 'three';
 import {
@@ -19,6 +20,8 @@ import type { Frame, SeatMotion, SeatRig, SeatSlot } from '../scene/types';
 import { _activeObstacles } from './moveInput';
 
 /** Moves one character this frame: local roaming physics, remote pose sync, cinematic lunge or walk home. */
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
 export function moveSeat(frame: Frame, slot: SeatSlot, { seats, remoteSmoothers, poseSeen }: SeatRig): SeatMotion {
   const { st, dt, simDt, activePlayers, me, activeBiomeKey, isNightBlindfolded, activeDeathCinematic,
     canUserRoamAlive, isSprinting, isAnalogSprint, hasMoveInput, hasKeyMove, stickMag, isCrouching,
@@ -301,8 +304,9 @@ export function moveSeat(frame: Frame, slot: SeatSlot, { seats, remoteSmoothers,
     if (victimSeat) {
       const vHome = victimSeat.homePos;
       const inwardDir = new THREE.Vector3(-vHome.x, 0, -vHome.z).normalize();
+      const wolf = activeDeathCinematic.causeType === 'werewolf' ? biteWolf(st.deathCinematicElapsed, reducedMotion?.matches) : null;
       const lungeT = Math.min(1, st.deathCinematicElapsed / 1.15);
-      const distFromVictim = THREE.MathUtils.lerp(3.6, 1.25, lungeT * lungeT);
+      const distFromVictim = wolf ? wolf.dist : THREE.MathUtils.lerp(3.6, 1.25, lungeT * lungeT);
       const cx = vHome.x + inwardDir.x * distFromVictim;
       const cz = vHome.z + inwardDir.z * distFromVictim;
       cinRenderPos = {
@@ -310,7 +314,7 @@ export function moveSeat(frame: Frame, slot: SeatSlot, { seats, remoteSmoothers,
         y: sampleTerrainHeight(cx, cz, activeBiomeKey),
         z: cz,
       };
-      moveSpeedRatio = lungeT < 0.95 ? 1.35 : 0;
+      moveSpeedRatio = (wolf ? wolf.walking : lungeT < 0.95) ? 1.35 : 0;
       const aimToVictim = Math.atan2(vHome.x - cx, vHome.z - cz);
       seat.bodyGroup.rotation.y = aimToVictim - (-angle - Math.PI / 2);
     }

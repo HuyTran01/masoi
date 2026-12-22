@@ -42,6 +42,8 @@ export interface WerewolfVillage3DProps {
   jumpTriggerSeq?: number;
   ghostVerticalRate?: number;
   allowTitleOrbit?: boolean;
+  /** A dusk poster is open: who it says just died (none if already seen). The scene stays in daylight until it closes. */
+  verdictIds?: readonly string[] | null;
   /** Set on the result screen only: who won, so the camera can find them. */
   gameWinner?: string | null;
   isUiOverlayOpen?: boolean;

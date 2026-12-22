@@ -56,6 +56,7 @@ import { VirtualThumbstick } from './components/VirtualThumbstick';
 import { NightActionConsole } from './components/NightActionConsole';
 import { DayActionBar } from './components/DayActionBar';
 import { GMAnnouncementModal } from './components/GMAnnouncementModal';
+import { FLIGHT, verdictHoldMs } from './components/village3d/deathTimeline';
 const AgrouAvatarLockerModal = React.lazy(() =>
   import('./components/AgrouAvatarLockerModal').then((m) => ({ default: m.AgrouAvatarLockerModal }))
 );
@@ -5905,7 +5906,7 @@ export default function App() {
         }
         if (gmAnnouncement) {
           e.preventDefault();
-          handleDismissGMAnnouncement();
+          if (!verdictHeldRef.current) handleDismissGMAnnouncement();
           return;
         }
         e.preventDefault();
@@ -6008,7 +6009,7 @@ export default function App() {
 
       if (shellState === 'playing' && gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
-        handleDismissGMAnnouncement();
+        if (!verdictHeldRef.current) handleDismissGMAnnouncement();
         return;
       }
 
@@ -6533,9 +6534,42 @@ export default function App() {
     wasTitleRef.current = shellState === 'title';
     if (!left || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     setFlyingIn(true);
-    const id = window.setTimeout(() => setFlyingIn(false), 900);
-    return () => window.clearTimeout(id);
+    let rest = 0;
+    const land = () => (rest = window.setTimeout(() => setFlyingIn(false), FLIGHT.restMs));
+    window.addEventListener('village:arrived', land, { once: true });
+    // no camera (2D) or a stalled one: the card must still come
+    const cap = window.setTimeout(() => setFlyingIn(false), document.querySelector('canvas[data-engine]') ? FLIGHT.capMs : FLIGHT.ms);
+    return () => {
+      window.removeEventListener('village:arrived', land);
+      window.clearTimeout(cap);
+      window.clearTimeout(rest);
+    };
   }, [shellState]);
+
+  // A public death plays before the dusk poster: who it names, if this page saw them alive (a reload or rejoin
+  // must not replay it). `verdictIds` also keeps the night, and its blindfold, waiting behind the poster.
+  const verdict = shellState === 'playing' && gmAnnouncement?.kind === 'dusk' ? gmAnnouncement : null;
+  const seenAliveRef = useRef(new Set<string>());
+  const verdictIds = useMemo(
+    () => (verdict ? verdict.victims.map((v) => v.id).filter((id) => seenAliveRef.current.has(id)) : null),
+    [verdict?.id]
+  );
+  useEffect(() => {
+    for (const p of players) if (p.isAlive) seenAliveRef.current.add(p.id);
+    if (shellState !== 'playing') seenAliveRef.current.clear();
+  }, [players, shellState]);
+  const [releasedVerdict, setReleasedVerdict] = useState('');
+  const holdMs = verdictIds?.length && document.querySelector('canvas[data-engine]') // 2D shows the poster at once
+    ? verdictHoldMs(verdict, window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    : 0;
+  const verdictHeld = holdMs > 0 && releasedVerdict !== verdict?.id;
+  const verdictHeldRef = useRef(verdictHeld);
+  verdictHeldRef.current = verdictHeld;
+  useEffect(() => {
+    if (!verdictHeld || !verdict) return;
+    const id = window.setTimeout(() => setReleasedVerdict(verdict.id), holdMs);
+    return () => window.clearTimeout(id);
+  }, [verdictHeld, verdict?.id, holdMs]);
 
   // Dawn/dusk announcement, death film, role card and result screen own the screen: everything behind them is hidden.
   const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic || showMyRoleModal));
@@ -6545,7 +6579,8 @@ export default function App() {
     phase === 'night' &&
     me.isAlive &&
     !isPlayerAwakeAtNight &&
-    !nightDeathCinematic;
+    !nightDeathCinematic &&
+    !verdict;
   usePhaseFocus(`${phase}:${nightStepIndex}:${hudHidden}:${isNightBlindfolded}`);
 
   // Whatever right-hand drawer is open: the HUD steps left of it.
@@ -6866,6 +6901,7 @@ export default function App() {
         mayorId={shellState === 'title' ? null : mayorId}
         emoteEvents={emoteEvents}
         deathCinematic={nightDeathCinematic}
+        verdictIds={verdictIds}
         activeNightScene={activeNightScene}
         wakingActorIds={wakingActorIds}
         returnToSeatTrigger={returnToSeatTrigger}
@@ -7448,6 +7484,7 @@ export default function App() {
           announcement={gmAnnouncement}
           players={players}
           myName={me.name}
+          held={verdictHeld}
           lang={lang}
           isMuted={isMuted}
           mayorId={mayorId}

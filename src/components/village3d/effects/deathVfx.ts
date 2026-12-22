@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { BITE, clawOpacity } from '../deathTimeline';
 import type { Frame, SeatRig } from '../scene/types';
+
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 /** Night death short film: claw slash, poison mist, broken heart and spotlight. */
 export function createDeathVfx(scene: THREE.Scene) {
@@ -96,13 +99,18 @@ export function createDeathVfx(scene: THREE.Scene) {
       deathSpotlight.color.setHex(isWitchKill ? 0x22c55e : isCupidKill ? 0xf43f5e : 0xef4444);
       deathSpotlight.intensity = 15 + Math.sin(elapsedTotal * 9) * 3.5;
 
-      deathClawGroup.visible = isWolfKill && st.deathCinematicElapsed > 0.3;
-      if (deathClawGroup.visible) {
-        const slashProgress = Math.min(1, (st.deathCinematicElapsed - 0.3) / 0.55);
-        deathClawGroup.scale.set(1.1, 0.25 + slashProgress * 1.15, 1.1);
-        clawSlashMat.opacity = Math.max(0.28, 1 - slashProgress * 0.42);
-        clawCoreMat.opacity = 1 - slashProgress * 0.75;
+      const t = st.deathCinematicElapsed;
+      const claw = isWolfKill ? clawOpacity(t) : 0;
+      deathClawGroup.visible = claw > 0;
+      if (claw > 0) {
+        const slash = Math.min(1, (t - BITE.strike) / 0.15);
+        deathClawGroup.scale.set(1.1, 0.4 + slash, 1.1);
+        clawSlashMat.opacity = claw;
+        clawCoreMat.opacity = claw;
       }
+      // a film the viewer did not die in ends by itself once the wolf has gone
+      const end = reducedMotion?.matches ? BITE.reducedEnd : BITE.end;
+      if (isWolfKill && t >= end && t - simDt < end) window.dispatchEvent(new Event('village:film-end'));
 
       deathPoisonGroup.visible = isWitchKill;
       if (deathPoisonGroup.visible) {
