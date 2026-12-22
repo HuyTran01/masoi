@@ -1006,11 +1006,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   return (
     <div data-phase={phaseSkin} className="flex-1 min-h-0 flex flex-col bg-bg text-fg">
-      <header className="shrink-0 flex items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))] border-b-2 border-edge bg-surface">
-        <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)}>
+      <header className="shrink-0 grid grid-cols-[minmax(5rem,1fr)_minmax(0,auto)_minmax(5rem,1fr)] items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))] border-b-2 border-edge bg-surface">
+        <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)} className="justify-self-start">
           <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
         </IconButton>
-        <div className="flex-1 min-w-0 text-center">
+        <div className="min-w-0 text-center">
           <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight truncate">{title}</h1>
           <p className="text-sm text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
         </div>
@@ -1023,7 +1023,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setCopyToast('');
             setHideRolesForPrivacy((prev) => !prev);
           }}
-          className={`shrink-0 min-h-12 !px-3 !text-sm ${PRESSED}`}
+          className={`justify-self-end min-h-12 !px-3 !text-sm ${PRESSED}`}
         >
           {hideRolesForPrivacy ? <Eye className="w-5 h-5" aria-hidden /> : <EyeOff className="w-5 h-5" aria-hidden />}
           {hideRolesForPrivacy ? (vi ? 'Mở' : 'Show') : vi ? 'Che' : 'Hide'}

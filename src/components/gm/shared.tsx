@@ -75,8 +75,10 @@ interface SeatGridProps {
 export function SeatGrid({ players, lang, isSelected = () => false, onPick, lockReason, disabled, compact }: SeatGridProps) {
   // Desktop has room to spare: big tiles that fit without scrolling up to 20 seats.
   const big = !compact && players.length <= 12;
+  // Vietnamese full names need a wider tile or they stack four lines high.
+  const long = players.some((p) => p.name.length > 12);
   return (
-    <ul className={`grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] gap-2 lg:gap-3 ${big ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+    <ul className={`grid ${long ? 'grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))]'} gap-2 lg:gap-3 ${big ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
       {players.map((p, i) => {
         const selected = isSelected(p);
         const reason = !p.isAlive ? (lang === 'vi' ? 'Đã chết' : 'Dead') : (lockReason?.(p) ?? null);
@@ -96,7 +98,7 @@ export function SeatGrid({ players, lang, isSelected = () => false, onPick, lock
               <span className="text-xs lg:text-lg font-bold tabular-nums flex items-center gap-1">
                 {!p.isAlive && <Skull className="w-3.5 h-3.5" aria-hidden />}#{i + 1}
               </span>
-              <span className={`text-sm ${big ? 'lg:text-2xl' : 'lg:text-lg'} font-bold leading-tight break-words max-w-full`}>{p.name}</span>
+              <span className={`text-sm ${big ? 'lg:text-2xl' : 'lg:text-lg'} font-bold leading-tight break-words text-balance max-w-full`}>{p.name}</span>
               {reason !== null && <span className="text-caption lg:text-base font-bold leading-tight">{reason}</span>}
             </Tile>
           </li>

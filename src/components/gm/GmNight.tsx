@@ -1,9 +1,10 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { ChevronLeft, Volume2 } from 'lucide-react';
+import { Check, ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch } from '../../game/rules';
+import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
-import { PRESSED, PrimaryCta, READ_TEXT, ReadAloud, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
+import { PRESSED, PrimaryCta, READ_TEXT, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
 
 export interface NightStepDef {
   id: string;
@@ -198,12 +199,14 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                 : toggle('hunterTargetId', p.id),
           })}
           <Button
+            variant="ghost"
             data-testid="gm-hunter-no-mark-btn"
             disabled={fake}
             aria-pressed={!fake && !actions.hunterTargetId}
             onClick={() => setActions((prev) => ({ ...prev, hunterTargetId: null }))}
-            className={`w-full ${PRESSED}`}
+            className="w-full"
           >
+            {!fake && !actions.hunterTargetId && <Check className="w-5 h-5" aria-hidden />}
             {vi ? 'Không ghim' : 'No mark'}
           </Button>
         </div>
@@ -242,7 +245,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         </>
       }
     >
-      <nav aria-label={vi ? 'Các bước đêm' : 'Night steps'} className="flex gap-1">
+      <nav aria-label={vi ? 'Các bước đêm' : 'Night steps'} className="flex justify-center gap-1">
         {steps.map((s, i) => (
           <button
             key={s.id}
@@ -250,26 +253,28 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             aria-label={`${i + 1}. ${roleName(s.roleId, lang)}`}
             aria-current={i === index ? 'step' : undefined}
             onClick={() => onStep(i)}
-            className={`flex-1 min-w-0 max-w-14 min-h-11 border-2 rounded-cut font-title text-lead cursor-pointer ${
-              i === index ? 'bg-accent text-bg border-ink' : 'border-edge bg-surface text-fg-muted'
-            }`}
+            className="flex-1 min-w-0 max-w-14 min-h-11 flex items-center cursor-pointer"
           >
-            {i + 1}
+            <span aria-hidden className={`block w-full h-2 rounded-full ${i === index ? 'bg-accent' : i < index ? 'bg-fg-muted' : 'bg-edge'}`} />
           </button>
         ))}
       </nav>
       <Split
         read={
           <>
-            <ReadAloud>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-name">{roleName(step.roleId, lang)}</h2>
-                <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
-                  <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-                </IconButton>
+            {/* The card being called. The call is public, and a fake call draws the same card. */}
+            <div data-phase="day" data-testid="gm-call-card" className="relative ui-panel !p-0 !bg-none overflow-hidden text-center [@media(max-height:500px)]:flex [@media(max-height:500px)]:text-left">
+              <div key={step.id} className="flex justify-center shrink-0 py-2 bg-surface-2 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none [@media(max-height:500px)]:items-center">
+                <RoleArt role={step.roleId} className="block aspect-[300/380] h-[clamp(9rem,28dvh,15rem)] lg:h-[clamp(12rem,42dvh,24rem)] [@media(max-height:500px)]:h-36" />
               </div>
-              <p className={READ_TEXT}>“{step.say}”</p>
-            </ReadAloud>
+              <div className="flex-1 min-w-0 p-3 space-y-1">
+                <h2 className="text-name">{roleName(step.roleId, lang)}</h2>
+                <p className={READ_TEXT}>“{step.say}”</p>
+              </div>
+              <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)} className="!absolute right-2 top-2">
+                <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+              </IconButton>
+            </div>
             <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-sm font-bold ${fake ? 'ui-panel px-4 py-3' : 'text-fg-muted'}`}>
               {task}
             </p>

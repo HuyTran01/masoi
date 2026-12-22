@@ -17,6 +17,15 @@ interface VirtualCardPlayerViewProps {
 }
 
 const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(16rem,100dvh-9rem)]`;
+// Short landscape: the face lies down (art left, words right). The face-down back keeps 3:5 inside a slot
+// of the same width, so the buttons beside it never move.
+const CARD_SLOT = 'flex justify-center shrink-0 [@media(max-height:500px)_and_(min-width:560px)]:w-[25rem]';
+const CARD_LYING = [
+  '[@media(max-height:500px)_and_(min-width:560px)]:!aspect-auto [@media(max-height:500px)_and_(min-width:560px)]:w-full [@media(max-height:500px)_and_(min-width:560px)]:!h-[clamp(13rem,100dvh-8.5rem,20rem)]',
+  '[@media(max-height:500px)_and_(min-width:560px)]:[&>span]:flex-row',
+  '[@media(max-height:500px)_and_(min-width:560px)]:[&>span>svg]:h-full [@media(max-height:500px)_and_(min-width:560px)]:[&>span>svg]:w-auto',
+  '[@media(max-height:500px)_and_(min-width:560px)]:[&>span>span]:border-t-0 [@media(max-height:500px)_and_(min-width:560px)]:[&>span>span]:border-l-4',
+].join(' ');
 const roleName = (id: RoleId, lang: Language) => (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
 const FIELD = 'w-full min-h-12 bg-bg border-2 border-fg-muted rounded-cut px-3 text-base font-bold text-fg';
 
@@ -489,7 +498,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     <div data-testid="gm-player-card-view" className="max-w-md [@media(max-height:500px)]:max-w-2xl mx-auto space-y-3 pb-4">
       {!playerView ? (
         <>
-          <h1 className="text-title text-center">{isVi ? 'Lấy thẻ vai' : 'Get your card'}</h1>
+          <h1 className="text-title text-center [@media(max-height:500px)]:sr-only">{isVi ? 'Lấy thẻ vai' : 'Get your card'}</h1>
+          <div className="space-y-3 [@media(max-height:500px)_and_(min-width:560px)]:space-y-0 [@media(max-height:500px)_and_(min-width:560px)]:grid [@media(max-height:500px)_and_(min-width:560px)]:grid-cols-[1fr_1fr_auto] [@media(max-height:500px)_and_(min-width:560px)]:items-end [@media(max-height:500px)_and_(min-width:560px)]:gap-2">
           <div className="space-y-1">
             <label htmlFor="gm-player-name-input" className="block text-sm font-bold">
               {isVi ? 'Tên của bạn' : 'Your name'}
@@ -525,10 +535,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               className={`${FIELD} font-title !font-normal !text-[1.625rem] uppercase tracking-[0.1em] text-center`}
             />
           </div>
-          {alert}
           <Button variant="primary" data-testid="gm-player-join-btn" busy={isLoading} onClick={() => joinRoom(roomIdInput)} className="w-full">
             {isVi ? 'Vào phòng' : 'Join room'}
           </Button>
+          </div>
+          {alert}
 
           {/* Open rooms: codes and head counts only, never roles. */}
           {openGMRooms.length > 0 && (
@@ -561,7 +572,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         <>
           <div className="flex items-center gap-2">
             <div className="flex-1 min-w-0">
-              <p data-testid="gm-player-seat-name" className="text-name font-title truncate">
+              <p data-testid="gm-player-seat-name" className="text-name font-title leading-tight break-words text-balance">
                 {mySeat ? `#${mySeat.seatNumber} ${mySeat.name}` : playerNameInput}
               </p>
               <p className="text-xs text-fg-muted">
@@ -647,6 +658,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               data-testid="gm-private-role-card"
               className="flex flex-col items-center gap-3 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-start [@media(max-height:500px)]:justify-center [@media(max-height:500px)]:gap-6"
             >
+              <div className={CARD_SLOT}>
               <button
                 type="button"
                 data-testid="gm-card-face"
@@ -654,7 +666,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 disabled={!myRoleDef}
                 onClick={flip}
                 aria-label={faceUp ? undefined : isVi ? 'Thẻ vai đang úp' : 'Face-down role card'}
-                className={`${CARD_BOX} ${turning ? '[transform:rotateY(90deg)]' : ''} ${myRoleDef ? 'cursor-pointer' : ''}`}
+                className={`${CARD_BOX} ${faceUp ? CARD_LYING : ''} ${turning ? '[transform:rotateY(90deg)]' : ''} ${myRoleDef ? 'cursor-pointer' : ''}`}
               >
                 {faceUp && myRoleDef ? (
                   <RoleCardFace roleId={myRoleDef.id} lang={lang} nameTestId="gm-revealed-role-name" />
@@ -663,6 +675,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   <CardBack className="absolute inset-0 w-full h-full" />
                 )}
               </button>
+              </div>
 
               <div className="w-full max-w-xs flex flex-col gap-2">
                 {!myRoleDef ? (
