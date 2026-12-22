@@ -272,7 +272,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const countSize =
       baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
-    const slots = sealSlots(v.voters.length, kind, prints.w - 2 - (v.voters.some((x) => x.id === mayorId) ? 14 : 0));
+    // my own big seal takes the left of the seal row on the print I chose
+    const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
+    const slots = sealSlots(v.voters.length, kind, prints.w - 2 - taken);
     // Own seal always first.
     const ordered = [...v.voters].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
     const sealSize = !compact && v.voters.length <= 4 ? 28 : compact ? 20 : 24;
@@ -313,12 +315,13 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
                 <span
                   key={voter.id}
                   data-vote-seal={voter.seatNumber}
-                  className="relative inline-flex items-center leading-none"
+                  // room on the right for the chief's x2 tag, so both numbers read on their own
+                  className={`relative inline-flex items-center leading-none ${voter.id === mayorId ? 'mr-3' : ''}`}
                 >
                   <span className={`inline-block animate-stamp-in rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''}`}>{seal(voter.seatNumber)}</span>
                   {/* the chief's vote counts twice */}
                   {voter.id === mayorId && (
-                    <span data-mayor-seal className="absolute -right-2 -top-1 z-[1] rounded-cut border border-ink bg-ivory px-px text-[12px] font-bold leading-[12px] text-ink">×2</span>
+                    <span data-mayor-seal className="absolute -right-3.5 -top-1.5 z-[1] rounded-cut border border-ink bg-ivory px-px text-[12px] font-bold leading-[12px] text-ink">×2</span>
                   )}
                 </span>
               ))}

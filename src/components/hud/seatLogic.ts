@@ -75,7 +75,7 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
     // Picking: a named grid that never scrolls; otherwise one small row.
     // short phones (360x640): smaller faces so a third of the screen still shows the village
     if (picking && n <= 8) return { w: Math.min(82, fit(4, 5)), face: short ? 36 : 44, named: true, gap: 6, cols: 4 };
-    if (picking && n <= 12) return { w: fit(6, 4), face: 44, named: true, gap: 4, cols: 6 };
+    if (picking && n <= 12) return { w: fit(6, 4), face: short ? 36 : 44, named: true, gap: 4, cols: 6 };
     if (picking) return { w: fit(7, 3), face: 44, named: false, gap: 3, cols: 7 };
     const w = n <= 8 ? Math.min(60, Math.floor((width - 8 - 2 * (n - 1)) / n)) : 45; // the row has 4px side padding
     return { w, face: Math.min(46, w), named: false, gap: 2, cols: 0 };

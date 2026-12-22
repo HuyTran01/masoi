@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { PickSeal } from './PickSeal';
 import { Check, Heart } from 'lucide-react';
 import { PlayerPortrait } from '../PlayerPortrait';
@@ -109,15 +109,31 @@ export function SeatTile({
   const lift = !selected ? '' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
   // opaque even when dead: world labels sit right behind the prints
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
-  // Big seal on the lower left of the portrait: it may cover a shoulder, never the face, the seat number or the name.
+  // Big seal on the lower left of the portrait, wholly inside this seat's tile (it must be clear whose it is),
+  // never over the face, the seat number or the name.
   const sealSize = Math.max(30, Math.round(width * 0.42));
-  const sealLeft = Math.max(-14, Math.round((width - face + 4) / 2 + (face - 4) * 0.2 - sealSize));
-  const sealTop = Math.max(pill - 3, face + 4 - sealSize);
+  const portrait = face - 4;
+  const edge = (width - portrait) / 2;
+  // Vote prints (the count hangs beside the face) and narrow tiles have no room beside it: the seal goes
+  // under the chin, in space kept free while picking.
+  const under = print || width < 56;
+  const sealTop = under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
   // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
   // so the name is never covered and nothing jumps when it lands.
-  const room = named && !print && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
-  // what sits under the portrait moves clear of it
-  const clearOfSeal = seal ? { paddingLeft: Math.max(0, sealLeft + sealSize - 4) } : undefined;
+  const room = (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
+  // Beside the face: the portrait steps right, and gets a little smaller where that is not enough.
+  let portraitStyle: CSSProperties | undefined;
+  if (seal && !under) {
+    const reach = sealSize + 6 - (edge + 0.3 * portrait);
+    if (reach > 0) {
+      const dx = Math.min(reach, Math.max(0, edge - 4));
+      const k = Math.min(1, Math.max(0.65, (portrait - (sealSize + 6 - edge - dx)) / (0.7 * portrait)));
+      portraitStyle = { transform: `translateX(${Math.round(dx)}px) scale(${k.toFixed(2)})`, transformOrigin: 'right top' };
+    }
+  }
+  // what sits beside the seal moves clear of it
+  const clearOfSeal = seal && (print || !under) ? { paddingLeft: Math.max(0, sealSize - 3) } : undefined;
+
   const frame = selected
     ? print
       ? `border-4 border-ink outline outline-4 outline-accent ${paper} text-ink`
@@ -158,14 +174,14 @@ export function SeatTile({
         </span>
         {badge && <span className="absolute -right-1 -top-1 z-[1] leading-none">{badge}</span>}
         {side && <span className="absolute left-0.5 leading-none" style={{ top: face - 16 }}>{side}</span>}
-        <span className="relative mt-px block shrink-0 leading-[0]" style={{ width: face - 4, height: face - 4 }}>
+        <span className="relative mt-px block shrink-0 leading-[0] transition-transform duration-200" style={{ width: portrait, height: portrait, ...portraitStyle }}>
           <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
         </span>
-        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={clearOfSeal}>{seals}</span>}
-        {(strip || room > 0) && (
-          <span className="block w-full" style={{ minHeight: room }}>
+        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={{ ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
+        {(strip || (room > 0 && !print)) && (
+          <span className={`block w-full ${strip ? 'pb-[3px]' : ''}`} style={print ? undefined : { minHeight: room, paddingTop: strip && under ? room : undefined }}>
             {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2" style={clearOfSeal}>{strip}</span>}
           </span>
         )}
@@ -179,7 +195,7 @@ export function SeatTile({
             {name}
           </span>
         )}
-        <PickSeal icon={seal} locked={Boolean(locked)} size={sealSize} style={{ left: sealLeft, top: sealTop }} />
+        <PickSeal icon={seal} locked={Boolean(locked)} size={sealSize} style={{ left: 1, top: sealTop }} />
       </button>
       {children}
     </div>
