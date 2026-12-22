@@ -8,6 +8,8 @@ import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
+import { setTutorialTips } from './components/hud/HudBoard';
+import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
 import { FpvCrosshair } from './components/hud/FpvCrosshair';
@@ -3452,6 +3454,7 @@ export default function App() {
 
       const roleChoice = forcedRole ?? preferredRole;
       // shortcut: preferredRole/storyline may add a role outside rolePool (explicit choice wins)
+      setTutorialTips(Boolean(tutorialRoles));
       const baseDeck = assignPreferredRoleToDeck(generateBalancedRoster(count, undefined, Math.random, tutorialRoles ?? rolePool), roleChoice);
       const deck =
         nextMode === 'online' || tutorialRoles
@@ -6512,7 +6515,10 @@ export default function App() {
     me.isAlive &&
     !isPlayerAwakeAtNight &&
     !nightDeathCinematic;
+  usePhaseFocus(`${phase}:${nightStepIndex}:${hudHidden}:${isNightBlindfolded}`);
 
+  // Whatever right-hand drawer is open: the HUD steps left of it.
+  const openDrawer = isNotebookOpen || showRoleList ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null;
   const isDirectLookCam = isDirectLookCameraPreset(cameraPreset);
 
   const isUiOverlayOpen =
@@ -6996,6 +7002,7 @@ export default function App() {
           round={round}
           countdown={countdown}
           offline={netDown}
+          drawer={openDrawer}
           only={!hudHidden ? null : gameMode === 'online' && !nightDeathCinematic && shellState === 'playing' ? 'clock' : 'none'}
           paused={shellState === 'paused'}
           aliveTotal={players.filter((p) => p.isAlive).length}
@@ -7071,8 +7078,8 @@ export default function App() {
 
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
-            <HudBottom voting={phase === 'day_voting'} drawer={isNotebookOpen ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null}>
-              <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+            <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
+              <BottomSeatDock drawer={openDrawer} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole

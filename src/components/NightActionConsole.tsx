@@ -1,6 +1,7 @@
 import { useSecondsLeft, type Countdown } from './ui/countdown';
 import React from 'react';
-import { FlaskConical, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
+import { PotionGourd } from './hud/PotionGourd';
 import { GhostNightSpectatorView, Language, Player } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
@@ -252,12 +253,8 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   const isWolfResult = Boolean(seerInspectResult?.includes('🐺'));
 
   const dying = dyingWolfVictimIds.map((id) => players.find((p) => p.id === id)).filter((p): p is Player => Boolean(p));
-  const bottle = (spent: boolean) => (
-    <span className="relative shrink-0" aria-hidden>
-      <FlaskConical className="w-6 h-6" strokeWidth={2.5} fill={spent ? 'none' : 'currentColor'} fillOpacity={0.35} />
-      {spent && <span className="absolute left-[-3px] top-1/2 h-[3px] w-[30px] -rotate-45 bg-current" />}
-    </span>
-  );
+  // Each bottle keeps its own colour in every state; chosen = a turmeric frame and a ✓.
+  const chosenPotion = '!outline !outline-4 !outline-offset-0 !outline-accent';
   const potion = 'ui-panel !bg-none flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-caption font-semibold leading-tight';
 
   const picks =
@@ -285,7 +282,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         <div className="[grid-area:extra] flex w-full gap-1.5 justify-self-end pointer-events-auto">
           {healSpent || dying.length === 0 ? (
             <button type="button" data-testid="role-console-witch-heal-btn" disabled className={`${potion} text-fg-muted`}>
-              {bottle(healSpent)}
+              <PotionGourd kind="cure" spent={healSpent} />
               <span>
                 <b className="block">{h.healBottle}</b>
                 {healSpent ? h.used : h.noVictim}
@@ -302,9 +299,9 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                   aria-pressed={on}
                   disabled={offline}
                   onClick={() => onSelectWitchHealTarget(on ? null : victim.id)}
-                  className={`${potion} cursor-pointer ${on ? '!bg-accent !text-bg !bg-none' : ''}`}
+                  className={`${potion} !bg-son-lo !text-ivory cursor-pointer ${on ? chosenPotion : ''}`}
                 >
-                  {bottle(false)}
+                  <PotionGourd kind="cure" spent={false} />
                   <span className="min-w-0">
                     <b className="block">{h.healBottle}{on ? ' ✓' : ''}</b>
                     <span className="line-clamp-2">{t.bittenPrefix} {nameOf(victim.id)}</span>
@@ -313,10 +310,10 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
               );
             })
           )}
-          <div data-testid="role-console-witch-poison-status" className={`${potion} ${poisonSpent ? 'text-fg-muted' : ''} ${witchPoisonTargetId ? '!bg-accent !text-bg !bg-none' : ''}`}>
-            {bottle(poisonSpent)}
+          <div data-testid="role-console-witch-poison-status" className={`${potion} ${poisonSpent ? 'text-fg-muted' : '!bg-[#2a1530] !text-ivory'} ${witchPoisonTargetId ? chosenPotion : ''}`}>
+            <PotionGourd kind="poison" spent={poisonSpent} />
             <span className="min-w-0">
-              <b className="block">{h.poisonBottle}</b>
+              <b className="block">{h.poisonBottle}{witchPoisonTargetId ? ' ✓' : ''}</b>
               <span className="line-clamp-2">
                 {me.hasUsedPower ? h.sealed : me.hasUsedPoison ? h.used : witchPoisonTargetId ? nameOf(witchPoisonTargetId) : h.tapSeat}
               </span>

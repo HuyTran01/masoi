@@ -80,6 +80,10 @@ export interface SeatTileProps {
   badge?: ReactNode;
   /** Strip under the picture: why it cannot be picked, known role, seat mark. */
   strip?: ReactNode;
+  /** I have just picked this seat: the seal in the strip drops and the print shakes. */
+  stamped?: boolean;
+  /** Voting prints hang one after another. */
+  dropDelay?: number;
   /** Voting prints: the voter seals. */
   seals?: ReactNode;
   /** Small mark in the margin right of the portrait, under the vote count. */
@@ -92,7 +96,7 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, isMe, selected, selectable,
-  disabled, dimmed, badge, strip, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, badge, strip, stamped, dropDelay, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
@@ -105,7 +109,10 @@ export function SeatTile({
       : 'border-4 border-accent outline outline-[3px] outline-ink bg-surface text-fg'
     : `${print ? `${paper} text-ink border-ink` : `bg-surface text-fg ${selectable ? 'border-accent' : 'border-edge'}`} border-2`;
   return (
-    <div className={`relative flex pointer-events-auto ${lift} transition-transform`} style={{ width, minHeight: height }}>
+    <div
+      className={`relative flex pointer-events-auto ${lift} transition-transform ${print ? 'animate-print-drop' : ''}`}
+      style={{ width, minHeight: height, animationDelay: print ? `${dropDelay ?? 0}ms` : undefined }}
+    >
       <button
         type="button"
         data-testid={`dock-player-${player.id}`}
@@ -120,7 +127,7 @@ export function SeatTile({
           e.preventDefault();
           onContextMenu();
         }}
-        className={`relative flex w-full min-h-[44px] flex-col items-center justify-start rounded-cut p-0 ${frame} ${
+        className={`relative flex w-full min-h-[44px] flex-col items-center justify-start rounded-cut p-0 ${frame} ${stamped ? 'animate-print-shake' : ''} ${
           disabled ? 'cursor-default' : 'cursor-pointer motion-safe:hover:-translate-y-1'
         }`}
       >
@@ -142,7 +149,7 @@ export function SeatTile({
           </span>
         </span>
         {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`}>{seals}</span>}
-        {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2">{strip}</span>}
+        {strip && <span className={`block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2 ${stamped ? 'animate-stamp-in' : ''}`}>{strip}</span>}
         {named && (
           <span
             data-seat-name

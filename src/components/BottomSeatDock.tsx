@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useScrollFade } from './hud/useScrollFade';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { AgrouEmoteWheel } from './AgrouEmoteWheel';
 import { VoiceChatBar } from './VoiceChatBar';
@@ -23,6 +24,8 @@ import { chipSpec, printSpec, sealSlots, stackedDock, voteLeaders } from './hud/
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
   activeDrawer: DrawerTool;
+  /** Any right-hand drawer (chat, notebook, role list, ...): the dock sizes itself for what is left. */
+  drawer: 'chat' | 'wide' | null;
   activePropTool: PropType | null;
   activeSpeakers: string[];
   activeToolPopover: "none" | "props" | "voice";
@@ -76,7 +79,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, drawer, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -102,8 +105,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const picking = (myNightPick && !nightLocked) || throwing;
   const compact = kind !== 'L';
 
-  const drawerOpen = activeDrawer !== 'none' || isNotebookOpen;
-  const screenW = w - (drawerOpen ? drawerWidth(w, vh, !isNotebookOpen && activeDrawer === 'chat') : 0);
+  const screenW = w - (drawer ? drawerWidth(w, vh, drawer === 'chat') : 0);
   const micLocked = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   // Phone vote row (art bible 7.9): Solo keeps only chat and notebook so "lock vote" fits beside them.
   const tightVote = voting && kind === 'P' && gameMode !== 'online';
@@ -117,7 +119,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));
   const leaders = voting ? voteLeaders(votesMap, CAMPFIRE_ABSTAIN_ID) : [];
-  const chips = chipSpec(kind, players.length, dockW, picking);
+  const chips = chipSpec(kind, players.length, dockW, picking, window.innerHeight < 700);
   const prints = printSpec(kind, players.length, screenW);
   const showSeats = !isDockCollapsed || showOnboardingTour;
 
@@ -127,6 +129,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     if (chips.cols || !speaker) return;
     seatStripRef.current?.querySelector(`[data-testid="dock-player-${speaker}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }, [speaker, chips.cols, seatStripRef]);
+  useScrollFade(seatStripRef);
 
   const seatView = (p: Player, idx: number) => {
     const isMe = p.id === me.id;
@@ -279,6 +282,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         dimmed={v.dimmed}
         badge={v.badge}
         strip={v.strip}
+        stamped={v.selected && !v.disabled}
+        dropDelay={Math.min(idx * 30, 280)}
         // Ghost, voting: the role mark sits beside the portrait so prints keep their height.
         side={print && !me.isAlive ? <RoleEmblem roleId={p.roleId} className="w-4 h-4" /> : null}
         seals={
@@ -290,7 +295,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
                   data-vote-seal={voter.seatNumber}
                   className="inline-flex items-center leading-none"
                 >
-                  <span className={`inline-block rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''}`}>{seal(voter.seatNumber)}</span>
+                  <span className={`inline-block animate-stamp-in rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''}`}>{seal(voter.seatNumber)}</span>
                   {/* the chief's vote counts twice */}
                   {voter.id === mayorId && <span data-mayor-seal className="text-[12px] font-bold">×2</span>}
                 </span>
@@ -363,7 +368,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   return (
     <>
       {activeToolPopover === 'props' && !offline && (
-        <div className="[grid-area:extra] justify-self-center w-full max-w-md pointer-events-auto">
+        <div className="[grid-area:extra] relative z-30 justify-self-center w-full max-w-md pointer-events-auto [@media(max-height:500px)]:fixed [@media(max-height:500px)]:right-2 [@media(max-height:500px)]:top-[5.5rem] [@media(max-height:500px)]:!w-[448px] [@media(max-height:500px)]:max-h-[calc(100dvh-10.25rem)] [@media(max-height:500px)]:overflow-y-auto">
           <AgrouEmoteWheel
             lang={lang}
             isDayPhase={!night}

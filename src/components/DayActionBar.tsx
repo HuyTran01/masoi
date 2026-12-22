@@ -1,5 +1,6 @@
 import React from 'react';
-import { Lock } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
+import { Seal } from './ui/Seal';
 import { Language, Phase, Player, VoteRecord } from '../types/game';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
@@ -75,6 +76,14 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const h = HUD[lang];
   const { kind } = useHud();
   const phaseName = dialLabel(phase, round, lang);
+  // The board says one thing at a time: last night's news for 4 s, then what to do now.
+  const [newsTold, setNewsTold] = React.useState(false);
+  React.useEffect(() => {
+    setNewsTold(false);
+    if (phase !== 'day_discussion') return;
+    const id = window.setTimeout(() => setNewsTold(true), 4000);
+    return () => window.clearTimeout(id);
+  }, [phase, round]);
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
   const note = 'ui-panel !bg-none grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
@@ -96,7 +105,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
       .trim();
     return (
       <>
-        <HudBoard phaseName={phaseName} {...reopen} sub={!propName && me.isAlive && !(isOnlineMode && isMyDayReady) && summary ? h.talk : undefined}>
+        <HudBoard phaseName={phaseName} {...reopen}>
           {offline ? (
             h.offlineBoard
           ) : propName ? (
@@ -106,7 +115,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           ) : isOnlineMode && isMyDayReady ? (
             h.dayReady(dayReadyCount, dayReadyRequired)
           ) : (
-            <span data-testid="day-morning-summary-text">{summary ? keepNames(summary, players.map((p) => p.name)) : t.dayDiscussHint}</span>
+            <span data-testid="day-morning-summary-text">{!summary ? t.dayDiscussHint : newsTold ? h.talk : keepNames(summary, players.map((p) => p.name))}</span>
           )}
         </HudBoard>
         {tip(me.isAlive ? 'day' : 'ghost')}
@@ -191,7 +200,13 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         {!me.isAlive && isOnlineMode && onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
         {canAdvancePhase &&
           (me.isAlive ? (
-            <div className="min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1">
+              {/* locking the vote seals the button too */}
+              {voteLocked && (
+                <Seal size={40} className="!absolute right-1 -top-7 z-10 animate-stamp-in pointer-events-none">
+                  <Check className="w-6 h-6" strokeWidth={4} aria-hidden />
+                </Seal>
+              )}
               <Button
                 variant="primary"
                 data-testid="voting-console-confirm-btn"

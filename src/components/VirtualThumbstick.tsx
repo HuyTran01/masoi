@@ -163,9 +163,10 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
             }
             updateFromClientPos(e.clientX, e.clientY);
           }}
-          className={`relative w-[92px] h-[92px] rounded-full border-[3px] flex items-center justify-center bg-indigo-950/55 cursor-grab active:cursor-grabbing ${
+          // steps back while nobody is touching it
+          className={`relative w-[92px] h-[92px] rounded-full border-[3px] flex items-center justify-center bg-indigo-950/55 cursor-grab active:cursor-grabbing transition-opacity duration-300 ${
             isAlive ? 'border-hoe' : 'border-celadon'
-          } ${isActive ? 'opacity-100' : 'opacity-85'} ${isSprinting ? 'ring-4 ring-hoe/40' : ''}`}
+          } ${isActive ? 'opacity-100' : 'opacity-50'} ${isSprinting ? 'ring-4 ring-hoe/40' : ''}`}
         >
           {/* Forward test target inside upper quadrant of the ring */}
           <div data-testid="dpad-up-btn" aria-hidden="true" className="absolute top-1.5 left-1/2 -translate-x-1/2 w-7 h-5 pointer-events-none" />
@@ -183,7 +184,7 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
 
       {/* Right thumb: jump / fly, usable while the left thumb steers */}
       {showRightPad && (
-        <div data-testid="virtual-action-pad" className="flex items-end gap-2 touch-none select-none">
+        <div data-testid="virtual-action-pad" className="flex items-end gap-2 touch-none select-none opacity-50 transition-opacity duration-300 active:opacity-100 focus-within:opacity-100">
           {isAlive ? (
             <>
               <button
