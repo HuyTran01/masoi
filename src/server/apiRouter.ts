@@ -167,16 +167,6 @@ const CHAT_RATE_WINDOW_MS = 10_000;
 const CHAT_RATE_LIMIT = 15;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
-function sanitizeAiChatLine(raw: string): string {
-  return String(raw || '')
-    .replace(/\r?\n+/g, ' ')
-    .replace(/[*_`~]/g, '')
-    .replace(/^["'“”«»]+|["'“”«»]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 220);
-}
-
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,

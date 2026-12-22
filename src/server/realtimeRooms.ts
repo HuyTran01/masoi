@@ -1487,40 +1487,6 @@ export class RealtimeRoomManager {
     };
   }
 
-  tickDueRooms(
-    now: number = Date.now()
-  ): Array<{
-    code: string;
-    room: RealtimeRoomState | null;
-    deleted?: boolean;
-    closedReason?: string;
-    hostChanged?: HostChangeInfo;
-    eloUpdates?: EloUpdateEntry[];
-  }> {
-    const changedRooms: Array<{
-      code: string;
-      room: RealtimeRoomState | null;
-      deleted?: boolean;
-      closedReason?: string;
-      hostChanged?: HostChangeInfo;
-      eloUpdates?: EloUpdateEntry[];
-    }> = [];
-    for (const code of this.listAllRoomCodes()) {
-      const res = this.tickRoom(code, now);
-      if (res.changed) {
-        changedRooms.push({
-          code,
-          room: res.room,
-          deleted: res.deleted,
-          closedReason: res.closedReason,
-          hostChanged: res.hostChanged,
-          eloUpdates: res.eloUpdates,
-        });
-      }
-    }
-    return changedRooms;
-  }
-
   postChat(
     rawCode: string,
     msg: RealtimeChatMessage
@@ -1833,11 +1799,6 @@ export class RealtimeRoomManager {
       filtered[uid] = pose;
     }
     return filtered;
-  }
-
-  clearRoomPoses(rawCode: string): void {
-    const code = normalizeRoomCode(rawCode);
-    this.playerPoses.delete(code);
   }
 
   castVote(

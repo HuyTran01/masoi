@@ -738,15 +738,6 @@ export class GMRoomManager {
     return this.buildPlayerView(room, userId);
   }
 
-  getClaimedUserIds(rawCode: string): string[] {
-    const code = normalizeRoomCode(rawCode);
-    const room = this.rooms.get(code);
-    if (!room) return [];
-    return room.seats
-      .map((s) => s.claimedByUserId)
-      .filter((id): id is string => Boolean(id));
-  }
-
   private buildPlayerView(room: GMRoomHostState, userId: string): GMRoomPlayerView {
     const mySeat = room.seats.find((s) => s.claimedByUserId === userId) || null;
     const openSeats = room.seats

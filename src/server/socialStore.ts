@@ -809,16 +809,6 @@ export async function searchSocialPlayers(
   );
 }
 
-export async function getFriendUserIds(store: StateStore, userId: string): Promise<string[]> {
-  const friendships = await socialOf(store).friendsOf(userId);
-  const ids: string[] = [];
-  for (const f of friendships) {
-    if (!f.userIds.includes(userId)) continue;
-    ids.push(f.userIds[0] === userId ? f.userIds[1] : f.userIds[0]);
-  }
-  return ids;
-}
-
 export function buildMatchHistoryEntry(
   record: Omit<MatchHistoryRecord, 'id' | 'createdAt'> & { createdAt?: number }
 ): MatchHistoryRecord {
