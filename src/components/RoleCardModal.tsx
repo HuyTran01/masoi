@@ -82,7 +82,7 @@ const CARD_BOX = `${CARD_FRAME} h-[min(80dvh,100dvh-10.5rem,166.6vw-2.5rem)] [@m
 /** The sân đình at night: flat shapes, the same for every role, nothing from the live 3D scene. */
 const Courtyard = () => (
   <svg aria-hidden viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" className="absolute inset-0 w-full h-full pointer-events-none">
-    <circle cx="742" cy="150" r="74" className="fill-son" opacity=".28" />
+    <circle cx="1040" cy="150" r="74" className="fill-son" opacity=".28" />
     <g className="fill-wood" opacity=".42">
       {/* roof with the upturned đao đình corners */}
       <path d="M150 292C190 334 244 334 300 324Q384 298 420 236Q600 190 780 236Q816 298 900 324C956 334 1010 334 1050 292C1046 338 1012 356 960 358H240C188 356 154 338 150 292Z" />
@@ -102,6 +102,11 @@ const Courtyard = () => (
     </g>
   </svg>
 );
+
+const EMBER = 'color-mix(in srgb, var(--color-hoe) 55%, var(--color-son))';
+const FIRELIGHT = `radial-gradient(closest-side, ${EMBER} 48%, color-mix(in srgb, ${EMBER} 55%, transparent) 68%, color-mix(in srgb, ${EMBER} 18%, transparent) 85%, transparent)`;
+/** Start points (% of the card box), just outside its two sides. */
+const EMBERS = [[-6, 82], [-11, 58], [-4, 34], [-9, 12], [104, 76], [109, 49], [103, 27], [107, 6]] as const;
 
 const FACTION_STING = { villager: () => sound.playPhaseMo(), werewolf: () => sound.playWolfHowl(), neutral: () => sound.playMysticChime() };
 
@@ -150,7 +155,8 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const cardRef = useRef<HTMLButtonElement>(null);
   const sweepRef = useRef<HTMLSpanElement>(null);
-  const glowRef = useRef<SVGSVGElement>(null);
+  const glowRef = useRef<HTMLSpanElement>(null);
+  const embersRef = useRef<HTMLSpanElement>(null);
   const sweep = useRef(false);
   const t = TEXT[lang] || TEXT.en;
   const role = ROLES[roleId];
@@ -160,6 +166,16 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
     if (!isUp || !sweep.current) return;
     sweep.current = false;
     // Firelight flares behind the card as the face lands, settles, then flickers a few beats (never an endless loop).
+    Array.from(embersRef.current?.children ?? []).forEach((el, i) =>
+      (el as HTMLElement).animate?.(
+        [
+          { transform: 'translate(0,0) scale(1)', opacity: 0 },
+          { opacity: 1, offset: 0.15 },
+          { transform: `translate(${i % 2 ? 14 : -14}px,${-110 - (i % 4) * 26}px) scale(.3)`, opacity: 0 },
+        ],
+        { duration: 1100 + (i % 3) * 260, delay: i * 70, easing: 'ease-out' },
+      ),
+    );
     glowRef.current?.animate?.(
       [{ transform: 'scale(.8)', opacity: 0.4 }, { transform: 'scale(1.18)', opacity: 1, offset: 0.3 }, { transform: 'scale(1)', opacity: 1 }],
       { duration: 900, easing: 'ease-out' },
@@ -238,7 +254,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
         <header className="text-center [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-2">
           <h2 id="role-card-modal-title" className="sr-only">{playerName}</h2>
           {!isAlive && <p className="text-caption font-bold text-danger">{t.dead}</p>}
-          <p className={isUp ? 'text-caption text-fg-muted' : 'text-body font-bold text-fg'}>{isUp ? t.tapToHide : t.tapToSee}</p>
+          <p className={isUp ? 'text-body text-fg' : 'text-lead font-bold text-fg'}>{isUp ? t.tapToHide : t.tapToSee}</p>
           {/* only on a face-up card: the HUD button must not give the Elder away */}
           {isUp && elderLives !== null && (
             <p data-testid="role-card-elder-lives" className="text-caption font-bold text-accent first-letter:uppercase">{HUD[lang].elderLives(elderLives)}</p>
@@ -246,19 +262,20 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
         </header>
 
         <div className="relative [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4">
-          {/* Orange firelight behind the card only (flat discs, no gradient); the same for every role. */}
-          <svg
+          {/* Firelight behind the card only: brightest at its edge, fading to nothing; the same for every role. */}
+          <span
             ref={glowRef}
             aria-hidden
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className={`absolute -left-[30%] -top-[9%] w-[160%] h-[118%] pointer-events-none fill-hoe ${isUp ? 'opacity-100' : 'opacity-40'}`}
-          >
-            {/* many thin steps read as a soft halo without a gradient */}
-            {Array.from({ length: 20 }, (_, i) => 50 - i).map((r) => (
-              <ellipse key={r} cx="50" cy="50" rx={r} ry={r} opacity=".03" />
+            data-testid="role-card-glow"
+            style={{ background: FIRELIGHT }}
+            className={`absolute -inset-x-[35%] -inset-y-[14%] pointer-events-none ${isUp ? 'opacity-100' : 'opacity-40'}`}
+          />
+          {/* Embers rise once when the card turns up. */}
+          <span ref={embersRef} aria-hidden className="absolute inset-0 pointer-events-none">
+            {EMBERS.map(([left, top]) => (
+              <span key={`${left}-${top}`} style={{ left: `${left}%`, top: `${top}%` }} className="absolute w-1.5 h-1.5 rounded-full bg-hoe opacity-0" />
             ))}
-          </svg>
+          </span>
           <button
             ref={cardRef}
             type="button"
@@ -279,7 +296,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-col items-center gap-1 mt-1 w-[min(20rem,100%)] [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:w-full">
+        <div className="flex flex-col items-center gap-1 mt-2 w-[min(20rem,100%)] [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:w-full">
           {/* One primary per screen: it only turns vermilion once the card has been read. */}
           <Button
             variant={isUp && !isMidMatch ? 'primary' : 'secondary'}

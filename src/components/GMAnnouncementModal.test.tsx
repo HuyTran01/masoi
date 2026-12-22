@@ -3,7 +3,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
-import { buildDuskGMAnnouncement, enrichDuskAnnouncementVotes, type GMAnnouncementData } from '../game/autoGM';
+import { buildDawnGMAnnouncement, buildDuskGMAnnouncement, enrichDuskAnnouncementVotes, type GMAnnouncementData } from '../game/autoGM';
 import { RealtimeRoomManager } from '../server/realtimeRooms';
 import type { Player, VoteRecord } from '../types/game';
 import { GMAnnouncementModal } from './GMAnnouncementModal';
@@ -55,4 +55,14 @@ test('Online dusk: with the Mayor voting, the row shows the same count as the he
   const ann = mgr.getMatchViewForUser('X2-ROOM', mayor, now + 10)!.announcement!;
   assert.equal(ann.kind, 'dusk');
   assertSameCount(ann, target, alive.length); // every other voter once, the Mayor twice
+});
+
+test('timeline line names everyone who fell (lover, hunter shot) without saying why', () => {
+  const before = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id.toUpperCase(), avatar: '🙂', roleId: 'villager', isAlive: true }) as Player);
+  const after = before.map((p) => (p.id === 'a' || p.id === 'b' ? { ...p, isAlive: false } : p));
+  const dusk = buildDuskGMAnnouncement({ round: 2, beforePlayers: before, afterPlayers: after, lynchedVictim: before[0], voteCounts: { a: 3 }, votes: [], isTie: false, humanPlayerId: 'e', lang: 'vi' });
+  assert.match(dusk.dayBarSummary, /^A .*3 phiếu.* B \(#2\) cũng đã chết\./);
+  assert.doesNotMatch(dusk.dayBarSummary, /tình nhân|người yêu|cupid/i);
+  const dawn = buildDawnGMAnnouncement({ round: 2, beforePlayers: before, afterPlayers: after, nightKilledIds: ['a', 'b'], hunterShots: [{ hunterId: 'a', targetId: 'b' }], humanPlayerId: 'e', lang: 'vi' });
+  assert.match(dawn.dayBarSummary, /A.*B/);
 });

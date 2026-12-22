@@ -175,8 +175,10 @@ export function GameOverModal({
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {keyMoments.map((ev) => (
-                  <li key={ev.id} className="border-l-4 border-accent pl-2">
-                    <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), me.name, lang)}
+                  // Phone, either way up: only the deciding line, so the roles stay in view.
+                  <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
+                    <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
+                    {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang)}
                   </li>
                 ))}
               </ul>

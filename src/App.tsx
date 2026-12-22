@@ -3066,7 +3066,7 @@ export default function App() {
               });
               return appendNotebookTimelineEvent(withEntry, {
                 round: view.round,
-                phaseLabel: curLang === 'vi' ? `Soi Đêm #${view.round}` : `Seer #${view.round}`,
+                phaseLabel: curLang === 'vi' ? `Đêm ${view.round}` : `Night ${view.round}`,
                 text: `🔮 ${resText}`,
                 tone: 'clue',
               });
@@ -3171,14 +3171,11 @@ export default function App() {
         setNotebook((prevNb) =>
           appendNotebookTimelineEvent(prevNb, {
             round: view.round,
+            // Dawn reports the night, dusk the day.
             phaseLabel:
               ann.kind === 'dawn'
-                ? curLang === 'vi'
-                  ? `Bình Minh #${view.round}`
-                  : `Dawn #${view.round}`
-                : curLang === 'vi'
-                ? `Hoàng Hôn #${view.round}`
-                : `Dusk #${view.round}`,
+                ? curLang === 'vi' ? `Đêm ${view.round}` : `Night ${view.round}`
+                : curLang === 'vi' ? `Ngày ${view.round}` : `Day ${view.round}`,
             text: ann.dayBarSummary || ann.headline,
             tone: ann.victims.length > 0 ? 'death' : 'info',
           })
@@ -3985,7 +3982,7 @@ export default function App() {
     setNotebook((prevNb) => {
       let nextNb = appendNotebookTimelineEvent(prevNb, {
         round,
-        phaseLabel: lang === 'vi' ? `Bình Minh #${round}` : `Dawn #${round}`,
+        phaseLabel: lang === 'vi' ? `Đêm ${round}` : `Night ${round}`,
         text: dawnAnnouncement.dayBarSummary,
         tone: dawnAnnouncement.victims.length > 0 ? 'death' : 'info',
       });
@@ -4659,7 +4656,7 @@ export default function App() {
         setNotebook((prevNb) =>
           appendNotebookTimelineEvent(prevNb, {
             round,
-            phaseLabel: lang === 'vi' ? `Hoàng Hôn #${round}` : `Dusk #${round}`,
+            phaseLabel: lang === 'vi' ? `Ngày ${round}` : `Day ${round}`,
             text:
               lang === 'vi'
                 ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
@@ -4756,11 +4753,8 @@ export default function App() {
       setNotebook((prevNb) => {
         let nextNb = appendNotebookTimelineEvent(prevNb, {
           round,
-          phaseLabel: lang === 'vi' ? `Hoàng Hôn #${round}` : `Dusk #${round}`,
-          text:
-            lang === 'vi'
-              ? `⚖️ ${victim.name} bị treo cổ (${tally.counts[victim.id] || 0} phiếu).`
-              : `⚖️ ${victim.name} was eliminated (${tally.counts[victim.id] || 0} votes).`,
+          phaseLabel: lang === 'vi' ? `Ngày ${round}` : `Day ${round}`,
+          text: duskAnnouncement.dayBarSummary,
           tone: 'death',
         });
         if (mayorCheck.transferredToName) {
@@ -5298,7 +5292,7 @@ export default function App() {
       });
       return appendNotebookTimelineEvent(withEntry, {
         round,
-        phaseLabel: lang === 'vi' ? `Soi Đêm #${round}` : `Seer #${round}`,
+        phaseLabel: lang === 'vi' ? `Đêm ${round}` : `Night ${round}`,
         text: `🔮 ${resText}`,
         tone: 'clue',
       });
