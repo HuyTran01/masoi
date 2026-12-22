@@ -350,7 +350,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 {second.label}
               </button>
             )}
-            <div className="min-w-0 flex-1">
+            <div data-tour-id="action" className="min-w-0 flex-1">
               <Button
                 variant="primary"
                 data-testid={primary?.testId}

@@ -3380,7 +3380,9 @@ export default function App() {
       autoOpenRoleCard = false,
       initialMatchView?: OnlinePlayerMatchView,
       initialServerNow?: number,
-      initialChatMessages?: RealtimeChatMessage[]
+      initialChatMessages?: RealtimeChatMessage[],
+      // The tutorial deals from its own small role set (the saved role pool is left alone).
+      tutorialRoles?: readonly RoleId[]
     ) => {
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -3430,9 +3432,9 @@ export default function App() {
 
       const roleChoice = forcedRole ?? preferredRole;
       // shortcut: preferredRole/storyline may add a role outside rolePool (explicit choice wins)
-      const baseDeck = assignPreferredRoleToDeck(generateBalancedRoster(count, undefined, Math.random, rolePool), roleChoice);
+      const baseDeck = assignPreferredRoleToDeck(generateBalancedRoster(count, undefined, Math.random, tutorialRoles ?? rolePool), roleChoice);
       const deck =
-        nextMode === 'online'
+        nextMode === 'online' || tutorialRoles
           ? baseDeck
           : applyStorylineRoleSetup(baseDeck, preferredStoryline, count, roleChoice);
 
@@ -5915,7 +5917,8 @@ export default function App() {
           activeDrawer !== 'none' ||
           showOnboardingTour ||
           Boolean(document.querySelector('[role="dialog"], [data-testid="guide-options-menu"]'));
-        if (!isInteractiveFocused && !isTitleModalOrMenuOpen) {
+        // Never start over an unfinished match from the keyboard: the buttons ask first.
+        if (!isInteractiveFocused && !isTitleModalOrMenuOpen && !savedMatchSnapshot) {
           e.preventDefault();
           handleStartMatch(
             villageSize,
@@ -6068,6 +6071,7 @@ export default function App() {
     aimedCampfire,
     handleSelect3DPlayer,
     handleVoteCampfireAbstain,
+    savedMatchSnapshot,
   ]);
 
   // Subscribe to server-authoritative Online 3D match state, chat, props, votes & rematches
@@ -6881,8 +6885,9 @@ export default function App() {
             )
           }
           onStartOnboardingTour={() => {
-            // The Doppelgänger is always called first, so the tour never starts behind the blindfold.
-            handleStartMatch(villageSize, 'doppelganger', 'ai_practice');
+            // The Bodyguard is easy to grasp and, without Cupid or the Doppelgänger in the deck, is called first,
+            // so the tour never starts behind the blindfold.
+            handleStartMatch(villageSize, 'bodyguard', 'ai_practice', undefined, undefined, undefined, undefined, false, undefined, undefined, undefined, ['seer', 'bodyguard', 'witch']);
             setShowOnboardingTour(true);
           }}
           onOpenRulesEncyclopedia={() => setActiveDrawer('encyclopedia')}

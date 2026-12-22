@@ -401,7 +401,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     copiedCode: 'Copied',
     maxSeatsLabel: (s) => `Seats (${s})`,
     humanCountBadge: (c) => `${c} Human`,
-    botCountBadge: (c) => `${c} Bot`,
+    botCountBadge: (c) => `${c} ${c === 1 ? 'Bot' : 'Bots'}`,
     hostRoleLabel: '👑 Host',
     botRoleLabel: '🤖 AI Bot',
     lbWaitingHostStart: 'Waiting for host...',

@@ -65,7 +65,7 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
             <X className="w-5 h-5" aria-hidden />
           </IconButton>
         </header>
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-2 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="sheet-body flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-2 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {children}
         </div>
         {footer && <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>}

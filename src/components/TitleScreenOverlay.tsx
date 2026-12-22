@@ -228,6 +228,17 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     if (preferredRole !== 'random' && !canPreferRole(villageSize, preferredRole)) onChangePreferredRole('random');
   }, [villageSize, preferredRole, onChangePreferredRole]);
 
+  // A new Solo match (or the tour) overwrites the unfinished one, so ask first.
+  const [askNewMatch, setAskNewMatch] = useState<(() => void) | null>(null);
+  const startOver = (start: () => void) => () => {
+    if (!resumeBanner) return start();
+    sound.playCardFlip();
+    setSettingsOpen(false);
+    setAskNewMatch(() => start);
+  };
+  const playBots = startOver(onStartAIPractice);
+  const startTour = startOver(onStartOnboardingTour);
+
   const isLoggedIn = Boolean(currentUser.provider && currentUser.provider !== 'guest' && currentUser.handle);
   const openAccount = () => {
     sound.playCardFlip();
@@ -332,17 +343,41 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <span className="truncate">{m.soloSummary(villageSize, AGROU_BIOMES[avatarConfig.mapBiome].name[lang])}</span>
             <ChevronRight className="w-5 h-5 shrink-0 text-accent" strokeWidth={2.5} aria-hidden />
           </button>
-          <Button
-            variant={settingsOpen ? 'secondary' : 'primary'}
-            data-cta
-            data-testid="title-quick-play-ai-btn"
-            onClick={onStartAIPractice}
-            className="pointer-events-auto w-full !min-h-[62px] sm:!min-h-[74px] [@media(max-height:500px)]:!min-h-[54px] !text-name"
-          >
-            <Bot className="w-7 h-7 shrink-0" strokeWidth={2.5} aria-hidden />
-            {m.playBots}
-          </Button>
-          <div className="flex gap-2">
+          {askNewMatch && resumeBanner ? (
+            <div role="alertdialog" aria-label={m.newMatchAsk} data-testid="new-match-confirm" className="pointer-events-auto ui-panel flex flex-wrap items-center gap-2 p-2">
+              <span className="basis-full text-body font-bold">{m.newMatchAsk}</span>
+              <Button autoFocus data-testid="new-match-keep-btn" onClick={() => setAskNewMatch(null)} className="flex-1">
+                {m.keepMatch}
+              </Button>
+              <Button
+                variant="danger"
+                data-testid="new-match-start-btn"
+                onClick={() => {
+                  setAskNewMatch(null);
+                  askNewMatch();
+                }}
+                className="flex-1"
+              >
+                {m.newMatch}
+              </Button>
+            </div>
+          ) : (
+            // With a match waiting, "rejoin" above is the seal button and this one steps back a row.
+            <Button
+              variant={settingsOpen || resumeBanner ? 'secondary' : 'primary'}
+              data-cta
+              data-testid="title-quick-play-ai-btn"
+              onClick={playBots}
+              className={`pointer-events-auto w-full [@media(max-height:500px)]:!min-h-[46px] ${
+                resumeBanner ? '!min-h-[50px]' : '!min-h-[62px] sm:!min-h-[74px] [@media(max-height:500px)]:!min-h-[54px] !text-name'
+              }`}
+            >
+              <Bot className={`${resumeBanner ? 'w-5 h-5' : 'w-7 h-7'} shrink-0`} strokeWidth={2.5} aria-hidden />
+              {m.playBots}
+            </Button>
+          )}
+          {/* Out of the way while the question is open, so it fits on a short screen */}
+          <div className={askNewMatch && resumeBanner ? 'flex gap-2 [@media(max-height:500px)]:hidden' : 'flex gap-2'}>
             <Button
               data-cta
               data-testid="title-play-online-btn"
@@ -379,7 +414,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           onClose={() => setSettingsOpen(false)}
           data-testid="title-match-settings-panel"
           footer={
-            <Button variant="primary" data-cta data-testid="settings-start-btn" onClick={onStartAIPractice} className="w-full !text-name [@media(max-height:500px)]:!min-h-[48px]">
+            <Button variant="primary" data-cta data-testid="settings-start-btn" onClick={playBots} className="w-full !text-name [@media(max-height:500px)]:!min-h-[48px]">
               <Bot className="w-7 h-7 shrink-0" strokeWidth={2.5} aria-hidden />
               {m.playBots}
             </Button>
@@ -535,11 +570,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <Palette className="w-5 h-5 shrink-0" aria-hidden />
               {m.wardrobe}
             </Button>
-            <Button data-testid="guide-option-tutorial-btn" onClick={fromMenu(onStartOnboardingTour)} className={MENU_ITEM}>
+            <Button data-testid="guide-option-tutorial-btn" onClick={fromMenu(startTour)} className={MENU_ITEM}>
               <Compass className="w-5 h-5 shrink-0" aria-hidden />
               {m.tutorial}
             </Button>
-            <Button data-testid="guide-option-rules-btn" onClick={fromMenu(onOpenRulesEncyclopedia ?? onStartOnboardingTour)} className={MENU_ITEM}>
+            <Button data-testid="guide-option-rules-btn" onClick={fromMenu(onOpenRulesEncyclopedia ?? startTour)} className={MENU_ITEM}>
               <BookOpen className="w-5 h-5 shrink-0" aria-hidden />
               {m.rules}
             </Button>

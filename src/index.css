@@ -250,3 +250,25 @@
   }
 }
 
+/* Sheet: a fade at the foot while there is more to scroll. It takes no space and, without a scrollable body, never shows.
+   ponytail: browsers without scroll-driven animations (Safari < 26) show no fade; add a JS observer if that matters. */
+@supports (animation-timeline: scroll()) {
+  .sheet-body::after {
+    content: '';
+    display: block;
+    position: sticky;
+    bottom: -0.75rem;
+    height: 2.5rem;
+    margin-top: -2.5rem;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(transparent, var(--surface));
+    animation: sheet-fade linear both;
+    animation-timeline: scroll(nearest);
+    animation-range: calc(100% - 2.5rem) 100%;
+  }
+  @keyframes sheet-fade {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+}
