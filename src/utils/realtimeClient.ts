@@ -197,6 +197,7 @@ class WerewolfRealtimeClient {
   private listeners = new Set<EventListener>();
   private statusListeners = new Set<StatusListener>();
   private transportListeners = new Set<TransportListener>();
+  private roomDownListeners = new Set<(down: boolean) => void>();
   private status: 'connecting' | 'connected' | 'disconnected' = 'disconnected';
   private transportMode: TransportMode = 'ws';
   private pendingQueue: Array<Record<string, unknown>> = [];
@@ -278,17 +279,35 @@ class WerewolfRealtimeClient {
     this.transportListeners.forEach((fn) => fn(next));
   }
 
+  /** The room has its own socket (one Durable Object per room): it can drop while the shared one stays up. */
+  subscribeRoomDown(listener: (down: boolean) => void): () => void {
+    this.roomDownListeners.add(listener);
+    listener(this.isRoomDown());
+    return () => {
+      this.roomDownListeners.delete(listener);
+    };
+  }
+
+  private isRoomDown(): boolean {
+    return this.transportMode === 'ws' && Boolean(this.activeRoomJoin) && this.roomWs?.readyState !== 1; // 1 = OPEN
+  }
+
+  private notifyRoomDown() {
+    const down = this.isRoomDown();
+    this.roomDownListeners.forEach((fn) => fn(down));
+  }
+
   private bindVisibilityListener() {
     if (this.visibilityBound || typeof document === 'undefined') return;
     this.visibilityBound = true;
-    const resume = () => {
+    const resume = (e?: Event) => {
       if (document.hidden) return;
       if (this.transportMode === 'http') {
         this.probeWsSoon();
         if (this.activeRoomJoin) void this.pollOnlineRoomOnce();
         if (this.activeGmSub) void this.pollGMRoomOnce();
       } else {
-        this.probeWsHealth();
+        this.probeWsHealth(e?.type === 'online');
       }
     };
     document.addEventListener('visibilitychange', resume);
@@ -297,7 +316,7 @@ class WerewolfRealtimeClient {
   }
 
   /** On tab focus / network back: reconnect dead sockets now, ping stale ones and reconnect if no reply. */
-  private probeWsHealth() {
+  private probeWsHealth(force = false) {
     if (this.listeners.size === 0 || this.transportMode !== 'ws') return;
     const STALE_MS = 10_000;
     const PROBE_REPLY_MS = 2500;
@@ -307,7 +326,7 @@ class WerewolfRealtimeClient {
       this.forceReconnect();
       return;
     }
-    if (hub.readyState === WebSocket.OPEN && Date.now() - this.lastInboundAt > STALE_MS) {
+    if (hub.readyState === WebSocket.OPEN && (force || Date.now() - this.lastInboundAt > STALE_MS)) {
       const before = this.lastInboundAt;
       try {
         hub.send(JSON.stringify({ type: 'ping' }));
@@ -326,7 +345,7 @@ class WerewolfRealtimeClient {
       this.ensureRoomSocket(code, true);
       return;
     }
-    if (room.readyState === WebSocket.OPEN && Date.now() - this.roomLastInboundAt > STALE_MS) {
+    if (room.readyState === WebSocket.OPEN && (force || Date.now() - this.roomLastInboundAt > STALE_MS)) {
       const before = this.roomLastInboundAt;
       try {
         room.send(JSON.stringify({ type: 'ping' }));
@@ -426,6 +445,7 @@ class WerewolfRealtimeClient {
       this.roomReconnectAttempt = 0;
       this.roomReconnectFailures = 0;
     }
+    this.notifyRoomDown();
   }
 
   private startRoomPingTimer(socket: WebSocket) {
@@ -476,6 +496,7 @@ class WerewolfRealtimeClient {
     try {
       const socket = new WebSocket(this.getWsUrl(code));
       this.roomWs = socket;
+      this.notifyRoomDown();
       const flags = { serverFullNotified: false };
 
       if (!this.roomHasConnectedOnce) {
@@ -530,6 +551,7 @@ class WerewolfRealtimeClient {
           const item = this.roomPendingQueue.shift();
           if (item) socket.send(JSON.stringify(item));
         }
+        this.notifyRoomDown();
       };
 
       socket.onmessage = (evt) => {
@@ -545,6 +567,7 @@ class WerewolfRealtimeClient {
           this.roomOpenTimer = null;
         }
         this.roomWs = null;
+        this.notifyRoomDown();
         if (this.roomPingTimer !== null) {
           window.clearInterval(this.roomPingTimer);
           this.roomPingTimer = null;
@@ -925,6 +948,7 @@ class WerewolfRealtimeClient {
     }
 
     this.setTransportMode('http');
+    this.notifyRoomDown();
     this.setStatus('connected');
     this.bindVisibilityListener();
 
@@ -1691,6 +1715,7 @@ class WerewolfRealtimeClient {
       this.activeRoomJoin = null;
       this.activeVoiceChannel = null;
       this.stopRoomHttpPolling();
+      this.notifyRoomDown();
     }
     const cleanCode = normalizeClientCode(code);
     this.launchedMatchIds.delete(cleanCode);

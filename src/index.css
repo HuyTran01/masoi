@@ -151,6 +151,7 @@
   .ui-plaque[aria-pressed='true']:not([aria-label])::before {
     content: '✓';
     content: '✓' / '';
+    margin-right: 0.35em;
   }
   .ui-plaque:disabled:not([aria-busy]) {
     background: var(--surface-2);

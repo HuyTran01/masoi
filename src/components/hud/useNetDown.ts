@@ -10,10 +10,11 @@ export function useNetDown(active: boolean): boolean {
   useEffect(() => {
     if (!active) return;
     let socket = 'connected';
+    let roomDown = false;
     let timer: number | undefined;
     const check = () => {
       // navigator.onLine covers a dead network that has not closed the socket yet.
-      if (socket === 'connected' && navigator.onLine) {
+      if (socket === 'connected' && !roomDown && navigator.onLine) {
         window.clearTimeout(timer);
         timer = undefined;
         setDown(false);
@@ -25,11 +26,16 @@ export function useNetDown(active: boolean): boolean {
       socket = s;
       check();
     });
+    const unsubscribeRoom = realtimeClient.subscribeRoomDown((d) => {
+      roomDown = d;
+      check();
+    });
     window.addEventListener('online', check);
     window.addEventListener('offline', check);
     return () => {
       window.clearTimeout(timer);
       unsubscribe();
+      unsubscribeRoom();
       window.removeEventListener('online', check);
       window.removeEventListener('offline', check);
       setDown(false);
