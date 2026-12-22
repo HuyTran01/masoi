@@ -1558,7 +1558,12 @@ test('ELO: needs >= 4 real humans (bots do not count) and a human who left does 
   let leaver = '';
   await playToGameOver(core, 'ELO-4', ['h1', 'h2', 'h3', 'h4'], {
     beforeEnd: (m) => {
-      leaver = m.players.find((p) => p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup' && p.id !== 'h1')!.id;
+      // Plain villagers only: a random traitor/tanner/lover would lose and rightly be in the list.
+      for (const p of m.players) {
+        if (p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup') p.roleId = 'villager';
+        p.loverId = undefined;
+      }
+      leaver = m.players.find((p) => p.roleId === 'villager' && p.id !== 'h1')!.id;
       core.roomManager.leaveRoom('ELO-4', leaver);
     },
   });

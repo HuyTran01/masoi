@@ -262,17 +262,17 @@ export async function createRealtimeAppServer(
     server: httpServer,
     path: '/ws',
     maxPayload: 64 * 1024,
-    // Only enforced when ALLOWED_ORIGINS is set; clients without an Origin header (non-browser) pass.
+    // Same origin, localhost and ALLOWED_ORIGINS only; clients without an Origin header (non-browser) pass.
     verifyClient: ({ origin, req }: { origin: string; req: http.IncomingMessage }) => {
-      const allowed = process.env.ALLOWED_ORIGINS;
-      return !allowed || !origin || isAllowedWsOrigin(origin, req.headers.host, allowed);
+      const forwarded = process.env.TRUST_PROXY === '1' ? String(req.headers['x-forwarded-host'] ?? '') : '';
+      return !origin || isAllowedWsOrigin(origin, forwarded || req.headers.host, process.env.ALLOWED_ORIGINS ?? '');
     },
   });
 
   wss.on('connection', (ws, req) => {
     // Only trust x-forwarded-for behind a known proxy (Cloud Run): set TRUST_PROXY=1.
     const clientIp = clientIpFrom(req.headers, req.socket.remoteAddress);
-    const handlers = core.onConnection(ws, clientIp);
+    const handlers = core.onConnection(ws, clientIp, req.headers.cookie);
     ws.on('pong', handlers.onPong);
     ws.on('message', async (raw) => {
       // A throw here would be an uncaught exception and take down every room in the process

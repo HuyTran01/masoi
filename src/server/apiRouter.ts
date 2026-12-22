@@ -22,6 +22,7 @@ import {
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
+import { checkGuestKey } from './guestKey.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
@@ -630,7 +631,29 @@ export function createApiRouter(options: ApiRouterOptions) {
 
   // ---- Main Web Standard Request Handler ----
 
-  async function handleRequest(
+  const newGuestCookies = new WeakMap<Request, string>();
+
+  /** 403 response when the caller does not hold the guest id's cookie; remembers a freshly issued one. */
+  async function guestGate(req: Request, userId: string, now: number): Promise<Response | null> {
+    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now);
+    if (res.setCookie) {
+      const https = req.url.startsWith('https:') || readHeader(req, 'x-forwarded-proto') === 'https';
+      // None+Partitioned keeps it working when the app runs inside a cross-site iframe (AI Studio preview).
+      newGuestCookies.set(req, res.setCookie + (https ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax'));
+    }
+    return res.ok
+      ? null
+      : jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
+  }
+
+  async function handleRequest(req: Request, meta?: { clientIp?: string; now?: number }): Promise<Response> {
+    const res = await route(req, meta);
+    const cookie = newGuestCookies.get(req);
+    if (cookie) res.headers.append('set-cookie', cookie);
+    return res;
+  }
+
+  async function route(
     req: Request,
     meta?: { clientIp?: string; now?: number }
   ): Promise<Response> {
@@ -1009,6 +1032,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (method === 'GET' && pathname === '/api/social/overview') {
       const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const denied = await guestGate(req, actor.userId, now);
+      if (denied) return denied;
       const userId = actor.userId;
       const overview = await getSocialOverview(store, presenceTracker, userId, now);
       return jsonResponse({ ok: true, ...overview, serverNow: now });
@@ -1045,6 +1070,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       >;
       const actor = await verifyActorUserId(req, String(senderObj.userId || body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const denied = await guestGate(req, actor.userId, now);
+      if (denied) return denied;
 
       const res = await sendFriendRequest(
         store,
@@ -1080,6 +1107,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const denied = await guestGate(req, actor.userId, now);
+      if (denied) return denied;
 
       const decision = body.decision;
       if (decision !== 'accept' && decision !== 'decline' && decision !== 'cancel') {
@@ -1111,6 +1140,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const denied = await guestGate(req, actor.userId, now);
+      if (denied) return denied;
       const friendUserId = String(body.friendUserId || '').trim().slice(0, 80);
       if (!isValidSocialUserId(friendUserId)) {
         return jsonResponse({ ok: false, error: 'Mã bạn bè không hợp lệ.' }, 400);
@@ -1124,11 +1155,15 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'POST' && pathname === '/api/presence/heartbeat') {
+      if (!disableRateLimits && !checkRateBucket(socialRateMap, `hb:${clientIp}`, 60, 60_000)) {
+        return jsonResponse({ ok: false, error: 'Thao tác quá nhanh. Vui lòng chờ giây lát.' }, 429);
+      }
       const parsed = await parseJsonBody(req);
       if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      await guestGate(req, actor.userId, now); // only hands out the cookie early; counting online stays open
 
       const status =
         body.status === 'in_lobby' || body.status === 'in_match' ? body.status : 'online';
@@ -1179,6 +1214,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (method === 'GET' && pathname === '/api/matches/history') {
       const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const denied = await guestGate(req, actor.userId, now);
+      if (denied) return denied;
       const userId = actor.userId;
       const limit = Number(url.searchParams.get('limit') || 20);
       const offset = Number(url.searchParams.get('offset') || 0);
@@ -1532,6 +1569,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
 
         const playerSecret = mgr.getOrIssuePlayerSecret(joinRes.room.code, cleanUserId);
+        mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
         await saveOnlineRoomManager(mgr, joinRes.room.code, { eloUpdates: tickRes.eloUpdates });
         hooks?.onRoomMutated?.(joinRes.room.code, 'state');
@@ -1611,6 +1649,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         const beforePhase = mgr.getMatchState(code)?.phase;
         const beforeStep = mgr.getMatchState(code)?.nightStepIndex;
         const beforeRound = mgr.getMatchState(code)?.round;
+        const touched = mgr.touchHttp(code, userId, now);
         const tickRes = mgr.tickRoom(code, now);
         const afterMatch = mgr.getMatchState(code);
 
@@ -1628,7 +1667,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           );
         }
 
-        if (shardsMerged || tickRes.changed) {
+        if (shardsMerged || tickRes.changed || touched) {
           await saveOnlineRoomManager(mgr, code, {
             clearVoteShards: Boolean(beforePhase === 'day_voting' && afterMatch?.phase !== 'day_voting'),
             clearNightShards: Boolean(

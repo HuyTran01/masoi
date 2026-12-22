@@ -24,6 +24,7 @@ import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { createApiRouter } from './apiRouter.ts';
+import { checkGuestKey, guestCookies } from './guestKey.ts';
 import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
@@ -44,6 +45,10 @@ export interface PersistedSfuSession {
 
 export interface PersistedSocketAttachment {
   clientIp: string;
+  connectedAt?: number;
+  /** Guest-id cookies from the upgrade request (see guestKey.ts). */
+  cookie?: string;
+  inviteBlocked?: boolean;
   roomCode?: string | null;
   userId?: string | null;
   authUserId?: string | null;
@@ -93,6 +98,10 @@ interface SocketMeta {
   poseFlipCount: number;
   lastInviteAt?: number;
   clientIp: string;
+  connectedAt: number;
+  cookie?: string;
+  /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
+  inviteBlocked?: boolean;
   isAlive: boolean;
   presencePayload?: PersistedSocketAttachment['presence'];
   gmHost?: { code: string; hostSecret?: string } | null;
@@ -158,7 +167,7 @@ export interface RealtimeCoreHandle {
   roomManager: RealtimeRoomManager;
   gmRoomManager: GMRoomManager;
   presenceTracker: PresenceTracker;
-  onConnection(ws: CoreSocket, clientIp: string): CoreConnectionHandlers;
+  onConnection(ws: CoreSocket, clientIp: string, cookie?: string): CoreConnectionHandlers;
   rehydrateSocket(ws: CoreSocket, att: PersistedSocketAttachment): CoreConnectionHandlers;
   tick(now?: number): Promise<void>;
   getNextAlarmAt(now?: number): number | null;
@@ -174,6 +183,7 @@ export interface RealtimeCoreHandle {
 }
 
 // Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
+const WS_JOIN_DEADLINE_MS = 15_000;
 const WS_ACT_BURST = 200;
 const WS_ACT_RATE_PER_SEC = 2;
 const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'presence:identify', 'friend:invite']);
@@ -531,6 +541,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (!sockets || sockets.size === 0) return;
     const serialized = JSON.stringify(payload);
     for (const sock of sockets) {
+      if (payload.type === 'friend:invite' && socketMeta.get(sock)?.inviteBlocked) continue;
       if (sock.readyState === WS_OPEN) {
         sock.send(serialized);
       }
@@ -542,6 +553,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (!meta || !ws.onAttachmentChange) return;
     ws.onAttachmentChange({
       clientIp: meta.clientIp,
+      connectedAt: meta.connectedAt,
+      cookie: meta.cookie,
+      inviteBlocked: meta.inviteBlocked,
       roomCode: meta.roomCode,
       userId: meta.userId,
       authUserId: meta.authUserId,
@@ -572,6 +586,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
     const alreadyBoundSameUser = meta.presenceUserId === user.userId;
     meta.presenceUserId = user.userId;
+    if (!alreadyBoundSameUser) {
+      meta.inviteBlocked = !user.userId.startsWith('acc_'); // until the cookie is checked
+      void checkGuestKey(opts.store, user.userId, meta.cookie, Date.now(), false)
+        .then((res) => {
+          if (meta.presenceUserId !== user.userId) return;
+          meta.inviteBlocked = !res.ok;
+          syncSocketAttachment(ws);
+        })
+        .catch((err) => console.error('guest key check failed', err));
+    }
     meta.presencePayload = {
       userId: user.userId,
       displayName: user.displayName,
@@ -1283,9 +1307,29 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     },
   });
 
-  function onConnection(ws: CoreSocket, clientIp: string): CoreConnectionHandlers {
-    const currentIpCount = ipConnectionCounts.get(clientIp) ?? 0;
-    if (socketMeta.size >= maxConnections || currentIpCount >= maxConnectionsPerIp) {
+  const hasJoined = (m: SocketMeta) => Boolean(m.roomCode || m.gmHost || m.gmPlayer);
+
+  function dropSocket(ws: CoreSocket, code: number, reason: string) {
+    void cleanupClosedSocket(ws, { isDisconnect: true });
+    try {
+      ws.close(code, reason);
+    } catch {
+      // ignore close failure
+    }
+  }
+
+  function onConnection(ws: CoreSocket, clientIp: string, cookie?: string): CoreConnectionHandlers {
+    let total = socketMeta.size;
+    let currentIpCount = ipConnectionCounts.get(clientIp) ?? 0;
+    if (opts.pinnedRoomCode) {
+      // Room places count joined sockets only; idle ones are bounded by evicting the oldest.
+      const entries = [...socketMeta];
+      total = entries.filter(([, m]) => hasJoined(m)).length;
+      currentIpCount = entries.filter(([, m]) => hasJoined(m) && m.clientIp === clientIp).length;
+      const idle = entries.filter(([, m]) => !hasJoined(m));
+      if (idle.length >= maxConnections) dropSocket(idle[0][0], 4002, 'JOIN_TIMEOUT');
+    }
+    if (total >= maxConnections || currentIpCount >= maxConnectionsPerIp) {
       sendJson(ws, {
         type: 'error',
         code: 'SERVER_FULL',
@@ -1303,8 +1347,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       };
     }
 
-    socketMeta.set(ws, newSocketMeta(clientIp));
-    ipConnectionCounts.set(clientIp, currentIpCount + 1);
+    socketMeta.set(ws, { ...newSocketMeta(clientIp), cookie: guestCookies(cookie) });
+    ipConnectionCounts.set(clientIp, (ipConnectionCounts.get(clientIp) ?? 0) + 1);
+    if (opts.pinnedRoomCode) opts.onScheduleAlarm?.();
 
     return buildSocketHandlers(ws);
   }
@@ -1327,6 +1372,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       poseFlipAt: 0,
       poseFlipCount: 0,
       clientIp,
+      connectedAt: Date.now(),
       isAlive: true,
     };
   }
@@ -1336,6 +1382,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     socketMeta.set(ws, newSocketMeta(clientIp));
     ipConnectionCounts.set(clientIp, (ipConnectionCounts.get(clientIp) ?? 0) + 1);
     const meta = socketMeta.get(ws)!;
+    meta.connectedAt = att.connectedAt ?? meta.connectedAt;
+    meta.cookie = att.cookie;
+    meta.inviteBlocked = att.inviteBlocked;
 
     if (att.roomCode && att.userId) {
       const code = normalizeRoomCode(att.roomCode);
@@ -2714,6 +2763,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   async function tick(now = Date.now()): Promise<void> {
+    for (const [sock, m] of idleSockets()) {
+      if (now - m.connectedAt >= WS_JOIN_DEADLINE_MS) dropSocket(sock, 4002, 'JOIN_TIMEOUT');
+    }
     const allCodes = roomManager.listAllRoomCodes();
     const tasks = allCodes.map((code) =>
       withRoomLock(code, () => {
@@ -2751,9 +2803,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  const idleSockets = () => (opts.pinnedRoomCode ? [...socketMeta].filter(([, m]) => !hasJoined(m)) : []);
+
   function getNextAlarmAt(now = Date.now()): number | null {
     const roomAt = roomManager.getNextTickAt(now);
-    const candidates = [roomAt, gmRoomManager.getNextIdleExpiryAt(), lazyFlushAt, ...Array.from(eloRetry.values(), (s) => (s.inFlight ? null : s.nextAt))].filter(
+    const joinAt = idleSockets().map(([, m]) => m.connectedAt + WS_JOIN_DEADLINE_MS);
+    const candidates = [roomAt, ...joinAt, gmRoomManager.getNextIdleExpiryAt(), lazyFlushAt, ...Array.from(eloRetry.values(), (s) => (s.inFlight ? null : s.nextAt))].filter(
       (t): t is number => t !== null
     );
     return candidates.length ? Math.min(...candidates) : null;

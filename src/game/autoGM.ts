@@ -748,7 +748,13 @@ export interface BotChatVoteSignals {
   alliesByVoter: Record<string, string[]>;
   suspectsSilentVoters: string[];
   silentPlayerIds: string[];
+  /** Players named by someone who claimed out loud to be the Seer (true or not). */
+  seerClaimSuspects?: string[];
 }
+
+/** A first-person Seer claim, matched on text with Vietnamese tones removed. */
+const SEER_CLAIM = /\b(toi|minh|tui|em|anh|chi)\s+(chinh\s+)?la\s+tien tri\b|\b(i am|i['’]?m)\s+(the\s+|a\s+)?seer\b/;
+const plainText = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 /** Whole-word name match so short names ("An") do not hit inside other names ("Thanh"). */
 export function mentionsPlayer(text: string, name: string): boolean {
@@ -838,7 +844,14 @@ export function extractChatVoteSignals(
     return out;
   };
 
+  // The claim counts for the rest of the match; only accusations are scoped to today.
+  const claimers = messages.filter((m) => m && !m.isSystem && !m.isGhost && !m.isWolf && SEER_CLAIM.test(plainText(m.text || '')));
+  const seerClaimSuspects = claimers.flatMap((m) =>
+    alivePlayers.some((p) => p.id === m.senderId) ? Array.from(suspectsByVoter[m.senderId!] ?? []) : []
+  );
+
   return {
+    seerClaimSuspects,
     suspectsByVoter: toRecordArray(suspectsByVoter),
     alliesByVoter: toRecordArray(alliesByVoter),
     suspectsSilentVoters: Array.from(suspectsSilent),
@@ -876,9 +889,7 @@ export function computeSmartBotDayVotes(
   const knownSet = new Set(knownWolfIds);
   const silentSet = new Set(chatSignals?.silentPlayerIds || []);
   const silentVotersSet = new Set(chatSignals?.suspectsSilentVoters || []);
-  const seerPublicSuspects = new Set(
-    alive.filter((p) => p.roleId === 'seer').flatMap((p) => chatSignals?.suspectsByVoter[p.id] || [])
-  );
+  const claimSuspects = new Set(chatSignals?.seerClaimSuspects || []);
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter(
@@ -933,11 +944,8 @@ export function computeSmartBotDayVotes(
       const pick = traitorPool[Math.floor(Math.random() * traitorPool.length)];
       return { voterId: bot.id, targetId: pick.id };
     } else {
-      // 1. Confirmed known wolf takes top priority for Seer & villagers
-      // Private seer results are usable only by the seer, or once the seer accused that player publicly.
-      const knownWolvesAlive = preferredPool.filter(
-        (p) => knownSet.has(p.id) && (bot.roleId === 'seer' || seerPublicSuspects.has(p.id))
-      );
+      // 1. The Seer acts on its own results; everyone else only on what was claimed out loud.
+      const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : claimSuspects.has(p.id)));
       if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || Math.random() < 0.72)) {
         return { voterId: bot.id, targetId: knownWolvesAlive[0].id };
       }

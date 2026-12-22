@@ -2465,8 +2465,7 @@ export function generateHumanChatResponses(
         aliveBots.find(
           (b) =>
             !used.has(b.id) &&
-            (isBitingWolf(b.roleId) ||
-              brain.personas[b.id] === 'detective' ||
+            (brain.personas[b.id] === 'detective' ||
               brain.personas[b.id] === 'manipulator')
         ) || aliveBots[0];
       if (challenger) {

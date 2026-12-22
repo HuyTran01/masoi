@@ -571,7 +571,8 @@ export function electMayorForVillage(
 export function resolveNextMayorIfNeeded(
   players: Player[],
   currentMayorId: string | null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  isConnected?: (id: string) => boolean
 ): { nextMayorId: string | null; transferredFromName?: string; transferredToName?: string } {
   const alive = players.filter((p) => p.isAlive);
   if (alive.length === 0) return { nextMayorId: null };
@@ -583,7 +584,8 @@ export function resolveNextMayorIfNeeded(
   const deadMayor = currentMayorId ? players.find((p) => p.id === currentMayorId) : null;
   // Random successor, humans first so a bot never inherits while a real player is still alive.
   const humans = alive.filter((p) => !p.isBot);
-  const pool = humans.length > 0 ? humans : alive;
+  const online = isConnected ? humans.filter((p) => isConnected(p.id)) : [];
+  const pool = online.length > 0 ? online : humans.length > 0 ? humans : alive;
   const successor = pool[Math.floor(rng() * pool.length)];
   return {
     nextMayorId: successor.id,

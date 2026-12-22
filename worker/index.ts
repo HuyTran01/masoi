@@ -24,6 +24,7 @@ import {
   type RealtimeCoreHandle,
   type RealtimeCoreOptions,
 } from '../src/server/realtimeCore.ts';
+import { guestCookies } from '../src/server/guestKey.ts';
 import {
   DoHubDirectoryStore,
   DoRoomSnapshotStore,
@@ -320,6 +321,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     if (!this.useHibernation) this.ensureIntervals();
     const url = new URL(request.url);
     const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const cookie = request.headers.get('Cookie') ?? undefined;
 
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
@@ -333,12 +335,12 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
       if (this.useHibernation) {
         this.ctx.acceptWebSocket(server);
         try {
-          server.serializeAttachment({ clientIp } satisfies PersistedSocketAttachment);
+          server.serializeAttachment({ clientIp, connectedAt: Date.now(), cookie: guestCookies(cookie) } satisfies PersistedSocketAttachment);
         } catch {
           // ignore
         }
         const coreSocket = this.makeHibernatedCoreSocket(server);
-        const handlers = this.core.onConnection(coreSocket, clientIp);
+        const handlers = this.core.onConnection(coreSocket, clientIp, cookie);
         this.wsMap.set(server, { coreSocket, handlers });
         return new Response(null, { status: 101, webSocket: client });
       }
@@ -376,7 +378,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
         },
       };
 
-      const handlers = this.core.onConnection(coreSocket, clientIp);
+      const handlers = this.core.onConnection(coreSocket, clientIp, cookie);
       onCloseHandler = () => {
         void handlers.onClose();
       };

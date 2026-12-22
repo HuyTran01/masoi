@@ -50,6 +50,7 @@ const FIELD_ERRORS: Record<string, string> = {
   baseUrl: 'URL không hợp lệ (cần https://… hoặc http://localhost).',
   model: 'Thiếu tên model.',
   provider: 'Provider không hợp lệ.',
+  apiKeyRequired: 'Đổi Base URL thì phải nhập lại API key (hoặc xóa key đã lưu).',
 };
 
 const json = (body: unknown, status = 200): Response =>

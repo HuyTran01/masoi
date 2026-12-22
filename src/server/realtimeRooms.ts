@@ -33,6 +33,8 @@ export interface RealtimeParticipant {
   joinedAt: number;
   connected?: boolean;
   disconnectedAt?: number;
+  /** Last HTTP call of a player who joined without a socket; silence means they left. */
+  httpSeenAt?: number;
   lang?: Language;
   hat?: string;
   cloakColor?: number;
@@ -176,6 +178,9 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 16);
 }
 
+// Generous because background tabs throttle polling to about once a minute.
+const HTTP_ABSENT_MS = 90_000;
+const HTTP_TOUCH_STEP_MS = 30_000;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const GAME_OVER_TTL_MS = 10 * 60 * 1000;
 const HOST_AFK_TRANSFER_MS = 5 * 60 * 1000;
@@ -265,6 +270,17 @@ export class RealtimeRoomManager {
   markActive(rawCode: string, userId: string, now = Date.now()): void {
     const room = this.rooms.get(normalizeRoomCode(rawCode));
     if (room && room.hostId === userId) room.hostLastActiveAt = now;
+  }
+
+  /** `joined` starts tracking an HTTP-only player; otherwise only refreshes one. True when something worth saving changed. */
+  touchHttp(rawCode: string, userId: string, now = Date.now(), joined = false): boolean {
+    const p = this.rooms.get(normalizeRoomCode(rawCode))?.participants.find((x) => !x.isBot && x.id === userId);
+    if (!p || (!joined && p.httpSeenAt === undefined)) return false;
+    // ponytail: coarse steps keep Netlify from writing the room on every poll
+    if (p.httpSeenAt !== undefined && now - p.httpSeenAt < HTTP_TOUCH_STEP_MS && p.connected !== false) return false;
+    p.httpSeenAt = now;
+    this.markParticipantConnected(rawCode, userId, true);
+    return true;
   }
 
   private touchRoom(room: RealtimeRoomState, now = Date.now()) {
@@ -384,6 +400,7 @@ export class RealtimeRoomManager {
       votes: room.votes,
       isPlayerConnected: (uid: string) =>
         Boolean(room.participants.find((p) => p.id === uid)?.connected),
+      disconnectedAt: (uid: string) => room.participants.find((p) => p.id === uid)?.disconnectedAt,
       isPlayerPresent: (uid: string) => room.participants.some((p) => p.id === uid),
       rng: () => this.rng(),
       deferBotDayLines: () => Boolean(this.botAi?.wantsChat()),
@@ -635,7 +652,8 @@ export class RealtimeRoomManager {
         if (!wasDisconnected) p.disconnectedAt = now;
       }
       const host = room.participants.find((p) => p.id === room.hostId);
-      if (host && !host.isBot && !options?.preservePhaseClocks) {
+      // On a hibernation wake only a host who was already gone needs the pending transfer back.
+      if (host && !host.isBot && (!options?.preservePhaseClocks || (host.disconnectedAt ?? now) < now)) {
         this.pendingHostTransfers.set(code, {
           disconnectedHostId: host.id,
           transferAt: (host.disconnectedAt ?? now) + this.hostDisconnectGraceMs,
@@ -659,13 +677,14 @@ export class RealtimeRoomManager {
   }
 
   /** Re-attaches a WebSocket that survived Durable Object hibernation without bumping room version. */
-  markParticipantConnected(rawCode: string, userId: string): void {
+  markParticipantConnected(rawCode: string, userId: string, viaHttp = false): void {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     const p = room?.participants.find((x) => !x.isBot && x.id === userId);
     if (!room || !p) return;
     p.connected = true;
     delete p.disconnectedAt;
+    if (!viaHttp) delete p.httpSeenAt;
     if (room.hostId === userId) {
       this.pendingHostTransfers.delete(code);
     }
@@ -699,6 +718,9 @@ export class RealtimeRoomManager {
     };
     for (const [code, room] of this.rooms.entries()) {
       consider(room.updatedAt + IDLE_ROOM_TTL_MS);
+      for (const p of room.participants) {
+        if (p.connected !== false && p.httpSeenAt !== undefined) consider(p.httpSeenAt + HTTP_ABSENT_MS);
+      }
       if (room.status === 'waiting') {
         for (const p of room.participants) {
           if (!p.isBot && p.connected === false && typeof p.disconnectedAt === 'number') {
@@ -744,6 +766,7 @@ export class RealtimeRoomManager {
           consider(
             nextVotingEventAt(match, {
               isPlayerConnected: (uid) => room.participants.find((rp) => rp.id === uid)?.connected !== false,
+              disconnectedAt: (uid) => room.participants.find((rp) => rp.id === uid)?.disconnectedAt,
               aiBusy: () => Boolean(this.botAi?.busy(code)),
             })
           );
@@ -845,6 +868,7 @@ export class RealtimeRoomManager {
         elo: Number(user.elo) || existing.participants[alreadyIdx].elo,
         connected: true,
         disconnectedAt: undefined,
+        httpSeenAt: undefined,
         lang: options?.lang || user.lang ? resolvedLang : existing.participants[alreadyIdx].lang || 'vi',
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
       };
@@ -1305,6 +1329,14 @@ export class RealtimeRoomManager {
 
     let changed = false;
     let hostChanged: HostChangeInfo | undefined;
+
+    // An HTTP-only player has no socket to close: silence is how they leave.
+    for (const p of [...room.participants]) {
+      if (p.connected !== false && p.httpSeenAt !== undefined && now - p.httpSeenAt >= HTTP_ABSENT_MS) {
+        this.leaveRoom(code, p.id, { isDisconnect: true, now });
+        changed = true;
+      }
+    }
 
     // 2. In waiting lobby, prune human participants who disconnected past grace window
     if (room.status === 'waiting') {

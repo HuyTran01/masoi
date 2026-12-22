@@ -251,6 +251,8 @@ export interface MatchRoomBridge {
   votes: Record<string, string>;
   appendChat: (msg: RealtimeChatMessage) => void;
   isPlayerConnected?: (userId: string) => boolean;
+  /** When a currently disconnected human dropped. */
+  disconnectedAt?: (userId: string) => number | undefined;
   /** False once a human left the room for good (not just a dropped connection). */
   isPlayerPresent?: (userId: string) => boolean;
   /** Deterministic RNG for tests (mayor succession). */
@@ -850,7 +852,7 @@ function updateMayorAfterDeaths(
   tag: 'dawn' | 'dusk',
   now: number
 ): void {
-  const res = resolveNextMayorIfNeeded(match.players, match.mayorId, ctx.rng);
+  const res = resolveNextMayorIfNeeded(match.players, match.mayorId, ctx.rng, ctx.isPlayerConnected);
   const changed = res.nextMayorId !== match.mayorId;
   match.mayorId = res.nextMayorId;
   for (const p of match.players) {
@@ -1421,6 +1423,9 @@ export function applyBotAiVote(
   return true;
 }
 
+const VOTE_DROP_GRACE_MS = 10_000;
+type VoteCtx = Pick<MatchRoomBridge, 'isPlayerConnected' | 'disconnectedAt' | 'aiBusy'>;
+
 /** Quiet time after the last vote / table talk before an all-humans-voted vote may close (bots + humans still arguing). */
 export const VOTE_QUIET_MS = 7000;
 const VOTE_TALK_MIN_LEFT_MS = 10_000;
@@ -1437,19 +1442,29 @@ export function noteVotingTalk(match: OnlineMatchState, now: number): void {
 }
 
 /** When may an open vote close early? Every connected living human voted, every bot voted, no LLM call in flight, and (with bots) a quiet moment passed. */
-export function earlyVoteCloseAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'aiBusy'>): number | null {
-  const humans = match.players.filter((p) => p.isAlive && !p.isBot && (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true));
+export function earlyVoteCloseAt(match: OnlineMatchState, ctx: VoteCtx): number | null {
+  const humans = match.players.filter((p) => p.isAlive && !p.isBot);
   const voted = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
-  if (humans.length === 0 || !humans.every((h) => voted.has(h.id))) return null;
+  let connected = 0;
+  let holdUntil = 0; // a voter who just dropped still counts until the grace runs out
+  for (const h of humans) {
+    const here = ctx.isPlayerConnected ? ctx.isPlayerConnected(h.id) : true;
+    if (here) connected++;
+    if (voted.has(h.id)) continue;
+    if (here) return null;
+    const since = ctx.disconnectedAt?.(h.id);
+    if (since !== undefined) holdUntil = Math.max(holdUntil, since + VOTE_DROP_GRACE_MS);
+  }
+  if (connected === 0) return null;
   if (ctx.aiBusy?.()) return null;
   const botsAlive = match.players.some((p) => p.isBot && p.isAlive);
-  if (!botsAlive) return (match.voteTalkAt ?? 0) + 1500; // all-human table: close right after the last vote, as before
+  if (!botsAlive) return Math.max(holdUntil, (match.voteTalkAt ?? 0) + 1500); // all-human table: close right after the last vote, as before
   if ((match.botVotePlan?.length ?? 0) > 0) return null;
-  return (match.voteTalkAt ?? 0) + VOTE_QUIET_MS;
+  return Math.max(holdUntil, (match.voteTalkAt ?? 0) + VOTE_QUIET_MS);
 }
 
 /** Earliest moment the voting phase needs a tick: next bot slot, early close, or the deadline. */
-export function nextVotingEventAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'aiBusy'>): number {
+export function nextVotingEventAt(match: OnlineMatchState, ctx: VoteCtx): number {
   let t = match.phaseEndsAt;
   for (const e of match.botVotePlan ?? []) t = Math.min(t, e.at);
   const early = earlyVoteCloseAt(match, ctx);
@@ -1837,11 +1852,10 @@ export function applyOnlineDayVote(
   // (see earlyVoteCloseAt, applied by the tick). An all-human table keeps the quick close.
   match.voteTalkAt = now;
   if (!match.players.some((p) => p.isBot && p.isAlive)) {
-    const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
-    const votedSet = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
-    const allConnectedVoted = connectedLivingHumans.length > 0 && connectedLivingHumans.every((h) => votedSet.has(h.id));
+    const early = earlyVoteCloseAt(match, ctx);
     const baseEndsAt = match.dayVotingBaseEndsAt ?? match.phaseEndsAt;
-    if (allConnectedVoted) match.phaseEndsAt = Math.min(baseEndsAt, now + 1500);
+    // Someone who just dropped keeps the clock as is; the tick closes the vote when their grace ends.
+    if (early !== null && early <= now + 1500) match.phaseEndsAt = Math.min(baseEndsAt, now + 1500);
     else match.phaseEndsAt = Math.max(match.phaseEndsAt, baseEndsAt);
   }
 
