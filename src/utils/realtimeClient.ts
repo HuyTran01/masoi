@@ -112,6 +112,11 @@ const GM_POLL_MS = 1500;
 const WS_PING_INTERVAL_MS = 25_000;
 const SERVER_FULL_RECONNECT_MS = 60_000;
 export const HTTP_QUOTA_BACKOFF_MS = 30_000;
+const HTTP_TIMEOUT_MS = 8000;
+const ROOM_CHECK_MS = 5000;
+const ROOM_QUIET_MS = 8000;
+const ROOM_REOPEN_TIMEOUT_MS = 10_000;
+const REVERTIBLE_ACTIONS = new Set(['vote', 'night_action', 'day_ready']);
 
 /** Ensures reconnect/poll delays stay at least the remaining 429/503 quota backoff window. */
 export function computeQuotaBackoffDelayMs(
@@ -198,6 +203,11 @@ class WerewolfRealtimeClient {
   private statusListeners = new Set<StatusListener>();
   private transportListeners = new Set<TransportListener>();
   private roomDownListeners = new Set<(down: boolean) => void>();
+  /** HTTP transport: the last room request failed (network or 5xx). */
+  private httpRoomDown = false;
+  /** Last server truth, re-emitted when a game action does not get through. */
+  private lastView: { event: Extract<ServerWsEvent, { type: 'room:match_state' }>; at: number } | null = null;
+  private lastVotes: ServerWsEvent | null = null;
   private status: 'connecting' | 'connected' | 'disconnected' = 'disconnected';
   private transportMode: TransportMode = 'ws';
   private pendingQueue: Array<Record<string, unknown>> = [];
@@ -259,6 +269,12 @@ class WerewolfRealtimeClient {
   }
 
   private emit(event: ServerWsEvent) {
+    if (event.type === 'room:match_state') {
+      this.lastView = { event, at: Date.now() };
+      this.lastVotes = null;
+    } else if (event.type === 'room:votes') {
+      this.lastVotes = event;
+    }
     this.listeners.forEach((fn) => {
       try {
         fn(event);
@@ -289,7 +305,33 @@ class WerewolfRealtimeClient {
   }
 
   private isRoomDown(): boolean {
-    return this.transportMode === 'ws' && Boolean(this.activeRoomJoin) && this.roomWs?.readyState !== 1; // 1 = OPEN
+    if (!this.activeRoomJoin) return false;
+    return this.transportMode === 'http' ? this.httpRoomDown : this.roomWs?.readyState !== 1; // 1 = OPEN
+  }
+
+  private setHttpRoomDown(down: boolean) {
+    if (this.httpRoomDown === down) return;
+    this.httpRoomDown = down;
+    if (down) {
+      // the first poll that gets through must carry the whole truth, not "unchanged"
+      this.lastRoomUpdatedAt = 0;
+      this.lastRoomVersion = 0;
+      this.lastVotesJson = '';
+    }
+    this.notifyRoomDown();
+  }
+
+  /** A game action did not reach the server: put the screen back to what the server last said. */
+  private revertToServerState(code: string) {
+    // The next poll must answer in full, in case the action did land and only the reply was lost.
+    this.lastRoomUpdatedAt = 0;
+    this.lastRoomVersion = 0;
+    this.lastVotesJson = '';
+    const view = this.lastView;
+    if (!view || view.event.code !== code) return;
+    const votes = this.lastVotes;
+    this.emit({ ...view.event, serverNow: view.event.serverNow + (Date.now() - view.at) });
+    if (votes) this.emit(votes);
   }
 
   private notifyRoomDown() {
@@ -454,18 +496,29 @@ class WerewolfRealtimeClient {
       window.clearInterval(this.roomPingTimer);
       this.roomPingTimer = null;
     }
+    // Wi-Fi without internet closes nothing: ping a quiet room, and replace the socket if no answer comes.
+    // A busy match sends enough on its own, so this adds no traffic there.
+    let pingedAt = 0;
     this.roomPingTimer = window.setInterval(() => {
       if (this.roomWs === socket && socket.readyState === WebSocket.OPEN) {
-        if (Date.now() - this.roomLastInboundAt > 2 * WS_PING_INTERVAL_MS) {
-          socket.close();
+        if (pingedAt && this.roomLastInboundAt < pingedAt) {
+          // not socket.close(): on a dead link its close event can take minutes
+          const code = this.roomWsCode!;
+          this.closeRoomSocket(false);
+          this.ensureRoomSocket(code, true);
+          this.revertToServerState(code); // what was clicked into the dead link is not on the server
           return;
         }
-        socket.send(JSON.stringify({ type: 'ping' }));
+        pingedAt = 0;
+        if (Date.now() - this.roomLastInboundAt > ROOM_QUIET_MS) {
+          pingedAt = Date.now();
+          socket.send(JSON.stringify({ type: 'ping' }));
+        }
       } else if (this.roomPingTimer !== null) {
         window.clearInterval(this.roomPingTimer);
         this.roomPingTimer = null;
       }
-    }, WS_PING_INTERVAL_MS);
+    }, ROOM_CHECK_MS);
   }
 
   private ensureRoomSocket(rawCode: string, replayIfReconnect = false) {
@@ -511,6 +564,17 @@ class WerewolfRealtimeClient {
             this.switchToHttpTransport();
           }
         }, WS_INITIAL_HANDSHAKE_TIMEOUT_MS);
+      } else {
+        // A reconnect into a dead link can sit in CONNECTING for minutes: start over instead.
+        this.roomOpenTimer = window.setTimeout(() => {
+          this.roomOpenTimer = null;
+          if (this.roomWs === socket && socket.readyState !== WebSocket.OPEN) {
+            this.closeRoomSocket(false);
+            // counts like a failed connect, so a link that only blocks WebSockets still ends up on HTTP
+            if (++this.roomReconnectFailures >= 5) this.switchToHttpTransport();
+            else this.ensureRoomSocket(code, true);
+          }
+        }, ROOM_REOPEN_TIMEOUT_MS);
       }
 
       socket.onopen = () => {
@@ -926,6 +990,10 @@ class WerewolfRealtimeClient {
   }
 
   private switchToHttpTransport() {
+    // Stays "down" until an HTTP request proves otherwise.
+    const wasDown = this.isRoomDown();
+    // closeRoomSocket() empties the room queue: take the clicks out first
+    const roomQueued = this.roomPendingQueue.splice(0);
     this.clearWsOpenTimer();
     this.clearWsPingTimer();
     this.clearWsUpgradeProbe();
@@ -948,14 +1016,17 @@ class WerewolfRealtimeClient {
     }
 
     this.setTransportMode('http');
+    this.httpRoomDown = wasDown;
     this.notifyRoomDown();
+    // A click may have gone into the dead socket: show what the server last said.
+    if (wasDown && this.activeRoomJoin) this.revertToServerState(normalizeClientCode(this.activeRoomJoin.code));
     this.setStatus('connected');
     this.bindVisibilityListener();
 
     // Drain any queued messages over HTTP cleanly
     const queued = [
       ...this.pendingQueue.splice(0, this.pendingQueue.length),
-      ...this.roomPendingQueue.splice(0, this.roomPendingQueue.length),
+      ...roomQueued,
     ];
     let replayedJoin = false;
     let replayedGm = false;
@@ -1312,7 +1383,9 @@ class WerewolfRealtimeClient {
           method: 'POST',
           headers,
           body: JSON.stringify(params),
+          signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         });
+        if (res.status >= 500) this.retryRoomByPolling(code, params.user.id);
         if (this.handleHttpQuotaResponse(res.status)) return;
         const data = await res.json();
         // Saved even if the user already left: the queued leave needs it.
@@ -1324,6 +1397,7 @@ class WerewolfRealtimeClient {
           this.emit({ type: 'error', message: data?.error || this.msg('join') });
           return;
         }
+        this.setHttpRoomDown(false);
         this.lastRoomUpdatedAt = 0;
         this.lastRoomVersion = 0;
         this.lastVotesJson = '';
@@ -1335,6 +1409,7 @@ class WerewolfRealtimeClient {
         this.startRoomHttpPolling();
       } catch {
         this.emit({ type: 'error', message: this.msg('conn') });
+        this.retryRoomByPolling(code, params.user.id);
       }
     })();
 
@@ -1344,6 +1419,13 @@ class WerewolfRealtimeClient {
     } finally {
       if (this.roomJoinPromise === p) this.roomJoinPromise = null;
     }
+  }
+
+  /** Only a seat we already hold can be polled (a rejoin); a first join that fails stays a plain error. */
+  private retryRoomByPolling(code: string, userId: string) {
+    if (!this.isCurrentRoom(code) || !this.getPlayerSecret(code, userId)) return;
+    this.setHttpRoomDown(true);
+    this.startRoomHttpPolling();
   }
 
   private async pollOnlineRoomOnce(): Promise<void> {
@@ -1363,15 +1445,20 @@ class WerewolfRealtimeClient {
       });
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/state?${qs.toString()}`, {
         headers: { 'x-room-player-secret': secret },
+        // Wi-Fi without internet hangs instead of failing: give up so the next poll can run.
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
+      if (res.status >= 500 && this.isCurrentRoom(code)) this.setHttpRoomDown(true);
       if (this.handleHttpQuotaResponse(res.status) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
+        this.setHttpRoomDown(false);
         this.stopRoomHttpPolling();
         this.emit({ type: 'error', message: this.msg('join') });
         return;
       }
       const data = await res.json();
       if (!this.isCurrentRoom(code)) return;
+      if (res.status < 500) this.setHttpRoomDown(false);
       if (data?.kicked) {
         this.stopRoomHttpPolling();
         this.activeRoomJoin = null;
@@ -1406,7 +1493,8 @@ class WerewolfRealtimeClient {
       }
       this.applyHttpRoomPayload(data);
     } catch {
-      // ignore transient network poll errors
+      // No message per poll: the reconnecting chip says it (after its own grace period).
+      if (this.isCurrentRoom(code)) this.setHttpRoomDown(true);
     } finally {
       this.roomPollInFlight = false;
     }
@@ -1426,6 +1514,9 @@ class WerewolfRealtimeClient {
     const secret = userId ? this.getPlayerSecret(code, userId) : null;
     if (!code || !userId || !secret) return;
 
+    const failed = () => {
+      if (REVERTIBLE_ACTIONS.has(action) && this.isCurrentRoom(code)) this.revertToServerState(code);
+    };
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
         method: 'POST',
@@ -1434,8 +1525,9 @@ class WerewolfRealtimeClient {
           'x-room-player-secret': secret,
         },
         body: JSON.stringify({ userId, action, ...extra }),
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
-      if (this.handleHttpQuotaResponse(res.status)) return;
+      if (this.handleHttpQuotaResponse(res.status)) return failed();
       const data = await res.json();
       if (!data?.ok) {
         // Failures of a room we already left (including the leave itself) are not news.
@@ -1454,6 +1546,7 @@ class WerewolfRealtimeClient {
         if (data?.error) {
           this.emit({ type: 'error', message: data.error });
         }
+        failed();
         return;
       }
       if (action === 'leave') {
@@ -1466,7 +1559,9 @@ class WerewolfRealtimeClient {
       }
       this.applyHttpRoomPayload(data);
     } catch {
+      if (this.isCurrentRoom(code)) this.setHttpRoomDown(true);
       this.emit({ type: 'error', message: this.msg('send') });
+      failed();
     }
   }
 
@@ -1681,6 +1776,7 @@ class WerewolfRealtimeClient {
 
   createOrJoinRoom(params: RoomJoinParams) {
     this.activeRoomJoin = params;
+    this.httpRoomDown = false;
     this.seenChatIds.clear();
     this.seenPropIds.clear();
     this.lastRoomUpdatedAt = 0;

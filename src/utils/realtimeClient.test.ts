@@ -101,15 +101,54 @@ test('a dropped room socket is reported while the shared one stays up, and click
   stop();
 });
 
+test('a room socket that goes silent without closing is replaced, and a hung reconnect is retried', () => {
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  const down: boolean[] = [];
+  const stop = realtimeClient.subscribeRoomDown((d) => down.push(d));
+  const last = (ms: number) => timers.filter((t) => !t.cleared && t.ms === ms).at(-1)!;
+  try {
+    realtimeClient.createOrJoinRoom({ code: 'FFFF', user });
+    const first = roomSockets('FFFF')[0];
+    first.open();
+    first.onmessage!({ data: JSON.stringify({ type: 'room:match_state', code: 'FFFF', serverNow: 1, view: { matchId: 1, votes: [] } }) });
+    events.length = 0;
+    const check = last(5000);
+    skew += 9000;
+    check.fn();
+    assert.equal(first.sent.at(-1)!.type, 'ping');
+    skew += 5000;
+    check.fn();
+    assert.equal(roomSockets('FFFF').length, 2, 'silent socket kept');
+    assert.equal(down.at(-1), true);
+    assert.ok(events.some((e) => e.type === 'room:match_state'), 'screen not put back to the server view');
+    last(10_000).fn(); // still CONNECTING
+    assert.equal(roomSockets('FFFF').length, 3, 'hung reconnect kept');
+    roomSockets('FFFF')[2].open();
+    assert.equal(down.at(-1), false);
+  } finally {
+    Date.now = realNow;
+    realtimeClient.leaveRoom('FFFF', 'u1');
+    stop();
+  }
+});
+
 test('network back while on HTTP fallback probes WebSocket right away', async () => {
-  fetchImpl = async () => {
+  const asked: string[] = [];
+  fetchImpl = async (url) => {
+    asked.push(url);
     throw new Error('offline');
   };
   realtimeClient.createOrJoinRoom({ code: 'CCCC', user });
+  roomSockets('CCCC')[0].onmessage!({ data: JSON.stringify({ type: 'room:joined', code: 'CCCC', userId: 'u1', playerSecret: 's' }) });
+  realtimeClient.sendVote('CCCC', 'u1', 'u2');
   roomSockets('CCCC')[0].drop();
   timers.filter((t) => !t.cleared && t.ms === 1500).at(-1)!.fn();
   roomSockets('CCCC')[1].drop();
   assert.equal(realtimeClient.getTransportMode(), 'http');
+  await new Promise((r) => setImmediate(r));
+  assert.ok(asked.includes('/api/rooms/CCCC/action'), 'the click queued for the socket was thrown away at the switch');
   const before = timers.length;
   winListeners.get('online')!();
   assert.ok(timers.slice(before).some((t) => !t.cleared && t.ms <= 500), 'no quick WS probe scheduled');
@@ -141,4 +180,55 @@ test('a poll that answers after leaving the room is ignored, and kick text follo
   answer(json({ kicked: true }));
   await new Promise((r) => setImmediate(r));
   assert.match(events.find((e) => e.type === 'room:kicked')!.reason!, /host removed/i);
+});
+
+// Runs after the fallback test above: the client is on HTTP transport here.
+test('on HTTP polling a failed request means "room down", and a game action that fails restores the server view', async () => {
+  assert.equal(realtimeClient.getTransportMode(), 'http');
+  const tick = () => new Promise((r) => setImmediate(r));
+  const view = { matchId: 1, votes: [] };
+  const room = { code: 'EEEE', version: 1, status: 'in_match' };
+  const reply = (body: unknown, status = 200) => ({ status, json: async () => body });
+  let server: 'up' | 'gone' | '502' = 'up';
+  fetchImpl = async (url) => {
+    if (server === 'gone') throw new TypeError('fetch failed');
+    if (server === '502') return { status: 502, json: async () => JSON.parse('<html>') };
+    if (url.includes('/join')) return reply({ ok: true, playerSecret: 's', room, matchView: view, serverNow: 1000 });
+    return reply(url.includes('/state') ? { ok: true, unchanged: true } : { ok: true, rooms: [] });
+  };
+  const down: boolean[] = [];
+  const stop = realtimeClient.subscribeRoomDown((d) => down.push(d));
+  realtimeClient.createOrJoinRoom({ code: 'EEEE', user });
+  await tick();
+  const poll = async () => {
+    timers.filter((t) => !t.cleared && t.ms === 1000).at(-1)!.fn();
+    await tick();
+  };
+  for (const state of ['gone', '502'] as const) {
+    server = state;
+    await poll();
+    assert.equal(down.at(-1), true, `${state}: not reported`);
+    server = 'up';
+    await poll();
+    assert.equal(down.at(-1), false, `${state}: recovery not reported`);
+  }
+
+  server = 'gone';
+  events.length = 0;
+  realtimeClient.sendVote('EEEE', 'u1', 'u2');
+  await tick();
+  assert.equal(down.at(-1), true);
+  assert.deepEqual(events.map((e) => e.type), ['error', 'room:match_state', 'room:votes'], 'the last server view and votes must follow the error');
+
+  // A rejoin that fails (focus, network back) keeps asking, so the match does not freeze.
+  timers.forEach((t) => (t.cleared = true));
+  realtimeClient.forceReconnect();
+  await tick();
+  assert.equal(down.at(-1), true);
+  server = 'up';
+  await poll();
+  assert.equal(down.at(-1), false);
+  realtimeClient.leaveRoom('EEEE', 'u1');
+  assert.equal(down.at(-1), false);
+  stop();
 });
