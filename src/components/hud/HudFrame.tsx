@@ -9,7 +9,7 @@ const readSize = () => `${window.innerWidth}x${window.innerHeight}`;
 
 /** Current viewport and which of the three HUD layouts it gets. */
 export function useHud() {
-  const [w, h] = useSyncExternalStore(onResize, readSize).split('x').map(Number);
+  const [w, h] = useSyncExternalStore(onResize, readSize, () => '1280x800').split('x').map(Number);
   return { w, h, kind: hudKind(w, h) };
 }
 

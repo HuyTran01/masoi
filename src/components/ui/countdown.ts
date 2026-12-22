@@ -35,7 +35,8 @@ const noSubscribe = () => () => {};
 /** Whole seconds left, from either a deadline (epoch ms, ticks by itself) or a Countdown. */
 export function useSecondsLeft(source: number | Countdown, paused = false): number {
   const store = typeof source === 'number' ? null : source;
-  const stored = useSyncExternalStore(store?.subscribe ?? noSubscribe, () => store?.get() ?? 0);
+  const read = () => store?.get() ?? 0;
+  const stored = useSyncExternalStore(store?.subscribe ?? noSubscribe, read, read);
   const endsAt = typeof source === 'number' ? source : null;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

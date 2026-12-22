@@ -176,7 +176,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         <div className={actionArea}>
           {canAdvanceBotStep ? (
             <Button data-testid="auto-gm-next-step-btn" onClick={onSkipStepFast || onAdvanceBotStep} className="flex-1">
-              {h.passTurn}
+              {h.keepWatching}
             </Button>
           ) : (
             onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>
@@ -244,7 +244,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
     primary = confirm(h.act[key as keyof typeof h.act](names));
     if (key === 'hunter' && onHunterNoMark) second = { label: h.noMark, testId: 'role-console-hunter-no-mark-btn', onClick: onHunterNoMark };
   } else {
-    locked = sealed ? h.sealed : h.chooseOne;
+    locked = sealed ? h.sealed : frenzy ? h.chooseTwo(secondWolfTargetId ? 1 : 0) : h.chooseOne;
     second = confirm(key === 'hunter' ? h.noMark : h.skip);
   }
 
