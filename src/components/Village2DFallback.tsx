@@ -241,7 +241,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 : 'cursor-default'
             } ${
               selectedTargetId === CAMPFIRE_ABSTAIN_ID
-                ? 'border-emerald-400 ring-2 ring-emerald-400/70'
+                ? 'border-celadon ring-2 ring-celadon/70'
                 : 'border-[#e89c3e]'
             }`}
             style={{
@@ -303,7 +303,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                     <div className="mt-1 text-[11px] font-extrabold truncate flex items-center gap-1">
                       <span className="text-hoe font-mono">#{idx + 1}</span>
                       <span className="truncate">{p.name}</span>
-                      {isMe && <span className="text-sky-300 text-[10px]">{t.youSuffix}</span>}
+                      {isMe && <span className="text-celadon text-[10px]">{t.youSuffix}</span>}
                     </div>
                     {showRole && (
                       <div className="text-[10px] font-mono text-[#fcd34d] font-bold truncate">
@@ -347,7 +347,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
               : 'cursor-default'
           } ${
             selectedTargetId === CAMPFIRE_ABSTAIN_ID
-              ? 'ring-4 ring-emerald-400'
+              ? 'ring-4 ring-celadon'
               : ''
           }`}
           style={{
@@ -420,7 +420,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 <div className="mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1">
                   <span className="text-hoe font-mono">#{idx + 1}</span>
                   <span className="max-w-[60px] sm:max-w-[78px] truncate">{p.name}</span>
-                  {isMe && <span className="hidden sm:inline text-sky-300 text-[10px]">{t.youSuffix}</span>}
+                  {isMe && <span className="hidden sm:inline text-celadon text-[10px]">{t.youSuffix}</span>}
                 </div>
                 {showRole && (
                   <div className="text-[10px] font-mono text-[#fcd34d] font-bold">
