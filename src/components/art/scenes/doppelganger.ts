@@ -2,7 +2,7 @@
 import { ROLES } from '../../../game/roles.ts';
 import {
   CUT, DET, HOE, INK, IVORY, OUT, PAPER, SKIN, SKINLINE, SON,
-  arm, card, circle, ink, knife, line, neck, part, rays, rimHold, shape,
+  arm, card, carve, circle, comb, hatch, ink, knife, line, neck, part, rays, rimHold, shape,
 } from '../kit.ts';
 
 const at = (x: number, y: number, s: string) => `<g transform="translate(${x} ${y})">${s}</g>`;
@@ -11,7 +11,7 @@ export const doppelganger = () => {
   const violet = ROLES.seer.color;
 
   // water rings spreading from the mirror
-  const back = [70, 104, 140, 178, 218, 260, 304]
+  const back = carve('#f3e7cb', 31, 40) + [70, 104, 140, 178, 218, 260, 304]
     .map((r, i) => `<circle cx="150" cy="170" r="${r}" fill="none" stroke="${i % 2 ? IVORY : '#56657a'}" stroke-width="${i % 2 ? 3 : 6}"/>`)
     .join('');
 
@@ -31,6 +31,7 @@ export const doppelganger = () => {
       shape(`M${x(150)} 250Q${x(98)} 222 ${x(52)} 262Q${x(30)} 300 ${x(26)} 400H${x(150)}Z`, robe) +
       line(`M${x(98)} 248 ${x(146)} 282`, DET) +
       line(`M${x(98)} 248 ${x(120)} 256 ${x(146)} 250`, DET) +
+      hatch([...comb([x(68), 276], [x(44), 356], 5, 34, 90 + side * 24, 90 + side * 10), ...comb([x(96), 318], [x(104), 360], 3, 32, 90 + side * 6, 90)], filled ? '#a99fe0' : INK) +
       neck(x(88), 214, skin, 34);
     const head = at(
       x(86),
