@@ -136,7 +136,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       isSoftwareGl,
       graphicsQuality === 'high' ? 'high' : isLowQuality ? 'low' : 'normal'
     );
-    const adventurerPool = buildAgrouAdventurerPool(scene, clickables, MAX_SEATS, isSoftwareGl);
+    const adventurerPool = buildAgrouAdventurerPool(
+      scene,
+      clickables,
+      MAX_SEATS,
+      isSoftwareGl,
+      graphicsQuality === 'high' ? 'high' : isLowQuality ? 'low' : 'normal'
+    );
     const seats = adventurerPool.seats;
     const remoteSmoothers = Array.from({ length: MAX_SEATS }, () => ({
       living: createRemotePoseSmootherState(),
@@ -421,9 +427,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         updateFootsteps(frame, slot, motion, placed, surfaceVfx);
         const mood = animateSeat(frame, slot, placed, seats);
         const wolf = updateWolfMarkers(frame, slot, mood);
-        updateGhostSeat(frame, slot, motion, mood, wolf, rig);
+        updateGhostSeat(frame, slot, motion, wolf, rig);
         broadcastLocalPose(frame, slot, placed);
-        updateSeatRings(frame, slot, mood);
+        updateSeatRings(frame, slot);
       }
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
@@ -549,7 +555,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         votesMap={votesMap}
         thrownProps={thrownProps}
         emoteEvents={emoteEvents}
-        deathCinematic={deathCinematic}
         labelContainerRef={labelContainerRef}
         labelElsRef={labelElsRef}
         campfireLabelRef={campfireLabelRef}

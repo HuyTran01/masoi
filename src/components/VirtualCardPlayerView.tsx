@@ -112,6 +112,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [statusNotice, setStatusNotice] = useState<string>('');
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
+  // Everyone at the table holds a phone: stay quiet while the room sleeps.
+  useEffect(() => {
+    sound.setNight(playerView?.phase === 'night');
+    return () => sound.setNight(false);
+  }, [playerView?.phase]);
 
   // Physical-card self-input state
   const [isEditingOwnRole, setIsEditingOwnRole] = useState<boolean>(false);
@@ -898,7 +903,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                         type="button"
                         data-testid="gm-reveal-my-card-btn"
                         onClick={() => {
-                          sound.playCardFlip();
+                          sound.playCardReveal();
                           setIsRevealed(true);
                         }}
                         className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 font-bold text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
@@ -1000,7 +1005,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                         type="button"
                         data-testid="gm-hide-my-card-btn"
                         onClick={() => {
-                          sound.playCardFlip();
+                          sound.playCardReveal();
                           setIsRevealed(false);
                         }}
                         className="w-full py-2.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-100 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"

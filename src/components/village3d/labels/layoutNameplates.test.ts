@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { commonPlateMode, layoutNameplates, overlaps, PILL, type PlateItem, type Rect } from './layoutNameplates';
+
+/** Head positions of a 20-seat circle roughly as the camera fit of the art bible puts them. */
+function ring(n: number, w: number, h: number, top: number, bottom: number): PlateItem[] {
+  const mode = commonPlateMode(n, w, h);
+  return Array.from({ length: n }, (_, i) => {
+    const a = Math.PI / 2 + (i / n) * Math.PI * 2;
+    const near = (Math.sin(a) + 1) / 2;
+    return {
+      id: `p${i}`,
+      x: w / 2 + Math.cos(a) * w * 0.42,
+      y: top + near * (bottom - top),
+      w: i === 0 ? Math.min(150, w * 0.35) : mode === 'pill' ? PILL.w : w < 480 ? 92 : 112,
+      h: i === 0 ? 28 : mode === 'pill' ? PILL.h : 24,
+      mode: i === 0 ? 'focus' : mode,
+      selected: false, me: i === 0, speaking: false, mayor: false, hovered: false,
+      depth: 30 - near * 20,
+      seat: i,
+    };
+  });
+}
+
+for (const [w, h, top, bottom] of [[1280, 800, 270, 620], [390, 844, 440, 640], [844, 390, 100, 290]]) {
+  test(`20 players at ${w}x${h}: no plates intersect and none covers the HUD`, () => {
+    const hud: Rect[] = [{ x: 0, y: 0, w, h: 56 }, { x: 0, y: h - 70, w, h: 70 }];
+    const { placed } = layoutNameplates(ring(20, w, h, top, bottom), { w, h }, hud);
+    assert.ok(placed.length >= 18, `only ${placed.length} shown`);
+    assert.ok(placed.some((p) => p.id === 'p0' && p.mode === 'focus'));
+    for (const [i, a] of placed.entries()) {
+      assert.ok(a.x >= 0 && a.x + a.w <= w && a.y >= 0 && a.y + a.h <= h);
+      for (const b of hud) assert.ok(!overlaps(a, b), `${a.id} over HUD`);
+      for (const b of placed.slice(i + 1)) assert.ok(!overlaps(a, b), `${a.id} x ${b.id}`);
+    }
+  });
+}
+
+test('a plate keeps its offset until it has collided three passes running', () => {
+  const [a, b] = ring(20, 1280, 800, 270, 620).slice(1, 3);
+  const items = [{ ...a, x: 400, y: 400 }, { ...b, x: 700, y: 400 }];
+  let memory = layoutNameplates(items, { w: 1280, h: 800 }, []).memory;
+  const crowd = [items[0], { ...items[1], x: 400 }];
+  const moved = items[0].depth <= items[1].depth ? items[1].id : items[0].id;
+  for (let pass = 0; pass < 3; pass++) {
+    const res = layoutNameplates(crowd, { w: 1280, h: 800 }, [], memory);
+    memory = res.memory;
+    assert.equal(memory.get(moved)!.offset > 0, pass === 2);
+  }
+});
+
+test('common mode by player count and screen', () => {
+  assert.equal(commonPlateMode(8, 390, 844), 'name');
+  assert.equal(commonPlateMode(12, 390, 844), 'pill');
+  assert.equal(commonPlateMode(12, 1280, 800), 'name');
+  assert.equal(commonPlateMode(15, 1280, 800), 'pill');
+});

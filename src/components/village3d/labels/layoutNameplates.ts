@@ -1,0 +1,123 @@
+/** Pure nameplate layout (art bible 1.5): greedy placement, no overlaps, no roles involved. */
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PlateMode = 'pill' | 'name' | 'focus' | 'role' | 'dead';
+
+export interface PlateItem {
+  id: string;
+  /** Anchor: bottom centre of the plate, just above the head. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  mode: PlateMode;
+  selected: boolean;
+  me: boolean;
+  speaking: boolean;
+  mayor: boolean;
+  hovered: boolean;
+  /** Camera distance. */
+  depth: number;
+  seat: number;
+}
+
+export interface Placed extends Rect {
+  id: string;
+  mode: PlateMode;
+  /** Draw a 1px leader line back to the head when the plate moved far. */
+  leader: boolean;
+}
+
+export type LayoutMemory = Map<string, { offset: number; bad: number }>;
+
+const OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [0, -26], [-34, -12], [34, -12], [0, -52], [-68, -12], [68, -12]];
+/** Extra places only a focused plate (own seat, chosen, speaking...) is allowed to move to. */
+const FOCUS_OFFSETS: ReadonlyArray<readonly [number, number]> = [...OFFSETS, [-90, -40], [90, -40], [0, -84], [-130, -12], [130, -12], [0, 34]];
+export const PILL = { w: 28, h: 22 };
+const MARGIN = 6;
+
+export const overlaps = (a: Rect, b: Rect, pad = 0) =>
+  a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+
+/** Default chip for ordinary seats: the name, or just the seat number on crowded / small screens. */
+export function commonPlateMode(players: number, width: number, height: number): 'pill' | 'name' {
+  if (players > 14) return 'pill';
+  return players > 10 && (width < 480 || height < 480) ? 'pill' : 'name';
+}
+
+const isFocus = (i: PlateItem) => i.selected || i.me || i.speaking || i.mayor || i.hovered;
+
+export function layoutNameplates(
+  items: readonly PlateItem[],
+  viewport: { w: number; h: number },
+  blocked: readonly Rect[],
+  prev: LayoutMemory = new Map()
+): { placed: Placed[]; memory: LayoutMemory } {
+  const order = [...items].sort(
+    (a, b) =>
+      Number(b.selected) - Number(a.selected) ||
+      Number(b.me) - Number(a.me) ||
+      Number(b.speaking) - Number(a.speaking) ||
+      Number(b.mayor) - Number(a.mayor) ||
+      Number(b.hovered) - Number(a.hovered) ||
+      a.depth - b.depth ||
+      a.seat - b.seat
+  );
+  const placed: Placed[] = [];
+  const memory: LayoutMemory = new Map();
+
+  for (const item of order) {
+    const box = (offset: number, w: number, h: number): Rect => {
+      const [dx, dy] = FOCUS_OFFSETS[offset];
+      return { x: item.x + dx - w / 2, y: item.y + dy - h, w, h };
+    };
+    const inside = (r: Rect) =>
+      r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
+    const clear = (r: Rect) => inside(r) && !placed.some((p) => overlaps(r, p, 3));
+    const free = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b));
+    const take = (offset: number, mode: PlateMode, w: number, h: number, bad = 0) => {
+      const r = box(offset, w, h);
+      placed.push({ id: item.id, mode, leader: Math.hypot(...FOCUS_OFFSETS[offset]) > 20, ...r });
+      memory.set(item.id, { offset, bad });
+    };
+    const before = prev.get(item.id);
+    // Hysteresis: keep last offset; move only after three colliding passes in a row.
+    if (before) {
+      if (free(box(before.offset, item.w, item.h))) {
+        take(before.offset, item.mode, item.w, item.h);
+        continue;
+      }
+      if (before.bad < 2) {
+        take(before.offset, item.mode, item.w, item.h, before.bad + 1);
+        continue;
+      }
+    }
+    const tries = isFocus(item) ? FOCUS_OFFSETS : OFFSETS;
+    const fit = (w: number, h: number, test = free) => tries.findIndex((_, k) => test(box(k, w, h)));
+    let full = fit(item.w, item.h);
+    // A focused plate may sit over a face or panel rather than over another plate.
+    if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
+    if (full >= 0) {
+      take(full, item.mode, item.w, item.h);
+      continue;
+    }
+    if (isFocus(item)) {
+      // A focused plate is never hidden: clamp it on screen and let later plates give way.
+      const r = box(0, item.w, item.h);
+      r.x = Math.min(viewport.w - MARGIN - r.w, Math.max(MARGIN, r.x));
+      r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
+      placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
+      memory.set(item.id, { offset: 0, bad: 0 });
+      continue;
+    }
+    const small = fit(PILL.w, PILL.h);
+    if (small >= 0) take(small, 'pill', PILL.w, PILL.h);
+  }
+  return { placed, memory };
+}

@@ -29,9 +29,13 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
 
     try {
       const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await hostCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       const guestViCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await guestViCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       const guestEnCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await guestEnCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       const mobileGuestCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await mobileGuestCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       contexts.push(hostCtx, guestViCtx, guestEnCtx, mobileGuestCtx);
 
       const hostPage = await hostCtx.newPage();
@@ -52,6 +56,7 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       ]);
 
       // Verify language selector strictly exposes only vi & en
+      await hostPage.getByTestId('language-select').waitFor();
       const langOptions = await hostPage
         .getByTestId('language-select')
         .locator('option')
@@ -122,8 +127,11 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
 
     try {
       const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await hostCtx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       const guest1Ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await guest1Ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       const guest2Ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await guest2Ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
       contexts.push(hostCtx, guest1Ctx, guest2Ctx);
 
       const hostPage = await hostCtx.newPage();

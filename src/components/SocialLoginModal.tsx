@@ -288,7 +288,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       }
 
       const acc: PublicDatabaseAccount = data.account;
-      sound.playDayGong();
+      sound.playCardFlip();
       onSaveProfile(
         {
           id: acc.id,
@@ -331,7 +331,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         return;
       }
       const acc: PublicDatabaseAccount = data.account;
-      sound.playDayGong();
+      sound.playCardFlip();
       onSaveProfile(
         {
           id: acc.id,
@@ -432,7 +432,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       }
 
       const acc: PublicDatabaseAccount = data.account;
-      sound.playDayGong();
+      sound.playCardFlip();
       onSaveProfile(
         {
           id: acc.id,
@@ -504,7 +504,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       }
     }
 
-    sound.playDayGong();
+    sound.playCardFlip();
     onSaveProfile(
       {
         id: savedAccountId,

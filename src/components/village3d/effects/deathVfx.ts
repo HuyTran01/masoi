@@ -14,16 +14,31 @@ export function createDeathVfx(scene: THREE.Scene) {
   // Crimson Werewolf Claw Slash arcs (3 diagonal razor ribbons)
   const deathClawGroup = new THREE.Group();
   const clawSlashMat = new THREE.MeshBasicMaterial({
-    color: 0xef4444,
+    color: 0xc8321f,
     transparent: true,
     opacity: 0.92,
     side: THREE.DoubleSide,
+    depthWrite: false,
   });
-  const clawSlashGeo = new THREE.BoxGeometry(0.08, 1.65, 0.04);
+  const clawCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe9d0, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  // A rip, not a bar: curved, needle-thin at both ends, with a pale core.
+  const rip = (width: number) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.16, 0.82);
+    shape.quadraticCurveTo(0.12 + width, 0.1, 0.05, -0.82);
+    shape.quadraticCurveTo(0.12 - width, 0.08, -0.16, 0.82);
+    return new THREE.ShapeGeometry(shape, 14);
+  };
+  const clawSlashGeo = rip(0.13);
+  const clawCoreGeo = rip(0.035);
   for (let s = -1; s <= 1; s++) {
     const slash = new THREE.Mesh(clawSlashGeo, clawSlashMat);
-    slash.position.set(s * 0.24, 1.15, 0.25);
+    slash.position.set(s * 0.24, 1.15 - Math.abs(s) * 0.08, 0.42);
     slash.rotation.z = -0.62;
+    slash.scale.setScalar(s === 0 ? 1 : 0.82);
+    const core = new THREE.Mesh(clawCoreGeo, clawCoreMat);
+    core.position.z = 0.005;
+    slash.add(core);
     deathClawGroup.add(slash);
   }
   deathClawGroup.visible = false;
@@ -86,6 +101,7 @@ export function createDeathVfx(scene: THREE.Scene) {
         const slashProgress = Math.min(1, (st.deathCinematicElapsed - 0.3) / 0.55);
         deathClawGroup.scale.set(1.1, 0.25 + slashProgress * 1.15, 1.1);
         clawSlashMat.opacity = Math.max(0.28, 1 - slashProgress * 0.42);
+        clawCoreMat.opacity = 1 - slashProgress * 0.75;
       }
 
       deathPoisonGroup.visible = isWitchKill;
@@ -119,6 +135,8 @@ export function createDeathVfx(scene: THREE.Scene) {
   const dispose = () => {
     clawSlashGeo.dispose();
     clawSlashMat.dispose();
+    clawCoreGeo.dispose();
+    clawCoreMat.dispose();
     poisonCloudGeo.dispose();
     poisonMistMat.dispose();
     heartHalfGeo.dispose();
