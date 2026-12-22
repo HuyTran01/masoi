@@ -147,7 +147,7 @@
       min-width: 44px;
     }
   }
-  .ui-plaque:hover:not(:disabled) {
+  .ui-plaque:hover:not(:disabled, [aria-pressed='true']) {
     background: var(--plaque-hi);
   }
   .ui-plaque:active:not(:disabled) {

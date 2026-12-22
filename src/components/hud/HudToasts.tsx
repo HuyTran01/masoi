@@ -25,7 +25,7 @@ interface HudToastsProps {
   cameraPreset: CameraViewPreset;
 }
 
-const toast = 'ui-panel flex items-center gap-2 max-w-[360px] px-3 py-1 text-body font-semibold leading-snug';
+const toast = 'ui-panel !bg-none flex items-center gap-2 max-w-[360px] px-3 py-1 text-body font-semibold leading-snug';
 
 /** Short-lived notes under the board. What to do is the board's job, never repeated here. */
 export function HudToasts({

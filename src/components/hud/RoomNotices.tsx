@@ -14,7 +14,7 @@ interface RoomNoticesProps {
   setRoomStatusNotice: (value: null) => void;
 }
 
-const note = 'ui-panel fixed left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 w-max max-w-[min(92vw,420px)] px-3 py-2 text-body font-semibold leading-snug';
+const note = 'ui-panel !bg-none fixed left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 w-max max-w-[min(92vw,420px)] px-3 py-2 text-body font-semibold leading-snug';
 
 export function RoomNotices({
   lang,

@@ -6512,8 +6512,8 @@ export default function App() {
     [shellState, uiPlayers]
   );
 
-  // Dawn/dusk announcement, death film and result screen own the screen: everything behind them is hidden.
-  const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic));
+  // Dawn/dusk announcement, death film, role card and result screen own the screen: everything behind them is hidden.
+  const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic || showMyRoleModal));
 
   const isNightBlindfolded =
     shellState === 'playing' &&
@@ -6882,6 +6882,7 @@ export default function App() {
           handleAdvancePhaseFast={handleAdvancePhaseFast}
           onOpenChat={() => toggleDrawerPanel('chat')}
           onToggleNotebook={toggleNotebookPanel}
+          covered={showMyRoleModal}
         />
       )}
 
@@ -7001,7 +7002,7 @@ export default function App() {
           round={round}
           countdown={countdown}
           offline={netDown}
-          only={!hudHidden ? null : gameMode === 'online' && gmAnnouncement && !nightDeathCinematic && shellState === 'playing' ? 'clock' : 'none'}
+          only={!hudHidden ? null : gameMode === 'online' && !nightDeathCinematic && shellState === 'playing' ? 'clock' : 'none'}
           paused={shellState === 'paused'}
           aliveTotal={players.filter((p) => p.isAlive).length}
           totalPlayers={players.length}
@@ -7012,7 +7013,7 @@ export default function App() {
           onPause={openPauseModal}
         />
       )}
-      {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showMyRoleModal || showRoleList || shellState === 'paused' || (isNotebookOpen && window.innerWidth < 640)) && (
+      {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showRoleList || shellState === 'paused' || (isNotebookOpen && window.innerWidth < 640)) && (
         <MicLiveButton lang={lang} onMute={handleToggleMicSafe} />
       )}
       {shellState !== 'title' && (
