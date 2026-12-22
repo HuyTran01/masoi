@@ -220,6 +220,12 @@ export interface BotAiHooks {
   busy(code: string): boolean;
 }
 
+/** Client-sent numbers: anything non-numeric would become NaN and freeze the match clock. */
+const clampSetting = (v: unknown, min: number, max: number, fallback: number): number => {
+  const n = v === null || v === undefined ? NaN : Number(v);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+};
+
 export class RealtimeRoomManager {
   /** Set by the realtime core when AI bots are available; null = classic rule-based bots only. */
   botAi: BotAiHooks | null = null;
@@ -786,11 +792,11 @@ export class RealtimeRoomManager {
       if (options?.createIfMissing === false) {
         return { ok: false, error: `Không tìm thấy phòng ${code}. Hãy kiểm tra lại mã phòng.` };
       }
-      const villageSize = Math.max(4, Math.min(20, Math.round(options?.villageSize ?? 8)));
+      const villageSize = Math.round(clampSetting(options?.villageSize, 4, 20, 8));
       const timerConfig: RealtimeTimerConfig = {
-        nightActionSec: Math.max(15, Math.min(180, options?.timerConfig?.nightActionSec ?? DEFAULT_TIMER.nightActionSec)),
-        dayDiscussSec: Math.max(20, Math.min(600, options?.timerConfig?.dayDiscussSec ?? DEFAULT_TIMER.dayDiscussSec)),
-        dayVoteSec: Math.max(15, Math.min(300, options?.timerConfig?.dayVoteSec ?? DEFAULT_TIMER.dayVoteSec)),
+        nightActionSec: clampSetting(options?.timerConfig?.nightActionSec, 15, 180, DEFAULT_TIMER.nightActionSec),
+        dayDiscussSec: clampSetting(options?.timerConfig?.dayDiscussSec, 20, 600, DEFAULT_TIMER.dayDiscussSec),
+        dayVoteSec: clampSetting(options?.timerConfig?.dayVoteSec, 15, 300, DEFAULT_TIMER.dayVoteSec),
       };
       const newRoom: RealtimeRoomState = {
         code,
@@ -1074,10 +1080,10 @@ export class RealtimeRoomManager {
     }
     if (isValidMapBiome(config.mapBiome)) room.mapBiome = config.mapBiome;
     if ('rolePool' in config) room.rolePool = sanitizeRolePool(config.rolePool);
-    if (typeof config.villageSize === 'number') {
+    if (Number.isFinite(config.villageSize)) {
       const humanCount = room.participants.filter((p) => !p.isBot).length;
       const minAllowed = Math.max(4, humanCount);
-      room.villageSize = Math.max(minAllowed, Math.min(20, Math.round(config.villageSize)));
+      room.villageSize = Math.max(minAllowed, Math.min(20, Math.round(config.villageSize!)));
       while (room.participants.length > room.villageSize) {
         let botIdx = -1;
         for (let i = room.participants.length - 1; i >= 0; i--) {
@@ -1095,18 +1101,9 @@ export class RealtimeRoomManager {
     }
     if (config.timerConfig) {
       room.timerConfig = {
-        nightActionSec: Math.max(
-          15,
-          Math.min(180, config.timerConfig.nightActionSec ?? room.timerConfig.nightActionSec)
-        ),
-        dayDiscussSec: Math.max(
-          20,
-          Math.min(600, config.timerConfig.dayDiscussSec ?? room.timerConfig.dayDiscussSec)
-        ),
-        dayVoteSec: Math.max(
-          15,
-          Math.min(300, config.timerConfig.dayVoteSec ?? room.timerConfig.dayVoteSec)
-        ),
+        nightActionSec: clampSetting(config.timerConfig.nightActionSec, 15, 180, room.timerConfig.nightActionSec),
+        dayDiscussSec: clampSetting(config.timerConfig.dayDiscussSec, 20, 600, room.timerConfig.dayDiscussSec),
+        dayVoteSec: clampSetting(config.timerConfig.dayVoteSec, 15, 300, room.timerConfig.dayVoteSec),
       };
     }
     this.touchRoom(room);

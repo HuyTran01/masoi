@@ -62,6 +62,14 @@ test('lobby votes are one short entry per seat and leave with their voter', () =
   assert.deepEqual(mgr.getRoom('VOTE')!.votes, {});
 });
 
+test('non-numeric room settings fall back instead of turning the clock into NaN', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('NANN', user('h'), { villageSize: 'x' as never, timerConfig: { dayDiscussSec: 'x' as never } });
+  mgr.updateConfig('NANN', 'h', { villageSize: NaN, timerConfig: { dayVoteSec: {} as never } });
+  const room = mgr.getRoom('NANN')!;
+  for (const n of [room.villageSize, ...Object.values(room.timerConfig)]) assert.ok(Number.isFinite(n), `${n}`);
+});
+
 test('re-sending one emote or prop id is not broadcast again', () => {
   const mgr = new RealtimeRoomManager();
   mgr.createOrJoinRoom('SPAM', user('h'));
