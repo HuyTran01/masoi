@@ -148,6 +148,11 @@ export function ChatPanel({
     if (atBottom.current || last?.senderId === me.id) toBottom();
     else setHasNewer(true);
   }, [last?.id]);
+  // A "not sent" line grows a bubble without adding one.
+  const unsentCount = visible.filter((m) => m.unsent).length;
+  React.useLayoutEffect(() => {
+    if (atBottom.current) toBottom();
+  }, [unsentCount]);
   React.useEffect(() => {
     const el = listRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
