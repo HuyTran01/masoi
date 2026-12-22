@@ -1,5 +1,4 @@
-import { didPlayerWin } from '../../../game/rules';
-import { frameWinners, freeArea } from './victory';
+import { frameWinners, freeArea, resultFocus } from './victory';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import {
@@ -540,13 +539,12 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     const { innerWidth: w, innerHeight: h } = window;
     const rect = document.querySelector('[data-testid="game-over-modal"] > .ui-panel')?.getBoundingClientRect() ?? null;
     const free = freeArea(w, h, rect);
-    const winners = players.flatMap((p, i) => (p.isAlive && didPlayerWin(p, winner) ? [seats[i].homePos] : []));
-    // Nobody left to cheer (the Tanner won by dying): show the whole village.
-    const spots = winners.length ? winners : players.map((_, i) => seats[i].homePos);
-    const key = `${w}x${h}|${fov}|${Object.values(free).map(Math.round)}|${spots.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`)}`;
+    const focus = resultFocus(players, winner);
+    const spots = focus.seats.map((i) => seats[i].homePos);
+    const key = `${w}x${h}|${fov}|${focus.fallen}|${Object.values(free).map(Math.round)}|${spots.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`)}`;
     if (key === resultKey) return;
     resultKey = key;
-    result = frameWinners(spots, free, { w, h, fov });
+    result = frameWinners(spots, free, { w, h, fov }, focus.fallen);
   };
   let shift = { x: 0, y: 0 };
   const panToResult = (on: boolean, ease: number) => {

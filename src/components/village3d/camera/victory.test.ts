@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { frameWinners, freeArea, stageWinners } from './victory';
+import { frameWinners, freeArea, resultFocus, stageWinners } from './victory';
 
 test('winners land inside what the result sheet leaves free', () => {
   for (const [w, h, sheet] of [
@@ -26,7 +26,12 @@ test('winners land inside what the result sheet leaves free', () => {
 });
 
 test('the stage keeps the winners and clears ghosts and losers in front of them', () => {
-  const seat = (z: number) => ({ homePos: new THREE.Vector3(0, 0, z), group: { visible: true }, ghostGroup: { visible: true } });
+  const seat = (z: number) => ({
+    homePos: new THREE.Vector3(0, 0, z),
+    ...Object.fromEntries(
+      ['group', 'ghostGroup', 'haloRing', 'sealMesh', 'shieldRing', 'loverHeart', 'mayorCrownGroup', 'angerAuraGroup', 'happyAuraGroup'].map((k) => [k, { visible: true }])
+    ),
+  });
   const seats = [seat(-4), seat(4), seat(-4.2)] as any;
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 3, 10);
@@ -38,6 +43,17 @@ test('the stage keeps the winners and clears ghosts and losers in front of them'
   ] as any;
   stageWinners(seats, players, 'werewolves', camera, light);
   assert.deepEqual(seats.map((s: any) => s.group.visible), [true, false, true]);
-  assert.ok(seats.every((s: any) => !s.ghostGroup.visible));
+  assert.ok(seats.every((s: any) => !s.ghostGroup.visible && !s.haloRing.visible && !s.loverHeart.visible));
   assert.ok(light.intensity > 0);
+});
+
+test('a hanged Tanner: empty stool and tombstone seen from outside, village kept behind', () => {
+  const players = [
+    { id: 't', roleId: 'tanner', isAlive: false },
+    { id: 'v', roleId: 'villager', isAlive: true },
+  ] as any;
+  assert.deepEqual(resultFocus(players, 'tanner'), { seats: [0], fallen: true });
+  const stool = { x: 0, z: -4.5 };
+  const f = frameWinners([stool], { x: 0, y: 0, w: 700, h: 800 }, { w: 1280, h: 800, fov: 46 }, true);
+  assert.ok(f.pos.z < stool.z - 3, `camera outside the ring: ${f.pos.z}`);
 });
