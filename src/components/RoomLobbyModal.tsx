@@ -60,6 +60,9 @@ interface RoomLobbyModalProps {
   onInviteFriend?: (friendUserId: string, roomCode: string) => void;
   /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
   onLiveRoomCodeChange?: (code: string | null) => void;
+  /** Room to take the seat back in after a page reload (equals initialJoinCode then). */
+  restoreRoomCode?: string | null;
+  onRestoreFailed?: (why: 'kicked' | 'closed') => void;
   /** Host's own Title-screen map: used only when CREATING a room; the room's map then wins for everyone. */
   mapBiome?: AgrouMapBiome;
   /** Reports the joined room's server-side map so the 3D scene matches the host. */
@@ -187,6 +190,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   renderQuickFriend,
   onInviteFriend,
   onLiveRoomCodeChange,
+  restoreRoomCode,
+  onRestoreFailed,
   mapBiome,
   onRoomBiomeChange,
   avatarConfig,
@@ -218,8 +223,29 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
+  // "Invited" lasts 30s, or until that friend has been in the room and left.
+  const inviteTimersRef = useRef(new Map<string, number>());
+  const forgetInvite = useCallback((id: string) => {
+    window.clearTimeout(inviteTimersRef.current.get(id));
+    inviteTimersRef.current.delete(id);
+    setInvitedFriendIds((prev) => (prev[id] ? { ...prev, [id]: false } : prev));
+  }, []);
+  const markInvited = (id: string) => {
+    window.clearTimeout(inviteTimersRef.current.get(id));
+    inviteTimersRef.current.set(id, window.setTimeout(() => forgetInvite(id), 30_000));
+    setInvitedFriendIds((prev) => ({ ...prev, [id]: true }));
+  };
+  useEffect(() => () => inviteTimersRef.current.forEach((t) => window.clearTimeout(t)), []);
+  const presentIdsRef = useRef<string[]>([]);
+  const presentKey = liveRoom?.participants.map((p) => p.id).join(',') ?? '';
+  useEffect(() => {
+    const present = presentKey.split(',').filter(Boolean);
+    presentIdsRef.current.filter((id) => !present.includes(id)).forEach(forgetInvite);
+    presentIdsRef.current = present;
+  }, [presentKey, forgetInvite]);
 
   const launchedRef = useRef(false);
+  const restoringRef = useRef(restoreRoomCode || null);
   const pendingJoinCodeRef = useRef<string | null>(null);
   const isJoinedGuestRoomRef = useRef(false);
   const autoCreatedCodeRef = useRef<string | null>(null);
@@ -343,6 +369,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           elo: currentUser.elo,
         },
         createIfMissing: false,
+        ...(restoringRef.current === cleanJoin ? { isReconnect: true } : {}),
         authToken: getStoredAuthToken(),
         avatarConfig,
         lang,
@@ -416,6 +443,23 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
     const unsubStatus = realtimeClient.subscribeStatus(setWsStatus);
     const unsubEvents = realtimeClient.subscribe((evt) => {
+      // Reload restore that the server refuses for good: back to the title with one line of why.
+      const restoring = restoringRef.current;
+      if (restoring) {
+        if (evt.type === 'room:state' && evt.room.code === restoring) {
+          restoringRef.current = null;
+        } else if (
+          evt.type === 'room:closed' ||
+          (evt.type === 'room:kicked' && evt.targetId === currentUser.id) ||
+          (evt.type === 'error' && evt.code === 'JOIN_REJECTED')
+        ) {
+          restoringRef.current = null;
+          clearJoinTimeout();
+          realtimeClient.leaveRoom(restoring, currentUser.id);
+          onRestoreFailed?.(evt.type === 'room:kicked' ? 'kicked' : 'closed');
+          return;
+        }
+      }
       if (evt.type === 'room:list') {
         setOpenRooms(evt.rooms);
       } else if (evt.type === 'gm:room_list') {
@@ -1073,7 +1117,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   onClick={() => {
                     sound.playCardFlip();
                     onInviteFriend(fr.userId, liveRoom.code);
-                    setInvitedFriendIds((prev) => ({ ...prev, [fr.userId]: true }));
+                    markInvited(fr.userId);
                   }}
                   className="!px-3 !text-caption"
                 >

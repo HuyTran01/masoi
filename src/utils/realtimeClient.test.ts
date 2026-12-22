@@ -55,7 +55,7 @@ Object.assign(globalThis, {
 });
 
 const { realtimeClient } = await import('./realtimeClient.ts');
-const events: Array<{ type: string; message?: string; reason?: string }> = [];
+const events: Array<{ type: string; message?: string; reason?: string; code?: string; chatId?: string }> = [];
 realtimeClient.subscribe((e) => events.push(e as (typeof events)[number]));
 sockets[0].open();
 const user = { id: 'u1', name: 'A', avatar: 'a', elo: 1 };
@@ -231,4 +231,28 @@ test('on HTTP polling a failed request means "room down", and a game action that
   realtimeClient.leaveRoom('EEEE', 'u1');
   assert.equal(down.at(-1), false);
   stop();
+});
+
+test('over HTTP a refused chat carries its id, and a refused restore is told apart from a dead network', async () => {
+  const tick = () => new Promise((r) => setImmediate(r));
+  const reply = (body: unknown, status = 200) => ({ status, json: async () => body });
+  let join = reply({ ok: true, playerSecret: 's', room: { code: 'GGGG', version: 1, status: 'waiting' }, serverNow: 1 });
+  fetchImpl = async (url) => {
+    if (url.includes('/join')) return join;
+    if (url.includes('/action')) return reply({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }, 429);
+    return reply({ ok: true, unchanged: true, rooms: [] });
+  };
+  realtimeClient.createOrJoinRoom({ code: 'GGGG', user });
+  await tick();
+  events.length = 0;
+  realtimeClient.sendChat('GGGG', { id: 'm1', senderId: user.id, senderName: 'x', text: 'hi', timestamp: 1 });
+  await tick();
+  assert.ok(events.some((e) => e.type === 'error' && e.chatId === 'm1'), JSON.stringify(events));
+
+  events.length = 0;
+  join = reply({ ok: false, error: 'room gone' }, 400);
+  realtimeClient.createOrJoinRoom({ code: 'HHHH', user, createIfMissing: false, isReconnect: true });
+  await tick();
+  assert.ok(events.some((e) => e.type === 'error' && e.code === 'JOIN_REJECTED'), JSON.stringify(events));
+  realtimeClient.leaveRoom('HHHH', user.id);
 });

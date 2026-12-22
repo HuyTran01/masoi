@@ -865,6 +865,8 @@ export default function App() {
   const [friendsOverview, setFriendsOverview] = useState<SocialOverviewResponse | null>(null);
   const lastFriendsFetchedUserIdRef = useRef<string | null>(null);
   const [lobbyJoinCode, setLobbyJoinCode] = useState<string | null>(() => readActiveOnlineRoomCode());
+  // The room this tab sat in before a reload (match or waiting room), taken back once on load.
+  const [restoreRoomCode, setRestoreRoomCode] = useState<string | null>(() => readActiveOnlineRoomCode());
   const [incomingRoomInvite, setIncomingRoomInvite] = useState<{
     fromName: string;
     fromAvatar: string;
@@ -2057,6 +2059,21 @@ export default function App() {
       // ignore transient network errors
     }
   }, [currentUser.id, authToken]);
+
+  // The waiting room survives a reload the same way a match does (same key, same rejoin). Only a code this effect
+  // stored is ever removed, so the empty first render after a reload cannot wipe the saved one.
+  const storedLobbyCodeRef = useRef(false);
+  useEffect(() => {
+    if (activeOnlineRoomCodeRef.current) return; // a match owns the key
+    const code = lobbyModalState.isOpen ? lobbyRoomCode : null;
+    try {
+      if (code) sessionStorage.setItem(ACTIVE_ONLINE_ROOM_KEY, code);
+      else if (storedLobbyCodeRef.current) sessionStorage.removeItem(ACTIVE_ONLINE_ROOM_KEY);
+    } catch {
+      return; // storage unavailable: a reload simply lands on the title
+    }
+    storedLobbyCodeRef.current = Boolean(code);
+  }, [lobbyModalState.isOpen, lobbyRoomCode]);
 
   // Auto-dismiss room lifecycle notices (Host Migration / Room Cancelled)
   useEffect(() => {
@@ -6256,6 +6273,16 @@ export default function App() {
         evt.type === 'error' &&
         (isOnlineSessionActive || evt.code === 'SERVER_FULL' || evt.code === 'QUOTA_EXCEEDED')
       ) {
+        const { chatId } = evt;
+        if (chatId && isOnlineSessionActive) {
+          // Nobody else got it: mark it, and give the words back if the box is empty.
+          setMessages((prev) => {
+            const lost = prev.find((m) => m.id === chatId);
+            if (!lost) return prev;
+            setChatInput((cur) => cur || lost.text);
+            return prev.map((m) => (m === lost ? { ...m, unsent: true } : m));
+          });
+        }
         if (evt.code === 'SERVER_FULL' || evt.code === 'QUOTA_EXCEEDED') {
           showServerLimitNotice(evt.message);
         }
@@ -6296,6 +6323,11 @@ export default function App() {
       ? 'main'
       : chatTab;
 
+  const handleRetryMessage = (msg: ChatMessage) => {
+    setChatInput(msg.text);
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+  };
+
   const handleSendMessage = () => {
     if (netDown) return; // keep the typed text until the connection is back
     // Wolf pack channel: living wolves, night only. Everything else at night is locked (Solo and Online alike).
@@ -6322,7 +6354,7 @@ export default function App() {
         isGhost: false,
         isWolf: true,
       };
-      setMessages((prev) => [...prev, wolfMsg]);
+      setMessages((prev) => [...prev.filter((m) => !(m.unsent && m.text === text)), wolfMsg]);
       if (gameMode === 'online') realtimeClient.sendChat(roomId, wolfMsg);
       else triggerWolfPackReplies(text);
       setChatInput('');
@@ -6352,7 +6384,8 @@ export default function App() {
       timestamp: Date.now(),
       isGhost: isGhostMsg,
     };
-    setMessages((prev) => [...prev, nextMsg]);
+    // Sending the same words again replaces the refused copy.
+    setMessages((prev) => [...prev.filter((m) => !(m.unsent && m.text === text)), nextMsg]);
     if (gameMode === 'online') {
       realtimeClient.sendChat(roomId, nextMsg);
     } else if (isGhostMsg) {
@@ -7145,7 +7178,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
@@ -7187,6 +7220,21 @@ export default function App() {
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
         renderQuickFriend={renderQuickFriend}
         onLiveRoomCodeChange={setLobbyRoomCode}
+        restoreRoomCode={restoreRoomCode}
+        onRestoreFailed={(why) => {
+          setActiveOnlineRoomCode(null);
+          setRestoreRoomCode(null);
+          setLobbyJoinCode(null);
+          setLobbyModalState({ isOpen: false, mode: 'online' });
+          setLobbyResetKey((k) => k + 1);
+          setRoomStatusNotice({
+            tone: 'closed',
+            text:
+              why === 'kicked'
+                ? lang === 'vi' ? 'Chủ phòng đã mời bạn ra khỏi phòng.' : 'The host removed you from the room.'
+                : lang === 'vi' ? 'Không vào lại được: phòng đã đóng hoặc đã bắt đầu.' : 'Could not rejoin: the room has closed or already started.',
+          });
+        }}
         mapBiome={avatarConfig.mapBiome}
         avatarConfig={{ hat: avatarConfig.hat, cloakColor: avatarConfig.cloakColor }}
         onRoomBiomeChange={applyRoomConfig}
