@@ -7032,8 +7032,9 @@ export default function App() {
       )}
 
       {/* 3. PLAYING HUD (Streamlined Perimeter + Single-Focus Action Console + Unified Bottom Dock) */}
-      {hudHidden && (
+      {hudHidden && shellState !== 'gameover' && (
         // 3D name tags and emote bubbles live in the scene component: hide their layer from here.
+        // Not on the result screen: the scene itself leaves only the name on the winner's tombstone there.
         <style>{'*:has(> [data-testid="player-nameplate"]){opacity:0!important}'}</style>
       )}
       {shellState !== 'title' && (
