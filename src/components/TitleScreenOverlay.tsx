@@ -235,6 +235,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   };
   const fromMenu = (action: () => void) => () => {
     sound.playCardFlip();
+    // The next screen returns focus to its opener; the menu item is about to unmount, so hand it the menu button.
+    document.querySelector<HTMLElement>('[data-testid="title-menu-btn"]')?.focus();
     setMenuOpen(false);
     action();
   };

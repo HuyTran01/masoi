@@ -7023,7 +7023,8 @@ export default function App() {
             )
           }
           onStartOnboardingTour={() => {
-            handleStartMatch(villageSize, preferredRole, 'ai_practice');
+            // The Doppelgänger is always called first, so the tour never starts behind the blindfold.
+            handleStartMatch(villageSize, 'doppelganger', 'ai_practice');
             setShowOnboardingTour(true);
           }}
           onOpenRulesEncyclopedia={() => setActiveDrawer('encyclopedia')}

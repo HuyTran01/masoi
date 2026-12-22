@@ -18,7 +18,7 @@ export const STEP_ZONES: SpotlightZone[] = ['action-console', 'bottom-dock', 'to
 
 /** What each step circles. Step one covers the clock and the board together. */
 const TARGETS: Record<SpotlightZone, string> = {
-  'action-console': '[data-tour-id="top-left"], [data-tour-id="action-console"]',
+  'action-console': '[data-tour-id="top-left"], [data-tour-id="action-console"] > *',
   'bottom-dock': '[data-tour-id="bottom-dock"]',
   'top-right': '[data-tour-id="top-right"]',
 };
@@ -146,7 +146,8 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
   const zone = STEP_ZONES[activeStepIdx] || 'action-console';
 
   // false while the thing described is not on screen (e.g. the seats while blindfolded): veil only, card centred.
-  const [hasTarget, setHasTarget] = useState(false);
+  const [holes, setHoles] = useState<{ left: number; top: number; width: number; height: number }[]>([]);
+  const hasTarget = holes.length > 0;
 
   const measure = useCallback(() => {
     const rects = Array.from(document.querySelectorAll(TARGETS[zone]))
@@ -163,7 +164,8 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
         : null,
       cardRef.current ? Math.max(170, Math.ceil(cardRef.current.getBoundingClientRect().height)) : 200
     );
-    setHasTarget(rects.length > 0);
+    const nextHoles = rects.map((r) => ({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 }));
+    setHoles((prev) => (JSON.stringify(prev) === JSON.stringify(nextHoles) ? prev : nextHoles));
     setLayout((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [zone]);
 
@@ -217,19 +219,25 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
       data-testid="onboarding-tour-modal"
       data-active-zone={zone}
     >
-      {/* Cut-out around the thing being described; everything else is veiled */}
+      {/* Veil with one cut-out per thing being described (step one has two: clock and board) */}
       <div
-        data-testid="onboarding-spotlight-box"
-        data-spotlight-zone={zone}
+        aria-hidden
+        className="fixed inset-0 pointer-events-none bg-bg/60"
         style={{
-          top: `${layout.top}px`,
-          left: `${layout.left}px`,
-          width: hasTarget ? `${layout.width}px` : 0,
-          height: hasTarget ? `${layout.height}px` : 0,
-          boxShadow: '0 0 0 9999px color-mix(in srgb, var(--bg) 60%, transparent)',
+          clipPath: `path(evenodd, "M0 0H${window.innerWidth}V${window.innerHeight}H0Z ${holes
+            .map((h) => `M${h.left} ${h.top}h${h.width}v${h.height}h${-h.width}Z`)
+            .join(' ')}")`,
         }}
-        className={`fixed box-border pointer-events-none rounded-cut border-accent transition-[top,left,width,height] duration-200 ease-out ${hasTarget ? 'border-4' : 'border-0'}`}
       />
+      {holes.map((h, i) => (
+        <div
+          key={i}
+          data-testid="onboarding-spotlight-box"
+          data-spotlight-zone={zone}
+          style={h}
+          className="fixed box-border pointer-events-none rounded-cut border-4 border-accent"
+        />
+      ))}
 
       <div
         ref={cardRef}
