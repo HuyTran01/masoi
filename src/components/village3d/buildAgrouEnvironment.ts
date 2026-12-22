@@ -2719,7 +2719,7 @@ export function buildAgrouEnvironment(
       glacierCrystalMat.emissiveIntensity = isDay ? 0.1 : 1.05;
       nordicRuneGlowMat.emissiveIntensity = isDay ? 0.1 : 1.5;
       // Shared hearth glows stay subtle by day on these three maps only.
-      const dimHearth = isDay && (biomeKey === 'forest' || biomeKey === 'frostpeak' || biomeKey === 'autumn');
+      const dimHearth = isDay && (biomeKey === 'san_dinh' || biomeKey === 'forest' || biomeKey === 'frostpeak' || biomeKey === 'autumn');
       emberBedMat.emissiveIntensity = dimHearth ? 0.1 : 1.85;
       logMat.emissiveIntensity = dimHearth ? 0.1 : 0.45;
       warmWindowMat.emissiveIntensity = isDay ? 0.04 : 2.15; // cabin windows are dark in daylight
@@ -2850,7 +2850,7 @@ export function buildAgrouEnvironment(
 
     fireGlowPoolMat.opacity = isNightBlindfolded
       ? 0.48 + flicker * 0.08
-      : (isDay ? 0.42 : 0.58) + flicker * 0.09;
+      : (isDay ? 0.08 : 0.58) + flicker * 0.09; // orange glow on sunlit paving reads as a pink stain
     const poolScale = (isNightBlindfolded ? 0.82 : 1) + flicker * 0.1;
     fireGlowPool.scale.set(poolScale, poolScale, 1);
 

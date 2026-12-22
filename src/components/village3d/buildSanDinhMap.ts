@@ -590,9 +590,9 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     moonEdge.opacity = light.moon * 0.75;
     const u = waterMat.uniforms;
     u.uTime.value = elapsed;
-    u.uShallow.value.setHex(light.isDay ? 0x6fa79b : light.name === 'voting' ? 0x5a2a2c : 0x3a6a92);
-    u.uDeep.value.setHex(light.isDay ? 0x2d5c5a : light.name === 'voting' ? 0x1a0a10 : 0x0b1626);
-    u.uSky.value.copy(light.skyHorizon);
+    u.uShallow.value.setHex(light.isDay ? 0x6fa79b : light.name === 'voting' ? 0x8a6a48 : 0x3a6a92);
+    u.uDeep.value.setHex(light.isDay ? 0x2d5c5a : light.name === 'voting' ? 0x221c2c : 0x0b1626);
+    u.uSky.value.copy(light.isDay ? light.skyMid : light.skyHorizon); // the cream day horizon turned the pond into a paper plate
     u.uMoon.value.copy(light.moonDisc);
     u.uStreak.value = light.moon;
     wolf.visible = isTitleScreen;
