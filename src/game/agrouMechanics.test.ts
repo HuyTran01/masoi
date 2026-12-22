@@ -210,14 +210,28 @@ test('Voice mic is locked for living non-wolf players at night, open for wolves,
 });
 
 test('Mic choice does not survive leaving the match, another room or a rematch; pause and reconnect keep it', () => {
-  const a = micSessionKey('', 'playing', 'ONL-1', 1);
-  assert.equal(micSessionKey(a, 'paused', 'ONL-1', 1), a);
-  assert.equal(micSessionKey(a, 'playing', 'ONL-1', undefined), a);
-  assert.notEqual(micSessionKey(a, 'playing', 'ONL-1', 2), a);
-  assert.notEqual(micSessionKey(a, 'playing', 'ONL-2', 1), a);
-  assert.notEqual(micSessionKey(a, 'playing', 'ONL-2', undefined), a);
-  assert.equal(micSessionKey(a, 'title', 'ONL-1', 1), '');
-  assert.equal(micSessionKey(a, 'gameover', 'ONL-1', 1), '');
+  const key = (prev: string, shell: string, room: string, matchId?: number) => micSessionKey(prev, shell, room, matchId, 'living');
+  const a = key('', 'playing', 'ONL-1', 1);
+  assert.equal(key(a, 'paused', 'ONL-1', 1), a);
+  assert.equal(key(a, 'playing', 'ONL-1', undefined), a);
+  assert.notEqual(key(a, 'playing', 'ONL-1', 2), a);
+  assert.notEqual(key(a, 'playing', 'ONL-2', 1), a);
+  assert.notEqual(key(a, 'playing', 'ONL-2', undefined), a);
+  assert.equal(key(a, 'title', 'ONL-1', 1), '');
+  assert.equal(key(a, 'gameover', 'ONL-1', 1), '');
+});
+
+test('Mic choice does not survive a voice channel change, in any direction', () => {
+  const channels = ['living', 'wolf', 'ghost', 'locked'] as const;
+  for (const from of channels) {
+    for (const to of channels) {
+      const a = micSessionKey('', 'playing', 'ONL-1', 1, from);
+      const b = micSessionKey(a, 'playing', 'ONL-1', 1, to);
+      assert.equal(a === b, from === to, `${from} -> ${to}`);
+      // Match view briefly missing on reconnect: same channel keeps the mic, a new channel still drops it.
+      assert.equal(micSessionKey(a, 'playing', 'ONL-1', undefined, to), b);
+    }
+  }
 });
 
 test('localizeAutoGuestName flips auto guest prefix across vi/en and preserves custom names', () => {

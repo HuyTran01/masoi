@@ -858,7 +858,6 @@ export default function App() {
   const netDown = useNetDown(gameMode === 'online' && shellState !== 'title');
   const [isMicOn, setIsMicOn] = useState<boolean>(false);
   const [activeSpeakers, setActiveSpeakers] = useState<string[]>([]);
-  const prevAliveForMicRef = useRef<boolean>(true);
 
   // Real-time Multiplayer 3D Poses, Friends & Presence, and Room Lifecycle Notices
   const remotePlayerPosesRef = useRef<Record<string, RealtimePlayerPose>>({});
@@ -1950,21 +1949,18 @@ export default function App() {
     return () => clearInterval(interval);
   }, [shellState, gameMode, phase, players, isMicOn, me]);
 
-  // Auto-mute living mic on alive -> dead transition OR entering night; dead players keep Ghost Voice Channel open
-  useEffect(() => {
-    if (shellState !== 'playing') {
-      prevAliveForMicRef.current = true;
-      return;
-    }
-    if ((prevAliveForMicRef.current && !me.isAlive) || isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
-      setIsMicOn(false);
-    }
-    prevAliveForMicRef.current = me.isAlive;
-  }, [shellState, me.isAlive, phase, me.roleId]);
-
-  // Leaving the match, switching room or starting a rematch must not carry a live mic over.
+  // Leaving the match, switching room, starting a rematch, changing voice channel (incl. death) or being locked
+  // for the night must not carry a live mic over.
+  const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
+  const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const micSessionRef = useRef('');
-  const micSession = micSessionKey(micSessionRef.current, shellState, roomId, onlineMatchView?.matchId);
+  const micSession = micSessionKey(
+    micSessionRef.current,
+    shellState,
+    roomId,
+    onlineMatchView?.matchId,
+    onlineVoiceNightMuted ? 'locked' : onlineVoiceChannel
+  );
   // Read during render so the voice hook never sees the old choice for the new session, not even once.
   const micSessionChanged = micSession !== micSessionRef.current;
   useEffect(() => {
@@ -1973,8 +1969,6 @@ export default function App() {
     setIsMicOn(false);
   }, [micSession]);
 
-  const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
-  const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const onlineVoice = useOnlineVoice({
     // An online match keeps running under the pause menu, so voice stays connected.
     enabled: shellState === 'playing' || shellState === 'paused',
