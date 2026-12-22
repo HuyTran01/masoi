@@ -433,7 +433,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
-          {(entries.length > 0 || tally.abstainCount > 0) && (
+          {/* steps aside while the voice bar or the emotes are open: on a short phone it sat on their buttons */}
+          {activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
             <Button data-testid="vote-tally-btn" onClick={() => setTallyOpen(true)} className="pointer-events-auto mt-2 !min-h-11 !px-3 !py-0">
               {h.whoVoted}
             </Button>
