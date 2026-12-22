@@ -617,12 +617,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
 
         {activeTab === 'login' && (
           <form id="account-form" onSubmit={handleLoginSubmit} className="space-y-3">
-            <div className={googleReady ? 'space-y-2' : 'hidden'}>
-              <div ref={googleBtnRef} data-testid="google-signin-btn" className="flex justify-center" />
-              <div className="text-center text-caption text-fg-muted">{lang === 'vi' ? 'hoặc' : 'or'}</div>
-            </div>
             {field(st.usernameLabel, 'login-username-input', username, setUsername, { autoComplete: 'username', placeholder: st.usernamePlaceholder })}
             {field(st.passwordLabel, 'login-password-input', password, setPassword, { type: passwordType, autoComplete: 'current-password', placeholder: st.passwordPlaceholder })}
+            <div className={googleReady ? 'space-y-2' : 'hidden'}>
+              <div className="text-center text-caption text-fg-muted">{lang === 'vi' ? 'hoặc' : 'or'}</div>
+              <div ref={googleBtnRef} data-testid="google-signin-btn" className="flex justify-center min-h-[44px]" />
+            </div>
           </form>
         )}
 

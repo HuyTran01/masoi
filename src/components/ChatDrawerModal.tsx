@@ -9,6 +9,8 @@ import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { X } from 'lucide-react';
 import { ChatPanel } from './hud/ChatPanel';
 import { MenuDrawerBody } from './menu/MenuDrawerBody';
+import { MENU_TEXT } from '../utils/i18nMenu';
+import { Sheet } from './ui/Sheet';
 
 export interface ChatDrawerModalProps {
   activeDrawer: DrawerTool;
@@ -78,9 +80,35 @@ export function ChatDrawerModal({
   // The sticky header's height feeds `--drawer-hdr`, so the chat tab row can stick right below it (a focused input in a short
   // landscape viewport scrolls the whole panel; without this the tabs slid under the header).
   const dialogRef = React.useRef<HTMLDivElement>(null);
-  useFocusTrap(activeDrawer !== 'none', dialogRef);
+  // The menu screens use the shared Sheet (its own focus trap and Escape).
+  const sheetTitle =
+    activeDrawer === 'leaderboard' || activeDrawer === 'history' || activeDrawer === 'encyclopedia'
+      ? MENU_TEXT[lang][activeDrawer === 'encyclopedia' ? 'rules' : activeDrawer]
+      : null;
+  useFocusTrap(activeDrawer !== 'none' && !sheetTitle, dialogRef);
   const hdrRef = React.useRef<HTMLDivElement>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const body = (
+    <MenuDrawerBody
+      activeDrawer={activeDrawer}
+      currentUser={currentUser}
+      gmDeckMode={gmDeckMode}
+      lang={lang}
+      roomId={roomId}
+      setActiveDrawer={setActiveDrawer}
+      setShellState={setShellState}
+      setVirtualCardRoomId={setVirtualCardRoomId}
+      villageSize={villageSize}
+      virtualCardRoomId={virtualCardRoomId}
+    />
+  );
+  if (sheetTitle) {
+    return (
+      <Sheet title={sheetTitle} closeLabel={MENU_TEXT[lang].close} onClose={() => setActiveDrawer('none')} data-testid="menu-sheet">
+        <div className="max-sm:min-h-[70dvh]">{body}</div>
+      </Sheet>
+    );
+  }
   return (
         <div
           ref={dialogRef}
@@ -181,18 +209,7 @@ export function ChatDrawerModal({
               />
             )}
 
-            <MenuDrawerBody
-              activeDrawer={activeDrawer}
-              currentUser={currentUser}
-              gmDeckMode={gmDeckMode}
-              lang={lang}
-              roomId={roomId}
-              setActiveDrawer={setActiveDrawer}
-              setShellState={setShellState}
-              setVirtualCardRoomId={setVirtualCardRoomId}
-              villageSize={villageSize}
-              virtualCardRoomId={virtualCardRoomId}
-            />
+            {body}
           </div>
         </div>
   );

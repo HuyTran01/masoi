@@ -448,7 +448,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             {isSearching ? (
               <p className="text-caption text-fg-muted text-center py-4">{m.searching}</p>
             ) : searchResults.length === 0 ? (
-              <p className="text-caption text-fg-muted text-center py-4">{m.noResults}</p>
+              <p className="text-caption text-fg-muted text-center py-4">{searchQuery.trim() ? m.noResults : m.nobodyElse}</p>
             ) : (
               <ul className="divide-y-2 divide-edge">
                 {searchResults.map((p) => (
