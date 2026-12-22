@@ -8073,6 +8073,7 @@ export default function App() {
               onClick={() => {
                 const code = incomingRoomInvite.roomCode;
                 setIncomingRoomInvite(null);
+                setIsMicOn(false); // joining that room leaves this one before roomId changes
                 setLobbyJoinCode(code);
                 setLobbyModalState({ isOpen: true, mode: 'online' });
               }}
