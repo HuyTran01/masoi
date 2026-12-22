@@ -309,7 +309,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
 
       {/* Interactive Campfire Circle Container */}
       <div
-        className={`relative w-full max-w-[920px] h-[440px] sm:h-[520px] items-center justify-center ${
+        className={`relative w-full max-w-[920px] h-[440px] sm:h-[520px] max-h-full items-center justify-center ${
           players.length >= 9 ? 'hidden sm:flex' : 'flex'
         }`}
       >
@@ -386,7 +386,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                   top: `${topPct}%`,
                   transform: 'translate(-50%, -50%)',
                 }}
-                className={`absolute z-20 px-2.5 py-1.5 rounded-2xl border-2 text-center shadow-xl transition-all ${
+                className={`absolute z-20 px-1.5 sm:px-2.5 py-1.5 rounded-2xl border-2 text-center shadow-xl transition-all ${
                   isTitleScreen ? 'cursor-default' : 'cursor-pointer hover:scale-105'
                 } ${
                   !p.isAlive
@@ -407,8 +407,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 </div>
                 <div className="mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1">
                   <span className="text-[#f5b82e] font-mono">#{idx + 1}</span>
-                  <span className="max-w-[78px] truncate">{p.name}</span>
-                  {isMe && <span className="text-sky-300 text-[10px]">{t.youSuffix}</span>}
+                  <span className="max-w-[60px] sm:max-w-[78px] truncate">{p.name}</span>
+                  {isMe && <span className="hidden sm:inline text-sky-300 text-[10px]">{t.youSuffix}</span>}
                 </div>
                 {showRole && (
                   <div className="text-[10px] font-mono text-[#fcd34d] font-bold">
