@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Megaphone } from 'lucide-react';
 import { HUD } from '../../utils/i18nHud';
 import type { Language } from '../../types/game';
@@ -98,6 +98,15 @@ export function HudTip({ id, lang, className }: { id: TipId; lang: Language; cla
       return false;
     }
   });
+  // The board grows with its sentence, so a tip that floats under it follows its real bottom edge.
+  const [below, setBelow] = useState<number>();
+  useLayoutEffect(() => {
+    const board = show && !className && document.querySelector('[data-tour-id="action-console"]');
+    if (!board) return;
+    const ro = new ResizeObserver(() => setBelow(board.getBoundingClientRect().bottom + 8));
+    ro.observe(board);
+    return () => ro.disconnect();
+  }, [show, className, kind]);
   useEffect(() => {
     const seen = readSeen();
     if (!seen.includes(id)) store(SEEN, JSON.stringify([...seen, id]));
@@ -106,7 +115,7 @@ export function HudTip({ id, lang, className }: { id: TipId; lang: Language; cla
   const underBoard = kind === 'S' ? 'fixed z-20 left-2 top-[4.5rem]' : `fixed z-20 left-1/2 -translate-x-1/2 ${kind === 'P' ? 'top-[11rem]' : 'top-[11.75rem]'}`;
   const text = { night: h.tipNight, day: h.tipDay, vote: h.tipVote, ghost: h.tipGhost, sleep: h.tipSleep }[id];
   return (
-    <div role="status" data-testid="hud-tip" className={`ui-panel !bg-none pointer-events-auto flex items-center gap-2 w-max max-w-[min(360px,calc(100vw-16px))] px-3 py-1 text-body leading-snug ${className ?? underBoard}`}>
+    <div role="status" data-testid="hud-tip" style={below ? { top: below } : undefined} className={`ui-panel !bg-none pointer-events-auto flex items-center gap-2 w-max max-w-[min(360px,calc(100vw-16px))] px-3 py-1 text-body leading-snug ${className ?? underBoard}`}>
       <span className="min-w-0 flex-1">{text}</span>
       <span className="flex shrink-0 flex-col">
         <button type="button" onClick={() => setShow(false)} className="ui-link !min-h-[44px] px-1 font-bold cursor-pointer">
