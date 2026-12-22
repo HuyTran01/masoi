@@ -9,11 +9,12 @@ export const roleName = (id: RoleId, lang: Language) =>
   (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
 
 /** One screen: scrolling body, actions pinned in the thumb zone. */
-export function Screen({ children, footer, wide }: { children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+/** `fill`: the body is at least a screen tall, so a flexible child can take whatever height is left. */
+export function Screen({ children, footer, wide, fill }: { children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; fill?: boolean }) {
   return (
     <>
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className={`mx-auto w-full max-w-xl ${wide ? 'lg:max-w-7xl' : 'lg:max-w-5xl'} [@media(max-height:500px)]:max-w-5xl p-3 sm:p-5 [@media(max-height:500px)]:p-2 space-y-3 [@media(max-height:500px)]:space-y-2`}>{children}</div>
+        <div className={`mx-auto w-full max-w-xl ${wide ? 'lg:max-w-7xl' : 'lg:max-w-5xl'} [@media(max-height:500px)]:max-w-5xl p-3 sm:p-5 [@media(max-height:500px)]:p-2 space-y-3 [@media(max-height:500px)]:space-y-2 ${fill ? 'min-h-full flex flex-col !pb-4' : ''}`}>{children}</div>
       </div>
       {footer && (
         <div className="shrink-0 border-t-2 border-edge bg-surface px-3 pt-2 [@media(max-height:500px)]:pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
@@ -25,9 +26,9 @@ export function Screen({ children, footer, wide }: { children: React.ReactNode; 
 }
 
 /** Two columns on desktop: what to read / do on the right, seats on the left. */
-export const Split = ({ read, children }: { read: React.ReactNode; children: React.ReactNode }) => (
-  <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[3fr_2fr] lg:gap-5 lg:items-start [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:items-start">
-    <div className="space-y-3 lg:order-2 [@media(max-height:500px)]:order-2 [@media(max-height:500px)]:space-y-2">{read}</div>
+export const Split = ({ read, children, grow }: { read: React.ReactNode; children: React.ReactNode; grow?: boolean }) => (
+  <div className="flex-1 flex flex-col gap-3 lg:grid lg:grid-cols-[3fr_2fr] lg:gap-5 lg:items-start lg:content-start [@media(max-height:500px)]:content-start [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:items-start">
+    <div className={`flex flex-col gap-3 lg:order-2 [@media(max-height:500px)]:order-2 [@media(max-height:500px)]:gap-2 ${grow ? 'flex-1' : ''}`}>{read}</div>
     <div className="space-y-3 lg:order-1 [@media(max-height:500px)]:order-1">{children}</div>
   </div>
 );
@@ -75,8 +76,10 @@ interface SeatGridProps {
 export function SeatGrid({ players, lang, isSelected = () => false, onPick, lockReason, disabled, compact }: SeatGridProps) {
   // Desktop has room to spare: big tiles that fit without scrolling up to 20 seats.
   const big = !compact && players.length <= 12;
+  // Vietnamese full names need a wider tile or they stack four lines high.
+  const long = players.some((p) => p.name.length > 12);
   return (
-    <ul className={`grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] gap-2 lg:gap-3 ${big ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+    <ul className={`grid ${long ? 'grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))]'} gap-2 lg:gap-3 [@media(max-height:500px)_and_(min-width:760px)]:grid-cols-4 ${big ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
       {players.map((p, i) => {
         const selected = isSelected(p);
         const reason = !p.isAlive ? (lang === 'vi' ? 'Đã chết' : 'Dead') : (lockReason?.(p) ?? null);
@@ -96,7 +99,7 @@ export function SeatGrid({ players, lang, isSelected = () => false, onPick, lock
               <span className="text-xs lg:text-lg font-bold tabular-nums flex items-center gap-1">
                 {!p.isAlive && <Skull className="w-3.5 h-3.5" aria-hidden />}#{i + 1}
               </span>
-              <span className={`text-sm ${big ? 'lg:text-2xl' : 'lg:text-lg'} font-bold leading-tight break-words max-w-full`}>{p.name}</span>
+              <span className={`text-sm ${big ? 'lg:text-2xl' : 'lg:text-lg'} font-bold leading-tight break-words text-balance max-w-full`}>{p.name}</span>
               {reason !== null && <span className="text-caption lg:text-base font-bold leading-tight">{reason}</span>}
             </Tile>
           </li>

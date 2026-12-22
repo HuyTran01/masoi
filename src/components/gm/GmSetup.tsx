@@ -6,6 +6,7 @@ import { BALANCE_TOLERANCE, ROLE_BALANCE, rosterBalance } from '../../game/rules
 import type { GMDeckMode, GMPlayerSeat } from '../../server/gmRooms';
 import type { TranslationSchema } from '../../utils/i18n';
 import RolePoolPicker from '../RolePoolPicker';
+import { CardBack } from '../art/CardBack';
 import { Button, IconButton } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, Qr, Screen, roleName } from './shared';
 
@@ -76,7 +77,7 @@ export function GmSetup(props: GmSetupProps) {
       }
     >
       <div data-testid="gm-setup-panel" className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-4 [@media(max-height:500px)]:items-start">
-        <section className="flex flex-col items-center gap-2 [@media(max-height:500px)]:gap-0.5 text-center">
+        <section data-phase="day" className="ui-panel flex flex-col items-center gap-2 !pt-4 [@media(max-height:500px)]:gap-0.5 [@media(max-height:500px)]:!p-2 text-center">
           <p data-testid="gm-host-room-code" className="font-title text-[3rem] leading-[1.15] [@media(max-height:500px)]:text-[1.75rem] tracking-[0.08em] text-accent">
             {roomId}
           </p>
@@ -89,6 +90,17 @@ export function GmSetup(props: GmSetupProps) {
           >
             <Qr url={props.joinUrl} label={`QR ${roomId}`} className="block w-60 h-60 [@media(max-height:500px)]:w-36 [@media(max-height:500px)]:h-36" />
           </button>
+          {/* One card per seat: it drops into place when a phone takes that seat. */}
+          {virtual && (
+            <div aria-hidden className="flex flex-wrap justify-center gap-1 max-w-xs [@media(max-height:500px)]:hidden">
+              {seats.map((seat) => (
+                <CardBack
+                  key={seat.id}
+                  className={`w-6 h-10 transition-[opacity,translate] duration-300 ease-carve motion-reduce:transition-none ${seat.claimedByUserId ? '' : 'opacity-25 -translate-y-1'}`}
+                />
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-center gap-x-4">
             <p className="font-bold" aria-live="polite">
               <Smartphone className="w-4 h-4 inline -mt-1 mr-1" aria-hidden />
@@ -123,7 +135,8 @@ export function GmSetup(props: GmSetupProps) {
             ))}
           </div>
 
-          <div className="ui-panel flex items-center justify-between gap-2 !p-2 !pl-4">
+          <div className="ui-panel !p-0 divide-y-2 divide-edge">
+          <div className="flex items-center justify-between gap-2 p-2 pl-4">
             <span className="font-bold">{vi ? 'Số người' : 'Players'}</span>
             <div className="flex items-center gap-2">
               <IconButton label={vi ? 'Bớt một người' : 'One player fewer'} data-testid="gm-custom-count-dec" onClick={() => props.onCount(seats.length - 1)} disabled={seats.length <= 4}>
@@ -145,7 +158,7 @@ export function GmSetup(props: GmSetupProps) {
           </div>
 
           {/* Physical cards need a role per seat before the first night, so the list starts open there. */}
-          <details key={deckMode} open={!virtual} className="ui-panel !p-0 group">
+          <details key={deckMode} open={!virtual} className="group">
             <summary data-testid="gm-player-list-toggle" className={SUMMARY}>
               <span className="flex-1">
                 {virtual
@@ -226,7 +239,7 @@ export function GmSetup(props: GmSetupProps) {
           </details>
 
           {virtual && (
-            <details className="ui-panel !p-0 group">
+            <details className="group">
               <summary data-testid="gm-deck-toggle" className={SUMMARY}>
                 <span className="flex-1">{vi ? 'Bộ vai' : 'Deck'}</span>
                 <span data-testid="gm-balance-score" aria-live="polite" className="text-sm text-fg-muted">
@@ -244,6 +257,7 @@ export function GmSetup(props: GmSetupProps) {
               </div>
             </details>
           )}
+          </div>
 
           {duplicateNames.length > 0 && (
             <p role="alert" data-testid="gm-duplicate-names-warning" className="ui-panel p-3 font-bold text-sm">
