@@ -18,10 +18,13 @@ export interface MoonDialProps {
 export function MoonDial({ source, phase, lang, total, paused = false, onZero, size = 44 }: MoonDialProps) {
   const seconds = useSecondsLeft(source, paused);
 
-  // Step length: the highest value seen since the phase or the deadline last changed.
+  // Step length: restarts when the phase or deadline changes, or the count jumps up (a new night step).
   const stepKey = `${phase}:${typeof source === 'number' ? source : ''}`;
-  const [seen, setSeen] = useState({ key: stepKey, max: seconds });
-  if (seen.key !== stepKey || seconds > seen.max) setSeen({ key: stepKey, max: seconds });
+  const [seen, setSeen] = useState({ key: stepKey, max: seconds, last: seconds });
+  if (seen.key !== stepKey || seen.last !== seconds) {
+    const restart = seen.key !== stepKey || seconds > seen.last;
+    setSeen({ key: stepKey, last: seconds, max: restart ? seconds : seen.max });
+  }
   const full = total ?? Math.max(seen.max, 1);
   const left = Math.min(1, seconds / full);
 
