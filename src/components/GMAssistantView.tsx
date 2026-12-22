@@ -31,8 +31,6 @@ interface GMAssistantViewProps {
   /** Rules, sound, language: the shell's controls, shown inside this screen's menu. */
   shellTools?: React.ReactNode;
   onExit?: () => void;
-  /** Still passed by menu/MenuDrawerBody; unused. */
-  onOpenVirtualCards?: (roomId: string) => void;
 }
 
 const DEFAULT_PLAYERS: string[] = [

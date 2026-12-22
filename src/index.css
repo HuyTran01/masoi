@@ -43,7 +43,7 @@
     color: var(--color-ivory);
   }
 
-  h1, h2, h3, .font-display {
+  h1, h2, h3 {
     font-family: var(--font-title);
     font-synthesis-weight: none; /* Protest Strike ships one weight: never fake-bold it */
     text-wrap: balance;
@@ -72,19 +72,7 @@
   }
 }
 
-/* Legacy panels (lacquer / shell paper). New UI uses components/ui/Panel. */
-.agrou-wood-panel {
-  background-color: rgba(19, 28, 66, 0.96);
-  border: 1px solid rgba(233, 174, 43, 0.34);
-  box-shadow: 0 6px 0 rgba(27, 21, 18, 0.55);
-}
 
-.agrou-parchment-panel {
-  background-color: var(--color-paper);
-  color: var(--color-ink);
-  border: 2px solid var(--color-ink);
-  box-shadow: 0 6px 0 rgba(27, 21, 18, 0.55);
-}
 
 @layer components {
   /* Primary: vermilion block with a chiselled edge and ivory frame. The cut is on ::before so the focus ring survives. */
@@ -246,8 +234,6 @@
   position: fixed;
   inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.pt-safe { padding-top: env(safe-area-inset-top); }
-.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 
 @layer base {
   /* No 300ms tap delay / double-tap zoom on controls. */
@@ -263,11 +249,3 @@
   }
 }
 
-/* Always-visible thin wood scrollbar (WebKit + Firefox) */
-.locker-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-hoe) var(--color-indigo-950);
-}
-.locker-scroll::-webkit-scrollbar { width: 8px; }
-.locker-scroll::-webkit-scrollbar-track { background: var(--color-indigo-950); border-radius: var(--radius-cut); }
-.locker-scroll::-webkit-scrollbar-thumb { background: var(--color-hoe); border-radius: var(--radius-cut); }

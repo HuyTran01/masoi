@@ -3,13 +3,10 @@ import { ALL_ROLE_IDS } from '../game/rules';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
-  Users,
   Plus,
-  LogIn,
   LogOut,
   Copy,
   Check,
-  Shield,
   Smartphone,
   AlertCircle,
   ArrowLeft,
@@ -70,11 +67,9 @@ interface RoomLobbyModalProps {
   avatarConfig?: { hat?: string; cloakColor?: number };
   currentUser: { id: string; name: string; avatar: string; elo: number };
   villageSize: number;
-  preferredRole: RoleId | 'random';
   timerConfig?: CustomTimerConfig;
   onChangeTimerConfig?: (next: CustomTimerConfig) => void;
   onChangeVillageSize: (size: number) => void;
-  onChangePreferredRole: (role: RoleId | 'random') => void;
   onClose: () => void;
   onLaunchOnlineRoom: (
     roomId: string,

@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, revoteLine, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from '../game/chatChannels.ts';
 import type { Player } from '../types/game.ts';
 import {

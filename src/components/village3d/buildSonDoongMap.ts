@@ -347,25 +347,11 @@ export function buildSonDoongMap(res: VietnamMapSharedResources): VietnamMapHand
       metalness: 0.12,
     })
   );
-  const jungleCanopyMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2f8a3e,
-      roughness: 0.8,
-      flatShading: true,
-    })
-  );
   const mossMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x3f7d3a,
       roughness: 0.88,
       flatShading: true,
-    })
-  );
-  const trunkMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x5c3e26,
-      map: woodGrainTex,
-      roughness: 0.75,
     })
   );
   const vineMat = trackMat(

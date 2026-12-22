@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { LightState } from '../lightState';
 import { AGROU_BIOMES, type AgrouMapBiome } from '../../../game/agrouMechanics';
 import type { WerewolfVillage3DProps } from './types';
-import type { Frame } from './types';
 
 /** Renderer, scene and camera. Returns null when WebGL is unavailable (the caller shows the 2D fallback). */
 export function createSceneRenderer(

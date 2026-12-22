@@ -39,7 +39,6 @@ export interface ChatDrawerModalProps {
   setChatTab: Dispatch<SetStateAction<"ghost" | "main" | "wolf">>;
   setLobbyResetKey: Dispatch<SetStateAction<number>>;
   setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
-  setVirtualCardRoomId: Dispatch<SetStateAction<string>>;
   t: UITranslationSchema;
   villageSize: number;
   virtualCardRoomId: string;
@@ -72,7 +71,6 @@ export function ChatDrawerModal({
   setChatTab,
   setLobbyResetKey,
   setShellState,
-  setVirtualCardRoomId,
   t,
   villageSize,
   virtualCardRoomId,
@@ -91,9 +89,6 @@ export function ChatDrawerModal({
       gmDeckMode={gmDeckMode}
       lang={lang}
       roomId={roomId}
-      setActiveDrawer={setActiveDrawer}
-      setShellState={setShellState}
-      setVirtualCardRoomId={setVirtualCardRoomId}
       villageSize={villageSize}
       virtualCardRoomId={virtualCardRoomId}
     />

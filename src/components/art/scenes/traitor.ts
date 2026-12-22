@@ -1,7 +1,7 @@
 // Traitor: bows politely behind a grinning Teu mask, a dagger held behind the back.
 import { ROLES } from '../../../game/roles.ts';
 import {
-  CUT, DET, HOE, INK, IVORY, OUT, SKIN, SKINLINE, SON,
+  CUT, DET, HOE, INK, IVORY, OUT, SKIN, SON,
   arm, card, circle, fill, fist, hatch, comb, ink, knife, line, part, band, shape,
 } from '../kit.ts';
 

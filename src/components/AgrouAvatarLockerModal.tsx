@@ -86,7 +86,7 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
       <div className="space-y-3 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[112px_1fr] [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:items-start">
         <div className="[@media(max-height:500px)]:sticky [@media(max-height:500px)]:top-0">
           <div className="relative h-[220px] sm:h-60 [@media(max-height:500px)]:!h-48 rounded-cut border-2 border-edge overflow-hidden">
-            <AvatarPreview3D hat={hat} cloakColor={cloak} mapBiome={config.mapBiome} playerName={playerName} lang={lang} />
+            <AvatarPreview3D hat={hat} cloakColor={cloak} mapBiome={config.mapBiome} lang={lang} />
             <span className="pointer-events-none absolute top-1 left-1 w-8 h-8 grid place-items-center rounded-cut bg-bg/80 text-fg" title={m.drag}>
               <RotateCw className="w-4 h-4" aria-label={m.drag} />
             </span>

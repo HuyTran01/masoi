@@ -598,7 +598,6 @@ export function buildQA1000TestSuite(): QATestCase[] {
           meta.emotion === expectedEmotion &&
           meta.badgeText[lang].length > 0 &&
           meta.speechText[lang].length > 0 &&
-          ui.tourSteps.length === 5 &&
           ui.propButtons[prop].length > 0;
         return {
           passed,

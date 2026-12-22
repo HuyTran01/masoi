@@ -370,8 +370,6 @@ export const ROLE_BADGES: Record<RoleId, Record<Language, string>> = {
   },
 };
 
-const STRIP_LEADING_EMOJI_RE = /^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u;
-
 export function getRoleBadge(roleId: RoleId, lang: Language): string {
   return ROLE_BADGES[roleId]?.[lang] ?? ROLES[roleId]?.badge ?? roleId;
 }

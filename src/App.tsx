@@ -39,19 +39,15 @@ import {
   getNextCameraPreset,
   isDirectLookCameraPreset,
 } from './game/fpvCamera';
-import { LeaderboardView } from './components/LeaderboardView';
-import { MatchHistoryView } from './components/MatchHistoryView';
 import { RoleListModal } from './components/RoleListModal';
 import { RoleCardModal } from './components/RoleCardModal';
 import {
   SocialLoginModal,
   UserProfileData,
-  AuthProviderId,
   AccountModalTab,
 } from './components/SocialLoginModal';
 import { OnboardingTourModal } from './components/OnboardingTourModal';
 import { RoomLobbyModal, LobbyParticipant } from './components/RoomLobbyModal';
-import { VoiceChatBar } from './components/VoiceChatBar';
 import { TitleScreenOverlay } from './components/TitleScreenOverlay';
 import { GameTopHud } from './components/GameTopHud';
 import { VirtualThumbstick } from './components/VirtualThumbstick';
@@ -62,7 +58,6 @@ const AgrouAvatarLockerModal = React.lazy(() =>
   import('./components/AgrouAvatarLockerModal').then((m) => ({ default: m.AgrouAvatarLockerModal }))
 );
 import { AgrouNotebookDrawer } from './components/AgrouNotebookDrawer';
-import { AgrouEmoteWheel } from './components/AgrouEmoteWheel';
 import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOverlay';
 import { VICTORY_CONFETTI } from './components/RoleRevealRoster';
 import { FriendsModal } from './components/FriendsModal';
@@ -168,7 +163,7 @@ import {
   generateHumanChatResponses,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
-import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
 import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -182,8 +177,6 @@ import confetti from 'canvas-confetti';
 // shortcut: only the Netlify host shows its free-tier badge (~64px, bottom-right) on phones; other hosts dock flush to the bottom.
 const RESERVE_NETLIFY_BADGE =
   typeof window !== 'undefined' && window.location.hostname.endsWith('netlify.app');
-const IS_TOUCH_DEVICE =
-  typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
 const ACTIVE_MATCH_SNAPSHOT_KEY = 'werewolf_active_match_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
@@ -331,25 +324,6 @@ const BOT_AVATARS = [
   '🐝',
   '🦋',
 ];
-
-const VILLAGE_BADGE_CLASSES: Record<number, { badgeClass: string; stars: string }> = {
-  6: {
-    badgeClass: 'text-emerald-400 bg-emerald-950/90 border-emerald-500/50',
-    stars: '★☆☆☆',
-  },
-  8: {
-    badgeClass: 'text-sky-400 bg-sky-950/90 border-sky-500/50',
-    stars: '★★☆☆',
-  },
-  10: {
-    badgeClass: 'text-amber-400 bg-amber-950/90 border-amber-500/50',
-    stars: '★★★☆',
-  },
-  12: {
-    badgeClass: 'text-rose-400 bg-rose-950/90 border-rose-500/50',
-    stars: '★★★★',
-  },
-};
 
 
 function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
@@ -1003,14 +977,6 @@ export default function App() {
   const nightAiWaitingRef = useRef(false);
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
-  /** Rule-based bot votes with this round's LLM votes layered on top. */
-  const withAiVotes = (botVotes: VoteRecord[]): VoteRecord[] => {
-    const ai = aiVotesRef.current.byBot;
-    return ai.size === 0
-      ? botVotes
-      : botVotes.map((v) => (ai.has(v.voterId) ? { voterId: v.voterId, targetId: ai.get(v.voterId)! } : v));
-  };
-
   const scheduleBotBeats = useCallback(
     (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }) => {
       for (const beat of beats) {
@@ -1139,18 +1105,6 @@ export default function App() {
   // Build sequential Night Call Schedule moderated by Quản Trò Máy (or consume server schedule in Online mode)
   const localNightSchedule = buildAutoGMNightSchedule(players, round, timerConfig, me?.id);
   const nightSchedule = localNightSchedule;
-  const nightSchedulePills =
-    gameMode === 'online' && onlineMatchView
-      ? onlineMatchView.nightScheduleSummary.map((s) => ({
-          key: s.key,
-          roleId: s.roleId,
-          isHumanTurn: s.isMyTurn,
-        }))
-      : localNightSchedule.map((s) => ({
-          key: s.key,
-          roleId: s.roleId,
-          isHumanTurn: s.isHumanTurn,
-        }));
   const currentNightStep =
     gameMode === 'online' && onlineMatchView
       ? onlineMatchView.currentNightStep
@@ -4568,23 +4522,6 @@ export default function App() {
     scheduleBotDayVotes,
   ]);
 
-  // Clear human player's current day vote so they can choose a different suspect
-  const handleClearMyVote = useCallback(() => {
-    if (phase !== 'day_voting' || !me.isAlive) return;
-    sound.playCardFlip();
-    setSelectedTargetId(null);
-    setHasVoted(false);
-    setVotes((prev) => castSingleDayVote(prev, me.id, null));
-    if (gameMode === 'online') {
-      realtimeClient.sendVote(roomId, me.id, '');
-    }
-    setEventBanner(
-      lang === 'vi'
-        ? '⚖️ Đã hủy lựa chọn — hãy chọn 1 người hoặc bấm Lửa Trại để bỏ phiếu trắng!'
-        : '⚖️ Vote cleared — select 1 player or click the Campfire to abstain!'
-    );
-  }, [phase, me.isAlive, me.id, gameMode, roomId, lang]);
-
   // Agrou-style Campfire Abstention Vote (Click 3D Campfire or DayActionBar button)
   const handleVoteCampfireAbstain = useCallback(() => {
     if (phase !== 'day_voting' || !me.isAlive) return;
@@ -4721,7 +4658,6 @@ export default function App() {
         elderLynchedPenalty,
       } = applyDayLynch(beforeVotePlayers, victim.id, { elderSealActive });
 
-      const nextElderSealActive = elderSealActive || elderLynchedPenalty;
       if (elderLynchedPenalty) {
         setElderSealActive(true);
       }
@@ -6789,7 +6725,6 @@ export default function App() {
             : null
         }
         votesMap={votesMap}
-        votersByTarget={votersByTargetLabels}
         votes={votes}
         activeSpeakers={activeSpeakers}
         revealAllRoles={shellState === 'gameover' || !me.isAlive}
@@ -7174,12 +7109,12 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} setVirtualCardRoomId={setVirtualCardRoomId} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} me={me} messages={messages} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} currentUser={currentUser} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} players={players} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} round={round} setActiveDrawer={setActiveDrawer} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
+        <PauseModal cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} currentUser={currentUser} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} setActiveDrawer={setActiveDrawer} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
@@ -7227,10 +7162,8 @@ export default function App() {
         }
         currentUser={currentUser}
         villageSize={villageSize}
-        preferredRole={preferredRole}
         timerConfig={timerConfig}
         onChangeVillageSize={setVillageSize}
-        onChangePreferredRole={setPreferredRole}
         onChangeTimerConfig={handleUpdateTimerConfig}
         onClose={() => {
           setLobbyJoinCode(null);

@@ -5,7 +5,7 @@ import { UserProfileData } from './SocialLoginModal';
 import { CameraViewPreset, getNextCameraPreset } from '../game/fpvCamera';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '../server/realtimeRooms';
-import { DrawerTool, GameMode, Language, Player, RoleId } from '../types/game';
+import { DrawerTool, GameMode, Language, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { sound } from '../utils/sound';
@@ -30,11 +30,9 @@ export interface PauseModalProps {
   isSfxMuted: boolean;
   lang: Language;
   pauseTimerDraft: { nightActionSec: string; dayDiscussSec: string; dayVoteSec: string; };
-  players: Player[];
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
   roomId: string;
-  round: number;
   setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
   setActiveOnlineRoomCode: (code: string | null) => void;
   setCameraPreset: Dispatch<SetStateAction<CameraViewPreset>>;
@@ -66,11 +64,9 @@ export function PauseModal({
   isSfxMuted,
   lang,
   pauseTimerDraft,
-  players,
   remotePlayerPosesRef,
   resetMatchUiState,
   roomId,
-  round,
   setActiveDrawer,
   setActiveOnlineRoomCode,
   setCameraPreset,

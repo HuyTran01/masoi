@@ -86,7 +86,6 @@ interface AvatarPreview3DProps {
   hat: AgrouHatId;
   cloakColor: number;
   mapBiome?: AgrouMapBiome;
-  playerName?: string;
   lang?: Language;
   /** 0-based seat whose build, hair and face are shown. */
   seat?: number;
