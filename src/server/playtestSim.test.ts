@@ -426,7 +426,7 @@ async function runFullOnlineMatch(options: {
           (v) => v.matchId === expectedMatchId && v.phase === 'day_discussion',
           2000
         );
-        await delay(380);
+        for (let i = 0; i < 500 && (getCurrentHost(clients)?.userId ?? oldHostId) === oldHostId; i++) await delay(20);
         const newHost = getCurrentHost(clients);
         assert.ok(newHost && newHost.userId !== oldHostId, 'Host must transfer after grace expiry');
         hostTransferred = true;

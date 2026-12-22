@@ -49,6 +49,8 @@ export interface PersistedSocketAttachment {
   /** Guest-id cookies from the upgrade request (see guestKey.ts). */
   cookie?: string;
   inviteBlocked?: boolean;
+  /** Last guest id this socket passed the cookie check for. */
+  guestOk?: string;
   roomCode?: string | null;
   userId?: string | null;
   authUserId?: string | null;
@@ -102,6 +104,8 @@ interface SocketMeta {
   cookie?: string;
   /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
   inviteBlocked?: boolean;
+  /** Re-binding this id skips the check: the upgrade cookie may predate the one the id was claimed with. */
+  guestOk?: string;
   isAlive: boolean;
   presencePayload?: PersistedSocketAttachment['presence'];
   gmHost?: { code: string; hostSecret?: string } | null;
@@ -556,6 +560,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       connectedAt: meta.connectedAt,
       cookie: meta.cookie,
       inviteBlocked: meta.inviteBlocked,
+      guestOk: meta.guestOk,
       roomCode: meta.roomCode,
       userId: meta.userId,
       authUserId: meta.authUserId,
@@ -587,14 +592,17 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const alreadyBoundSameUser = meta.presenceUserId === user.userId;
     meta.presenceUserId = user.userId;
     if (!alreadyBoundSameUser) {
-      meta.inviteBlocked = !user.userId.startsWith('acc_'); // until the cookie is checked
-      void checkGuestKey(opts.store, user.userId, meta.cookie, Date.now(), false)
-        .then((res) => {
-          if (meta.presenceUserId !== user.userId) return;
-          meta.inviteBlocked = !res.ok;
-          syncSocketAttachment(ws);
-        })
-        .catch((err) => console.error('guest key check failed', err));
+      // Blocked until the cookie is checked.
+      meta.inviteBlocked = !user.userId.startsWith('acc_') && meta.guestOk !== user.userId;
+      if (meta.inviteBlocked) {
+        void checkGuestKey(opts.store, user.userId, meta.cookie, Date.now(), false)
+          .then((res) => {
+            if (res.ok) meta.guestOk = user.userId;
+            if (meta.presenceUserId === user.userId) meta.inviteBlocked = !res.ok;
+            syncSocketAttachment(ws);
+          })
+          .catch((err) => console.error('guest key check failed', err));
+      }
     }
     meta.presencePayload = {
       userId: user.userId,
@@ -1385,6 +1393,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     meta.connectedAt = att.connectedAt ?? meta.connectedAt;
     meta.cookie = att.cookie;
     meta.inviteBlocked = att.inviteBlocked;
+    meta.guestOk = att.guestOk;
 
     if (att.roomCode && att.userId) {
       const code = normalizeRoomCode(att.roomCode);

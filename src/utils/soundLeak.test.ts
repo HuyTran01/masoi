@@ -16,6 +16,18 @@ const param = (name: string) => {
   return p;
 };
 const node = (extra: object = {}) => ({ connect: () => {}, disconnect: () => {}, start: () => {}, stop: () => {}, ...extra });
+/** [start, stop] of every oscillator the engine schedules. */
+const oscLife: Array<[number, number]> = [];
+const oscillator = () => {
+  const life: [number, number] = [0, Infinity];
+  return node({
+    frequency: param('f'),
+    detune: param('dt'),
+    setPeriodicWave: () => {},
+    start: (t: number) => void ((life[0] = t), oscLife.push(life)),
+    stop: (t: number) => void (life[1] = t),
+  });
+};
 const ctx = {
   currentTime: 100,
   sampleRate: 8000,
@@ -23,7 +35,8 @@ const ctx = {
   destination: {},
   createGain: () => node({ gain: param('gain') }),
   createBiquadFilter: () => node({ frequency: param('cut'), Q: param('q') }),
-  createOscillator: () => node({ frequency: param('f'), detune: param('dt') }),
+  createOscillator: oscillator,
+  createPeriodicWave: () => ({}),
   createBufferSource: () => node({ playbackRate: param('rate') }),
   createStereoPanner: () => node({ pan: param('pan') }),
   createBuffer: (_c: number, len: number, sr: number) => ({ sampleRate: sr, getChannelData: () => new Float32Array(len) }),
@@ -122,5 +135,16 @@ test('night audio is identical on every machine; countdown strikes once', () => 
     assert.deepEqual(log, []);
     sound.tickLastSeconds('solo', 5000, 0);
     assert.ok(log.length > 0 && !log.some((l: string) => l.includes('@101')));
+  });
+});
+
+// Art bible cap: 24 oscillators alive. The drone rig holds 5 and an ambient swell (3 notes) up to 6 more.
+test('dawn with a death leaves room for the ambient bed', () => {
+  withMockAudio(() => {
+    oscLife.length = 0;
+    sound.playGMAnnouncement('dawn', true, '', 'vi');
+    const peak = Math.max(...oscLife.map(([at]) => oscLife.filter(([a, b]) => a <= at && b > at).length));
+    assert.ok(oscLife.length >= 20, 'gong, drum, bell and woodblock all played');
+    assert.ok(peak <= 24 - 5 - 6, `peak ${peak}`);
   });
 });

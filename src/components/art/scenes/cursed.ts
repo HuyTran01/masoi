@@ -10,8 +10,8 @@ const FOLD = '#a07c4e';
 const PANTS = '#a34a2c';
 const PLEAT = '#f0aa85';
 const SHADE = '#2c1433';
-const PELT = '#75605f';
-const FLUFF = '#c9b3a8';
+const PELT = '#a5765a';
+const FLUFF = '#f1d6b4';
 
 const foot = (x: number, y: number) =>
   part(`M${x - 14} ${y - 20}H${x + 12}Q${x + 14} ${y - 6} ${x + 34} ${y - 4}Q${x + 42} ${y} ${x + 38} ${y + 6}H${x - 14}Q${x - 20} ${y - 6} ${x - 14} ${y - 20}Z`, SKIN, OUT) +
@@ -49,31 +49,25 @@ export const cursed = () => {
     part('M134 294Q168 298 192 280L198 292Q170 314 138 308Z', SON) +
     neck(108, 188, SKIN, 30);
 
-  // the arm that is no longer his: torn sleeve, pelt, claws
-  const wild = arm([146, 220], [236, 240], [222, 150], { col: PELT, carve: FLUFF, w: [17, 17, 14] });
+  // the arm that is no longer his: forearm first, so it rises out of the torn sleeve
   s +=
-    wild.sleeve +
-    fill('M122 198L150 200L204 213L207 233L216 224L224 241L234 229L243 244L256 234Q264 251 251 261Q234 273 206 258L140 240Z', SHIRT) +
-    line('M122 198L150 200L204 213L207 233L216 224L224 241L234 229L243 244L256 234Q264 251 251 261Q234 273 206 258L140 240') +
-    hatch([[158, 214, 34, 13], [156, 230, 30, 13], [214, 256, 26, -12]], FOLD) +
-    // the dark mouth of the torn sleeve, and the forearm coming up out of it
-    fill('M210 232Q218 220 235 219Q251 220 256 234Q246 247 234 247Q218 244 210 232Z', '#3a1c16') +
-    fill('M218 240L208 152L236 148L251 238Z', PELT) +
-    line('M208 152L219 236M250 231L236 148') +
-    hatch([[217, 186, 24, 82], [232, 200, 20, 82]], FLUFF) +
-    // the ripped lip of the sleeve lies over the forearm, so the arm comes out of it
-    fill('M204 231L214 240L220 229L228 241L236 228L243 240L251 227L257 234Q260 251 248 260Q228 268 208 256Z', SHIRT) +
-    line('M204 231L214 240L220 229L228 241L236 228L243 240L251 227L257 234Q260 251 248 260Q228 268 208 256') +
-    '<g transform="translate(219 124) rotate(-8)">' +
-    [[-13, -8, -32], [0, -12, 0], [13, -8, 32]].map(([x, y, a]) =>
-      `<g transform="translate(${x} ${y}) rotate(${a})">` + part('M-6-14Q-8-30 6-40Q3-28 7-14Z', IVORY, DET) + digit([0, 2], [0, -11], PELT, 8) + '</g>').join('') +
-    part('M-13 32Q-26 6-19-7Q0-18 19-7Q26 6 13 32Z', PELT, OUT) +
-    hatch([[-9, 2, 16, 80], [0, 0, 20, 90], [9, 2, 16, 100]], FLUFF) +
-    '</g>';
+    // fingers first, then forearm and palm as one outline: no seam that reads as a handle
+    '<g transform="translate(234 130) rotate(-30)">' +
+    [[-15, -9, -28], [0, -14, 0], [15, -9, 28]].map(([x, y, a]) =>
+      `<g transform="translate(${x} ${y}) rotate(${a})">` + part('M-7-17Q-10-38 7-50Q3-35 8-17Z', IVORY, DET) + digit([0, 2], [0, -16], PELT, 9) + '</g>').join('') +
+    '</g>' +
+    // wrist bent, claws curling back toward his own face
+    shape('M210 262C212 228 230 198 227 168Q202 152 204 128Q218 102 248 108Q274 122 266 150Q262 160 261 170Q268 176 268 188L282 200L263 206L273 222L258 226C260 240 258 250 256 262Z', PELT) +
+    hatch([[230, 232, 30, 108], [248, 222, 26, 94], [244, 192, 20, 86], [226, 132, 18, 56], [242, 138, 20, 70]], FLUFF) +
+    // upper arm, bent elbow, then three big teeth of torn cloth where the wolf forearm comes out
+    shape('M122 198Q176 206 210 236L221 221L232 243L245 227L254 246L268 238Q274 266 250 278Q226 288 194 268Q168 250 140 240Z', SHIRT) +
+    // shade along the top of the sleeve so the arm stands off the chest at thumbnail size
+    fill('M123 200Q176 207 209 237L204 250Q178 222 134 214Z', FOLD) +
+    hatch([[236, 266, 30, -10]], FOLD);
 
-  // his own hand clamps the wrist
-  const clamp = fist(227, 190, 15, { rot: -9 });
-  const grab = arm([82, 222], [110, 276], clamp.wrist, { col: SHIRT, carve: FOLD, cuff: PANTS, w: [20, 18, 15] });
+  // his other hand grabs the upper arm to hold it back, well clear of the fur
+  const clamp = fist(164, 238, 14, { rot: -34 });
+  const grab = arm([82, 222], [96, 290], clamp.wrist, { col: SHIRT, carve: FOLD, cuff: PANTS, w: [20, 18, 15] });
   s +=
     grab.sleeve +
     // shoulder of the shirt laid over the root of the sleeve: the arm grows from the body
