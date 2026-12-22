@@ -21,6 +21,18 @@ describe('moderator night', () => {
     assert.doesNotMatch(html, /Chỉ tay vào người bị cắn/);
   });
 
+  it('the move-on button is quiet until a choice is recorded, and a fake call looks the same', () => {
+    const button = (actions: object, isFakeCallout = false) =>
+      renderToStaticMarkup(
+        <GmNight lang="vi" steps={[{ id: 'seer', roleId: 'seer' as const, say: 's', note: 'n', isFakeCallout }]} index={0} onStep={() => {}} players={[player('v', 'villager')]}
+          actions={actions} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+      ).match(/<button[^>]*gm-resolve-night-btn.*?<\/button>/)![0];
+    assert.match(button({}), /Không soi ai, trời sáng/);
+    assert.equal(button({}), button({}, true));
+    assert.match(button({ seerTargetId: 'v' }), /Trời sáng/);
+    assert.doesNotMatch(button({ seerTargetId: 'v' }), /Không soi/);
+  });
+
   it('says the village is sealed on every night step after the Elder was hanged', () => {
     assert.match(render({}, true), /phe Dân mất hết quyền năng/);
     assert.doesNotMatch(render({}), /gm-village-sealed/);

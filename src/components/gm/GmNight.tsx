@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { Check, ChevronLeft, Volume2 } from 'lucide-react';
+import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
@@ -49,7 +49,25 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     <SeatGrid players={players} lang={lang} disabled={fake} {...props} />
   );
 
-  const nextLabel = !next ? (vi ? 'Trời sáng' : 'Morning') : vi ? `Gọi ${roleName(next.roleId, lang)}` : `Call ${roleName(next.roleId, lang)}`;
+  // Until this step has a choice on record the button is quiet and says what moving on will skip.
+  // A fake call never has one, so it looks exactly like a real call nobody has answered yet.
+  const [chosen, skip] = (
+    {
+      cupid: [Boolean(actions.cupidLovers?.[0] && actions.cupidLovers?.[1]), ['Chưa ghép đôi', 'No Lovers yet']],
+      doppelganger: [Boolean(actions.doppelgangerTargetId), ['Không chọn ai', 'Pick nobody']],
+      bodyguard: [Boolean(actions.guardTargetId), ['Không bảo vệ ai', 'Guard nobody']],
+      hunter: [Boolean(actions.hunterTargetId), ['Không ghim ai', 'Mark nobody']],
+      werewolf: [
+        Boolean(actions.wolfTargetId && (!frenzy || actions.secondWolfTargetId)),
+        actions.wolfTargetId ? ['Mới cắn 1 người', 'Only 1 bite'] : ['Không cắn ai', 'Bite nobody'],
+      ],
+      witch: [Boolean(actions.witchHealTargetId || actions.witchPoisonTargetId), ['Không dùng bình', 'No potion']],
+      seer: [Boolean(actions.seerTargetId), ['Không soi ai', 'Inspect nobody']],
+    } as Partial<Record<RoleId, [boolean, [string, string]]>>
+  )[step.roleId] ?? [true, ['', '']];
+  const done = !fake && chosen;
+  const then = !next ? (vi ? 'trời sáng' : 'morning') : vi ? `gọi ${roleName(next.roleId, lang)}` : `call ${roleName(next.roleId, lang)}`;
+  const nextLabel = done ? then[0].toUpperCase() + then.slice(1) : `${skip[vi ? 0 : 1]}, ${then}`;
 
   // What the moderator has to do, above the seats.
   let task = step.note;
@@ -111,11 +129,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         .filter((p): p is Player => Boolean(p));
       const bitten = victims.map((v) => v.name).join(vi ? ' và ' : ' and ');
       if (witch && healUsed && poisonUsed) {
-        task = vi ? `Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi bấm “${nextLabel}”.` : `Both potions are used: read the line, wait a moment, then tap “${nextLabel}”.`;
+        task = vi ? 'Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi gọi tiếp.' : 'Both potions are used: read the line, wait a moment, then move on.';
       } else if (!healUsed || !poisonUsed) {
         // Only a Witch who can still heal may learn (or be shown) who was bitten.
         const point = !healUsed && victims.length ? (vi ? 'Chỉ tay vào người bị cắn. ' : 'Point at the victim. ') : '';
-        task = point + (vi ? `Không dùng bình nào cũng được: bấm “${nextLabel}”.` : `Using no potion is fine: tap “${nextLabel}”.`);
+        task = point + (vi ? 'Không dùng bình nào cũng được.' : 'Using no potion is fine.');
       }
       controls = (
         <div className="space-y-3">
@@ -189,28 +207,13 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       });
       break;
     case 'hunter':
-      controls = (
-        <div className="space-y-2">
-          {grid({
-            isSelected: (p) => actions.hunterTargetId === p.id,
-            onPick: (p) =>
-              p.roleId === 'hunter'
-                ? onToast(vi ? 'Thợ Săn không thể ghim chính mình.' : 'The Hunter cannot mark themselves.')
-                : toggle('hunterTargetId', p.id),
-          })}
-          <Button
-            variant="ghost"
-            data-testid="gm-hunter-no-mark-btn"
-            disabled={fake}
-            aria-pressed={!fake && !actions.hunterTargetId}
-            onClick={() => setActions((prev) => ({ ...prev, hunterTargetId: null }))}
-            className="w-full"
-          >
-            {!fake && !actions.hunterTargetId && <Check className="w-5 h-5" aria-hidden />}
-            {vi ? 'Không ghim' : 'No mark'}
-          </Button>
-        </div>
-      );
+      controls = grid({
+        isSelected: (p) => actions.hunterTargetId === p.id,
+        onPick: (p) =>
+          p.roleId === 'hunter'
+            ? onToast(vi ? 'Thợ Săn không thể ghim chính mình.' : 'The Hunter cannot mark themselves.')
+            : toggle('hunterTargetId', p.id),
+      });
       break;
   }
 
@@ -223,6 +226,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   return (
     <Screen
       wide
+      fill
       footer={
         <>
           {index > 0 ? (
@@ -234,11 +238,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={undoCount} onClick={onUndo} />
           )}
           {next ? (
-            <PrimaryCta data-testid="gm-next-step-btn" onClick={() => onStep(index + 1)}>
+            <PrimaryCta data-testid="gm-next-step-btn" variant={done ? 'primary' : 'secondary'} onClick={() => onStep(index + 1)}>
               {nextLabel}
             </PrimaryCta>
           ) : (
-            <PrimaryCta data-testid="gm-resolve-night-btn" onClick={onResolve} disabled={cupidMissing} lockedLabel={vi ? 'Cupid chưa chọn đủ 2 người' : 'Cupid must link 2 players'}>
+            <PrimaryCta data-testid="gm-resolve-night-btn" variant={done || cupidMissing ? 'primary' : 'secondary'} onClick={onResolve} disabled={cupidMissing} lockedLabel={vi ? 'Cupid chưa chọn đủ 2 người' : 'Cupid must link 2 players'}>
               {nextLabel}
             </PrimaryCta>
           )}
@@ -260,22 +264,34 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         ))}
       </nav>
       <Split
+        grow={step.roleId !== 'witch'}
         read={
           <>
-            {/* The card being called. The call is public, and a fake call draws the same card. */}
-            <div data-phase="day" data-testid="gm-call-card" className="relative ui-panel !p-0 !bg-none overflow-hidden text-center [@media(max-height:500px)]:flex [@media(max-height:500px)]:text-left">
-              <div key={step.id} className="flex justify-center shrink-0 py-2 bg-surface-2 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none [@media(max-height:500px)]:items-center">
-                <RoleArt role={step.roleId} className="block aspect-[300/380] h-[clamp(9rem,28dvh,15rem)] lg:h-[clamp(12rem,42dvh,24rem)] [@media(max-height:500px)]:h-36" />
+            {/* The card being called. The call is public, and a fake call draws the same card.
+                Its art takes the height the seats leave; the Witch has the most controls, so hers lies down. */}
+            <div
+              data-phase="day"
+              data-testid="gm-call-card"
+              className={`relative ui-panel !p-0 !bg-none overflow-hidden flex flex-col justify-center text-center [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:text-left ${step.roleId === 'witch' ? 'max-lg:flex-row max-lg:text-left' : 'grow lg:grow-0'}`}
+            >
+              <div
+                key={step.id}
+                className={`relative bg-surface-2 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none lg:flex-none lg:h-[clamp(13rem,42dvh,25rem)] [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:w-32 [@media(max-height:500px)]:h-auto [@media(max-height:500px)]:min-h-36 ${
+                  step.roleId === 'witch' ? 'shrink-0 max-lg:w-24 max-lg:min-h-28' : 'flex-1 basis-0 min-h-24 max-h-72 lg:max-h-none'
+                }`}
+              >
+                <RoleArt role={step.roleId} className="absolute inset-1.5 block w-[calc(100%-0.75rem)] h-[calc(100%-0.75rem)]" />
               </div>
-              <div className="flex-1 min-w-0 p-3 space-y-1">
-                <h2 className="text-name">{roleName(step.roleId, lang)}</h2>
+              {/* flex-1 only where the card lies down: in a column it would take half the art's spare height. */}
+              <div className={`min-w-0 p-3 space-y-1 [@media(max-height:500px)]:flex-1 ${step.roleId === 'witch' ? 'max-lg:flex-1' : ''}`}>
+                <h2 className={`text-name ${step.roleId === 'witch' ? 'pr-12' : ''}`}>{roleName(step.roleId, lang)}</h2>
                 <p className={READ_TEXT}>“{step.say}”</p>
               </div>
               <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)} className="!absolute right-2 top-2">
                 <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
               </IconButton>
             </div>
-            <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-sm font-bold ${fake ? 'ui-panel px-4 py-3' : 'text-fg-muted'}`}>
+            <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-base font-bold ${fake ? 'ui-panel px-4 py-3' : 'text-fg'}`}>
               {task}
             </p>
             {sealed && (
