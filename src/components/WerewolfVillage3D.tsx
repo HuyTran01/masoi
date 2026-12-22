@@ -57,7 +57,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   cameraPreset,
   activePropTool = null,
   fpvLookTurnRate = 0,
-  mapBiome = 'forest',
+  mapBiome = 'san_dinh',
   graphicsQuality = 'auto',
   mayorId = null,
   emoteEvents = [],
@@ -111,7 +111,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     if (!container) return;
     const poseSeen = new Map<string, { updatedAt: number; seenAt: number }>();
 
-    const initialBiome = stateRef.current.mapBiome || 'forest';
+    const initialBiome = stateRef.current.mapBiome || 'san_dinh';
     const world = createSceneRenderer(container, graphicsQuality, initialBiome, () => setWebglUnavailable(true));
     if (!world) return;
     const { renderer, scene, camera, isSoftwareGl, isLowQuality } = world;
@@ -229,7 +229,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         Boolean(me?.isAlive) &&
         !st.isPlayerAwakeAtNight;
 
-      const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'forest';
+      const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'san_dinh';
       // Title/Home scene is lit as a warm campfire dusk (night lighting) so the fire pit glows on the cast; in-match lighting is unchanged.
       const isDay =
         !activeDeathCinematic &&

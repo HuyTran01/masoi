@@ -62,6 +62,14 @@ const BIOME_PREVIEW_THEMES: Record<
     rimColor: 0x6ee7b7,
     pedestalColor: 0x6e5f4e,
   },
+  san_dinh: {
+    bgCss: 'radial-gradient(circle at 50% 32%, #2c3a66 0%, #182450 60%, #0c1430 100%)',
+    hemiSky: 0xffd7a3,
+    hemiGround: 0x5a3a38,
+    keyColor: 0xffcc7a,
+    rimColor: 0xa9bfe8,
+    pedestalColor: 0xb5654a,
+  },
   hoi_an: {
     bgCss: 'radial-gradient(circle at 50% 32%, #7d4a30 0%, #3d2420 60%, #1a1118 100%)',
     hemiSky: 0xffd7a3,

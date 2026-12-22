@@ -100,6 +100,7 @@ interface MapLook {
   hemiDay?: number;
 }
 export const MAP_LOOKS: Record<AgrouMapBiome, MapLook> = {
+  san_dinh: { fog: 1.0 },
   forest: { fog: 1.3, day: [0xbfd8b0, 0.18], night: [0x14301f, 0.12], sun: 0.92 },
   frostpeak: { fog: 1.1, day: [0xdcebf7, 0.25], night: [0x20406a, 0.15], sun: 0.88, hemiDay: 0.85 },
   autumn: { fog: 1.0, day: [0xf3e2a8, 0.15] },
@@ -161,7 +162,7 @@ export function resolveLightState(i: LightInput): LightState {
   }
 
   if (name !== 'blind' && name !== 'death') {
-    const look = MAP_LOOKS[i.mapBiome] ?? MAP_LOOKS.forest;
+    const look = MAP_LOOKS[i.mapBiome] ?? MAP_LOOKS.san_dinh;
     state.fog *= look.fog;
     const tint = state.isDay ? look.day : name === 'voting' ? look.voting : look.night;
     if (tint) for (const c of [state.skyTop, state.skyMid, state.skyHorizon]) c.lerp(col(tint[0]), tint[1]);

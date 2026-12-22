@@ -423,7 +423,7 @@ export function createInputControls(
         if (raycaster.ray.intersectPlane(groundPlane, groundHitPoint)) {
           const clampedR = Math.max(
             !me.isAlive ? 0.5 : 2.1,
-            Math.min(getBiomeMaxWalkRadius(st.mapBiome || 'forest'), Math.hypot(groundHitPoint.x, groundHitPoint.z))
+            Math.min(getBiomeMaxWalkRadius(st.mapBiome || 'san_dinh'), Math.hypot(groundHitPoint.x, groundHitPoint.z))
           );
           const ang = Math.atan2(groundHitPoint.z, groundHitPoint.x);
           st.dashTargetPos = new THREE.Vector3(

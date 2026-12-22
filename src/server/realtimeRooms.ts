@@ -789,7 +789,7 @@ export class RealtimeRoomManager {
         hostId: user.id,
         villageSize,
         timerConfig,
-        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'forest',
+        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'san_dinh',
         status: 'waiting',
         participants: [
           {

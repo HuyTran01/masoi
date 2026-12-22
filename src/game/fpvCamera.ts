@@ -1591,7 +1591,7 @@ export function pushCameraOutsideObstacles(
  * Pure helper computing river/bay wading & swimming drag across all water-bearing biomes.
  */
 export function computeRiverWadingState(
-  biome: 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an',
+  biome: 'san_dinh' | 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an',
   groundY: number
 ): { isWading: boolean; speedMultiplier: number; maxCrouchBlend: number } {
   if ((biome === 'autumn' || biome === 'son_doong') && groundY < -0.26) {

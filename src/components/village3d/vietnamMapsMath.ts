@@ -413,8 +413,21 @@ export function sampleHoiAnWalkHeight(x: number, z: number, currentY?: number): 
 // UNIFIED HELPERS: EXPANDED WALK RADIUS, WATER SURFACE QUERY & TERRAIN DISPATCH
 // ============================================================================
 
+/** Sân Đình: flat courtyard with one lotus pond (art bible 1.6). */
+export const SAN_DINH_POND = { x: 7, z: -16.5, rx: 3.25, rz: 1.8 };
+export const SAN_DINH_WATER_Y = -0.25;
+export const SAN_DINH_POND_BED_Y = -0.9;
+const sanDinhPondDist = (x: number, z: number) =>
+  Math.hypot((x - SAN_DINH_POND.x) / SAN_DINH_POND.rx, (z - SAN_DINH_POND.z) / SAN_DINH_POND.rz);
+export const isInSanDinhPond = (x: number, z: number) => sanDinhPondDist(x, z) < 1;
+export function sampleSanDinhTerrain(x: number, z: number): number {
+  const d = sanDinhPondDist(x, z);
+  return d >= 1 ? 0 : SAN_DINH_POND_BED_Y * Math.min(1, (1 - d) / 0.3);
+}
+
 export function isVietnameseMapBiome(biome: AgrouMapBiome): boolean {
   return (
+    biome === 'san_dinh' ||
     biome === 'cau_vang' ||
     biome === 'ha_long' ||
     biome === 'son_doong' ||
@@ -426,6 +439,7 @@ export function isVietnameseMapBiome(biome: AgrouMapBiome): boolean {
  * Significantly expanded playable exploration radius across ALL 7 maps!
  */
 export function getBiomeMaxWalkRadius(biome: AgrouMapBiome): number {
+  if (biome === 'san_dinh') return 32.0;
   if (biome === 'cau_vang') return 42.0;
   if (biome === 'ha_long') return 48.0;
   if (biome === 'son_doong') return 35.5;
@@ -445,6 +459,7 @@ export function sampleWaterSurfaceY(
   biome: AgrouMapBiome,
   autumnRiverCenterZ?: number
 ): number | null {
+  if (biome === 'san_dinh') return isInSanDinhPond(x, z) ? SAN_DINH_WATER_Y : null;
   if (biome === 'ha_long') {
     const bedY = sampleHaLongBaseTerrain(x, z);
     return bedY < HA_LONG_WATER_Y + 0.05 ? HA_LONG_WATER_Y : null;
@@ -478,6 +493,7 @@ export function sampleVietnameseWalkHeight(
   biome: AgrouMapBiome,
   currentY?: number
 ): number {
+  if (biome === 'san_dinh') return sampleSanDinhTerrain(x, z);
   if (biome === 'cau_vang') return sampleCauVangWalkHeight(x, z, currentY);
   if (biome === 'ha_long') return sampleHaLongWalkHeight(x, z);
   if (biome === 'son_doong') return sampleSonDoongTerrain(x, z);
@@ -486,6 +502,7 @@ export function sampleVietnameseWalkHeight(
 }
 
 export function sampleVietnameseBaseTerrain(x: number, z: number, biome: AgrouMapBiome): number {
+  if (biome === 'san_dinh') return sampleSanDinhTerrain(x, z);
   if (biome === 'cau_vang') return sampleCauVangBaseTerrain(x, z);
   if (biome === 'ha_long') return sampleHaLongBaseTerrain(x, z);
   if (biome === 'son_doong') return sampleSonDoongTerrain(x, z);

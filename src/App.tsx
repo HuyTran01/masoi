@@ -6124,7 +6124,7 @@ export default function App() {
           applyOnlineMatchView(evt.view, evt.serverNow);
         }
       } else if (evt.type === 'room:match_started' && targetCode && evt.room.code === targetCode) {
-        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest', evt.room.rolePool);
+        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'san_dinh', evt.room.rolePool);
         if (isOnlineSessionActive) {
           // Rematch started by Host while players are on Game Over / Playing
           remotePlayerPosesRef.current = {};
@@ -6132,7 +6132,7 @@ export default function App() {
           setShellState('playing');
         }
       } else if (evt.type === 'room:state' && targetCode && evt.room.code === targetCode) {
-        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'forest', evt.room.rolePool);
+        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'san_dinh', evt.room.rolePool);
         if (isOnlineSessionActive) {
           mergeOnlineChatMessages(evt.room.chatMessages);
           setPlayers((prev) =>

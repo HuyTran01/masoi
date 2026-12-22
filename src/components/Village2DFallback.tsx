@@ -88,6 +88,15 @@ const BIOME_2D_THEMES: Record<
     treeSecondary: '#3e8238',
     accentColor: '#a7f3d0',
   },
+  san_dinh: {
+    dayBg: 'linear-gradient(180deg, #2f78c4 0%, #7db8e0 45%, #f6ebcf 100%)',
+    nightBg: 'linear-gradient(180deg, #0c1430 0%, #182450 48%, #2c3a66 100%)',
+    groundDay: '#b5654a',
+    groundNight: '#5a3a38',
+    treePrimary: '#4f7a34',
+    treeSecondary: '#6e8f3c',
+    accentColor: '#e0a526',
+  },
   hoi_an: {
     dayBg: 'linear-gradient(180deg, #55426b 0%, #c98157 48%, #8f7b62 100%)',
     nightBg: 'linear-gradient(180deg, #0e1224 0%, #1d223c 48%, #2d2520 100%)',
@@ -111,13 +120,13 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
   votesMap,
   activeSpeakers,
   revealAllRoles,
-  mapBiome = 'forest',
+  mapBiome = 'san_dinh',
   mayorId = null,
   onSelectPlayer,
   onVoteCampfireAbstain,
 }) => {
-  const theme = BIOME_2D_THEMES[mapBiome] || BIOME_2D_THEMES.forest;
-  const biomeMeta = AGROU_BIOMES[mapBiome] || AGROU_BIOMES.forest;
+  const theme = BIOME_2D_THEMES[mapBiome] || BIOME_2D_THEMES.san_dinh;
+  const biomeMeta = AGROU_BIOMES[mapBiome] || AGROU_BIOMES.san_dinh;
   const isNight = phase === 'night' && !isTitleScreen;
   const me = players.find((p) => p.id === userPlayerId);
   const isBlindfolded = isNight && Boolean(me?.isAlive) && !isPlayerAwakeAtNight;
