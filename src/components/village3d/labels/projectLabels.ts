@@ -78,8 +78,9 @@ export function projectLabels(
       el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || isMeLabel || speaking || mayor || hover ? 'focus' : common;
     el.dataset.mode = mode;
     el.style.display = 'flex';
+    const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     items.push({
-      id, x, y, mode, selected, me: isMeLabel, speaking, mayor, hovered: hover, seat: i,
+      id, x, y, footY, mode, selected, me: isMeLabel, speaking, mayor, hovered: hover, seat: i,
       depth: camera.position.distanceTo(seat.worldPos),
       w: el.offsetWidth,
       h: el.offsetHeight,
@@ -92,7 +93,9 @@ export function projectLabels(
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
       const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
-      faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      // your own head is seen from behind: your own plate may rest on it
+      if (!isMeLabel) faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      if (isMeLabel) bodies.push({ id, x: hx - size / 2, y: hy - size, w: size, h: size * 1.5 }); // others still avoid my hat
       bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
   }
