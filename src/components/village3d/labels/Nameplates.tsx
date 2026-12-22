@@ -7,24 +7,7 @@ import { PROP_REACTION_META } from '../../../utils/sound';
 import { MAX_SEATS } from '../scene/types';
 import type { WerewolfVillage3DProps } from '../scene/types';
 
-const PROP_STYLE_MAP: Record<PropType, { icon: string; bg: string }> = {
-  tomato: {
-    icon: '🍅',
-    bg: 'bg-red-600 border-red-300 text-white',
-  },
-  egg: {
-    icon: '🥚',
-    bg: 'bg-lime-500 border-yellow-200 text-slate-950',
-  },
-  rose: {
-    icon: '💐',
-    bg: 'bg-pink-600 border-pink-300 text-white',
-  },
-  water: {
-    icon: '🪣',
-    bg: 'bg-sky-500 border-sky-200 text-slate-950',
-  },
-};
+const PROP_ICON: Record<PropType, string> = { tomato: '🍅', egg: '🥚', rose: '💐', water: '🪣' };
 
 type NameplatesProps = Pick<
   WerewolfVillage3DProps,
@@ -90,7 +73,7 @@ export function Nameplates({
         const recentProp = [...thrownProps]
           .reverse()
           .find((ev) => ev.toId === p.id && nowRender - ev.timestamp < 5200);
-        const propStyle = recentProp ? PROP_STYLE_MAP[recentProp.propType] : null;
+        const propIcon = recentProp ? PROP_ICON[recentProp.propType] : null;
         const propReaction = recentProp ? PROP_REACTION_META[recentProp.propType] : null;
 
         const recentEmote = [...emoteEvents]
@@ -101,7 +84,7 @@ export function Nameplates({
           : null;
 
         // At most four bubbles at once, one per seat.
-        const bubble = (propStyle || emoteMeta) && bubbles++ < 4;
+        const bubble = (propIcon || emoteMeta) && bubbles++ < 4;
         const ink = !p.isAlive ? 'text-[#8FBFAE]' : 'text-[#F2E6C9]';
         const tone = !p.isAlive
           ? 'bg-[#16211f]/85 border-[#8FBFAE]/50'
@@ -128,29 +111,30 @@ export function Nameplates({
             className="group absolute flex flex-col items-center transition-transform duration-[90ms] motion-reduce:transition-none"
           >
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
+            {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
-              <div data-bubble className="absolute bottom-full mb-0.5 flex flex-col items-center">
-                {emoteMeta && !propStyle && (
+              <div data-bubble className="absolute bottom-full flex flex-col items-center">
+                {emoteMeta && !propIcon && (
                   <div
                     data-testid="character-emote-bubble"
-                    className="px-2 py-0.5 rounded-xl bg-[#F2E6C9] border border-[#1E1A17] text-[#1E1A17] shadow-lg text-[11px] font-extrabold whitespace-nowrap"
+                    role="img"
+                    aria-label={`${p.name}: ${emoteMeta.bubble[lang]}`}
+                    className="grid place-items-center w-8 h-8 rounded-full bg-[#F2E6C9] border border-[#1E1A17] shadow-lg text-xl leading-none"
                   >
-                    {emoteMeta.bubble[lang]}
+                    {emoteMeta.icon}
                   </div>
                 )}
-                {propStyle && propReaction && (
+                {propIcon && propReaction && (
                   <div
                     data-testid="character-prop-reaction"
                     data-emotion={propReaction.emotion}
-                    className={`px-2 py-0.5 rounded-xl border shadow-xl text-center motion-safe:animate-bounce ${
-                      propReaction.emotion === 'happy_dance'
-                        ? 'bg-[#4f1930] border-[#f472b6] text-[#fce7f3]'
-                        : 'bg-[#4f1814] border-[#f87171] text-[#fee2e2]'
+                    role="img"
+                    aria-label={`${p.name}: ${propReaction.badgeText[lang]}`}
+                    className={`grid place-items-center w-8 h-8 rounded-full border-2 shadow-xl text-xl leading-none motion-safe:animate-bounce ${
+                      propReaction.emotion === 'happy_dance' ? 'bg-[#4f1930] border-[#f472b6]' : 'bg-[#4f1814] border-[#f87171]'
                     }`}
                   >
-                    <span className="text-[11px] font-black uppercase tracking-wider whitespace-nowrap">
-                      {propStyle.icon} {propReaction.badgeText[lang]}
-                    </span>
+                    {propIcon}
                   </div>
                 )}
               </div>
