@@ -1,4 +1,4 @@
-// Wolf pup: sits up proudly with a stolen wooden clog across its jaws; a grown wolf's shadow stands behind.
+// Wolf pup: sits up proudly with a stolen bone across its jaws; a grown wolf's shadow stands behind.
 import { ROLES } from '../../../game/roles.ts';
 import {
   CUT, DET, FUR, FURLINE, HOE, INK, IVORY, OUT, SON,
@@ -6,7 +6,6 @@ import {
 } from '../kit.ts';
 
 const PALE = '#8d6f69';
-const WOOD = '#f3d08c';
 const GRAIN = '#a5682a';
 
 export const wolf_pup = () => {
@@ -54,7 +53,7 @@ export const wolf_pup = () => {
     circle(-28, -11, 3.6, IVORY) + circle(36, -11, 3.6, IVORY) +
     ink(knife([-58, -16], [-40, -34], [-16, -14], 5) + knife([58, -16], [40, -34], [16, -14], 5)) +
     fill('M-44-36q8-8 18-3q-8 7-18 3zM44-36q-8-8-18-3q8 7 18 3z', PALE) +
-    // open mouth that bites the strap
+    // open mouth that bites the bone
     part('M-30 44Q0 38 30 44Q26 66 0 68Q-26 66-30 44Z', '#5a1510') +
     part('M-40 28Q-36 0-18-4Q0-8 18-4Q36 0 40 28Q44 52 20 54Q6 56 0 46Q-6 56-20 54Q-44 52-40 28Z', PALE, OUT) +
     ink('M-19 2Q0-10 19 2Q18 18 0 24Q-18 18-19 2Z') +
@@ -62,14 +61,12 @@ export const wolf_pup = () => {
     line('M0 24V45') +
     fill([-28, -20, -26, 20, 28, 26].map((x, i) => `M${x} ${i % 3 === 1 ? 36 : 30}h2v2h-2z`).join(''), INK, ` stroke-width="${CUT}"`) +
     '</g>';
-  // the clog hangs by its broad strap, seen side on: thin toe, tall square heel
-  const CLOG = 'M-80-10Q-86 6-68 10Q-28 16 4 8Q20 8 24 22L22 44H68L74 0Q80-10 72-16Q40-14 10-10Q-30-18-80-10Z';
+  // the bone across its jaws: two knobbed ends wider than the muzzle, readable at thumbnail size
+  const BONE = 'M-70-12H70C68-31 92-37 99-23Q103-10 90 0Q103 10 99 23C92 37 68 31 70 12H-70C-68 31-92 37-99 23Q-103 10-90 0Q-103-10-99-23C-92-37-68-31-70-12Z';
   s +=
-    '<g transform="translate(155 192) rotate(17) translate(36 50)">' +
-    shape(CLOG, WOOD) +
-    part('M-80-10Q-30-18 10-10Q40-14 72-16Q76-8 68-6Q40-4 10 0Q-30-8-76-2Z', '#fbe6b4', CUT) +
-    line('M-60 4Q-34 8-10 4M32 20H62M30 32H60', CUT, GRAIN) +
-    band('M-60-9Q-52-52-36-52Q-18-50-10-10', SON, 14) +
+    '<g transform="translate(155 196) rotate(3)">' +
+    shape(BONE, IVORY) +
+    line('M-62 5H-20M12 5H62', CUT, GRAIN) +
     '</g>' +
     '<g transform="translate(150 134) rotate(-5)">' +
     part('M-26 59L-20 80L-12 60ZM26 59L20 80L12 60Z', IVORY, DET) +
