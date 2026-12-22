@@ -3,6 +3,7 @@ import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import { applyAdventurerBodyPose, type AgrouSeatVisual } from '../buildAgrouAdventurer';
 import type { Frame, SeatSlot } from '../scene/types';
 import type { SeatPlacement } from './placeSeat';
+import { seatPose } from '../puppet/poses';
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 const phase01 = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
@@ -82,6 +83,13 @@ export function animateSeat(
   });
   seat.worldPos.set(seat.currentPos.x, groundY + seat.bodyGroup.position.y + seat.headTop + 0.16, seat.currentPos.z);
   seat.bodyGroup.rotation.x = 0;
+
+  // Seated habit of this seat; fades out as the puppet stands up.
+  const pose = seatPose(i);
+  const sitting = p.isAlive ? 1 - seat.standFactor : 0;
+  seat.torsoGroup.rotation.x += pose.lean * sitting;
+  seat.rightHipPivot.rotation.x += pose.cross[1] * sitting;
+  seat.rightHipPivot.rotation.z = pose.cross[0] * sitting;
 
   // The stele rises out of the ground with five puffs of dust once the body has sunk.
   const rise = reduced ? 1 : phase01(deathT, 1.1, 1.7);
@@ -233,8 +241,7 @@ export function animateSeat(
   }
   seat.voteT += simDt;
   const isWalking = actualHorizDist > 0.003 || moveSpeedRatio > 0.08;
-  // Keep natural hand pointing clean without bright cone glow on fingertip!
-  seat.pointGlowMesh.visible = false;
+  seat.pointGlowMesh.visible = false; // index finger: only the pointing branch shows it
 
   if (isDeathKiller && activeDeathCinematic) {
     if (activeDeathCinematic.causeType === 'werewolf') {
@@ -306,6 +313,7 @@ export function animateSeat(
     seat.leftArm.rotation.x = -0.2;
     seat.leftArm.rotation.z = 0.14;
   } else if (activeEmote === 'accuse' || isPointingVote || isTitlePointing) {
+    seat.pointGlowMesh.visible = true;
     const aim = -Math.PI / 2;
     const v = reduced ? 1 : seat.voteT;
     seat.rightArm.rotation.x = !isPointingVote || v >= 0.42
@@ -355,11 +363,12 @@ export function animateSeat(
     seat.leftArm.rotation.z = 0.16;
     seat.rightArm.rotation.z = -0.16;
   } else {
-    seat.leftArm.rotation.x = THREE.MathUtils.damp(seat.leftArm.rotation.x, -0.36 * (1 - seat.standFactor * 0.7), 6, dt);
-    seat.rightArm.rotation.x = THREE.MathUtils.damp(seat.rightArm.rotation.x, -0.36 * (1 - seat.standFactor * 0.7), 6, dt);
+    const rest = (seated: number, standing: number) => THREE.MathUtils.lerp(standing, seated, sitting);
+    seat.leftArm.rotation.x = THREE.MathUtils.damp(seat.leftArm.rotation.x, rest(pose.left[0], -0.11), 6, dt);
+    seat.rightArm.rotation.x = THREE.MathUtils.damp(seat.rightArm.rotation.x, rest(pose.right[0], -0.11), 6, dt);
     seat.rightArm.rotation.y = THREE.MathUtils.damp(seat.rightArm.rotation.y, 0, 8, dt);
-    seat.leftArm.rotation.z = THREE.MathUtils.damp(seat.leftArm.rotation.z, 0.12, 6, dt);
-    seat.rightArm.rotation.z = THREE.MathUtils.damp(seat.rightArm.rotation.z, -0.12, 6, dt);
+    seat.leftArm.rotation.z = THREE.MathUtils.damp(seat.leftArm.rotation.z, rest(pose.left[1], 0.12), 6, dt);
+    seat.rightArm.rotation.z = THREE.MathUtils.damp(seat.rightArm.rotation.z, rest(pose.right[1], -0.12), 6, dt);
   }
 
   // Mouse-Driven, Reaction & Social Gaze Head Tracking
@@ -416,7 +425,8 @@ export function animateSeat(
     // Counter-pitch head upward while swimming so head, hat & crown stay level above the waterline
     seat.headGroup.rotation.x =
       seat.headLookPitch - seat.swimBlend * 0.48 + (isSpeaking ? Math.sin(t12 * Math.PI * 8.4) * 0.09 : 0);
-    seat.headGroup.rotation.z = Math.sin((t12 * Math.PI * 2) / 5.1 + i * 1.3) * 0.03;
+    seat.headGroup.rotation.x += pose.head[0] * sitting;
+    seat.headGroup.rotation.z = pose.head[1] * sitting + Math.sin((t12 * Math.PI * 2) / 5.1 + i * 1.3) * 0.03;
   }
 
   // Cut-strings death: jerk back, joints go slack, sink and fade. Identical for every cause.

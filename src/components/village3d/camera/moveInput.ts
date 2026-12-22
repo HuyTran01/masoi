@@ -1,6 +1,6 @@
 import { MAX_SEATS } from '../scene/types';
 import type { Frame } from '../scene/types';
-import type { EnvObstacle } from '../../../game/fpvCamera';
+import { seatAngle, type EnvObstacle } from '../../../game/fpvCamera';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
 
 /** Static biome obstacles + seated villager/stool circles, rebuilt each frame (zero GC). */
@@ -73,7 +73,7 @@ export function collectObstacles(
   const mySeatIdxNow = activePlayers.findIndex((pl) => pl.id === st.userPlayerId);
   const mySeatNow = mySeatIdxNow !== -1 ? seats[mySeatIdxNow] : null;
   for (let sj = 0; sj < count && sj < MAX_SEATS; sj++) {
-    const sAng = Math.PI / 2 + (sj / count) * Math.PI * 2;
+    const sAng = seatAngle(sj, count);
     const sx = Math.cos(sAng) * radius;
     const sz = Math.sin(sAng) * radius;
     // Skip own stool within 0.65m so standing up / sitting back down glides smoothly

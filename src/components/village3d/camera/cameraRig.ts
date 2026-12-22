@@ -8,6 +8,7 @@ import {
   computeThirdPersonCameraPose,
   findFpvCrosshairTarget,
   pushCameraOutsideObstacles,
+  seatAngle,
 } from '../../../game/fpvCamera';
 import { sound } from '../../../utils/sound';
 import { getRiverCenterZ, sampleTerrainHeight } from '../buildAgrouEnvironment';
@@ -78,7 +79,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.aimedCampfire = false;
       st.aimedOwnSeat = false;
       const myIdx = Math.max(0, activePlayers.findIndex((p) => p.id === st.userPlayerId));
-      const myAngle = Math.PI / 2 + (myIdx / Math.max(1, count)) * Math.PI * 2;
+      const myAngle = seatAngle(myIdx, count);
       const eyeDist = Math.min(6.4, radius);
       _targetCamPos.set(
         Math.cos(myAngle) * eyeDist,
@@ -101,8 +102,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
         );
       } else {
         // Slow +-12 degree sweep so the moon and temple roof stay in shot.
-        // Centered half a seat to the right: the fire stays open (no puppet back in front) and the đình sits mid-frame.
-        const sweepAngle = 0.39 + (reducedMotion ? 0 : Math.sin((elapsedTotal * Math.PI * 2) / 35) * 0.14);
+        const sweepAngle = reducedMotion ? 0 : Math.sin((elapsedTotal * Math.PI * 2) / 35) * 0.14;
         if (st.allowTitleOrbit) {
           st.azimuthAngle = sweepAngle;
           st.polarAngle = framing.polar;

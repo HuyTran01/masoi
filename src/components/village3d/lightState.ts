@@ -65,13 +65,15 @@ const ROWS: Record<LightName, Row> = {
   },
   day: {
     sky: [0x2f78c4, 0x7db8e0, 0xf6ebcf], hemi: [0xdcebfa, 0xa58a62, 1.55],
-    sun: [0xfff3d6, 3.3, [-16, 26, 14]], rim: [0xfff0d0, 0.45, [15, 13, -18]],
+    sun: [0xfff3d6, 3.3, [-10, 30, 9]], rim: [0xfff0d0, 0.45, [15, 13, -18]],
     fire: [3, 14], fog: 0.0022, exposure: 1.42, env: 0.45, moon: 0, stars: 0,
   },
+  // Amber torch-lit dusk, deliberately unlike the red-moon night: the key light comes low from the camera
+  // side so it lands on faces more than on the ground, and stays warm-white so clothing colours hold.
   voting: {
-    sky: [0x1a0710, 0x3d1018, 0x7a2a22], hemi: [0xa8524a, 0x24110f, 0.7],
-    sun: [0xe0674a, 1.25, MOON_LIGHT_POS], rim: [0xff8a5c, 0.45, [-15, 13, 18]],
-    fire: [24, 34], fog: 0.009, exposure: 1.3, env: 0.4, moon: 1, stars: 0.4,
+    sky: [0x2b2a55, 0x9a5a3a, 0xf0a447], hemi: [0xd9c3a8, 0x3a2c22, 0.85],
+    sun: [0xffd2a0, 1.7, [-6, 8, 24]], rim: [0x9fc0ff, 1.3, [10, 12, -30]],
+    fire: [17, 30], fog: 0.0055, exposure: 1.2, env: 0.4, moon: 0.9, stars: 0.15,
   },
   over: {
     sky: [0x243056, 0x6e5570, 0xd99a66], hemi: [0xc9a28c, 0x4a372a, 1.1],
@@ -108,7 +110,7 @@ export const MAP_LOOKS: Record<AgrouMapBiome, MapLook> = {
   autumn: { fog: 1.0, day: [0xf3e2a8, 0.15], exposure: [1.4, 1.6, 1.75] },
   cau_vang: { fog: 0.8, day: [0xcfe6f5, 0.2], exposure: [0.82, 0.85, 1] },
   ha_long: { fog: 0.85, day: [0xcfede8, 0.2], night: [0x123845, 0.1], exposure: [0.95, 1.6, 1.5] },
-  son_doong: { fog: 1.5, day: [0x5f7a6a, 0.45], night: [0x0f2024, 0.3], voting: [0x2a1512, 0.2], sun: 0.55, hemiDay: 0.8, exposure: [1.4, 1.45, 1.35] },
+  son_doong: { fog: 1.5, day: [0x5f7a6a, 0.45], night: [0x0f2024, 0.3], voting: [0x2a1c10, 0.2], sun: 0.55, hemiDay: 0.8, exposure: [1.4, 1.45, 1.35] },
   hoi_an: { fog: 0.95, day: [0xf7d9a0, 0.15], night: [0x2b2140, 0.1] },
 };
 
@@ -134,7 +136,8 @@ const redden = (c: THREE.Color, to: number, t: number) => (t > 0 ? c.lerp(col(to
 export function resolveLightState(i: LightInput): LightState {
   const name = resolveLightName(i);
   const row = ROWS[name];
-  const red = name === 'voting' ? 1 : name === 'night' ? moonRedness(i.round) : 0;
+  // Blood red belongs to the night only; the vote has its own amber look.
+  const red = name === 'night' ? moonRedness(i.round) : 0;
   const state = {
     name,
     red,
@@ -150,12 +153,17 @@ export function resolveLightState(i: LightInput): LightState {
   } satisfies LightState;
 
   // Disc, halo and moon light go fully red; sky and hemisphere only 45% so night stays indigo.
-  const discRed = name === 'voting' ? 1 : moonRedness(i.round);
+  const discRed = name === 'voting' ? 0 : moonRedness(i.round);
+  if (name === 'voting') {
+    state.moonDisc.set(0xf6dc8e);
+    state.moonHalo.set(0xe8b25a);
+  }
   redden(state.moonDisc, 0xc4341f, discRed);
   redden(state.moonHalo, 0xd9482e, discRed);
   if (name === 'night') {
     redden(state.sunColor, 0xe0674a, red);
     state.sun -= 0.2 * red;
+    state.exposure *= 1 + 0.16 * red; // blood-moon nights lose moonlight; keep the median readable
     redden(state.skyTop, 0x1e0a18, red * 0.45);
     redden(state.skyMid, 0x371429, red * 0.45);
     redden(state.skyHorizon, 0x5a2430, red * 0.45);
