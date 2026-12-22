@@ -406,7 +406,7 @@ export function buildAgrouAdventurerPool(
   const orbit = (geo: () => THREE.BufferGeometry, r: number) =>
     keep(mergeParts([0, 1, 2, 3].map((k) => geo().translate(Math.cos((k * Math.PI) / 2) * r, 0, Math.sin((k * Math.PI) / 2) * r))));
   const angerGeo = orbit(() => new THREE.ConeGeometry(0.06, 0.22, 4), 0.28);
-  const happyGeo = orbit(() => new THREE.OctahedronGeometry(0.08, 0).toNonIndexed(), 0.3);
+  const happyGeo = orbit(() => new THREE.OctahedronGeometry(0.08, 0), 0.3);
   const angerMat = keep(new THREE.MeshBasicMaterial({ color: 0xc8321f }));
   const happyMat = keep(new THREE.MeshBasicMaterial({ color: 0xf472b6 }));
   const mayorGeo = keep(

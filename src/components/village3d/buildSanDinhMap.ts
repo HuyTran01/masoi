@@ -72,7 +72,7 @@ function canvasTexture(size: number, repeat: number, draw: (g: CanvasRenderingCo
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.setScalar(repeat);
-  t.anisotropy = 4;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -96,12 +96,13 @@ const brickTexture = (size: number) =>
   canvasTexture(size, 9, (g, s) => {
     g.fillStyle = '#7e6656';
     g.fillRect(0, 0, s, s);
-    const bw = s / 4;
+    // Square Bát Tràng tiles: 2:1 bricks smear into long slabs at the low title-screen angle.
+    const bw = s / 8;
     const bh = s / 8;
     const tones = ['#946252', '#8b5b4c', '#9b6b58', '#8f604e'];
     for (let row = 0; row < 8; row++) {
-      for (let col = -1; col < 4; col++) {
-        g.fillStyle = tones[Math.floor(hash(row * 17 + ((col + 4) % 4) * 5) * 4)];
+      for (let col = -1; col < 8; col++) {
+        g.fillStyle = tones[Math.floor(hash(row * 17 + ((col + 8) % 8) * 5) * 4)];
         g.fillRect(col * bw + (row % 2) * (bw / 2) + 1, row * bh + 1, bw - 2, bh - 2);
       }
     }
@@ -311,7 +312,21 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   }
   for (const x of [-6.9, 6.9]) d(doors, box(0.12, 2.8, 6), { p: [x, DINH.floor + 1.4, 0] });
   // Lamp light inside: glowing hall behind the middle bay and a warm spill down the steps (off by day).
-  const hallGlow = trackMat(new THREE.MeshBasicMaterial({ color: 0xffa844, toneMapped: false }));
+  // Wooden lattice doors lit from behind: dim warm lamp core, dark bars in front.
+  const hallTex = canvasTexture(128, 1, (g, s) => {
+    const grad = g.createRadialGradient(s / 2, s * 0.65, 4, s / 2, s * 0.65, s * 0.75);
+    grad.addColorStop(0, '#ffc766');
+    grad.addColorStop(0.55, '#b0551c');
+    grad.addColorStop(1, '#3a180c');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#2a140c';
+    for (let x = 0; x <= s; x += 16) g.fillRect(x - 3, 0, 6, s);
+    for (let y = 0; y <= s * 0.6; y += 20) g.fillRect(0, y - 2, s, 4);
+    g.fillRect(0, s * 0.7, s, 8);
+    g.fillRect(s / 2 - 5, 0, 10, s);
+  });
+  const hallGlow = trackMat(new THREE.MeshBasicMaterial({ map: trackTex(hallTex), toneMapped: false }));
   const spill = trackMat(
     new THREE.MeshBasicMaterial({ map: trackTex(glowTexture()), color: 0xff9a3c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })
   );

@@ -1265,6 +1265,7 @@ export function buildAgrouEnvironment(
   cauldronRim.rotation.x = Math.PI / 2;
   cauldronRim.position.y = 1.1;
   forestHearthGroup.add(cauldronRim);
+  forestHearthGroup.scale.setScalar(0.66); // low pot: it must not hide the far seat
   campfireGroup.add(forestHearthGroup);
 
   // Distinct Frostpeak Hearth Detail: Nordic Runic Stone Dais + Forged-Iron Viking Brazier Claws
@@ -1301,14 +1302,17 @@ export function buildAgrouEnvironment(
   // Glowing ember bed under logs
   const emberBedMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b1808,
-      emissive: 0xff6200,
-      emissiveIntensity: 1.85,
-      roughness: 0.9,
+      color: 0x241008,
+      emissive: 0xd93a00,
+      emissiveIntensity: 0.6,
+      roughness: 0.95,
+      flatShading: true,
       fog: false,
     })
   );
-  const emberBed = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.56, 0.64, 0.09, 12)), emberBedMat);
+  // Lumpy coals, not a flat disc: a flat emissive cap reads as a pink sticker between the stones.
+  const emberBed = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(0.5, 1)), emberBedMat);
+  emberBed.scale.set(1, 0.24, 1);
   emberBed.position.y = 0.04;
   campfireGroup.add(emberBed);
 
@@ -1370,9 +1374,9 @@ export function buildAgrouEnvironment(
   const flameCoreMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: stylizedFlameTex,
-      color: 0xffe8a3,
+      color: 0xffb640,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -2890,7 +2894,7 @@ export function buildAgrouEnvironment(
       const tLife = THREE.MathUtils.clamp(rise / 3.0, 0, 1);
       const fadeIn = THREE.MathUtils.smoothstep(tLife, 0.0, 0.18);
       const fadeOut = 1 - THREE.MathUtils.smoothstep(tLife, 0.45, 1.0);
-      const sz = (0.65 + tLife * 1.45) * (isNightBlindfolded ? 0.72 : 1.0);
+      const sz = (0.35 + tLife * 0.75) * (isNightBlindfolded ? 0.72 : 1.0); // thin wisps, far seats stay visible
       const sprite = smokeSprites[i];
       sprite.position.set(
         sp.x + windX * rise * 0.22 + Math.sin(elapsed * 1.8 + sp.phase) * 0.14,
@@ -2898,7 +2902,7 @@ export function buildAgrouEnvironment(
         sp.z + windZ * rise * 0.22 + Math.cos(elapsed * 1.5 + sp.phase) * 0.14
       );
       sprite.scale.set(sz, sz, 1);
-      smokeSpriteMats[i].opacity = fadeIn * fadeOut * (isDay ? 0.24 : 0.12);
+      smokeSpriteMats[i].opacity = fadeIn * fadeOut * (isDay ? 0.14 : 0.07);
     }
 
     // Tiny glowing rising campfire ember sparks

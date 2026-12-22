@@ -69,8 +69,8 @@ const ROWS: Record<LightName, Row> = {
     fire: [3, 14], fog: 0.0022, exposure: 1.42, env: 0.45, moon: 0, stars: 0,
   },
   voting: {
-    sky: [0x1a0710, 0x3d1018, 0x7a2a22], hemi: [0xa8524a, 0x24110f, 0.7],
-    sun: [0xe0674a, 1.25, MOON_LIGHT_POS], rim: [0xff8a5c, 0.45, [-15, 13, 18]],
+    sky: [0x1a0710, 0x3d1018, 0x7a2a22], hemi: [0x97788a, 0x241518, 0.95],
+    sun: [0xd9907c, 1.25, MOON_LIGHT_POS], rim: [0x9fc0ff, 1.5, [10, 12, -30]],
     fire: [24, 34], fog: 0.009, exposure: 1.3, env: 0.4, moon: 1, stars: 0.4,
   },
   over: {
