@@ -2862,6 +2862,7 @@ export default function App() {
         setNightDeathCinematic(null);
         setPendingDawnAfterDeath(null);
         setGameResult(null);
+        setDeferredGameOver(null); // the previous match's result must not open over the new one
         setSuspectTags({});
         setNotebook(createInitialNotebook());
         setHasClosedEyesTonight(false);
@@ -3316,6 +3317,7 @@ export default function App() {
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
+    setDeferredGameOver(null);
     setRoleCalloutToast(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
@@ -3473,6 +3475,9 @@ export default function App() {
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
         lastOnlineMatchIdRef.current = 0;
+        // matchId restarts at 1 in every room, so per-match markers from the previous room would swallow this one's ending.
+        gameOverFilmDoneRef.current = 0;
+        lastSeenGameOverMatchIdRef.current = 0;
         lastRoleCardMatchIdRef.current = 0;
         lastOnlinePhaseRef.current = null;
         lastOnlineStepKeyRef.current = '';
