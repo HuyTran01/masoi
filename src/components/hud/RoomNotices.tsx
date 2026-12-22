@@ -25,8 +25,8 @@ export function RoomNotices({
   setRoomStatusNotice,
 }: RoomNoticesProps) {
   return (
-    // A third of the way down: the top of the screen belongs to the countdown dial.
-    <div className="fixed inset-x-0 top-1/3 z-[66] flex flex-col items-center gap-2 pointer-events-none">
+    // Mid-screen: the top belongs to the countdown dial, the board and its tip.
+    <div className="fixed inset-x-0 top-1/2 z-[66] flex flex-col items-center gap-2 pointer-events-none">
       {roomSuperseded && (
         <div data-testid="room-superseded-notice" role="alert" className={`${note} !border-danger`}>
           <AppWindow className="w-5 h-5 shrink-0" aria-hidden />
