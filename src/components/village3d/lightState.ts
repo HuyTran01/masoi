@@ -57,7 +57,8 @@ const night: Row = {
 
 const ROWS: Record<LightName, Row> = {
   night,
-  title: { ...night, fire: [22 * 1.2, 34] },
+  // Rim from the side so the two front puppets, seen from behind, get a cold edge instead of sinking into the yard.
+  title: { ...night, fire: [22 * 1.2, 34], rim: [0x9fc0ff, 2.3, [-24, 9, 8]] },
   dawn: {
     sky: [0x33507f, 0xc98b7e, 0xf4b183], hemi: [0xe9b79a, 0x5a4636, 1.05],
     sun: [0xffc58a, 2.2, [30, 12, 6]], rim: [0xffd9b0, 0.4, [-15, 13, -18]],

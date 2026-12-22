@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+// Counts event-loop turns, not wall time: the fakes chain 0ms timers, which a fixed sleep can outrun on a loaded machine.
 const flush = async () => {
-  await new Promise((r) => setTimeout(r, 12));
+  for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
 type Track = { kind: string; id: string; readyState: string; muted: boolean; enabled: boolean };
@@ -310,7 +311,10 @@ test('publish and pull fired together never interleave SDP operations on the sam
     pc.remoteTracksToFire.push({ mid: 'mid_bob', track: mkTrack('trk_bob') });
     h.peers([{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p1' }]);
     sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
-    for (let i = 0; i < 80; i++) {
+    // Pump replies until both negotiations are done, then a little longer to catch a late overlapping op.
+    const done = () => ['remote-end:offer', 'local-end:answer', 'local-end:offer', 'remote-end:answer'].every((e) => h.sdpLog.includes(e));
+    for (let i = 0, after = 0; i < 2000 && after < 20; i++) {
+      if (done()) after++;
       await new Promise((r) => setTimeout(r, 2));
       const ops = h.sentOps();
       const pull = ops.find((m) => m.op === 'pull');
