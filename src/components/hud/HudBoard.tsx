@@ -38,7 +38,7 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
     kind === 'L' ? 'text-lead' : 'text-body'
   } ${kind === 'S' ? 'text-left !py-1' : 'text-center'}`;
   return (
-    <div data-testid={testId} className={`fixed z-20 flex flex-col w-fit pointer-events-none mt-[env(safe-area-inset-top)] ${pos}`}>
+    <div data-testid={testId} data-tour-id="action-console" className={`fixed z-20 flex flex-col w-fit pointer-events-none mt-[env(safe-area-inset-top)] ${pos}`}>
       {kind !== 'S' && (
         // two cords hanging from the dial
         <span aria-hidden className="h-1.5 w-20 border-x-4 border-hoe-lo -mb-px" />

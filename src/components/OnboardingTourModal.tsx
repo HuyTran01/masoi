@@ -11,20 +11,20 @@ interface OnboardingTourModalProps {
   onComplete: () => void;
 }
 
-export type SpotlightZone = 'action-console' | 'bottom-dock' | 'top-right';
+export type SpotlightZone = 'action-console' | 'bottom-dock' | 'top-left';
 
 /** Three steps: clock + board, picking a player, role card + chat. */
-export const STEP_ZONES: SpotlightZone[] = ['action-console', 'bottom-dock', 'top-right'];
+export const STEP_ZONES: SpotlightZone[] = ['action-console', 'bottom-dock', 'top-left'];
 
 /** What each step circles. Step one covers the clock and the board together. */
 const TARGETS: Record<SpotlightZone, string> = {
-  'action-console': '[data-tour-id="top-left"], [data-tour-id="action-console"] > *',
+  'action-console': '[data-testid="moon-dial"], [data-tour-id="action-console"]',
   'bottom-dock': '[data-tour-id="bottom-dock"]',
-  'top-right': '[data-tour-id="top-right"]',
+  'top-left': '[data-tour-id="top-left"]',
 };
-/** Lit as well, but the card is not placed against it: notebook, mic and chat beside the seats. */
+/** Lit as well, but the card is not placed against it: notebook and chat beside the seats. */
 const ALSO_LIT: Partial<Record<SpotlightZone, string>> = {
-  'top-right': ':has(> [data-testid="toggle-notebook-btn"])',
+  'top-left': ':has(> [data-testid="toggle-notebook-btn"])',
 };
 const visibleRects = (selector: string) =>
   Array.from(document.querySelectorAll(selector))
@@ -74,10 +74,10 @@ export function computeNonOverlappingTourLayout(
     sHeight = Math.max(32, bottom - top);
   } else {
     // Fallback geometry when DOM target isn't mounted yet
-    if (zone === 'top-right') {
+    if (zone === 'top-left') {
       sWidth = isMobile ? 150 : 280;
       sTop = 8;
-      sLeft = Math.max(8, vw - sWidth - 8);
+      sLeft = 8;
       sHeight = isMobile ? 46 : 54;
     } else if (zone === 'action-console') {
       sWidth = Math.min(vw - 20, 512);
@@ -181,14 +181,6 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
     }
   }, [isOpen]);
 
-  // After step one the turn board is not being described: hide it so the card never sits on half a sentence.
-  useLayoutEffect(() => {
-    if (!isOpen || zone === 'action-console') return;
-    const boards = document.querySelectorAll<HTMLElement>('[data-tour-id="action-console"]');
-    boards.forEach((el) => (el.style.visibility = 'hidden'));
-    return () => boards.forEach((el) => (el.style.visibility = ''));
-  }, [isOpen, zone]);
-
   // The HUD mounts and moves on its own (night, blindfold, phase changes): re-measure while open.
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -233,6 +225,8 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
       data-testid="onboarding-tour-modal"
       data-active-zone={zone}
     >
+      {/* HUD text the tour is not describing is hidden, so the card never sits on half a sentence (tips can mount late). */}
+      <style>{`[data-testid="hud-tip"]${zone === 'action-console' ? '' : ', [data-tour-id="action-console"], [data-testid="moon-dial"]'} { visibility: hidden !important; }`}</style>
       {/* Veil with one cut-out per thing being described (step one has two: clock and board) */}
       <div
         aria-hidden

@@ -74,8 +74,8 @@ const vi = {
   tourStep: (n: number, total: number) => `Bước ${n}/${total}`,
   tour: [
     ['Đồng hồ và Bảng gỗ', 'Đồng hồ cho biết đang là đêm hay ngày và còn bao lâu. Bảng gỗ nói bạn cần làm gì.'],
-    ['Chạm một người', 'Chạm con rối hoặc ghế của họ để chọn, rồi bấm nút đỏ để đóng triện.'],
-    ['Vai của bạn và chat', 'Mở lại lá bài và danh sách vai ở nút góc màn hình. Chat, sổ tay và mic nằm cạnh hàng ghế.'],
+    ['Chạm một người', 'Chạm con rối hoặc ghế của họ để chọn, rồi bấm nút lớn để đóng triện.'],
+    ['Vai của bạn và chat', 'Mở lại lá bài và danh sách vai ở nút góc màn hình. Chat và sổ tay nằm cạnh hàng ghế.'],
   ] as [string, string][],
   requests: 'Lời mời',
   find: 'Tìm',
@@ -212,8 +212,8 @@ const en: typeof vi = {
   tourStep: (n, total) => `Step ${n}/${total}`,
   tour: [
     ['Clock and wooden board', 'The clock shows night or day and the time left. The board says what you have to do.'],
-    ['Tap a player', 'Tap their puppet or seat to pick them, then press the red button to stamp your seal.'],
-    ['Your role and chat', 'Reopen your card and the role list from the corner buttons. Chat, notes and mic sit beside the seats.'],
+    ['Tap a player', 'Tap their puppet or seat to pick them, then press the big button to stamp your seal.'],
+    ['Your role and chat', 'Reopen your card and the role list from the corner buttons. Chat and notes sit beside the seats.'],
   ],
   requests: 'Requests',
   find: 'Find',
