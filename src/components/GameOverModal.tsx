@@ -132,7 +132,7 @@ export function GameOverModal({
       data-testid="game-over-modal"
       className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:!justify-start [@media(max-height:500px)]:!p-2 pointer-events-auto"
     >
-      <div className="ui-panel animate-sheet-up flex flex-col w-full max-h-[78dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]">
+      <div className={`ui-panel animate-sheet-up ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[78dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-2 flex flex-col gap-3 [@media(max-height:500px)]:gap-1.5 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
