@@ -1,0 +1,81 @@
+// Traitor: bows politely behind a grinning Teu mask, a dagger held behind the back.
+import { ROLES } from '../../../game/roles.ts';
+import {
+  CUT, DET, HOE, INK, IVORY, OUT, PAPER, SKIN, SKINLINE, SON,
+  arm, card, circle, fill, fist, hatch, comb, ink, knife, line, part, band, shape,
+} from '../kit.ts';
+
+export const traitor = () => {
+  const robe = '#4a3f52';
+  const carved = '#8f8298';
+
+  // four-leaf folding screen, two beast eyes in the gap
+  const back =
+    [20, 88, 156, 224].map((x, i) => part(`M${x} ${i % 2 ? 44 : 58}L${x + 60} ${i % 2 ? 58 : 44}V370H${x}Z`, '#3a302c')).join('') +
+    line('M32 76V350M68 68V350M236 68V350M272 76V350', CUT, '#6a5a50') +
+    ink(knife([28, 102], [40, 90], [54, 100], 5) + knife([66, 100], [78, 90], [92, 102], 5), HOE) +
+    circle(41, 97, 2.5, INK) +
+    circle(79, 97, 2.5, INK);
+
+  // back arm with the dagger, painted first so the body hides its shoulder
+  const hand = fist(58, 258, 6);
+  const rear = arm([124, 214], [30, 214], hand.wrist, { col: robe, carve: carved, w: [18, 15, 13] });
+  const dagger =
+    band('M58 236V282', '#8a4428', 11) +
+    circle(58, 233, 7, HOE, DET) +
+    part('M38 282Q58 274 78 282L76 290H40Z', HOE) +
+    part('M46 290H70Q72 330 52 360Q44 330 46 290Z', '#dfe3dc', OUT) +
+    line('M58 294Q60 322 53 346', CUT);
+
+  // bowing body: back humped, head pushed forward
+  const body =
+    shape('M46 400Q60 250 118 196Q160 172 196 214Q222 262 214 400Z', robe) +
+    hatch([...comb([96, 244], [70, 372], 6, 34, 112, 98), ...comb([188, 270], [196, 374], 5, 30, 76, 86)], carved) +
+    line('M178 222Q150 270 166 392', DET) +
+    band('M80 318Q146 340 213 316', SON, 9);
+
+  const head =
+    part('M112 130C112 96 138 80 164 82C196 84 212 108 210 140C208 176 184 196 158 194C130 192 112 166 112 130Z', SKIN, OUT) +
+    part('M106 142C98 90 128 66 166 68C200 70 220 90 218 122Q196 100 166 102Q134 104 128 150Q116 160 106 142Z', '#17121a', OUT) +
+    band('M112 108Q160 76 214 108', '#17121a', 8) +
+    // the one eye that shows past the mask, and a red tongue at the corner of the mouth
+    ink(knife([128, 134], [140, 122], [154, 136], 4) + knife([126, 120], [140, 110], [158, 124], 3)) +
+    circle(144, 136, 4, INK) +
+    ink(knife([134, 166], [148, 178], [166, 168], 3), INK) +
+    part('M150 172q3 10 10 8q5-3 3-10z', SON, CUT);
+
+  const hold = fist(222, 252, 5, { flip: -1 });
+  const front = arm([186, 232], [236, 330], hold.wrist, { col: robe, carve: carved });
+
+  const M = 'M168 170C168 138 190 120 218 120C246 120 268 138 268 170C268 204 246 228 218 228C190 228 168 204 168 170Z';
+  const mask =
+    band('M220 224 224 292', '#8a4428', 7) +
+    part(M, '#f7dfb8', OUT) +
+    part('M178 140Q166 108 192 112Q196 126 204 124Q214 100 232 108Q228 122 236 124Q252 108 262 120Q262 134 254 140Q220 122 178 140Z', '#17121a') +
+    ink(
+      knife([185, 165], [197, 148], [211, 164], 5) +
+        knife([227, 164], [240, 148], [253, 165], 5) +
+        knife([218, 170], [228, 186], [212, 186], 2.4),
+    ) +
+    circle(187, 186, 10, '#d9604a') +
+    circle(250, 186, 10, '#d9604a') +
+    part('M192 196Q218 204 246 196Q238 222 218 222Q198 222 192 196Z', '#6e130f') +
+    fill('M198 199Q218 205 240 199L236 206Q218 211 202 206Z', IVORY);
+
+  // paper contour: ink on a black field would vanish
+  const figure =
+    `<g stroke="${PAPER}">` +
+    rear.sleeve +
+    body +
+    dagger +
+    hand.art +
+    rear.cuff +
+    head +
+    front.sleeve +
+    mask +
+    hold.art +
+    front.cuff +
+    '</g>';
+
+  return card(ROLES.traitor.color, back, figure);
+};

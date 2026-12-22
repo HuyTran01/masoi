@@ -159,16 +159,15 @@ export const arm = (shoulder: Pt, elbow: Pt, wrist: Pt, style: ArmStyle) => {
       ],
       style.carve,
     );
-  // the wide mouth of the same sleeve, painted over the heel of the hand: no separate wrist piece
-  const k = 0.55;
-  const wk = we + (w1 - we) * k;
-  const end = 1 + 8 / lo.len;
+  // the wide mouth of the same sleeve, painted over the heel of the hand: no separate wrist piece.
+  // Its sides lie exactly on the sleeve contour, so no second line shows.
+  const tip = [lo.at(1, w1), lo.at(1, -w1)];
+  const edge = (from: Pt, to: Pt, t: number): Pt => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+  const [a1, a2] = [edge(left, tip[0], 0.5), edge(right, tip[1], 0.5)];
+  const [m1, m2] = [edge(left, tip[0], 1 + 8 / lo.len), edge(right, tip[1], 1 + 8 / lo.len)];
   const cuff =
-    part(
-      `M${xy(lo.at(k, wk))}L${xy(lo.at(end, w1 + 2))}Q${xy(lo.at(end + 5 / lo.len, 0))} ${xy(lo.at(end, -w1 - 2))}L${xy(lo.at(k, -wk))}`,
-      style.col,
-      OUT,
-    ) + line(`M${xy(lo.at(end - 7 / lo.len, w1 - 1))}Q${xy(lo.at(end - 2 / lo.len, 0))} ${xy(lo.at(end - 7 / lo.len, -w1 + 1))}`, CUT, style.cuff ?? style.carve);
+    part(`M${xy(a1)}L${xy(m1)}Q${xy(lo.at(1 + 13 / lo.len, 0))} ${xy(m2)}L${xy(a2)}`, style.col, OUT) +
+    line(`M${xy(lo.at(1 + 1 / lo.len, w1 - 2))}Q${xy(lo.at(1 + 6 / lo.len, 0))} ${xy(lo.at(1 + 1 / lo.len, -w1 + 2))}`, CUT, style.cuff ?? style.carve);
   return { sleeve, cuff };
 };
 
