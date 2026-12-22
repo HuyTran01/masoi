@@ -111,7 +111,8 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       // F5 mid-match: the guest must land back in the running match without retyping the code
       await guestViPage.reload();
       await expect(guestViPage.getByTestId('room-lobby-modal')).toBeHidden({ timeout: 20_000 });
-      await expect(guestViPage.locator('body')).toContainText(/Đêm|Ngày|Bình Minh/, { timeout: 20_000 });
+      // phase and round now live on the moon dial
+      await expect(guestViPage.getByTestId('moon-dial')).toHaveAttribute('aria-label', /Đêm|Ngày|Bỏ phiếu/i, { timeout: 20_000 });
 
       // Verify zero console/page errors across all 4 browser contexts
       expect(errors).toEqual([]);

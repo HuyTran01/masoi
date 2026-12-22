@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Compass, EyeOff } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
+import { HUD } from '../utils/i18nHud';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -14,6 +15,8 @@ interface RoleCardModalProps {
   playerName: string;
   isAlive: boolean;
   isMidMatch?: boolean;
+  /** Elder only: bites left to survive. */
+  elderLives?: number | null;
   lang: Language;
   onClose: () => void;
   onStartTour?: () => void;
@@ -107,6 +110,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   playerName,
   isAlive,
   isMidMatch = false,
+  elderLives = null,
   lang,
   onClose,
   onStartTour,
@@ -167,6 +171,10 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           <h2 id="role-card-modal-title" className="text-name text-fg">{playerName}</h2>
           {!isAlive && <p className="text-caption font-bold text-danger">{t.dead}</p>}
           <p className="text-caption text-fg-muted">{isUp ? t.tapToHide : t.tapToSee}</p>
+          {/* only on a face-up card: the HUD button must not give the Elder away */}
+          {isUp && elderLives !== null && (
+            <p data-testid="role-card-elder-lives" className="text-caption font-bold text-accent first-letter:uppercase">{HUD[lang].elderLives(elderLives)}</p>
+          )}
         </header>
 
         <button
