@@ -1903,10 +1903,7 @@ export default function App() {
   // Simulate ambient voice speakers in the village (AI Practice only — Online uses real WebRTC/SFU speakers)
   useEffect(() => {
     if (shellState !== 'playing') return;
-    if (gameMode === 'online') {
-      setActiveSpeakers([]);
-      return;
-    }
+    if (gameMode === 'online') return; // real speakers: see the effect after useOnlineVoice
     const interval = setInterval(() => {
       if (phase === 'night') {
         const isWolf = me.roleId === 'werewolf' || me.roleId === 'wolf_pup';
@@ -1980,6 +1977,22 @@ export default function App() {
       });
     },
   });
+
+  // Online speakers come from the voice session: this player's live mic plus peers flagged as speaking.
+  // The server only lists peers of our own channel, so no night or ghost talk leaks through.
+  const onlineSpeakerKey =
+    gameMode === 'online' && shellState === 'playing'
+      ? [
+          ...onlineVoice.voicePeers
+            .filter((peer) => peer.speaking && peer.userId !== me.id)
+            .map((peer) => players.find((p) => p.id === peer.userId)?.name ?? peer.name),
+          ...(isMicOn && !onlineVoiceNightMuted && onlineVoice.micLevel > 22 ? [me.name] : []),
+        ].join('\n')
+      : '';
+  useEffect(() => {
+    if (gameMode !== 'online' || shellState !== 'playing') return;
+    setActiveSpeakers(onlineSpeakerKey ? onlineSpeakerKey.split('\n') : []);
+  }, [gameMode, shellState, onlineSpeakerKey]);
 
   const handleToggleMicSafe = useCallback(() => {
     onlineVoice.unlockAudio();

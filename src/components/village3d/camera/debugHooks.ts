@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { RefObject } from 'react';
-import type { AgrouHatId, AgrouMapBiome } from '../../../game/agrouMechanics';
+import type { AgrouMapBiome } from '../../../game/agrouMechanics';
 import type { CameraViewPreset } from '../../../game/fpvCamera';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
@@ -21,13 +21,10 @@ export function installVillageDebugHooks(
       const visibleGhosts = seats
         .filter((s) => s.ghostGroup.visible && s.playerId)
         .map((s) => {
-          const visibleHat = (Object.keys(s.ghostHatVariants) as AgrouHatId[]).find(
-            (hk) => s.ghostHatVariants[hk].visible
-          );
           return {
             playerId: s.playerId,
-            hat: visibleHat ?? 'none',
-            cloakHex: `#${s.ghostCloakMat.color.getHexString()}`,
+            hat: s.look.hat,
+            cloakHex: `#${s.look.cloakColor.toString(16).padStart(6, '0')}`,
             pos: {
               x: Number(s.ghostPos.x.toFixed(2)),
               y: Number(s.ghostPos.y.toFixed(2)),
@@ -88,7 +85,6 @@ export function installVillageDebugHooks(
             tombstoneVisible: s.tombstoneGroup.visible,
             bodyVisible: s.bodyGroup.visible,
             stoolVisible: s.stoolGroup.visible,
-            hipLanternVisible: s.hipLantern.visible,
             ghostVisible: s.ghostGroup.visible,
           })),
       };
