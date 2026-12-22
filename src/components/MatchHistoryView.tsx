@@ -52,9 +52,6 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
               <div className="text-caption text-fg-muted">
                 {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} · {record.roomId}
               </div>
-              <div className="text-caption">
-                MVP: <b className="text-accent">{record.mvp}</b>
-              </div>
               <details>
                 <summary className="min-h-[44px] flex items-center gap-1 text-body font-bold cursor-pointer">
                   <ChevronRight className="w-5 h-5 [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
