@@ -1420,9 +1420,10 @@ export function buildAgrouEnvironment(
   flameSide2.position.set(-0.22, 0.52, -0.14);
   flameSide2.rotation.set(0, -0.5, 0.18);
   flameGroup.add(flameSide2);
+  if (quality === 'low') flameSide1.visible = flameSide2.visible = false;
 
   // Soft Billowing Campfire Smoke Plume Sprites (matches reference painterly smoke!) + Tiny Rising Ember Sparks
-  const FIRE_SMOKE_COUNT = 16;
+  const FIRE_SMOKE_COUNT = quality === 'low' ? 4 : 16; // one draw call each
   const smokeSprites: THREE.Sprite[] = [];
   const smokeSpriteMats: THREE.SpriteMaterial[] = [];
   const fireSmokeData = Array.from({ length: FIRE_SMOKE_COUNT }, (_, i) => {
