@@ -3,6 +3,8 @@ import { Crown, Moon, Sun, Volume2 } from 'lucide-react';
 import { GMAnnouncementData } from '../game/autoGM';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
 import { Language, Player } from '../types/game';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { tagMe } from '../utils/tagMe';
 import { UI_TEXT } from '../utils/i18n';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Button, IconButton } from './ui/Button';
@@ -15,6 +17,8 @@ interface GMAnnouncementModalProps {
   mayorId?: string | null;
   /** Portraits follow each seat's outfit. */
   players?: Player[];
+  /** The reader's own name, so it can be marked in the news. */
+  myName?: string;
   /** The match is decided: the button leads to the result screen. */
   isMatchOver?: boolean;
   onReplayVoice: () => void;
@@ -56,6 +60,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   isMuted,
   mayorId = null,
   players = [],
+  myName,
   isMatchOver = false,
   onReplayVoice,
   onContinue,
@@ -64,12 +69,13 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   const tx = TEXT[lang] || TEXT.en;
   const isDawn = announcement.kind === 'dawn';
   const { victims } = announcement;
+  const mine = (text: string) => tagMe(text, myName, lang);
   const headline = !isDawn
-    ? announcement.headline
+    ? mine(announcement.headline)
     : victims.length === 0
       ? tx.quiet
       : victims.length === 1
-        ? tx.one(victims[0].name.replace(/ /g, '\u00a0')) // keep the name on one line
+        ? tx.one(mine(victims[0].name).replace(/ /g, '\u00a0')) // keep the name on one line
         : tx.many(victims.length);
   const cta = isMatchOver ? tx.result : announcement.isHumanDead ? tx.next : isDawn ? tx.discuss : tx.sleep;
 
@@ -141,7 +147,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
               {victims.map((v) => (
                 <li key={v.id} data-testid={`gm-victim-card-${v.id}`} className="flex flex-col items-center w-16 text-center">
                   {portrait(v, 48)}
-                  <span className="text-[12px] font-bold leading-tight break-words">{v.name}</span>
+                  <span className="text-[12px] font-bold leading-tight break-words">{mine(v.name)}</span>
                 </li>
               ))}
             </ul>
@@ -151,7 +157,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             <div data-testid="gm-announcement-public-events" className="space-y-1 border-l-4 border-accent pl-2">
               {announcement.publicEvents.map((ev, i) => (
                 <p key={i} className="text-[0.875rem] font-bold leading-snug">
-                  {ev.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}
+                  {mine(ev.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''))}
                 </p>
               ))}
             </div>
@@ -184,7 +190,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
                       />
                     )}
                     <div className="flex-1 min-w-0">
-                      <p className="text-[0.875rem] font-bold leading-tight break-words">{abstain ? t.campfireAbstain : entry.name}</p>
+                      <p className="text-[0.875rem] font-bold leading-tight break-words">{abstain ? t.campfireAbstain : mine(entry.name)}</p>
                       {entry.voters && entry.voters.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                           {entry.voters.map((v) => {

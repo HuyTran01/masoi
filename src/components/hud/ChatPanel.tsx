@@ -9,6 +9,7 @@ import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import { VoiceChatBar } from '../VoiceChatBar';
+import { tagMe } from '../../utils/tagMe';
 
 type ChatTab = 'ghost' | 'main' | 'wolf';
 
@@ -212,7 +213,7 @@ export function ChatPanel({
               <div key={msg.id} className={`rounded-cut ${channel.bubble} border-l-4 px-2.5 py-1 [@media(max-height:320px)]:py-0 [@media(max-height:320px)]:flex [@media(max-height:320px)]:gap-1.5 ${channel.edge} ${own ? 'ml-8' : 'mr-4'}`}>
                 <p className="flex items-center gap-1.5 text-caption font-bold text-fg-muted shrink-0 [@media(max-height:320px)]:max-w-[40%]">
                   {seat > 0 && <span className={`tabular-nums ${channel.text}`}>{seat}</span>}
-                  <span className="min-w-0 truncate">{msg.senderName.replace(/^(👻|🎙️|\s)+/u, '')}</span>
+                  <span className="min-w-0 truncate">{tagMe(msg.senderName.replace(/^(👻|🎙️|\s)+/u, ''), own ? me.name : undefined, lang)}</span>
                   {spoken && <Mic className="w-3.5 h-3.5 shrink-0" role="img" aria-label={tx.voiced} />}
                   <time className="ml-auto shrink-0 font-normal [@media(max-height:320px)]:hidden">
                     {new Date(msg.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}

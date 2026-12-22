@@ -7339,6 +7339,7 @@ export default function App() {
           isMatchOver={Boolean(deferredGameOver || pendingSoloFinish)}
           announcement={gmAnnouncement}
           players={players}
+          myName={me.name}
           lang={lang}
           isMuted={isMuted}
           mayorId={mayorId}

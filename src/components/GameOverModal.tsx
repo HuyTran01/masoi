@@ -13,6 +13,7 @@ import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { tagMe } from '../utils/tagMe';
 import { BookOpen, MessageSquare, Play } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -161,7 +162,7 @@ export function GameOverModal({
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {moments.slice(-3).map((ev) => (
                   <li key={ev.id} className="border-l-4 border-accent pl-2">
-                    <b>{ev.phaseLabel}</b> · {ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '')}
+                    <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), me.name, lang)}
                   </li>
                 ))}
               </ul>

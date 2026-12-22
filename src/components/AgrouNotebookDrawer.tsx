@@ -12,6 +12,7 @@ import { RoleEmblem } from './icons/RoleEmblems';
 import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
 import { DrawerTabs } from './RoleListModal';
+import { tagMe } from '../utils/tagMe';
 
 interface AgrouNotebookDrawerProps {
   isOpen: boolean;
@@ -174,11 +175,10 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                     <PlayerPortrait seat={idx} avatar={p} alive={p.isAlive} size={40} className="shrink-0 rounded-cut border-2 border-ink" />
                     <div className="flex-1 min-w-0 pl-1" title={p.name}>
                       <p className={`text-[0.875rem] font-bold leading-tight line-clamp-2 break-words ${p.isAlive ? '' : 'line-through text-fg-muted'}`}>
-                        {p.name}
+                        {isMe ? tagMe(p.name, p.name, lang) : p.name}
                       </p>
                       <p className="flex items-center gap-1 text-[12px] text-fg-muted">
                         <span className="tabular-nums">{idx + 1}</span>
-                        {isMe && <span className="text-calm font-bold">{t.you}</span>}
                         {p.id === mayorId && <Crown className="w-3.5 h-3.5 text-accent" aria-label={t.mayor} />}
                         {!p.isAlive && <Skull className="w-3.5 h-3.5" aria-hidden />}
                         {entry.memo && <span className="truncate">{entry.memo}</span>}
@@ -283,7 +283,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {notebook.timeline.map((ev) => (
                   <li key={ev.id} className="border-l-4 border-edge pl-2">
-                    <b>{ev.phaseLabel}</b> · {ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '')}
+                    <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), players.find((p) => p.id === meId)?.name, lang)}
                   </li>
                 ))}
               </ul>
