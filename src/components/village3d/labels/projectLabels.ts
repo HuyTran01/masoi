@@ -1,3 +1,4 @@
+import { resultFocus, stelePoint } from '../camera/victory';
 import * as THREE from 'three';
 import type { RefObject } from 'react';
 import { MAX_SEATS } from '../scene/types';
@@ -41,6 +42,8 @@ export function projectLabels(
   const common = commonPlateMode(activePlayers.length, cW, cH);
   // The HUD already names everyone (vote board; phone seat grid at night): seat numbers only, except the one you picked.
   const numbersOnly = isVotingPhase || (st.phase === 'night' && Math.min(cW, cH) < 500);
+  // Result screen: the only plate is on the tombstone of a winner who is gone (the hanged Tanner).
+  const focus = st.gameWinner ? resultFocus(activePlayers, st.gameWinner) : null;
   const now = performance.now();
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
@@ -56,16 +59,21 @@ export function projectLabels(
     if (!el) continue;
 
     const id = seat.playerId;
-    const isMeLabel = id === st.userPlayerId;
+    const isMeLabel = id === st.userPlayerId && !(st.gameWinner && resultFocus(activePlayers, st.gameWinner).fallen);
+    const onTomb = Boolean(focus?.fallen && focus.seats.includes(i));
     const hide =
       !id ||
-      (!seat.group.visible && !seat.ghostGroup.visible) ||
+      (!onTomb && !seat.group.visible && !seat.ghostGroup.visible) ||
       st.isTitleScreen ||
-      Boolean(st.gameWinner) || // the result sheet names everyone
+      (!onTomb && Boolean(st.gameWinner)) || // the result sheet names everyone
       isNightBlindfolded ||
       (activeDeathCinematic && id !== activeDeathCinematic.victimId);
     _projVec.copy(seat.worldPos);
     if (id === glancedAt) _projVec.y += 1.1; // dawn: the village is looking at their slumped body, clear it
+    if (onTomb) {
+      const stele = stelePoint(seat.homePos, 0.55);
+      _projVec.set(stele.x, seat.homePos.y + 1.15, stele.z);
+    }
     _projVec.project(camera);
     const x = (_projVec.x + 1) * 0.5 * cW;
     const y = (-_projVec.y + 1) * 0.5 * cH;

@@ -19,6 +19,12 @@ export function freeArea(w: number, h: number, sheet: { left: number; right: num
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Where a stool's tombstone stands: just outside it, away from the fire. */
+export function stelePoint(p: { x: number; z: number }, out = 0.8) {
+  const k = 1 + out / Math.max(1, Math.hypot(p.x, p.z));
+  return { x: p.x * k, z: p.z * k };
+}
+
 /**
  * Who the result shot is about: the living winners; if none (the Tanner wins by being hanged), the fallen winner's
  * stool and tombstone; with no winner at all, the whole village.
@@ -39,18 +45,19 @@ export function frameWinners(
   spots: ReadonlyArray<{ x: number; z: number }>,
   free: Area,
   view: { w: number; h: number; fov: number },
-  fallen = false
+  fallen = false,
+  elevationOverride?: number
 ) {
   const cx = spots.reduce((s, p) => s + p.x, 0) / spots.length;
   const cz = spots.reduce((s, p) => s + p.z, 0) / spots.length;
   const facing = fallen ? 1 : -1;
   const azimuth = Math.hypot(cx, cz) > 0.8 ? Math.atan2(facing * cx, facing * cz) : 0;
-  const elevation = fallen ? 0.42 : 0.36;
+  const elevation = elevationOverride ?? (fallen ? 0.42 : 0.36);
   const look = new THREE.Vector3(cx, fallen ? 0.8 : 1.1, cz);
   const dir = new THREE.Vector3(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
   const side = new THREE.Vector3().crossVectors(UP, dir).normalize().multiplyScalar(0.6);
-  // The stele stands just outside the stool, lower on screen: frame it too.
-  const framed = fallen ? spots.flatMap((p) => [p, { x: p.x * (1 + 0.8 / Math.max(1, Math.hypot(p.x, p.z))), z: p.z * (1 + 0.8 / Math.max(1, Math.hypot(p.x, p.z))) }]) : spots;
+  // The stele stands outside the stool, lower on screen: frame it too.
+  const framed = fallen ? spots.flatMap((p) => [p, stelePoint(p)]) : spots;
   const points = framed.flatMap((p) =>
     [0, 2.2].flatMap((y) => [-1, 1].map((k) => new THREE.Vector3(p.x, y, p.z).addScaledVector(side, k)))
   );
