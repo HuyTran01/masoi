@@ -781,9 +781,14 @@ export function buildAgrouEnvironment(
   const yinYangRoofTex = trackTex(createYinYangRoofTexture());
   const hoiAnPlasterTex = trackTex(createHoiAnPlasterTexture());
   const limestoneStrataTex = trackTex(createLimestoneStrataTexture());
-  const weatheredHandStoneTex = trackTex(createWeatheredHandStoneTexture());
-  const hopeaPlankTex = trackTex(createHopeaPlankTexture());
-  const softSunbeamTex = trackTex(createSoftSunbeamTexture());
+  // Textures only some maps use are painted on first access, so unused maps cost nothing.
+  const lazyTex = (create: () => THREE.Texture) => {
+    let tex: THREE.Texture | null = null;
+    return () => (tex ??= trackTex(create()));
+  };
+  const weatheredHandStoneTex = lazyTex(createWeatheredHandStoneTexture);
+  const hopeaPlankTex = lazyTex(createHopeaPlankTexture);
+  const softSunbeamTex = lazyTex(createSoftSunbeamTexture);
   const pineBoughTex = trackTex(createPineBoughTexture());
   const broadleafClusterTex = trackTex(createBroadleafClusterTexture());
   const palmFrondTex = trackTex(createPalmFrondTexture());
@@ -2545,9 +2550,15 @@ export function buildAgrouEnvironment(
     yinYangRoofTex,
     hoiAnPlasterTex,
     limestoneStrataTex,
-    weatheredHandStoneTex,
-    hopeaPlankTex,
-    softSunbeamTex,
+    get weatheredHandStoneTex() {
+      return weatheredHandStoneTex();
+    },
+    get hopeaPlankTex() {
+      return hopeaPlankTex();
+    },
+    get softSunbeamTex() {
+      return softSunbeamTex();
+    },
     foliage: foliageLib,
     trackGeo,
     trackMat,
