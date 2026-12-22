@@ -55,7 +55,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   votes = [],
   activeSpeakers,
   revealAllRoles,
-  muteSkillSfx,
   cameraPreset,
   activePropTool = null,
   fpvLookTurnRate = 0,
@@ -95,8 +94,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [sceneEpoch, setSceneEpoch] = useState(0); // bumped once to rebuild after a lost WebGL context
   const retriedRef = useRef(false);
-  const muteSkillSfxRef = useRef(muteSkillSfx);
-  muteSkillSfxRef.current = muteSkillSfx;
 
   const stateRef = useSceneState(
     {
@@ -448,7 +445,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         simDt,
         elapsed: elapsedTotal,
         onPlaySfx: (kind, pos) => {
-          if (!muteSkillSfxRef.current) sound.playSkillCutsceneSfx(kind, pos);
+          sound.playSkillCutsceneSfx(kind, pos);
         },
       });
 

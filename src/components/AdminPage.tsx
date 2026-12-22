@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, Loader2, LogIn, LogOut, RefreshCw, Save, Search, Shield, Trash2, Users, X, Zap } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { Button, IconButton } from './ui/Button';
 
 type AdminLang = 'vi' | 'en';
 
@@ -26,6 +27,7 @@ const ADMIN_TEXT = {
     usernameAria: 'Tên đăng nhập',
     passwordPlaceholder: 'Mật khẩu',
     loginBtn: 'Đăng nhập',
+    typePassword: 'Nhập mật khẩu để vào',
     forgotPassword: 'Quên mật khẩu',
     setPassword: 'Đặt mật khẩu',
     newPasswordPlaceholder: 'Mật khẩu mới (≥ 10 ký tự)',
@@ -47,7 +49,7 @@ const ADMIN_TEXT = {
     toggleSolo: 'Solo',
     toggleOnline: 'Online',
     providerLabel: 'Nhà cung cấp',
-    providerWorkersAi: 'Cloudflare Workers AI (Free 10k/ngày)',
+    providerWorkersAi: 'Workers AI (free 10k/ngày)',
     providerOpenai: 'Endpoint chuẩn OpenAI',
     workersAiMissing: 'Chưa có binding AI ở server này.',
     modelLabel: 'Model',
@@ -72,7 +74,7 @@ const ADMIN_TEXT = {
     fallbackAria: 'Rơi về logic cũ',
     kindLabel: { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const,
     accountsSectionAria: 'Tài khoản',
-    accountsSearchPlaceholder: 'Tìm tên, username, id…',
+    accountsSearchPlaceholder: 'Tìm tài khoản…',
     accountsSearchAria: 'Tìm tài khoản',
     accountsCount: (total: number) => `${total} tài khoản`,
     accountsLoading: 'Đang tải…',
@@ -83,7 +85,6 @@ const ADMIN_TEXT = {
     winsOfMatches: (wins: number, matches: number) => `${wins}/${matches} thắng`,
     deleteAccountTitle: (name: string) => `Xóa ${name}`,
     deleteModalTitle: 'Xóa tài khoản?',
-    closeAria: 'Đóng',
     deleteConfirmPrefix: 'Xóa vĩnh viễn',
     deleteCascadeNote: 'Bạn bè, lời mời và lịch sử đấu của tài khoản này cũng bị xóa.',
     cancelBtn: 'Hủy',
@@ -98,6 +99,7 @@ const ADMIN_TEXT = {
     usernameAria: 'Username',
     passwordPlaceholder: 'Password',
     loginBtn: 'Sign in',
+    typePassword: 'Type the password to sign in',
     forgotPassword: 'Forgot password',
     setPassword: 'Set password',
     newPasswordPlaceholder: 'New password (≥ 10 chars)',
@@ -119,7 +121,7 @@ const ADMIN_TEXT = {
     toggleSolo: 'Solo',
     toggleOnline: 'Online',
     providerLabel: 'Provider',
-    providerWorkersAi: 'Cloudflare Workers AI (Free 10k/day)',
+    providerWorkersAi: 'Workers AI (free 10k/day)',
     providerOpenai: 'OpenAI-compatible endpoint',
     workersAiMissing: 'Workers AI binding is not configured on this server.',
     modelLabel: 'Model',
@@ -144,7 +146,7 @@ const ADMIN_TEXT = {
     fallbackAria: 'Fell back to scripted logic',
     kindLabel: { night: 'Night', vote: 'Vote', chat: 'Chat' } as const,
     accountsSectionAria: 'Accounts',
-    accountsSearchPlaceholder: 'Search name, username, id…',
+    accountsSearchPlaceholder: 'Search accounts…',
     accountsSearchAria: 'Search accounts',
     accountsCount: (total: number) => `${total} ${total === 1 ? 'account' : 'accounts'}`,
     accountsLoading: 'Loading…',
@@ -155,7 +157,6 @@ const ADMIN_TEXT = {
     winsOfMatches: (wins: number, matches: number) => `${wins}/${matches} wins`,
     deleteAccountTitle: (name: string) => `Delete ${name}`,
     deleteModalTitle: 'Delete account?',
-    closeAria: 'Close',
     deleteConfirmPrefix: 'Permanently delete',
     deleteCascadeNote: 'Friends, requests, and match history for this account will also be removed.',
     cancelBtn: 'Cancel',
@@ -243,17 +244,16 @@ async function api<T = any>(path: string, token: string | null, method = 'GET', 
   return { status: res.status, data };
 }
 
+// Admin is a plain paper sheet: day tokens, body face for headings, no textures.
 const input =
-  'w-full rounded-lg bg-wood-950 border border-wood-border px-3 py-2 text-sm text-parchment-100 placeholder:text-parchment-200/75 outline-none focus:border-wood-border-active';
-const iconBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold border border-wood-border bg-wood-800 text-parchment-100 hover:border-wood-border-active disabled:opacity-50';
-const primaryBtn = `${iconBtn} !bg-ember-600 !text-white !border-transparent disabled:opacity-75`;
+  'w-full min-h-12 rounded-cut bg-bg border-2 border-fg-muted px-3 text-base text-fg placeholder:text-fg-muted';
+const card = 'ui-panel !bg-none p-4 space-y-3';
+const heading = 'flex items-center gap-2 font-body font-bold';
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <label className="flex items-center gap-2 text-sm text-parchment-200 cursor-pointer min-h-11">
-      <input type="checkbox" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
-      <span className="relative h-6 w-11 rounded-full bg-wood-700 transition peer-checked:bg-forest-500 peer-focus-visible:ring-2 ring-gold-400 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-parchment-100 after:transition peer-checked:after:translate-x-5" />
+    <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer min-h-12 min-w-touch">
+      <input type="checkbox" role="switch" className="w-7 h-7 accent-[var(--accent)] cursor-pointer" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
   );
@@ -261,7 +261,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block text-xs text-parchment-200 space-y-1">
+    <label className="block text-sm text-fg-muted space-y-1">
       <span>{label}</span>
       {children}
     </label>
@@ -291,7 +291,7 @@ function PasswordInput({
   return (
     <div className="relative">
       <input
-        className={`${input} pr-10`}
+        className={`${input} pr-12`}
         type={show ? 'text' : 'password'}
         placeholder={placeholder}
         aria-label={ariaLabel}
@@ -305,7 +305,7 @@ function PasswordInput({
         onClick={() => setShow((v) => !v)}
         aria-label={show ? hideLabel : showLabel}
         title={show ? hideLabel : showLabel}
-        className="absolute right-1 top-1/2 -translate-y-1/2 grid place-items-center h-9 w-9 rounded-md text-parchment-200/80 hover:text-parchment-100"
+        className="absolute right-0.5 top-1/2 -translate-y-1/2 grid place-items-center h-11 w-11 rounded-cut text-fg-muted hover:text-fg cursor-pointer"
       >
         {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>
@@ -333,7 +333,6 @@ function NumInput({
   return (
     <input
       className={input}
-      style={{ colorScheme: 'dark' }}
       type="text"
       inputMode="numeric"
       value={draft}
@@ -359,16 +358,9 @@ function NumInput({
 function LangToggleButton({ lang, onToggle }: { lang: AdminLang; onToggle: () => void }) {
   const t = ADMIN_TEXT[lang];
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-label={t.switchLangAria}
-      title={t.switchLangAria}
-      data-testid="admin-lang-toggle"
-      className={`${iconBtn} px-2.5 text-xs font-bold uppercase tracking-wider`}
-    >
+    <IconButton label={t.switchLangAria} onClick={onToggle} data-testid="admin-lang-toggle" className="!text-sm">
       {lang === 'vi' ? 'VI' : 'EN'}
-    </button>
+    </IconButton>
   );
 }
 
@@ -466,7 +458,7 @@ export default function AdminPage() {
       if (!gid || !googleRef.current) return;
       gid.initialize({ client_id: GOOGLE_CLIENT_ID, callback: (r: { credential: string }) => void recoverRef.current(r.credential) });
       googleRef.current.innerHTML = '';
-      gid.renderButton(googleRef.current, { theme: 'filled_black', size: 'large', text: 'signin_with' });
+      gid.renderButton(googleRef.current, { theme: 'outline', size: 'large', text: 'signin_with' });
     };
     if ((window as any).google?.accounts?.id) return render();
     let script = document.querySelector<HTMLScriptElement>('script[data-gsi-client]');
@@ -494,11 +486,11 @@ export default function AdminPage() {
   }
 
   return (
-    <main className="min-h-dvh grid place-items-center bg-wood-950 p-4 text-parchment-100">
-      <div className="w-full max-w-sm rounded-2xl border border-wood-border bg-wood-900 p-5 space-y-4">
+    <main data-phase="day" className="min-h-dvh grid place-items-center bg-bg p-4 text-fg">
+      <div className={`${card} w-full max-w-sm`}>
         <div className="flex items-center justify-between gap-2">
-          <h1 className="flex items-center gap-2 text-lg font-bold">
-            <Shield className="h-5 w-5 text-gold-400" aria-hidden /> Admin
+          <h1 className={`${heading} text-lg`}>
+            <Shield className="h-5 w-5 text-accent" aria-hidden /> Admin
           </h1>
           <LangToggleButton lang={lang} onToggle={toggleLang} />
         </div>
@@ -514,27 +506,20 @@ export default function AdminPage() {
             onChange={setPassword}
             testId="admin-password"
           />
-          <button className={`${primaryBtn} w-full`} disabled={busy || !password} title={t.loginBtn} aria-label={t.loginBtn} data-testid="admin-login-btn">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />} {t.loginBtn}
-          </button>
+          <Button type="submit" variant="primary" busy={busy} disabled={!password} lockedLabel={t.typePassword} className="w-full !font-body" data-testid="admin-login-btn">
+            <LogIn className="h-5 w-5" aria-hidden /> {t.loginBtn}
+          </Button>
         </form>
         {msg && (
-          <p role="alert" className="text-sm text-blood-500" data-testid="admin-msg">
+          <p role="alert" className="text-sm font-bold text-danger" data-testid="admin-msg">
             {msg}
           </p>
         )}
-        <button
-          type="button"
-          className="inline-flex items-center gap-2 text-xs text-parchment-100/90 hover:text-gold-400 underline-offset-4 hover:underline min-h-[44px]"
-          onClick={() => setShowRecover((v) => !v)}
-          title={status?.configured ? t.forgotPassword : t.setPassword}
-          aria-label={status?.configured ? t.forgotPassword : t.setPassword}
-          data-testid="admin-recover-toggle"
-        >
-          <KeyRound className="h-4 w-4" /> {status?.configured === false ? t.setPassword : t.forgotPassword}
-        </button>
+        <Button variant="ghost" onClick={() => setShowRecover((v) => !v)} aria-expanded={showRecover} data-testid="admin-recover-toggle" className="!px-0 !text-sm">
+          <KeyRound className="h-4 w-4" aria-hidden /> {status?.configured === false ? t.setPassword : t.forgotPassword}
+        </Button>
         {showRecover && (
-          <div className="space-y-3 border-t border-wood-border pt-3">
+          <div className="space-y-3 border-t-2 border-edge pt-3">
             <PasswordInput
               placeholder={t.newPasswordPlaceholder}
               ariaLabel={t.newPasswordAria}
@@ -545,7 +530,7 @@ export default function AdminPage() {
               onChange={setNewPassword}
               testId="admin-new-password"
             />
-            <p className="text-xs text-parchment-200/80">Google: {status?.recoveryHint ?? '…'}</p>
+            <p className="text-sm text-fg-muted break-words">Google: {status?.recoveryHint ?? '…'}</p>
             <div ref={googleRef} className="min-h-10" data-testid="admin-google-btn" />
           </div>
         )}
@@ -606,17 +591,17 @@ function Panel({
 
   if (!s)
     return (
-      <main className="min-h-dvh grid place-content-center justify-items-center gap-3 bg-wood-950 text-parchment-muted">
+      <main data-phase="day" className="min-h-dvh grid place-content-center justify-items-center gap-3 bg-bg text-fg">
         {loadFailed ? (
           <>
             <p role="alert">{t.errorGeneric}</p>
             <div className="flex gap-2">
-              <button className={iconBtn} title={t.refreshAria} aria-label={t.refreshAria} onClick={() => void load()} data-testid="admin-retry-btn">
-                <RefreshCw className="h-4 w-4" />
-              </button>
-              <button className={iconBtn} title={t.logoutAria} aria-label={t.logoutAria} onClick={onLogout}>
-                <LogOut className="h-4 w-4" />
-              </button>
+              <IconButton label={t.refreshAria} onClick={() => void load()} data-testid="admin-retry-btn">
+                <RefreshCw className="h-5 w-5" aria-hidden />
+              </IconButton>
+              <IconButton label={t.logoutAria} onClick={onLogout}>
+                <LogOut className="h-5 w-5" aria-hidden />
+              </IconButton>
             </div>
           </>
         ) : (
@@ -675,23 +660,23 @@ function Panel({
   };
 
   return (
-    <main className="min-h-dvh bg-wood-950 p-4 text-parchment-100">
-      <div className="mx-auto w-full max-w-xl space-y-4">
+    <main data-phase="day" className="min-h-dvh bg-bg p-3 sm:p-4 text-fg">
+      <div className="mx-auto w-full max-w-xl space-y-3">
         <header className="flex items-center gap-2">
-          <h1 className="flex items-center gap-2 text-lg font-bold flex-1">
-            <Shield className="h-5 w-5 text-gold-400" aria-hidden /> Admin
+          <h1 className={`${heading} flex-1 text-lg`}>
+            <Shield className="h-5 w-5 text-accent" aria-hidden /> Admin
           </h1>
           <LangToggleButton lang={lang} onToggle={onToggleLang} />
-          <button className={iconBtn} title={t.changePasswordAria} aria-label={t.changePasswordAria} onClick={() => setPw((p) => ({ ...p, open: !p.open }))} data-testid="admin-pw-toggle">
-            <KeyRound className="h-4 w-4" />
-          </button>
-          <button className={iconBtn} title={t.logoutAria} aria-label={t.logoutAria} onClick={onLogout} data-testid="admin-logout-btn">
-            <LogOut className="h-4 w-4" />
-          </button>
+          <IconButton label={t.changePasswordAria} onClick={() => setPw((p) => ({ ...p, open: !p.open }))} aria-expanded={pw.open} data-testid="admin-pw-toggle">
+            <KeyRound className="h-5 w-5" aria-hidden />
+          </IconButton>
+          <IconButton label={t.logoutAria} onClick={onLogout} data-testid="admin-logout-btn">
+            <LogOut className="h-5 w-5" aria-hidden />
+          </IconButton>
         </header>
 
         {pw.open && (
-          <form onSubmit={changePassword} className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3">
+          <form onSubmit={changePassword} className={card}>
             <PasswordInput
               placeholder={t.oldPasswordPlaceholder}
               ariaLabel={t.oldPasswordAria}
@@ -710,44 +695,40 @@ function Panel({
               value={pw.next}
               onChange={(v) => setPw({ ...pw, next: v })}
             />
-            <button className={primaryBtn} title={t.savePasswordAria} aria-label={t.savePasswordAria} disabled={pw.next.length < 10 || !pw.old || busy !== ''}>
-              <Save className="h-4 w-4" /> {t.saveBtn}
-            </button>
+            <Button type="submit" aria-label={t.savePasswordAria} disabled={pw.next.length < 10 || !pw.old || busy !== ''}>
+              <Save className="h-4 w-4" aria-hidden /> {t.saveBtn}
+            </Button>
           </form>
         )}
 
-        <nav className="grid grid-cols-2 gap-2 rounded-xl border border-wood-border bg-wood-900 p-1" role="tablist" aria-label={t.adminNavAria}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'ai'}
-            onClick={() => setTab('ai')}
-            data-testid="admin-tab-ai"
-            className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold transition ${
-              tab === 'ai' ? 'bg-ember-600 text-white' : 'text-parchment-200 hover:text-parchment-100'
-            }`}
-          >
-            <Bot className="h-4 w-4" aria-hidden /> {t.tabAi}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'accounts'}
-            onClick={() => setTab('accounts')}
-            data-testid="admin-tab-accounts"
-            className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold transition ${
-              tab === 'accounts' ? 'bg-ember-600 text-white' : 'text-parchment-200 hover:text-parchment-100'
-            }`}
-          >
-            <Users className="h-4 w-4" aria-hidden /> {t.tabAccounts}
-          </button>
+        <nav className="grid grid-cols-2 border-b-2 border-edge" role="tablist" aria-label={t.adminNavAria}>
+          {(
+            [
+              ['ai', Bot, t.tabAi],
+              ['accounts', Users, t.tabAccounts],
+            ] as const
+          ).map(([id, Icon, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              data-testid={`admin-tab-${id}`}
+              className={`inline-flex items-center justify-center gap-2 px-3 min-h-12 text-sm cursor-pointer border-b-4 ${
+                tab === id ? 'bg-surface-2 border-accent font-bold' : 'border-transparent text-fg-muted font-semibold'
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden /> {label}
+            </button>
+          ))}
         </nav>
 
         {tab === 'accounts' ? (
           <AccountsTab lang={lang} token={token} onLogout={onLogout} />
         ) : (
-        <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label="AI">
-          <h2 className="text-sm font-bold text-parchment-200">{t.tabAi}</h2>
+        <section className={card} aria-label="AI">
+          <h2 className={`${heading} text-base`}>{t.tabAi}</h2>
           <div className="flex flex-wrap gap-x-6">
             <Toggle checked={s.enabled} onChange={(v) => set('enabled', v)} label={t.toggleEnabled} />
             <Toggle checked={s.solo} onChange={(v) => set('solo', v)} label={t.toggleSolo} />
@@ -757,7 +738,7 @@ function Panel({
           <Field label={t.providerLabel}>
             <div className="relative">
               <select
-                className={`${input} appearance-none pr-9 truncate`}
+                className={`${input} appearance-none pr-9 truncate cursor-pointer`}
                 value={s.provider}
                 onChange={(e) => {
                   const next = e.target.value as PublicSettings['provider'];
@@ -776,10 +757,10 @@ function Panel({
                 <option value="workers_ai">{t.providerWorkersAi}</option>
                 <option value="openai">{t.providerOpenai}</option>
               </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-parchment-200" aria-hidden />
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" aria-hidden />
             </div>
           </Field>
-          {s.provider === 'workers_ai' && !workersAi && <p className="text-xs text-gold-400">{t.workersAiMissing}</p>}
+          {s.provider === 'workers_ai' && !workersAi && <p className="text-sm font-bold text-danger">{t.workersAiMissing}</p>}
           <Field label={t.modelLabel}>
             <input
               className={input}
@@ -806,9 +787,9 @@ function Panel({
                     data-testid="admin-apikey"
                   />
                   {s.apiKeySet && (
-                    <button type="button" className={iconBtn} title={t.clearKeyAria} aria-label={t.clearKeyAria} onClick={() => setClearKey((v) => !v)} aria-pressed={clearKey}>
-                      <Trash2 className={`h-4 w-4 ${clearKey ? 'text-blood-500' : ''}`} />
-                    </button>
+                    <IconButton variant="danger" label={t.clearKeyAria} onClick={() => setClearKey((v) => !v)} aria-pressed={clearKey} className={`!min-h-12 ${clearKey ? 'bg-danger/20' : ''}`}>
+                      <Trash2 className="h-5 w-5" aria-hidden />
+                    </IconButton>
                   )}
                 </div>
               </Field>
@@ -827,43 +808,31 @@ function Panel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button className={primaryBtn} onClick={save} disabled={busy !== ''} title={t.saveBtn} aria-label={t.saveBtn} data-testid="admin-save-btn">
-              {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {t.saveBtn}
-            </button>
-            <button className={iconBtn} onClick={runTest} disabled={busy !== ''} title={t.testAria} aria-label={t.testAria} data-testid="admin-test-btn">
-              {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />} {t.testBtn}
-            </button>
+            <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={busy !== ''} data-testid="admin-save-btn" className="!font-body">
+              <Save className="h-5 w-5" aria-hidden /> {t.saveBtn}
+            </Button>
+            <Button onClick={runTest} busy={busy === 'test'} disabled={busy !== ''} aria-label={t.testAria} data-testid="admin-test-btn">
+              <Zap className="h-4 w-4" aria-hidden /> {t.testBtn}
+            </Button>
             {(note || test) && (
               <div className="flex flex-wrap items-center gap-2">
                 {note && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                      note.kind === 'err'
-                        ? 'border-blood-500/40 bg-blood-500/10 text-rose-300'
-                        : 'border-forest-500/40 bg-forest-500/15 text-emerald-300'
-                    }`}
-                    data-testid="admin-note"
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${note.kind === 'err' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+                  <span role="status" className={`text-sm font-bold break-words ${note.kind === 'err' ? 'text-danger' : 'text-calm'}`} data-testid="admin-note">
                     {note.text}
                   </span>
                 )}
                 {test && (
                   <div
-                    className={`min-w-0 max-w-full rounded-md border px-3 py-1.5 text-xs ${
-                      test.ok
-                        ? 'border-forest-500/40 bg-forest-500/15 text-emerald-300'
-                        : 'border-blood-500/40 bg-blood-500/10 text-rose-300'
-                    }`}
+                    className={`min-w-0 max-w-full rounded-cut border-2 px-3 py-1.5 text-sm ${test.ok ? 'border-calm text-calm' : 'border-danger text-danger'}`}
                     role="status"
                     data-testid="admin-test-result"
                   >
-                    <div className="font-medium">
+                    <div className="font-bold break-words">
                       {test.ok
                         ? `OK · ${test.provider === 'openai' ? 'OpenAI' : 'Workers AI'} · ${test.model} · ${((test.ms ?? 0) / 1000).toFixed(1)}s · ${test.tin ?? 0}/${test.tout ?? 0} token`
                         : `${t.errorShort} · ${test.model ?? ''} · ${((test.ms ?? 0) / 1000).toFixed(1)}s`}
                     </div>
-                    <div className="mt-0.5 break-words text-parchment-100/90">{test.ok ? `“${test.sample}”` : test.error}</div>
+                    <div className="mt-0.5 break-words text-fg">{test.ok ? `“${test.sample}”` : test.error}</div>
                   </div>
                 )}
               </div>
@@ -871,17 +840,17 @@ function Panel({
           </div>
 
           {usage && (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-usage">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t-2 border-edge pt-3 text-sm text-fg-muted" data-testid="admin-usage">
               <dt className="whitespace-nowrap">{t.todayLabel(usage.day)}</dt>
-              <dd className="text-parchment-100">
+              <dd className="text-fg break-words min-w-0">
                 {t.callsSummary(usage.calls ?? 0, usage.ok ?? 0, usage.fail ?? 0, usage.tokIn, usage.tokOut)}
-                <div className="text-parchment-200/75" data-testid="admin-quota-note">
+                <div className="text-fg-muted" data-testid="admin-quota-note">
                   {t.quotaNote(usage.count, s.dailyLimit)}
                 </div>
               </dd>
               <dt className="whitespace-nowrap">{t.lastErrorLabel}</dt>
               <dd
-                className={`break-words ${usage.lastError ? 'text-amber-300/90' : 'text-parchment-200/75'}`}
+                className={`min-w-0 break-words ${usage.lastError ? 'text-danger' : ''}`}
                 data-testid="admin-last-error"
               >
                 {usage.lastError ? `${formatClock(usage.lastError.at, lang)} · ${usage.lastError.msg}` : '—'}
@@ -890,33 +859,33 @@ function Panel({
           )}
 
           {usage && (
-            <div className="border-t border-wood-border pt-3 text-xs text-parchment-200" data-testid="admin-call-log">
+            <div className="border-t-2 border-edge pt-3 text-sm text-fg-muted" data-testid="admin-call-log">
               <div className="mb-1.5 flex items-center justify-between">
                 <span>{t.recentLogTitle(Math.min(20, usage.log?.length ?? 0))}</span>
-                <button className={iconBtn} onClick={() => void loadUsage()} title={t.refreshAria} aria-label={t.refreshAria} data-testid="admin-log-refresh">
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
+                <IconButton label={t.refreshAria} onClick={() => void loadUsage()} data-testid="admin-log-refresh">
+                  <RefreshCw className="h-5 w-5" aria-hidden />
+                </IconButton>
               </div>
               {usage.log?.length ? (
                 <ul className="space-y-1">
                   {[...usage.log].reverse().map((e, i) => (
-                    <li key={`${e.at}-${i}`} className="flex items-start gap-2" data-testid="admin-log-row" data-ok={e.ok ? '1' : '0'}>
+                    <li key={`${e.at}-${i}`} className="flex flex-wrap items-start gap-x-2" data-testid="admin-log-row" data-ok={e.ok ? '1' : '0'}>
                       {e.ok ? (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-label="OK" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-calm" aria-label="OK" />
                       ) : (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" aria-label={t.fallbackAria} />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-label={t.fallbackAria} />
                       )}
-                      <span className="tabular-nums text-parchment-200/75">{formatClock(e.at, lang)}</span>
-                      <span className="text-parchment-100">
+                      <span className="tabular-nums">{formatClock(e.at, lang)}</span>
+                      <span className="text-fg">
                         {MODE_LABEL[e.mode]} · {t.kindLabel[e.kind]}
                       </span>
-                      <span className="tabular-nums text-parchment-200/75">{e.ms}ms</span>
-                      {!e.ok && <span className="min-w-0 break-words text-amber-300/90">{e.reason}</span>}
+                      <span className="tabular-nums">{e.ms}ms</span>
+                      {!e.ok && <span className="min-w-0 break-words text-danger">{e.reason}</span>}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-parchment-200/75">—</p>
+                <p>—</p>
               )}
             </div>
           )}
@@ -999,13 +968,13 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
   };
 
   return (
-    <section className="rounded-2xl border border-wood-border bg-wood-900 p-4 space-y-3" aria-label={t.accountsSectionAria}>
+    <section className={card} aria-label={t.accountsSectionAria}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-parchment-200/75" aria-hidden />
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" aria-hidden />
           <input
             type="search"
-            className={`${input} pl-9 min-h-11`}
+            className={`${input} pl-9`}
             placeholder={t.accountsSearchPlaceholder}
             aria-label={t.accountsSearchAria}
             value={query}
@@ -1013,26 +982,18 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
             data-testid="admin-accounts-search"
           />
         </div>
-        <span className="text-xs font-medium text-parchment-200 tabular-nums whitespace-nowrap" data-testid="admin-accounts-count">
+        <span className="text-sm font-semibold text-fg-muted tabular-nums whitespace-nowrap" data-testid="admin-accounts-count">
           {query.trim() ? `${total} / ${totalAll}` : t.accountsCount(total)}
         </span>
-        <button
-          type="button"
-          className={iconBtn}
-          onClick={() => void fetchAccounts(query)}
-          disabled={loading}
-          title={t.refreshAria}
-          aria-label={t.refreshAria}
-          data-testid="admin-accounts-refresh"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+        <IconButton label={t.refreshAria} onClick={() => void fetchAccounts(query)} disabled={loading} data-testid="admin-accounts-refresh">
+          <RefreshCw className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`} aria-hidden />
+        </IconButton>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-blood-500/40 bg-blood-500/10 px-3 py-2 text-xs text-rose-300"
+          className="flex items-start gap-2 rounded-cut border-2 border-danger px-3 py-2 text-sm text-danger"
           data-testid="admin-accounts-error"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden />
@@ -1043,58 +1004,50 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
       {notice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-forest-500/40 bg-forest-500/15 px-3 py-2 text-xs text-emerald-300"
+          className="flex items-center gap-2 rounded-cut border-2 border-calm px-3 py-2 text-sm text-calm"
           data-testid="admin-accounts-notice"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="min-w-0 truncate">{notice}</span>
+          <span className="min-w-0 break-words">{notice}</span>
         </div>
       )}
 
       {loading && accounts.length === 0 ? (
-        <p className="py-6 text-center text-xs text-parchment-200/75">{t.accountsLoading}</p>
+        <p className="py-6 text-center text-sm text-fg-muted">{t.accountsLoading}</p>
       ) : accounts.length === 0 ? (
-        <p className="py-6 text-center text-xs text-parchment-200/75" data-testid="admin-accounts-empty">
+        <p className="py-6 text-center text-sm text-fg-muted" data-testid="admin-accounts-empty">
           {t.accountsEmpty}
         </p>
       ) : (
-        <ul className="divide-y divide-wood-border rounded-xl border border-wood-border bg-wood-950/60" data-testid="admin-accounts-list">
+        <ul className="divide-y-2 divide-edge border-y-2 border-edge" data-testid="admin-accounts-list">
           {accounts.map((acc) => (
             <li
               key={acc.id}
-              className="flex items-center gap-3 px-3 py-2.5"
+              className="flex items-center gap-3 py-2.5"
               data-testid="admin-account-row"
               data-account-id={acc.id}
             >
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="shrink-0 text-base leading-none" aria-hidden>{acc.avatar}</span>
-                  <span className="truncate text-sm font-semibold text-parchment-100">{acc.displayName}</span>
+                  <span className="truncate text-base font-bold">{acc.displayName}</span>
                   {acc.hasGoogle && (
-                    <span className="shrink-0 rounded border border-wood-border px-1.5 py-0.5 text-[10px] font-semibold text-parchment-200">
+                    <span className="shrink-0 rounded-cut border-2 border-edge px-1.5 text-xs font-semibold text-fg-muted">
                       Google
                     </span>
                   )}
                 </div>
-                <div className="truncate text-xs text-parchment-200/80">
+                <div className="truncate text-xs text-fg-muted">
                   @{acc.username} · {acc.id}
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-parchment-200/75 tabular-nums">
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-fg-muted tabular-nums">
                   <span>ELO {acc.elo}</span>
                   <span>{t.winsOfMatches(acc.wins, acc.matchesPlayed)}</span>
                   <span>{new Date(acc.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}</span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setConfirmTarget(acc)}
-                title={t.deleteAccountTitle(acc.displayName)}
-                aria-label={t.deleteAccountTitle(acc.displayName)}
-                data-testid={`admin-delete-btn-${acc.id}`}
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-wood-border bg-wood-800 text-rose-400 hover:border-blood-500/60 hover:bg-blood-500/15"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <IconButton variant="danger" label={t.deleteAccountTitle(acc.displayName)} onClick={() => setConfirmTarget(acc)} data-testid={`admin-delete-btn-${acc.id}`}>
+                <Trash2 className="h-5 w-5" aria-hidden />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -1103,53 +1056,31 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
       {confirmTarget && (
         <div
           ref={deleteModalRef}
-          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 grid place-items-center bg-bg/[.78] p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-delete-title"
           data-testid="admin-delete-confirm-modal"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-wood-border bg-wood-900 p-5 space-y-4 shadow-xl">
-            <div className="flex items-start justify-between gap-2">
-              <h3 id="admin-delete-title" className="flex items-center gap-2 text-base font-bold text-parchment-100">
-                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400" aria-hidden /> {t.deleteModalTitle}
-              </h3>
-              <button
-                type="button"
-                onClick={() => !deleting && setConfirmTarget(null)}
-                aria-label={t.closeAria}
-                className="grid h-9 w-9 place-items-center rounded-lg text-parchment-200/80 hover:text-parchment-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-1.5 text-sm text-parchment-200">
+          <div className={`${card} w-full max-w-sm max-h-full overflow-y-auto`}>
+            <h3 id="admin-delete-title" className={`${heading} text-base`}>
+              <AlertTriangle className="h-5 w-5 shrink-0 text-danger" aria-hidden /> {t.deleteModalTitle}
+            </h3>
+            <div className="space-y-1.5 text-sm">
               <p data-testid="admin-delete-confirm-name" className="break-words">
-                {t.deleteConfirmPrefix} <strong className="text-parchment-100">{confirmTarget.displayName}</strong>{' '}
-                <span className="text-parchment-200/80">(@{confirmTarget.username})</span>?
+                {t.deleteConfirmPrefix} <strong>{confirmTarget.displayName}</strong>{' '}
+                <span className="text-fg-muted">(@{confirmTarget.username})</span>?
               </p>
-              <p className="truncate text-xs text-parchment-200/75">{confirmTarget.id}</p>
-              <p className="text-xs text-rose-300/90">{t.deleteCascadeNote}</p>
+              <p className="truncate text-xs text-fg-muted">{confirmTarget.id}</p>
+              <p className="text-danger">{t.deleteCascadeNote}</p>
             </div>
             <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                className={iconBtn}
-                disabled={deleting}
-                onClick={() => setConfirmTarget(null)}
-                data-testid="admin-delete-cancel-btn"
-              >
+              <Button disabled={deleting} onClick={() => setConfirmTarget(null)} data-testid="admin-delete-cancel-btn">
                 {t.cancelBtn}
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void confirmDelete()}
-                data-testid="admin-delete-confirm-btn"
-                className="inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 text-sm font-semibold bg-blood-500 text-white hover:bg-blood-500/90 disabled:opacity-60"
-              >
-                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} {t.deleteBtn}
-              </button>
+              </Button>
+              <Button variant="danger" busy={deleting} onClick={() => void confirmDelete()} data-testid="admin-delete-confirm-btn">
+                <Trash2 className="h-4 w-4" aria-hidden /> {t.deleteBtn}
+              </Button>
             </div>
           </div>
         </div>
