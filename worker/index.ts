@@ -62,6 +62,14 @@ export interface Env {
 
 const MAX_API_BODY_BYTES = 100_000;
 const ROOM_CODE_META_KEY = 'meta:room_code';
+/** A bad % escape from a client must end in a 400 (empty code), not an uncaught URIError. */
+const safeDecode = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return '';
+  }
+};
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
 const AUTH_RATE_RE = /^\/api\/(?:accounts\/(?:register|login|update|google)|admin\/(?:login|recover|password))$/;
 const textDecoder = new TextDecoder();
@@ -643,7 +651,7 @@ export class GameRoom extends RealtimeDurableObject {
     const url = new URL(request.url);
     const rawCode =
       url.searchParams.get('room') ?? ROOM_API_RE.exec(url.pathname.replace(/\/+$/, ''))?.[1] ?? '';
-    const code = normalizeRoomCode(decodeURIComponent(rawCode));
+    const code = normalizeRoomCode(safeDecode(rawCode));
     if (code.length >= 3) {
       if (!this.pinnedRoomCode) {
         this.pinnedRoomCode = code; // in-memory only, see housekeeping()
@@ -714,7 +722,7 @@ export default {
           ? url.searchParams.get('room')
           : ROOM_API_RE.exec(pathname)?.[1];
         if (rawCode !== undefined && rawCode !== null) {
-          const code = normalizeRoomCode(decodeURIComponent(rawCode));
+          const code = normalizeRoomCode(safeDecode(rawCode));
           if (code.length < 3) {
             return Response.json(
               { ok: false, error: 'Mã phòng không hợp lệ (tối thiểu 3 ký tự).' },

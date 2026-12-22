@@ -27,7 +27,7 @@ import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv } from './stateStore.ts';
-import { isReservedName } from './names.ts';
+import { isReservedName, parseClientJson } from './names.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -202,7 +202,7 @@ async function parseJsonBody(
       return { ok: false, status: 413, error: 'Payload quá lớn (tối đa 100KB).' };
     }
     if (!raw.trim()) return { ok: true, body: {} };
-    const parsed = JSON.parse(raw);
+    const parsed = parseClientJson(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { ok: false, status: 400, error: 'JSON body phải là một object.' };
     }
@@ -646,6 +646,12 @@ export function createApiRouter(options: ApiRouterOptions) {
         : undefined) ||
       'unknown';
     const now = meta?.now ?? Date.now();
+
+    try {
+      decodeURIComponent(pathname); // route params are decoded below; a bad % escape must be a 400, not a throw
+    } catch {
+      return jsonResponse({ ok: false, error: 'Đường dẫn không hợp lệ.' }, 400);
+    }
 
     if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/ai/')) {
       const res = await admin.handle(req, pathname, method, clientIp);

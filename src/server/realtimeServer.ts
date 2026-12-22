@@ -274,8 +274,13 @@ export async function createRealtimeAppServer(
     const clientIp = clientIpFrom(req.headers, req.socket.remoteAddress);
     const handlers = core.onConnection(ws, clientIp);
     ws.on('pong', handlers.onPong);
-    ws.on('message', (raw) => {
-      handlers.onMessage(rawDataToString(raw));
+    ws.on('message', async (raw) => {
+      // A throw here would be an uncaught exception and take down every room in the process
+      try {
+        await handlers.onMessage(rawDataToString(raw));
+      } catch (err) {
+        console.error('ws message failed', err);
+      }
     });
     ws.on('close', handlers.onClose);
   });

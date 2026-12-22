@@ -24,6 +24,7 @@ import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { createApiRouter } from './apiRouter.ts';
+import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
@@ -1439,7 +1440,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
       let msg: Record<string, unknown>;
       try {
-        const parsed = JSON.parse(raw);
+        const parsed = parseClientJson(raw);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           sendJson(ws, { type: 'error', message: 'Invalid JSON message' });
           return;
