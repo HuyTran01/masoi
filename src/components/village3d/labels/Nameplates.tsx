@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { Trophy } from 'lucide-react';
 import { AGROU_EMOTES, type AgrouEmoteEvent } from '../../../game/agrouMechanics';
 import { ROLES } from '../../../game/roles';
 import type { PropType } from '../../../types/game';
@@ -141,12 +142,13 @@ export function Nameplates({
             )}
 
             <div
-              className={`${isMe && phase !== 'game_over' ? 'invisible ' : ''}rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-auto group-data-[mode=role]:min-h-[42px] group-data-[mode=role]:py-0.5 group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone}`}
+              className={`${isMe && phase !== 'game_over' ? 'invisible ' : ''}rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-auto group-data-[mode=role]:min-h-[42px] group-data-[mode=role]:py-0.5 group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone} group-data-[winner=true]:!bg-[#33220f] group-data-[winner=true]:!border-[#E0A526]`}
             >
-              <div className={`flex w-full min-w-0 items-center justify-center gap-1 text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink}`}>
+              <div className={`flex w-full min-w-0 items-center justify-center gap-1 text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink} group-data-[winner=true]:!text-[#F2E6C9]`}>
+                <Trophy className="hidden group-data-[winner=true]:block w-3 h-3 shrink-0 text-[#E0A526]" aria-hidden />
                 {isMayor && <span title={t.mayorTooltip} className="group-data-[mode=pill]:hidden">👑</span>}
                 <span className="text-[#E0A526] font-mono">{idx + 1}</span>
-                <span data-name className={`min-w-0 truncate group-data-[mode=pill]:hidden ${!p.isAlive ? 'line-through' : ''}`} title={p.name}>
+                <span data-name className={`min-w-0 truncate group-data-[mode=pill]:hidden ${!p.isAlive ? 'line-through group-data-[winner=true]:no-underline' : ''}`} title={p.name}>
                   {p.name}
                 </span>
                 {isMe && <span className="hidden sm:inline group-data-[mode=pill]:!hidden text-[#f5c879]">{t.youSuffix}</span>}

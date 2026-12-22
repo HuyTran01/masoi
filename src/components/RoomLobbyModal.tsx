@@ -28,6 +28,7 @@ import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { BiomeThumbSvg } from './BiomeThumbSvg';
+import type { PuppetCosmetics } from './village3d/puppet/puppetSpec';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Button, IconButton } from './ui/Button';
 import { Tabs } from './menu/Tabs';
@@ -48,6 +49,8 @@ export interface LobbyParticipant {
   avatar: string;
   isBot: boolean;
   isHost?: boolean;
+  hat?: string;
+  cloakColor?: number;
 }
 
 interface RoomLobbyModalProps {
@@ -691,6 +694,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         avatar: p.avatar,
         isBot: Boolean(p.isBot),
         isHost: p.isHost,
+        hat: p.hat,
+        cloakColor: p.cloakColor,
       }))
     : [
         {
@@ -909,6 +914,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       },
       createIfMissing: false,
       authToken: getStoredAuthToken(),
+      avatarConfig, // without it a guest sat in the room with the seat's default hat
       lang,
     });
   };
@@ -1078,7 +1084,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {canKick && (
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
-                  <PlayerPortrait seat={i} avatar={isSelf ? avatarConfig : undefined} size={64} className="pointer-events-none shrink-0 max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
+                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={64} className="pointer-events-none shrink-0 max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
                   <span className="pointer-events-none relative w-full text-center line-clamp-2 break-words text-xs leading-4 font-bold" title={peer.name}>
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '')}
                   </span>
@@ -1279,9 +1285,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isOnline ? t.lobbyOnlineTitle : t.lobbyGMTitle}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isStarting) handleCloseModal();
-      }}
       className="fixed inset-0 z-50 flex bg-bg/50 sm:bg-bg/[.17] max-sm:portrait:bg-transparent pointer-events-auto"
       data-testid="room-lobby-modal"
     >
