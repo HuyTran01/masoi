@@ -108,6 +108,9 @@ interface GMStoredGame {
   lastNightResult?: NightResult | null;
   dayStage?: DayStage;
   lynchCascadeBanner?: string | null;
+  timerSeconds?: number;
+  timerRunning?: boolean;
+  discussSec?: number;
 }
 
 function loadStoredGMGame(code: string): GMStoredGame | null {
@@ -404,9 +407,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       }
   );
 
-  const [timerSeconds, setTimerSeconds] = useState<number>(60);
-  const [customDiscussDefaultSec, setCustomDiscussDefaultSec] = useState<number>(90);
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
+  const [timerSeconds, setTimerSeconds] = useState<number>(stored?.timerSeconds ?? 60);
+  const [customDiscussDefaultSec, setCustomDiscussDefaultSec] = useState<number>(stored?.discussSec ?? 90);
+  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(stored?.timerRunning ?? false);
   const [selectedLynchTargetId, setSelectedLynchTargetId] = useState<string>('');
 
   const [lastNightSummary, setLastNightSummary] = useState<string[]>(stored?.lastNightSummary ?? []);
@@ -417,7 +420,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (isGameStarted) {
         sessionStorage.setItem(
           key,
-          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner })
+          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec })
         );
       } else {
         sessionStorage.removeItem(key);
@@ -425,7 +428,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner]);
+  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
