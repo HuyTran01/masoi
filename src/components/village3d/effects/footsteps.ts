@@ -18,7 +18,7 @@ function getFootstepSurface(
   if (waterY !== null && groundY < waterY - 0.08) return 'water';
   const r = Math.hypot(x, z);
   if (biome === 'frostpeak' && r >= 11.4) return 'snow';
-  if (biome === 'hoi_an' || biome === 'son_doong' || biome === 'ha_long') return 'dirt';
+  if (biome === 'san_dinh' || biome === 'hoi_an' || biome === 'son_doong' || biome === 'ha_long') return 'dirt';
   if (biome === 'cau_vang') return r >= 12.2 && groundY > 0.25 && groundY < 1.25 ? 'grass' : 'dirt';
   if (biome !== 'frostpeak' && r >= 11.4) return 'grass';
   return 'dirt';

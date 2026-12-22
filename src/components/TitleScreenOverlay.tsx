@@ -715,7 +715,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 onScroll={updateBiomeEdges}
               >
                 {(
-                  ['cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]
+                  ['san_dinh', 'cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'] as AgrouMapBiome[]
                 ).map((bId) => {
                   const biome = AGROU_BIOMES[bId];
                   const active = avatarConfig.mapBiome === bId;

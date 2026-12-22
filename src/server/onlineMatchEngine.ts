@@ -761,7 +761,8 @@ export function buildOnlineMatchRecords(
   match: OnlineMatchState,
   roomCode: string,
   entries: EloUpdateEntry[],
-  now = Date.now()
+  now = Date.now(),
+  biome: MatchHistoryRecord['biome'] = 'san_dinh'
 ): Array<Omit<MatchHistoryRecord, 'id'>> {
   const byId = new Map(entries.map((e) => [e.userId, e]));
   const humans = match.players.filter((p) => !p.isBot);
@@ -774,7 +775,7 @@ export function buildOnlineMatchRecords(
         ownerId: p.id,
         roomCode,
         mode: 'online' as const,
-        biome: 'forest' as const,
+        biome,
         roleId: p.roleId,
         faction: f === 'villager' ? ('villagers' as const) : f === 'werewolf' ? ('werewolves' as const) : ('third_party' as const),
         won: e.won,

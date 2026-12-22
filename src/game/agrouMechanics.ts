@@ -1,6 +1,7 @@
 import { Language, Phase, Player, RoleId, VoteRecord } from '../types/game';
 
 export type AgrouMapBiome =
+  | 'san_dinh'
   | 'forest'
   | 'frostpeak'
   | 'autumn'
@@ -10,6 +11,7 @@ export type AgrouMapBiome =
   | 'hoi_an';
 
 export const ALL_MAP_BIOMES: readonly AgrouMapBiome[] = [
+  'san_dinh',
   'forest',
   'frostpeak',
   'autumn',
@@ -85,6 +87,36 @@ export interface AgrouBiomePalette {
 }
 
 export const AGROU_BIOMES: Record<AgrouMapBiome, AgrouBiomePalette> = {
+  san_dinh: {
+    id: 'san_dinh',
+    icon: '🏯',
+    name: { vi: 'Sân Đình', en: 'Village Courtyard' },
+    subtitle: {
+      vi: 'Mái đình cong, cây đa, ao sen và lũy tre quanh bếp lửa giữa sân gạch',
+      en: 'Curved temple roof, banyan, lotus pond and bamboo hedge around a brick courtyard fire',
+    },
+    daySky: 0xf6ebcf,
+    nightSky: 0x2c3a66,
+    blindNightSky: 0x04060c,
+    dayHemiSky: 0xdcebfa,
+    dayHemiGround: 0xa58a62,
+    nightHemiSky: 0x5b74b0,
+    nightHemiGround: 0x1e2233,
+    daySunColor: 0xfff3d6,
+    nightMoonLight: 0xa9bfe8,
+    groundDay: 0xa98a5e,
+    groundNight: 0x3e3830,
+    clearingDirt: 0xa98a5e,
+    foliagePrimary: 0x4f7a34,
+    foliageSecondary: 0x6e8f3c,
+    foliageAccent: 0xe58aa0,
+    rockColor: 0x8e8d84,
+    mountainColor: 0x3f5a4a,
+    mountainSnowCap: 0x6e8f6c,
+    roofColor: 0x8e4a2e,
+    wallColor: 0xc9b08a,
+    ambientParticleColor: 0xffd27a,
+  },
   forest: {
     id: 'forest',
     icon: '🌲',
@@ -444,7 +476,7 @@ export const DEFAULT_AGROU_AVATAR: AgrouAvatarConfig = {
   hat: 'witch',
   cloakColor: AGROU_CLOAK_COLORS[0].hex,
   titleId: 'campfire_sleuth',
-  mapBiome: 'forest',
+  mapBiome: 'san_dinh',
 };
 
 const STORAGE_KEY = 'werewolf_agrou_avatar_v1';
@@ -477,6 +509,7 @@ export function migrateAgrouAvatarPayload(rawParsed: unknown): AgrouAvatarConfig
     : DEFAULT_AGROU_AVATAR.titleId;
 
   const legacyBiomeMap: Record<string, AgrouMapBiome> = {
+    san_dinh: 'san_dinh',
     forest: 'forest',
     redwood: 'forest',
     frostpeak: 'frostpeak',

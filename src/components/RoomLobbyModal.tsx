@@ -241,7 +241,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     return () => onLiveRoomCodeChange?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveWaitingCode]);
-  const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'forest';
+  const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'san_dinh';
   useEffect(() => {
     if (liveRoom) onRoomBiomeChange?.(liveBiome, liveRoom.rolePool);
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -58,10 +58,118 @@ export interface ContextualInteractionPrompt {
  */
 export function computeCampfireCircleRadius(playerCount: number): number {
   const safeCount = Math.max(4, Math.min(24, Math.round(playerCount)));
-  const extraPlayers = Math.max(0, safeCount - 8);
-  const expanded = 5.65 + extraPlayers * 0.36;
+  // Tight ring (4m up to 8 players) so faces stay large; seats stay more than 3m apart.
   const arcFloor = (safeCount * 3.1) / (2 * Math.PI);
-  return Number(Math.max(5.65, Math.min(10.2, Math.max(expanded, arcFloor))).toFixed(2));
+  return Number(Math.max(4, Math.min(10.2, arcFloor)).toFixed(2));
+}
+
+export interface ScreenSafeArea {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export interface RingFraming {
+  dist: number;
+  lookY: number;
+  fov: number;
+  polar: number;
+}
+
+/** Fov, pitch and HUD-free area per screen shape (art bible 1.3). */
+export function ringCameraProfile(width: number, height: number) {
+  const aspect = width / Math.max(1, height);
+  if (aspect >= 1.2 && height < 560)
+    return { fov: 42, polar: 0.34, safe: { top: 48, bottom: 72, left: 60, right: 60 }, topLimit: 0.287 * height };
+  if (aspect >= 1.2)
+    return { fov: 46, polar: 0.36, safe: { top: 76, bottom: 104, left: 24, right: 24 }, topLimit: 0.3625 * height };
+  if (aspect < 0.75)
+    return { fov: 54, polar: 0.419, safe: { top: 112, bottom: 168, left: 6, right: 6 }, topLimit: 0.355 * height };
+  return { fov: 50, polar: 0.349, safe: { top: 84, bottom: 120, left: 16, right: 16 }, topLimit: 0.36 * height };
+}
+
+/** Screen position of a world point for a camera at pitch `polar`, distance `dist`, looking at (0, lookY, 0). */
+export function projectFromRingCamera(
+  point: Vec3Like,
+  view: { width: number; height: number; fov: number; polar: number; dist: number; lookY: number }
+): { x: number; y: number; depth: number } {
+  const camY = Math.sin(view.polar) * view.dist;
+  const camZ = Math.cos(view.polar) * view.dist;
+  const len = Math.hypot(view.lookY - camY, camZ);
+  const fy = (view.lookY - camY) / len;
+  const fz = -camZ / len;
+  const dy = point.y - camY;
+  const dz = point.z - camZ;
+  const depth = dy * fy + dz * fz;
+  const up = -dy * fz + dz * fy;
+  const focal = view.height / 2 / Math.tan((view.fov * Math.PI) / 360);
+  return { x: view.width / 2 + (point.x * focal) / depth, y: view.height / 2 - (up * focal) / depth, depth };
+}
+
+/**
+ * Closest camera (distance + look height) that keeps every seat between the HUD bars: the lowest
+ * point sits on the bottom safe edge, the sides stay inside, the highest stays under `topLimit`.
+ */
+export function fitCameraToRing(params: {
+  width: number;
+  height: number;
+  radius: number;
+  seats: number;
+  fov: number;
+  polar: number;
+  safe: ScreenSafeArea;
+  topLimit: number;
+  maxDist?: number;
+}): RingFraming {
+  const { width, height, radius, seats, polar, safe, topLimit, maxDist = 48 } = params;
+  const points: Vec3Like[] = [];
+  for (let i = 0; i < Math.max(1, seats); i++) {
+    const a = Math.PI / 2 + (i / Math.max(1, seats)) * Math.PI * 2;
+    for (const dx of [-0.42, 0.42])
+      for (const y of [0, 1, 1.8, 2.15]) points.push({ x: Math.cos(a) * radius + dx, y, z: Math.sin(a) * radius });
+  }
+  const measure = (dist: number, fov: number) => {
+    let lo = -6;
+    let hi = 30;
+    let lookY = 0;
+    let fits = false;
+    for (let it = 0; it < 30; it++) {
+      lookY = (lo + hi) / 2;
+      let left = Infinity;
+      let right = -Infinity;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const point of points) {
+        const s = projectFromRingCamera(point, { width, height, fov, polar, dist, lookY });
+        left = Math.min(left, s.x);
+        right = Math.max(right, s.x);
+        top = Math.min(top, s.y);
+        bottom = Math.max(bottom, s.y);
+      }
+      fits = left >= safe.left && right <= width - safe.right && top >= topLimit;
+      // Looking higher pushes everything down the screen.
+      if (bottom > height - safe.bottom) hi = lookY;
+      else lo = lookY;
+    }
+    return { fits, lookY };
+  };
+
+  let fov = params.fov;
+  let lo = 8;
+  let hi = 70;
+  for (let it = 0; it < 26; it++) {
+    const mid = (lo + hi) / 2;
+    if (measure(mid, fov).fits) hi = mid;
+    else lo = mid;
+  }
+  let dist = hi;
+  if (dist > maxDist) {
+    // Map walls cap the distance: widen the lens instead.
+    dist = maxDist;
+    while (fov < 72 && !measure(dist, fov).fits) fov += 2;
+  }
+  return { dist, lookY: measure(dist, fov).lookY, fov, polar };
 }
 
 /**
@@ -893,34 +1001,6 @@ export function getNextCameraPreset(current: CameraViewPreset): CameraViewPreset
   return order[(idx + 1) % order.length];
 }
 
-/**
- * Computes responsive camera distance multiplier and vertical FOV so the full village
- * circle stays comfortably framed on narrow portrait mobile screens as well as wide desktops.
- */
-export function computeResponsiveCameraFraming(params: {
-  aspect: number;
-  baseFov?: number;
-  villageRadius?: number;
-}): { distMultiplier: number; targetFov: number } {
-  const { aspect, baseFov = 46, villageRadius = 6.2 } = params;
-  const safeAspect = Math.max(0.35, Math.min(3.0, aspect));
-
-  if (safeAspect >= 1.05) {
-    return { distMultiplier: 1.0, targetFov: baseFov };
-  }
-
-  const targetFov = Math.min(60, Math.round(baseFov + (1.05 - safeAspect) * 20));
-  const vFovRad = (targetFov * Math.PI) / 180;
-  const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * safeAspect);
-
-  const requiredDistForHorizontalFit = villageRadius / Math.max(0.25, Math.tan(hFovRad / 2));
-  const referenceLandscapeDist = 14.5;
-  const rawMult = requiredDistForHorizontalFit / referenceLandscapeDist;
-  const distMultiplier = Math.max(1.0, Math.min(2.15, Number(rawMult.toFixed(3))));
-
-  return { distMultiplier, targetFov };
-}
-
 export interface GhostFreeFlightResult {
   nextPos: Vec3Like;
   nextVelocity: { x: number; z: number };
@@ -1591,7 +1671,7 @@ export function pushCameraOutsideObstacles(
  * Pure helper computing river/bay wading & swimming drag across all water-bearing biomes.
  */
 export function computeRiverWadingState(
-  biome: 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an',
+  biome: 'san_dinh' | 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an',
   groundY: number
 ): { isWading: boolean; speedMultiplier: number; maxCrouchBlend: number } {
   if ((biome === 'autumn' || biome === 'son_doong') && groundY < -0.26) {

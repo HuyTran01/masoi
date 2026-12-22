@@ -185,3 +185,6 @@ export function stepRemotePoseSmoothing(params: {
 
   return { x, y, z, yaw, snapped: false };
 }
+
+/** How long an unchanged remote pose stays valid: the server keeps poses this long and clients must match. */
+export const POSE_KEEP_MS = 5 * 60 * 1000;

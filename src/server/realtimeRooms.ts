@@ -3,6 +3,7 @@ import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
+import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { safeName } from './names.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
 import {
@@ -789,7 +790,7 @@ export class RealtimeRoomManager {
         hostId: user.id,
         villageSize,
         timerConfig,
-        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'forest',
+        mapBiome: isValidMapBiome(options?.mapBiome) ? options.mapBiome : 'san_dinh',
         status: 'waiting',
         participants: [
           {
@@ -1775,7 +1776,7 @@ export class RealtimeRoomManager {
     if (!map) return null;
     const pose = map.get(userId);
     if (!pose) return null;
-    if (now - pose.updatedAt > 5 * 60 * 1000) {
+    if (now - pose.updatedAt > POSE_KEEP_MS) {
       map.delete(userId);
       return null;
     }
@@ -1789,7 +1790,7 @@ export class RealtimeRoomManager {
     const out: Record<string, RealtimePlayerPose> = {};
     for (const [uid, pose] of map.entries()) {
       // Keep poses active up to 5 minutes so standing players remain visible even when idle
-      if (now - pose.updatedAt <= 5 * 60 * 1000) {
+      if (now - pose.updatedAt <= POSE_KEEP_MS) {
         out[uid] = { ...pose };
       } else {
         map.delete(uid);
