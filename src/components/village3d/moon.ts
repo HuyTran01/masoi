@@ -5,7 +5,6 @@ import type { LightState } from './lightState';
 const DIST = 300;
 const DEG = Math.PI / 180;
 export const MOON_AZIMUTH = 10 * DEG;
-export const MOON_ELEVATION = 6 * DEG;
 
 export const moonDirection = (azimuth: number, elevation: number, out = new THREE.Vector3()) =>
   out.set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), -Math.cos(azimuth) * Math.cos(elevation));

@@ -34,6 +34,9 @@ const TEXT = {
   },
 } as const;
 
+/** Fixed per winning side: --accent follows the viewer (celadon for a ghost). */
+const TITLE_TONE: Record<string, string> = { werewolves: 'text-danger', villagers: 'text-calm' };
+
 /** The big print for the winning side; a draw shows the card back (nobody left). */
 const WINNER_ART: Record<string, RoleId | undefined> = {
   werewolves: 'werewolf',
@@ -144,7 +147,7 @@ export function GameOverModal({
                   <span data-testid="gameover-elo-info" className="min-w-0 text-[12px] text-fg-muted">{eloNote}</span>
                 )}
               </div>
-              <h3 className="font-title text-name sm:text-title leading-[1.15] text-accent [@media(max-height:500px)]:!text-name">{tx.title[winner]}</h3>
+              <h3 className={`font-title text-name sm:text-title leading-[1.15] ${TITLE_TONE[winner] ?? 'text-fg'} [@media(max-height:500px)]:!text-name`}>{tx.title[winner]}</h3>
               <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
             </div>
           </div>

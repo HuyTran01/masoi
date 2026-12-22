@@ -6,7 +6,6 @@ import {
   applyOnlineMatchEloUpdates,
   createAccountInStore,
   createDefaultAccountStats,
-  type DatabaseAccountRecord,
   extractBearerToken,
   findAccountById,
   findAccountByUsername,

@@ -43,7 +43,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
 }) => {
   if (biome === 'cau_vang') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="bt-cauvang-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#4c88b8" />
@@ -75,7 +75,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
   }
   if (biome === 'ha_long') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="bt-halong-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#5aa4b5" />
@@ -106,7 +106,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
   }
   if (biome === 'son_doong') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <rect width="64" height="40" fill="#1e2220" />
         {/* Cave arch ceiling & doline skylight opening */}
         <path d="M 0 0 L 64 0 L 64 40 L 0 40 Z" fill="#292420" />
@@ -129,7 +129,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
   }
   if (biome === 'san_dinh') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <rect width="64" height="40" fill="#182450" />
         <circle cx="47" cy="13" r="9" fill="#f4ebd0" />
         <path d="M4 24 Q10 22 13 16 Q22 12 32 16 Q35 22 41 24 Z" fill="#8e4a2e" />
@@ -143,7 +143,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
   }
   if (biome === 'hoi_an') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="bt-hoian-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#43386b" />
@@ -179,7 +179,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
   }
   if (biome === 'frostpeak') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="bt-frost-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#0f172a" />
@@ -212,7 +212,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
   }
   if (biome === 'autumn') {
     return (
-      <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+      <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="bt-meadow-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#3b76b8" />
@@ -247,7 +247,7 @@ export const BiomeThumbSvg: React.FC<{ biome: AgrouMapBiome; className?: string 
     );
   }
   return (
-    <svg viewBox="0 0 64 40" className={className} aria-hidden="true">
+    <svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
       <defs>
         <linearGradient id="bt-forest-sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#172538" />

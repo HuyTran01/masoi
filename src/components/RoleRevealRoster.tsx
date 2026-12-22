@@ -28,6 +28,8 @@ interface RoleRevealRosterProps {
   scroll?: boolean;
 }
 
+export const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
+
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
 
 /** "Cupid (Thần Tình Yêu)" -> "Cupid": the gloss is only on the big card. */

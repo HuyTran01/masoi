@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronLeft, Eye, EyeOff, Pause, Play, Skull } from 'lucide-react';
 import type { Language, NightResult, Player } from '../../types/game';
 import type { TranslationSchema } from '../../utils/i18n';
-import { Button, IconButton } from '../ui/Button';
+import { Button } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, READ_TEXT, ReadAloud, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
 
 export type DayStage = 'dawn' | 'talk' | 'vote';

@@ -1,6 +1,7 @@
 import { seatAngle } from '../game/fpvCamera';
 import { resolveLightState } from './village3d/lightState';
 import React, { useEffect, useState } from 'react';
+import { Crown, Flame, Ghost, Volume2 } from 'lucide-react';
 import { Language, Phase, Player } from '../types/game';
 import { AGROU_BIOMES, AgrouMapBiome, CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
 import { ROLES } from '../game/roles';
@@ -240,7 +241,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 : 'cursor-default'
             } ${
               selectedTargetId === CAMPFIRE_ABSTAIN_ID
-                ? 'border-emerald-400 ring-2 ring-emerald-400/70'
+                ? 'border-celadon ring-2 ring-celadon/70'
                 : 'border-[#e89c3e]'
             }`}
             style={{
@@ -248,7 +249,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 'linear-gradient(90deg, rgba(61,34,17,0.92) 0%, rgba(184,75,16,0.88) 50%, rgba(61,34,17,0.92) 100%)',
             }}
           >
-            <span className="text-xl animate-pulse">🔥</span>
+            <Flame className="w-5 h-5 text-hoe animate-pulse" aria-hidden />
             <span className="text-xs font-extrabold text-[#fff8ed]">
               {phase === 'day_voting' && !isTitleScreen
                 ? `${lang === 'vi' ? 'Lửa Trại — Phiếu trắng' : 'Campfire — Abstain'}${
@@ -282,27 +283,27 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                       isTitleScreen ? 'cursor-default' : 'cursor-pointer active:scale-95'
                     } ${
                       !p.isAlive
-                        ? 'bg-[#131f28]/85 border-cyan-500/50 text-cyan-200 opacity-75'
+                        ? 'bg-indigo-950/85 border-celadon/60 text-celadon opacity-75'
                         : isSelected
                         ? phase === 'day_voting'
-                          ? 'bg-[#362312]/95 border-[#f5b82e] ring-2 ring-[#f5b82e]/80 text-[#fef3c7]'
-                          : 'bg-[#6e1f17]/95 border-[#f5b82e] ring-2 ring-[#f5b82e]/80 text-white'
+                          ? 'bg-indigo-800 border-hoe ring-2 ring-hoe text-ivory'
+                          : 'bg-son border-hoe ring-2 ring-hoe text-ivory'
                         : isMe
-                        ? 'bg-[#1c3245]/95 border-sky-400 text-sky-50'
-                        : 'bg-[#2a1c12]/92 border-[#9c7248] text-[#f6ebd8]'
+                        ? 'bg-indigo-800/95 border-celadon text-ivory'
+                        : 'bg-indigo-900/90 border-indigo-700 text-ivory'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 text-sm leading-none">
                       <span className="flex items-center gap-1">
-                        <span>{p.isAlive ? p.avatar : '👻'}</span>
-                        {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}>👑</span>}
-                        {isSpeaking && <span className="text-emerald-400 text-xs">🔊</span>}
+                        {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
+                        {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
+                        {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
                       </span>
                     </div>
                     <div className="mt-1 text-[11px] font-extrabold truncate flex items-center gap-1">
-                      <span className="text-[#f5b82e] font-mono">#{idx + 1}</span>
+                      <span className="text-hoe font-mono">#{idx + 1}</span>
                       <span className="truncate">{p.name}</span>
-                      {isMe && <span className="text-sky-300 text-[10px]">{t.youSuffix}</span>}
+                      {isMe && <span className="text-celadon text-[10px]">{t.youSuffix}</span>}
                     </div>
                     {showRole && (
                       <div className="text-[10px] font-mono text-[#fcd34d] font-bold truncate">
@@ -346,7 +347,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
               : 'cursor-default'
           } ${
             selectedTargetId === CAMPFIRE_ABSTAIN_ID
-              ? 'ring-4 ring-emerald-400'
+              ? 'ring-4 ring-celadon'
               : ''
           }`}
           style={{
@@ -355,9 +356,9 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
             boxShadow: '0 0 42px rgba(245, 130, 32, 0.72)',
           }}
         >
-          <span className="text-3xl sm:text-4xl animate-pulse">🔥</span>
+          <Flame className="w-8 h-8 sm:w-10 sm:h-10 text-ivory animate-pulse" aria-hidden />
           {phase === 'day_voting' && !isTitleScreen && (
-            <span className="mt-0.5 px-2 py-0.5 rounded-full bg-[#1d130c]/90 border border-[#e89c3e] text-[10px] font-black text-[#fde7c3] whitespace-nowrap">
+            <span className="mt-0.5 px-2 py-0.5 rounded-full bg-indigo-950/90 border border-hoe text-[10px] font-black text-ivory whitespace-nowrap">
               {lang === 'vi' ? 'Phiếu trắng' : 'Abstain'}
               {abstainCount > 0 ? ` (${abstainCount})` : ''}
             </span>
@@ -401,25 +402,25 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                   isTitleScreen ? 'cursor-default' : 'cursor-pointer hover:scale-105'
                 } ${
                   !p.isAlive
-                    ? 'bg-[#131f28]/85 border-cyan-500/50 text-cyan-200 opacity-75'
+                    ? 'bg-indigo-950/85 border-celadon/60 text-celadon opacity-75'
                     : isSelected
                     ? phase === 'day_voting'
-                      ? 'bg-[#362312]/95 border-[#f5b82e] ring-2 ring-[#f5b82e]/80 text-[#fef3c7] scale-105'
-                      : 'bg-[#6e1f17]/95 border-[#f5b82e] ring-2 ring-[#f5b82e]/80 text-white scale-105'
+                      ? 'bg-indigo-800 border-hoe ring-2 ring-hoe text-ivory scale-105'
+                      : 'bg-son border-hoe ring-2 ring-hoe text-ivory scale-105'
                     : isMe
-                    ? 'bg-[#1c3245]/95 border-sky-400 text-sky-50'
-                    : 'bg-[#2a1c12]/92 border-[#9c7248] text-[#f6ebd8]'
+                    ? 'bg-indigo-800/95 border-celadon text-ivory'
+                    : 'bg-indigo-900/90 border-indigo-700 text-ivory'
                 }`}
               >
                 <div className="flex items-center justify-center gap-1 text-base leading-none">
-                  <span>{p.isAlive ? p.avatar : '👻'}</span>
-                  {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}>👑</span>}
-                  {isSpeaking && <span className="text-emerald-400 text-xs">🔊</span>}
+                  {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
+                  {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
+                  {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
                 </div>
                 <div className="mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1">
-                  <span className="text-[#f5b82e] font-mono">#{idx + 1}</span>
+                  <span className="text-hoe font-mono">#{idx + 1}</span>
                   <span className="max-w-[60px] sm:max-w-[78px] truncate">{p.name}</span>
-                  {isMe && <span className="hidden sm:inline text-sky-300 text-[10px]">{t.youSuffix}</span>}
+                  {isMe && <span className="hidden sm:inline text-celadon text-[10px]">{t.youSuffix}</span>}
                 </div>
                 {showRole && (
                   <div className="text-[10px] font-mono text-[#fcd34d] font-bold">

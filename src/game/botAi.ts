@@ -628,7 +628,6 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
   const alive = view.players.filter((p) => p.alive);
   const role = ROLES[view.self.roleId];
   const lines: string[] = [];
-  const langName = view.lang === 'vi' ? 'Vietnamese' : view.lang === 'en' ? 'English' : 'Vietnamese and English';
   lines.push(`Round ${view.round}. You are ${view.self.name} (${lbl(view.self.id)}), role: ${role.name.en}. Goal: ${goalFor(view.self.roleId)}`);
   lines.push(`Role ability: ${role.description.en}`);
   lines.push(

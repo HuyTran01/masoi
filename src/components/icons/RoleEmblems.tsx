@@ -9,8 +9,6 @@ interface RoleEmblemProps {
   /** Rendered size in px; a w-/h- class wins over it. */
   size?: number;
   className?: string;
-  /** Ignored: kept so screens written for the old line icons still compile. */
-  strokeWidth?: number;
 }
 
 /** Solid two-colour role mark. Show it only to viewers allowed to know the role. */

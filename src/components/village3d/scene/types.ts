@@ -23,7 +23,6 @@ export interface WerewolfVillage3DProps {
   secondaryTargetId?: string | null;
   cupidLovers?: [string, string] | null;
   votesMap: Record<string, number>;
-  votersByTarget?: Record<string, string[]>;
   votes?: VoteRecord[];
   activeSpeakers: string[];
   revealAllRoles?: boolean;

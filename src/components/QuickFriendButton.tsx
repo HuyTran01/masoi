@@ -58,7 +58,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
             }),
           });
       const data = await res.json().catch(() => null);
-      if (!data?.ok) onNotice(data?.error || (vi ? 'Không thể gửi lời mời kết bạn.' : 'Could not send friend request.'));
+      if (!data?.ok) onNotice((vi && data?.error) || (vi ? 'Không thể gửi lời mời kết bạn.' : 'Could not send friend request.'));
       else if (incoming || data.status === 'accepted') onNotice(vi ? 'Đã trở thành bạn bè!' : 'You are now friends!');
       else onNotice(vi ? 'Đã gửi lời mời kết bạn!' : 'Friend request sent!');
       await onChanged();

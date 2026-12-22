@@ -835,6 +835,15 @@ export function isVoiceMicLockedAtNight(isAlive: boolean, phase: Phase, roleId?:
   return isAlive && phase === 'night' && roleId !== 'werewolf' && roleId !== 'wolf_pup';
 }
 
+/**
+ * A mic switched on belongs to one match in one room: the mic is turned off whenever this key changes.
+ * '' outside a match (pause keeps it); sticky while the match view is briefly missing, e.g. on reconnect.
+ */
+export function micSessionKey(prev: string, shellState: string, roomId: string, matchId?: number): string {
+  if (shellState !== 'playing' && shellState !== 'paused') return '';
+  return matchId === undefined && prev.startsWith(`${roomId}:`) ? prev : `${roomId}:${matchId ?? ''}`;
+}
+
 /** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */
 export function resolveClientVoiceChannel(
   isAlive: boolean,
@@ -847,9 +856,12 @@ export function resolveClientVoiceChannel(
   return 'living';
 }
 
-/** Updates an auto-generated guest prefix (`Người Chơi #N` <-> `Player #N`); leaves custom nicknames untouched. */
+/** Auto-generated guest names, including the longer ones older builds stored. */
+export const AUTO_GUEST_NAME = /^(?:Khách|Guest|Người Chơi|Player)\s+#?(\d+)$/;
+
+/** `Khách N` <-> `Guest N`; leaves custom nicknames untouched. */
 export function localizeAutoGuestName(name: string, nextLang: Language): string {
-  const m = /^(?:Người Chơi|Player)\s+#(\d+)$/.exec((name || '').trim());
+  const m = AUTO_GUEST_NAME.exec((name || '').trim());
   if (!m) return name;
-  return `${nextLang === 'en' ? 'Player' : 'Người Chơi'} #${m[1]}`;
+  return `${nextLang === 'en' ? 'Guest' : 'Khách'} ${m[1]}`;
 }

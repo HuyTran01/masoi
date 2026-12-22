@@ -674,16 +674,6 @@ export function updateAccountById(
   return updateAccountWhere(store, (a) => a.id === id, updater);
 }
 
-export function updateAccountByUsername(
-  store: StateStore,
-  username: string,
-  updater: (current: DatabaseAccountRecord) => DatabaseAccountRecord
-): Promise<DatabaseAccountRecord | null> {
-  const u = username.toLowerCase();
-  if (store.accounts) return store.accounts.updateByUsername(u, updater);
-  return updateAccountWhere(store, (a) => a.username.toLowerCase() === u, updater);
-}
-
 export async function deleteAccountById(store: StateStore, id: string): Promise<boolean> {
   if (store.accounts) return store.accounts.deleteById(id);
   return mutateAccountsLocked(store, async (accounts) => {

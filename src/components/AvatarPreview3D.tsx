@@ -86,7 +86,6 @@ interface AvatarPreview3DProps {
   hat: AgrouHatId;
   cloakColor: number;
   mapBiome?: AgrouMapBiome;
-  playerName?: string;
   lang?: Language;
   /** 0-based seat whose build, hair and face are shown. */
   seat?: number;
@@ -111,7 +110,7 @@ const Fallback2DAvatarPreview: React.FC<{
     >
       <PlayerPortrait seat={seat} avatar={{ hat, cloakColor }} size={160} title="Adventurer Preview" />
       {hatMeta && (
-        <span className="mt-1 px-2.5 py-0.5 rounded-full bg-[#1a110b]/85 border border-[#8e6338]/70 text-xs font-bold text-[#f6d99a]">
+        <span className="mt-1 px-2.5 py-0.5 rounded-full bg-indigo-950/85 border border-hoe/70 text-xs font-bold text-ivory">
           {hatMeta.icon} {hatMeta.label[lang] || hatMeta.label.vi}
         </span>
       )}

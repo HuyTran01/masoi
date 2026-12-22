@@ -2,8 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { ChevronDown, RefreshCw, LogOut, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
-import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
+import { CARD_FRAME, RoleCardFace } from './RoleCardModal';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { sound } from '../utils/sound';
@@ -16,29 +16,7 @@ interface VirtualCardPlayerViewProps {
   lang: Language;
 }
 
-// ponytail: same sentences and card box as RoleCardModal on refresh-ui-cards; import them from there once merged.
-const ROLE_JOB: Record<RoleId, Record<Language, string>> = {
-  villager: { vi: 'Tìm ra Sói rồi bỏ phiếu treo cổ.', en: 'Find the wolves and vote them out.' },
-  werewolf: { vi: 'Mỗi đêm cùng bầy cắn một người.', en: 'Each night the pack bites one player.' },
-  seer: { vi: 'Mỗi đêm soi xem một người có phải Sói.', en: 'Each night check one player for wolf.' },
-  bodyguard: { vi: 'Mỗi đêm che một người khỏi Sói.', en: 'Each night shield one player from wolves.' },
-  witch: { vi: 'Một bình cứu người, một bình độc.', en: 'One potion saves, one poisons.' },
-  hunter: { vi: 'Chết trong đêm thì bắn người đã ghim.', en: 'Die at night and your mark is shot.' },
-  cupid: { vi: 'Đêm đầu ghép hai người thành cặp đôi.', en: 'First night, bind two lovers.' },
-  wolf_pup: { vi: 'Bạn chết thì đêm sau bầy cắn hai người.', en: 'When you die the pack bites twice.' },
-  tanner: { vi: 'Lừa cả làng treo cổ bạn là bạn thắng.', en: 'Get yourself hanged and you win.' },
-  elder: { vi: 'Sói phải cắn hai lần mới hạ được bạn.', en: 'Wolves must bite you twice.' },
-  doppelganger: { vi: 'Đêm đầu chọn một người để thế vai.', en: 'First night, pick whose role to inherit.' },
-  cursed: { vi: 'Bị Sói cắn thì bạn hóa Sói.', en: 'Bitten by wolves, you turn wolf.' },
-  traitor: { vi: 'Che cho bầy Sói. Soi ra vẫn là Dân.', en: 'Cover the wolves. You read as villager.' },
-};
-const CARD_BOX =
-  'relative block shrink-0 aspect-[3/5] h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(16rem,100dvh-9rem)] rounded-[5px] border-4 border-ink overflow-hidden transition-transform duration-200 ease-carve';
-const FACTION = {
-  villager: { vi: 'Phe Dân', en: 'Village', tone: 'text-calm' },
-  werewolf: { vi: 'Phe Sói', en: 'Wolves', tone: 'text-danger' },
-  neutral: { vi: 'Phe riêng', en: 'On your own', tone: 'text-accent' },
-};
+const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(16rem,100dvh-9rem)]`;
 const roleName = (id: RoleId, lang: Language) => (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
 const FIELD = 'w-full min-h-12 bg-bg border-2 border-fg-muted rounded-cut px-3 text-base font-bold text-fg';
 
@@ -679,18 +657,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 className={`${CARD_BOX} ${turning ? '[transform:rotateY(90deg)]' : ''} ${myRoleDef ? 'cursor-pointer' : ''}`}
               >
                 {faceUp && myRoleDef ? (
-                  <span data-phase="day" className="absolute inset-0 flex flex-col bg-surface text-fg">
-                    <RoleArt role={myRoleDef.id} className="block w-full aspect-[300/380] shrink-0" />
-                    <span className="flex-1 min-h-0 flex flex-col justify-center px-2.5 border-t-4 border-ink text-left">
-                      <span className="flex items-baseline justify-between gap-1.5 flex-wrap">
-                        <span data-testid="gm-revealed-role-name" className="font-title text-[1.375rem] leading-[1.15]">
-                          {roleName(myRoleDef.id, lang)}
-                        </span>
-                        <span className={`text-xs font-bold whitespace-nowrap ${FACTION[myRoleDef.faction].tone}`}>{FACTION[myRoleDef.faction][lang]}</span>
-                      </span>
-                      <span className="block mt-0.5 text-[0.875rem] leading-[1.25] text-balance">{ROLE_JOB[myRoleDef.id][lang]}</span>
-                    </span>
-                  </span>
+                  <RoleCardFace roleId={myRoleDef.id} lang={lang} nameTestId="gm-revealed-role-name" />
                 ) : (
                   // Face down: the same markup for every role.
                   <CardBack className="absolute inset-0 w-full h-full" />

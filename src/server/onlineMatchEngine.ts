@@ -295,11 +295,6 @@ export function isInPack(match: Pick<OnlineMatchState, 'round' | 'cursedWolfSinc
   return Boolean(p && isWolfRole(p.roleId) && !((match.cursedWolfSince?.[p.id] ?? 0) >= match.round));
 }
 
-function getSeatNumber(players: Player[], playerId: string): number {
-  const idx = players.findIndex((p) => p.id === playerId);
-  return idx >= 0 ? idx + 1 : 0;
-}
-
 function syncVotesMap(match: OnlineMatchState, ctx: MatchRoomBridge): void {
   for (const key of Object.keys(ctx.votes)) {
     delete ctx.votes[key];

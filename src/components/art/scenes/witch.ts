@@ -1,7 +1,7 @@
 // Witch: a hunched herb woman weighs two gourds, red with a paper stopper (cure) and ink black with a snake (poison).
 import { ROLES } from '../../../game/roles.ts';
 import {
-  CUT, DET, HOE, INK, IVORY, OUT, PAPER, SKIN, SKINLINE, SON,
+  CUT, DET, HOE, INK, IVORY, OUT, PAPER, SKIN, SKINLINE, 
   arm, card, circle, comb, fist, hatch, ink, knife, lens, line, part, shape,
 } from '../kit.ts';
 

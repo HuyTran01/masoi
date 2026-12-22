@@ -73,7 +73,6 @@ const ball = (r: number, [w, h]: readonly [number, number]) => new THREE.SphereG
 
 const THIGH: Profile = [[0, -0.37], [0.072, -0.345], [0.066, -0.3], [0.08, -0.2], [0.092, -0.08], [0.085, 0], [0, 0.02]];
 const SHIN: Profile = [[0, -0.34], [0.055, -0.33], [0.048, -0.3], [0.058, -0.22], [0.072, -0.1], [0.066, -0.01], [0, 0.01]];
-const UPPER_ARM: Profile = [[0, -0.3], [0.056, -0.28], [0.05, -0.25], [0.062, -0.18], [0.078, -0.06], [0.07, 0.02], [0, 0.05]];
 
 /** Sleeves need fewer points than legs: they are always bent at the elbow join. */
 /** Sleeve starts under the wooden shoulder ball. */
@@ -242,7 +241,6 @@ export function buildPuppetGeometry(style: PuppetStyle, level: PuppetLevel): Pup
   const trousers = mixHex(cloak, INK, 0.6);
   const skin = SKINS[style.skin];
   const paint = (g: THREE.BufferGeometry, color: string, o?: Placement) => part(g, color, CELL_PAINT, o);
-  const wood = (g: THREE.BufferGeometry, o?: Placement) => part(g, skin, CELL_WOOD, o);
   const ring = (r: number, o: Placement, color = INK) => paint(cyl(r, r, 0.022, s.limb, true), color, o);
 
   const [hemR, hemY] = build.torso[1];

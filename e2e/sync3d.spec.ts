@@ -70,7 +70,8 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
         p.evaluate(() => [...document.querySelectorAll('[data-testid]')].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getAttribute('data-testid')).join(','));
       console.log('HOST TESTIDS:', (await ids(host)).slice(0, 900));
     }
-    test.skip(!(await isDay(guest)), 'could not reach day (guest may have died at night); rerun');
+    test.skip(!(await isDay(guest)), 'could not reach day; rerun');
+    test.skip((await guest.locator('[data-ghost]').count()) > 0, 'the guest (who walks and throws) died on night 1; rerun');
 
     // Dismiss any late dawn modal so keyboard reaches the 3D canvas (never press blind Escape, which opens Pause).
     for (const p of [host, guest]) {
@@ -124,11 +125,10 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     expect(dpadMoved, `host saw mobile D-pad move ${dpadMoved.toFixed(1)}px`).toBeGreaterThan(6);
     await guest.setViewportSize({ width: 1280, height: 800 });
 
-    // 2) Prop: guest arms a tomato and throws it at the host; host must see a reaction badge.
+    // 2) Prop: guest arms a tomato and throws it at a living bot (the host may be dead); host must see a reaction badge.
     await guest.getByTestId('toggle-props-popover-btn').click();
     await guest.getByTestId('prop-btn-tomato').click();
-    const hostId = await host.evaluate(() => sessionStorage.getItem('werewolf_client_uid'));
-    await guest.getByTestId(`dock-player-${hostId}`).click();
+    await guest.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first().click();
     await expect(host.getByTestId('character-prop-reaction').first()).toBeVisible({ timeout: 8_000 });
   } finally {
     await hostCtx.close();

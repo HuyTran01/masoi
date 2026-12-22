@@ -12,7 +12,7 @@ import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 import { addMatchHistory } from '../utils/storage';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMDeckMode, GMPlayerSeat, GMRoleSource } from '../server/gmRooms';
-import { RoleRevealRoster } from './RoleRevealRoster';
+import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 import { GmSetup } from './gm/GmSetup';
@@ -31,8 +31,6 @@ interface GMAssistantViewProps {
   /** Rules, sound, language: the shell's controls, shown inside this screen's menu. */
   shellTools?: React.ReactNode;
   onExit?: () => void;
-  /** Still passed by menu/MenuDrawerBody; unused. */
-  onOpenVirtualCards?: (roomId: string) => void;
 }
 
 const DEFAULT_PLAYERS: string[] = [
@@ -836,7 +834,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   ) => {
     setGameResult({ ...winCheck, mvp: mvpLabel });
     sound.playGavel(); // the moderator is a spectator
-    confetti({ particleCount: 95, spread: 75 });
+    confetti(VICTORY_CONFETTI);
   };
 
   const handleResolveNight = () => {
@@ -1104,9 +1102,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             {vi && <p className="text-fg-muted">{gameResult?.reason}</p>}
             {lynchCascadeBanner && <p className="font-bold">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
-            <div data-phase="night" className="ui-panel p-3 [&_.grid]:max-h-none">
-              <RoleRevealRoster players={players} lang={lang} />
-            </div>
+            <RoleRevealRoster players={players} lang={lang} scroll={false} />
           </div>
         </Screen>
       ) : lynchCascadeBanner ? (

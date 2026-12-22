@@ -10,6 +10,7 @@ import { X } from 'lucide-react';
 import { ChatPanel, ChatTabs } from './hud/ChatPanel';
 import { Sheet } from './ui/Sheet';
 import { MenuDrawerBody } from './menu/MenuDrawerBody';
+import { MENU_TEXT } from '../utils/i18nMenu';
 
 export interface ChatDrawerModalProps {
   activeDrawer: DrawerTool;
@@ -38,7 +39,6 @@ export interface ChatDrawerModalProps {
   setChatTab: Dispatch<SetStateAction<"ghost" | "main" | "wolf">>;
   setLobbyResetKey: Dispatch<SetStateAction<number>>;
   setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
-  setVirtualCardRoomId: Dispatch<SetStateAction<string>>;
   t: UITranslationSchema;
   villageSize: number;
   virtualCardRoomId: string;
@@ -71,13 +71,35 @@ export function ChatDrawerModal({
   setChatTab,
   setLobbyResetKey,
   setShellState,
-  setVirtualCardRoomId,
   t,
   villageSize,
   virtualCardRoomId,
 }: ChatDrawerModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
-  useFocusTrap(activeDrawer !== 'none' && activeDrawer !== 'chat', dialogRef);
+  // The menu screens use the shared Sheet too (its own focus trap and Escape).
+  const sheetTitle =
+    activeDrawer === 'leaderboard' || activeDrawer === 'history' || activeDrawer === 'encyclopedia'
+      ? MENU_TEXT[lang][activeDrawer === 'encyclopedia' ? 'rules' : activeDrawer]
+      : null;
+  useFocusTrap(activeDrawer !== 'none' && activeDrawer !== 'chat' && !sheetTitle, dialogRef);
+  const body = (
+    <MenuDrawerBody
+      activeDrawer={activeDrawer}
+      currentUser={currentUser}
+      gmDeckMode={gmDeckMode}
+      lang={lang}
+      roomId={roomId}
+      villageSize={villageSize}
+      virtualCardRoomId={virtualCardRoomId}
+    />
+  );
+  if (sheetTitle) {
+    return (
+      <Sheet title={sheetTitle} closeLabel={MENU_TEXT[lang].close} onClose={() => setActiveDrawer('none')} data-testid="menu-sheet">
+        <div className="max-sm:min-h-[70dvh]">{body}</div>
+      </Sheet>
+    );
+  }
   if (activeDrawer === 'chat') {
     // In the match the village stays visible and clickable beside the chat; over the result screen it is a dialog.
     return (
@@ -147,15 +169,14 @@ export function ChatDrawerModal({
               setActiveDrawer('none');
             }
           }}
-          className="fixed inset-0 z-[55] flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
-          style={{ backgroundColor: 'rgba(12, 8, 5, 0.84)' }}
+          className="bg-bg/[.84] fixed inset-0 z-[55] flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 scroll-pb-14 agrou-wood-panel rounded-2xl px-3.5 pt-0 sm:px-5 pb-3.5 sm:pb-5 overflow-y-auto shadow-2xl`}
+            className={`relative w-full max-w-5xl max-h-[88dvh] [@media(max-height:500px)]:max-h-[97dvh] scroll-pt-16 scroll-pb-14 ui-panel px-3.5 pt-0 sm:px-5 pb-3.5 sm:pb-5 overflow-y-auto shadow-2xl`}
           >
-            <div className="sticky top-0 z-20 bg-[#231810] -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 [@media(max-height:320px)]:!pt-1.5 flex items-center justify-between border-b border-wood-border pb-3 [@media(max-height:320px)]:!pb-1 mb-4 [@media(max-height:320px)]:!mb-1 gap-2">
-              <span className="text-xs [@media(max-height:320px)]:!text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold line-clamp-2 [@media(max-height:320px)]:!line-clamp-1 break-words">
+            <div className="sticky top-0 z-20 bg-surface -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 pt-3.5 sm:pt-5 [@media(max-height:320px)]:!pt-1.5 flex items-center justify-between border-b border-edge pb-3 [@media(max-height:320px)]:!pb-1 mb-4 [@media(max-height:320px)]:!mb-1 gap-2">
+              <span className="text-xs [@media(max-height:320px)]:!text-[10px] font-mono uppercase tracking-widest text-accent font-bold line-clamp-2 [@media(max-height:320px)]:!line-clamp-1 break-words">
                 {activeDrawer === 'gm'
                   ? t.drawerGMTitle
                   : activeDrawer === 'cards'
@@ -178,7 +199,7 @@ export function ChatDrawerModal({
                   }
                 }}
                 aria-label={gameMode === 'gm' && (activeDrawer === 'gm' || activeDrawer === 'cards') ? t.backToTitleEsc : t.closeEsc}
-                className="px-3 py-1 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!min-h-0 rounded-lg bg-wood-800 hover:bg-wood-700 text-xs font-bold text-parchment-100 flex items-center gap-1 cursor-pointer shrink-0"
+                className="px-3 py-1 [@media(max-height:320px)]:!px-2 [@media(max-height:320px)]:!py-0.5 [@media(max-height:320px)]:!min-h-0 rounded-lg ui-plaque text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
                 <span className="[@media(max-height:320px)]:!hidden">
@@ -189,18 +210,7 @@ export function ChatDrawerModal({
               </button>
             </div>
 
-            <MenuDrawerBody
-              activeDrawer={activeDrawer}
-              currentUser={currentUser}
-              gmDeckMode={gmDeckMode}
-              lang={lang}
-              roomId={roomId}
-              setActiveDrawer={setActiveDrawer}
-              setShellState={setShellState}
-              setVirtualCardRoomId={setVirtualCardRoomId}
-              villageSize={villageSize}
-              virtualCardRoomId={virtualCardRoomId}
-            />
+            {body}
           </div>
         </div>
   );

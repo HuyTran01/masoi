@@ -12,6 +12,7 @@ import {
   formatNotebookShareSummary,
   getBotCosmetics,
   isVoiceMicLockedAtNight,
+  micSessionKey,
   localizeAutoGuestName,
   resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
@@ -208,9 +209,23 @@ test('Voice mic is locked for living non-wolf players at night, open for wolves,
   assert.equal(isVoiceMicLockedAtNight(true, 'day_voting'), false);
 });
 
+test('Mic choice does not survive leaving the match, another room or a rematch; pause and reconnect keep it', () => {
+  const a = micSessionKey('', 'playing', 'ONL-1', 1);
+  assert.equal(micSessionKey(a, 'paused', 'ONL-1', 1), a);
+  assert.equal(micSessionKey(a, 'playing', 'ONL-1', undefined), a);
+  assert.notEqual(micSessionKey(a, 'playing', 'ONL-1', 2), a);
+  assert.notEqual(micSessionKey(a, 'playing', 'ONL-2', 1), a);
+  assert.notEqual(micSessionKey(a, 'playing', 'ONL-2', undefined), a);
+  assert.equal(micSessionKey(a, 'title', 'ONL-1', 1), '');
+  assert.equal(micSessionKey(a, 'gameover', 'ONL-1', 1), '');
+});
+
 test('localizeAutoGuestName flips auto guest prefix across vi/en and preserves custom names', () => {
-  assert.equal(localizeAutoGuestName('Người Chơi #662', 'en'), 'Player #662');
-  assert.equal(localizeAutoGuestName('Player #662', 'vi'), 'Người Chơi #662');
+  assert.equal(localizeAutoGuestName('Khách 662', 'en'), 'Guest 662');
+  assert.equal(localizeAutoGuestName('Guest 662', 'vi'), 'Khách 662');
+  // names stored by older builds
+  assert.equal(localizeAutoGuestName('Người Chơi #662', 'vi'), 'Khách 662');
+  assert.equal(localizeAutoGuestName('Player #662', 'en'), 'Guest 662');
   assert.equal(localizeAutoGuestName('Sói Già', 'en'), 'Sói Già');
 });
 

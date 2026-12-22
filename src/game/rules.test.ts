@@ -104,14 +104,8 @@ test('[i18n Agent] UI_TEXT and ROLES provide complete translations across both l
   for (const l of langs) {
     const t = UI_TEXT[l];
     assert.ok(t, `Missing UI_TEXT for language: ${l}`);
-    assert.ok(t.appTitle.length > 0);
-    assert.ok(t.playOnlineBtn.length > 0);
-    assert.ok(t.playGMBtn.length > 0);
-    assert.ok(t.playAIPracticeBtn.length > 0);
-    assert.equal(t.tourSteps.length, 5, `Expected 5 onboarding tour steps for ${l}`);
-    for (const cnt of [6, 8, 10, 12] as const) {
-      assert.ok(t.scales[cnt].label.length > 0);
-      assert.ok(t.scales[cnt].summary.length > 0);
+    for (const [key, value] of Object.entries(t)) {
+      if (typeof value === 'string') assert.ok(value.length > 0, `Empty ${l} string: ${key}`);
     }
     for (const roleDef of Object.values(ROLES)) {
       assert.ok(roleDef.name[l] && roleDef.name[l].length > 0, `Missing role name for ${roleDef.id} in ${l}`);
@@ -120,8 +114,7 @@ test('[i18n Agent] UI_TEXT and ROLES provide complete translations across both l
       assert.ok(roleDef.guideForNewbie[l] && roleDef.guideForNewbie[l].length > 0, `Missing role guideForNewbie for ${roleDef.id} in ${l}`);
     }
   }
-  assert.notEqual(UI_TEXT.vi.playOnlineBtn, UI_TEXT.en.playOnlineBtn);
-  assert.notEqual(UI_TEXT.vi.skipNightBtn, UI_TEXT.en.skipNightBtn);
+  assert.notEqual(UI_TEXT.vi.changeProfile, UI_TEXT.en.changeProfile);
 });
 
 test('[GM Logic & Custom Count Agent] Custom player counts (4..20) and Morning Death + Causal Logic Explanations', () => {

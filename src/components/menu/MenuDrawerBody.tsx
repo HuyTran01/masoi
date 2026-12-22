@@ -1,4 +1,3 @@
-import type { Dispatch, SetStateAction } from 'react';
 import type { GMDeckMode } from '../../server/gmRooms';
 import type { DrawerTool, Language } from '../../types/game';
 import { GMAssistantView } from '../GMAssistantView';
@@ -14,9 +13,6 @@ interface MenuDrawerBodyProps {
   gmDeckMode: GMDeckMode;
   lang: Language;
   roomId: string;
-  setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
-  setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
-  setVirtualCardRoomId: Dispatch<SetStateAction<string>>;
   villageSize: number;
   virtualCardRoomId: string;
 }
@@ -27,9 +23,6 @@ export function MenuDrawerBody({
   gmDeckMode,
   lang,
   roomId,
-  setActiveDrawer,
-  setShellState,
-  setVirtualCardRoomId,
   villageSize,
   virtualCardRoomId,
 }: MenuDrawerBodyProps) {
@@ -42,16 +35,6 @@ export function MenuDrawerBody({
           initialRoomId={virtualCardRoomId || (roomId.startsWith('GM-') ? roomId : undefined)}
           initialPlayerCount={villageSize}
           initialDeckMode={gmDeckMode}
-          onOpenVirtualCards={(code) => {
-            setVirtualCardRoomId(code);
-            setActiveDrawer('none');
-            setShellState('gm_player');
-            try {
-              window.history.replaceState(null, '', `?gm=${encodeURIComponent(code)}`);
-            } catch {
-              // ignore
-            }
-          }}
         />
       )}
 
