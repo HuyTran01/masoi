@@ -5888,8 +5888,8 @@ export default function App() {
     setShellState('paused');
   }, []);
 
+  // Silent on purpose: only the wolves' and the victim's screens have a film, so any sound here names them.
   const handleDismissNightDeathCinematic = useCallback(() => {
-    sound.playCardFlip();
     setNightDeathCinematic(null);
     if (pendingDawnAfterDeath) {
       const nextDawn = pendingDawnAfterDeath;

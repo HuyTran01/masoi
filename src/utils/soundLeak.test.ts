@@ -1,6 +1,9 @@
 // Night audio must not identify a seat: same calls give the same graph, personal actions are silent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { createThrownProps } from '../components/village3d/effects/thrownProps.ts';
 import { ROLE_CALLOUT_LINES, sound } from './sound.ts';
 import type { RoleId } from '../types/game.ts';
 
@@ -147,4 +150,37 @@ test('dawn with a death leaves room for the ambient bed', () => {
     assert.ok(oscLife.length >= 20, 'gong, drum, bell and woodblock all played');
     assert.ok(peak <= 24 - 5 - 6, `peak ${peak}`);
   });
+});
+
+// The bite film plays on the wolves' (and the victim's) screens only, with the night flag already off.
+test('closing the death film makes no sound, by itself or by a press', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const start = app.indexOf('const handleDismissNightDeathCinematic');
+  const body = app.slice(start, app.indexOf('[pendingDawnAfterDeath]);', start));
+  assert.ok(start > 0 && body.includes('setNightDeathCinematic(null)'));
+  assert.doesNotMatch(body, /sound\./);
+});
+
+test('a prop thrown while the film plays sounds there like on every other screen', (t) => {
+  const heard: string[] = [];
+  for (const name of ['playThrowWhoosh', 'playPropSplat', 'playPropVictimReaction'] as const) t.mock.method(sound, name, () => void heard.push(name));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const props = createThrownProps(new THREE.Scene(), new THREE.PerspectiveCamera(), [], { current: new Set<string>() });
+  const frame = (id: string, extra: { verdictIds?: string[]; film?: object }) =>
+    props.update({
+      st: { phase: 'day_discussion', verdictIds: extra.verdictIds ?? null, thrownProps: [{ id, fromId: 'a', toId: 'b', propType: 'tomato' }] },
+      activeDeathCinematic: extra.film ?? null,
+      activePlayers: [],
+      simDt: 0.016,
+      elapsedTotal: 1,
+    } as any);
+  frame('p1', { film: {} });
+  t.mock.timers.tick(1000);
+  assert.deepEqual(heard, ['playThrowWhoosh', 'playPropSplat', 'playPropVictimReaction']);
+  // The hanging plays on every screen alike: still quiet there.
+  heard.length = 0;
+  frame('p2', { verdictIds: ['b'] });
+  t.mock.timers.tick(1000);
+  assert.deepEqual(heard, []);
+  props.dispose();
 });

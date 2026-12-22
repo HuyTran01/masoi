@@ -318,7 +318,18 @@ export function createThrownProps(
     for (const propEv of st.thrownProps) {
       if (!processedPropsRef.current.has(propEv.id)) {
         processedPropsRef.current.add(propEv.id);
-        if (staged) continue;
+        if (staged) {
+          // The bite film covers some screens only: unseen there, but it must sound like every other screen.
+          // ponytail: no 3D panning and one flight time for all; good enough under a film.
+          if (!st.verdictIds) {
+            sound.playThrowWhoosh(propEv.propType);
+            setTimeout(() => {
+              sound.playPropSplat(propEv.propType);
+              sound.playPropVictimReaction(propEv.propType);
+            }, 450);
+          }
+          continue;
+        }
         const fromIdx = activePlayers.findIndex((p) => p.id === propEv.fromId);
         const toIdx = activePlayers.findIndex((p) => p.id === propEv.toId);
         if (fromIdx !== -1 && toIdx !== -1 && seats[fromIdx] && seats[toIdx]) {
