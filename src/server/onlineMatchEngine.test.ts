@@ -2023,6 +2023,35 @@ test('[Rare 5] Tanner wins alone when lynched; a Tanner killed by wolves does no
   assert.notEqual(b.getMatchState('RARE-05B')!.gameResult?.winner, 'tanner');
 });
 
+test('[Rare 5b] With two Tanners only the hanged one wins: score, result view and ELO', () => {
+  const t0 = 1_702_450_000_000;
+  const roles = { w: 'werewolf', t: 'tanner', d: 'doppelganger', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' };
+  // The Tanner is bitten, the Doppelganger takes the role and is hanged.
+  const a = rareRoom('RARE-05C', roles, t0);
+  rareNight(a, 'RARE-05C', {
+    doppelganger: [['d', { actionType: 'doppelganger_pick', targetId: 't' }]],
+    werewolf: [['w', { actionType: 'wolf_bite', targetId: 't' }]],
+  });
+  rareDay(a, 'RARE-05C', 'd');
+  const m = a.getMatchState('RARE-05C')!;
+  assert.equal(m.gameResult?.winner, 'tanner');
+  assert.equal(m.wonByPlayer!['d'], true);
+  assert.equal(m.wonByPlayer!['t'], false, 'a Tanner killed at night did not win');
+  assert.ok(m.eloDeltasByPlayer!['t'] <= 0);
+  const seen = a.getMatchViewForUser('RARE-05C', 'v1', t0)!.players;
+  assert.deepEqual(seen.filter((p) => p.lynched).map((p) => p.id), ['d'], 'everyone saw who was hanged');
+
+  // The Tanner is hanged and the Doppelganger turns into a Tanner that same moment.
+  const b = rareRoom('RARE-05D', roles, t0);
+  rareNight(b, 'RARE-05D', {
+    doppelganger: [['d', { actionType: 'doppelganger_pick', targetId: 't' }]],
+    werewolf: [['w', { actionType: 'wolf_bite', targetId: 'v1' }]],
+  });
+  rareDay(b, 'RARE-05D', 't');
+  assert.equal(b.getMatchState('RARE-05D')!.wonByPlayer!['t'], true);
+  assert.equal(b.getMatchState('RARE-05D')!.wonByPlayer!['d'], false);
+});
+
 test('[Rare 6] Traitor cannot bite, and is not shown the wolves', () => {
   const t0 = 1_702_500_000_000;
   const mgr = rareRoom('RARE-06', { w: 'werewolf', tr: 'traitor', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager' }, t0);

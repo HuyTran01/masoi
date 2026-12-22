@@ -49,7 +49,9 @@ test('the stage keeps the winners and clears ghosts and losers in front of them'
 
 test('a hanged Tanner: empty stool and tombstone seen from outside, village kept behind', () => {
   const players = [
-    { id: 't', roleId: 'tanner', isAlive: false },
+    { id: 't', roleId: 'tanner', isAlive: false, lynched: true },
+    // A Tanner killed earlier gets no tombstone scene.
+    { id: 'bitten', roleId: 'tanner', isAlive: false },
     { id: 'v', roleId: 'villager', isAlive: true },
   ] as any;
   assert.deepEqual(resultFocus(players, 'tanner'), { seats: [0], fallen: true });

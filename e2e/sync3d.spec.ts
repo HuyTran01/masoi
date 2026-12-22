@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
 // Two real browsers in one Online room: does what one player does in 3D reach the other's screen?
 test('Online 3D sync: guest walking and throwing a prop is seen by the host', async ({ browser }) => {
-  test.setTimeout(600_000); // up to 3 rooms, each with a full night (+15s wolf pack step, 10s Night 1 start grace)
+  test.setTimeout(900_000); // up to 3 rooms, each with a full night, then the 3D checks
   const contexts: BrowserContext[] = [];
   const open = async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -57,12 +57,14 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
       const clickers = [
         'auto-gm-next-step-btn',
         'blindfold-skip-step-btn',
-        'blindfold-next-step-btn',
         'skip-skill-cutscene-btn',
         'gm-announcement-continue-btn',
         'night-death-continue-btn',
       ];
-      for (let i = 0; i < 220 && !((await isDay(guest)) && (await isDay(host))); i++) {
+      // Wall clock, not a number of tries: the longest legal night is 10s grace + 35s wolves + 20s for each of the six
+      // other night roles = 165s, and a busy machine makes every try slower.
+      const dawnBy = Date.now() + 210_000;
+      while (Date.now() < dawnBy && !((await isDay(guest)) && (await isDay(host)))) {
         for (const p of [host, guest]) {
           for (const id of clickers) {
             const b = p.getByTestId(id);

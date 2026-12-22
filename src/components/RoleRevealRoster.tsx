@@ -15,6 +15,7 @@ interface RoleRevealRosterEntry {
   isAlive: boolean;
   isHuman?: boolean;
   loverId?: string;
+  lynched?: boolean;
 }
 
 interface RoleRevealRosterProps {
@@ -61,7 +62,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           .sort((a, b) => Number(ROLES[b.player.roleId].faction === 'werewolf') - Number(ROLES[a.player.roleId].faction === 'werewolf') || a.idx - b.idx)
           .map(({ player, idx }) => {
           const role = ROLES[player.roleId];
-          const won = hasWinner && didPlayerWin({ roleId: player.roleId, isAlive: player.isAlive, loverId: player.loverId }, winner);
+          const won = hasWinner && didPlayerWin(player, winner);
           const isMe = meId ? player.id === meId : Boolean(player.isHuman);
           const roleName = role.name[lang] || role.name.vi;
           const isWolfSide = role.faction === 'werewolf';

@@ -693,10 +693,7 @@ export function computeSmartBotNightAction(
     if (botDoppel && !currentActions.doppelgangerTargetId) {
       const candidates = alivePlayers.filter((p) => p.id !== botDoppel.id);
       if (candidates.length > 0) {
-        const scored = candidates.map((p) => ({
-          item: p,
-          score: (p.isMayor ? 20 : 0) + (p.id === options.humanPlayerId ? 10 : 0),
-        }));
+        const scored = candidates.map((p) => ({ item: p, score: p.isMayor ? 20 : 0 }));
         const pick = pickWeightedTop(scored, rng, 25);
         if (pick) return { doppelgangerTargetId: pick.id };
       }

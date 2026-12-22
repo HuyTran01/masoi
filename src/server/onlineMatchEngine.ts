@@ -2080,6 +2080,7 @@ export function buildPlayerMatchView(
       avatar: p.avatar,
       roleId: revealRole ? p.roleId : 'villager',
       isAlive: p.isAlive,
+      lynched: p.lynched,
       isHost: p.isHost,
       isBot: p.isBot,
       isSpeaking: p.isSpeaking,
