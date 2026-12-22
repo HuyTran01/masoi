@@ -149,7 +149,7 @@ export const arm = (shoulder: Pt, elbow: Pt, wrist: Pt, style: ArmStyle) => {
   const along = (t: number): Pt => [inner[0] + (outer[0] - inner[0]) * t, inner[1] + (outer[1] - inner[1]) * t];
   const sleeve =
     part(d, style.col, OUT) +
-    ink(knife(along(-0.05), along(0.3), along(0.68), 2.6)) +
+    ink(knife(along(-0.02), along(0.22), along(0.46), 1.8)) +
     hatch(
       [
         [...up.at(0.3, w0 * 0.45), up.len * 0.5, up.deg],
@@ -239,7 +239,7 @@ export const cheeks = (x = 27, y = 17, col = '#d9604a') => circle(-x, y, 7, col)
 const DIEP = fill(
   Array.from({ length: 90 }, (_, i) => `M${18 + ((i * 101 + 7) % 262)} ${18 + ((i * 157 + 23) % 340)}l${1 + (i % 3)}-1 1 ${1 + (i % 2)}-2 1z`).join(''),
   IVORY,
-  ' opacity=".45"',
+  ' opacity=".32"',
 );
 /** Hand-cut colour block, and the ink line it was meant to sit in (printed a hair apart). */
 const BLOCK = 'M17 19C80 15 190 20 283 16C281 100 286 260 282 363C200 366 90 361 18 365C20 280 14 110 17 19Z';
