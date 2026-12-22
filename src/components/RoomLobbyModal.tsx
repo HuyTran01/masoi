@@ -1662,7 +1662,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   setJoinCodeInput(e.target.value.toUpperCase());
                   setJoinError('');
                 }}
-                onKeyDown={(e) => e.key === 'Enter' && handleJoinRoomSubmit()}
+                onKeyDown={(e) => e.key === 'Enter' && !isJoining && handleJoinRoomSubmit()}
                 placeholder={modeTab === 'online' ? 'ONL-4829' : 'GM-7391'}
                 className="w-full bg-wood-950 border-2 border-wood-border focus:border-amber-400 rounded-xl px-4 py-3 text-base font-mono font-extrabold text-parchment-100 uppercase tracking-widest focus:outline-none"
               />

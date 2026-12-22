@@ -123,9 +123,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     return h;
   }, [authToken]);
 
+  const searchSeqRef = useRef(0);
   const runSearch = useCallback(
     async (q: string) => {
       if (!currentUser.id) return;
+      const seq = ++searchSeqRef.current;
       setIsSearching(true);
       try {
         const qs = new URLSearchParams({
@@ -135,6 +137,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         });
         const res = await fetch(`/api/social/search?${qs.toString()}`, { headers: authHeaders });
         const data = await res.json();
+        if (seq !== searchSeqRef.current) return; // a newer keyword is on its way
         if (data?.ok && Array.isArray(data.players)) {
           setSearchResults(data.players);
         }

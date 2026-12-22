@@ -684,10 +684,10 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
           return {
-            nightActionSec: Math.max(5, Math.min(120, Number(parsed.nightActionSec) || 20)),
+            nightActionSec: Math.max(5, Math.min(180, Number(parsed.nightActionSec) || 20)),
             botStepSec: Math.max(2, Math.min(20, Number(parsed.botStepSec) || 4)),
-            dayDiscussSec: Math.max(10, Math.min(300, Number(parsed.dayDiscussSec) || 35)),
-            dayVoteSec: Math.max(10, Math.min(180, Number(parsed.dayVoteSec) || 25)),
+            dayDiscussSec: Math.max(10, Math.min(600, Number(parsed.dayDiscussSec) || 35)),
+            dayVoteSec: Math.max(10, Math.min(300, Number(parsed.dayVoteSec) || 25)),
           };
         }
       }
@@ -995,6 +995,7 @@ export default function App() {
       window.clearTimeout(id);
     }
     botChatTimeoutsRef.current = [];
+    pendingHumanReplyRef.current = 0; // cancelled replies never run, so "Chot" must not wait for them
   }, []);
 
   // LLM bots (Solo): latest values for async callbacks, plus per-step/round bookkeeping.
@@ -1328,7 +1329,8 @@ export default function App() {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (res) => {
-        if (cancelled) return;
+        // Signed out (or switched account) while this was in flight: the answer is about an old session.
+        if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
         if (res.status === 401 || res.status === 404) {
           setAuthToken(null);
           try {
@@ -3142,7 +3144,7 @@ export default function App() {
       let gameOverAlreadyShown = false;
       try {
         gameOverAlreadyShown =
-          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}`) === '1';
+          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`) === '1';
       } catch {
         // ignore
       }
@@ -3242,7 +3244,7 @@ export default function App() {
       ) {
         lastSeenGameOverMatchIdRef.current = view.matchId;
         // once per matchId+room, persisted so a reload on game-over cannot re-apply ELO/history
-        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}`;
+        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`;
         let alreadyApplied = false;
         try {
           alreadyApplied = localStorage.getItem(appliedKey) === '1';
@@ -3290,7 +3292,7 @@ export default function App() {
         if (!alreadyApplied) addMatchHistory({
           id: `match_onl_${view.matchId}_${Date.now()}`,
           roomId: activeOnlineRoomCodeRef.current || roomId,
-          date: new Date().toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
+          date: new Date().toISOString(),
           winner: view.gameResult.winner as any,
           rounds: view.gameResult.rounds,
           playersCount: syncedPlayers.length,
@@ -3730,7 +3732,7 @@ export default function App() {
       addMatchHistory({
         id: 'match_' + Date.now(),
         roomId,
-        date: new Date().toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'),
+        date: new Date().toISOString(),
         winner: winner as any,
         rounds: currentRound,
         playersCount: finalPlayers.length,
@@ -5638,6 +5640,8 @@ export default function App() {
     ) {
       return;
     }
+    // The match is already decided: nothing to resume after a reload.
+    if (pendingSoloFinish) return clearSavedAIMatchSnapshot();
     const save = () => {
     try {
       const snap: SavedAIMatchSnapshot = {
@@ -5694,6 +5698,7 @@ export default function App() {
     gameMode,
     showOnboardingTour,
     pendingNightTransition,
+    pendingSoloFinish,
     players,
     phase,
     round,

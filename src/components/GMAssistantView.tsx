@@ -585,7 +585,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       addMatchHistory({
         id: 'match_' + Date.now(),
         roomId,
-        date: new Date().toLocaleString(),
+        date: new Date().toISOString(),
         winner: (gameResult.winner as 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw') || 'villagers',
         rounds: roundNumber,
         playersCount: players.length,
