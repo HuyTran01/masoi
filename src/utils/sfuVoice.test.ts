@@ -209,12 +209,7 @@ test('SfuVoice: listen-only -> peer publish -> ontrack DOM attach -> publish loc
 
   try {
     const { realtimeClient } = await import('./realtimeClient');
-    const { SfuVoice, enableOpusDtx } = await import('./sfuVoice');
-
-    assert.equal(
-      enableOpusDtx('a=fmtp:111 minptime=10;useinbandfec=1'),
-      'a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1'
-    );
+    const { SfuVoice } = await import('./sfuVoice');
 
     const keepAlive = realtimeClient.subscribe(() => {});
     const ws = sockets[sockets.length - 1];

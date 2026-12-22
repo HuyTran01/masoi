@@ -19,6 +19,9 @@ export function filterWolfChat<T extends { isWolf?: boolean }>(msgs: T[], viewer
 
 /** First living non-wolf whose name the text mentions (a teammate proposing a victim), else null. */
 export function namedPrey(text: string, players: Player[]): Player | null {
+  // "đừng cắn X" / "don't bite X" names who to spare.
+  // ponytail: only verb-negations up to the next punctuation; full intent parsing is the LLM's job.
+  text = text.replace(/(đừng|chớ|không(\s+nên)?|don'?t|do not|never)\s+(cắn|giết|bite|kill)\s+[^,.;!?]*/gi, '');
   return players.find((p) => p.isAlive && !isPackRole(p.roleId) && p.name && mentionsPlayer(text, p.name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').trim())) ?? null;
 }
 

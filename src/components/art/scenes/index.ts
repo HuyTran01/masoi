@@ -1,19 +1,26 @@
 // All 13 faces live in one bundle: loading art per role would reveal the role.
-import { ROLES } from '../../../game/roles.ts';
 import type { RoleId } from '../../../types/game.ts';
-import { emblemMarkup } from '../emblems.ts';
-import { card } from '../kit.ts';
+import { bodyguard } from './bodyguard.ts';
+import { cupid } from './cupid.ts';
+import { cursed } from './cursed.ts';
+import { doppelganger } from './doppelganger.ts';
+import { elder } from './elder.ts';
+import { hunter } from './hunter.ts';
 import { seer } from './seer.ts';
+import { tanner } from './tanner.ts';
+import { traitor } from './traitor.ts';
+import { villager } from './villager.ts';
+import { werewolf } from './werewolf.ts';
+import { witch } from './witch.ts';
+import { wolf_pup } from './wolf_pup.ts';
 
-// ponytail: placeholder scene (big emblem) until every final print exists.
-const placeholder = (role: RoleId) => () =>
-  card(ROLES[role].color, '', `<svg x="50" y="90" width="200" height="200" viewBox="0 0 40 40">${emblemMarkup(role)}</svg>`);
-
-const SCENES: Partial<Record<RoleId, () => string>> = { seer };
+const SCENES: Record<RoleId, () => string> = {
+  villager, werewolf, seer, bodyguard, witch, hunter, cupid, wolf_pup, tanner, doppelganger, elder, cursed, traitor,
+};
 
 const cache: Partial<Record<RoleId, string>> = {};
 
 export const roleArtMarkup = (role: RoleId): string => {
-  const id = ROLES[role] ? role : 'villager';
-  return (cache[id] ??= (SCENES[id] ?? placeholder(id))());
+  const id = SCENES[role] ? role : 'villager';
+  return (cache[id] ??= SCENES[id]());
 };

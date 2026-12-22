@@ -529,7 +529,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   setRoomIdInput(e.target.value.toUpperCase());
                   setErrorMsg('');
                 }}
-                onKeyDown={(e) => e.key === 'Enter' && joinRoom(roomIdInput)}
+                onKeyDown={(e) => e.key === 'Enter' && !isLoading && joinRoom(roomIdInput)}
                 placeholder="GM-4821"
                 className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl px-4 py-2.5 text-base font-mono font-bold text-parchment-100 uppercase tracking-widest focus:outline-none"
               />

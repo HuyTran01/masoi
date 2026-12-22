@@ -16,6 +16,7 @@ import { deleteUserSocialData, isValidSocialUserId, type PresenceTracker } from 
 import type { StateStore } from './stateStore.ts';
 import type { verifyGoogleIdToken } from './googleAuth.ts';
 import { sanitizeBotAiView } from '../game/botAi.ts';
+import { parseClientJson } from './names.ts';
 import {
   applyAiSettingsPatch,
   type AiService,
@@ -49,6 +50,7 @@ const FIELD_ERRORS: Record<string, string> = {
   baseUrl: 'URL không hợp lệ (cần https://… hoặc http://localhost).',
   model: 'Thiếu tên model.',
   provider: 'Provider không hợp lệ.',
+  apiKeyRequired: 'Đổi Base URL thì phải nhập lại API key (hoặc xóa key đã lưu).',
 };
 
 const json = (body: unknown, status = 200): Response =>
@@ -61,7 +63,7 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   try {
     const raw = await req.text();
     if (raw.length > MAX_BODY) return null;
-    const v = raw.trim() ? JSON.parse(raw) : {};
+    const v = (raw.trim() ? parseClientJson(raw) : {}) as Record<string, unknown>;
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
     return null;

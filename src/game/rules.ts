@@ -83,6 +83,17 @@ export function rosterWolvesWinAfterCursedBite(deck: readonly RoleId[]): boolean
   return checkWinCondition(players).winner === 'werewolves';
 }
 
+// shortcut: wolf count capped so village weights can offset it; revisit for >20 players
+const bitingWolfCount = (n: number) => (n < 6 ? 1 : n < 11 ? 2 : n < 17 ? 3 : 4);
+
+/** May a player pick this role at this table size? Same night-1 check the dealer applies to random decks. */
+export function canPreferRole(playerCount: number, role: RoleId): boolean {
+  if (role !== 'cursed') return true;
+  const wolves = Math.min(bitingWolfCount(playerCount), playerCount - 1);
+  const friendliestDeck: RoleId[] = [...Array(wolves).fill('werewolf'), 'cursed', ...Array(Math.max(0, playerCount - wolves - 1)).fill('villager')];
+  return !rosterWolvesWinAfterCursedBite(friendliestDeck);
+}
+
 /**
  * Random roster whose total balance weight is within BALANCE_TOLERANCE of 0 (best of 300 tries).
  * Biting-wolf count depends only on player count; every other role can appear.
@@ -99,7 +110,7 @@ export function generateBalancedRoster(
   }
 
   const n = playerCount;
-  const wolves = n < 6 ? 1 : n < 11 ? 2 : n < 17 ? 3 : 4; // shortcut: wolf count capped so village weights can offset it; revisit for >20 players
+  const wolves = bitingWolfCount(n);
   const pool: RoleId[] = ['bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'cursed', 'doppelganger'];
   if (n >= 7) pool.push('tanner');
   if (n >= 8) pool.push('traitor');
@@ -136,7 +147,7 @@ export function generateBalancedRoster(
  * Safely assigns a preferred role to deck[0] (the human player) while preserving
  * the exact wolf-to-villager faction balance of the roster.
  */
-export function assignPreferredRoleToDeck(
+function seatPreferredRole(
   deck: RoleId[],
   roleChoice: RoleId | 'random'
 ): RoleId[] {
@@ -171,6 +182,15 @@ export function assignPreferredRoleToDeck(
   }
 
   return result;
+}
+
+export function assignPreferredRoleToDeck(
+  deck: RoleId[],
+  roleChoice: RoleId | 'random'
+): RoleId[] {
+  const result = seatPreferredRole(deck, roleChoice);
+  // A forced pick that would let a night-1 bite end the game is ignored.
+  return rosterWolvesWinAfterCursedBite(result) ? fisherYatesShuffle([...deck]) : result;
 }
 
 /**
@@ -310,6 +330,8 @@ export function resolveNightActions(
       const p1 = updated.find((p) => p.id === p1Id);
       const p2 = updated.find((p) => p.id === p2Id);
       if (p1 && p2) {
+        // Only one couple exists: a later pick replaces an earlier one, never adds to it.
+        for (const p of updated) if (p.loverId) p.loverId = undefined;
         p1.loverId = p2Id;
         p2.loverId = p1Id;
         loversLinked = [p1Id, p2Id];
