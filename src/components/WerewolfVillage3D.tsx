@@ -14,6 +14,9 @@ import { createNightActionDirector } from './village3d/nightActionDirector';
 import { MAX_SEATS, type Frame, type SeatRig, type WerewolfVillage3DProps } from './village3d/scene/types';
 import { useSceneState } from './village3d/scene/useSceneState';
 import { createSceneLights, createSceneRenderer, updateSkyAndLights } from './village3d/scene/renderer';
+import { createLightBlender, resolveLightState } from './village3d/lightState';
+import { createMoon } from './village3d/moon';
+import { createEnvReflections } from './village3d/envReflection';
 import { createFpvRig } from './village3d/camera/fpvRig';
 import { createInputControls } from './village3d/camera/inputControls';
 import { installVillageDebugHooks } from './village3d/camera/debugHooks';
@@ -37,6 +40,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   players,
   userPlayerId,
   phase,
+  round = 1,
   lang,
   isTitleScreen,
   isPlayerAwakeAtNight,
@@ -90,7 +94,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
   const stateRef = useSceneState(
     {
-      players, userPlayerId, phase, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
+      players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
@@ -134,6 +138,14 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const nightDirector = createNightActionDirector(scene);
     const rig: SeatRig = { seats, remoteSmoothers, poseSeen };
 
+    const moon = createMoon(scene, isLowQuality);
+    const blendLight = createLightBlender();
+    let envBiome: AgrouMapBiome | null = null;
+    let envRefl: ReturnType<typeof createEnvReflections> | null = null;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let lastPhase = stateRef.current.phase;
+    let prevPhase: typeof lastPhase | null = null;
+    let phaseStartedAt = 0;
     const surfaceVfx = createSurfaceVfx(scene);
     const deathVfx = createDeathVfx(scene);
     const thrown = createThrownProps(scene, camera, seats, processedPropsRef);
@@ -203,7 +215,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const simDt = st.hitstop > 0 ? dt * 0.15 : dt;
       elapsedTotal += simDt;
 
-      st.trauma = Math.max(0, st.trauma - dt * 1.8);
+      st.trauma = reducedMotion ? 0 : Math.max(0, st.trauma - dt * 1.8);
       const shake = st.trauma * st.trauma;
 
       const activePlayers = st.players;
@@ -226,12 +238,49 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const isVotingPhase = st.phase === 'day_voting' && !st.isTitleScreen;
       const isAbstaining = st.selectedTargetId === CAMPFIRE_ABSTAIN_ID;
 
-      updateSkyAndLights({ dt, activeDeathCinematic, isNightBlindfolded, activeBiomeKey, isDay }, scene, lights, isSoftwareGl);
+      if (st.phase !== lastPhase) {
+        prevPhase = lastPhase;
+        lastPhase = st.phase;
+        phaseStartedAt = elapsedTotal;
+      }
+      const light = blendLight(
+        resolveLightState({
+          phase: st.phase,
+          round: st.round ?? 1,
+          isTitleScreen: st.isTitleScreen,
+          isBlindfolded: isNightBlindfolded,
+          isDeathCinematic: Boolean(activeDeathCinematic),
+          mapBiome: activeBiomeKey,
+          sincePhase: elapsedTotal - phaseStartedAt,
+          prevPhase,
+          reducedMotion,
+        }),
+        dt,
+        reducedMotion
+      );
+      const ringRadius = computeCampfireCircleRadius(count);
+      const victimIdx = activeDeathCinematic ? activePlayers.findIndex((p) => p.id === activeDeathCinematic.victimId) : -1;
+      updateSkyAndLights(light, renderer, scene, lights, {
+        low: isLowQuality,
+        radius: ringRadius,
+        victimPos: victimIdx >= 0 ? seats[victimIdx].homePos : null,
+      });
+      if (!isSoftwareGl) {
+        if (envBiome !== activeBiomeKey) {
+          envRefl?.dispose();
+          envBiome = activeBiomeKey;
+          envRefl = createEnvReflections(renderer, activeBiomeKey, isLowQuality);
+        }
+        scene.environment = envRefl!.textureFor(light.name);
+      }
 
       // Update Procedural Agrou Environment (Terrain, Sky Dome, River, Redwoods, Campfire, Fireflies/Embers)
       envHandle.update({
         biomeKey: activeBiomeKey,
-        isDay,
+        isDay: light.isDay,
+        light,
+        ringRadius,
+        reducedMotion,
         isNightBlindfolded,
         isTitleScreen: st.isTitleScreen,
         isVotingPhase,
@@ -270,7 +319,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       }
 
       // Compute Dynamic Campfire Seating Circle Radius (expands cleanly for 10-20 players!)
-      const radius = computeCampfireCircleRadius(count);
+      const radius = ringRadius;
 
       // Compute WASD / Mobile D-Pad, Sprint (Shift), Crouch (Ctrl), Jump (Space) & Responsive Camera Framing
       const viewportAspect =
@@ -379,6 +428,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       deathVfx.update(frame, rig);
       const fpvHeadRoll = cameraRig.update(frame, rig);
       cameraRig.apply(frame, fpvHeadRoll);
+      moon.update(camera, light, dt, activeBiomeKey, reducedMotion);
 
       renderer.render(scene, camera);
 
@@ -412,7 +462,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       surfaceVfx.dispose();
       deathVfx.dispose();
       lights.dirLight.shadow.map?.dispose();
-      (scene.environment as THREE.Texture | null)?.dispose();
+      moon.dispose();
+      envRefl?.dispose();
       processedPropsRef.current.clear();
       processedEmotesRef.current.clear();
       renderer.dispose();

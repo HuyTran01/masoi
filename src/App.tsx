@@ -6711,6 +6711,7 @@ export default function App() {
         players={scenePlayers}
         userPlayerId={me.id}
         phase={phase}
+        round={round}
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}

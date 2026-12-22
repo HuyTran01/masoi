@@ -25,7 +25,7 @@ export type SceneInputs = Omit<WerewolfVillage3DProps, 'lang' | 'graphicsQuality
 };
 
 function initialSceneState(input: SceneInputs) {
-  const { players, userPlayerId, phase, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
+  const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
@@ -36,6 +36,7 @@ function initialSceneState(input: SceneInputs) {
     players,
     userPlayerId,
     phase,
+    round,
     isTitleScreen,
     isPlayerAwakeAtNight,
     freeLook360,
@@ -128,7 +129,7 @@ export type SceneState = ReturnType<typeof initialSceneState>;
 
 /** Mutable ref holding latest props so the 60Hz WebGL loop never tears down on React state changes. */
 export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLCanvasElement | null>) {
-  const { players, userPlayerId, phase, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
+  const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
@@ -160,6 +161,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
         : players,
       userPlayerId,
       phase: dbg?.phase ?? phase,
+      round,
       isTitleScreen: dbg ? false : isTitleScreen,
       isPlayerAwakeAtNight: dbg ? true : isPlayerAwakeAtNight,
       freeLook360,
@@ -332,6 +334,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     players,
     userPlayerId,
     phase,
+    round,
     isTitleScreen,
     isPlayerAwakeAtNight,
     freeLook360,

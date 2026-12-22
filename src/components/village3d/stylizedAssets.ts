@@ -1320,6 +1320,7 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
       uNightFactor: { value: 0.0 },
       uCloudCoverage: { value: 0.52 },
       uCloudSpeed: { value: 0.012 },
+      uStars: { value: 0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -1340,6 +1341,7 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
       uniform float uNightFactor;
       uniform float uCloudCoverage;
       uniform float uCloudSpeed;
+      uniform float uStars;
 
       varying vec3 vWorldDir;
 
@@ -1401,29 +1403,23 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
 
         // Night moon + silver halo + crisp twinkling starfield + soft Milky Way band
         if (uNightFactor > 0.02) {
-          vec3 moonDir = normalize(vec3(-sunDir.x * 0.85, max(0.32, sunDir.y + 0.1), sunDir.z));
-          float moonDot = max(dot(dir, moonDir), 0.0);
-          float moonGlow = pow(moonDot, 22.0) * 0.42 + pow(moonDot, 180.0) * 0.65;
-          float moonDisc = smoothstep(0.9982, 0.9992, moonDot) * 1.9;
-          skyCol += vec3(0.84, 0.92, 1.0) * (moonGlow + moonDisc) * uNightFactor;
-
           if (y > 0.04) {
             // Crisp procedural starfield projected onto sky dome
             vec2 starUv = dir.xz / (y + 0.35) * 95.0;
             vec2 cell = floor(starUv);
             vec2 local = fract(starUv) - 0.5;
             float rnd = hash21(cell);
-            if (rnd > 0.968) {
+            if (rnd > 0.982) {
               float d = length(local);
               float twinkle = 0.65 + 0.35 * sin(uTime * (2.0 + rnd * 6.0) + rnd * 80.0);
               float star = smoothstep(0.18, 0.02, d) * twinkle * smoothstep(0.04, 0.25, y);
               vec3 starTint = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.94, 0.82), fract(rnd * 17.3));
-              skyCol += starTint * star * 1.35 * uNightFactor;
+              skyCol += starTint * star * 1.35 * uStars;
             }
             // Subtle Milky Way nebula band arching across zenith
             float mwBand = exp(-pow((dir.x * 0.72 + dir.z * 0.55 - 0.15) * 3.8, 2.0)) * smoothstep(0.08, 0.45, y);
             float mwDust = fbmClouds(dir.xz * 4.5 + vec2(2.4, -1.7));
-            skyCol += vec3(0.14, 0.18, 0.32) * mwBand * mwDust * 0.75 * uNightFactor;
+            skyCol += vec3(0.14, 0.18, 0.32) * mwBand * mwDust * 0.75 * uStars;
           }
         }
 
@@ -1437,6 +1433,9 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
           float threshLow = 0.68 - uCloudCoverage * 0.38;
           float threshHigh = threshLow + 0.24;
           float density = smoothstep(threshLow, threshHigh, field);
+          // Woodblock print: three flat tones with a thin ink edge between them
+          float inkEdge = step(0.02, fwidth(density)) * step(0.05, density);
+          density = floor(density * 3.0 + 0.5) / 3.0;
 
           // Sample slightly toward sun for crisp 3D sunlit cloud tops vs cool volumetric undersides!
           vec2 sunStep = normalize(sunDir.xz + vec2(0.0001)) * 0.11;
@@ -1458,6 +1457,7 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
           // At night clouds become dramatic silver-rimmed nocturnal silhouettes
           cloudBase = mix(cloudBase, mix(uZenithColor * 1.45, vec3(0.48, 0.58, 0.76), pow(sunDot, 2.0) * 0.35 + 0.25), uNightFactor * 0.82);
           skyCol = mix(skyCol, cloudBase, totalCloudAlpha);
+          skyCol = mix(skyCol, vec3(0.013, 0.01, 0.008), inkEdge * 0.22 * horizonFade);
         }
 
         gl_FragColor = vec4(skyCol, 1.0);

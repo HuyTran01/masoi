@@ -11,6 +11,8 @@ export interface WerewolfVillage3DProps {
   players: Player[];
   userPlayerId: string;
   phase: Phase;
+  /** Public night/day number; drives the blood moon. */
+  round?: number;
   lang: Language;
   isTitleScreen: boolean;
   isPlayerAwakeAtNight: boolean;

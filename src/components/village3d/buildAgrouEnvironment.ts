@@ -22,6 +22,7 @@ import {
   createWoodGrainTexture,
   createYinYangRoofTexture,
 } from './stylizedAssets';
+import { resolveLightState, type LightState } from './lightState';
 import { createRealisticFoliageLibrary } from './buildRealisticFoliage';
 import { buildScenicBackdrops } from './buildScenicBackdrop';
 import { buildCauVangMap } from './buildCauVangMap';
@@ -60,6 +61,9 @@ export interface AgrouEnvironmentHandle {
     dt: number;
     isSoftwareGl: boolean;
     isPortrait?: boolean;
+    light: LightState;
+    ringRadius: number;
+    reducedMotion?: boolean;
   }) => void;
   dispose: () => void;
 }
@@ -700,90 +704,19 @@ export function buildAgrouEnvironment(
   skyDome.renderOrder = -10;
   scene.add(skyDome);
 
-  const updateSkyDomeColors = (biome: AgrouMapBiome, isDay: boolean, isBlind: boolean) => {
+  const _white = new THREE.Color(0xffffff);
+  const applySky = (light: LightState) => {
     const u = skyMat.uniforms;
-    if (isBlind) {
-      u.uZenithColor.value.setHex(0x020408);
-      u.uMidSkyColor.value.setHex(0x04070e);
-      u.uHorizonColor.value.setHex(0x080d18);
-      u.uSunColor.value.setHex(0x111822);
-      u.uNightFactor.value = 1.0;
-      u.uCloudCoverage.value = 0.0;
-      return;
-    }
-
-    u.uNightFactor.value = isDay ? 0.0 : 1.0;
-    if (biome === 'cau_vang') {
-      // Bà Nà Hills: crisp highland azure sky, glowing golden sun over Trường Sơn peaks & billowing alpine clouds
-      u.uZenithColor.value.setHex(isDay ? 0x1a5db5 : 0x050b1c);
-      u.uMidSkyColor.value.setHex(isDay ? 0x62aee8 : 0x0f1f3d);
-      u.uHorizonColor.value.setHex(isDay ? 0xf5e9d4 : 0x1e3558);
-      u.uSunColor.value.setHex(isDay ? 0xfff0be : 0x90b8e8);
-      u.uCloudLitColor.value.setHex(isDay ? 0xfffaf0 : 0x384d6b);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x8fb0cf : 0x16243d);
-      u.uSunDir.value.set(0.32, 0.28, -0.9).normalize();
-      u.uCloudCoverage.value = 0.56;
-    } else if (biome === 'ha_long') {
-      // Vịnh Hạ Long: radiant tropical azure sky, warm coastal sun glittering across the emerald bay
-      u.uZenithColor.value.setHex(isDay ? 0x1762b0 : 0x040d1b);
-      u.uMidSkyColor.value.setHex(isDay ? 0x5ab8e0 : 0x0d2238);
-      u.uHorizonColor.value.setHex(isDay ? 0xe8f3e4 : 0x19384e);
-      u.uSunColor.value.setHex(isDay ? 0xfff1bf : 0x8cc2eb);
-      u.uCloudLitColor.value.setHex(isDay ? 0xfffbf2 : 0x324b66);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x8cb5c9 : 0x12263a);
-      u.uSunDir.value.set(0.28, 0.27, -0.92).normalize();
-      u.uCloudCoverage.value = 0.54;
-    } else if (biome === 'hoi_an') {
-      // Phố Cổ Hội An: romantic golden-hour amber-peach sunset by day, starlit indigo night sky
-      u.uZenithColor.value.setHex(isDay ? 0x2c65a6 : 0x060a1c);
-      u.uMidSkyColor.value.setHex(isDay ? 0x9eb4c4 : 0x141936);
-      u.uHorizonColor.value.setHex(isDay ? 0xfacfa0 : 0x2d243b);
-      u.uSunColor.value.setHex(isDay ? 0xffd082 : 0xa5b4d6);
-      u.uCloudLitColor.value.setHex(isDay ? 0xffe4bc : 0x3b3552);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x9e8b94 : 0x1a1c34);
-      u.uSunDir.value.set(-0.24, 0.2, -0.95).normalize();
-      u.uCloudCoverage.value = 0.48;
-    } else if (biome === 'son_doong') {
-      // Hang Sơn Đoòng: vivid sunlit cerulean sky & bright tropical clouds visible overhead through Doline skylight!
-      u.uZenithColor.value.setHex(isDay ? 0x2278d4 : 0x050c18);
-      u.uMidSkyColor.value.setHex(isDay ? 0x76c5f2 : 0x0c1b2c);
-      u.uHorizonColor.value.setHex(isDay ? 0xd8f0f6 : 0x11202c);
-      u.uSunColor.value.setHex(isDay ? 0xfff4cf : 0x7caad6);
-      u.uCloudLitColor.value.setHex(isDay ? 0xffffff : 0x2a4054);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x9ec4de : 0x122230);
-      u.uSunDir.value.set(0.18, 0.72, -0.66).normalize();
-      u.uCloudCoverage.value = 0.52;
-    } else if (biome === 'frostpeak') {
-      // Frostpeak Alpine Citadel: crisp glacial sapphire sky & sunlit polar mountain clouds
-      u.uZenithColor.value.setHex(isDay ? 0x1a539c : 0x050b1c);
-      u.uMidSkyColor.value.setHex(isDay ? 0x6ea8dc : 0x102240);
-      u.uHorizonColor.value.setHex(isDay ? 0xe6f2fa : 0x223a5c);
-      u.uSunColor.value.setHex(isDay ? 0xfff3d4 : 0x9ec8f2);
-      u.uCloudLitColor.value.setHex(isDay ? 0xffffff : 0x385070);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x95b4d1 : 0x162842);
-      u.uSunDir.value.set(0.36, 0.26, -0.89).normalize();
-      u.uCloudCoverage.value = 0.46;
-    } else if (biome === 'autumn') {
-      // Autumn Riverside Meadow: warm amber golden-hour sunlight & glowing cumulus clouds
-      u.uZenithColor.value.setHex(isDay ? 0x2867a8 : 0x060d1f);
-      u.uMidSkyColor.value.setHex(isDay ? 0x8eb8cc : 0x13223e);
-      u.uHorizonColor.value.setHex(isDay ? 0xf7dfb4 : 0x243854);
-      u.uSunColor.value.setHex(isDay ? 0xffdc92 : 0x8fb8e0);
-      u.uCloudLitColor.value.setHex(isDay ? 0xfff0d0 : 0x384862);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x9ca4b4 : 0x18253b);
-      u.uSunDir.value.set(0.3, 0.24, -0.92).normalize();
-      u.uCloudCoverage.value = 0.5;
-    } else {
-      // Redwood Forest Camp: sunlit Pacific Northwest cerulean sky & golden mountain mist
-      u.uZenithColor.value.setHex(isDay ? 0x1f60a8 : 0x050b18);
-      u.uMidSkyColor.value.setHex(isDay ? 0x6ca8cc : 0x101d32);
-      u.uHorizonColor.value.setHex(isDay ? 0xe6e4c8 : 0x1d3048);
-      u.uSunColor.value.setHex(isDay ? 0xfff0c2 : 0x8cb4db);
-      u.uCloudLitColor.value.setHex(isDay ? 0xfff8e8 : 0x31455c);
-      u.uCloudShadowColor.value.setHex(isDay ? 0x8da6b8 : 0x162436);
-      u.uSunDir.value.set(0.34, 0.3, -0.89).normalize();
-      u.uCloudCoverage.value = 0.48;
-    }
+    u.uZenithColor.value.copy(light.skyTop);
+    u.uMidSkyColor.value.copy(light.skyMid);
+    u.uHorizonColor.value.copy(light.skyHorizon);
+    u.uSunColor.value.copy(light.sunColor);
+    u.uNightFactor.value = light.night;
+    u.uStars.value = light.stars;
+    u.uCloudLitColor.value.lerpColors(light.skyHorizon, _white, light.isDay ? 0.85 : 0.08);
+    u.uCloudShadowColor.value.lerpColors(light.skyMid, light.skyTop, 0.35);
+    u.uCloudCoverage.value = quality === 'low' || light.name === 'blind' ? 0 : 0.52;
+    u.uSunDir.value.set(-16, 26, 14).normalize();
   };
 
   // Dummy scratch helper preserved for instanced meshes below
@@ -2527,6 +2460,9 @@ export function buildAgrouEnvironment(
     dt: number;
     isSoftwareGl: boolean;
     isPortrait?: boolean;
+    light: LightState;
+    ringRadius: number;
+    reducedMotion?: boolean;
   }) => {
     const {
       biomeKey,
@@ -2539,6 +2475,9 @@ export function buildAgrouEnvironment(
       elapsed,
       simDt,
       isPortrait = false,
+      light,
+      ringRadius,
+      reducedMotion = false,
     } = params;
 
     // Portrait phones: thin out grass so tufts hugging the lens don't cover 3D labels / the thumbstick.
@@ -2556,7 +2495,6 @@ export function buildAgrouEnvironment(
       lastBuiltBlind = isNightBlindfolded;
       rebuildTerrainGeometry(biomeKey, isDay);
       repositionGrassForBiome(biomeKey, isDay);
-      updateSkyDomeColors(biomeKey, isDay, isNightBlindfolded);
 
       // Each of the 7 biomes has its own dedicated architectural camp/landmark group!
       ensureVietnamMap(biomeKey);
@@ -2592,6 +2530,7 @@ export function buildAgrouEnvironment(
       particleMat.color.setHex(AGROU_BIOMES[biomeKey].ambientParticleColor);
     }
 
+    applySky(light);
     // Animate Photorealistic Sky Dome (drifting volumetric clouds & twinkling stars)
     skyMat.uniforms.uTime.value = elapsed;
 
@@ -2664,7 +2603,7 @@ export function buildAgrouEnvironment(
     const windZ = Math.sin(windAngle) * windStrength;
 
     // Campfire Flame, Ground Light Pool & Dynamic PointLight Dance
-    const flicker = Math.sin(elapsed * 11.5) * 0.11 + Math.cos(elapsed * 17.3) * 0.07;
+    const flicker = reducedMotion ? 0 : Math.sin(elapsed * 11.5) * 0.11 + Math.cos(elapsed * 17.3) * 0.07;
     const baseScale = isNightBlindfolded ? 0.92 : isDay && !isTitleScreen ? 1.0 : 1.12;
     flameGroup.rotation.z = -windX * 0.11;
     flameGroup.rotation.x = windZ * 0.11;
@@ -2695,16 +2634,16 @@ export function buildAgrouEnvironment(
     const poolScale = (isNightBlindfolded ? 0.82 : 1) + flicker * 0.1;
     fireGlowPool.scale.set(poolScale, poolScale, 1);
 
+    // Bigger rings get a taller, stronger fire so faces on the far side are still lit (art bible 1.1).
     fireLight.position.set(
       Math.sin(elapsed * 9.3) * 0.08,
-      1.65 + Math.cos(elapsed * 13.7) * 0.05,
+      1.65 + 0.35 * (ringRadius / 5.65 - 1) + Math.cos(elapsed * 13.7) * 0.05,
       Math.cos(elapsed * 11.1) * 0.08
     );
     fireLight.color.lerpColors(fireWarmLow, fireWarmHigh, THREE.MathUtils.clamp(0.5 + flicker * 2.6, 0, 1));
-    fireLight.intensity =
-      (isNightBlindfolded ? 8.5 : isDay ? 10.5 : 13.5) +
-      flicker * (isNightBlindfolded ? 1.8 : 2.8);
-    fireLight.distance = isNightBlindfolded ? 10.5 : 32;
+    fireLight.intensity = light.fire * Math.min(1.9, Math.pow(ringRadius / 5.65, 1.3)) * (1 + flicker);
+    fireLight.distance = light.fireDist;
+    fireLight.decay = 1.45;
     if (fireGlowSprite) {
       // Dimmer by day so the fire doesn't haze the characters sitting opposite.
       fireGlowSprite.material.opacity = (isDay ? 0.1 : isNightBlindfolded ? 0.22 : 0.34) + flicker * 0.06;
@@ -2866,6 +2805,11 @@ export function buildAgrouEnvironment(
     simDt: 0.016,
     dt: 0.016,
     isSoftwareGl,
+    ringRadius: 5.65,
+    light: resolveLightState({
+      phase: 'day_discussion', round: 1, isTitleScreen: false, isBlindfolded: false, isDeathCinematic: false,
+      mapBiome: initialBiome, sincePhase: 99, prevPhase: null,
+    }),
   });
 
   const getObstacles = (biome: AgrouMapBiome): readonly EnvObstacle[] => {
