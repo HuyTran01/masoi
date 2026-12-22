@@ -63,6 +63,16 @@ export function computeCampfireCircleRadius(playerCount: number): number {
   return Number(Math.max(4, Math.min(10.2, arcFloor)).toFixed(2));
 }
 
+/**
+ * World angle of seat `i` of `n` on the ring (PI/2 = camera side). The ring is turned half a step so no puppet
+ * sits dead centre in front of the fire and the side seats do not stack. 10-12 seats measured better (almost)
+ * unturned on a short landscape screen; the test beside this file holds the limits for 4-20 seats.
+ */
+export function seatAngle(i: number, n: number): number {
+  const turn = n === 10 ? 0.1 : n === 11 || n === 12 ? 0 : 0.5;
+  return Math.PI / 2 + ((i + turn) / Math.max(1, n)) * Math.PI * 2;
+}
+
 export interface ScreenSafeArea {
   top: number;
   bottom: number;
@@ -125,7 +135,7 @@ export function fitCameraToRing(params: {
   const { width, height, radius, seats, polar, safe, topLimit, maxDist = 48 } = params;
   const points: Vec3Like[] = [];
   for (let i = 0; i < Math.max(1, seats); i++) {
-    const a = Math.PI / 2 + (i / Math.max(1, seats)) * Math.PI * 2;
+    const a = seatAngle(i, seats);
     for (const dx of [-0.42, 0.42])
       for (const y of [0, 1, 1.8, 2.15]) points.push({ x: Math.cos(a) * radius + dx, y, z: Math.sin(a) * radius });
   }

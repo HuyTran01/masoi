@@ -1,3 +1,4 @@
+import { seatAngle } from '../game/fpvCamera';
 import { resolveLightState } from './village3d/lightState';
 import React from 'react';
 import { Language, Phase, Player } from '../types/game';
@@ -357,7 +358,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
         {!isBlindfolded &&
           players.map((p, idx) => {
             const count = Math.max(1, players.length);
-            const angle = Math.PI / 2 + (idx / count) * Math.PI * 2;
+            const angle = seatAngle(idx, count);
             const rx = count > 10 ? 41 : 37;
             const ry = count > 10 ? 39 : 35;
             const leftPct = 50 + Math.cos(angle) * rx;

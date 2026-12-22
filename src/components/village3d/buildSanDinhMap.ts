@@ -597,7 +597,7 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     u.uStreak.value = light.moon;
     wolf.visible = isTitleScreen;
     ridge.visible = !isTitleScreen;
-    if (isTitleScreen) wolf.rotation.y = 0.39 + Math.sin(elapsed * 0.18) * 0.1;
+    if (isTitleScreen) wolf.rotation.y = Math.sin(elapsed * 0.18) * 0.1;
   };
 
   return { group, update };
