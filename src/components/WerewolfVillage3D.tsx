@@ -156,7 +156,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const rig: SeatRig = { seats, remoteSmoothers, poseSeen };
 
     const moon = createMoon(scene, isLowQuality);
-    const titleMoonAnchor = dinhEaveTip().add(new THREE.Vector3(0, 2.1, 0));
+    const titleMoonAnchor = dinhEaveTip().add(new THREE.Vector3(0, 2.6, 0));
     const blendLight = createLightBlender();
     let envBiome: AgrouMapBiome | null = null;
     let envRefl: ReturnType<typeof createEnvReflections> | null = null;
@@ -175,7 +175,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const input = createInputControls(stateRef, renderer, camera, seats, clickables);
     const cameraRig = createCameraRig(camera, fpv);
     const ringFramer = createRingFramer();
-    const dawnGlance = createDawnGlance();
+    const dawnGlance = createDawnGlance(scene);
     const readCover = createCoverReader();
     installVillageDebugHooks(stateRef, camera, seats);
 
@@ -440,7 +440,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         takeSeat(seat, elapsedTotal, reducedMotion);
         if (st.gameWinner && slot.p.isAlive && didPlayerWin(slot.p, st.gameWinner)) celebrate(seat, elapsedTotal, i, reducedMotion);
       }
-      dawnGlance(st.phase, activePlayers, isNightBlindfolded || Boolean(activeDeathCinematic), elapsedTotal, seats, reducedMotion);
+      const glancedAt = dawnGlance(st.phase, activePlayers, isNightBlindfolded || Boolean(activeDeathCinematic), elapsedTotal, seats, reducedMotion);
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
       nightDirector.update({
@@ -472,7 +472,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Project 3D seat positions to 2D floating HTML nameplates at ~15Hz
       if (nowMs - lastLabelSync > 65 && labelContainerRef.current && container) {
         lastLabelSync = nowMs;
-        projectLabels(frame, rig, camera, container, labelElsRef);
+        projectLabels(frame, rig, camera, container, labelElsRef, glancedAt);
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -497,6 +497,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       deathVfx.dispose();
       lights.dirLight.shadow.map?.dispose();
       moon.dispose();
+      dawnGlance.dispose();
       envRefl?.dispose();
       processedPropsRef.current.clear();
       processedEmotesRef.current.clear();

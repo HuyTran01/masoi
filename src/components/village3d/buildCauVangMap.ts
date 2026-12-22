@@ -918,7 +918,7 @@ export function buildCauVangMap(res: VietnamMapSharedResources): VietnamMapHandl
     new THREE.MeshStandardMaterial({ color: 0xe6aa2e, roughness: 0.32, metalness: 0.48 })
   );
   // East of the moon notch (azimuth > 16 deg wherever z < -14)
-  const pA = new THREE.Vector3(24, 15.5, -52);
+  const pA = new THREE.Vector3(24, 12.5, -52); // low enough that the cabins are not cut by the top edge
   const pB = new THREE.Vector3(62, 22.0, 4);
 
   for (const tp of [pA, pB]) {

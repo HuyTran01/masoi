@@ -524,7 +524,8 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
   const panBesideLobby = (title: boolean, ease: number) => {
     const rect = title ? document.querySelector('[data-testid="room-lobby-modal"] > *')?.getBoundingClientRect() : undefined;
     const { innerWidth: w, innerHeight: h } = window;
-    const target = rect && rect.width < w * 0.6 && rect.left < w * 0.1 ? rect.right / 2 : 0;
+    // no panel: on landscape the title still leans right, clear of the logo column
+    const target = rect && rect.width < w * 0.6 && rect.left < w * 0.1 ? rect.right / 2 : title && w >= h * 1.2 ? w * 0.055 : 0;
     if (target === 0 && side === 0) return;
     side += (target - side) * ease;
     if (target === 0 && side < 0.5) {

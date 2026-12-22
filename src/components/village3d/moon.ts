@@ -75,10 +75,13 @@ function cloudTexture() {
 }
 
 /**
- * Maps whose far skyline fills the sky the camera sees: [azimuth, elevation, distance]. Hung nearer than that
- * backdrop (it reads as night sky), at an azimuth clear of the near scenery; same size on screen.
+ * Maps whose far skyline fills the sky the camera sees: [azimuth, elevation, distance, size]. Hung between the near
+ * scenery (which hides it) and that backdrop (which reads as night sky). Ha Long's azimuth matches the water streak.
  */
-const MOON_SPOT: Record<string, readonly [number, number, number]> = { cau_vang: [20, 6, 65], ha_long: [14, 6, 65] };
+const MOON_SPOT: Record<string, readonly [number, number, number, number]> = {
+  cau_vang: [12, 4, 65, 0.85],
+  ha_long: [10, 4, 120, 0.85],
+};
 
 export function createMoon(scene: THREE.Scene, low: boolean) {
   const radius = DIST * Math.tan(5.5 * DEG);
@@ -110,6 +113,8 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     scene.add(cloud);
   }
   let drift = 0.3;
+  let hero = 0; // 1 on the title screen, fading out as we leave it
+  let heroPoint = new THREE.Vector3();
 
   const dir = new THREE.Vector3();
   const ndc = new THREE.Vector3();
@@ -124,33 +129,56 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     rise = Math.min(1, rise + dt / 2.4);
     const e = rise * rise * (3 - 2 * rise);
     const cave = biome === 'son_doong';
-    const [az, el, dist] = MOON_SPOT[biome] ?? [MOON_AZIMUTH / DEG, 6, DIST];
+    const spot = MOON_SPOT[biome];
+    const [az, el, dist, base] = spot ?? [MOON_AZIMUTH / DEG, 6, DIST, cave ? 1.27 : 1];
     moonDirection(cave ? 0 : az * DEG, cave ? 34 * DEG : (el - 5 + 5 * e) * DEG, dir);
-    if (behind) dir.subVectors(behind, camera.position).normalize();
+    // Leaving the title the moon glides back to its sky over the same 900ms as the camera flight.
+    if (behind) [hero, heroPoint] = [1, behind];
+    else hero = reducedMotion ? 0 : Math.max(0, hero - dt / 0.9);
+    const k = hero * hero * (3 - 2 * hero);
+    if (hero > 0) dir.lerp(ndc.subVectors(heroPoint, camera.position).normalize(), k).normalize();
     const visible = light.moon > 0.01;
     disc.visible = halo.visible = visible;
     if (cloud && (!visible || !behind)) cloud.visible = false;
     if (!visible) return;
+    let size = base;
+    if (spot && hero === 0) {
+      // Keep the whole disc on screen, whatever the viewport: move it in, then (steep cameras) shrink it.
+      const cam = camera as THREE.PerspectiveCamera;
+      const ry = (radius * base) / DIST / Math.tan((cam.fov * DEG) / 2);
+      const edge = 0.94 - ry / cam.aspect;
+      const project = () => ndc.copy(camera.position).addScaledVector(dir, 100).project(camera);
+      const p = project();
+      const x = Math.max(-edge, Math.min(edge, p.x));
+      const y = Math.min(p.y, 0.95 - ry);
+      if (x !== p.x || y !== p.y) {
+        dir.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+        dir.y = Math.max(dir.y, Math.sin(2 * DEG)); // never below the horizon
+        dir.normalize();
+        size *= Math.max(0.55, Math.min(1, (0.95 - project().y) / ry));
+      }
+    }
     disc.position.copy(camera.position).addScaledVector(dir, dist);
     halo.position.copy(disc.position);
     disc.quaternion.copy(camera.quaternion);
     halo.quaternion.copy(camera.quaternion);
-    let size = cave ? 1.27 : 1;
-    if (behind) {
+    if (hero > 0) {
       // Title hero shot: shrink just enough that the whole disc stays on screen (phones are narrow/short).
       const cam = camera as THREE.PerspectiveCamera;
-      const p = ndc.copy(behind).project(cam);
+      const p = ndc.copy(heroPoint).project(cam);
       const ry = radius / DIST / Math.tan((cam.fov * DEG) / 2);
-      size = Math.max(0.65, Math.min(1.1, (0.95 - p.y) / ry, ((0.96 - Math.abs(p.x)) * cam.aspect) / ry));
+      // phones: the logo hangs just above, so the disc stays smaller there
+      const fit = Math.max(0.8, Math.min(cam.aspect < 0.75 ? 0.9 : 1.35, (0.97 - p.y) / ry, ((0.98 - Math.abs(p.x)) * cam.aspect) / ry));
+      size += (fit - size) * k;
     }
     disc.scale.setScalar((size * dist) / DIST); // same size on screen whatever the distance
     halo.scale.copy(disc.scale);
     if (cloud) {
       cloud.visible = Boolean(behind) && !reducedMotion;
       drift = (drift + dt / 28) % 1; // one pass every 28s
-      cloud.position.copy(disc.position).add(ndc.set((drift - 0.5) * radius * 6, -radius * 0.2, 0).applyQuaternion(camera.quaternion));
+      cloud.position.copy(disc.position).add(ndc.set((drift - 0.5) * radius * 6, radius * 0.7, 0).applyQuaternion(camera.quaternion));
       cloud.quaternion.copy(camera.quaternion);
-      (cloud.material as THREE.MeshBasicMaterial).opacity = 0.75 * Math.sin(Math.PI * drift);
+      (cloud.material as THREE.MeshBasicMaterial).opacity = 0.55 * Math.sin(Math.PI * drift);
     }
     const dm = disc.material as THREE.MeshBasicMaterial;
     const hm = halo.material as THREE.MeshBasicMaterial;

@@ -33,7 +33,8 @@ export function projectLabels(
   { seats }: SeatRig,
   camera: THREE.PerspectiveCamera,
   container: HTMLDivElement,
-  labelElsRef: RefObject<(HTMLDivElement | null)[]>
+  labelElsRef: RefObject<(HTMLDivElement | null)[]>,
+  glancedAt: string | null = null
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
@@ -63,7 +64,9 @@ export function projectLabels(
       Boolean(st.gameWinner) || // the result sheet names everyone
       isNightBlindfolded ||
       (activeDeathCinematic && id !== activeDeathCinematic.victimId);
-    _projVec.copy(seat.worldPos).project(camera);
+    _projVec.copy(seat.worldPos);
+    if (id === glancedAt) _projVec.y += 1.1; // dawn: the village is looking at their slumped body, clear it
+    _projVec.project(camera);
     const x = (_projVec.x + 1) * 0.5 * cW;
     const y = (-_projVec.y + 1) * 0.5 * cH;
     // No plate for yourself (the HUD names you), but other plates still keep off your puppet.
