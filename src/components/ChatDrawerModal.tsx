@@ -26,7 +26,6 @@ export interface ChatDrawerModalProps {
   handleToggleMicSafe: () => void;
   handleTriggerUserSpeech: (transcript: string) => void;
   isMicOn: boolean;
-  isPlayerAwakeAtNight: boolean;
   lang: Language;
   me: Player;
   messages: ChatMessage[];
@@ -58,7 +57,6 @@ export function ChatDrawerModal({
   handleToggleMicSafe,
   handleTriggerUserSpeech,
   isMicOn,
-  isPlayerAwakeAtNight,
   lang,
   me,
   messages,
@@ -128,7 +126,6 @@ export function ChatDrawerModal({
             handleToggleMicSafe={handleToggleMicSafe}
             handleTriggerUserSpeech={handleTriggerUserSpeech}
             isMicOn={isMicOn}
-            isPlayerAwakeAtNight={isPlayerAwakeAtNight}
             lang={lang}
             me={me}
             messages={messages}

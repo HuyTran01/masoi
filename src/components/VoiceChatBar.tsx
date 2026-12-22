@@ -13,7 +13,6 @@ interface VoiceChatBarProps {
   players: Player[];
   userPlayerId: string;
   phase?: Phase;
-  isPlayerAwakeAtNight?: boolean;
   isMicOn?: boolean;
   isMicConnecting?: boolean;
   onToggleMic?: () => void;

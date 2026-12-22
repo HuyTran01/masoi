@@ -84,7 +84,6 @@ interface ChatPanelProps {
   handleToggleMicSafe: () => void;
   handleTriggerUserSpeech: (transcript: string) => void;
   isMicOn: boolean;
-  isPlayerAwakeAtNight: boolean;
   lang: Language;
   me: Player;
   messages: ChatMessage[];
@@ -109,7 +108,6 @@ export function ChatPanel({
   handleToggleMicSafe,
   handleTriggerUserSpeech,
   isMicOn,
-  isPlayerAwakeAtNight,
   lang,
   me,
   messages,
@@ -169,7 +167,6 @@ export function ChatPanel({
           players={players}
           userPlayerId={me.id}
           phase={phase}
-          isPlayerAwakeAtNight={isPlayerAwakeAtNight}
           isMicOn={isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)}
           isMicConnecting={onlineVoice.isMicConnecting}
           onlineRoomCode={gameMode === 'online' ? roomId : null}

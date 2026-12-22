@@ -380,7 +380,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             players={players}
             userPlayerId={me.id}
             phase={phase}
-            isPlayerAwakeAtNight={isPlayerAwakeAtNight}
             isMicOn={isMicOn && !micLocked}
             isMicConnecting={onlineVoice.isMicConnecting}
             onlineRoomCode={gameMode === 'online' ? roomId : null}

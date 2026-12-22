@@ -21,7 +21,7 @@ const render = (me: Player, chatTab: 'main' | 'wolf' | 'ghost', phase: Phase) =>
     <ChatPanel
       activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab={chatTab}
       gameMode="ai_practice" handleSendMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
-      isMicOn={false} isPlayerAwakeAtNight={false} lang="vi" me={me} messages={messages}
+      isMicOn={false} lang="vi" me={me} messages={messages}
       onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0 } as never}
       phase={phase} players={[me]} roomId="" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
     />,

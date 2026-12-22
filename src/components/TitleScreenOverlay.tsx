@@ -70,7 +70,6 @@ interface TitleScreenOverlayProps {
   onOpenHistory: () => void;
   onlineFriendCount?: number;
   pendingFriendRequestCount?: number;
-  totalOnlineCount?: number;
   onOpenFriendsModal?: () => void;
   onMinimizedChange?: (minimized: boolean) => void;
   resumeBanner?: React.ReactNode;
