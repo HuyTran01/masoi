@@ -1,49 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import {
-  Moon,
-  Sun,
-  Shield,
-  Skull,
-  Eye,
-  EyeOff,
-  Send,
-  MessageSquare,
-  Camera,
-  ChevronDown,
-  ChevronUp,
-  FastForward,
-  Mic,
-  MicOff,
-  Trophy,
-  History,
-  BookOpen,
-  Smartphone,
-  FlaskConical,
-  Play,
-  X,
-  Compass,
-  HelpCircle,
-  Globe,
-  Bot,
-  Ghost,
-  Volume2,
-  VolumeX,
-  CheckCircle2,
-  Plus,
-  Minus,
-  Crosshair,
-  UserRound,
-  View,
-  SmilePlus,
-  BookMarked,
-  Crown,
-  AppWindow,
-  Lock,
-  ChevronsRight,
-  ChevronsLeft,
-  Shuffle,
-  SkipForward,
-} from 'lucide-react';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { GmShell } from './components/menu/GmShell';
@@ -81,11 +36,8 @@ import {
   getNextCameraPreset,
   isDirectLookCameraPreset,
 } from './game/fpvCamera';
-import { GMAssistantView } from './components/GMAssistantView';
-import { VirtualCardPlayerView } from './components/VirtualCardPlayerView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { MatchHistoryView } from './components/MatchHistoryView';
-import { RoleEncyclopediaView } from './components/RoleEncyclopediaView';
 import { RoleListModal } from './components/RoleListModal';
 import { RoleCardModal } from './components/RoleCardModal';
 import {
@@ -184,7 +136,6 @@ import {
   computeAutoGMBotNightStepAction,
   computeSmartBotDayVotes,
   extractChatVoteSignals,
-  stripMarkdownAsterisks,
   buildBotDayDiscussionLines,
   getStepInitialTimerSeconds,
   prepareNightStartForHuman,
