@@ -90,9 +90,12 @@ export function projectLabels(
     const mayor = !isVotingPhase && el.dataset.mayor === 'true';
     const hover = !isVotingPhase && (hoverUntil.get(id) ?? 0) > now;
     const full = el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
-    const mode: PlateMode = isVotingPhase && !selected ? 'pill' : full;
+    let mode: PlateMode = isVotingPhase && !selected ? 'pill' : full;
     el.dataset.mode = mode;
     el.style.display = 'flex';
+    // A name that does not fit its chip becomes the seat number: "Minh Ho…" names nobody.
+    const name = el.querySelector<HTMLElement>('[data-name]');
+    if (mode !== 'pill' && !selected && name && name.scrollWidth > name.clientWidth) el.dataset.mode = mode = 'pill';
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     items.push({
       id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
