@@ -1,5 +1,5 @@
 import React from 'react';
-import { IdCard, Pause, Users } from 'lucide-react';
+import { IdCard, Pause, Users, WifiOff } from 'lucide-react';
 import { MoonDial } from './ui/MoonDial';
 import { IconButton } from './ui/Button';
 import type { Countdown } from './ui/countdown';
@@ -19,6 +19,10 @@ interface GameTopHudProps {
   totalPlayers: number;
   /** Elder only: lives left. Never drawn on screen, only read out on the "my role" button. */
   myElderLives?: number | null;
+  /** Online only: the connection has been down for a moment. */
+  offline?: boolean;
+  /** Something else owns the screen: draw the clock alone, or nothing. */
+  only?: 'clock' | 'none' | null;
   /** Distinct roles in this match (0 = unknown, hides the button). */
   roleKindCount?: number;
   onOpenRoleList?: () => void;
@@ -37,6 +41,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   totalPlayers,
   myElderLives = null,
   roleKindCount = 0,
+  offline = false,
+  only = null,
   onOpenRoleList,
   onOpenRoleCard,
   onPause,
@@ -100,8 +106,22 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
     </IconButton>
   );
 
+  const chip = offline && (
+    <div
+      role="status"
+      data-testid="hud-reconnecting-chip"
+      className="ui-panel fixed z-[65] flex items-center gap-1.5 whitespace-nowrap !border-danger px-2 py-1 text-caption font-bold mt-[env(safe-area-inset-top)]"
+      style={kind === 'L' ? { right: 76, top: 22 } : { right: kind === 'P' ? 12 : 8, top: 60 }}
+    >
+      <WifiOff className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+      {h.reconnecting}
+    </div>
+  );
+  if (only === 'none') return chip || null;
+
   return (
     <>
+      {chip}
       <div
         className="fixed z-20 left-1/2 -translate-x-1/2 pointer-events-auto mt-[env(safe-area-inset-top)] leading-[0]"
         style={{ top: kind === 'S' ? 4 : kind === 'P' ? 10 : 12 }}
@@ -117,7 +137,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         />
       </div>
 
-      {kind === 'S' ? (
+      {only === 'clock' ? null : kind === 'S' ? (
         // Short screens keep the left side for the board.
         <div className="fixed z-20 right-2 top-2 flex gap-1.5 mt-[env(safe-area-inset-top)] mr-[env(safe-area-inset-right)]">
           <div data-tour-id="top-left" className="flex gap-1.5 pointer-events-auto">{cards}</div>

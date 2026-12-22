@@ -42,6 +42,8 @@ interface NightActionConsoleProps {
   onHunterNoMark?: () => void;
   onConfirmNightAction: () => void;
   onAdvanceBotStep: () => void;
+  /** Online connection is down: nothing that reaches the server can be pressed. */
+  offline?: boolean;
   /** Ghosts in Online have nothing to press but their own chat. */
   onOpenChat?: () => void;
 }
@@ -129,6 +131,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   onConfirmNightAction,
   onAdvanceBotStep,
   onOpenChat,
+  offline = false,
 }) => {
   const timerSeconds = useSecondsLeft(countdown);
   const t = UI_TEXT[lang];
@@ -294,6 +297,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                   type="button"
                   data-testid={i === 0 ? 'role-console-witch-heal-btn' : `role-console-witch-heal-btn-${victim.id}`}
                   aria-pressed={on}
+                  disabled={offline}
                   onClick={() => onSelectWitchHealTarget(on ? null : victim.id)}
                   className={`${potion} cursor-pointer ${on ? '!bg-accent !text-bg !bg-none' : ''}`}
                 >
@@ -340,6 +344,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 type="button"
                 data-testid={second.testId}
                 onClick={second.onClick}
+                disabled={offline}
                 className="ui-link shrink-0 max-w-[96px] rounded-cut bg-surface/90 px-2 text-body font-bold leading-tight text-fg cursor-pointer"
               >
                 {second.label}
@@ -350,8 +355,8 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 variant="primary"
                 data-testid={primary?.testId}
                 busy={primary?.busy}
-                disabled={!primary}
-                lockedLabel={locked}
+                disabled={!primary || offline}
+                lockedLabel={offline ? h.waitNet : locked}
                 onClick={primary?.onClick}
                 className={primaryCls}
               >

@@ -18,9 +18,10 @@ export const drawerWidth = (w: number, h: number, chat = false) =>
   w < 640 ? 0 : h <= 500 ? Math.max(320, Math.min(416, w - 484)) : chat ? 360 : 416;
 
 /** Full-screen HUD layout: the top bar and toasts are pinned, the thumbstick and bottom bar stack from the floor. */
-export function HudFrame({ reserveBadge, children }: { reserveBadge: boolean; children: ReactNode }) {
+export function HudFrame({ reserveBadge, hidden = false, children }: { reserveBadge: boolean; hidden?: boolean; children: ReactNode }) {
   return (
-    <div className={`fixed-safe z-20 pointer-events-none flex flex-col justify-end gap-2 p-2 ${reserveBadge ? 'pb-[72px]' : ''} [@media(min-width:640px)_and_(min-height:501px)]:p-3`}>
+    // `hidden` keeps the dock mounted (unread count, open list) while something else owns the screen.
+    <div className={`fixed-safe z-20 pointer-events-none ${hidden ? '!hidden' : ''} flex flex-col justify-end gap-2 p-2 ${reserveBadge ? 'pb-[72px]' : ''} [@media(min-width:640px)_and_(min-height:501px)]:p-3`}>
       {children}
     </div>
   );

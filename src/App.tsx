@@ -6,6 +6,8 @@ import { GmShell } from './components/menu/GmShell';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
+import { MicLiveButton } from './components/hud/MicLiveButton';
+import { useNetDown } from './components/hud/useNetDown';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
 import { FpvCrosshair } from './components/hud/FpvCrosshair';
@@ -883,6 +885,8 @@ export default function App() {
   const [hasVoted, setHasVoted] = useState<boolean>(false);
   // Which Solo vote round the player has already locked in ("Chốt phiếu"): no more changes after it.
   const [voteLockKey, setVoteLockKey] = useState('');
+  // Online only: while the connection is down the HUD says so and nothing that reaches the server can be pressed.
+  const netDown = useNetDown(gameMode === 'online' && shellState !== 'title');
   const [isMicOn, setIsMicOn] = useState<boolean>(false);
   const [activeSpeakers, setActiveSpeakers] = useState<string[]>([]);
   const prevAliveForMicRef = useRef<boolean>(true);
@@ -2399,6 +2403,8 @@ export default function App() {
 
   const handleTriggerEmote = useCallback(
     (emote: AgrouEmoteId, actorId?: string, remoteEvent?: AgrouEmoteEvent) => {
+      // Own emotes only: incoming ones carry remoteEvent.
+      if (netDown && !remoteEvent) return;
       const targetActor = actorId || currentUser.id;
       const ev: AgrouEmoteEvent = remoteEvent ?? {
         id: `emote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -2414,7 +2420,7 @@ export default function App() {
         realtimeClient.sendEmote(roomId, ev);
       }
     },
-    [currentUser.id, gameMode, roomId, shellState, phase, me.isAlive]
+    [currentUser.id, gameMode, roomId, shellState, phase, me.isAlive, netDown]
   );
 
   // Solo LLM bots: body language chosen with their chat line (day only; bots never act at night or when dead).
@@ -4953,6 +4959,7 @@ export default function App() {
     (targetId: string) => {
       const target = players.find((p) => p.id === targetId);
       if (!target) return;
+      if (netDown) return;
 
       if (
         activePropTool &&
@@ -5267,6 +5274,7 @@ export default function App() {
       mayorId,
       t,
       lang,
+      netDown,
       voteLockKey,
       matchInstanceId,
     ]
@@ -6344,6 +6352,7 @@ export default function App() {
       : chatTab;
 
   const handleSendMessage = () => {
+    if (netDown) return; // keep the typed text until the connection is back
     // Wolf pack channel: living wolves, night only. Everything else at night is locked (Solo and Online alike).
     const toWolfChannel = activeChatTab === 'wolf' && canSeeWolfChat(me) && phase === 'night';
     if (phase === 'night' && me.isAlive && !toWolfChannel) {
@@ -6502,6 +6511,9 @@ export default function App() {
     () => (shellState === 'title' ? uiPlayers.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : uiPlayers),
     [shellState, uiPlayers]
   );
+
+  // Dawn/dusk announcement, death film and result screen own the screen: everything behind them is hidden.
+  const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic));
 
   const isNightBlindfolded =
     shellState === 'playing' &&
@@ -6837,7 +6849,7 @@ export default function App() {
       {shellState === 'playing' &&
         isDirectLookCam &&
         !isNightBlindfolded &&
-        !nightDeathCinematic && (
+        !hudHidden && (
           <FpvCrosshair
             fpvPrompt={fpvPrompt}
             aimedOwnSeat={aimedOwnSeat}
@@ -6980,23 +6992,34 @@ export default function App() {
       )}
 
       {/* 3. PLAYING HUD (Streamlined Perimeter + Single-Focus Action Console + Unified Bottom Dock) */}
+      {hudHidden && (
+        // 3D name tags and emote bubbles live in the scene component: hide their layer from here.
+        <style>{'*:has(> [data-testid="player-nameplate"]){opacity:0!important}'}</style>
+      )}
       {shellState !== 'title' && (
-        <HudFrame reserveBadge={RESERVE_NETLIFY_BADGE}>
-          {/* TOP PERIMETER BAR */}
-          <GameTopHud
-            lang={lang}
-            phase={phase}
-            round={round}
-            countdown={countdown}
-            paused={shellState === 'paused'}
-            aliveTotal={players.filter((p) => p.isAlive).length}
-            totalPlayers={players.length}
-            myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
-            roleKindCount={new Set(matchRoleDeck).size}
-            onOpenRoleList={() => setShowRoleList(true)}
-            onOpenRoleCard={openRoleCardModal}
-            onPause={openPauseModal}
-          />
+        // Online keeps counting behind an announcement, so its clock stays.
+        <GameTopHud
+          lang={lang}
+          phase={phase}
+          round={round}
+          countdown={countdown}
+          offline={netDown}
+          only={!hudHidden ? null : gameMode === 'online' && gmAnnouncement && !nightDeathCinematic && shellState === 'playing' ? 'clock' : 'none'}
+          paused={shellState === 'paused'}
+          aliveTotal={players.filter((p) => p.isAlive).length}
+          totalPlayers={players.length}
+          myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
+          roleKindCount={new Set(matchRoleDeck).size}
+          onOpenRoleList={() => setShowRoleList(true)}
+          onOpenRoleCard={openRoleCardModal}
+          onPause={openPauseModal}
+        />
+      )}
+      {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showMyRoleModal || showRoleList || shellState === 'paused' || (isNotebookOpen && window.innerWidth < 640)) && (
+        <MicLiveButton lang={lang} onMute={handleToggleMicSafe} />
+      )}
+      {shellState !== 'title' && (
+        <HudFrame reserveBadge={RESERVE_NETLIFY_BADGE} hidden={hudHidden}>
 
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
           <ActionColumn>
@@ -7057,12 +7080,13 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={isNotebookOpen ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null}>
-              <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} votesMap={votesMap} />
+              <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
-            {phase === 'night' && currentNightStep && !nightDeathCinematic && !isNightBlindfolded && (
+            {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
                 lang={lang}
                 me={me}
+                offline={netDown}
                 players={players}
                 round={round}
                 currentNightStep={currentNightStep}
@@ -7113,7 +7137,7 @@ export default function App() {
               />
             )}
 
-            {phase !== 'night' && !nightDeathCinematic && (() => {
+            {phase !== 'night' && !hudHidden && (() => {
               const dayReadyIds = onlineMatchView?.dayReadyUserIds ?? [];
               const dayReadyRequired =
                 onlineMatchView?.dayReadyRequiredCount ??
@@ -7151,6 +7175,7 @@ export default function App() {
                   }
                   dayVotedHumanCount={dayVotedHumanCount}
                   onStartDayVoting={handleStartDayVoting}
+                  offline={netDown}
                   propName={activePropTool ? t.propButtons[activePropTool].replace(/^[^\p{L}]+/u, '') : null}
                   voteLocked={voteLockKey === `${matchInstanceId}:${round}`}
                   onResolveDayVoting={() => {
