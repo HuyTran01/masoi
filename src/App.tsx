@@ -160,6 +160,7 @@ import {
   isVoiceMicLockedAtNight,
   loadAgrouAvatarConfig,
   localizeAutoGuestName,
+  micSessionKey,
   resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
   saveAgrouAvatarConfig,
@@ -2021,6 +2022,17 @@ export default function App() {
     prevAliveForMicRef.current = me.isAlive;
   }, [shellState, me.isAlive, phase, me.roleId]);
 
+  // Leaving the match, switching room or starting a rematch must not carry a live mic over.
+  const micSessionRef = useRef('');
+  const micSession = micSessionKey(micSessionRef.current, shellState, roomId, onlineMatchView?.matchId);
+  // Read during render so the voice hook never sees the old choice for the new session, not even once.
+  const micSessionChanged = micSession !== micSessionRef.current;
+  useEffect(() => {
+    if (micSession === micSessionRef.current) return;
+    micSessionRef.current = micSession;
+    setIsMicOn(false);
+  }, [micSession]);
+
   const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
   const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const onlineVoice = useOnlineVoice({
@@ -2029,7 +2041,7 @@ export default function App() {
     onlineRoomCode: gameMode === 'online' ? roomId : null,
     userPlayerId: me.id,
     channel: onlineVoiceChannel,
-    isMicOn,
+    isMicOn: isMicOn && !micSessionChanged,
     isNightMuted: onlineVoiceNightMuted,
     onMicFailed: (reason) => {
       setIsMicOn(false);
