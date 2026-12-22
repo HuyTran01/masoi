@@ -200,6 +200,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
 } from './game/smartAI';
+import { botEyes } from './game/soloAi';
 import { ABSTAIN as BOT_ABSTAIN, buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -2531,7 +2532,7 @@ export default function App() {
       }
       const brain = aiBrainRef.current;
       const snapshotPlayers = playersRef.current;
-      const replies = generateHumanChatResponses(brain, text, snapshotPlayers, round, lang);
+      const replies = generateHumanChatResponses(brain, text, botEyes(snapshotPlayers, round), round, lang);
       if (replies.length > 0) scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInstanceIdRef.current, { from: me.name, text });
       lastHumanTalkRef.current = Date.now();
       // The human argues while votes are open: up to 3 bots that already voted reconsider (named ones first, stubborn ones may sit it out),
@@ -2595,7 +2596,8 @@ export default function App() {
       const facts = soloFacts({ players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, phase: 'day_discussion', since: dayStartedAtRef.current });
       const said = new Map(facts.said.map((x) => [x.id, x.n]));
       const asker = [...bots].sort((a, b) => (said.get(a.id) ?? 0) - (said.get(b.id) ?? 0) + (Math.random() - 0.5))[0];
-      const pack = packFor(asker, playersRef.current) ?? [];
+      const eyes = botEyes(playersRef.current, c.round);
+      const pack = packFor(eyes.find((p) => p.id === asker.id) ?? asker, eyes) ?? [];
       const gk = `${mid}:${grillRound}`;
       if (grillLogRef.current.key !== gk) grillLogRef.current = { key: gk, asked: [] };
       const log = grillLogRef.current;
@@ -4112,7 +4114,7 @@ export default function App() {
         mayorTransferredToId: mayorCheck.transferredToName ? mayorCheck.nextMayorId : null,
       });
       const scheduledBeats = generateScheduledDiscussionBeats(aiBrainRef.current, {
-        players: effectivePlayers,
+        players: botEyes(effectivePlayers, round),
         round,
         lang,
         killedNames: publicKilledNames,
@@ -4127,7 +4129,7 @@ export default function App() {
       scheduleBotGrills(matchInstanceIdRef.current, round);
     } else if (gameMode !== 'online') {
       const botDiscussionLines = buildBotDayDiscussionLines(
-        effectivePlayers,
+        botEyes(effectivePlayers, round),
         publicKilledNames,
         lang,
         isBotSeerAlive ? result.seerInspection : null,
@@ -4472,7 +4474,7 @@ export default function App() {
         const currentPlayers = playersRef.current;
         const existing = votesRef.current;
         const humanVoteTarget = existing.find((v) => v.voterId === me.id)?.targetId ?? null;
-        const picks = computeSmartBotDayVotes(currentPlayers, wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round });
+        const picks = computeSmartBotDayVotes(botEyes(currentPlayers, round), wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round });
         return picks.find((v) => v.voterId === botId)?.targetId ?? null;
       };
       let defenseDone = false;
@@ -4484,7 +4486,7 @@ export default function App() {
           defenseDone = true;
           gallowsDefenseScheduledRoundRef.current = round;
           const defenseBeat = generateGallowsDefenseBeat(aiBrainRef.current, {
-            players: playersRef.current,
+            players: botEyes(playersRef.current, round),
             votes: [...votesRef.current.filter((v) => v.voterId !== botId), { voterId: botId, targetId }],
             mayorId: mayor,
             round,
@@ -4663,7 +4665,7 @@ export default function App() {
         const humanVoteTarget = activeVotes.find((v) => v.voterId === me.id)?.targetId ?? null;
         const chatSignals = extractChatVoteSignals(messagesRef.current, beforeVotePlayers);
         const botVotes = computeSmartBotDayVotes(
-          beforeVotePlayers,
+          botEyes(beforeVotePlayers, round),
           knownWolfIds,
           humanVoteTarget,
           chatSignals,
@@ -5763,7 +5765,7 @@ export default function App() {
     } else if (savedMatchSnapshot.phase === 'day_discussion' && aiBrainRef.current) {
       scheduleBotBeats(
         generateScheduledDiscussionBeats(aiBrainRef.current, {
-          players: savedMatchSnapshot.players,
+          players: botEyes(savedMatchSnapshot.players, savedMatchSnapshot.round),
           round: savedMatchSnapshot.round,
           lang,
           killedNames: savedMatchSnapshot.dawnKilledNames ?? [],

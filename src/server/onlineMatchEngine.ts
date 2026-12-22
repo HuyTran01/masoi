@@ -1,3 +1,4 @@
+import { hideNewWolves } from '../game/botAi.ts';
 import { buildNightMemory, planBotVoteSlots } from '../game/botAi.ts';
 import type {
   GhostNightSpectatorView,
@@ -972,10 +973,10 @@ function finalizeDawn(
   const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
   // Same seed => same speakers/order in both languages, so each line pairs with its English twin.
   const botLines = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(botArgs[0], botArgs[1], 'vi', botSeerClue, match.round)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round)
   );
   const botLinesEn = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(botArgs[0], botArgs[1], 'en', botSeerClue, match.round)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round)
   );
   const dayLines = botLines.map((line, idx) => {
     const en = botLinesEn[idx];
@@ -1481,7 +1482,7 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
   match.botVotePlan = plan.filter((e) => e.at > now);
   const chatSignals = extractChatVoteSignals(ctx.chatMessages, match.players);
   const scripted = computeSmartBotDayVotes(
-    match.players,
+    hideNewWolves(match.players, match.cursedWolfSince, match.round),
     match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
     null,
     chatSignals

@@ -12,6 +12,8 @@ import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts'
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { hideNewWolves } from '../game/botAi.ts';
+import { botEyes, restoreCursedWolfSince } from '../game/soloAi.ts';
 import { applyAiSettingsPatch, createLocalAiSource, DEFAULT_AI_SETTINGS } from './aiService.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
@@ -273,4 +275,54 @@ test('human-speed clicking with rate limits on is never told to slow down', asyn
   }
   assert.deepEqual(socks[0].sent.filter((x) => x.code === 'RATE_LIMITED'), []);
   core.closeAll();
+});
+
+// A Cursed bitten today does not know the pack yet, and the pack does not know them.
+const conversionTable = () => [
+  P('w', 'werewolf', { isBot: true, name: 'Wulf' }),
+  P('c', 'werewolf', { isBot: true, name: 'Cara' }), // turned by last night's bite
+  ...[1, 2, 3, 4].map((i) => P('v' + i, 'villager', { isBot: true, name: 'Vil' + i })),
+];
+/** Share of rounds in which `voter` votes `target`. */
+const share = (votes: () => Array<{ voterId: string; targetId: string | null }>, voter: string, target: string) => {
+  let hit = 0;
+  for (let i = 0; i < 3000; i++) if (votes().find((v) => v.voterId === voter)?.targetId === target) hit++;
+  return hit / 3000;
+};
+
+test('a freshly turned Cursed and the pack vote on each other like strangers (both bot voters)', () => {
+  withSeed(5, () => {
+    const ps = conversionTable();
+    const eyes = hideNewWolves(ps, { c: 1 }, 1);
+    const brain = createAIMatchBrain(ps, 'classic_deduction', 'none', seeded(9));
+    for (const id of Object.keys(brain.personas)) brain.personas[id] = 'observer';
+    for (const votes of [() => A.computeSmartBotDayVotes(eyes), () => A.computeSmartBotDayVotes(eyes, [], null, null, brain, { round: 1 })]) {
+      const [onNew, onVillager, byNew] = [share(votes, 'w', 'c'), share(votes, 'w', 'v1'), share(votes, 'c', 'w')];
+      assert.ok(Math.abs(onNew - onVillager) < 0.05 && onNew > 0.05, `wolf→new ${onNew}, wolf→villager ${onVillager}`);
+      assert.ok(byNew > 0.05, `new→wolf ${byNew}`);
+    }
+    // From the next day they are one pack again.
+    assert.equal(share(() => A.computeSmartBotDayVotes(hideNewWolves(ps, { c: 1 }, 2)), 'w', 'c'), 0);
+  });
+});
+
+test('Online scripted votes use the pack as known that day', () => {
+  withSeed(6, () => {
+    const players = conversionTable();
+    const match = { phase: 'day_voting', round: 1, cursedWolfSince: { c: 1 }, players, mayorId: null, knownWolfIdsByBotSeer: [] } as unknown as E.OnlineMatchState;
+    const ctx = { chatMessages: [], votes: {}, appendChat: () => {} } as unknown as E.MatchRoomBridge;
+    const votes = () => {
+      Object.assign(match, { dayVotes: [], phaseEndsAt: 1e12, botVotePlan: [{ botId: 'w', at: 0, askAt: 0 }] });
+      E.tickOnlineMatchIfDue(match, ctx, 1000);
+      return match.dayVotes;
+    };
+    assert.ok(share(votes, 'w', 'c') > 0.05);
+  });
+});
+
+test('Solo knows which wolves are new today', () => {
+  restoreCursedWolfSince({ c: 2 });
+  const role = (round: number) => botEyes(conversionTable(), round).find((p) => p.id === 'c')!.roleId;
+  assert.deepEqual([role(2), role(3)], ['cursed', 'werewolf']);
+  restoreCursedWolfSince({});
 });

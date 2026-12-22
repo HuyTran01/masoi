@@ -199,6 +199,13 @@ export function packFor(bot: Player, players: Player[], wolfSince?: number, roun
   return players.filter((p) => p.isAlive && isWolfRole(p.roleId)).map((p) => p.id);
 }
 
+/**
+ * The table as the scripted bots may use it today: a Cursed turned by the latest bite still reads as Cursed,
+ * so neither side treats the other as packmates until the next night (same rule as humans).
+ */
+export const hideNewWolves = (players: Player[], wolfSince: Record<string, number> | undefined, round: number): Player[] =>
+  players.map((p) => ((wolfSince?.[p.id] ?? 0) >= round && isWolfRole(p.roleId) ? { ...p, roleId: 'cursed' } : p));
+
 /** Validates untrusted input (Solo client) into a bounded view, or null. */
 export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (!raw || typeof raw !== 'object') return null;
