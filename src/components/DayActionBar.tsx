@@ -210,18 +210,24 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               <Button
                 variant="primary"
                 data-testid="voting-console-confirm-btn"
-                busy={voteLocked}
-                disabled={!chosen && !abstaining}
+                disabled={voteLocked || (!chosen && !abstaining)}
                 lockedLabel={
-                  <>
-                    <Lock className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
-                    <span className="leading-tight">{h.chooseOne}</span>
-                  </>
+                  voteLocked ? undefined : (
+                    <>
+                      <Lock className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
+                      <span className="leading-tight">{h.chooseOne}</span>
+                    </>
+                  )
                 }
                 onClick={onResolveDayVoting}
-                className={`${primaryCls} ${!chosen && !abstaining ? LOCKED_PRIMARY : ''}`}
+                // Locked in = done, not greyed out or still working: it keeps its vermilion (the dial tells the wait).
+                className={`${primaryCls} ${voteLocked ? '!text-ivory before:!bg-son after:!opacity-80' : !chosen && !abstaining ? LOCKED_PRIMARY : ''}`}
               >
-                <span className="line-clamp-2 leading-tight">{chosen ? h.lockVote(nbsp(chosen.name)) : h.lockBlank}</span>
+                <span className="line-clamp-2 leading-tight">
+                  {voteLocked
+                    ? chosen ? h.lockedVote(nbsp(chosen.name)) : h.lockedBlank
+                    : chosen ? h.lockVote(nbsp(chosen.name)) : h.lockBlank}
+                </span>
               </Button>
             </div>
           ) : (
