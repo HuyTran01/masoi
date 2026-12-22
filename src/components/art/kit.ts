@@ -16,7 +16,7 @@ export const OUT = 4.2;
 export const DET = 2.4;
 export const CUT = 1.8;
 /** The one off-register law of the set: the colour block also prints this far down-right. */
-const OFF = 'translate(3.400 2.600)';
+const OFF = 'translate(2.200 1.700)';
 
 export type Pt = [number, number];
 export const n = (v: number) => +v.toFixed(1);
@@ -29,8 +29,9 @@ const polar = (x: number, y: number, deg: number, r: number): Pt => [
 // Paths inherit ink stroke, round joins and width 0 from card(), so a fill is just a fill.
 export const fill = (d: string, col: string, extra = '') => `<path d="${d}" fill="${col}"${extra}/>`;
 export const part = (d: string, col: string, w = DET) => `<path d="${d}" fill="${col}" stroke-width="${w}"/>`;
-/** Outer shapes: heavy contour, colour printed off-register. */
-export const shape = (d: string, col: string) => fill(d, col, ` transform="${OFF}"`) + part(d, col, OUT);
+/** Outer shapes: contour of uneven weight, the colour bleeding a little past it on the lower right. */
+export const shape = (d: string, col: string) =>
+  fill(d, col, ` transform="${OFF}" stroke-width="${CUT}"`) + part(d, col, OUT);
 export const line = (d: string, w = DET, col?: string) =>
   `<path d="${d}" fill="none"${col ? ` stroke="${col}"` : ''} stroke-width="${w}"/>`;
 /** Pole, strap or trim: a colour strip between two detail lines. */
@@ -94,7 +95,7 @@ export interface ArmStyle {
   col: string;
   carve: string;
   cuff?: string;
-  /** Half widths at shoulder, elbow, wrist. */
+  /** Half widths at shoulder, elbow, mouth. */
   w?: [number, number, number];
 }
 
@@ -121,11 +122,12 @@ const mitre = (p1: Pt, p2: Pt, p3: Pt, p4: Pt, elbow: Pt, max: number): Pt => {
 };
 
 /**
- * Jointed sleeve: one outline with a hard corner and a crease at the elbow, carved lines running
- * along both tubes. Paint order: sleeve -> object -> hand -> cuff (over the heel).
+ * Jointed sleeve: one outline from shoulder to wide mouth, a hard fold at the elbow, carved lines
+ * running along both tubes. Paint order: sleeve -> object -> hand -> cuff (the sleeve mouth,
+ * covering the wrist). Start the shoulder inside the torso so no background shows through.
  */
 export const arm = (shoulder: Pt, elbow: Pt, wrist: Pt, style: ArmStyle) => {
-  const [w0, we, w1] = style.w ?? [18, 15, 10];
+  const [w0, we, w1] = style.w ?? [18, 15, 14];
   const up = segment(shoulder, elbow);
   const lo = segment(elbow, wrist);
   const side = (k: 1 | -1) => mitre(up.at(0, k * w0), up.at(1, k * we), lo.at(0, k * we), lo.at(1, k * w1), elbow, we * 1.5);
@@ -157,15 +159,20 @@ export const arm = (shoulder: Pt, elbow: Pt, wrist: Pt, style: ArmStyle) => {
       ],
       style.carve,
     );
-  const cuff = style.cuff
-    ? `<g transform="translate(${xy(wrist)}) rotate(${n(lo.deg)})">` +
-      part(`M-11 ${-w1 - 4}Q-7 0-11 ${w1 + 4}H5Q9 0 5 ${-w1 - 4}Z`, style.cuff, OUT) +
-      '</g>'
-    : '';
+  // the wide mouth of the same sleeve, painted over the heel of the hand: no separate wrist piece
+  const k = 0.55;
+  const wk = we + (w1 - we) * k;
+  const end = 1 + 8 / lo.len;
+  const cuff =
+    part(
+      `M${xy(lo.at(k, wk))}L${xy(lo.at(end, w1 + 2))}Q${xy(lo.at(end + 5 / lo.len, 0))} ${xy(lo.at(end, -w1 - 2))}L${xy(lo.at(k, -wk))}`,
+      style.col,
+      OUT,
+    ) + line(`M${xy(lo.at(end - 7 / lo.len, w1 - 1))}Q${xy(lo.at(end - 2 / lo.len, 0))} ${xy(lo.at(end - 7 / lo.len, -w1 + 1))}`, CUT, style.cuff ?? style.carve);
   return { sleeve, cuff };
 };
 
-/** One finger or thumb: a round-ended capsule from a to b of half width h, optionally clawed. */
+/** A round-ended peg from a to b of half width h: a lone pointing finger or toe, optionally clawed. */
 export const digit = (a: Pt, b: Pt, col: string, h = 4.8, claw = false) => {
   const len = n(Math.hypot(b[0] - a[0], b[1] - a[1]));
   const deg = n((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI);
@@ -177,6 +184,10 @@ export const digit = (a: Pt, b: Pt, col: string, h = 4.8, claw = false) => {
   );
 };
 
+/** Three hooked claws starting at x, heading `way` (1 = +x), spread around y = `mid`. */
+const claws = (x: number, mid: number, way: 1 | -1) =>
+  [-10, 0, 10].map((y) => part(`M${x} ${mid + y - 4.5}q${9 * way} 0 ${13 * way} 6q${-7 * way}-1 ${-13 * way} 2z`, IVORY, CUT)).join('');
+
 export interface HandStyle {
   col?: string;
   rot?: number;
@@ -185,45 +196,33 @@ export interface HandStyle {
 }
 
 /**
- * Fist closed round an upright bar of half width w at (x, y); the forearm arrives from -x.
- * Four fingers cross in front of the bar, the thumb locks over the top one.
- * `wrist` is where the arm must end.
+ * Wooden mitten closed round an upright bar of half width w at (x, y); the arm arrives from -x.
+ * The finger block wraps the bar, the thumb block crosses over above it. `wrist` is where the arm ends.
  */
 export const fist = (x: number, y: number, w: number, { col = SKIN, rot = 0, flip = 1, claw = false }: HandStyle = {}) => {
-  const wrist = polar(x, y, rot, -flip * (w + 24));
-  const l = -w - 3;
+  const wrist = polar(x, y, rot, -flip * (w + 22));
   const art =
     `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${flip} 1)">` +
-    part(`M${l - 23}-10C${l - 16}-19 ${l - 4}-21 ${w - 2}-18V18C${l + 2} 22 ${l - 14} 18 ${l - 23} 10Z`, col, OUT) +
-    [-12, -3.5, 5, 13.5]
-      .map((fy, i) => digit([l, fy], [w + [1, 3, 2, -2][i], fy], col, 4.4, claw))
-      .join('') +
-    digit([l - 8, -9], [w - 3, -21], col, 6, claw) +
+    (claw ? claws(w + 6, 5, 1) : '') +
+    part(`M${-w - 24}-8C${-w - 14}-13-6-12 ${w}-11C${w + 15}-10 ${w + 15} 19 ${w} 20C-2 22 ${-w - 12} 20 ${-w - 24} 10Z`, col, OUT) +
+    line(`M${w + 9}-1 ${-w + 1} 0M${w + 9} 9 ${-w + 2} 9.500`, CUT, claw ? FURLINE : undefined) +
+    part(`M${-w - 17}-6C${-w - 16}-20 ${-w - 3}-25 ${w - 4}-20C${w + 9}-15 ${w + 5}-2 ${w - 4}-6C-2-10 ${-w - 4}-10 ${-w - 8}-2Z`, col, OUT) +
     '</g>';
   return { wrist, art };
 };
 
 /**
- * Hand holding the rim of a disc or tray at `deg`: heel outside, four fingers over the face,
- * thumb behind the object (never drawn beside the rim). Draw after the disc.
+ * Wooden mitten on the rim of a disc or tray at `deg`: heel outside, finger block over the face,
+ * thumb behind the object (not drawn). Draw after the disc.
  */
-export const rimHold = (cx: number, cy: number, r: number, deg: number, { col = SKIN }: HandStyle = {}) => {
+export const rimHold = (cx: number, cy: number, r: number, deg: number, { col = SKIN, claw = false }: HandStyle = {}) => {
   const [x, y] = polar(cx, cy, deg, r);
-  const wrist = polar(cx, cy, deg, r + 30);
+  const wrist = polar(cx, cy, deg, r + 26);
   const art =
     `<g transform="translate(${n(x)} ${n(y)}) rotate(${deg})">` +
-    // wrist and palm run into the cuff as one limb
-    part('M31-11C22-13 14-21 2-20C-3-10-3 10 2 20C14 21 22 13 31 11Z', col, OUT) +
-    // fingers taper and curl down over the face, each with a knuckle cut
-    [-19, -9, 1, 11]
-      .map((fy, i) => {
-        const t = -[10, 17, 16, 9][i];
-        return (
-          part(`M7 ${fy}C-2 ${fy - 2} ${t + 3} ${fy - 1} ${t} ${fy + 5}C${t - 1} ${fy + 11} ${t + 7} ${fy + 12} ${t + 10} ${fy + 9}Q-1 ${fy + 9} 7 ${fy + 10}Z`, col) +
-          line(`M${n(t / 3)} ${fy + 1}q-2 3 0 6`, CUT)
-        );
-      })
-      .join('') +
+    (claw ? claws(-12, -2, -1) : '') +
+    part('M30-11C20-15 6-20-6-18C-19-15-20 13-8 17C4 21 20 15 30 11Z', col, OUT) +
+    line('M-16-7-3-5M-17 3-3 4', CUT, claw ? FURLINE : undefined) +
     '</g>';
   return { wrist, art };
 };
@@ -236,15 +235,27 @@ export const neck = (x: number, y: number, col = SKIN, w = 36) =>
 /** Round folk-print cheeks. */
 export const cheeks = (x = 27, y = 17, col = '#d9604a') => circle(-x, y, 7, col) + circle(x, y, 7, col);
 
+/** 70 fixed shell flecks: the giay diep showing through the printed colour. */
+const DIEP = fill(
+  Array.from({ length: 90 }, (_, i) => `M${18 + ((i * 101 + 7) % 262)} ${18 + ((i * 157 + 23) % 340)}l${1 + (i % 3)}-1 1 ${1 + (i % 2)}-2 1z`).join(''),
+  IVORY,
+  ' opacity=".45"',
+);
+/** Hand-cut colour block, and the ink line it was meant to sit in (printed a hair apart). */
+const BLOCK = 'M17 19C80 15 190 20 283 16C281 100 286 260 282 363C200 366 90 361 18 365C20 280 14 110 17 19Z';
+/** Frame cut by knife: heavier at the bottom and right. */
+const FRAME =
+  'M4 5C90 3 210 6 296 4C295 120 298 250 296 376C200 378 100 374 4 377C6 260 2 120 4 5ZM8 9C7 130 10 250 8 372C100 369 200 373 291 371C292 250 290 130 291 9C200 11 100 8 8 9Z';
+
 /**
- * The card face: scenery stops at the inner line; the figure prints over the inner line and
- * stops at the outer one. Nested <svg> elements do the clipping, so no ids are needed.
+ * The card face on shell paper: scenery prints inside the colour block; the figure may overlap the
+ * block edge and stops at the frame. Nested <svg> elements do the clipping, so no ids are needed.
  */
 export const card = (field: string, back: string, figure: string) =>
   `<g stroke="${INK}" stroke-width="0" stroke-linecap="round" stroke-linejoin="round">` +
-  fill('M0 0H300V380H0Z', IVORY) +
-  `<svg x="14" y="14" width="272" height="352" viewBox="14 14 272 352">${fill('M0 0H300V380H0Z', field)}${back}</svg>` +
-  line('M14 14H286V366H14Z') +
+  fill('M0 0H300V380H0Z', PAPER) +
+  `<svg x="17" y="17" width="266" height="348" viewBox="17 17 266 348">${fill('M0 0H300V380H0Z', field)}${back}${DIEP}</svg>` +
+  `<path d="${BLOCK}" fill="none" stroke-width="${DET}" transform="translate(-2 -1.500)"/>` +
   `<svg x="7" y="7" width="286" height="366" viewBox="7 7 286 366">${figure}</svg>` +
-  line('M6 6H294V374H6Z', OUT) +
+  fill(FRAME, INK, ' fill-rule="evenodd"') +
   '</g>';
