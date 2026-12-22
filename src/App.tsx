@@ -7212,6 +7212,7 @@ export default function App() {
           onOpenNotebook={() => setIsNotebookOpen(true)}
           moments={notebook.timeline}
           players={players}
+          turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           remotePlayerPosesRef={remotePlayerPosesRef}
           resetMatchUiState={resetMatchUiState}
           roomId={roomId}

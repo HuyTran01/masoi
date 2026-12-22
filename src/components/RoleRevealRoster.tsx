@@ -26,6 +26,8 @@ interface RoleRevealRosterProps {
   winner?: string;
   /** Keep the grid in its own scroll box (screens that do not scroll as a whole). */
   scroll?: boolean;
+  /** Players who started as the Cursed and were bitten: their card says so. */
+  turnedCursedIds?: string[];
 }
 
 export const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
@@ -36,7 +38,7 @@ const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 
 const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
 
 /** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
-export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true }) => {
+export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
   const hasWinner = Boolean(winner && winner !== 'draw');
@@ -97,6 +99,9 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 {/* Same "(bạn)" mark as chat, notebook and the key moments below. */}
                 <span className={`block text-[12px] font-bold break-words line-clamp-2 ${isMe ? '' : '[@media(max-height:500px)]:line-clamp-1'}`} title={player.name}>{isMe ? tagMe(player.name, player.name, lang) : player.name}</span>
                 <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
+                {player.id && turnedCursedIds?.includes(player.id) && (
+                  <span className="block text-[12px] leading-tight text-fg-muted">{vi ? 'từng là Bán Sói' : 'was the Cursed'}</span>
+                )}
               </span>
             </li>
           );

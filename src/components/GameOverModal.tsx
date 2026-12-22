@@ -58,6 +58,7 @@ export interface GameOverModalProps {
   /** The viewer's own match log (already filtered to what they saw); the last events are shown. */
   moments?: NotebookTimelineEvent[];
   players: Player[];
+  turnedCursedIds?: string[];
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
   roomId: string;
@@ -79,6 +80,7 @@ export function GameOverModal({
   onOpenNotebook,
   moments = [],
   players,
+  turnedCursedIds,
   remotePlayerPosesRef,
   resetMatchUiState,
   roomId,
@@ -156,7 +158,7 @@ export function GameOverModal({
           </div>
 
           <div className={`shrink-0 min-w-0 [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-2 ${players.length > 8 ? 'order-3' : ''}`}>
-            <RoleRevealRoster players={players} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
           </div>
 
           {moments.length > 0 && (

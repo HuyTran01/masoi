@@ -95,6 +95,8 @@ export interface OnlineGameResult {
   reason: string;
   rounds: number;
   survivors: number;
+  /** Cursed who turned wolf, for the final board. Part of the result, so it only leaves the server at game over. */
+  turnedCursedIds?: string[];
 }
 
 /**
@@ -239,6 +241,7 @@ export interface OnlinePlayerMatchView {
     reason: string;
     rounds: number;
     survivors: number;
+    turnedCursedIds?: string[];
     /** null = this match awards no ELO to the viewer (too few humans, or they left): the UI must not show a number. */
     myEloDelta: number | null;
     myWon: boolean;
@@ -807,6 +810,7 @@ function enterGameOver(
     reason,
     rounds: match.round,
     survivors,
+    turnedCursedIds: Object.keys(match.cursedWolfSince ?? {}),
   };
 
   const eloDeltasByPlayer: Record<string, number> = {};
