@@ -17,7 +17,7 @@ export const witch = () => {
   const jar = (x: number, y: number) => part(`M${x - 9} ${y}q-7-12 2-21h14q9 9 2 21Z`, '#a9c86a', CUT);
   const back =
     part('M10 34H290V46H10ZM10 98H290V110H10ZM210 46H222V98H210ZM84 46H96V98H84Z', wood, CUT) +
-    [36, 62, 242, 268].map((x) => jar(x, 98)).join('') +
+    [36, 62, 236, 262].map((x) => jar(x, 98)).join('') +
     part('M34 316Q18 346 40 358H88Q110 346 94 316Z', '#8a4a2a') +
     part('M26 306H102V318H26Z', '#8a4a2a') +
     hatch(comb([44, 326], [56, 346], 3, 18, 100, 60), '#d79a6c');
@@ -29,7 +29,7 @@ export const witch = () => {
 
   const style = { col: robe, carve: fold, cuff: '#6a3560' };
   const cure = fist(56, 200, 12, { flip: -1, rot: -6 });
-  const bane = fist(182, 276, 12, { flip: -1, rot: -8 });
+  const bane = fist(198, 276, 12, { flip: -1, rot: -8 });
   const la = arm([176, 232], [128, 264], cure.wrist, { ...style, w: [24, 20, 16] });
   const ra = arm([222, 198], [266, 256], bane.wrist, { ...style, w: [26, 20, 16] });
   s +=
@@ -72,7 +72,7 @@ export const witch = () => {
     '</g>' +
     cure.art +
     la.cuff +
-    '<g transform="translate(182 276) rotate(-8)">' +
+    '<g transform="translate(198 276) rotate(-8)">' +
     part('M-8-58L-10-72Q0-78 10-72L8-58Z', '#6a3560') +
     shape(GOURD, '#1d1820') +
     ink(lens(-20, -36, 18, 96, 4), '#8d7f98') +

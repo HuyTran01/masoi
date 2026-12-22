@@ -77,7 +77,7 @@ export const bodyguard = () => {
     part('M118 164Q150 196 192 162L200 176Q152 214 112 180Z', BRASS, OUT);
 
   // small hands grip the back of his coat
-  s += part('M258 318L224 300L216 320L248 336Z', '#8a5a36') + part('M226 320C216 322 200 316 200 306C202 294 220 296 228 302Z', SKIN, OUT) + line('M203 303L212 306M203 310L212 313', CUT);
+  s += arm([268, 334], [248, 338], [226, 314], { col: '#8a5a36', carve: '#d9a36a', w: [15, 13, 10] }).sleeve + part('M226 320C216 322 200 316 200 306C202 294 220 296 228 302Z', SKIN, OUT) + line('M203 303L212 306M203 310L212 313', CUT);
 
   // head turned to the threat
   s +=
@@ -99,12 +99,12 @@ export const bodyguard = () => {
     '</g>';
 
   // spear arm: elbow out, forearm folded back up to the shaft
-  const grip = fist(226, 126, 6, { col: FLESH, rot: 42, flip: -1 });
+  const grip = fist(226, 126, 6, { col: FLESH, rot: 24, flip: -1 });
   const ra = arm([196, 192], [262, 196], grip.wrist, { col: COAT, carve: FOLD, cuff: BRASS, w: [24, 18, 15] });
-  s += ra.sleeve + `<g transform="${TILT}">${band('M0-30V24', '#8a5a2a', 8)}</g>` + grip.art + ra.cuff;
+  s += ra.sleeve + `<g transform="${TILT}">${line('M0-30V24', 12.8)}${line('M0-38V32', 8, '#8a5a2a')}</g>` + grip.art + ra.cuff;
 
   // shield arm drives forward from a bent elbow; the hand is in the grip behind the shield
-  const la = arm([148, 196], [172, 246], [94, 250], { col: COAT, carve: FOLD, w: [24, 20, 17] });
+  const la = arm([128, 190], [152, 252], [94, 250], { col: COAT, carve: FOLD, w: [24, 20, 17] });
   s +=
     la.sleeve +
     '<g transform="translate(72 216)">' +

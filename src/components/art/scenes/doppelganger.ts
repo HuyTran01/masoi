@@ -12,7 +12,7 @@ export const doppelganger = () => {
 
   // water rings spreading from the mirror
   const back = [70, 104, 140, 178, 218, 260, 304]
-    .map((r, i) => `<circle cx="150" cy="170" r="${r}" fill="none" stroke="${i % 2 ? IVORY : '#7d8b9c'}" stroke-width="${i % 2 ? 3 : 6}"/>`)
+    .map((r, i) => `<circle cx="150" cy="170" r="${r}" fill="none" stroke="${i % 2 ? IVORY : '#56657a'}" stroke-width="${i % 2 ? 3 : 6}"/>`)
     .join('');
 
   const X = 150;

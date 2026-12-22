@@ -22,10 +22,10 @@ export const elder = () => {
     part('M18 336H64L58 346H24Z', '#8a4a1c') +
     part('M38 346H44V362H56V367H26V362H38Z', '#8a4a1c') +
     part('M22 296H36V336H22Z', SON) + part('M46 312H60V336H46Z', SON) +
-    part('M29 260Q42 280 36 290Q29 296 22 290Q17 280 29 260Z', HOE) +
+    part('M29 263Q42 283 36 293Q29 299 22 293Q17 283 29 263Z', HOE) +
     ink(lens(29, 288, 14, -90, 4), IVORY) +
-    line('M53 311V305', DET) +
-    line('M53 300C46 292 60 286 53 277', DET, '#a9cbe0');
+    line('M53 311V303', DET) +
+    line('M53 303C46 294 60 286 53 277', DET, '#a9cbe0');
 
   // robe with the hump behind the head
   let s =

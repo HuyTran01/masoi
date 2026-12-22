@@ -2,7 +2,7 @@
 import { ROLES } from '../../../game/roles.ts';
 import {
   CUT, DET, HEAD, HOE, INK, IVORY, OUT, SKIN, SKINLINE, SON,
-  arm, card, cheeks, circle, comb, digit, fist, hatch, ink, knife, lens, line, part, shape,
+  arm, card, cheeks, circle, comb, digit, fist, hatch, ink, knife, lens, line, neck, part, shape,
 } from '../kit.ts';
 
 const SHIRT = '#ead9b4';
@@ -25,7 +25,7 @@ export const cursed = () => {
     part(
       'M112 367Q190 350 196 300Q206 230 186 176Q176 146 146 128L96 116L112 100L122 108L130 94L142 104L152 92L166 88' +
         'L148 82L140 98L130 80L112 78L104 98L92 76L74 74L64 90L56 70Q38 68 36 54Q38 44 54 44Q86 42 116 26Q138 14 160 24' +
-        'L176 8Q190 8 198 34L224 14Q232 30 228 50Q252 64 262 90L278 92L272 112Q284 134 282 156L292 166L282 182Q286 220 278 250L286 264L270 276Q262 320 246 367Z',
+        'L176 22Q190 22 198 40L224 26Q232 38 228 54Q252 64 262 90L278 92L272 112Q284 134 282 156L292 166L282 182Q286 220 278 250L286 264L270 276Q262 320 246 367Z',
       SHADE,
     ) +
     part('M112 50Q128 34 148 44Q134 58 112 50Z', HOE, CUT) + ink(lens(131, 41, 12, 100, 3)) +
@@ -46,7 +46,8 @@ export const cursed = () => {
   s +=
     shape('M70 226Q82 200 120 198Q152 200 162 222Q176 254 196 290Q172 312 136 304Q118 270 86 258Q68 246 70 226Z', SHIRT) +
     hatch([...comb([96, 232], [120, 262], 4, 26, 40, 56), ...comb([150, 262], [168, 284], 3, 22, 60, 66)], FOLD) +
-    part('M134 294Q168 298 192 280L198 292Q170 314 138 308Z', SON);
+    part('M134 294Q168 298 192 280L198 292Q170 314 138 308Z', SON) +
+    neck(108, 188, SKIN, 30);
 
   // the arm that is no longer his: torn sleeve, pelt, claws
   const wild = arm([146, 220], [236, 240], [222, 150], { col: PELT, carve: FLUFF, w: [17, 17, 14] });

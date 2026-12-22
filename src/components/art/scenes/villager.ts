@@ -2,7 +2,7 @@
 import { ROLES } from '../../../game/roles.ts';
 import {
   CUT, DET, HEAD, HOE, INK, IVORY, OUT, SKIN, SKINLINE, SON,
-  arm, band, card, circle, comb, fill, fist, hatch, ink, knife, lens, line, neck, part, rays, shape,
+  arm, band, card, circle, comb, fist, hatch, ink, knife, lens, line, neck, part, rays, shape,
 } from '../kit.ts';
 
 const COAT = '#7a4424';
@@ -14,13 +14,13 @@ const CANE = '#8a5a20';
 export const villager = () => {
   // red sun behind the rice, haystack, two bands of paddy
   const back =
-    rays(236, 128, 64, 28, '#d9ae6c', 40, 90, 5) +
+    rays(236, 128, 64, 16, '#d9ae6c', 40, 90, 6) +
     circle(236, 128, 58, '#d8482a', DET) +
     part('M20 300Q22 236 52 214Q84 236 88 300Z', '#e3b04a') +
-    hatch([...comb([44, 228], [32, 290], 4, 24, 110, 96), ...comb([60, 228], [72, 286], 4, 24, 70, 86)], CANE) +
+    hatch([...comb([44, 228], [32, 290], 3, 28, 110, 96), ...comb([60, 228], [72, 286], 3, 28, 70, 86)], CANE) +
     part('M0 288Q80 276 160 286T300 280V330H0Z', '#7f9a3c') +
     part('M0 322Q90 310 170 320T300 316V380H0Z', '#4f7434') +
-    hatch([...comb([112, 312], [270, 306], 8, 15, 270, 270), ...comb([24, 356], [280, 350], 12, 15, 270, 270)], '#c9d27a');
+    hatch([...comb([112, 312], [270, 306], 5, 15, 270, 270), ...comb([24, 356], [280, 350], 6, 15, 270, 270)], '#c9d27a');
 
   // stepping to the right: back heel lifting, front foot flat
   const cloth = { col: '#26324a', carve: '#8fa3c6' };
@@ -44,18 +44,16 @@ export const villager = () => {
     neck(150, 164, SKIN, 38) +
     part('M126 172L150 214L176 172L186 178L152 232L114 180Z', IVORY);
 
-  // rice sheaf
-  const ear = (a: number, l: number) => {
-    const g = [0, 1, 2, 3, 4].map((i) => lens(0, -l + i * 9, 13, i ? -128 : -90, 4) + (i ? lens(0, -l + i * 9, 13, -52, 4) : '')).join('');
-    return `<g transform="rotate(${a})">${line(`M0 0V${-l}`, DET)}${fill(g, HOE, ` stroke-width="${CUT}"`)}</g>`;
-  };
+  // rice sheaf: each ear one fat grain head with two husk cuts
+  const ear = (a: number, l: number) =>
+    `<g transform="rotate(${a})">${line(`M0 0V${8 - l}`, DET)}${part(lens(0, 16 - l, 34, -90, 10), HOE, CUT)}${line(`M0 ${8 - l}l-4-8M0 ${2 - l}l4-8`, CUT)}</g>`;
   const sheaf =
-    '<g transform="translate(246 228) rotate(6)">' +
+    '<g transform="translate(238 228) rotate(3)">' +
     part('M-7 0Q-10 30-24 62L-12 56L-4 66L6 56L14 64L24 54Q10 28 7 0Z', '#dba23a', OUT) +
     line('M-3 8L-10 52M3 8L10 52M0 8V54', CUT, CANE) +
     [[-34, 74], [34, 74], [-22, 88], [22, 88], [-11, 98], [11, 98], [0, 104]].map(([a, l]) => ear(a, l)).join('') +
     '</g>';
-  const hold = fist(246, 226, 7, { rot: 6 });
+  const hold = fist(238, 226, 7, { rot: 6 });
   const ra = arm([188, 198], [196, 262], hold.wrist, { col: COAT, carve: FOLD, cuff: BLUE, w: [20, 18, 15] });
   s += ra.sleeve + sheaf + hold.art + ra.cuff;
 
@@ -84,10 +82,10 @@ export const villager = () => {
     ink(knife([-16, 2], [-30, 18], [-13, 20], 2.8), SKINLINE) +
     circle(14, 22, 7, '#d9604a') + circle(-35, 21, 5, '#d9604a') +
     part('M-22 33Q-14 25-6 33Q-6 44-14 44Q-22 44-22 33Z', '#6e130f', DET) +
-    line('M34-20Q36 34 2 51M-44-18Q-46 26-16 47', DET, SON) +
+    line('M34-20Q36 34-7 51Q-46 26-44-18', DET, SON) + circle(-7, 52, 3.5, SON, CUT) +
     shape('M-92-10Q-40-48 0-98Q40-48 92-10Q46-24 0-24Q-46-24-92-10Z', STRAW) +
     line('M-62-32Q0-48 62-32M-36-56Q0-66 36-56M-16-80Q0-84 16-80', CUT, CANE) +
-    hatch([...comb([-14, -74], [-58, -28], 5, 20, 116, 146), ...comb([14, -74], [58, -28], 5, 20, 64, 34)], CANE) +
+    hatch([...comb([-14, -74], [-58, -28], 3, 22, 116, 146), ...comb([14, -74], [58, -28], 3, 22, 64, 34)], CANE) +
     '</g>';
 
   return card(ROLES.villager.color, back, s);

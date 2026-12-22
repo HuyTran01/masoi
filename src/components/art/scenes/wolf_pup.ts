@@ -54,17 +54,25 @@ export const wolf_pup = () => {
     circle(-28, -11, 3.6, IVORY) + circle(36, -11, 3.6, IVORY) +
     ink(knife([-58, -16], [-40, -34], [-16, -14], 5) + knife([58, -16], [40, -34], [16, -14], 5)) +
     fill('M-44-36q8-8 18-3q-8 7-18 3zM44-36q-8-8-18-3q8 7 18 3z', PALE) +
-    // clog across the jaws: sole, heel, toe strap
-    '<g transform="translate(0 72)">' +
-    shape('M-92-16Q-60-18-34-10Q0-2 34-10Q62-18 92-16Q98-4 92 4L90 30H50L46 8Q0 4-30 12Q-40 24-84 20Q-100 6-92-16Z', WOOD) +
-    line('M-88-6Q-50-8-30 0Q0 6 40-2Q66-8 92-6M56 14H86M-80 10Q-60 12-44 8', CUT, GRAIN) +
-    band('M-84-12Q-74-46-44-34Q-34-28-36-8', SON, 9) +
-    '</g>' +
-    part('M-40 28Q-36 0-18-4Q0-8 18-4Q36 0 40 28Q44 58 20 62Q6 64 0 54Q-6 64-20 62Q-44 58-40 28Z', PALE, OUT) +
+    // open mouth that bites the strap
+    part('M-30 44Q0 38 30 44Q26 66 0 68Q-26 66-30 44Z', '#5a1510') +
+    part('M-40 28Q-36 0-18-4Q0-8 18-4Q36 0 40 28Q44 52 20 54Q6 56 0 46Q-6 56-20 54Q-44 52-40 28Z', PALE, OUT) +
     ink('M-19 2Q0-10 19 2Q18 18 0 24Q-18 18-19 2Z') +
     fill('M-10 3Q-4-1 3 1Q-3 6-10 3Z', IVORY) +
-    line('M0 24V52') +
-    fill([-28, -20, -26, 20, 28, 26].map((x, i) => `M${x} ${i % 3 === 1 ? 40 : 34}h2v2h-2z`).join(''), INK, ` stroke-width="${CUT}"`) +
+    line('M0 24V45') +
+    fill([-28, -20, -26, 20, 28, 26].map((x, i) => `M${x} ${i % 3 === 1 ? 36 : 30}h2v2h-2z`).join(''), INK, ` stroke-width="${CUT}"`) +
+    '</g>';
+  // the clog dangles from its red strap: foot-shaped sole with its wooden thickness, seen whole
+  const SOLE = 'M0-52C27-52 34-32 30-14C27 0 21 6 24 20C30 40 24 56 2 57C-20 56-28 42-23 22C-19 6-27 0-30-16C-34-34-25-52 0-52Z';
+  s +=
+    '<g transform="translate(150 284) rotate(12)">' +
+    `<g transform="translate(11 8)">${part(SOLE, '#a5682a', OUT)}</g>` +
+    shape(SOLE, WOOD) +
+    line('M-12-36Q-18 4-9 44M2-28Q-3 6 6 46M15-38Q9-14 17-2', CUT, GRAIN) +
+    band('M-28-18Q-30-58-14-91Q14-62 28-18', SON, 9) +
+    band('M-29-17Q0-36 29-17', SON, 13) +
+    '</g>' +
+    '<g transform="translate(150 134) rotate(-5)">' +
     part('M-26 59L-20 80L-12 60ZM26 59L20 80L12 60Z', IVORY, DET) +
     '</g>';
 

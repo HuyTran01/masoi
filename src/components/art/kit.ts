@@ -144,12 +144,8 @@ export const arm = (shoulder: Pt, elbow: Pt, wrist: Pt, style: ArmStyle) => {
   const d =
     `M${xy(up.at(0, w0))}${corner(left, up.at(0, w0), lo.at(1, w1))}L${xy(lo.at(1, w1))}` +
     `L${xy(lo.at(1, -w1))}${corner(right, lo.at(1, -w1), up.at(0, -w0))}L${xy(up.at(0, -w0))}`;
-  // the inner corner is the one nearer to the chord shoulder-wrist: the crease starts there
-  const [inner, outer] = near(left) < near(right) ? [left, right] : [right, left];
-  const along = (t: number): Pt => [inner[0] + (outer[0] - inner[0]) * t, inner[1] + (outer[1] - inner[1]) * t];
   const sleeve =
     part(d, style.col, OUT) +
-    ink(knife(along(-0.02), along(0.22), along(0.46), 1.8)) +
     hatch(
       [
         [...up.at(0.3, w0 * 0.45), up.len * 0.5, up.deg],
@@ -234,9 +230,9 @@ export const neck = (x: number, y: number, col = SKIN, w = 36) =>
 /** Round folk-print cheeks. */
 export const cheeks = (x = 27, y = 17, col = '#d9604a') => circle(-x, y, 7, col) + circle(x, y, 7, col);
 
-/** 70 fixed shell flecks: the giay diep showing through the printed colour. */
+/** Fixed shell flecks: the giay diep showing through the printed colour. */
 const DIEP = fill(
-  Array.from({ length: 90 }, (_, i) => `M${18 + ((i * 101 + 7) % 262)} ${18 + ((i * 157 + 23) % 340)}l${1 + (i % 3)}-1 1 ${1 + (i % 2)}-2 1z`).join(''),
+  Array.from({ length: 48 }, (_, i) => `M${18 + ((i * 101 + 7) % 262)} ${18 + ((i * 157 + 23) % 340)}l${1 + (i % 3)}-1 1 ${1 + (i % 2)}-2 1z`).join(''),
   IVORY,
   ' opacity=".32"',
 );
@@ -251,10 +247,18 @@ const FRAME =
  * block edge and stops at the frame. Nested <svg> elements do the clipping, so no ids are needed.
  */
 export const card = (field: string, back: string, figure: string) =>
-  `<g stroke="${INK}" stroke-width="0" stroke-linecap="round" stroke-linejoin="round">` +
-  fill('M0 0H300V380H0Z', PAPER) +
-  `<svg x="17" y="17" width="266" height="348" viewBox="17 17 266 348">${fill('M0 0H300V380H0Z', field)}${back}${DIEP}</svg>` +
-  `<path d="${BLOCK}" fill="none" stroke-width="${DET}" transform="translate(-2 -1.500)"/>` +
-  `<svg x="7" y="7" width="286" height="366" viewBox="7 7 286 366">${figure}</svg>` +
-  fill(FRAME, INK, ' fill-rule="evenodd"') +
-  '</g>';
+  tight(
+    `<g stroke="${INK}" stroke-width="0" stroke-linecap="round" stroke-linejoin="round">` +
+      fill('M0 0H300V380H0Z', PAPER) +
+      `<svg x="17" y="17" width="266" height="348" viewBox="17 17 266 348">${fill('M0 0H300V380H0Z', field)}${back}${DIEP}</svg>` +
+      `<path d="${BLOCK}" fill="none" stroke-width="${DET}" transform="translate(-2 -1.500)"/>` +
+      `<svg x="7" y="7" width="286" height="366" viewBox="7 7 286 366">${figure}</svg>` +
+      fill(FRAME, INK, ' fill-rule="evenodd"') +
+      '</g>',
+  );
+
+/** Same picture, fewer bytes: one decimal, and no spaces a path parser does not need. */
+const tight = (svg: string) =>
+  svg
+    .replace(/-?\d+\.\d+/g, (v) => String(+(+v).toFixed(1)))
+    .replace(/ d="([^"]*)"/g, (_, d: string) => ` d="${d.replace(/ (?=-)/g, '').replace(/ ?([a-zA-Z]) ?/g, '$1')}"`);

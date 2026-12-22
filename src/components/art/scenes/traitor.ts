@@ -1,7 +1,7 @@
 // Traitor: bows politely behind a grinning Teu mask, a dagger held behind the back.
 import { ROLES } from '../../../game/roles.ts';
 import {
-  CUT, DET, HOE, INK, IVORY, OUT, PAPER, SKIN, SKINLINE, SON,
+  CUT, DET, HOE, INK, IVORY, OUT, SKIN, SKINLINE, SON,
   arm, card, circle, fill, fist, hatch, comb, ink, knife, line, part, band, shape,
 } from '../kit.ts';
 
@@ -11,8 +11,8 @@ export const traitor = () => {
 
   // four-leaf folding screen, two beast eyes in the gap
   const back =
-    [20, 88, 156, 224].map((x, i) => part(`M${x} ${i % 2 ? 44 : 58}L${x + 60} ${i % 2 ? 58 : 44}V370H${x}Z`, '#3a302c')).join('') +
-    line('M32 76V350M68 68V350M236 68V350M272 76V350', CUT, '#6a5a50') +
+    [92, 160, 228].map((x, i) => part(`M${x} ${i % 2 ? 44 : 58}L${x + 60} ${i % 2 ? 58 : 44}V370H${x}Z`, '#8e4a34')).join('') +
+    line('M104 76V350M140 68V350M172 68V350M208 76V350M240 76V350M276 68V350', CUT, '#c98a62') +
     ink(knife([28, 102], [40, 90], [54, 100], 5) + knife([66, 100], [78, 90], [92, 102], 5), HOE) +
     circle(41, 97, 2.5, INK) +
     circle(79, 97, 2.5, INK);
@@ -62,9 +62,8 @@ export const traitor = () => {
     part('M192 196Q218 204 246 196Q238 222 218 222Q198 222 192 196Z', '#6e130f') +
     fill('M198 199Q218 205 240 199L236 206Q218 211 202 206Z', IVORY);
 
-  // paper contour: ink on a black field would vanish
+  // the lacquer screen behind him carries the ink contour; the black field shows round it
   const figure =
-    `<g stroke="${PAPER}">` +
     rear.sleeve +
     body +
     dagger +
@@ -74,8 +73,7 @@ export const traitor = () => {
     front.sleeve +
     mask +
     hold.art +
-    front.cuff +
-    '</g>';
+    front.cuff;
 
   return card(ROLES.traitor.color, back, figure);
 };

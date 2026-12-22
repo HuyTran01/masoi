@@ -21,7 +21,7 @@ export const hunter = () => {
     rays(196, 146, 108, 34, '#8d5a34', 24, 44) +
     circle(196, 146, 104, '#f6dfa8', DET) +
     circle(214, 76, 9, '#e3bd77') + circle(256, 200, 11, '#e3bd77') +
-    trunk(16, 26) + trunk(52, 17) +
+    trunk(14, 20) + trunk(38, 10) +
     part('M0 312Q70 292 150 306T300 296V380H0Z', '#2c1a10') +
     hatch(comb([150, 326], [274, 316], 7, 15, 270, 270), '#8a5c38');
 
@@ -76,9 +76,9 @@ export const hunter = () => {
   // the musket: one dark line from shoulder to frame
   s +=
     `<g transform="${G}">` +
-    shape('M-78 0L-70 34Q-46 24-22 12L30 9V-6L-18-7Q-46-6-78 0Z', IRON) +
+    shape('M-104 2L-94 40Q-60 28-22 12L30 9V-6L-18-7Q-60-6-104 2Z', IRON) +
     part('M10-7H138V-9H144V8H138V6H10Z', IRON, OUT) +
-    line('M-66 6Q-44 2-20 0M30-1H134', CUT, '#8d8296') +
+    line('M-90 10Q-56 3-20 0M30-1H134', CUT, '#8d8296') +
     part('M50-8H57V8H50ZM106-8H113V8H106Z', BRASS, CUT) +
     part('M6-9H34V3Q20 7 6 3Z', BRASS, DET) +
     band('M12-8Q6-24 22-26', BRASS, 3) +
