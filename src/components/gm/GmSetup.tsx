@@ -63,9 +63,16 @@ export function GmSetup(props: GmSetupProps) {
   return (
     <Screen
       footer={
-        <PrimaryCta data-testid="gm-start-match-btn" onClick={props.onStart}>
-          {virtual ? (vi ? 'Chia bài, bắt đầu' : 'Deal and start') : vi ? 'Bắt đầu Đêm 1' : 'Start Night 1'}
-        </PrimaryCta>
+        <>
+          {virtual && joined < seats.length && (
+            <p data-testid="gm-phones-waiting" role="status" className="self-center shrink-0 whitespace-nowrap text-sm font-bold">
+              {vi ? `Còn chờ ${seats.length - joined} máy` : `Waiting for ${seats.length - joined} phones`}
+            </p>
+          )}
+          <PrimaryCta data-testid="gm-start-match-btn" onClick={props.onStart}>
+            {virtual ? (vi ? 'Chia bài, bắt đầu' : 'Deal and start') : vi ? 'Bắt đầu Đêm 1' : 'Start Night 1'}
+          </PrimaryCta>
+        </>
       }
     >
       <div data-testid="gm-setup-panel" className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-4 [@media(max-height:500px)]:items-start">

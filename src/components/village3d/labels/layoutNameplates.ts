@@ -25,6 +25,8 @@ export interface PlateItem {
   /** Camera distance. */
   depth: number;
   seat: number;
+  /** Screen y under the stool: the plate may sit there when above the head would cover a neighbour. */
+  footY?: number;
 }
 
 export interface Placed extends Rect {
@@ -57,7 +59,9 @@ export function layoutNameplates(
   items: readonly PlateItem[],
   viewport: { w: number; h: number },
   blocked: readonly Rect[],
-  prev: LayoutMemory = new Map()
+  prev: LayoutMemory = new Map(),
+  /** Other players' bodies: avoided when there is room, never a reason to hide a plate. */
+  bodies: ReadonlyArray<Rect & { id: string }> = []
 ): { placed: Placed[]; memory: LayoutMemory } {
   const order = [...items].sort(
     (a, b) =>
@@ -73,9 +77,17 @@ export function layoutNameplates(
   const memory: LayoutMemory = new Map();
 
   for (const item of order) {
+    const under = FOCUS_OFFSETS.length;
+    const onBack = under + 1; // on its own torso: covers no face and cannot be read as anyone else's
+    const delta = (offset: number, h: number): readonly [number, number] =>
+      offset === under ? [0, (item.footY ?? item.y) - item.y + h]
+      : offset === onBack ? [0, ((item.footY ?? item.y) - item.y) * 0.6]
+      : FOCUS_OFFSETS[offset];
     const box = (offset: number, w: number, h: number): Rect => {
-      const [dx, dy] = FOCUS_OFFSETS[offset];
-      return { x: item.x + dx - w / 2, y: item.y + dy - h, w, h };
+      const [dx, dy] = delta(offset, h);
+      // Slide in from the screen edge rather than fail by a few pixels and get nudged onto a neighbour.
+      const x = Math.max(MARGIN, Math.min(viewport.w - MARGIN - w, item.x + dx - w / 2));
+      return { x, y: item.y + dy - h, w, h };
     };
     const inside = (r: Rect) =>
       r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
@@ -83,12 +95,27 @@ export function layoutNameplates(
     const free = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b));
     const take = (offset: number, mode: PlateMode, w: number, h: number, bad = 0) => {
       const r = box(offset, w, h);
-      placed.push({ id: item.id, mode, leader: Math.hypot(...FOCUS_OFFSETS[offset]) > 20, ...r });
+      placed.push({ id: item.id, mode, leader: offset < under && Math.hypot(...FOCUS_OFFSETS[offset]) > 20, ...r });
       memory.set(item.id, { offset, bad });
     };
+    // no hysteresis here: an early frame must not pin your plate over the puppet across the fire
+    if (item.me && item.footY !== undefined && free(box(onBack, item.w, item.h))) {
+      take(onBack, item.mode, item.w, item.h);
+      continue;
+    }
+    // Your own plate rests on your own back; others sit above the head, on the torso, under the stool, or nudged.
+    const near = item.me ? [0, 1] : [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
+    const tries =
+      item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], onBack, under, ...near.slice(1)];
+    const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
+    // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
+    // a plate nudged further away reads as someone else's.
+    const home = tries.find((k) => (k === 0 || k === onBack || k === under) && offBodies(box(k, item.w, item.h))) ?? -1;
     const before = prev.get(item.id);
-    // Hysteresis: keep last offset; move only after three colliding passes in a row.
-    if (before) {
+    // Hysteresis: keep last offset; move only after three colliding passes in a row. A nudge is not kept once
+    // a place on the puppet itself opens up: camera moves would otherwise pin plates over neighbours.
+    const nudged = before && before.offset !== 0 && before.offset !== onBack && before.offset !== under;
+    if (before && !(nudged && home >= 0)) {
       if (free(box(before.offset, item.w, item.h))) {
         take(before.offset, item.mode, item.w, item.h);
         continue;
@@ -98,9 +125,12 @@ export function layoutNameplates(
         continue;
       }
     }
-    const tries = isFocus(item) ? FOCUS_OFFSETS : OFFSETS;
-    const fit = (w: number, h: number, test = free) => tries.findIndex((_, k) => test(box(k, w, h)));
-    let full = fit(item.w, item.h);
+    const offset = (k: number) => tries[k];
+    const fit = (w: number, h: number, test = free) => {
+      const k = tries.findIndex((_, j) => test(box(offset(j), w, h)));
+      return k < 0 ? -1 : offset(k);
+    };
+    let full = home >= 0 ? home : fit(item.w, item.h);
     // A focused plate may sit over a face or panel rather than over another plate.
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
     if (full >= 0) {
@@ -117,7 +147,10 @@ export function layoutNameplates(
       continue;
     }
     const small = fit(PILL.w, PILL.h);
-    if (small >= 0) take(small, 'pill', PILL.w, PILL.h);
+    if (small >= 0) {
+      take(small, 'pill', PILL.w, PILL.h);
+      memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
+    }
   }
   return { placed, memory };
 }

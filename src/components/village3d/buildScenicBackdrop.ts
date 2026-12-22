@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AgrouMapBiome } from '../../game/agrouMechanics';
 import { createVolumetricCloudSeaShaderMaterial } from './stylizedAssets';
 import type { FoliageLibrary } from './buildRealisticFoliage';
+import { mergeStatic } from './buildSonDoongMap';
 
 export interface ScenicBackdropHandle {
   group: THREE.Group;
@@ -705,5 +706,6 @@ export function buildScenicBackdrops(deps: {
     }
   };
 
+  mergeStatic(hoiAnBg, trackGeo); // nothing in the Hội An backdrop animates
   return { group: root, update };
 }

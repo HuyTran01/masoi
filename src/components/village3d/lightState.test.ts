@@ -30,7 +30,10 @@ test('blood moon palette follows the public round number', () => {
     near(s.skyHorizon, horizon);
     assert.ok(Math.abs(s.sun - intensity) < 0.006);
   }
-  near(resolveLightState({ ...base, phase: 'day_voting' }).moonDisc, 0xc4341f);
+  // The vote never turns blood red, whatever the round.
+  const vote = resolveLightState({ ...base, phase: 'day_voting', round: 9 });
+  assert.equal(vote.red, 0);
+  near(vote.moonDisc, 0xf6dc8e);
 });
 
 test('two blindfolded viewers with different roles get the same light (no role input)', () => {

@@ -43,6 +43,7 @@ export function GmDay(props: GmDayProps) {
   const { lang, t, stage, players, result, seconds } = props;
   const vi = lang === 'vi';
   const [showSecret, setShowSecret] = useState(false);
+  const [started, setStarted] = useState(false);
   const victims = victimsInSeatOrder(result, players);
   const target = players.find((p) => p.id === props.lynchId);
   const undo = props.undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={props.undoCount} onClick={props.onUndo} />;
@@ -118,14 +119,33 @@ export function GmDay(props: GmDayProps) {
   }
 
   if (stage === 'talk') {
+    const done = seconds === 0;
+    // One raised button: start the clock first, move on to the vote once it has run.
+    const counted = started || props.running || done;
+    const toggleClock = () => {
+      setStarted(true);
+      props.onRunning(!props.running);
+    };
+    const clockLabel = (
+      <>
+        {props.running ? <Pause className="w-5 h-5" aria-hidden /> : <Play className="w-5 h-5" aria-hidden />}
+        {props.running ? (vi ? 'Tạm dừng' : 'Pause') : counted ? (vi ? 'Đếm tiếp' : 'Resume') : vi ? 'Đếm giờ' : 'Start timer'}
+      </>
+    );
+    const half = 'flex-1 basis-0 !px-2 min-h-[74px] [@media(max-height:500px)]:min-h-12';
     return (
       <Screen
+        wide
         footer={
           <>
             {back('dawn')}
-            <PrimaryCta data-testid="gm-to-vote-btn" onClick={() => props.onStage('vote')}>
+            {/* Each keeps its own slot, only the raised one swaps: a double tap on start must not open the vote. */}
+            <Button data-testid="gm-timer-btn" variant={counted ? 'secondary' : 'primary'} disabled={done} onClick={toggleClock} className={half}>
+              {clockLabel}
+            </Button>
+            <Button data-testid="gm-to-vote-btn" variant={counted ? 'primary' : 'secondary'} onClick={() => props.onStage('vote')} className={half}>
               {vi ? 'Bỏ phiếu' : 'Vote'}
-            </PrimaryCta>
+            </Button>
           </>
         }
       >
@@ -141,16 +161,12 @@ export function GmDay(props: GmDayProps) {
                 aria-label={vi ? 'Số giây còn lại' : 'Seconds left'}
                 className="w-40 text-center bg-transparent font-title text-[4.5rem] leading-[1.15] tabular-nums text-accent rounded-cut"
               />
-              <p className="text-sm text-fg-muted -mt-2">{vi ? 'giây' : 'seconds'}</p>
+              <p className="text-base font-bold text-fg -mt-2">{vi ? 'giây' : 'seconds'}</p>
               <div className="flex gap-2 w-full">
-                <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15))} className="shrink-0">
+                <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15))} className="flex-1">
                   −15
                 </Button>
-                <Button onClick={() => props.onRunning(!props.running)} className="flex-1">
-                  {props.running ? <Pause className="w-5 h-5" aria-hidden /> : <Play className="w-5 h-5" aria-hidden />}
-                  {props.running ? (vi ? 'Tạm dừng' : 'Pause') : vi ? 'Đếm giờ' : 'Start timer'}
-                </Button>
-                <Button onClick={() => props.onSeconds(Math.min(600, seconds + 15))} className="shrink-0">
+                <Button onClick={() => props.onSeconds(Math.min(600, seconds + 15))} className="flex-1">
                   +15
                 </Button>
               </div>
@@ -165,6 +181,7 @@ export function GmDay(props: GmDayProps) {
 
   return (
     <Screen
+      wide
       footer={
         <>
           {back('talk')}

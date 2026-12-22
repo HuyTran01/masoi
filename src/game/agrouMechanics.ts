@@ -365,32 +365,32 @@ export const AGROU_HATS: AgrouHatOption[] = [
   {
     id: 'witch',
     icon: '🧙',
-    label: { vi: 'Mũ Phù Thủy', en: 'Witch Hat',},
+    label: { vi: 'Mũ Thầy Mo', en: 'Shaman Hat',},
   },
   {
     id: 'knight',
     icon: '⛑️',
-    label: { vi: 'Mũ Hiệp Sĩ', en: 'Knight Helm',},
+    label: { vi: 'Nón Dấu Lính Lệ', en: 'Guard Cap',},
   },
   {
     id: 'straw',
     icon: '👒',
-    label: { vi: 'Mũ Rơm Làng', en: 'Village Straw',},
+    label: { vi: 'Nón Lá', en: 'Palm-Leaf Hat',},
   },
   {
     id: 'antlers',
-    icon: '🦌',
-    label: { vi: 'Sừng Hươu Rừng', en: 'Forest Antlers',},
+    icon: '🐃',
+    label: { vi: 'Mũ Hội Chọi Trâu', en: 'Buffalo Festival Horns',},
   },
   {
     id: 'pirate',
-    icon: '🏴‍☠️',
-    label: { vi: 'Mũ Thuyền Trưởng', en: 'Captain Hat',},
+    icon: '⚓',
+    label: { vi: 'Mũ Thủy Quân', en: 'River Navy Cap',},
   },
   {
     id: 'crown',
     icon: '👑',
-    label: { vi: 'Vương Miện Vàng', en: 'Royal Crown',},
+    label: { vi: 'Mũ Trạng Nguyên', en: 'Laureate Cap',},
   },
 ];
 
