@@ -59,13 +59,21 @@ export function projectLabels(
       (!seat.group.visible && !seat.ghostGroup.visible) ||
       st.isTitleScreen ||
       isNightBlindfolded ||
-      (activeDeathCinematic && id !== activeDeathCinematic.victimId) ||
-      (isDirectLook && isMeLabel);
+      (activeDeathCinematic && id !== activeDeathCinematic.victimId);
     _projVec.copy(seat.worldPos).project(camera);
     const x = (_projVec.x + 1) * 0.5 * cW;
     const y = (-_projVec.y + 1) * 0.5 * cH;
-    if (hide || _projVec.z < -1 || _projVec.z > 1 || x < -40 || x > cW + 40 || y < -40 || y > cH + 40) {
+    // No plate for yourself (the HUD names you), but other plates still keep off your puppet.
+    if (hide || isMeLabel || _projVec.z < -1 || _projVec.z > 1 || x < -40 || x > cW + 40 || y < -40 || y > cH + 40) {
       el.style.display = 'none';
+      if (isMeLabel && !hide && !isDirectLook && seat.group.visible) {
+        seat.headGroup.getWorldPosition(_head);
+        const top = _projVec.copy(_head).setY(_head.y + 0.2).project(camera).y;
+        _head.project(camera);
+        const size = Math.abs(top - _head.y) * cH;
+        const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
+        bodies.push({ id, x: hx - size * 0.55, y: hy - size, w: size * 1.1, h: size * 2.8 });
+      }
       continue;
     }
 
@@ -75,12 +83,12 @@ export function projectLabels(
     const mayor = el.dataset.mayor === 'true';
     const hover = (hoverUntil.get(id) ?? 0) > now;
     const mode: PlateMode =
-      el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || isMeLabel || speaking || mayor || hover ? 'focus' : common;
+      el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
     el.dataset.mode = mode;
     el.style.display = 'flex';
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     items.push({
-      id, x, y, footY, mode, selected, me: isMeLabel, speaking, mayor, hovered: hover, seat: i,
+      id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
       depth: camera.position.distanceTo(seat.worldPos),
       w: el.offsetWidth,
       h: el.offsetHeight,
@@ -93,9 +101,7 @@ export function projectLabels(
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
       const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
-      // your own head is seen from behind: your own plate may rest on it
-      if (!isMeLabel) faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
-      if (isMeLabel) bodies.push({ id, x: hx - size / 2, y: hy - size, w: size, h: size * 1.5 }); // others still avoid my hat
+      faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
       bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
   }
@@ -128,7 +134,7 @@ export function projectLabels(
       continue;
     }
     el.dataset.mode = p.mode;
-    el.style.zIndex = String(item.selected || item.me || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
+    el.style.zIndex = String(item.selected || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
     el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h)}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
     if (line) {
