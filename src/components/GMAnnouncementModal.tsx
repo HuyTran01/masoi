@@ -81,6 +81,8 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
 
   // Folds away by itself unless the reader is on it, the narrator is still talking, or there is a private message.
   const busy = useRef({ hover: false, focus: false });
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(true, panelRef);
   const onContinueRef = useRef(onContinue);
   onContinueRef.current = onContinue;
   const keepOpen = Boolean(announcement.privateNotice);
@@ -112,9 +114,11 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       className="fixed inset-0 z-45 flex items-end justify-center p-2 sm:p-4 [@media(max-height:500px)]:p-1.5 pointer-events-auto"
     >
       <div
+        ref={panelRef}
         onPointerEnter={(e) => (busy.current.hover = e.pointerType === 'mouse')}
         onPointerLeave={() => (busy.current.hover = false)}
-        onFocus={() => (busy.current.focus = true)}
+        // Not onFocus: the trap focuses a button by itself.
+        onKeyDown={() => (busy.current.focus = true)}
         onBlur={() => (busy.current.focus = false)}
         className={`ui-panel animate-sheet-up flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh]'} [@media(max-height:500px)]:max-h-[82dvh] pb-[env(safe-area-inset-bottom)]`}
       >
