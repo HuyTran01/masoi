@@ -1158,7 +1158,8 @@ class SoundEngine {
 
   private ensureFrostPadRunning() {
     const ctx = this.ctx;
-    if (!ctx || !this.bgmDuckGain || this.frostPadRig) return;
+    // Only on the snow map: a silent pad elsewhere still costs four of the oscillator budget.
+    if (!ctx || !this.bgmDuckGain || this.frostPadRig || this.currentBiome !== 'frostpeak') return;
 
     try {
       const now = ctx.currentTime;
