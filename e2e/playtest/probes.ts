@@ -90,10 +90,18 @@ export function scanDomInPage(targets: { id: string; name: string; roles: string
       for (const t of targets) if (s.includes(t.name) && t.roles.some((r) => s.includes(r))) out.add(`dom "${s.slice(0, 120)}" → ${t.name} is ${t.roleId}`);
     }
   }
+  // Roles can also leak as pictures: emblem, card art, pack badge, or the 3D nameplate's role line.
+  const wolf = (r: string) => r === 'werewolf' || r === 'wolf_pup';
   for (const t of targets) {
-    for (const box of document.querySelectorAll(`[data-testid="dock-player-${t.id}"], [data-player-id="${t.id}"], [data-testid="live-vote-row-${t.id}"]`)) {
+    const boxes = ['dock-player', 'live-vote-row', 'vote-count', 'gm-victim-card', 'gm-vote-tally-row'].map((p) => `[data-testid="${p}-${t.id}"]`);
+    for (const box of document.querySelectorAll(`${boxes.join()}, [data-player-id="${t.id}"]`)) {
+      const seat = (what: string) => out.add(`seat of ${t.name} shows ${what} (${t.roleId})`);
+      if (box.getAttribute('data-role') === 'true') seat('a role line');
       for (const el of [box, ...box.querySelectorAll('*')]) {
-        for (const s of strings(el)) if (t.roles.some((r) => s.includes(r))) out.add(`seat of ${t.name} shows "${s.slice(0, 120)}" (${t.roleId})`);
+        for (const s of strings(el)) if (t.roles.some((r) => s.includes(r))) seat(`"${s.slice(0, 120)}"`);
+        if (el.getAttribute('data-role-emblem') === t.roleId) seat('its role emblem');
+        if (el.getAttribute('data-badge') === 'packmate' && wolf(t.roleId)) seat('the pack badge');
+        if (el.getAttribute('viewBox') === '0 0 300 380') seat('role card art');
       }
     }
   }
