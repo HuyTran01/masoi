@@ -1904,27 +1904,23 @@ class SoundEngine {
     depth.gain.setValueAtTime(0, t + 0.25);
     depth.gain.linearRampToValueAtTime(14, t + 0.6);
     lfo.connect(depth);
-    const voices: Array<[OscillatorType, number, number]> = [
-      ['sine', f, 1],
-      ['sine', f * 2, 0.28],
-      ['triangle', f, 0.25],
-    ];
-    for (const [type, freq, amp] of voices) {
-      const osc = ctx.createOscillator();
-      const mix = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, t);
-      if (bend && osc.detune) {
-        osc.detune.setValueAtTime(0, t + 0.45);
-        osc.detune.linearRampToValueAtTime(bend, t + 0.73);
-      }
-      if (osc.detune) depth.connect(osc.detune);
-      mix.gain.setValueAtTime(amp, t);
-      osc.connect(mix);
-      mix.connect(lp);
-      osc.start(t);
-      osc.stop(t + dur + 0.04);
+    // One oscillator per note: sine f + 0.28 sine 2f + 0.25 triangle f (harmonics 1, 3, 5) share a phase,
+    // so a single wave sounds the same and keeps a dawn phrase under the oscillator budget.
+    const osc = ctx.createOscillator();
+    osc.setPeriodicWave(
+      ctx.createPeriodicWave(new Float32Array(6), new Float32Array([0, 1.2026, 0.28, -0.0225, 0, 0.0081]), {
+        disableNormalization: true,
+      })
+    );
+    osc.frequency.setValueAtTime(f, t);
+    if (bend && osc.detune) {
+      osc.detune.setValueAtTime(0, t + 0.45);
+      osc.detune.linearRampToValueAtTime(bend, t + 0.73);
     }
+    if (osc.detune) depth.connect(osc.detune);
+    osc.connect(lp);
+    osc.start(t);
+    osc.stop(t + dur + 0.04);
     lfo.start(t);
     lfo.stop(t + dur + 0.04);
   }
