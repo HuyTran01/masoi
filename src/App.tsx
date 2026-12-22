@@ -3885,10 +3885,10 @@ export default function App() {
       if (a?.seerTargetId) resolvedSeerTarget = a.seerTargetId;
     }
     {
-      // QA trace: which bot night steps came from the LLM and which from the script (read by browser tests).
+      // QA trace (dev builds only: it reveals which roles still act): which bot night steps came from the LLM.
       const botSteps = nightSchedule.filter((st) => !isPlayerAwakeForNightStep(me, st.key, round) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
       const w = window as unknown as { __nightAi?: Array<{ round: number; ai: string[]; script: string[] }> };
-      (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
+      if (import.meta.env?.DEV) (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
     }
 
     const actions: NightActions = {
@@ -4520,7 +4520,7 @@ export default function App() {
             aiVotesRef.current.byBot.set(botId, d.target);
           }
         }
-        if (target === null && aiOn) {
+        if (target === null && aiOn && import.meta.env?.DEV) {
           // QA trace: the LLM answer did not arrive in time (or was unusable), so the scripted pick votes instead.
           const w = window as unknown as { __voteFallback?: Array<{ round: number; bot: string; via: string; waitMs: number }> };
           (w.__voteFallback ??= []).push({ round, bot: botId, via, waitMs });
@@ -6468,6 +6468,10 @@ export default function App() {
   }
 
 
+  // The pack's second bite target (Wolf Pup frenzy) is highlighted for wolves and ghosts only, never for living villagers.
+  const visibleSecondWolfTargetId =
+    !me.isAlive || me.roleId === 'werewolf' || me.roleId === 'wolf_pup' ? secondWolfTargetId : null;
+
   const dyingWolfVictimIds =
     gameMode === 'online' && onlineMatchView
       ? onlineMatchView.dyingWolfVictimIds
@@ -6905,7 +6909,7 @@ export default function App() {
             ? null
             : phase === 'night' && me.roleId === 'cupid' && round === 1
             ? cupidLovers?.[1] || null
-            : secondWolfTargetId
+            : visibleSecondWolfTargetId
         }
         cupidLovers={
           shellState !== 'title' &&
@@ -7578,7 +7582,7 @@ export default function App() {
 
           {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK (Hidden while Night Blindfolded or Night Death Cinematic active) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
-        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
+        <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
           )}
         </div>
       )}
