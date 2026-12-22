@@ -79,8 +79,8 @@ export const CARD_FRAME = 'relative block shrink-0 aspect-[3/5] rounded-[5px] bo
 // The deal is the climax: as tall as the screen allows (about 80%), limited by the width on phones.
 const CARD_BOX = `${CARD_FRAME} h-[min(80dvh,100dvh-10.5rem,166.6vw-2.5rem)] [@media(max-height:500px)]:h-[calc(100dvh-1.5rem)] cursor-pointer`;
 
-/** The sân đình at night with a fire in the yard: flat shapes, the same for every role, nothing from the live 3D scene. */
-const Courtyard: React.FC<{ dimFire: boolean }> = ({ dimFire }) => (
+/** The sân đình at night: flat shapes, the same for every role, nothing from the live 3D scene. */
+const Courtyard = () => (
   <svg aria-hidden viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" className="absolute inset-0 w-full h-full pointer-events-none">
     <circle cx="742" cy="150" r="74" className="fill-son" opacity=".28" />
     <g className="fill-wood" opacity=".42">
@@ -99,15 +99,6 @@ const Courtyard: React.FC<{ dimFire: boolean }> = ({ dimFire }) => (
       {[-3, -2, -1, 0, 1, 2, 3].map((i) => (
         <path key={i} d={`M${600 + i * 70} 646L${600 + i * 220} 800`} />
       ))}
-    </g>
-    {/* firelight: stacked flat discs instead of a gradient */}
-    {[460, 340, 230, 130].map((r) => (
-      <ellipse key={r} cx="600" cy="790" rx={r} ry={r * 0.56} className="fill-hoe" opacity=".07" />
-    ))}
-    {/* The buttons sit over the fire once the card is up: dim the flames so they stay readable. */}
-    <g opacity={dimFire ? 0.25 : 1}>
-    <path d="M556 800Q540 752 570 728Q566 756 586 758Q574 700 612 676Q602 724 630 742Q636 718 650 712Q668 758 644 800Z" className="fill-son" opacity=".9" />
-    <path d="M578 800Q570 770 592 752Q592 772 604 772Q602 738 622 722Q618 752 634 766Q642 784 626 800Z" className="fill-hoe" />
     </g>
   </svg>
 );
@@ -128,14 +119,14 @@ export const RoleCardFace: React.FC<{ roleId: RoleId; lang: Language; nameTestId
           <span data-testid={nameTestId} className="font-title text-[clamp(1.125rem,7cqw,1.875rem)] leading-[1.15]">
             {name}
           </span>
-          <span className={`inline-flex items-center gap-1 text-[clamp(0.8125rem,4cqw,1rem)] font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
+          <span className={`inline-flex items-center gap-1 text-[clamp(0.8125rem,4.6cqw,1.1875rem)] font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
             {/* The seal sits in the caption: on the picture it covered figures. */}
             <FactionSeal faction={role.faction} size={18} />
             {t.factions[role.faction]}
           </span>
         </span>
-        {gloss && <span className="block text-caption font-bold leading-[1.2]">{gloss}</span>}
-        <span className="block mt-0.5 text-[clamp(0.875rem,4.4cqw,1.125rem)] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
+        {gloss && <span className="block text-[clamp(0.8125rem,4.6cqw,1.1875rem)] font-bold leading-[1.2]">{gloss}</span>}
+        <span className="block mt-0.5 text-[clamp(0.875rem,5.4cqw,1.375rem)] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
       </span>
     </span>
   );
@@ -159,6 +150,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const cardRef = useRef<HTMLButtonElement>(null);
   const sweepRef = useRef<HTMLSpanElement>(null);
+  const glowRef = useRef<SVGSVGElement>(null);
   const sweep = useRef(false);
   const t = TEXT[lang] || TEXT.en;
   const role = ROLES[roleId];
@@ -167,6 +159,15 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   useEffect(() => {
     if (!isUp || !sweep.current) return;
     sweep.current = false;
+    // Firelight flares behind the card as the face lands, settles, then flickers a few beats (never an endless loop).
+    glowRef.current?.animate?.(
+      [{ transform: 'scale(.8)', opacity: 0.4 }, { transform: 'scale(1.18)', opacity: 1, offset: 0.3 }, { transform: 'scale(1)', opacity: 1 }],
+      { duration: 900, easing: 'ease-out' },
+    );
+    glowRef.current?.animate?.(
+      [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.04)', opacity: 0.85, offset: 0.35 }, { transform: 'scale(.98)', opacity: 0.7, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }],
+      { delay: 900, duration: 760, iterations: 7 },
+    );
     sweepRef.current?.animate?.(
       [
         { transform: 'translateX(-160%) skewX(-18deg)', opacity: 0.55 },
@@ -227,9 +228,9 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
       data-testid="role-card-modal"
       data-phase="night"
       onClick={isMidMatch ? onClose : undefined}
-      className={`fixed inset-0 z-50 flex overflow-y-auto p-3 pointer-events-auto text-fg ${isMidMatch ? 'bg-bg/[.92]' : 'bg-bg'}`}
+      className={`fixed inset-0 z-50 flex overflow-y-auto p-3 pointer-events-auto text-fg ${isMidMatch ? 'bg-bg/[.92]' : 'bg-bg'} overflow-x-hidden`}
     >
-      {!isMidMatch && <Courtyard dimFire={isUp} />}
+      {!isMidMatch && <Courtyard />}
       <div
         onClick={(e) => e.stopPropagation()}
         className="relative m-auto flex flex-col items-center gap-2 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_minmax(0,18rem)] [@media(max-height:500px)]:grid-rows-[1fr_auto_auto_1fr] [@media(max-height:500px)]:gap-x-6"
@@ -244,24 +245,39 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           )}
         </header>
 
-        <button
-          ref={cardRef}
-          type="button"
-          data-testid="role-card"
-          data-face={isUp ? 'up' : 'down'}
-          onClick={flip}
-          aria-label={isUp ? undefined : t.faceDownAria}
-          className={`${CARD_BOX} [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4`}
-        >
-          {isUp ? (
-            <>
-              <RoleCardFace roleId={roleId} lang={lang} />
-              <span ref={sweepRef} aria-hidden className="absolute inset-y-0 left-0 w-1/3 bg-ivory opacity-0 pointer-events-none" />
-            </>
-          ) : (
-            <CardBack className="absolute inset-0 w-full h-full" />
-          )}
-        </button>
+        <div className="relative [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4">
+          {/* Orange firelight behind the card only (flat discs, no gradient); the same for every role. */}
+          <svg
+            ref={glowRef}
+            aria-hidden
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className={`absolute -left-[30%] -top-[9%] w-[160%] h-[118%] pointer-events-none fill-hoe ${isUp ? 'opacity-100' : 'opacity-40'}`}
+          >
+            {/* many thin steps read as a soft halo without a gradient */}
+            {Array.from({ length: 20 }, (_, i) => 50 - i).map((r) => (
+              <ellipse key={r} cx="50" cy="50" rx={r} ry={r} opacity=".03" />
+            ))}
+          </svg>
+          <button
+            ref={cardRef}
+            type="button"
+            data-testid="role-card"
+            data-face={isUp ? 'up' : 'down'}
+            onClick={flip}
+            aria-label={isUp ? undefined : t.faceDownAria}
+            className={`${CARD_BOX}`}
+          >
+            {isUp ? (
+              <>
+                <RoleCardFace roleId={roleId} lang={lang} />
+                <span ref={sweepRef} aria-hidden className="absolute inset-y-0 left-0 w-1/3 bg-ivory opacity-0 pointer-events-none" />
+              </>
+            ) : (
+              <CardBack className="absolute inset-0 w-full h-full" />
+            )}
+          </button>
+        </div>
 
         <div className="flex flex-col items-center gap-1 mt-1 w-[min(20rem,100%)] [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:w-full">
           {/* One primary per screen: it only turns vermilion once the card has been read. */}

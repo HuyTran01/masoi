@@ -204,13 +204,13 @@ export function ChatPanel({
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
             if (atBottom.current) setHasNewer(false);
           }}
-          className="h-full overflow-y-auto space-y-2 [@media(max-height:320px)]:space-y-0.5 pr-1 pt-3 [@media(max-height:320px)]:pt-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
+          className="h-full overflow-y-auto bg-surface space-y-2 [@media(max-height:320px)]:space-y-0.5 pr-1 pt-3 [@media(max-height:320px)]:pt-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
         >
           {visible.length === 0 && <p className="text-center text-caption text-fg-muted">{tx.empty}</p>}
           {visible.map((msg) => {
             if (msg.isSystem || msg.senderId === 'sys') {
               return (
-                <p key={msg.id} className="text-center italic text-caption text-fg-muted whitespace-pre-line px-2">
+                <p key={msg.id} className="text-center text-[0.875rem] leading-snug font-bold text-fg whitespace-pre-line px-2">
                   {stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')}
                 </p>
               );

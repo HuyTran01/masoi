@@ -5,7 +5,6 @@ import { ROLES } from '../game/roles';
 import { didPlayerWin } from '../game/rules';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleArt } from './art/RoleArt';
-import { tagMe } from '../utils/tagMe';
 import { Seal } from './ui/Seal';
 
 interface RoleRevealRosterEntry {
@@ -74,7 +73,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               title={`#${idx + 1} ${player.name}: ${roleName}${player.isAlive ? '' : vi ? ' (đã chết)' : ' (dead)'}`}
               className={`relative w-full max-w-[5.5rem] min-w-0 flex flex-col overflow-hidden rounded-cut bg-surface text-fg border-4 ${
                 isWolfSide ? 'border-danger' : won ? 'border-calm' : 'border-ink'
-              }`}
+              } ${isMe ? 'outline-solid outline-4 outline-hoe' : ''}`}
             >
               {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
               <span className="relative block aspect-[300/280] overflow-hidden">
@@ -96,11 +95,12 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 )}
               </span>
               <span className="block py-0.5 border-t-2 border-ink text-center leading-tight">
-                {/* Same "(bạn)" mark as chat, notebook and the key moments below. */}
-                <span className={`block text-[12px] font-bold break-words line-clamp-2 ${isMe ? '' : '[@media(max-height:500px)]:line-clamp-1'}`} title={player.name}>{isMe ? tagMe(player.name, player.name, lang) : player.name}</span>
-                <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
+                <span className={`block text-[13px] leading-tight font-bold break-words line-clamp-2 ${isMe ? 'text-accent' : ''}`} title={player.name}>{player.name}</span>
+                {/* My card is framed; the word stays for screen readers only. */}
+                {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
+                <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
                 {player.id && turnedCursedIds?.includes(player.id) && (
-                  <span className="block text-[12px] leading-tight text-fg-muted">{vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed'}</span>
+                  <span className="block text-[13px] leading-tight text-fg-muted">{vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed'}</span>
                 )}
               </span>
             </li>

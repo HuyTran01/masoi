@@ -22,6 +22,7 @@ const TEXT = {
   vi: {
     title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
     seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
+    you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
     notes: 'Sổ tay',
@@ -29,6 +30,7 @@ const TEXT = {
   en: {
     title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
     seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
+    you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     moments: 'Key moments',
     chat: 'Chat',
     notes: 'Notes',
@@ -92,6 +94,8 @@ export function GameOverModal({
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
+  // Only deaths: a quiet night or a seer check never decides a match.
+  const keyMoments = moments.filter((m) => m.tone === 'death').slice(-3).reverse();
   const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
   const tx = TEXT[lang] || TEXT.en;
   const winner = (gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
@@ -132,20 +136,24 @@ export function GameOverModal({
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: result and moments on the left, the village on the right. The fade says "there is more below". */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-3 flex flex-col gap-3 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] [@media(max-height:500px)]:grid-rows-[auto_1fr] [@media(max-height:500px)]:gap-x-4 [@media(max-height:500px)]:items-start [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
-          <div className="shrink-0 flex gap-3 sm:gap-4 items-center">
+          <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
-            <div className="relative shrink-0 w-28 sm:w-40 [@media(max-height:500px)]:!w-24">
+            <div className="relative shrink-0 w-28 sm:w-36 [@media(max-height:500px)]:!w-24">
               <div className="rounded-cut border-4 border-ink overflow-hidden">
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
-              <div data-testid="gameover-personal-result" className="absolute -right-2 -bottom-2">
+              <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2">
                 <Seal size={76} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
                   <span className="text-[1.1rem]">{tx.seal[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
                 </Seal>
               </div>
             </div>
             <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-1">
-              <h3 className={`font-title text-title leading-[1.1] text-balance [@media(max-height:500px)]:!text-name ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</h3>
+              {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
+              <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
+                {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
+              </h3>
+              <p className={`text-body font-bold leading-snug ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
               <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
               {gameResult.eloDelta !== null ? (
                 <p className={`font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
@@ -157,16 +165,16 @@ export function GameOverModal({
             </div>
           </div>
 
-          <div className={`shrink-0 min-w-0 [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-2 ${players.length > 8 ? 'order-3' : ''}`}>
+          <div className={`shrink-0 min-w-0 [@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-2 order-3`}>
             <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
           </div>
 
-          {moments.length > 0 && (
-            // A big village pushes the cards below the moments, so one is always on screen.
-            <section data-testid="gameover-moments" className={`shrink-0 space-y-1 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 ${players.length > 8 ? 'order-2' : ''}`}>
+          {keyMoments.length > 0 && (
+            // Above the cards, newest first: the death that ended the match is the first line.
+            <section data-testid="gameover-moments" className={`shrink-0 space-y-1 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2 order-2`}>
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
-                {moments.slice(-3).map((ev) => (
+                {keyMoments.map((ev) => (
                   <li key={ev.id} className="border-l-4 border-accent pl-2">
                     <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), me.name, lang)}
                   </li>
