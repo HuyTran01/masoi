@@ -6751,6 +6751,16 @@ export default function App() {
         setIsMuted={setIsMuted}
         handleChangeLanguage={handleChangeLanguage}
         gmHostStorageKey={ACTIVE_GM_HOST_KEY}
+        onRoomCodeChange={(code) => {
+          try {
+            const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
+            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
+          } catch {
+            // storage unavailable: a reload simply lands on the title screen
+          }
+          setRoomId(code);
+          setVirtualCardRoomId(code);
+        }}
         setGameMode={setGameMode}
         setLobbyResetKey={setLobbyResetKey}
         setShellState={setShellState}

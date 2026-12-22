@@ -25,6 +25,8 @@ import confetti from 'canvas-confetti';
 interface GMAssistantViewProps {
   lang: Language;
   hostId?: string;
+  /** The room had to move to a new code: whoever remembers the old one for a reload must remember this one. */
+  onRoomCodeChange?: (code: string) => void;
   initialRoomId?: string;
   initialPlayerCount?: number;
   initialDeckMode?: GMDeckMode;
@@ -145,6 +147,7 @@ function buildInitialSeats(count: number, mode: GMDeckMode, lang: Language = 'vi
 export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   lang,
   hostId = 'gm_host',
+  onRoomCodeChange,
   initialRoomId,
   initialPlayerCount = 8,
   initialDeckMode = 'virtual_deck',
@@ -366,8 +369,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           if (!cancelled) setSyncError('');
         } else if (!cancelled) {
           if (res.status === 403 && !secret && !isGameStarted) {
-            // Room code collision with another host: take a fresh code.
-            setRoomId('GM-' + Math.floor(1000 + Math.random() * 9000));
+            // Not our room (code collision, or a reload lost the secret of the room we just made): take a fresh code.
+            const fresh = 'GM-' + Math.floor(1000 + Math.random() * 9000);
+            setRoomId(fresh);
+            onRoomCodeChange?.(fresh);
           } else {
             setSyncError(data?.error || (lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.'));
           }

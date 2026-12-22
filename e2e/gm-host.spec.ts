@@ -49,3 +49,23 @@ test('the clock survives a reload and the sealed village is announced and stays 
   await tap(page, 'gm-dismiss-lynch-banner-btn');
   await expect(page.getByTestId('gm-village-sealed')).toBeVisible();
 });
+
+test('a room lost to a reload gets a new code that the next reload keeps', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.goto('/');
+  // The server creates the room but the page reloads before the host secret arrives.
+  await page.route('**/api/gm-rooms/*/sync', async (route) => { await route.fetch(); }, { times: 1 });
+  const created = page.waitForRequest('**/api/gm-rooms/*/sync');
+  await tap(page, 'title-play-gm-btn');
+  await tap(page, 'lobby-open-gm-panel-btn');
+  const lost = (await created).url().match(/GM-\d+/)![0];
+  await page.waitForTimeout(500);
+
+  const code = page.getByTestId('gm-host-room-code');
+  await page.reload();
+  await expect(code).not.toContainText(lost);
+  const fresh = (await code.innerText()).match(/GM-\d+/)![0];
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('werewolf_active_gm_host'))).toContain(fresh);
+  await page.reload();
+  await expect(code).toContainText(fresh);
+});

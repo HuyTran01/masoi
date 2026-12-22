@@ -22,6 +22,7 @@ interface GmShellProps {
   setIsMuted: (muted: boolean) => void;
   handleChangeLanguage: (lang: Language) => void;
   gmHostStorageKey: string;
+  onRoomCodeChange: (code: string) => void;
   setGameMode: (mode: 'ai_practice') => void;
   setLobbyResetKey: Dispatch<SetStateAction<number>>;
   setShellState: (state: 'title' | 'gm_player') => void;
@@ -42,6 +43,7 @@ export function GmShell({
   setIsMuted,
   handleChangeLanguage,
   gmHostStorageKey,
+  onRoomCodeChange,
   setGameMode,
   setLobbyResetKey,
   setShellState,
@@ -106,6 +108,7 @@ export function GmShell({
         <GMAssistantView
           lang={lang}
           hostId={currentUser.id}
+          onRoomCodeChange={onRoomCodeChange}
           initialRoomId={virtualCardRoomId || (roomId.startsWith('GM-') ? roomId : undefined)}
           initialPlayerCount={villageSize}
           initialDeckMode={gmDeckMode}
