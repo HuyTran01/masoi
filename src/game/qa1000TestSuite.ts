@@ -632,6 +632,21 @@ export function buildQA1000TestSuite(): QATestCase[] {
     [1366, 860, 'Desktop Standard'],
     [1440, 900, 'MacBook Pro 15'],
     [1920, 1080, 'Full HD 1080p'],
+    // The tour has three steps, so more screens keep this block at ~100 cases (landscape phones first).
+    [667, 375, 'iPhone SE Landscape'],
+    [740, 360, 'Galaxy S9 Landscape'],
+    [844, 390, 'iPhone 14 Landscape'],
+    [896, 414, 'iPhone 11 Landscape'],
+    [932, 430, 'iPhone 15 Pro Max Landscape'],
+    [360, 780, 'Galaxy S22'],
+    [384, 854, 'Narrow Android'],
+    [414, 896, 'iPhone 11'],
+    [820, 1180, 'iPad Air Portrait'],
+    [1180, 820, 'iPad Air Landscape'],
+    [1280, 1024, '5:4 Monitor'],
+    [1536, 864, 'Windows 125%'],
+    [1600, 900, 'HD+ Laptop'],
+    [2560, 1440, 'QHD Monitor'],
   ];
 
   for (const [vw, vh, label] of VIEWPORTS) {
