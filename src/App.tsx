@@ -265,6 +265,7 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
       !parsed ||
       !Array.isArray(parsed.players) ||
       parsed.players.length < 4 ||
+      !parsed.players.every((p) => p && typeof p.id === 'string' && p.roleId in ROLES) ||
       !parsed.phase ||
       parsed.phase === 'game_over' ||
       parsed.phase === 'lobby'
@@ -275,6 +276,9 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
     if (parsed.phase === 'hunter_revenge') {
       parsed.phase = 'day_discussion';
     }
+    // Older builds did not store every list.
+    parsed.votes = Array.isArray(parsed.votes) ? parsed.votes.filter(Boolean) : [];
+    parsed.messages = Array.isArray(parsed.messages) ? parsed.messages.filter(Boolean) : [];
     return parsed as SavedAIMatchSnapshot;
   } catch {
     return null;
@@ -1332,6 +1336,19 @@ export default function App() {
           } catch {
             // ignore
           }
+          // Without a token the server rejects the account id, so fall back to this tab's guest identity.
+          const guest = getOrCreateTabGuestIdentity();
+          setCurrentUser((prev) => {
+            if (prev.provider === 'guest' || !prev.provider) return prev;
+            const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
+            try {
+              localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+            } catch {
+              // ignore
+            }
+            setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
+            return nextUser;
+          });
           return;
         }
         if (!res.ok) return;
@@ -1430,7 +1447,8 @@ export default function App() {
       window.clearTimeout(botPropTimeoutRef.current);
       botPropTimeoutRef.current = null;
     }
-    if (shellState !== 'playing' || (phase !== 'day_discussion' && phase !== 'day_voting')) {
+    // Opening the pause menu must not cancel the day's bot lines: nothing would schedule them again.
+    if ((shellState !== 'playing' && shellState !== 'paused') || (phase !== 'day_discussion' && phase !== 'day_voting')) {
       clearScheduledBotChats();
     }
     if ((shellState !== 'playing' && shellState !== 'paused') || phase !== 'night') {
@@ -1997,7 +2015,8 @@ export default function App() {
   const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
   const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const onlineVoice = useOnlineVoice({
-    enabled: shellState === 'playing',
+    // An online match keeps running under the pause menu, so voice stays connected.
+    enabled: shellState === 'playing' || shellState === 'paused',
     onlineRoomCode: gameMode === 'online' ? roomId : null,
     userPlayerId: me.id,
     channel: onlineVoiceChannel,
@@ -3655,6 +3674,7 @@ export default function App() {
       villageSize,
       preferredRole,
       preferredStoryline,
+      rolePool,
       timerConfig.nightActionSec,
       beginNewNight,
       applyOnlineMatchView,
@@ -5703,6 +5723,13 @@ export default function App() {
     eventBanner,
   ]);
 
+  const resumeVoteRef = useRef<{ mayorId: string | null; wolfIds: string[] } | null>(null);
+  useEffect(() => {
+    const resume = resumeVoteRef.current;
+    if (!resume) return;
+    resumeVoteRef.current = null;
+    scheduleBotDayVotes(resume.mayorId, resume.wolfIds);
+  });
   const handleResumeSavedMatch = useCallback(() => {
     if (!savedMatchSnapshot) return;
     sound.playCardFlip();
@@ -5782,7 +5809,8 @@ export default function App() {
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
     setShellState('playing');
     if (savedMatchSnapshot.phase === 'day_voting') {
-      scheduleBotDayVotes(savedMatchSnapshot.mayorId, savedMatchSnapshot.knownWolfIds ?? []);
+      // Armed after the restored players/round/votes have rendered: this closure still sees the boot-time village.
+      resumeVoteRef.current = { mayorId: savedMatchSnapshot.mayorId, wolfIds: savedMatchSnapshot.knownWolfIds ?? [] };
     } else if (savedMatchSnapshot.phase === 'day_discussion' && aiBrainRef.current) {
       scheduleBotBeats(
         generateScheduledDiscussionBeats(aiBrainRef.current, {
@@ -5973,7 +6001,7 @@ export default function App() {
         } else if (showMyRoleModal) {
           setShowMyRoleModal(false);
         } else if (lobbyModalState.isOpen) {
-          setLobbyModalState({ ...lobbyModalState, isOpen: false });
+          // RoomLobbyModal closes itself on Escape, and refuses while a match is starting.
         } else if (showRoleList) {
           setShowRoleList(false);
         } else if (activeDrawer !== 'none') {
@@ -6032,13 +6060,16 @@ export default function App() {
         return;
       }
 
-      if (nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space')) {
+      // A button focused inside an open dialog (replay voice, mute...) keeps its own Enter/Space.
+      if ((e.code === 'Enter' || e.code === 'Space') && targetEl?.closest('button') && targetEl.closest('[aria-modal="true"]')) return;
+
+      if (shellState === 'playing' && nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         handleDismissNightDeathCinematic();
         return;
       }
 
-      if (gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
+      if (shellState === 'playing' && gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         handleDismissGMAnnouncement();
         return;

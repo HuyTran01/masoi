@@ -1492,6 +1492,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               onCommit={(v) =>
                                 handleChangeTimers({
                                   ...timerConfig,
+                                  ...effectiveTimer,
                                   nightActionSec: v,
                                 })
                               }
@@ -1509,6 +1510,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               onCommit={(v) =>
                                 handleChangeTimers({
                                   ...timerConfig,
+                                  ...effectiveTimer,
                                   dayDiscussSec: v,
                                 })
                               }
@@ -1526,6 +1528,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                               onCommit={(v) =>
                                 handleChangeTimers({
                                   ...timerConfig,
+                                  ...effectiveTimer,
                                   dayVoteSec: v,
                                 })
                               }

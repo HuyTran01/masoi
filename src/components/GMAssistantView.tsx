@@ -688,10 +688,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   };
 
-  const handleRegenerateRoles = () => {
+  const handleRegenerateRoles = (pool: RoleId[] | undefined = rolePool) => {
     sound.playCardFlip();
     setSetupWarning('');
-    const newRoles = generateBalancedRoster(seats.length, undefined, Math.random, rolePool);
+    const newRoles = generateBalancedRoster(seats.length, undefined, Math.random, pool);
     setSeats((prev) =>
       prev.map((s, idx) => ({
         ...s,
@@ -1451,7 +1451,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </h3>
             </div>
 
-            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} playerCount={seats.length} />)}
+            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={(pool) => { setRolePool(pool); handleRegenerateRoles(pool); }} lang={lang} playerCount={seats.length} />)}
             {/* Quick Presets + Custom Player Count Selector (4..20 players) */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-wood-950 border border-wood-border rounded-xl p-1">
@@ -1532,7 +1532,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               {deckMode === 'virtual_deck' ? (
                 <button
                   type="button"
-                  onClick={handleRegenerateRoles}
+                  onClick={() => handleRegenerateRoles()}
                   className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-amber-300 border border-wood-border flex items-center gap-1.5 cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
