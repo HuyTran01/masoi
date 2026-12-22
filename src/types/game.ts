@@ -155,6 +155,8 @@ export interface ChatMessage {
   /** Wolf pack night channel: only living wolves may see, send or feed it to AI/scripted bots (see game/chatChannels.ts). */
   isWolf?: boolean;
   isSystem?: boolean;
+  /** Client only: the server refused it (rate limit, …), so nobody else has it. */
+  unsent?: boolean;
 }
 
 export interface GameHistoryRecord {

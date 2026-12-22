@@ -85,7 +85,7 @@ export type ServerWsEvent =
   | { type: 'gm:host_state'; room: GMRoomHostState }
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
-  | { type: 'error'; message: string; code?: string };
+  | { type: 'error'; message: string; code?: string; chatId?: string };
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: 'connecting' | 'connected' | 'disconnected') => void;
@@ -101,6 +101,8 @@ interface RoomJoinParams {
   authToken?: string;
   avatarConfig?: { hat?: string; cloakColor?: number };
   lang?: Language;
+  /** Taking back a seat we already had (page reload): a closed room or a kick is reported, never a new seat after a kick. */
+  isReconnect?: boolean;
 }
 
 type ActiveGmSub =
@@ -1394,7 +1396,13 @@ class WerewolfRealtimeClient {
         }
         if (!this.isCurrentRoom(code)) return;
         if (!data?.ok) {
-          this.emit({ type: 'error', message: data?.error || this.msg('join') });
+          if (data?.kicked) {
+            this.activeRoomJoin = null;
+            this.emit({ type: 'room:kicked', code, targetId: params.user.id, reason: data.error });
+            return;
+          }
+          const rejected = res.status >= 400 && res.status < 500;
+          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}) });
           return;
         }
         this.setHttpRoomDown(false);
@@ -1514,9 +1522,11 @@ class WerewolfRealtimeClient {
     const secret = userId ? this.getPlayerSecret(code, userId) : null;
     if (!code || !userId || !secret) return;
 
+    const chatId = action === 'chat' ? (extra.message as { id?: string } | undefined)?.id : undefined;
     const failed = () => {
       if (REVERTIBLE_ACTIONS.has(action) && this.isCurrentRoom(code)) this.revertToServerState(code);
     };
+    const lost = (message: string) => this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}) });
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
         method: 'POST',
@@ -1527,7 +1537,10 @@ class WerewolfRealtimeClient {
         body: JSON.stringify({ userId, action, ...extra }),
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
-      if (this.handleHttpQuotaResponse(res.status)) return failed();
+      if (this.handleHttpQuotaResponse(res.status)) {
+        if (chatId) lost(this.msg('send'));
+        return failed();
+      }
       const data = await res.json();
       if (!data?.ok) {
         // Failures of a room we already left (including the leave itself) are not news.
@@ -1543,9 +1556,7 @@ class WerewolfRealtimeClient {
           });
           return;
         }
-        if (data?.error) {
-          this.emit({ type: 'error', message: data.error });
-        }
+        if (data?.error) lost(data.error);
         failed();
         return;
       }
@@ -1560,7 +1571,7 @@ class WerewolfRealtimeClient {
       this.applyHttpRoomPayload(data);
     } catch {
       if (this.isCurrentRoom(code)) this.setHttpRoomDown(true);
-      this.emit({ type: 'error', message: this.msg('send') });
+      lost(this.msg('send'));
       failed();
     }
   }

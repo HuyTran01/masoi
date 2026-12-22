@@ -1789,3 +1789,38 @@ test('Deleted acc_* account session token is rejected on WS room:join and HTTP /
   assert.equal(httpRes.status, 401);
   core.closeAll();
 });
+
+test('WS: a refused chat names its message, and a kicked player cannot rejoin by reloading', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore() });
+  await core.ready;
+  const mk = async (id: string, extra: Record<string, unknown> = {}) => {
+    const m = makeMockSocket();
+    const h = core.onConnection(m.sock, `3.3.3.${id.length}`);
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'BACK1', user: { id, name: id }, ...extra }));
+    return { ...m, h };
+  };
+  const host = await mk('host');
+  const guest = await mk('guest');
+  const secret = guest.sent.find((m) => m.type === 'room:joined')!.playerSecret;
+
+  for (let i = 0; i < 16; i++) {
+    await guest.h.onMessage(JSON.stringify({ type: 'room:chat', code: 'BACK1', message: { id: 'c' + i, text: 'hi' } }));
+  }
+  assert.equal(guest.sent.find((m) => m.code === 'RATE_LIMITED')?.chatId, 'c15');
+
+  // Reload: same seat, still the host.
+  host.h.onClose();
+  const hostSecret = host.sent.find((m) => m.type === 'room:joined')!.playerSecret;
+  const back = await mk('host', { isReconnect: true, createIfMissing: false, playerSecret: hostSecret });
+  const state = await waitForMessage(back.sent, (m) => m.type === 'room:state');
+  assert.equal((state.room as { hostId: string }).hostId, 'host');
+
+  await back.h.onMessage(JSON.stringify({ type: 'room:kick', code: 'BACK1', targetId: 'guest' }));
+  const kicked = await mk('guest', { isReconnect: true, createIfMissing: false, playerSecret: secret });
+  assert.ok(kicked.sent.some((m) => m.type === 'room:kicked'));
+  assert.ok(!kicked.sent.some((m) => m.type === 'room:joined'), 'a reload must not undo the kick');
+
+  const gone = await mk('late', { isReconnect: true, createIfMissing: false, code: 'NOPE1' });
+  assert.ok(gone.sent.some((m) => m.type === 'room:closed'));
+  core.closeAll();
+});

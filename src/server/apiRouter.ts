@@ -1534,6 +1534,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           );
         }
 
+        if (body.isReconnect === true && mgr.wasKickedWithSecret(code, cleanUserId, providedSecret)) {
+          return jsonResponse({ ok: false, kicked: true, error: 'Chủ phòng đã mời bạn ra khỏi phòng.' }, 403);
+        }
+
         const joinRes = mgr.createOrJoinRoom(
           code,
           {

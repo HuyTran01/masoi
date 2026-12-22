@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { ChatPanel, ChatTabs } from './ChatPanel';
 import { UI_TEXT } from '../../utils/i18n';
-import type { Phase, Player, RoleId } from '../../types/game';
+import type { ChatMessage, Phase, Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, isAlive = true) => ({ id, name: id, avatar: '🙂', roleId, isAlive }) as Player;
 const messages = ['PUBLIC', 'PACK', 'GRAVE'].map((text) => ({
@@ -16,12 +16,12 @@ const messages = ['PUBLIC', 'PACK', 'GRAVE'].map((text) => ({
   isWolf: text === 'PACK',
   isGhost: text === 'GRAVE',
 }));
-const render = (me: Player, chatTab: 'main' | 'wolf' | 'ghost', phase: Phase) =>
+const render = (me: Player, chatTab: 'main' | 'wolf' | 'ghost', phase: Phase, list: ChatMessage[] = messages) =>
   renderToStaticMarkup(
     <ChatPanel
       activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab={chatTab}
-      gameMode="ai_practice" handleSendMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
-      isMicOn={false} lang="vi" me={me} messages={messages}
+      gameMode="ai_practice" handleSendMessage={() => {}} onRetryMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
+      isMicOn={false} lang="vi" me={me} messages={list}
       onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0 } as never}
       phase={phase} players={[me]} roomId="" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
     />,
@@ -29,6 +29,13 @@ const render = (me: Player, chatTab: 'main' | 'wolf' | 'ghost', phase: Phase) =>
 const tabs = (me: Player, phase: Phase) => renderToStaticMarkup(<ChatTabs chatTab="main" setChatTab={() => {}} phase={phase} me={me} lang="vi" />);
 
 describe('chat channels', () => {
+  it('marks a refused message as not sent, and only that one', () => {
+    const me = player('v', 'villager');
+    const lost = { ...messages[0], unsent: true };
+    assert.ok(render(me, 'main', 'day_discussion', [lost]).includes('chat-retry-btn'));
+    assert.ok(!render(me, 'main', 'day_discussion').includes('chat-retry-btn'));
+  });
+
   it('never renders pack lines for a viewer outside the pack, even on a stale wolf tab', () => {
     const villager = player('v', 'villager');
     for (const phase of ['night', 'day_discussion', 'day_voting'] as Phase[]) {

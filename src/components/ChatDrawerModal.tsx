@@ -29,6 +29,7 @@ export interface ChatDrawerModalProps {
   lang: Language;
   me: Player;
   messages: ChatMessage[];
+  onRetryMessage: (msg: ChatMessage) => void;
   onlineVoice: UseOnlineVoiceResult;
   phase: Phase;
   players: Player[];
@@ -60,6 +61,7 @@ export function ChatDrawerModal({
   lang,
   me,
   messages,
+  onRetryMessage,
   onlineVoice,
   phase,
   players,
@@ -129,6 +131,7 @@ export function ChatDrawerModal({
             lang={lang}
             me={me}
             messages={messages}
+            onRetryMessage={onRetryMessage}
             onlineVoice={onlineVoice}
             phase={phase}
             players={players}

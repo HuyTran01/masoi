@@ -22,6 +22,7 @@ const TEXT = {
     goGhost: 'Sang Hồn Ma',
     goWolf: 'Sang Bầy Sói',
     newer: 'Tin mới',
+    unsent: 'Chưa gửi. Bấm để sửa rồi gửi lại',
     empty: 'Chưa có tin nào.',
     voiced: 'nói',
   },
@@ -34,6 +35,7 @@ const TEXT = {
     goGhost: 'Go to Ghosts',
     goWolf: 'Go to Wolf pack',
     newer: 'New messages',
+    unsent: 'Not sent. Tap to edit and resend',
     empty: 'No messages yet.',
     voiced: 'spoke',
   },
@@ -87,6 +89,7 @@ interface ChatPanelProps {
   lang: Language;
   me: Player;
   messages: ChatMessage[];
+  onRetryMessage: (msg: ChatMessage) => void;
   onlineVoice: UseOnlineVoiceResult;
   phase: Phase;
   players: Player[];
@@ -111,6 +114,7 @@ export function ChatPanel({
   lang,
   me,
   messages,
+  onRetryMessage,
   onlineVoice,
   phase,
   players,
@@ -219,6 +223,11 @@ export function ChatPanel({
                   </time>
                 </p>
                 <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
+                {msg.unsent && (
+                  <button type="button" data-testid="chat-retry-btn" onClick={() => onRetryMessage(msg)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
+                    {tx.unsent}
+                  </button>
+                )}
               </div>
             );
           })}

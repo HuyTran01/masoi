@@ -2213,6 +2213,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
 
+            // Kicked while reloading or offline: a rejoin must not seat them again (a fresh join by code still works).
+            if (msg.isReconnect === true && roomManager.wasKickedWithSecret(code, cleanUserId, providedSecret)) {
+              sendJson(ws, { type: 'room:kicked', code, targetId: cleanUserId, reason: 'Chủ phòng đã mời bạn ra khỏi phòng.' });
+              return;
+            }
+
             const existingSockets = roomSockets.get(code);
             if (existingSockets) {
               const conflictingSocket = Array.from(existingSockets).find(
@@ -2291,7 +2297,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sendJson(ws, { type: 'room:list', rooms: roomManager.listOpenRooms() });
                 return;
               }
-              sendJson(ws, { type: 'error', message: result.error });
+              sendJson(ws, { type: 'error', code: 'JOIN_REJECTED', message: result.error });
               sendJson(ws, { type: 'room:list', rooms: roomManager.listOpenRooms() });
               return;
             }
@@ -2590,6 +2596,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const code = normalizeRoomCode(String(msg.code || ''));
             const meta = requireBoundSocket(ws, code);
             if (!meta) return;
+            const chatId = String((msg.message as Partial<RealtimeChatMessage> | undefined)?.id || '').slice(0, 80);
             if (
               !checkWsRateBucket(
                 wsChatRateMap,
@@ -2602,6 +2609,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 type: 'error',
                 code: 'RATE_LIMITED',
                 message: 'Bạn gửi tin nhắn quá nhanh. Vui lòng chờ vài giây.',
+                chatId,
               });
               return;
             }
@@ -2622,7 +2630,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               isSystem: false,
             });
             if (!res.ok) {
-              sendJson(ws, { type: 'error', message: res.error });
+              sendJson(ws, { type: 'error', message: res.error, chatId });
               return;
             }
             broadcastChatToRoom(code, res.message);
