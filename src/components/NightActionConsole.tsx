@@ -12,7 +12,7 @@ import { Button } from './ui/Button';
 import { useHud } from './hud/HudFrame';
 import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
-import { actionTargets } from './hud/seatLogic';
+import { actionTargets, nbsp } from './hud/seatLogic';
 
 interface NightActionConsoleProps {
   lang: Language;
@@ -141,7 +141,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   const key = currentNightStep.key;
   const nameOf = (id: string | null | undefined) => {
     const p = players.find((x) => x.id === id);
-    return !p ? '' : p.id === me.id ? h.you : p.name;
+    return !p ? '' : p.id === me.id ? h.you : nbsp(p.name);
   };
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
@@ -161,7 +161,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           {actors.length > 0 ? (
             <>
               {h.acting(shortRole(currentNightStep, lang))}
-              <span data-testid="ghost-waking-actors-list" className="text-fg-muted"> ({actors.map((p) => p.name.replace(/ /g, '\u00a0')).join(', ')})</span>
+              <span data-testid="ghost-waking-actors-list" className="text-fg-muted"> ({actors.map((p) => nbsp(p.name)).join(', ')})</span>
             </>
           ) : (
             <span data-testid="ghost-no-living-actor" data-ghost-reason={hasLivingHolder ? 'power_spent' : 'all_dead'}>
@@ -345,7 +345,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 data-testid={second.testId}
                 onClick={second.onClick}
                 disabled={offline}
-                className="ui-link shrink-0 max-w-[96px] rounded-cut bg-surface/90 px-2 text-body font-bold leading-tight text-fg cursor-pointer"
+                className="ui-plaque shrink-0 max-w-[96px] px-2 text-body font-bold leading-tight cursor-pointer"
               >
                 {second.label}
               </button>

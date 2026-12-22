@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionTargets, chipSpec, hudKind, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
+import { actionTargets, chipSpec, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
 
 test('layout kind follows the three target screens', () => {
   assert.equal(hudKind(1280, 800), 'L');
@@ -34,6 +34,13 @@ test('tiles stay inside the screen and above the 44px touch size for 4-20 seats'
         if (c.cols) assert.ok(c.cols * c.w + (c.cols - 1) * c.gap <= Math.max(dockW, c.cols * 44 + (c.cols - 1) * c.gap), `fit ${kind} ${n}`);
       }
     }
+  }
+});
+
+test('names stay on one line inside a sentence; every voting print has room for a name', () => {
+  assert.equal(keepNames('Minh Hoàng bị Sói cắn', ['Minh Hoàng']), 'Minh\u00a0Hoàng bị Sói cắn');
+  for (const [kind, width] of [['L', 1280], ['P', 390], ['S', 844]] as const) {
+    for (const n of [8, 12, 20]) assert.ok(printSpec(kind, n, width).named, `${kind} ${n}`);
   }
 });
 

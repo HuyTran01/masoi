@@ -148,7 +148,7 @@ export function SeatTile({
         {named && (
           <span
             data-seat-name
-            className={`block w-full break-words line-clamp-2 px-0.5 text-center text-[12px] leading-[14px] font-semibold ${
+            className={`block w-full break-words line-clamp-2 text-center font-semibold ${width >= 100 ? 'px-0.5 text-[15px] leading-[18px]' : width >= 80 ? 'px-0.5 text-[12px] leading-[14px]' : 'tracking-tight text-[12px] leading-[14px]'} ${
               !player.isAlive ? 'line-through' : ''
             } ${selected && !print ? 'bg-accent text-bg' : ''}`}
           >

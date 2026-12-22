@@ -40,13 +40,13 @@ export function printSpec(kind: HudKind, n: number, width: number): PrintSpec {
         ? { w: 87, h: 84, face: 44, cols: 4, gap: 7, named: true }
         : n <= 10
         ? { w: 70, h: 86, face: 48, cols: 5, gap: 5, named: true }
-        : { w: 70, h: 64, face: 42, cols: 5, gap: 5, named: false }
+        : { w: 72, h: 74, face: 36, cols: 5, gap: 3, named: true } // wide enough for "Minh Hoàng" on one line
       : kind === 'S'
       ? n <= 8
         ? { w: 80, h: 84, face: 44, cols: n, gap: 9, named: true }
         : n <= 10
         ? { w: 72, h: 80, face: 44, cols: n, gap: 6, named: true }
-        : { w: 68, h: 62, face: 40, cols: half, gap: 5, named: false }
+        : { w: 76, h: 74, face: 38, cols: half, gap: 5, named: true }
       : n <= 8
       ? { w: 124, h: 176, face: 100, cols: n, gap: 14, named: true }
       : n <= 10
@@ -85,6 +85,10 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
   const face = Math.min(w, kind === 'S' ? 46 : cols === n ? 72 : 56);
   return { w, face, named: kind === 'L' && w >= 66, gap, cols };
 }
+
+/** A name never breaks in the middle of a sentence. */
+export const nbsp = (name: string) => name.replace(/ /g, '\u00a0');
+export const keepNames = (text: string, names: string[]) => names.reduce((s, n) => s.split(n).join(nbsp(n)), text);
 
 /** Who the action button names. The second bite belongs to the pack: it never rides along on another role's button. */
 export const actionTargets = (stepKey: string, selected: string, second: string | null): string[] =>

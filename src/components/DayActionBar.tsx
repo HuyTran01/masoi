@@ -7,6 +7,7 @@ import { HUD } from '../utils/i18nHud';
 import { Button } from './ui/Button';
 import { useHud } from './hud/HudFrame';
 import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
+import { keepNames, nbsp } from './hud/seatLogic';
 import { dialLabel } from './hud/phaseName';
 
 interface DayActionBarProps {
@@ -95,7 +96,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
       .trim();
     return (
       <>
-        <HudBoard phaseName={phaseName} {...reopen}>
+        <HudBoard phaseName={phaseName} {...reopen} sub={!propName && me.isAlive && !(isOnlineMode && isMyDayReady) && summary ? h.talk : undefined}>
           {propName ? (
             h.throwAt(propName)
           ) : !me.isAlive ? (
@@ -103,7 +104,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           ) : isOnlineMode && isMyDayReady ? (
             h.dayReady(dayReadyCount, dayReadyRequired)
           ) : (
-            <span data-testid="day-morning-summary-text">{summary || t.dayDiscussHint}</span>
+            <span data-testid="day-morning-summary-text">{summary ? keepNames(summary, players.map((p) => p.name)) : t.dayDiscussHint}</span>
           )}
         </HudBoard>
         {tip(me.isAlive ? 'day' : 'ghost')}
@@ -169,11 +170,10 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             title={t.campfireAbstain}
             disabled={voteLocked || offline}
             onClick={onVoteCampfireAbstain}
-            className={
-              abstaining
-                ? 'ui-plaque shrink-0 px-2 text-body font-bold leading-tight cursor-pointer'
-                : 'ui-link shrink-0 min-w-[56px] rounded-cut bg-surface/90 px-2 text-body font-bold text-fg cursor-pointer'
-            }
+            // Chosen: a bright border and ✓ only, the red "lock" button stays the one thing that shouts.
+            className={`ui-plaque shrink-0 px-2 text-body font-bold leading-tight cursor-pointer ${
+              abstaining ? '!bg-[var(--plaque)] !text-[var(--plaque-fg)] !border-accent' : ''
+            }`}
           >
             {h.blank}
             {blanks > 0 && <span className="tabular-nums"> ({blanks})</span>}
@@ -202,7 +202,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
                 onClick={onResolveDayVoting}
                 className={`${primaryCls} ${!chosen && !abstaining ? LOCKED_PRIMARY : ''}`}
               >
-                <span className="line-clamp-2 leading-tight">{chosen ? h.lockVote(chosen.name) : h.lockBlank}</span>
+                <span className="line-clamp-2 leading-tight">{chosen ? h.lockVote(nbsp(chosen.name)) : h.lockBlank}</span>
               </Button>
             </div>
           ) : (

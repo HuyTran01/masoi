@@ -6,7 +6,7 @@ const addTimer = (fn: () => void, ms: number) => timers.push({ fn, ms, cleared: 
 const clearTimer = (id: number) => {
   if (timers[id - 1]) timers[id - 1].cleared = true;
 };
-const winListeners = new Map<string, () => void>();
+const winListeners = new Map<string, (e?: { type: string }) => void>();
 const sockets: FakeSocket[] = [];
 class FakeSocket {
   static CONNECTING = 0;
@@ -46,7 +46,7 @@ Object.assign(globalThis, {
     setInterval: addTimer,
     clearTimeout: clearTimer,
     clearInterval: clearTimer,
-    addEventListener: (e: string, fn: () => void) => winListeners.set(e, fn),
+    addEventListener: (e: string, fn: (e?: { type: string }) => void) => winListeners.set(e, fn),
   },
   document: { hidden: false, addEventListener: () => {} },
   WebSocket: FakeSocket,
@@ -71,6 +71,34 @@ test('actions queued for a dead room socket never leak into the next room', () =
   next.open();
   assert.deepEqual(next.sent.map((m) => `${m.type}:${m.code}`), ['room:join:BBBB']);
   realtimeClient.leaveRoom('BBBB', 'u1');
+});
+
+test('a dropped room socket is reported while the shared one stays up, and clicks made then are sent after rejoin', () => {
+  const down: boolean[] = [];
+  const stop = realtimeClient.subscribeRoomDown((d) => down.push(d));
+  realtimeClient.createOrJoinRoom({ code: 'DDDD', user });
+  const first = roomSockets('DDDD')[0];
+  first.open();
+  assert.equal(down.at(-1), false);
+  first.drop();
+  assert.equal(down.at(-1), true);
+  assert.equal(sockets[0].readyState, FakeSocket.OPEN);
+  realtimeClient.sendVote('DDDD', 'u1', 'u2');
+  assert.ok(!sockets.some((s) => s.sent.some((m) => m.type === 'room:vote')), 'vote left on a dead or wrong socket');
+  const next = roomSockets('DDDD').at(-1)!;
+  assert.notEqual(next, first);
+  next.open();
+  assert.deepEqual(next.sent.map((m) => m.type), ['room:join', 'room:vote']);
+  assert.equal(down.at(-1), false);
+  // Network back: a socket that still looks fresh is probed, and replaced when nothing answers.
+  const before = timers.length;
+  winListeners.get('online')!({ type: 'online' });
+  assert.equal(next.sent.at(-1)!.type, 'ping');
+  timers.slice(before).find((t) => !t.cleared && t.ms === 2500 && t.fn.toString().includes('closeRoomSocket'))!.fn();
+  assert.equal(down.at(-1), true);
+  realtimeClient.leaveRoom('DDDD', 'u1');
+  assert.equal(down.at(-1), false);
+  stop();
 });
 
 test('network back while on HTTP fallback probes WebSocket right away', async () => {

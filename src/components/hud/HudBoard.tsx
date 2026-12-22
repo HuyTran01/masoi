@@ -8,6 +8,8 @@ interface HudBoardProps {
   /** S layout only: the dial has no room for the phase name, so the board carries it. */
   phaseName?: string;
   children: ReactNode;
+  /** Second, smaller line: what to do, when the first one is news. */
+  sub?: ReactNode;
   /** Makes the board a button (re-open last night's announcement). */
   onClick?: () => void;
   clickLabel?: string;
@@ -19,7 +21,7 @@ interface HudBoardProps {
  * The wooden board under the moon dial: the ONE line that says what to do now.
  * Exactly one component renders it for any game state.
  */
-export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId, 'data-testid': testId }: HudBoardProps) {
+export function HudBoard({ phaseName, children, sub, onClick, clickLabel, clickTestId, 'data-testid': testId }: HudBoardProps) {
   const { kind } = useHud();
   const pos =
     kind === 'S'
@@ -31,7 +33,8 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
   const body = (
     <>
       {kind === 'S' && phaseName && <span className="block text-caption text-accent">{phaseName}</span>}
-      <span className="block line-clamp-2 text-balance">{children}</span>
+      <span className="block line-clamp-2 text-balance break-words">{children}</span>
+      {sub && <span className="block text-body text-accent">{sub}</span>}
     </>
   );
   const cls = `ui-panel !bg-none block max-w-full px-4 py-1.5 font-semibold leading-snug ${

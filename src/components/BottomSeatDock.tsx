@@ -247,7 +247,10 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
     const smallCount = compact || prints.w < 100; // 20-seat prints are narrow on desktop too
-    const countSize = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
+    // Inside the print's top-right corner; shrinks where the portrait leaves no room beside the face.
+    const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
+    const countSize =
+      baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
     const slots = sealSlots(v.voters.length, kind, prints.w - 2 - (v.voters.some((x) => x.id === mayorId) ? 14 : 0));
     // Own seal always first.
     const ordered = [...v.voters].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
@@ -320,14 +323,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             data-testid={`vote-count-${p.id}`}
             aria-label={h.votes(v.count, v.voters.map((x) => x.name).join(', '))}
             onClick={() => setTallyOpen(true)}
-            // 44px target; the printed circle keeps the art-bible size and hangs off the corner.
-            className="absolute z-10 flex h-11 w-11 !min-h-[44px] items-start justify-end cursor-pointer"
-            // never further out than the gap, or it lands on the neighbour's seat number
-            style={{ right: -Math.min(compact ? 5 : 9, prints.gap - 2), top: compact ? -5 : -9 }}
+            // 44px target, the printed disc stays in the corner: it never reaches the neighbour's seat number
+            className="absolute right-0.5 top-0.5 z-10 flex h-11 w-11 !min-h-[44px] items-start justify-end cursor-pointer"
           >
             <span
-              className="grid place-items-center rounded-full border-[3px] border-hoe bg-ink text-ivory font-title tabular-nums leading-none"
-              style={{ width: countSize, height: countSize, fontSize: v.leading ? (smallCount ? 18 : 24) : smallCount ? 15 : 19 }}
+              className="grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
+              style={{ width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
             >
               {v.count}
             </span>
