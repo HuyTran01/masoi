@@ -46,6 +46,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     <SeatGrid players={players} lang={lang} disabled={fake} {...props} />
   );
 
+  const nextLabel = !next ? (vi ? 'Trời sáng' : 'Morning') : vi ? `Gọi ${roleName(next.roleId, lang)}` : `Call ${roleName(next.roleId, lang)}`;
+
   // What the moderator has to do, above the seats.
   let task = step.note;
   let answer: string | null = null;
@@ -104,6 +106,12 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
         .map((id) => players.find((p) => p.id === id && dying.includes(p.id)))
         .filter((p): p is Player => Boolean(p));
+      const bitten = victims.map((v) => v.name).join(vi ? ' và ' : ' and ');
+      if (!healUsed || !poisonUsed) {
+        // Only a Witch who can still heal may learn (or be shown) who was bitten.
+        const point = !healUsed && victims.length ? (vi ? 'Chỉ tay vào người bị cắn. ' : 'Point at the victim. ') : '';
+        task = point + (vi ? `Không dùng bình nào cũng được: bấm “${nextLabel}”.` : `Using no potion is fine: tap “${nextLabel}”.`);
+      }
       controls = (
         <div className="space-y-3">
           <div className="space-y-2">
@@ -112,6 +120,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             ) : victims.length === 0 ? (
               <p className="font-bold text-fg-muted">{vi ? 'Đêm nay không ai cần cứu' : 'Nobody to heal tonight'}</p>
             ) : (
+              <p data-testid="gm-witch-bitten" className="font-title text-name">
+                {vi ? `${bitten} bị cắn` : `${bitten} was bitten`}
+              </p>
+            )}
+            {!healUsed &&
               victims.map((v) => (
                 <Button
                   key={v.id}
@@ -128,8 +141,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                 >
                   {vi ? `Cứu ${v.name}` : `Heal ${v.name}`}
                 </Button>
-              ))
-            )}
+              ))}
           </div>
           <h3 className="text-lead text-fg">
             {poisonUsed ? (vi ? 'Đã hết bình độc' : 'Poison used') : vi ? 'Đầu độc ai? (bỏ trống nếu không)' : 'Poison who? (leave empty for none)'}
@@ -137,6 +149,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           <SeatGrid
             players={players}
             lang={lang}
+            compact
             disabled={poisonUsed}
             isSelected={(p) => actions.witchPoisonTargetId === p.id}
             onPick={(p) => {
@@ -202,6 +215,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
 
   return (
     <Screen
+      wide
       footer={
         <>
           {index > 0 ? (
@@ -214,11 +228,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           )}
           {next ? (
             <PrimaryCta data-testid="gm-next-step-btn" onClick={() => onStep(index + 1)}>
-              {vi ? `Gọi ${roleName(next.roleId, lang)}` : `Call ${roleName(next.roleId, lang)}`}
+              {nextLabel}
             </PrimaryCta>
           ) : (
             <PrimaryCta data-testid="gm-resolve-night-btn" onClick={onResolve} disabled={cupidMissing} lockedLabel={vi ? 'Cupid chưa chọn đủ 2 người' : 'Cupid must link 2 players'}>
-              {vi ? 'Trời sáng' : 'Morning'}
+              {nextLabel}
             </PrimaryCta>
           )}
         </>
