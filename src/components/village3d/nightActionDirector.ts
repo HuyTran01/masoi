@@ -13,6 +13,10 @@ export interface NightActionDirectorHandle {
     dt: number;
     simDt: number;
     elapsed: number;
+    /** Wall clock in ms: the sound cue must not lag with the capped frame step. */
+    now: number;
+    /** The night is over or the scene is hidden: drop the scene and its unplayed sound. */
+    cancelled: boolean;
     onPlaySfx?: (kind: NightSkillCutsceneKind, pos: { x: number; y: number; z: number }) => void;
   }) => void;
   hardResetSeats: (seats: AgrouSeatVisual[]) => void;
@@ -242,7 +246,14 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
 
   let activeEventId: string | null = null;
   let sceneTime = 0;
-  let sfxFired = false;
+  // One sound per scene, 0.55 s of wall time after it starts; a scene that ends sooner plays it on the way out.
+  let startedAt = 0;
+  let playedEvent: NightSkillCutsceneEvent | null = null;
+  let pendingSfx: (() => void) | null = null;
+  const flushSfx = () => {
+    pendingSfx?.();
+    pendingSfx = null;
+  };
   let flinchFiredPrimary = false;
   let flinchFiredSecondary = false;
 
@@ -262,7 +273,7 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
   const hardResetSeats = (seats: AgrouSeatVisual[]) => {
     activeEventId = null;
     sceneTime = 0;
-    sfxFired = false;
+    pendingSfx = null; // dawn reset: the night is over
     flinchFiredPrimary = false;
     flinchFiredSecondary = false;
     hideAllFx();
@@ -288,9 +299,13 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
     biomeKey,
     simDt,
     elapsed,
+    now,
+    cancelled,
     onPlaySfx,
   }) => {
-    if (!sceneEvent) {
+    if (cancelled) pendingSfx = null;
+    if (!sceneEvent || cancelled) {
+      flushSfx();
       if (activeEventId !== null) {
         activeEventId = null;
         clearOverrides(seats);
@@ -300,11 +315,12 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
     }
 
     if (sceneEvent.id !== activeEventId) {
+      flushSfx(); // the previous scene ended before its cue
+      startedAt = now;
       clearOverrides(seats);
       hideAllFx();
       activeEventId = sceneEvent.id;
       sceneTime = 0;
-      sfxFired = false;
       flinchFiredPrimary = false;
       flinchFiredSecondary = false;
     }
@@ -312,6 +328,7 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
     const totalDur = Math.max(2.15, (sceneEvent.durationMs ?? 2150) / 1000);
     sceneTime += simDt;
     if (sceneTime >= totalDur) {
+      flushSfx();
       clearOverrides(seats);
       hideAllFx();
       return;
@@ -345,10 +362,14 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
     const u2 = Math.max(0, Math.min(1, (sceneTime - 0.55) / 1.0)); // 0.55..1.55s cast/strike
     const u3 = Math.max(0, Math.min(1, (sceneTime - 1.55) / Math.max(0.45, totalDur - 1.55))); // 1.55..2.15s return
 
-    if (!sfxFired && sceneTime >= 0.55) {
-      sfxFired = true;
+    if (sceneEvent !== playedEvent) {
       const focusPos = primarySeat ? primarySeat.homePos : leadActor.homePos;
-      onPlaySfx?.(sceneEvent.kind, { x: focusPos.x, y: focusPos.y + 1.2, z: focusPos.z });
+      const pos = { x: focusPos.x, y: focusPos.y + 1.2, z: focusPos.z };
+      pendingSfx = () => {
+        playedEvent = sceneEvent;
+        onPlaySfx?.(sceneEvent.kind, pos);
+      };
+      if (now - startedAt >= 550) flushSfx();
     }
 
     const triggerFlinch = (victim: AgrouSeatVisual, attackerPos: THREE.Vector3) => {

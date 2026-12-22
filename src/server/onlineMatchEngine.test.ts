@@ -1271,6 +1271,21 @@ async function connectTestWs(wsUrl: string): Promise<{
   };
 }
 
+/** Wait for the server to get there instead of guessing how long it takes on a loaded machine. */
+async function until(cond: () => unknown, what: string) {
+  for (const end = Date.now() + 10_000; !cond(); await new Promise((r) => setTimeout(r, 5))) {
+    if (Date.now() > end) assert.fail(`timed out waiting for ${what}`);
+  }
+}
+
+/** The server has read everything this client sent before it answers the ping. */
+async function roundTrip(c: Awaited<ReturnType<typeof connectTestWs>>) {
+  const pongs = () => c.messages.filter((m) => m.type === 'pong').length;
+  const before = pongs();
+  c.send({ type: 'ping' });
+  await until(() => pongs() > before, 'pong');
+}
+
 test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> Concurrent Votes -> Win -> Rematch + Reconnect + Host Grace + Rate Limit + Snapshot', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-w3-'));
   const snapshotPath = path.join(tmpDir, 'rooms-snapshot.json');
@@ -1282,7 +1297,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     accountsDbPath: accountsPath,
     snapshotPath,
     enableSnapshots: true,
-    hostDisconnectGraceMs: 300,
+    hostDisconnectGraceMs: 60_000, // never expires by itself: the test moves the clock
     tickIntervalMs: 80,
     attachVite: false,
     quiet: true,
@@ -1314,8 +1329,10 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     }
 
     // 2. Host disconnect grace window in WAITING room: brief drop does NOT delete room or transfer host before 300ms
+    const seat = (id: string) => srv.roomManager.getRoom('W3LIVE')?.participants.find((p) => p.id === id);
     clients[0].ws.close();
-    await new Promise((r) => setTimeout(r, 90));
+    await until(() => seat('u1')?.connected === false, 'u1 drop');
+    srv.roomManager.tickRoom('W3LIVE', Date.now() + 5_000); // inside the host and participant grace
     const roomDuringGrace = srv.roomManager.getRoom('W3LIVE');
     assert.ok(roomDuringGrace, 'Waiting room must survive brief host WS drop during grace window');
     assert.equal(roomDuringGrace.hostId, 'u1', 'Host must remain u1 while inside grace window');
@@ -1330,7 +1347,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       createIfMissing: false,
     });
     await clients[0].waitFor((m) => m.type === 'room:joined' && m.userId === 'u1');
-    await new Promise((r) => setTimeout(r, 350));
+    srv.roomManager.tickRoom('W3LIVE', Date.now() + 90_000); // past the grace of the first drop
     assert.equal(srv.roomManager.getRoom('W3LIVE')?.hostId, 'u1', 'Reconnecting before grace expiry preserves original Host');
 
     // 3. Start match with deterministic custom roles via roomManager + WS play
@@ -1342,7 +1359,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
 
     // 4. u2 disconnects mid-match and reconnects with playerSecret -> restores full matchView
     clients[1].ws.close();
-    await new Promise((r) => setTimeout(r, 80));
+    await until(() => seat('u2')?.connected === false, 'u2 drop');
     clients[1] = await connectTestWs(srv.wsUrl);
     clients[1].send({
       type: 'room:join',
@@ -1371,8 +1388,9 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       code: 'W3LIVE',
       action: { actionType: 'confirm_done' },
     });
-    await new Promise((r) => setTimeout(r, 80));
     const w3Match = srv.roomManager.getMatchState('W3LIVE')!;
+    await until(() => w3Match.nightActions.wolfTargetId === 'u4', 'wolf bite');
+    await roundTrip(clients[1]);
     assert.equal(w3Match.nightStepIndex, 0, '2B: confirm_done must not jump night step before timer');
     w3Match.phaseEndsAt = Date.now() - 1;
     await clients[2].waitFor(
@@ -1388,7 +1406,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       code: 'W3LIVE',
       action: { actionType: 'confirm_done' },
     });
-    await new Promise((r) => setTimeout(r, 80));
+    await until(() => w3Match.nightActions.seerTargetId === 'u2', 'seer pick');
     w3Match.phaseEndsAt = Date.now() - 1;
     await clients[0].waitFor(
       (m) => m.type === 'room:match_state' && (m.view as { phase?: string })?.phase === 'day_discussion'
@@ -1415,7 +1433,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     clients[0].send({ type: 'room:vote', code: 'W3LIVE', targetId: 'u2' });
     clients[2].send({ type: 'room:vote', code: 'W3LIVE', targetId: 'u2' });
     clients[1].send({ type: 'room:vote', code: 'W3LIVE', targetId: 'u1' });
-    await new Promise((r) => setTimeout(r, 120));
+    await until(() => w3Match.dayVotes.filter((v) => v.targetId).length === 3, 'three votes');
     assert.ok(w3Match.phaseEndsAt <= Date.now() + 1600, '1A: unanimous votes must shorten phaseEndsAt to <= now + 1500ms');
     w3Match.phaseEndsAt = Date.now() - 1;
     const overMsg = await clients[0].waitFor(
@@ -1426,12 +1444,17 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
       'villagers'
     );
 
-    // 8. Host drops permanently -> after 300ms grace window, host transfers to u2 (connected human)!
+    // 8. Host drops permanently -> past the grace window, host transfers to a connected human!
     clients[0].ws.close();
-    const transferred = await clients[1].waitFor(
-      (m) => m.type === 'room:state' && (m.room as { hostId?: string })?.hostId !== 'u1',
-      2500
-    );
+    await until(() => seat('u1')?.connected === false, 'host drop');
+    const realNow = Date.now;
+    Date.now = () => realNow() + 61_000;
+    try {
+      await until(() => srv.roomManager.getRoom('W3LIVE')?.hostId !== 'u1', 'host transfer');
+    } finally {
+      Date.now = realNow;
+    }
+    const transferred = await clients[1].waitFor((m) => m.type === 'room:state' && (m.room as { hostId?: string })?.hostId !== 'u1');
     const newHostId = String((transferred.room as { hostId?: string }).hostId);
     assert.ok(['u2', 'u3', 'u4'].includes(newHostId), `Expected host transfer to connected human, got ${newHostId}`);
 
@@ -1442,7 +1465,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
     assert.equal((rematch.room as { status?: string }).status, 'in_match');
 
     // 9. Flush snapshots & verify a second server instance restores the room cleanly
-    srv.flushSnapshotsNow();
+    await srv.flushSnapshotsNow();
     for (const c of clients) c.ws.close();
     await srv.close();
 
@@ -1564,8 +1587,9 @@ test('WS relay: living voice blocked at night, stop-moving pose is never throttl
 
     // Night: living voice signalling must not be relayed.
     for (const c of [cl[0], cl[3]]) c.send({ type: 'room:voice_join', code: 'RELAY', channel: 'living' });
-    await pause(100);
+    for (const c of [cl[0], cl[3]]) await roundTrip(c);
     cl[0].send({ type: 'room:voice_signal', code: 'RELAY', targetUserId: 'rd', signal: { sdp: 'x' } });
+    await roundTrip(cl[0]);
     await pause(200);
     assert.equal(cl[3].messages.some((m) => m.type === 'room:voice_signal'), false, 'no living voice at night');
 
@@ -1576,19 +1600,26 @@ test('WS relay: living voice blocked at night, stop-moving pose is never throttl
     cl[0].send({ type: 'room:pose', code: 'RELAY', pose: pose(2, true) });
     await pause(5);
     cl[0].send({ type: 'room:pose', code: 'RELAY', pose: pose(2.3, false) });
-    await pause(250);
-    const last = [...cl[1].messages].reverse().find((m) => m.type === 'room:pose') as { pose: { x: number; isRoaming: boolean } } | undefined;
+    type Pose = { pose: { x: number; isRoaming: boolean } } | undefined;
+    const lastPose = () => [...cl[1].messages].reverse().find((m) => m.type === 'room:pose') as Pose;
+    await until(() => lastPose()?.pose.x === 2.3, 'final pose');
+    await pause(100); // nothing older may arrive after it
+    const last = lastPose();
     assert.deepEqual(last && { x: last.pose.x, isRoaming: last.pose.isRoaming }, { x: 2.3, isRoaming: false });
 
     // Day voice now flows once living players join voice in daytime (C-1 blocked night voice_join).
     for (const c of [cl[0], cl[3]]) c.send({ type: 'room:voice_join', code: 'RELAY', channel: 'living' });
-    await pause(100);
+    const sees = (i: number, id: string) => () =>
+      cl[i].messages.some((m) => m.type === 'room:voice_peers' && (m.peers as Array<{ userId: string }>).some((p) => p.userId === id));
+    await until(sees(0, 'rd'), 'ra sees rd');
+    await until(sees(3, 'ra'), 'rd sees ra');
     cl[0].send({ type: 'room:voice_signal', code: 'RELAY', targetUserId: 'rd', signal: { sdp: 'y' } });
     await cl[3].waitFor((m) => m.type === 'room:voice_signal', 1500);
 
     // A dead player's flight is never shown to the living.
     match.players.find((p) => p.id === 'rc')!.isAlive = false;
     cl[2].send({ type: 'room:pose', code: 'RELAY', pose: { ...pose(5, true), y: 3, isGhost: true } });
+    await roundTrip(cl[2]);
     await pause(250);
     assert.equal(
       cl[1].messages.some((m) => m.type === 'room:pose' && (m.pose as { userId: string }).userId === 'rc'),
@@ -1638,7 +1669,11 @@ test('WS relay: living wolves share a private night voice channel; villagers hea
     for (const c of [cl[0], cl[1], cl[2]]) {
       c.send({ type: 'room:voice_join', code: 'WOLFVOX', channel: 'living' });
     }
-    await pause(120);
+    const wolfPeer = (i: number, id: string) => () =>
+      cl[i].messages.some((m) => m.type === 'room:voice_peers' && m.channel === 'wolf' && (m.peers as Array<{ userId: string }>).some((p) => p.userId === id));
+    await until(wolfPeer(0, 'wb'), 'wa sees wb');
+    await until(wolfPeer(1, 'wa'), 'wb sees wa');
+    await roundTrip(cl[2]);
 
     // Villager must never receive a room:voice_peers event for the 'wolf' channel.
     assert.equal(
@@ -1674,6 +1709,7 @@ test('WS relay: living wolves share a private night voice channel; villagers hea
       targetUserId: 'wa',
       signal: { kind: 'offer', sdp: 'v2w' },
     });
+    for (const c of [cl[0], cl[2]]) await roundTrip(c);
     await pause(200);
     assert.equal(
       cl[2].messages.some((m) => m.type === 'room:voice_signal'),

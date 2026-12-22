@@ -45,6 +45,9 @@ export default defineConfig(() => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      // One socket port per app port: Vite opens it even with HMR off, and two dev servers on its default 24678
+      // make each other's pages log connection errors.
+      ws: { port: 20_000 + (Number(process.env.PORT) || 3000) },
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch:
         process.env.DISABLE_HMR === 'true'

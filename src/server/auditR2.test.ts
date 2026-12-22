@@ -7,8 +7,10 @@ import { applyStorylineRoleSetup, STORYLINE_LIST, createAIMatchBrain, generateHu
 import { CAMPFIRE_ABSTAIN_ID, resolveNextMayorIfNeeded } from '../game/agrouMechanics.ts';
 import * as E from './onlineMatchEngine.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
+import v8 from 'node:v8';
 import WebSocket from 'ws';
-import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
+import { signSessionToken } from './auth.ts';
+import { createRealtimeCore, WS_OPEN, type CoreSocket, type PersistedSocketAttachment } from './realtimeCore.ts';
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore } from './stateStore.ts';
@@ -352,4 +354,86 @@ test("many earlier tabs' guest cookies do not push out the current tab's", async
   await wait();
   assert.ok(owner.sent.some((m) => m.type === 'friend:invite'));
   core.closeAll();
+});
+
+// A socket opened before its guest cookie existed must not lose invites when the tab signs in and out again.
+const SECRET = 'k'.repeat(40);
+const ME = 'usr_mb1x9k2a_tab';
+const inviteHarness = async (store: MemoryStateStore) => {
+  const core = createRealtimeCore({ store, disableRateLimits: true, sessionSecretProvider: async () => SECRET, verifyAccountExists: async () => true });
+  await core.ready;
+  const tab = (att?: PersistedSocketAttachment) => {
+    let saved = att;
+    const sent: Array<Record<string, any>> = [];
+    const sock: CoreSocket = { readyState: WS_OPEN, send: (s) => void sent.push(JSON.parse(s)), close: () => {}, onAttachmentChange: (a) => (saved = structuredClone(a)) };
+    const h = att ? core.rehydrateSocket(sock, att) : core.onConnection(sock, '10.0.0.2');
+    const identify = async (userId: string) => {
+      const authToken = userId.startsWith('acc_') ? signSessionToken({ userId, username: 'me' }, SECRET) : undefined;
+      await h.onMessage(JSON.stringify({ type: 'presence:identify', authToken, user: { userId, displayName: 'N', avatar: 'x' } }));
+      await wait();
+    };
+    return { sent, identify, attachment: () => saved! };
+  };
+  const friend = open(core);
+  await friend.send({ type: 'room:join', code: 'SIGN', user: user('usr_friend') });
+  const invited = async (s: ReturnType<typeof tab>) => {
+    s.sent.length = 0;
+    await friend.send({ type: 'friend:invite', targetUserId: ME, roomCode: 'SIGN' });
+    await new Promise((r) => setTimeout(r, 1550)); // invite cooldown
+    return s.sent.some((m) => m.type === 'friend:invite');
+  };
+  return { core, tab, invited };
+};
+/** The id's cookie was issued long ago (to a request this socket never saw). */
+const claimLongAgo = (store: MemoryStateStore) => checkGuestKey(store, ME, undefined, Date.now() - 120_000);
+
+test('guest signs in and out again after a minute: still invited, also across a hibernation', async () => {
+  const store = new MemoryStateStore();
+  const first = await inviteHarness(store);
+  const s = first.tab();
+  await s.identify(ME);
+  await claimLongAgo(store);
+  await s.identify('acc_me');
+  const signedInAttachment = s.attachment();
+  await s.identify(ME);
+  assert.ok(await first.invited(s), 'awake');
+  first.core.closeAll();
+
+  const woken = await inviteHarness(store);
+  const w = woken.tab(signedInAttachment);
+  await w.identify(ME);
+  assert.ok(await woken.invited(w), 'signed out after waking');
+  woken.core.closeAll();
+});
+
+test('a stranger on a claimed guest id stays blocked through sign-in, sign-out and hibernation', async () => {
+  const store = new MemoryStateStore();
+  await claimLongAgo(store);
+  const first = await inviteHarness(store);
+  const s = first.tab();
+  for (const id of [ME, 'acc_me', ME]) await s.identify(id);
+  assert.ok(!(await first.invited(s)));
+  const att = s.attachment();
+  first.core.closeAll();
+
+  const woken = await inviteHarness(store);
+  const w = woken.tab(att);
+  assert.ok(!(await woken.invited(w)));
+  for (const id of ['acc_me', ME]) await w.identify(id);
+  assert.ok(!(await woken.invited(w)));
+  woken.core.closeAll();
+});
+
+test('the worst-case socket attachment still fits the 2,048 byte limit', () => {
+  const id = 'usr_' + 'x'.repeat(76);
+  const code = 'ABCDEFGHIJKL';
+  const cookie = guestCookies(Array.from({ length: 15 }, (_, i) => `mg_usr_mb1x9k2a_old${i}=${'t'.repeat(24)}`).join('; '));
+  const att: PersistedSocketAttachment = {
+    clientIp: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', connectedAt: Date.now(), cookie, inviteBlocked: false, guestOk: id,
+    roomCode: code, userId: id.slice(0, 64), authUserId: id.slice(0, 64), voiceChannel: 'living',
+    sfu: { sessionId: 's'.repeat(64), trackName: id.slice(0, 64), mid: '0', channel: 'living', publishId: 'p'.repeat(64) },
+    presence: { userId: id, displayName: 'ữ'.repeat(40), avatar: '🐺'.repeat(8), elo: 1500, status: 'in_match', roomCode: code },
+    gmHost: null, gmPlayer: { code, userId: id.slice(0, 64), playerToken: 'p'.repeat(64) },
+  };
+  assert.ok(v8.serialize(att).length <= 2048, `${v8.serialize(att).length} bytes`);
 });
