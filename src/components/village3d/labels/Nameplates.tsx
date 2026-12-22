@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { AGROU_EMOTES, CAMPFIRE_ABSTAIN_ID, type AgrouEmoteEvent } from '../../../game/agrouMechanics';
+import { AGROU_EMOTES, type AgrouEmoteEvent } from '../../../game/agrouMechanics';
 import { ROLES } from '../../../game/roles';
 import type { PropType } from '../../../types/game';
 import { UI_TEXT } from '../../../utils/i18n';
@@ -28,16 +28,15 @@ const PROP_STYLE_MAP: Record<PropType, { icon: string; bg: string }> = {
 
 type NameplatesProps = Pick<
   WerewolfVillage3DProps,
-  'players' | 'userPlayerId' | 'phase' | 'lang' | 'selectedTargetId' | 'secondaryTargetId' | 'activeSpeakers' | 'revealAllRoles' | 'votesMap' | 'thrownProps'
+  'players' | 'userPlayerId' | 'phase' | 'lang' | 'selectedTargetId' | 'secondaryTargetId' | 'activeSpeakers' | 'revealAllRoles' | 'thrownProps'
 > & {
   mayorId: string | null;
   emoteEvents: AgrouEmoteEvent[];
   labelContainerRef: RefObject<HTMLDivElement | null>;
   labelElsRef: RefObject<(HTMLDivElement | null)[]>;
-  campfireLabelRef: RefObject<HTMLDivElement | null>;
 };
 
-/** Floating HTML nameplates, emote / prop bubbles and the campfire abstain tag. */
+/** Floating HTML nameplates and emote / prop bubbles. */
 export function Nameplates({
   players,
   userPlayerId,
@@ -48,17 +47,14 @@ export function Nameplates({
   activeSpeakers,
   revealAllRoles,
   mayorId,
-  votesMap,
   thrownProps,
   emoteEvents,
   labelContainerRef,
   labelElsRef,
-  campfireLabelRef,
 }: NameplatesProps) {
   const me = players.find((p) => p.id === userPlayerId);
   const nowRender = Date.now();
   const t = UI_TEXT[lang];
-  const abstainVotesCount = votesMap[CAMPFIRE_ABSTAIN_ID] || 0;
   let bubbles = 0;
 
   return (
@@ -66,33 +62,6 @@ export function Nameplates({
       ref={labelContainerRef}
       className="fixed inset-0 pointer-events-none overflow-hidden z-10"
     >
-      {/* Central Campfire Abstention Vote Indicator (Visible during Day Voting) */}
-      <div
-        ref={campfireLabelRef}
-        style={{ display: 'none', left: 0, top: 0 }}
-        className="absolute flex-col items-center pointer-events-none"
-      >
-        <div
-          className={`px-2.5 py-1 rounded-xl border text-center shadow-lg ${
-            selectedTargetId === CAMPFIRE_ABSTAIN_ID
-              ? 'bg-[#1c3621]/95 border-[#6ee7b7] text-[#ecfdf5]'
-              : 'bg-[#2a1c12]/92 border-[#e89c3e] text-[#fde7c3]'
-          }`}
-        >
-          <div className="text-[10px] font-black whitespace-nowrap flex items-center gap-1">
-            <span>🔥</span>
-            <span>
-              {t.campfireAbstainBanner}
-            </span>
-            {abstainVotesCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded bg-[#e86f24] text-[#fff8ed] font-mono text-[9px]">
-                {abstainVotesCount}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
       {Array.from({ length: MAX_SEATS }).map((_, idx) => {
         const p = players[idx];
         if (!p) {

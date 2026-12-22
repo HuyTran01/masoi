@@ -33,13 +33,11 @@ export function projectLabels(
   { seats }: SeatRig,
   camera: THREE.PerspectiveCamera,
   container: HTMLDivElement,
-  labelElsRef: RefObject<(HTMLDivElement | null)[]>,
-  campfireLabelRef: RefObject<HTMLDivElement | null>
+  labelElsRef: RefObject<(HTMLDivElement | null)[]>
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
-  // Short landscape vote: the board above already names every seat and leaves the ring ~150px, so numbers only.
-  const common = isVotingPhase && cH < 560 ? 'pill' : commonPlateMode(activePlayers.length, cW, cH);
+  const common = commonPlateMode(activePlayers.length, cW, cH);
   const now = performance.now();
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
@@ -87,13 +85,16 @@ export function projectLabels(
 
     const alive = el.dataset.alive === 'true';
     const selected = id === st.selectedTargetId || id === st.secondaryTargetId;
-    const speaking = el.dataset.speaking === 'true';
-    const mayor = el.dataset.mayor === 'true';
-    const hover = (hoverUntil.get(id) ?? 0) > now;
-    const mode: PlateMode =
-      el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
+    // At vote the HUD board has every name and portrait: seat numbers only, except the one you picked.
+    const speaking = !isVotingPhase && el.dataset.speaking === 'true';
+    const mayor = !isVotingPhase && el.dataset.mayor === 'true';
+    const hover = !isVotingPhase && (hoverUntil.get(id) ?? 0) > now;
+    const full = el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
+    const mode: PlateMode = isVotingPhase && !selected ? 'pill' : full;
     el.dataset.mode = mode;
     el.style.display = 'flex';
+    const chip = el.lastElementChild as HTMLElement;
+    chip.style.maxWidth = ''; // measure the natural width; the layout may narrow it again
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     items.push({
       id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
@@ -114,24 +115,7 @@ export function projectLabels(
     }
   }
 
-  // The abstain pill over the fire: placed first so no nameplate covers it.
-  const campfire: Rect[] = [];
-  const cfEl = campfireLabelRef.current;
-  if (cfEl) {
-    _projVec.set(0, 0.5, 0).project(camera); // on the fire itself, clear of the far puppets and their plates
-    if (isVotingPhase && _projVec.z >= -1 && _projVec.z <= 1) {
-      const sx = (_projVec.x + 1) * 0.5 * cW;
-      const sy = (-_projVec.y + 1) * 0.5 * cH;
-      cfEl.style.display = 'flex';
-      cfEl.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
-      const [w, h] = [cfEl.offsetWidth, cfEl.offsetHeight];
-      campfire.push({ x: sx - w / 2, y: sy - h, w, h });
-    } else {
-      cfEl.style.display = 'none';
-    }
-  }
-
-  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...campfire, ...faces], memory, bodies);
+  const res = layoutNameplates(items, { w: cW, h: cH }, hudRects(cW, cH, st.phase), memory, bodies, faces);
   memory = res.memory;
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {
@@ -142,6 +126,7 @@ export function projectLabels(
       continue;
     }
     el.dataset.mode = p.mode;
+    if (p.mode !== 'pill' && p.w < item.w) (el.lastElementChild as HTMLElement).style.maxWidth = `${p.w}px`;
     el.style.zIndex = String(item.selected || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
     el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h)}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
@@ -154,8 +139,8 @@ export function projectLabels(
     }
   }
 
-  // Bubbles last: kept on screen and off other players' plates.
-  const taken: Rect[] = [...hudRects(cW, cH, st.phase), ...campfire, ...res.placed];
+  // Bubbles last: kept on screen and off other players' plates and faces.
+  const taken: Rect[] = [...hudRects(cW, cH, st.phase), ...faces, ...res.placed];
   const yieldBubble = (el: HTMLElement, plate: Rect) => {
     const bubble = el.querySelector<HTMLElement>('[data-bubble]');
     if (!bubble) return;

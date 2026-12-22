@@ -38,7 +38,7 @@ for (const [w, h, top, bottom] of [[1280, 800, 270, 620], [390, 844, 440, 640], 
 
 test('a plate keeps its offset until it has collided three passes running', () => {
   const [a, b] = ring(20, 1280, 800, 270, 620).slice(1, 3);
-  const items = [{ ...a, x: 400, y: 400 }, { ...b, x: 700, y: 400 }];
+  const items = [{ ...a, mode: 'name' as const, x: 400, y: 400, footY: 520 }, { ...b, mode: 'name' as const, x: 700, y: 400, footY: 520 }];
   let memory = layoutNameplates(items, { w: 1280, h: 800 }, []).memory;
   const crowd = [items[0], { ...items[1], x: 400 }];
   const moved = items[0].depth <= items[1].depth ? items[1].id : items[0].id;
@@ -86,7 +86,7 @@ test('a plate that only fits as a pill is never re-inflated by hysteresis', () =
 
 test('a nudged plate returns to its own puppet as soon as there is room', () => {
   const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
-  const item = { ...a, x: 400, y: 300, footY: 420 };
+  const item = { ...a, speaking: true, x: 400, y: 300, footY: 420 };
   const blocked = [{ x: 340, y: 270, w: 120, h: 120 }]; // head, torso
   const under = { x: 340, y: 390, w: 120, h: 60 };
   const first = layoutNameplates([item], { w: 1280, h: 800 }, [...blocked, under]);
@@ -101,13 +101,42 @@ test('a plate at the screen edge slides inward and stays on its own head', () =>
   assert.deepEqual([p.x, p.y + p.h, p.leader], [6, 549, false]);
 });
 
-test('a two-line plate with no room keeps the name, never a bare number', () => {
+test('a name plate at the screen edge narrows instead of sliding over the neighbour', () => {
   const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
-  const item = { ...a, x: 200, y: 400, w: 90, h: 42, mode: 'role' as const, footY: 460 };
-  const blocked = [{ x: 0, y: 0, w: 390, h: 844 }]; // nothing is free
-  const [p] = layoutNameplates([item], { w: 390, h: 844 }, blocked).placed;
-  assert.equal(p.mode, 'name');
-  assert.equal(p.h, 24);
+  const [p] = layoutNameplates([{ ...a, mode: 'focus', speaking: true, x: 344, y: 500, w: 112, h: 28 }], { w: 390, h: 844 }, []).placed;
+  assert.deepEqual([p.x + p.w / 2, p.w], [344, 80]);
+  const [q] = layoutNameplates([{ ...a, mode: 'focus', speaking: true, x: 364, y: 500, w: 112, h: 28 }], { w: 390, h: 844 }, []).placed;
+  assert.deepEqual([q.x + q.w / 2, q.mode], [364, 'pill']); // too close to the edge for a name
+});
+
+test('a two-line plate with no room drops the role, then the name', () => {
+  const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
+  const item = { ...a, x: 200, y: 400, w: 90, h: 42, mode: 'role' as const };
+  const view = { w: 390, h: 844 };
+  const above = { x: 0, y: 0, w: 390, h: 370 }; // only 30px left above the head
+  assert.equal(layoutNameplates([item], view, [above]).placed[0].mode, 'name');
+  const sides = [{ x: 0, y: 0, w: 180, h: 844 }, { x: 220, y: 0, w: 170, h: 844 }];
+  assert.equal(layoutNameplates([item], view, sides).placed[0].mode, 'pill');
+});
+
+test('two puppets close together: no plate reads as the other one', () => {
+  const [a, b] = ring(8, 1280, 800, 270, 620).slice(1, 3);
+  const two = (speaking: boolean, dy: number) => [
+    { ...a, mode: 'name' as const, x: 400, y: 300, footY: 420, depth: 10 },
+    { ...b, mode: 'name' as const, speaking, x: 436, y: 300 + dy, footY: 420 + dy, depth: 12 },
+  ];
+  const off = (p: Rect, i: PlateItem) => Math.hypot(p.x + p.w / 2 - i.x, Math.max(0, i.y - 22 - p.y - p.h / 2, p.y + p.h / 2 - i.footY!));
+  const hud = [{ x: 0, y: 0, w: 1280, h: 56 }];
+  for (const speaking of [false, true])
+    for (const dy of [-60, 0, 40])
+      for (const face of [[], [{ x: 380, y: 270, w: 80, h: 40 }]]) {
+        const items = two(speaking, dy);
+        for (const p of layoutNameplates(items, { w: 1280, h: 800 }, hud, new Map(), [], face).placed) {
+          const [mine, other] = p.id === items[0].id ? items : [items[1], items[0]];
+          assert.ok(off(p, mine) <= off(p, other), `${p.id} ${p.mode} nearer the other (speaking ${speaking}, dy ${dy})`);
+          if (!mine.speaking) assert.ok(p.x + p.w / 2 === mine.x && p.y + p.h <= mine.footY!, `${p.id} left its puppet`);
+        }
+      }
 });
 
 test('a bubble stays on screen and moves off another plate', () => {

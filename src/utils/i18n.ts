@@ -349,7 +349,6 @@ export interface UITranslationSchema {
   winDraw: string;
   roleRevealRosterTitle: string;
   aliveSuffix: string;
-  campfireAbstainBanner: string;
   tabOnline3DShort: string;
   closeAria: string;
   decreasePlayersAria: string;
@@ -791,7 +790,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     winDraw: 'HÒA — KHÔNG CÒN AI SỐNG SÓT!',
     roleRevealRosterTitle: 'Vai trò',
     aliveSuffix: 'sống sót',
-    campfireAbstainBanner: 'Lửa Trại · Phiếu Trắng',
     tabOnline3DShort: 'Online 3D',
     closeAria: 'Close',
     decreasePlayersAria: 'Decrease player count',
@@ -1228,7 +1226,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     winDraw: 'DRAW — NO SURVIVORS!',
     roleRevealRosterTitle: 'Roles',
     aliveSuffix: 'alive',
-    campfireAbstainBanner: 'Campfire · Abstain',
     tabOnline3DShort: 'Online 3D',
     closeAria: 'Close',
     decreasePlayersAria: 'Decrease player count',
