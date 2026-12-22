@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { restorePreviousFocus, trapFocusTab } from './useFocusTrap.ts';
+import { activeTrap, restorePreviousFocus, trapFocusTab } from './useFocusTrap.ts';
 
 test('restorePreviousFocus restores focus to a connected element on next microtask/frame', async () => {
   let focused = 0;
@@ -53,4 +53,13 @@ test('trapFocusTab wraps Tab from last->first and Shift+Tab from first->last ins
   trapFocusTab({ key: 'Tab', shiftKey: true, preventDefault: () => { prevented++; } }, container, first);
   assert.equal(prevented, 2);
   assert.equal(lastFocused, 'last');
+});
+
+test('activeTrap: with stacked dialogs only the one holding focus (else the newest) owns Tab', () => {
+  const inside = {} as HTMLElement;
+  const outer = { current: { contains: (el: unknown) => el === inside } as unknown as HTMLElement };
+  const inner = { current: { contains: () => false } as unknown as HTMLElement };
+  assert.equal(activeTrap([outer, inner], inside), outer);
+  assert.equal(activeTrap([outer, inner], null), inner);
+  assert.equal(activeTrap([], null), undefined);
 });

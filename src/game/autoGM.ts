@@ -1880,7 +1880,7 @@ export function buildDuskGMAnnouncement(params: {
     vi: `🌙 Đi Ngủ (Đêm ${nextRound})`,
     en: `🌙 Village Sleeps (Night ${nextRound})`,
   });
-  if (isTie || !lynchedVictim) {
+  if (isTie) {
     headline = tr(lang, {
       vi: 'Hòa phiếu — Không ai bị treo cổ hôm nay!',
       en: 'Tied Vote — Nobody was executed today!',
@@ -1896,6 +1896,23 @@ export function buildDuskGMAnnouncement(params: {
     chatMessageText = tr(lang, {
       vi: `⚖️ [Hoàng Hôn Ngày ${round}] Biểu quyết hòa phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`,
       en: `⚖️ [Day ${round} Dusk] Vote tied! Nobody was executed today. Preparing for Night ${nextRound}.`,
+    });
+  } else if (!lynchedVictim) {
+    headline = tr(lang, {
+      vi: 'Không đủ phiếu — Không ai bị treo cổ hôm nay!',
+      en: 'No verdict — Nobody was executed today!',
+    });
+    gmQuote = tr(lang, {
+      vi: `“Hết giờ bỏ phiếu! Cả làng chưa thống nhất được kẻ nào đáng tội nên hôm nay KHÔNG có ai bị treo cổ. Trời đã tối, bước vào Đêm thứ ${nextRound}!”`,
+      en: `“Voting is closed! The village could not agree on anyone, so nobody is sent to the gallows today. Dusk falls — everyone close your eyes for Night ${nextRound}!”`,
+    });
+    spokenNarration = tr(lang, {
+      vi: `Hết giờ bỏ phiếu! Hôm nay không có ai bị treo cổ. Trời đã tối, mời cả làng nhắm mắt đi ngủ, bước vào đêm thứ ${nextRound}.`,
+      en: `Voting is closed! Nobody is executed today. Close your eyes as Night ${nextRound} begins.`,
+    });
+    chatMessageText = tr(lang, {
+      vi: `⚖️ [Hoàng Hôn Ngày ${round}] Không đủ phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`,
+      en: `⚖️ [Day ${round} Dusk] No verdict! Nobody was executed today. Preparing for Night ${nextRound}.`,
     });
   } else {
     const seat = getSeatNumber(beforePlayers, lynchedVictim.id);

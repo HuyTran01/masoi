@@ -34,11 +34,6 @@ export function isRoutableCandidate(c: { type?: string | null; candidate?: strin
   return type === 'srflx' || type === 'relay';
 }
 
-export function enableOpusDtx(sdp: string): string {
-  if (/usedtx=1/i.test(sdp)) return sdp;
-  return sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;usedtx=1');
-}
-
 function extractFirstMid(sdp?: string): string | undefined {
   if (!sdp) return undefined;
   const match = sdp.match(/^a=mid:([^\r\n]+)/m);
@@ -47,7 +42,7 @@ function extractFirstMid(sdp?: string): string | undefined {
 
 /**
  * Cloudflare Realtime SFU voice client matching RoomVoiceMesh's public API.
- * Uses a single RTCPeerConnection per user, enables Opus DTX, serializes all
+ * Uses a single RTCPeerConnection per user, keeps Opus DTX off, serializes all
  * SDP negotiations, supports listen-only -> publisher upgrade via op:'publish',
  * and relies strictly on server-verified channel isolation.
  */
