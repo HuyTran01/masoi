@@ -342,6 +342,9 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
         const coreSocket = this.makeHibernatedCoreSocket(server);
         const handlers = this.core.onConnection(coreSocket, clientIp, cookie);
         this.wsMap.set(server, { coreSocket, handlers });
+        // A socket that never sends anything triggers no other sync, and its join deadline needs the alarm.
+        this.alarmDirty = false;
+        await this.syncAlarm(false);
         return new Response(null, { status: 101, webSocket: client });
       }
 

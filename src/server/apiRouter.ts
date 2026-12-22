@@ -1042,6 +1042,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (method === 'GET' && pathname === '/api/social/search') {
       const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      const denied = await guestGate(req, actor.userId, now);
+      if (denied) return denied;
       const userId = actor.userId;
       const q = url.searchParams.get('q') || '';
       const limit = Number(url.searchParams.get('limit') || 25);
