@@ -55,3 +55,12 @@ test('common mode by player count and screen', () => {
   assert.equal(commonPlateMode(12, 1280, 800), 'name');
   assert.equal(commonPlateMode(15, 1280, 800), 'pill');
 });
+
+test('a plate that would cover a neighbour moves under its own stool, without a leader line', () => {
+  const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
+  const item = { ...a, x: 400, y: 300, footY: 420 };
+  const neighbour = { id: 'other', x: 340, y: 260, w: 120, h: 45 };
+  const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], new Map(), [neighbour]).placed;
+  assert.equal(p.y, 420);
+  assert.equal(p.leader, false);
+});

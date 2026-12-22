@@ -238,7 +238,7 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
 }
 
 /** Top of hat above the head centre, per wardrobe id (metres). */
-const HAT_TOP: Record<string, number> = { none: 0.44, witch: 0.72, knight: 0.5, straw: 0.42, antlers: 0.64, pirate: 0.48, crown: 0.45 };
+const HAT_TOP: Record<string, number> = { none: 0.44, witch: 0.62, knight: 0.5, straw: 0.46, antlers: 0.56, pirate: 0.45, crown: 0.45 };
 
 /**
  * Inverted-hull ink line. Width is ~1.5 px on screen whatever the distance:
@@ -276,7 +276,7 @@ export function buildAgrouAdventurerPool(
 
   const atlas = keep(createFaceAtlas(level));
   const response = keep(createResponseMap());
-  const baseRoughness = level === 'low' ? 0.63 : 0.55;
+  const baseRoughness = 1; // the response map sets roughness per finish
   const paintParams = {
     map: atlas,
     vertexColors: true,
@@ -290,7 +290,7 @@ export function buildAgrouAdventurerPool(
     keep(
       level === 'low'
         ? new THREE.MeshStandardMaterial(paintParams)
-        : new THREE.MeshPhysicalMaterial({ ...paintParams, clearcoat: 0.85, clearcoatRoughness: 0.14, specularIntensity: 0.6 })
+        : new THREE.MeshPhysicalMaterial({ ...paintParams, clearcoat: 0.65, clearcoatMap: response, clearcoatRoughness: 0.24, specularIntensity: 0.6 })
     );
   const outline = createOutlineMaterial();
   keep(outline.material);
@@ -535,9 +535,11 @@ export function buildAgrouAdventurerPool(
       headGroup.add(eye);
     }
 
-    const pointGlowMesh = new THREE.Mesh(emptyGeo, hiddenMat);
+    // index finger, shown only while pointing
+    const pointGlowMesh = new THREE.Mesh(emptyGeo, cloakMat);
     pointGlowMesh.visible = false;
     rightArm.add(pointGlowMesh);
+    skinned.push({ mesh: pointGlowMesh, part: 'finger', line: null });
 
     const musketGroup = new THREE.Group();
     musketGroup.position.set(0.18, 0.42, 0.34);
@@ -679,8 +681,8 @@ export function buildAgrouAdventurerPool(
         if (s.line) s.line.geometry = g[s.part];
       }
       const build = BUILDS[style.build];
-      leftArm.position.set(-build.armX, 0.49, 0.02);
-      rightArm.position.set(build.armX, 0.49, 0.02);
+      leftArm.position.set(-build.armX, build.shoulderY, 0.02);
+      rightArm.position.set(build.armX, build.shoulderY, 0.02);
       ghostLeftArm.position.copy(leftArm.position);
       ghostRightArm.position.copy(rightArm.position);
       headGroup.position.set(0, build.headY, 0.02);
