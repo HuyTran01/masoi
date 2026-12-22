@@ -36,6 +36,8 @@ interface DayActionBarProps {
   onVoteCampfireAbstain?: () => void;
   onReopenGMAnnouncement?: () => void;
   onOpenChat?: () => void;
+  /** Online connection is down: nothing that reaches the server can be pressed. */
+  offline?: boolean;
 }
 
 /** Day and vote: the board line plus the one button of the screen. */
@@ -65,6 +67,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   onVoteCampfireAbstain,
   onReopenGMAnnouncement,
   onOpenChat,
+  offline = false,
 }) => {
   const t = UI_TEXT[lang];
   const h = HUD[lang];
@@ -116,11 +119,11 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             )
           ) : me.isAlive && onToggleDayReady ? (
             isMyDayReady ? (
-              <Button data-testid="day-ready-vote-btn" aria-pressed onClick={onToggleDayReady} className="flex-1 !min-h-[50px]">
+              <Button data-testid="day-ready-vote-btn" aria-pressed disabled={offline} onClick={onToggleDayReady} className="flex-1 !min-h-[50px]">
                 {h.readied(dayReadyCount, dayReadyRequired)}
               </Button>
             ) : (
-              <Button variant="primary" data-testid="day-ready-vote-btn" aria-pressed={false} onClick={onToggleDayReady} className={primaryCls}>
+              <Button variant="primary" data-testid="day-ready-vote-btn" aria-pressed={false} disabled={offline} lockedLabel={h.waitNet} onClick={onToggleDayReady} className={primaryCls}>
                 <span className="line-clamp-2 leading-tight">{h.ready(dayReadyCount, dayReadyRequired)}</span>
               </Button>
             )
@@ -163,7 +166,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             data-testid="vote-campfire-abstain-btn"
             aria-pressed={abstaining}
             title={t.campfireAbstain}
-            disabled={voteLocked}
+            disabled={voteLocked || offline}
             onClick={onVoteCampfireAbstain}
             className={
               abstaining
