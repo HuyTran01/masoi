@@ -1876,8 +1876,9 @@ class SoundEngine {
 
   private trong(t: number, k: number, g: number): void {
     this.tone(t, 'sine', 118 * k, g, 0.9, { to: 62 * k, glide: 0.09, reverb: 0.22 });
-    this.tone(t, 'triangle', 186 * k, g * 0.33, 0.26, { to: 98 * k, glide: 0.09, reverb: 0.22 });
-    this.noise(t, 0.045, 'lowpass', 900, 0.7, g * 0.36, 0.22);
+    // Upper partial and skin slap stay above 150 Hz so phone speakers still play a drum.
+    this.tone(t, 'triangle', 372 * k, g * 0.75, 0.4, { to: 216 * k, glide: 0.09, reverb: 0.22 });
+    this.noise(t, 0.07, 'lowpass', 1500, 0.7, g * 0.7, 0.22);
   }
 
   private danBau(t: number, f: number, g: number, bend = 0, dur = 1.9, dest?: AudioNode): void {
@@ -1936,8 +1937,8 @@ class SoundEngine {
 
   private trien(t: number, g: number): void {
     this.tone(t, 'sine', 150, g, 0.17, { to: 58, glide: 0.07, reverb: 0.08 });
-    this.noise(t, 0.025, 'lowpass', 1400, 0.7, g * 0.6, 0.08);
-    this.noise(t + 0.11, 0.04, 'bandpass', 2400, 1.5, g * 0.14, 0.08);
+    this.noise(t, 0.035, 'lowpass', 1400, 0.7, g * 1.2, 0.08);
+    this.noise(t + 0.11, 0.04, 'bandpass', 2400, 1.5, g * 0.35, 0.08);
   }
 
   // =========================================================================
@@ -2013,7 +2014,7 @@ class SoundEngine {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
       this.noise(t, 1.2, 'bandpass', 420, 2.6, 0.06, 0.35);
-      if (!this.calloutSample('wolf-howl', t, 0.35)) {
+      if (!this.calloutSample('wolf-howl', t, 0.85)) {
         this.tone(t, 'sawtooth', 210, 0.08, 1.2, { to: 392, glide: 0.5, attack: 0.3, reverb: 0.45 });
       }
     });
@@ -2026,7 +2027,7 @@ class SoundEngine {
         this.tone(t + off, 'sawtooth', 620 + i * 35, 0.06, 0.18, { to: 195, reverb: 0.25 });
         this.tone(t + off, 'sine', 115, 0.063, 0.2, { to: 46 });
       });
-      if (!this.calloutSample('wolf-howl', t + 0.36, 0.27, 1.46, 0.8)) {
+      if (!this.calloutSample('wolf-howl', t + 0.36, 0.65, 1.46, 0.8)) {
         this.tone(t + 0.36, 'triangle', 640, 0.05, 0.8, { to: 330, attack: 0.2, reverb: 0.35 });
       }
     });
@@ -2035,11 +2036,11 @@ class SoundEngine {
   public playWitchCauldron() {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
-      if (!this.calloutSample('cauldron-bubble', t, 0.3)) {
-        [290, 430, 360, 560, 410, 650, 480, 590].forEach((f, i) =>
-          this.tone(t + i * 0.13, 'sine', f * 0.72, 0.11, 0.09, { to: f * 1.48, attack: 0.015, reverb: 0.25 })
-        );
-      }
+      // The recording sits low; the chirps on top keep it audible on phone speakers.
+      this.calloutSample('cauldron-bubble', t, 0.18);
+      [290, 430, 360, 560, 410, 650, 480, 590].forEach((f, i) =>
+        this.tone(t + i * 0.13, 'sine', f * 0.72, 0.11, 0.09, { to: f * 1.48, attack: 0.015, reverb: 0.25 })
+      );
     });
   }
 
@@ -2048,8 +2049,8 @@ class SoundEngine {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
       [0, 0.15].forEach((off, i) => {
-        this.noise(t + off, 0.085, 'bandpass', i ? 2150 : 1550, 5.2, 0.28, 0.15, pos);
-        this.tone(t + off, 'triangle', i ? 210 : 290, 0.2, 0.09, { to: 62, pos });
+        this.noise(t + off, 0.085, 'bandpass', i ? 2150 : 1550, 2, 0.6, 0.15, pos);
+        this.tone(t + off, 'triangle', i ? 210 : 290, 0.35, 0.09, { to: 62, pos });
       });
     });
   }
@@ -2073,7 +2074,7 @@ class SoundEngine {
   public playMysticChime() {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
-      if (!this.calloutSample('mystic-chime', t, 0.3)) {
+      if (!this.calloutSample('mystic-chime', t, 0.8)) {
         [587.33, 880.0, 1318.51].forEach((f, i) =>
           this.tone(t + i * 0.11, 'sine', f, 0.09, 0.9, { attack: 0.05, reverb: 0.5 })
         );
@@ -2084,23 +2085,23 @@ class SoundEngine {
   public playShieldClang() {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
-      this.mo(t, 310, 0.25);
-      this.tone(t, 'triangle', 920, 0.08, 0.4, { reverb: 0.3 });
+      this.mo(t, 310, 0.5);
+      this.tone(t, 'triangle', 920, 0.18, 0.4, { reverb: 0.3 });
     });
   }
 
   public playCupidHarp() {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
-      this.danBau(t, 587.33, 0.14, 0, 0.9);
-      this.danBau(t + 0.28, 739.99, 0.14, 0, 0.9);
+      this.danBau(t, 587.33, 0.11, 0, 0.9);
+      this.danBau(t + 0.28, 739.99, 0.11, 0, 0.9);
     });
   }
 
   public playDoppelgangerMirror() {
     this.sfx((ctx) => {
       const t = this.calloutStart(ctx);
-      if (!this.calloutSample('mystic-chime', t, 0.26, 0.8)) {
+      if (!this.calloutSample('mystic-chime', t, 0.8, 0.8)) {
         [329.63, 493.88, 493.88, 329.63].forEach((f, i) =>
           this.tone(t + i * 0.12, 'sine', f, 0.09, 0.7, { attack: 0.02, reverb: 0.5 })
         );
@@ -2109,7 +2110,7 @@ class SoundEngine {
   }
 
   public playElderGong() {
-    this.sfx((ctx) => this.chuong(this.calloutStart(ctx), 147, 0.14, 1.2));
+    this.sfx((ctx) => this.chuong(this.calloutStart(ctx), 147, 0.12, 1.2));
   }
 
   /**
@@ -3311,7 +3312,7 @@ class SoundEngine {
   public playNightStepEnd() {
     this.sfx((_ctx, now) => {
       this.calloutNotBefore = now + 0.2;
-      this.mo(now, 480, 0.2);
+      this.mo(now, 480, 0.38);
     });
   }
 
@@ -3383,8 +3384,8 @@ class SoundEngine {
     this.sfx((_ctx, now) => {
       if (now - this.lastTapAt < 0.04 && now > this.lastTapAt) return;
       this.lastTapAt = now;
-      this.tone(now, 'triangle', 740, 0.1, 0.045, { to: 610, glide: 0.028 });
-      this.noise(now, 0.012, 'bandpass', 3200, 2, 0.04);
+      this.tone(now, 'triangle', 740, 0.22, 0.045, { to: 610, glide: 0.028 });
+      this.noise(now, 0.012, 'bandpass', 3200, 2, 0.09);
     });
   }
 
@@ -3444,7 +3445,7 @@ class SoundEngine {
         osc.frequency.exponentialRampToValueAtTime(523.25 * mult, t + 1.4);
         if (osc.detune) depth.connect(osc.detune);
         env.gain.setValueAtTime(0.0001, t);
-        env.gain.linearRampToValueAtTime(mult === 1 ? 0.07 : 0.0042, t + 0.35);
+        env.gain.linearRampToValueAtTime(mult === 1 ? 0.14 : 0.0084, t + 0.35);
         env.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
         osc.connect(env);
         env.connect(panner);
@@ -3460,7 +3461,7 @@ class SoundEngine {
       bp.frequency.exponentialRampToValueAtTime(1300, t + 2.2);
       const air = ctx.createGain();
       air.gain.setValueAtTime(0.0001, t);
-      air.gain.linearRampToValueAtTime(0.05, t + 0.4);
+      air.gain.linearRampToValueAtTime(0.1, t + 0.4);
       air.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
       breath.connect(bp);
       bp.connect(air);
