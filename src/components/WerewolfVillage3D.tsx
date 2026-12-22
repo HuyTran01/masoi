@@ -92,6 +92,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const processedPropsRef = useRef<Set<string>>(new Set());
   const processedEmotesRef = useRef<Set<string>>(new Set());
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [sceneEpoch, setSceneEpoch] = useState(0); // bumped once to rebuild after a lost WebGL context
+  const retriedRef = useRef(false);
 
   const stateRef = useSceneState(
     {
@@ -113,7 +115,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const poseSeen = new Map<string, { updatedAt: number; seenAt: number }>();
 
     const initialBiome = stateRef.current.mapBiome || 'san_dinh';
-    const world = createSceneRenderer(container, graphicsQuality, initialBiome, () => setWebglUnavailable(true));
+    const world = createSceneRenderer(container, graphicsQuality, initialBiome, () => {
+      if (retriedRef.current) return setWebglUnavailable(true);
+      retriedRef.current = true;
+      window.setTimeout(() => setSceneEpoch((n) => n + 1), 1000);
+    });
     if (!world) return;
     const { renderer, scene, camera, isSoftwareGl, isLowQuality } = world;
     canvasElemRef.current = renderer.domElement;
@@ -483,7 +489,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       renderer.forceContextLoss(); // free the GL context now; browsers cap live contexts
       renderer.domElement.remove();
     };
-  }, [webglUnavailable]);
+  }, [webglUnavailable, sceneEpoch]);
 
   if (webglUnavailable) {
     return (
@@ -501,6 +507,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         revealAllRoles={revealAllRoles}
         mapBiome={mapBiome}
         mayorId={mayorId}
+        round={round}
         onSelectPlayer={onSelectPlayer}
         onVoteCampfireAbstain={onSelectCampfire ?? onVoteCampfireAbstain}
       />

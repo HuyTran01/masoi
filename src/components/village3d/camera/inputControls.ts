@@ -479,6 +479,8 @@ export function createInputControls(
     ) {
       return;
     }
+    // Space on a focused control presses that control only; it must not also jump.
+    if (e.code === 'Space' && (e.target as Element | null)?.closest?.('button, a, [role="button"], [role="dialog"]')) return;
     const st = stateRef.current;
     if (
       [
@@ -501,9 +503,7 @@ export function createInputControls(
       st.keysPressed.add(e.code);
     }
     if (e.code === 'Space' && !st.isTitleScreen && !st.isUiOverlayOpen) {
-      if (!(e.target as Element | null)?.closest?.('button, a, [role="button"], [role="dialog"]')) {
-        e.preventDefault();
-      }
+      e.preventDefault();
       const me = st.players.find((p) => p.id === st.userPlayerId);
       if (me?.isAlive && st.phase === 'day_discussion') {
         st.jumpQueued = true;
