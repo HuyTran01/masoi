@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { type SetStateAction, useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
@@ -164,7 +164,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from './game/chatChannels';
+import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, type ChatDrafts } from './game/chatChannels';
 import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -904,7 +904,11 @@ export default function App() {
 
   // Chat & Anti-cheat Ghost Channel
   const [chatTab, setChatTab] = useState<'main' | 'ghost' | 'wolf'>('main');
-  const [chatInput, setChatInput] = useState<string>('');
+  const [chatDrafts, setChatDrafts] = useState<ChatDrafts>(NO_DRAFTS);
+  // Set during render below: the room event handler must see the match, seat and phase of now, not of its subscription.
+  const refusedChatRef = useRef<(lost: ChatMessage) => void>(() => undefined);
+  // Lines sent with "send again": a second refusal must not push their words into the box.
+  const resentChatIdsRef = useRef(new Set<string>());
   const [chatNotice, setChatNotice] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
@@ -3316,6 +3320,7 @@ export default function App() {
         // ignore
       }
     }
+    setChatDrafts(NO_DRAFTS);
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
@@ -6288,11 +6293,11 @@ export default function App() {
       ) {
         const { chatId } = evt;
         if (chatId && isOnlineSessionActive) {
-          // Nobody else got it: mark it, and give the words back if the box is empty.
+          // Nobody else got it: mark it, and give the words back to the box of the channel they were typed in.
           setMessages((prev) => {
             const lost = prev.find((m) => m.id === chatId);
             if (!lost) return prev;
-            setChatInput((cur) => cur || lost.text);
+            if (!resentChatIdsRef.current.has(chatId)) refusedChatRef.current(lost);
             return prev.map((m) => (m === lost ? { ...m, unsent: true } : m));
           });
         }
@@ -6329,16 +6334,21 @@ export default function App() {
     }
   }, [phase, chatTab]);
 
-  const activeChatTab: 'main' | 'ghost' | 'wolf' =
-    chatTab === 'wolf' && !(phase === 'night' && canSeeWolfChat(me))
-      ? 'main'
-      : phase === 'game_over' && chatTab === 'ghost'
-      ? 'main'
-      : chatTab;
+  const activeChatTab = openChannel(chatTab, me, phase);
+  const chatMatch = `${gameMode}:${roomId}:${onlineMatchView?.matchId ?? ''}`;
+  // The box shows, and Enter sends, the draft of the channel that is open in this very render.
+  const chatInput = readDraft(chatDrafts, chatMatch, activeChatTab);
+  const setChatInput = (next: SetStateAction<string>) =>
+    setChatDrafts((d) => writeDraft(d, chatMatch, activeChatTab, typeof next === 'function' ? next(readDraft(d, chatMatch, activeChatTab)) : next));
+  refusedChatRef.current = (lost) => setChatDrafts((d) => returnRefused(d, chatMatch, lost, me, phase));
 
+  // Send a refused line again, straight into its own channel: the input box is not touched.
   const handleRetryMessage = (msg: ChatMessage) => {
-    setChatInput(msg.text);
-    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+    if (netDown || !canWriteTo(channelOfMessage(msg), me, phase)) return;
+    const again: ChatMessage = { ...msg, id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, timestamp: Date.now(), unsent: undefined };
+    resentChatIdsRef.current.add(again.id);
+    setMessages((prev) => [...prev.filter((m) => m.id !== msg.id), again]);
+    realtimeClient.sendChat(roomId, again);
   };
 
   const handleSendMessage = () => {

@@ -36,6 +36,13 @@ describe('chat channels', () => {
     assert.ok(!render(me, 'main', 'day_discussion').includes('chat-retry-btn'));
   });
 
+  it('offers no resend once the channel of the refused line has closed', () => {
+    const dead = player('d', 'villager', false);
+    const html = render(dead, 'main', 'day_discussion', [{ ...messages[0], unsent: true }]);
+    assert.ok(html.includes('chat-unsent'));
+    assert.ok(!html.includes('chat-retry-btn'));
+  });
+
   it('never renders pack lines for a viewer outside the pack, even on a stale wolf tab', () => {
     const villager = player('v', 'villager');
     for (const phase of ['night', 'day_discussion', 'day_voting'] as Phase[]) {

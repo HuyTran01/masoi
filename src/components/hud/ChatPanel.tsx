@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { ArrowDown, Ghost, Lock, Mic, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
 import { stripMarkdownAsterisks } from '../../game/autoGM';
-import { canSeeWolfChat } from '../../game/chatChannels';
+import { canSeeWolfChat, canWriteTo, channelOfMessage } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
@@ -23,7 +23,8 @@ const TEXT = {
     goGhost: 'Sang Hồn Ma',
     goWolf: 'Sang Bầy Sói',
     newer: 'Tin mới',
-    unsent: 'Chưa gửi. Bấm để sửa rồi gửi lại',
+    unsent: 'Chưa gửi. Bấm để gửi lại',
+    unsentClosed: 'Chưa gửi',
     empty: 'Chưa có tin nào.',
     voiced: 'nói',
   },
@@ -36,7 +37,8 @@ const TEXT = {
     goGhost: 'Go to Ghosts',
     goWolf: 'Go to Wolf pack',
     newer: 'New messages',
-    unsent: 'Not sent. Tap to edit and resend',
+    unsent: 'Not sent. Tap to send again',
+    unsentClosed: 'Not sent',
     empty: 'No messages yet.',
     voiced: 'spoke',
   },
@@ -229,11 +231,14 @@ export function ChatPanel({
                   </time>
                 </p>
                 <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
-                {msg.unsent && (
-                  <button type="button" data-testid="chat-retry-btn" onClick={() => onRetryMessage(msg)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
-                    {tx.unsent}
-                  </button>
-                )}
+                {msg.unsent &&
+                  (canWriteTo(channelOfMessage(msg), me, phase) ? (
+                    <button type="button" data-testid="chat-retry-btn" onClick={() => onRetryMessage(msg)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
+                      {tx.unsent}
+                    </button>
+                  ) : (
+                    <p data-testid="chat-unsent" className="text-caption font-bold text-danger">{tx.unsentClosed}</p>
+                  ))}
               </div>
             );
           })}
@@ -282,6 +287,8 @@ export function ChatPanel({
           </p>
           <div className="flex gap-1.5 pt-0.5">
             <input
+              // A box per channel: no half-composed word or undo history crosses over.
+              key={chatTab}
               type="text"
               data-testid="chat-message-input"
               aria-label={tx.to[chatTab]}

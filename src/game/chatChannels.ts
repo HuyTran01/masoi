@@ -1,7 +1,7 @@
 // Chat channel rules (pure, shared by Solo client, server and bots).
 // main = day only · ghost = dead only · wolf = living wolves only, at night.
 import { mentionsPlayer } from './autoGM.ts';
-import type { Player, RoleId } from '../types/game.ts';
+import type { Phase, Player, RoleId } from '../types/game.ts';
 
 /** Max bot lines in the wolf channel per night (keeps AI quota bounded). */
 export const WOLF_CHAT_BOT_CAP = 3;
@@ -24,6 +24,51 @@ export function namedPrey(text: string, players: Player[]): Player | null {
   text = text.replace(/(đừng|chớ|không(\s+nên)?|don'?t|do not|never)\s+(cắn|giết|bite|kill)\s+[^,.;!?]*/gi, '');
   return players.find((p) => p.isAlive && !isPackRole(p.roleId) && p.name && mentionsPlayer(text, p.name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').trim())) ?? null;
 }
+
+export type ChatChannel = 'main' | 'ghost' | 'wolf';
+type ChatViewer = { isAlive: boolean; roleId?: RoleId };
+
+/** Whether this channel takes words from this player right now. */
+export function canWriteTo(channel: ChatChannel, me: ChatViewer, phase: Phase): boolean {
+  if (channel === 'wolf') return phase === 'night' && canSeeWolfChat(me);
+  if (channel === 'ghost') return !me.isAlive && phase !== 'game_over';
+  return phase === 'game_over' || (me.isAlive && phase !== 'night');
+}
+
+/** The channel the input box is addressed to: the chosen tab, or the main room once that one has closed. */
+export const openChannel = (tab: ChatChannel, me: ChatViewer, phase: Phase): ChatChannel =>
+  tab !== 'main' && canWriteTo(tab, me, phase) ? tab : 'main';
+
+/**
+ * Unsent words belong to the channel they were typed in and to that match. They are read during render, so words for
+ * the pack can never sit in the village box, not even for one frame.
+ */
+export interface ChatDrafts {
+  match: string;
+  text: Partial<Record<ChatChannel, string>>;
+}
+export const NO_DRAFTS: ChatDrafts = { match: '', text: {} };
+
+export const readDraft = (d: ChatDrafts, match: string, channel: ChatChannel): string => (d.match === match ? d.text[channel] ?? '' : '');
+
+export const writeDraft = (d: ChatDrafts, match: string, channel: ChatChannel, text: string): ChatDrafts => ({
+  match,
+  text: { ...(d.match === match ? d.text : {}), [channel]: text },
+});
+
+/** A refused line gives its words back to its own channel only, and only to an empty box; a closed channel takes nothing. */
+export function returnRefused(
+  d: ChatDrafts,
+  match: string,
+  msg: { text: string; isWolf?: boolean; isGhost?: boolean },
+  me: ChatViewer,
+  phase: Phase
+): ChatDrafts {
+  const channel = channelOfMessage(msg);
+  return canWriteTo(channel, me, phase) && !readDraft(d, match, channel) ? writeDraft(d, match, channel, msg.text) : d;
+}
+
+export const channelOfMessage = (m: { isWolf?: boolean; isGhost?: boolean }): ChatChannel => (m.isWolf ? 'wolf' : m.isGhost ? 'ghost' : 'main');
 
 const ASKS = /giết|cắn|ai\b|\?|kill|bite|who/i;
 

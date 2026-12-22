@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft } from './chatChannels.ts';
+
+const wolf = { isAlive: true, roleId: 'werewolf' as const };
+const villager = { isAlive: true, roleId: 'villager' as const };
+const dead = { isAlive: false, roleId: 'villager' as const };
+const M = 'online:ONL-1:7';
+
+test('a line typed to the pack is not in the village box at dawn', () => {
+  const typed = writeDraft(NO_DRAFTS, M, openChannel('wolf', wolf, 'night'), 'cắn số 3');
+  assert.equal(readDraft(typed, M, openChannel('wolf', wolf, 'night')), 'cắn số 3');
+  // Same render as the phase change: the tab state still says wolf.
+  assert.equal(openChannel('wolf', wolf, 'day_discussion'), 'main');
+  assert.equal(readDraft(typed, M, openChannel('wolf', wolf, 'day_discussion')), '');
+});
+
+test('typing in one channel keeps the others, and each channel reads only its own', () => {
+  const d = writeDraft(writeDraft(NO_DRAFTS, M, 'main', 'chào làng'), M, 'wolf', 'cắn số 3');
+  assert.equal(readDraft(d, M, 'main'), 'chào làng');
+  assert.equal(readDraft(d, M, 'wolf'), 'cắn số 3');
+  assert.equal(readDraft(d, M, 'ghost'), '');
+});
+
+test('a refused pack line returns to the pack only, and nowhere once the pack channel closed', () => {
+  const lost = { text: 'cắn số 3', isWolf: true };
+  const atNight = returnRefused(NO_DRAFTS, M, lost, wolf, 'night');
+  assert.equal(readDraft(atNight, M, 'wolf'), 'cắn số 3');
+  assert.equal(readDraft(atNight, M, 'main'), '');
+  assert.equal(returnRefused(NO_DRAFTS, M, lost, wolf, 'day_discussion'), NO_DRAFTS);
+  // Words already being typed are not replaced.
+  const typing = writeDraft(NO_DRAFTS, M, 'wolf', 'đang gõ');
+  assert.equal(returnRefused(typing, M, lost, wolf, 'night'), typing);
+});
+
+test('a ghost draft does not follow to the result screen', () => {
+  const typed = writeDraft(NO_DRAFTS, M, openChannel('ghost', dead, 'night'), 'tôi biết sói rồi');
+  assert.equal(openChannel('ghost', dead, 'game_over'), 'main');
+  assert.equal(readDraft(typed, M, openChannel('ghost', dead, 'game_over')), '');
+  assert.equal(returnRefused(NO_DRAFTS, M, { text: 'x', isGhost: true }, dead, 'game_over'), NO_DRAFTS);
+});
+
+test('a rematch or another room starts with empty boxes', () => {
+  const d = writeDraft(NO_DRAFTS, M, 'main', 'ván trước');
+  assert.equal(readDraft(d, 'online:ONL-1:8', 'main'), '');
+  assert.equal(readDraft(d, 'online:ONL-2:7', 'main'), '');
+  // and typing there drops what the old match had
+  assert.equal(readDraft(writeDraft(d, 'online:ONL-1:8', 'wolf', 'a'), M, 'main'), '');
+});
+
+test('who may write where', () => {
+  assert.equal(openChannel('ghost', villager, 'night'), 'main'); // alive again after a rematch
+  assert.equal(openChannel('wolf', villager, 'night'), 'main');
+  assert.equal(canWriteTo('main', villager, 'night'), false);
+  assert.equal(canWriteTo('main', dead, 'day_discussion'), false);
+  assert.equal(canWriteTo('main', dead, 'game_over'), true);
+  assert.equal(canWriteTo('ghost', dead, 'night'), true);
+  assert.equal(canWriteTo('wolf', wolf, 'day_voting'), false);
+});
