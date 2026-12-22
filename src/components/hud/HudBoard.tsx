@@ -8,8 +8,6 @@ interface HudBoardProps {
   /** S layout only: the dial has no room for the phase name, so the board carries it. */
   phaseName?: string;
   children: ReactNode;
-  /** Second, smaller line: what to do, when the first one is news. */
-  sub?: ReactNode;
   /** Makes the board a button (re-open last night's announcement). */
   onClick?: () => void;
   clickLabel?: string;
@@ -21,7 +19,7 @@ interface HudBoardProps {
  * The wooden board under the moon dial: the ONE line that says what to do now.
  * Exactly one component renders it for any game state.
  */
-export function HudBoard({ phaseName, children, sub, onClick, clickLabel, clickTestId, 'data-testid': testId }: HudBoardProps) {
+export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId, 'data-testid': testId }: HudBoardProps) {
   const { kind } = useHud();
   const pos =
     kind === 'S'
@@ -34,7 +32,6 @@ export function HudBoard({ phaseName, children, sub, onClick, clickLabel, clickT
     <>
       {kind === 'S' && phaseName && <span className="block text-caption text-accent">{phaseName}</span>}
       <span className="block line-clamp-2 text-balance break-words">{children}</span>
-      {sub && <span className="block text-body text-accent">{sub}</span>}
     </>
   );
   const cls = `ui-panel !bg-none block max-w-full px-4 py-1.5 font-semibold leading-snug ${
@@ -64,22 +61,12 @@ export function HudBoard({ phaseName, children, sub, onClick, clickLabel, clickT
 /** A locked primary button must not pass for a live one: dashed outline and a padlock, no seal. */
 export const LOCKED_PRIMARY = '!text-fg-muted border-[3px] border-dashed border-fg-muted rounded-cut bg-surface/90 before:!hidden after:!hidden';
 
-const SEEN = 'masoi_tips_seen';
-const OFF = 'masoi_tips_off';
-const readSeen = (): string[] => {
-  try {
-    const v = JSON.parse(localStorage.getItem(SEEN) || '[]');
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
-};
-const store = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // storage unavailable: the tip simply shows again next time
-  }
+// Tips belong to the guided (tutorial) match only; in a normal one the board already says what to do.
+let tutorial = false;
+const seen = new Set<TipId>();
+export const setTutorialTips = (on: boolean) => {
+  tutorial = on;
+  seen.clear();
 };
 
 export type TipId = 'night' | 'day' | 'vote' | 'ghost' | 'sleep';
@@ -91,13 +78,7 @@ export type TipId = 'night' | 'day' | 'vote' | 'ghost' | 'sleep';
 export function HudTip({ id, lang, className }: { id: TipId; lang: Language; className?: string }) {
   const h = HUD[lang];
   const { kind } = useHud();
-  const [show, setShow] = useState(() => {
-    try {
-      return localStorage.getItem(OFF) !== '1' && !readSeen().includes(id);
-    } catch {
-      return false;
-    }
-  });
+  const [show, setShow] = useState(() => tutorial && !seen.has(id));
   // The board grows with its sentence, so a tip that floats under it follows its real bottom edge.
   const [below, setBelow] = useState<number>();
   useLayoutEffect(() => {
@@ -108,8 +89,7 @@ export function HudTip({ id, lang, className }: { id: TipId; lang: Language; cla
     return () => ro.disconnect();
   }, [show, className, kind]);
   useEffect(() => {
-    const seen = readSeen();
-    if (!seen.includes(id)) store(SEEN, JSON.stringify([...seen, id]));
+    seen.add(id);
   }, [id]);
   if (!show) return null;
   const underBoard = kind === 'S' ? 'fixed z-20 left-2 top-[4.5rem]' : `fixed z-20 left-1/2 -translate-x-1/2 ${kind === 'P' ? 'top-[11rem]' : 'top-[11.75rem]'}`;
@@ -117,21 +97,9 @@ export function HudTip({ id, lang, className }: { id: TipId; lang: Language; cla
   return (
     <div role="status" data-testid="hud-tip" style={below ? { top: below } : undefined} className={`ui-panel !bg-none pointer-events-auto flex items-center gap-2 w-max max-w-[min(360px,calc(100vw-16px))] px-3 py-1 text-body leading-snug ${className ?? underBoard}`}>
       <span className="min-w-0 flex-1">{text}</span>
-      <span className="flex shrink-0 flex-col">
-        <button type="button" onClick={() => setShow(false)} className="ui-link !min-h-[44px] px-1 font-bold cursor-pointer">
-          {h.tipOk}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            store(OFF, '1');
-            setShow(false);
-          }}
-          className="ui-link !min-h-[44px] px-1 text-caption text-fg-muted cursor-pointer"
-        >
-          {h.tipOff}
-        </button>
-      </span>
+      <button type="button" onClick={() => setShow(false)} className="ui-link shrink-0 !min-h-[44px] px-1 font-bold cursor-pointer">
+        {h.tipOk}
+      </button>
     </div>
   );
 }

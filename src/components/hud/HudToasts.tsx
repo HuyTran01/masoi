@@ -6,6 +6,7 @@ import type { UITranslationSchema } from '../../utils/i18n';
 import { HUD } from '../../utils/i18nHud';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
 import { Button } from '../ui/Button';
+import { Fade } from './Fade';
 
 interface HudToastsProps {
   lang: Language;
@@ -48,11 +49,13 @@ export function HudToasts({
   const covered = Boolean(nightDeathCinematic || gmAnnouncement);
   return (
     <>
-      {actionWarningToast && !covered && (
-        <div data-testid="action-warning-toast" role="alert" className={`${toast} !border-danger`}>
-          {actionWarningToast}
-        </div>
-      )}
+      <Fade>
+        {actionWarningToast && !covered && (
+          <div data-testid="action-warning-toast" role="alert" className={`${toast} !border-danger`}>
+            {actionWarningToast}
+          </div>
+        )}
+      </Fade>
 
       {shellState === 'playing' && onlineVoice.audioBlocked && (
         <Button data-testid="voice-unlock-audio-btn" onClick={onlineVoice.unlockAudio} className="pointer-events-auto">
@@ -70,12 +73,14 @@ export function HudToasts({
         </div>
       )}
 
-      {cameraModeToast && !isNightBlindfolded && !covered && (
-        <div data-testid="camera-mode-toast" aria-live="polite" className={toast}>
-          <Camera className="w-4 h-4 text-accent" aria-hidden />
-          <span>{cameraModeToast}</span>
-        </div>
-      )}
+      <Fade>
+        {cameraModeToast && !isNightBlindfolded && !covered && (
+          <div data-testid="camera-mode-toast" aria-live="polite" className={toast}>
+            <Camera className="w-4 h-4 text-accent" aria-hidden />
+            <span>{cameraModeToast}</span>
+          </div>
+        )}
+      </Fade>
 
       {/* Persistent reminder that the camera is in a direct-look mode (V / Pause to leave). */}
       {isDirectLookCam && !cameraModeToast && !isNightBlindfolded && !nightDeathCinematic && (

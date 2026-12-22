@@ -7,7 +7,7 @@ import { Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { dialLabel } from './hud/phaseName';
-import { useHud } from './hud/HudFrame';
+import { drawerWidth, useHud } from './hud/HudFrame';
 
 interface GameTopHudProps {
   lang: Language;
@@ -19,6 +19,8 @@ interface GameTopHudProps {
   totalPlayers: number;
   /** Elder only: lives left. Never drawn on screen, only read out on the "my role" button. */
   myElderLives?: number | null;
+  /** The right-hand drawer that is open, if any. */
+  drawer?: 'chat' | 'wide' | null;
   /** Online only: the connection has been down for a moment. */
   offline?: boolean;
   /** Something else owns the screen: draw the clock alone, or nothing. */
@@ -43,14 +45,18 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   roleKindCount = 0,
   offline = false,
   only = null,
+  drawer = null,
   onOpenRoleList,
   onOpenRoleCard,
   onPause,
 }) => {
   const t = UI_TEXT[lang];
   const h = HUD[lang];
-  const { kind } = useHud();
+  const { w, h: height, kind } = useHud();
   const wide = kind === 'L';
+  // Desktop: Pause steps left of an open drawer, as long as that keeps it clear of the clock.
+  const taken = drawer && wide ? drawerWidth(w, height, drawer === 'chat') : 0;
+  const shift = taken && w - taken - 68 > w / 2 + 70 ? taken : 0;
   // Never the role name: the person sitting next to you could read it.
   const myCard = `${h.myCard}${myElderLives === null ? '' : ` · ${h.elderLives(myElderLives)}`} [C]`;
   const square = '!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0';
@@ -155,7 +161,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           <div
             data-tour-id="top-right"
             className="fixed z-20 pointer-events-auto mt-[env(safe-area-inset-top)] mr-[env(safe-area-inset-right)]"
-            style={{ right: wide ? 20 : 12, top: wide ? 16 : 10 }}
+            style={{ right: (wide ? 20 : 12) + shift, top: wide ? 16 : 10 }}
           >
             {pause}
           </div>

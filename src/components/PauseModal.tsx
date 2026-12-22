@@ -106,27 +106,6 @@ export function PauseModal({
   const is360Active = freeLook360 || (cameraPreset !== 'first_person' && cameraPreset !== 'third_person');
   const LABEL = 'block text-body font-bold mb-1';
 
-  // Same key as HudTip (hud/HudBoard.tsx). Turning tips back on also forgets which ones were seen.
-  const [tipsOn, setTipsOn] = useState(() => {
-    try {
-      return localStorage.getItem('masoi_tips_off') !== '1';
-    } catch {
-      return true;
-    }
-  });
-  const toggleTips = () => {
-    try {
-      if (tipsOn) localStorage.setItem('masoi_tips_off', '1');
-      else {
-        localStorage.removeItem('masoi_tips_off');
-        localStorage.removeItem('masoi_tips_seen');
-      }
-    } catch {
-      // storage blocked: the switch only changes this view
-    }
-    setTipsOn(!tipsOn);
-  };
-
   /** Square tick + label; the whole row is the switch. */
   const soundSwitch = (testId: string, label: string, on: boolean, toggle: () => void) => (
     <button type="button" role="switch" aria-checked={on} data-testid={testId} onClick={toggle} className="w-full min-h-[48px] flex items-center justify-between gap-2 text-body cursor-pointer">
@@ -198,7 +177,6 @@ export function PauseModal({
         <div className="grid grid-cols-2 gap-6">
           {soundSwitch('pause-toggle-bgm-btn', tr(lang, { vi: 'Nhạc nền', en: 'Music' }), !isBgmMuted, () => setIsBgmMuted(sound.toggleBgmMute()))}
           {soundSwitch('pause-toggle-sfx-btn', tr(lang, { vi: 'Hiệu ứng', en: 'Effects' }), !isSfxMuted, () => setIsSfxMuted(sound.toggleSfxMute()))}
-          {soundSwitch('pause-toggle-tips-btn', tr(lang, { vi: 'Mẹo chơi', en: 'Tips' }), tipsOn, toggleTips)}
         </div>
 
         {onSwitchNightRole && (

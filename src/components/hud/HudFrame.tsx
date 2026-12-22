@@ -21,7 +21,7 @@ export const drawerWidth = (w: number, h: number, chat = false) =>
 export function HudFrame({ reserveBadge, hidden = false, children }: { reserveBadge: boolean; hidden?: boolean; children: ReactNode }) {
   return (
     // `hidden` keeps the dock mounted (unread count, open list) while something else owns the screen.
-    <div className={`fixed-safe z-20 pointer-events-none ${hidden ? '!hidden' : ''} flex flex-col justify-end gap-2 p-2 ${reserveBadge ? 'pb-[72px]' : ''} [@media(min-width:640px)_and_(min-height:501px)]:p-3`}>
+    <div className={`fixed-safe z-20 pointer-events-none ${hidden ? '!hidden' : ''} flex flex-col justify-end gap-2 p-2 ${reserveBadge ? 'pb-[72px]' : ''} [@media(min-width:640px)_and_(min-height:501px)]:p-3 [@media(min-height:501px)_and_(max-height:699px)]:!pb-1`}>
       {children}
     </div>
   );
@@ -51,7 +51,7 @@ export function HudBottom({ voting, drawer, children }: { voting: boolean; drawe
       : { gridTemplateColumns: 'minmax(0,1fr) 276px', gridTemplateAreas: '"seats extra" "seats tools" "seats action"' };
   if (drawer) style.paddingRight = taken;
   return (
-    <div data-tour-id="bottom-dock" className="grid w-full items-end gap-x-2 gap-y-1.5 pb-[env(safe-area-inset-bottom)]" style={style}>
+    <div data-tour-id="bottom-dock" className="grid w-full items-end gap-x-2 gap-y-1.5 pb-[env(safe-area-inset-bottom)] [@media(max-height:699px)]:gap-y-0.5" style={style}>
       {children}
     </div>
   );

@@ -66,7 +66,8 @@ export function MoonDial({ source, phase, lang, label, total, paused = false, on
       style={size === undefined ? undefined : { width: size, height: size }}
       data-testid="moon-dial"
     >
-      <svg viewBox="-60 -60 120 120" className="w-full h-full" aria-hidden>
+      {/* new phase, new face: it flips over */}
+      <svg key={phase} viewBox="-60 -60 120 120" className="w-full h-full animate-dial-flip" aria-hidden>
         <circle r="58" className="fill-ink" />
         {phase === 'night' && (
           <>
