@@ -3357,11 +3357,11 @@ class SoundEngine {
    * so a reconnect cannot strike twice. Strikes are booked on the audio clock up to 1.2 s ahead, so a busy
    * main thread does not delay or drop them; late or hidden-tab seconds are dropped, never replayed.
    */
-  public tickLastSeconds(key: string, msLeft: number): void {
+  public tickLastSeconds(key: string, msLeft: number, bookAheadMs = 1200): void {
     for (let second = 5; second >= 1; second--) {
       const wait = msLeft - second * 1000;
       const id = `${key}:${second}`;
-      if (wait > 1200 || wait < -400 || this.firedSeconds.has(id)) continue;
+      if (wait > bookAheadMs || wait < -400 || this.firedSeconds.has(id)) continue;
       this.firedSeconds.add(id);
       if (typeof document !== 'undefined' && document.hidden) continue;
       this.playLastSeconds(second, Math.max(0, wait) / 1000);

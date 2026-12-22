@@ -1111,7 +1111,8 @@ export default function App() {
     if (gameMode !== 'online') {
       // Follow the countdown store directly: App no longer redraws every second.
       const key = `solo:${matchInstanceId}:${round}:${phase}`;
-      const tick = () => sound.tickLastSeconds(key, countdown.get() * 1000);
+      // Whole seconds: no booking ahead, or a paused clock or an early vote would leave a stray strike.
+      const tick = () => sound.tickLastSeconds(key, countdown.get() * 1000, 0);
       tick();
       return countdown.subscribe(tick);
     }
@@ -1524,11 +1525,6 @@ export default function App() {
       setActiveDrawer('none');
     }
   }, []);
-
-  // Sounds only the acting player would hear. Solo has nobody to leak to; Online stays silent (neighbours can hear).
-  const soloSfx = (play: () => void) => {
-    if (gameMode !== 'online') play();
-  };
 
   // Trigger dramatic Role Callout sound + voice quote when Quản Trò Máy calls a role
   const triggerNightRoleCallout = useCallback(
@@ -5333,7 +5329,7 @@ export default function App() {
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
     if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
-    soloSfx(() => sound.playCardFlip());
+    sound.playCardFlip();
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
@@ -6846,7 +6842,6 @@ export default function App() {
         userPlayerId={me.id}
         phase={phase}
         round={round}
-        muteSkillSfx={gameMode === 'online'}
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
