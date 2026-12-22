@@ -158,7 +158,6 @@ export interface UITranslationSchema {
   winDraw: string;
   roleRevealRosterTitle: string;
   aliveSuffix: string;
-  campfireAbstainBanner: string;
   decreasePlayersAria: string;
   increasePlayersAria: string;
   winReasonVillagers: string;
@@ -323,7 +322,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     winDraw: 'HÒA — KHÔNG CÒN AI SỐNG SÓT!',
     roleRevealRosterTitle: 'Vai trò',
     aliveSuffix: 'sống sót',
-    campfireAbstainBanner: 'Lửa Trại · Phiếu Trắng',
     decreasePlayersAria: 'Decrease player count',
     increasePlayersAria: 'Increase player count',
     winReasonVillagers: 'Toàn bộ Ma Sói đã bị tiêu diệt! Bình minh thực sự đã trở lại với Phe Dân Làng!',
@@ -486,7 +484,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     winDraw: 'DRAW — NO SURVIVORS!',
     roleRevealRosterTitle: 'Roles',
     aliveSuffix: 'alive',
-    campfireAbstainBanner: 'Campfire · Abstain',
     decreasePlayersAria: 'Decrease player count',
     increasePlayersAria: 'Increase player count',
     winReasonVillagers: 'Every werewolf has been eliminated! Dawn has truly returned to the Villagers!',

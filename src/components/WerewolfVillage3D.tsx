@@ -88,7 +88,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const canvasElemRef = useRef<HTMLCanvasElement | null>(null);
   const labelContainerRef = useRef<HTMLDivElement>(null);
   const labelElsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const campfireLabelRef = useRef<HTMLDivElement | null>(null);
   const processedPropsRef = useRef<Set<string>>(new Set());
   const processedEmotesRef = useRef<Set<string>>(new Set());
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -464,7 +463,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Project 3D seat positions to 2D floating HTML nameplates at ~15Hz
       if (nowMs - lastLabelSync > 65 && labelContainerRef.current && container) {
         lastLabelSync = nowMs;
-        projectLabels(frame, rig, camera, container, labelElsRef, campfireLabelRef);
+        projectLabels(frame, rig, camera, container, labelElsRef);
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -553,12 +552,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         activeSpeakers={activeSpeakers}
         revealAllRoles={revealAllRoles}
         mayorId={mayorId}
-        votesMap={votesMap}
         thrownProps={thrownProps}
         emoteEvents={emoteEvents}
         labelContainerRef={labelContainerRef}
         labelElsRef={labelElsRef}
-        campfireLabelRef={campfireLabelRef}
       />
     </div>
   );
