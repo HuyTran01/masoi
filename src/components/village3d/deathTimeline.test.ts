@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BITE, DEATH, FLIGHT, VERDICT_HOLD_MS, biteWolf, clawOpacity, strings, verdictHoldMs } from './deathTimeline';
+import { BITE, DEATH, FLIGHT, VERDICT_HOLD_MS, biteWolf, clawOpacity, deathPose, strings, verdictHoldMs } from './deathTimeline';
 
 test('the poster waits only for a public death, and never with reduced motion', () => {
   const dusk = { kind: 'dusk', victims: [{}] };
@@ -9,6 +9,14 @@ test('the poster waits only for a public death, and never with reduced motion', 
   assert.equal(verdictHoldMs({ kind: 'dusk', victims: [] }, false), 0);
   assert.equal(verdictHoldMs({ kind: 'dawn', victims: [{}] }, false), 0);
   assert.ok(VERDICT_HOLD_MS / 1000 >= DEATH.gone, 'the body is gone before the poster covers it');
+});
+
+test('the body lands before it starts to fade', () => {
+  assert.equal(deathPose(DEATH.down).fall, 1);
+  assert.equal(deathPose(DEATH.fade).fade, 0);
+  assert.ok(DEATH.fade > DEATH.down);
+  assert.equal(deathPose(DEATH.gone).fade, 1);
+  assert.ok(DEATH.steleFrom >= DEATH.gone, 'the stele never rises through the body');
 });
 
 test('strings pull taut, then snap away', () => {

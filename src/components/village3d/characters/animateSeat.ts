@@ -1,4 +1,4 @@
-import { BITE, DEATH, biteWolf } from '../deathTimeline';
+import { BITE, DEATH, biteWolf, deathPose } from '../deathTimeline';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import { applyAdventurerBodyPose, type AgrouSeatVisual } from '../buildAgrouAdventurer';
@@ -93,11 +93,11 @@ export function animateSeat(
   seat.rightHipPivot.rotation.z = pose.cross[0] * sitting;
 
   // The stele rises out of the ground with five puffs of dust once the body has sunk.
-  const rise = reduced ? 1 : phase01(deathT, 1.1, 1.7);
+  const rise = reduced ? (deathT >= 0.15 ? 1 : 0) : phase01(deathT, DEATH.steleFrom, DEATH.steleTo);
   seat.tombstoneGroup.visible = !p.isAlive && !activeDeathCinematic && !(isMe && isFirstPerson) && rise > 0;
   seat.tombstoneGroup.position.y = -0.7 * (1 - rise * rise * (3 - 2 * rise));
-  seat.dustPuffs.visible = !reduced && deathT > 1.1 && deathT < 2.1;
-  seat.dustPuffs.scale.setScalar(0.4 + phase01(deathT, 1.1, 2.1));
+  seat.dustPuffs.visible = !reduced && deathT > DEATH.steleFrom && deathT < DEATH.steleFrom + 1;
+  seat.dustPuffs.scale.setScalar(0.4 + phase01(deathT, DEATH.steleFrom, DEATH.steleFrom + 1));
   seat.dustPuffs.position.y = -seat.tombstoneGroup.position.y;
 
   if (seat.reactionTimer > 0 && p.isAlive) {
@@ -439,24 +439,33 @@ export function animateSeat(
     seat.torsoGroup.rotation.x = 0.22 * (1 - howl) - 0.2 * howl; // leaning in, then thrown back
   }
 
-  // Cut-strings death: jerk back, joints go slack, sink and fade. Identical for every cause.
+  // Cut-strings death: jerk back, joints go slack, hit the floor, then fade. Identical for every cause.
+  const dying = deathPose(reduced ? 0 : deathT);
+  const side = activeDeathCinematic ? -1 : 1; // in the bite film the body topples away from the camera
   if (deathT >= 0 && showLivingOrDyingBody) {
     // yanked up by the strings (arms out, head back), then they snap and everything folds sideways
-    const jerk = reduced ? 0 : phase01(deathT, 0, DEATH.jerk);
-    const slack = reduced ? 0 : phase01(deathT, DEATH.snap, DEATH.down - 0.2);
+    const { jerk, slack, fall } = dying;
     const taut = st.verdictIds?.includes(p.id) ? jerk * (1 - slack) : 0; // only the strings lift
-    const sink = reduced ? phase01(deathT, 0, 0.15) : phase01(deathT, DEATH.down, DEATH.gone);
+    const fade = reduced ? phase01(deathT, 0, 0.15) : dying.fade;
     const back = 0.3 * jerk * (1 - slack);
-    seat.torsoGroup.rotation.set(-back + 0.55 * slack, 0, 0.45 * slack);
-    seat.headGroup.rotation.set(-1.8 * back + 1.0 * slack, 0, 0.55 * slack);
+    seat.torsoGroup.rotation.set(-back + 0.4 * slack, 0, side * 0.45 * slack * (1 - 0.7 * fall));
+    seat.headGroup.rotation.set(-1.8 * back + 0.8 * slack, 0, side * 0.5 * slack * (1 - 0.6 * fall));
     seat.leftArm.rotation.set(-0.36 * (1 - slack), 0, 0.12 * (1 - slack) - 2.0 * taut);
     seat.rightArm.rotation.set(-0.36 * (1 - slack), 0, -0.12 * (1 - slack) + 2.0 * taut);
-    if (!reduced) seat.bodyGroup.position.y += 0.6 * taut - 0.2 * slack * slack - 0.6 * sink;
-    seat.bodyGroup.rotation.z = 0;
-    seat.setFade(1 - sink);
+    if (!reduced) seat.bodyGroup.position.y += 0.6 * taut - 0.24 * fall - 0.3 * dying.fade;
+    seat.bodyGroup.rotation.z = side * 1.45 * fall;
+    seat.setFade(1 - fade);
   } else {
     seat.setFade(1);
   }
+
+  // The stool is knocked over to the other side and goes down with the body: the tombstone stands alone.
+  // (In the bite film it only drops: tipped there, its seat would face the camera.)
+  const tip = deathT >= 0 && !activeDeathCinematic ? dying.fall : 0;
+  const drop = deathT < 0 ? 0 : activeDeathCinematic ? dying.fall : dying.fade;
+  seat.stoolGroup.rotation.z = -side * 1.5 * tip;
+  seat.stoolGroup.position.set(side * 0.5 * tip, 0.3 * tip - 0.9 * drop, 0);
+  seat.stoolGroup.visible = deathT < (reduced ? 0.15 : DEATH.gone);
 
   return { isAngryReacting, isHappyDancing };
 }

@@ -297,11 +297,28 @@ export function createThrownProps(
     });
   };
 
-  const update = ({ st, simDt, elapsedTotal, activePlayers }: Pick<Frame, 'st' | 'simDt' | 'elapsedTotal' | 'activePlayers'>) => {
+  // A death film, a public death or nightfall/dawn wipes everything thrown: nothing sticks into the next scene.
+  let lastStage = '';
+  const clear = () => {
+    for (const proj of activeProjectiles.splice(0)) scene.remove(proj.group, proj.trailGroup);
+    for (const splat of activeSplats.splice(0)) {
+      splat.attachedParent?.remove(splat.bodySplatMesh);
+      scene.remove(splat.group);
+    }
+    for (const seat of seats) seat.reactionTimer = seat.wetTimer = seat.wobbleTimer = seat.hitRecoilTimer = 0;
+  };
+
+  const update = ({ st, simDt, elapsedTotal, activePlayers, activeDeathCinematic }: Pick<Frame, 'st' | 'simDt' | 'elapsedTotal' | 'activePlayers' | 'activeDeathCinematic'>) => {
+    const staged = Boolean(activeDeathCinematic || st.verdictIds);
+    const stage = staged ? 'staged' : st.phase.startsWith('night') ? 'night' : 'day';
+    if (stage !== lastStage) clear();
+    lastStage = stage;
+
     // Spawn New Detailed Composite 3D Thrown Prop Projectiles (launched from right hand / FPV hand!)
     for (const propEv of st.thrownProps) {
       if (!processedPropsRef.current.has(propEv.id)) {
         processedPropsRef.current.add(propEv.id);
+        if (staged) continue;
         const fromIdx = activePlayers.findIndex((p) => p.id === propEv.fromId);
         const toIdx = activePlayers.findIndex((p) => p.id === propEv.toId);
         if (fromIdx !== -1 && toIdx !== -1 && seats[fromIdx] && seats[toIdx]) {

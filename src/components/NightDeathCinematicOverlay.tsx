@@ -81,7 +81,7 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
             variant="primary"
             data-testid="night-death-continue-btn"
             onClick={onContinue}
-            className="w-full max-w-[20rem] [@media(max-height:500px)]:!min-h-11"
+            className="mt-2.5 w-full max-w-[20rem] [@media(max-height:500px)]:!min-h-11"
           >
             {isWolfKillFilm ? t.cont : t.ghost}
           </Button>
