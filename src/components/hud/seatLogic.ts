@@ -10,8 +10,8 @@ export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' ||
 
 /** How many voter seals to draw; `more` > 0 becomes a "+N" chip. */
 export function sealSlots(voters: number, kind: HudKind, width: number): { shown: number; more: number } {
-  // Desktop holds two rows of four 24px seals; phones hold one row of 20px seals.
-  const room = kind === 'L' ? 8 : Math.max(2, Math.min(4, Math.floor(width / 21)));
+  // Wide desktop prints hold two rows of four 24px seals; phones and 20-seat prints hold one short row.
+  const room = kind === 'L' && width >= 100 ? 8 : Math.max(2, Math.min(4, Math.floor(width / 21)));
   return voters <= room ? { shown: voters, more: 0 } : { shown: room - 1, more: voters - room + 1 };
 }
 

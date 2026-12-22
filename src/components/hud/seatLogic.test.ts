@@ -14,6 +14,7 @@ test('seals: phone collapses to 3 + "+N" from 5 voters, desktop holds 8', () => 
   assert.deepEqual(sealSlots(5, 'P', 87), { shown: 3, more: 2 });
   assert.deepEqual(sealSlots(8, 'L', 124), { shown: 8, more: 0 });
   assert.deepEqual(sealSlots(12, 'L', 124), { shown: 7, more: 5 });
+  assert.deepEqual(sealSlots(15, 'L', 82), { shown: 2, more: 13 });
 });
 
 test('leaders: every tied seat, blank votes never lead', () => {

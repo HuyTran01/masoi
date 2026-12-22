@@ -99,7 +99,8 @@ export function SeatTile({
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
   const lift = !selected ? '' : print ? '' : compact ? '-translate-y-1.5' : '-translate-y-2';
-  const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2 opacity-75';
+  // opaque even when dead: world labels sit right behind the prints
+  const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   const frame = selected
     ? print
       ? 'border-4 border-ink outline outline-4 outline-accent bg-accent text-bg'

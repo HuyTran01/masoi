@@ -7376,6 +7376,7 @@ export default function App() {
           playerName={me.name}
           isAlive={me.isAlive}
           isMidMatch={!isRoleCardInitialOpen}
+          elderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           lang={lang}
           onClose={() => {
             setShowMyRoleModal(false);
