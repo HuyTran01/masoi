@@ -10,7 +10,6 @@ export function setupSeat(frame: Frame, i: number, seat: AgrouSeatVisual): SeatS
     seat.group.visible = false;
     seat.seatAnchorGroup.visible = false;
     seat.ghostGroup.visible = false;
-    seat.ghostGroundRune.visible = false;
     seat.playerId = '';
     seat.hitbox.userData.playerId = '';
     seat.ghostGroup.userData.playerId = '';

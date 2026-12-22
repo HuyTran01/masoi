@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { AGROU_HATS } from '../../../game/agrouMechanics';
 import { ROLES } from '../../../game/roles';
 import { PlayerPortrait } from '../../PlayerPortrait';
+import { buildPuppetGeometry, puppetKey, puppetStyle, triangles } from './puppetGeometry';
 import { BUILDS, FACES, puppetCosmetics, puppetLook } from './puppetSpec';
 
 const html = (seat: number, avatar: object, alive = true) =>
@@ -31,4 +32,28 @@ test('portrait never depends on the role (anti-leak)', () => {
     assert.ok(!Object.keys(ROLES).some((r) => r !== 'villager' && outputs[0].includes(r)));
   }
   assert.notEqual(html(0, {}), html(0, {}, false));
+});
+
+test('3D shape ignores the role and stays inside the triangle budget (art bible 1.8)', () => {
+  // base puppet + the heaviest hat or hair allowed
+  const budget = { high: 3100, normal: 2550, low: 1750 } as const;
+  for (const level of ['high', 'normal', 'low'] as const) {
+    let worst = 0;
+    for (let seat = 0; seat < 20; seat++) {
+      for (const hat of AGROU_HATS) {
+        const a = puppetStyle(seat, { hat: hat.id, roleId: 'werewolf' } as object);
+        const b = puppetStyle(seat, { hat: hat.id, roleId: 'seer' } as object);
+        assert.equal(puppetKey(a, level), puppetKey(b, level));
+        const g = buildPuppetGeometry(a, level);
+        const total = Object.values(g).reduce((sum, geo) => sum + triangles(geo), triangles(g.thigh) + triangles(g.shin));
+        worst = Math.max(worst, total);
+      }
+    }
+    assert.ok(worst <= budget[level], `${level}: ${worst}`);
+  }
+});
+
+test('a geometry rebuilt for another viewer is identical', () => {
+  const build = () => buildPuppetGeometry(puppetStyle(7, { hat: 'none' }), 'high');
+  assert.deepEqual(build().head.getAttribute('position').array, build().head.getAttribute('position').array);
 });
