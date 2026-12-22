@@ -9,11 +9,11 @@ import {
   Eye,
   History,
   LogIn,
+  Megaphone,
   Menu,
   Minus,
   Palette,
   Plus,
-  Shield,
   Trophy,
   Users,
   Volume2,
@@ -311,7 +311,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           </div>
         </div>
 
-        <h1 className="self-center sm:self-start mt-2 sm:mt-10 sm:ml-8 w-[260px] max-w-[89vw] sm:w-[420px] [@media(max-height:500px)]:!mt-2 [@media(max-height:500px)]:!ml-0 [@media(max-height:500px)]:!w-[250px] [@media(max-height:320px)]:hidden">
+        <h1 className="self-center sm:self-start mt-2 sm:mt-10 sm:ml-6 w-[260px] max-w-[89vw] sm:w-[420px] [@media(max-height:500px)]:!mt-2 [@media(max-height:500px)]:!-ml-1 [@media(max-height:500px)]:!w-[250px] [@media(max-height:320px)]:hidden">
           <Logo className="block w-full h-auto" />
         </h1>
 
@@ -364,7 +364,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               }}
               className="pointer-events-auto flex-[3] whitespace-nowrap !min-h-[50px] !px-2 [@media(max-height:500px)]:!min-h-[46px]"
             >
-              <Shield className="w-4 h-4 shrink-0 max-[359px]:hidden [@media(max-height:500px)]:hidden" aria-hidden />
+              <Megaphone className="w-4 h-4 shrink-0 max-[359px]:hidden [@media(max-height:500px)]:hidden" aria-hidden />
               {m.gm}
             </Button>
           </div>
@@ -379,8 +379,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           onClose={() => setSettingsOpen(false)}
           data-testid="title-match-settings-panel"
           footer={
-            <Button variant="primary" data-cta onClick={() => setSettingsOpen(false)} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
-              {m.done}
+            <Button variant="primary" data-cta data-testid="settings-start-btn" onClick={onStartAIPractice} className="w-full !text-name [@media(max-height:500px)]:!min-h-[48px]">
+              <Bot className="w-7 h-7 shrink-0" strokeWidth={2.5} aria-hidden />
+              {m.playBots}
             </Button>
           }
         >
@@ -427,7 +428,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                       }}
                       className={`relative rounded-cut border-2 overflow-hidden text-left cursor-pointer bg-surface-2 ${active ? 'border-accent ring-2 ring-accent' : 'border-edge'}`}
                     >
-                      <BiomeThumbSvg biome={id} className="block w-full aspect-[2/1]" />
+                      <BiomeThumbSvg biome={id} className="block w-full aspect-[2/1] [@media(max-height:500px)]:aspect-[4/1]" />
                       <span className="block px-2 py-0.5 text-caption leading-6 font-bold text-fg truncate">{AGROU_BIOMES[id].name[lang]}</span>
                       {active && (
                         <span className="absolute top-1 right-1 w-6 h-6 grid place-items-center rounded-cut bg-accent text-bg">

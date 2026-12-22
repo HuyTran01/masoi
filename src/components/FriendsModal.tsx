@@ -308,8 +308,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           />
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-caption text-fg-muted">{m.presence(onlineCount, friends.length, totalOnlineCount)}</p>
+        <div className="flex items-center justify-end gap-2">
+          {friends.length > 0 && <p className="mr-auto text-caption text-fg-muted">{m.presence(onlineCount, friends.length, totalOnlineCount)}</p>}
           <IconButton
             label={m.refresh}
             onClick={() => {

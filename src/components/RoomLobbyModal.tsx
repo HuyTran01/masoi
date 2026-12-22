@@ -12,6 +12,7 @@ import {
   Shield,
   Smartphone,
   AlertCircle,
+  ArrowLeft,
   ChevronRight,
   Layers,
   Share2,
@@ -1035,7 +1036,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       <Crown className="w-3 h-3" aria-label={t.hostRoleLabel} />
                     </span>
                   ) : peer.isBot ? (
-                    <span className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-bg text-fg-muted" title={t.botRoleLabel}>
+                    <span className="absolute top-1 left-1 w-5 h-5 grid place-items-center rounded-full bg-bg text-fg-muted" title={t.botRoleLabel}>
                       <Bot className="w-3 h-3" aria-label={t.botRoleLabel} />
                     </span>
                   ) : null}
@@ -1047,7 +1048,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       type="button"
                       onClick={() => handleKickParticipant(peer.id)}
                       aria-label={m.kick(peer.name)}
-                      className="absolute -top-3 -right-3 w-11 h-11 grid place-items-center cursor-pointer"
+                      className="absolute top-0 right-0 z-10 w-11 h-11 flex items-start justify-end p-0.5 cursor-pointer"
                     >
                       <span className="w-5 h-5 grid place-items-center rounded-cut bg-bg border-2 border-danger text-danger">
                         <X className="w-3.5 h-3.5" strokeWidth={3} aria-hidden />
@@ -1192,7 +1193,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     ) : null;
 
   const footer = isJoinTab ? (
-    <Button variant="primary" data-cta data-testid="lobby-join-submit-btn" busy={isJoining} onClick={submitJoin} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
+    <Button variant="primary" data-cta data-testid="lobby-join-submit-btn" busy={isJoining} disabled={!joinCodeInput.trim()} onClick={submitJoin} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
       {isJoining ? (isOnline ? t.lbJoining : t.lbChecking) : isOnline ? m.enterRoom : t.joinGMCardBtn}
     </Button>
   ) : !isOnline ? (
@@ -1234,7 +1235,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       data-testid="room-lobby-modal"
     >
       <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden">
-        <header className="shrink-0 flex items-center gap-2 pl-4 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+        <header className="shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+          {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
+          <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
+            <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
           <h3 className="flex-1 min-w-0 line-clamp-2 break-words font-title text-name max-sm:text-lead text-accent">{title}</h3>
           {isInJoinedOnlineRoom && !isJoinTab && (
             <Button variant="danger" data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
@@ -1242,9 +1247,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               {t.lbLeaveRoom}
             </Button>
           )}
-          <IconButton label={t.closeAria} disabled={isStarting} onClick={handleCloseModal}>
-            <X className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-          </IconButton>
         </header>
 
         {showTabs && (
@@ -1293,7 +1295,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <>
               <div>
                 <label htmlFor="lobby-join-code-input" className={LABEL}>
-                  {t.enterRoomCodeLabel}
+                  {m.enterCode}
                 </label>
                 <input
                   id="lobby-join-code-input"

@@ -22,6 +22,14 @@ const TARGETS: Record<SpotlightZone, string> = {
   'bottom-dock': '[data-tour-id="bottom-dock"]',
   'top-right': '[data-tour-id="top-right"]',
 };
+/** Lit as well, but the card is not placed against it: notebook, mic and chat beside the seats. */
+const ALSO_LIT: Partial<Record<SpotlightZone, string>> = {
+  'top-right': ':has(> [data-testid="toggle-notebook-btn"])',
+};
+const visibleRects = (selector: string) =>
+  Array.from(document.querySelectorAll(selector))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
 
 export interface SpotlightLayoutResult {
   top: number;
@@ -150,9 +158,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
   const hasTarget = holes.length > 0;
 
   const measure = useCallback(() => {
-    const rects = Array.from(document.querySelectorAll(TARGETS[zone]))
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.width > 0 && r.height > 0);
+    const rects = visibleRects(TARGETS[zone]);
     const left = Math.min(...rects.map((r) => r.left));
     const top = Math.min(...rects.map((r) => r.top));
     const next = computeNonOverlappingTourLayout(
@@ -164,7 +170,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
         : null,
       cardRef.current ? Math.max(170, Math.ceil(cardRef.current.getBoundingClientRect().height)) : 200
     );
-    const nextHoles = rects.map((r) => ({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 }));
+    const nextHoles = [...rects, ...(ALSO_LIT[zone] ? visibleRects(ALSO_LIT[zone]) : [])].map((r) => ({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 }));
     setHoles((prev) => (JSON.stringify(prev) === JSON.stringify(nextHoles) ? prev : nextHoles));
     setLayout((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [zone]);
@@ -174,6 +180,14 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
       setStepIdx(0);
     }
   }, [isOpen]);
+
+  // After step one the turn board is not being described: hide it so the card never sits on half a sentence.
+  useLayoutEffect(() => {
+    if (!isOpen || zone === 'action-console') return;
+    const boards = document.querySelectorAll<HTMLElement>('[data-tour-id="action-console"]');
+    boards.forEach((el) => (el.style.visibility = 'hidden'));
+    return () => boards.forEach((el) => (el.style.visibility = ''));
+  }, [isOpen, zone]);
 
   // The HUD mounts and moves on its own (night, blindfold, phase changes): re-measure while open.
   useLayoutEffect(() => {

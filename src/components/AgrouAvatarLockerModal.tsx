@@ -66,13 +66,11 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
               {m.keepEditing}
             </Button>
           </div>
-        ) : (
+        ) : dirty ? (
           <Button
             variant="primary"
             data-cta
             data-testid="save-avatar-locker-btn"
-            disabled={!dirty}
-            lockedLabel={m.nothingChanged}
             onClick={() => {
               sound.playCardFlip();
               onChange({ ...config, hat, cloakColor: cloak, titleId });
@@ -82,7 +80,7 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
           >
             {m.save}
           </Button>
-        )
+        ) : undefined
       }
     >
       <div className="space-y-3 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[112px_1fr] [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:items-start">
