@@ -7204,6 +7204,7 @@ export default function App() {
           me={me}
           onOpenChat={() => setActiveDrawer('chat')}
           onOpenNotebook={() => setIsNotebookOpen(true)}
+          moments={notebook.timeline}
           players={players}
           remotePlayerPosesRef={remotePlayerPosesRef}
           resetMatchUiState={resetMatchUiState}
