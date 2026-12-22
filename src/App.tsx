@@ -6712,6 +6712,12 @@ export default function App() {
     };
   })();
 
+  // This night turn is decided: confirmed online, or (Solo) the player's skill film is playing before the night moves on.
+  const nightTurnDone =
+    gameMode === 'online'
+      ? Boolean(onlineMatchView?.hasConfirmedNightStep)
+      : skillCutsceneQueue.length > 0 && pendingNightAdvanceRef.current !== null;
+
   const visibleWolfPackPicks =
     gameMode === 'online'
       ? onlineMatchView?.wolfPackPicks ?? null
@@ -7089,8 +7095,8 @@ export default function App() {
 
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
-            <HudBottom voting={phase === 'day_voting'} drawerOpen={activeDrawer !== 'none' || isNotebookOpen}>
-              <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || Boolean(gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep)} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} votesMap={votesMap} />
+            <HudBottom voting={phase === 'day_voting'} drawer={isNotebookOpen ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null}>
+              <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !nightDeathCinematic && !isNightBlindfolded && (
               <NightActionConsole
@@ -7108,9 +7114,7 @@ export default function App() {
                 witchPoisonTargetId={witchPoisonTargetId}
                 seerInspectResult={seerInspectResult}
                 cupidLovers={cupidLovers}
-                isOnlineWaitingConfirm={Boolean(
-                  gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep
-                )}
+                isOnlineWaitingConfirm={nightTurnDone}
                 isSeerInspectPending={isSeerInspectPending}
                 canAdvanceBotStep={gameMode !== 'online' && !isNightBlindfolded}
                 wolfPackPicks={visibleWolfPackPicks}

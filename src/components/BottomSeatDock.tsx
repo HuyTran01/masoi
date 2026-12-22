@@ -18,7 +18,7 @@ import { Seal } from './ui/Seal';
 import { Sheet } from './ui/Sheet';
 import { drawerWidth, useHud } from './hud/HudFrame';
 import { Badge, SeatTile, type SeatBadge } from './hud/SeatTile';
-import { chipSpec, printSpec, sealSlots, voteLeaders } from './hud/seatLogic';
+import { chipSpec, printSpec, sealSlots, stackedDock, voteLeaders } from './hud/seatLogic';
 
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
@@ -101,14 +101,16 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const compact = kind !== 'L';
 
   const drawerOpen = activeDrawer !== 'none' || isNotebookOpen;
-  const screenW = w - (drawerOpen ? drawerWidth(w, vh) : 0);
+  const screenW = w - (drawerOpen ? drawerWidth(w, vh, !isNotebookOpen && activeDrawer === 'chat') : 0);
   const micLocked = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   // Phone vote row (art bible 7.9): Solo keeps only chat and notebook so "lock vote" fits beside them.
   const tightVote = voting && kind === 'P' && gameMode !== 'online';
   const showEmotes = !night && me.isAlive && !tightVote;
   const showMic = !micLocked && !tightVote;
-  const toolCount = 2 + (showEmotes ? 1 : 0) + (showMic ? 1 : 0);
-  const dockW = kind === 'L' ? screenW - 276 - 40 : kind === 'P' ? screenW - 16 : screenW - 16 - 250 - toolCount * 48 - 16;
+  // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
+  const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
+  const toolCount = 2 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
+  const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) ? screenW - 16 : screenW - 16 - 250 - toolCount * 48 - 16;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));
@@ -218,7 +220,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           ))}
         </span>
       );
-    } else if (!me.isAlive) {
+    } else if (!me.isAlive && phase !== 'day_voting') {
       strip = <RoleEmblem roleId={p.roleId} className="mx-auto w-5 h-5" />;
     }
 
@@ -242,7 +244,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
     const countSize = compact ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
-    const slots = sealSlots(v.voters.length, kind, prints.w - 2 - (v.voters.some((x) => x.id === mayorId) ? 9 : 0));
+    const slots = sealSlots(v.voters.length, kind, prints.w - 2 - (v.voters.some((x) => x.id === mayorId) ? 14 : 0));
     // Own seal always first.
     const ordered = [...v.voters].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
     const sealSize = !compact && v.voters.length <= 4 ? 28 : compact ? 20 : 24;
@@ -270,6 +272,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         badge={v.badge}
         badgeLeft={print && v.count > 0}
         strip={v.strip}
+        // Ghost, voting: the role mark sits beside the portrait so prints keep their height.
+        side={print && !me.isAlive ? <RoleEmblem roleId={p.roleId} className="w-4 h-4" /> : null}
         seals={
           print && v.voters.length > 0 ? (
             <>
@@ -277,11 +281,11 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
                 <span
                   key={voter.id}
                   data-vote-seal={voter.seatNumber}
-                  // the chief's vote counts twice: two seals, one overlapping the other
-                  className={`relative inline-block leading-none rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''} ${voter.id === mayorId ? 'mr-[9px]' : ''}`}
+                  className="inline-flex items-center leading-none"
                 >
-                  {voter.id === mayorId && <span data-mayor-seal className="absolute left-[9px] top-0">{seal(voter.seatNumber)}</span>}
-                  <span className="relative">{seal(voter.seatNumber)}</span>
+                  <span className={`inline-block rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''}`}>{seal(voter.seatNumber)}</span>
+                  {/* the chief's vote counts twice */}
+                  {voter.id === mayorId && <span data-mayor-seal className="text-[12px] font-bold">×2</span>}
                 </span>
               ))}
               {slots.more > 0 && <span className="text-[12px] font-bold">+{slots.more}</span>}
@@ -326,7 +330,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </button>
         )}
         {!print && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
-          <span className="absolute -right-1.5 z-10" style={{ top: spec.face - 24 }}>{renderQuickFriend(p.id)}</span>
+          // on the outer edge below the chin line: never over the face
+          <span className="absolute -right-2 z-10" style={{ top: spec.face - 20 }}>{renderQuickFriend(p.id)}</span>
         )}
       </SeatTile>
     );
@@ -335,11 +340,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const channel = !me.isAlive ? 'ghost' : me.isAlive && night && isWolf(me) ? 'wolf' : 'living';
   const connecting = !micLocked && onlineVoice.isMicConnecting;
   const micOn = isMicOn && !micLocked && !connecting;
-  const connectingText = lang === 'vi' ? 'Đang kết nối mic...' : 'Connecting mic...';
-  const micLabel = micLocked
-    ? lang === 'vi' ? 'Ban đêm tắt Mic người sống' : 'Living mic locked at night'
-    : connecting
-    ? connectingText
+  const micLabel = connecting
+    ? lang === 'vi' ? 'Đang kết nối mic...' : 'Connecting mic...'
     : !me.isAlive
     ? lang === 'vi' ? 'Kênh Voice Hồn Ma (Riêng)' : 'Private Ghost Voice Channel'
     : channel === 'wolf'
@@ -366,7 +368,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
       {activeToolPopover === 'voice' && (
-        <div className="[grid-area:extra] justify-self-center w-full max-w-md pointer-events-auto">
+        <div className="[grid-area:extra] justify-self-end w-full max-w-md pointer-events-auto">
           <VoiceChatBar
             players={players}
             userPlayerId={me.id}
@@ -454,34 +456,28 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </IconButton>
         )}
         {/* Single mic control (one source of truth: App isMicOn). Living players have no mic at night, except the pack. */}
-        {showMic && (
-          <div className="relative shrink-0">
-            {connecting && (
-              <div
-                data-testid="mic-connecting-tooltip"
-                role="status"
-                aria-live="polite"
-                className="ui-panel pointer-events-none absolute right-0 bottom-full mb-2 z-30 flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-caption"
-              >
-                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                <span>{connectingText}</span>
-              </div>
+        {/* Opens the shared voice bar (one mic button, channel, mutes). */}
+        {dockMic && (
+          <IconButton
+            label={micLabel}
+            data-testid="hud-mic-toggle-btn"
+            data-voice-channel={channel}
+            aria-pressed={micOn}
+            aria-expanded={activeToolPopover === 'voice'}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              toggleToolPopoverPanel('voice');
+            }}
+            className={tool}
+          >
+            {connecting ? (
+              <Loader2 className="w-6 h-6 animate-spin" aria-hidden />
+            ) : micOn ? (
+              <Mic className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+            ) : (
+              <MicOff className="w-6 h-6" strokeWidth={2.5} aria-hidden />
             )}
-            <IconButton
-              label={micLabel}
-              data-testid="hud-mic-toggle-btn"
-              data-voice-channel={channel}
-              aria-pressed={micOn}
-              busy={connecting}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                handleToggleMicSafe();
-              }}
-              className={tool}
-            >
-              {micOn ? <Mic className="w-6 h-6" strokeWidth={2.5} aria-hidden /> : <MicOff className="w-6 h-6" strokeWidth={2.5} aria-hidden />}
-            </IconButton>
-          </div>
+          </IconButton>
         )}
         {gameMode === 'gm' && (
           <>

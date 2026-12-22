@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { hudKind } from './seatLogic';
+import { hudKind, stackedDock } from './seatLogic';
 
 const onResize = (cb: () => void) => {
   window.addEventListener('resize', cb);
@@ -13,8 +13,9 @@ export function useHud() {
   return { w, h, kind: hudKind(w, h) };
 }
 
-/** Width the right-hand drawer takes (art bible 6.3 / 7.13); the dock moves left of it. */
-export const drawerWidth = (w: number, h: number) => (w < 640 ? 0 : h <= 500 ? Math.max(320, Math.min(416, w - 484)) : 416);
+/** Width the right-hand drawer takes (`Sheet`; the chat one is narrower on tall screens); the dock moves left of it. */
+export const drawerWidth = (w: number, h: number, chat = false) =>
+  w < 640 ? 0 : h <= 500 ? Math.max(320, Math.min(416, w - 484)) : chat ? 360 : 416;
 
 /** Full-screen HUD layout: the top bar and toasts are pinned, the thumbstick and bottom bar stack from the floor. */
 export function HudFrame({ reserveBadge, children }: { reserveBadge: boolean; children: ReactNode }) {
@@ -36,17 +37,18 @@ export function ActionColumn({ children }: { children: ReactNode }) {
  * Bottom bar grid. Areas: seats, tools, action (the one primary button) and extra (potions, seer result, tip).
  * Children come from several components, each placing itself with `[grid-area:...]`.
  */
-export function HudBottom({ voting, drawerOpen, children }: { voting: boolean; drawerOpen: boolean; children: ReactNode }) {
+export function HudBottom({ voting, drawer, children }: { voting: boolean; drawer: 'chat' | 'wide' | null; children: ReactNode }) {
   const { w, h, kind } = useHud();
+  const taken = drawer ? drawerWidth(w, h, drawer === 'chat') : 0;
   const style: CSSProperties =
-    kind === 'P'
+    stackedDock(kind, w - taken)
       ? { gridTemplateColumns: 'auto minmax(0,1fr)', gridTemplateAreas: voting ? '"extra extra" "tools action"' : '"extra extra" "seats seats" "tools action"' }
       : voting
       ? { gridTemplateColumns: `auto minmax(0, ${kind === 'S' ? 300 : 340}px)`, justifyContent: 'center', gridTemplateAreas: '"extra extra" "tools action"' }
       : kind === 'S'
       ? { gridTemplateColumns: 'minmax(0,1fr) auto minmax(0, 250px)', gridTemplateAreas: '"extra extra extra" "seats tools action"' }
       : { gridTemplateColumns: 'minmax(0,1fr) 276px', gridTemplateAreas: '"seats extra" "seats tools" "seats action"' };
-  if (drawerOpen) style.paddingRight = drawerWidth(w, h);
+  if (drawer) style.paddingRight = taken;
   return (
     <div data-tour-id="bottom-dock" className="grid w-full items-end gap-x-2 gap-y-1.5 pb-[env(safe-area-inset-bottom)]" style={style}>
       {children}

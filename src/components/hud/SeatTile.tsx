@@ -84,6 +84,8 @@ export interface SeatTileProps {
   strip?: ReactNode;
   /** Voting prints: the voter seals. */
   seals?: ReactNode;
+  /** Small mark in the margin left of the portrait. */
+  side?: ReactNode;
   /** Positioned siblings of the button (vote count, add friend). */
   children?: ReactNode;
   onClick: () => void;
@@ -92,7 +94,7 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, isMe, selected, selectable,
-  disabled, dimmed, badge, badgeLeft, strip, seals, children, onClick, onContextMenu,
+  disabled, dimmed, badge, badgeLeft, strip, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
@@ -134,6 +136,7 @@ export function SeatTile({
           {seat + 1}
         </span>
         {badge && <span className={`absolute z-[1] leading-none ${badgeLeft ? '-left-1 top-[18px]' : '-right-1 -top-1'}`}>{badge}</span>}
+        {side && <span className="absolute left-0.5 leading-none" style={{ top: face - 20 }}>{side}</span>}
         <span className="relative mt-px block shrink-0 leading-[0]" style={{ width: face - 4, height: face - 4 }}>
           <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}

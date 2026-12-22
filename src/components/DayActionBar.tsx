@@ -89,7 +89,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     )
       .replace('💀', '')
       .trim();
-    const ready = `${dayReadyCount}/${dayReadyRequired}`;
     return (
       <>
         <HudBoard phaseName={phaseName} {...reopen}>
@@ -127,7 +126,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             )
           ) : (
             <>
-              {dayReadyRequired > 0 && <span className={note}>{ready}</span>}
+              {dayReadyRequired > 0 && <span className={note}>{h.ready(dayReadyCount, dayReadyRequired)}</span>}
               {onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
             </>
           )}

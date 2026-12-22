@@ -26,7 +26,8 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
       ? 'left-2 top-2 items-start max-w-[300px]'
       : kind === 'P'
       ? 'inset-x-0 mx-auto top-[7.45rem] items-center max-w-[calc(100vw-24px)]'
-      : 'inset-x-0 mx-auto top-[8.5rem] items-center max-w-[420px]';
+      : // narrow enough on a 1024px window that an open 360px drawer does not cut it
+        'inset-x-0 mx-auto top-[8.5rem] items-center max-w-[clamp(260px,calc(100vw-720px),420px)]';
   const body = (
     <>
       {kind === 'S' && phaseName && <span className="block text-caption text-accent">{phaseName}</span>}

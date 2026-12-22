@@ -5,6 +5,9 @@ export type HudKind = 'L' | 'P' | 'S';
 /** L: desktop/tablet, P: portrait phone, S: short (landscape phone, open keyboard). */
 export const hudKind = (w: number, h: number): HudKind => (h <= 500 ? 'S' : w / h < 0.8 ? 'P' : 'L');
 
+/** Seats get their own row above the buttons: always on portrait phones, and on short screens beside an open drawer. */
+export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' || (kind === 'S' && freeWidth < 640);
+
 /** How many voter seals to draw; `more` > 0 becomes a "+N" chip. */
 export function sealSlots(voters: number, kind: HudKind, width: number): { shown: number; more: number } {
   // Desktop holds two rows of four 24px seals; phones hold one row of 20px seals.

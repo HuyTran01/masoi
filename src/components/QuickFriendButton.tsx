@@ -85,7 +85,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`relative w-6 h-6 aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] before:-inset-2.5 ${
+      className={`relative w-5 h-5 aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] before:-inset-3 ${
         outgoing
           ? 'bg-surface-2 text-fg-muted cursor-default'
           : incoming
