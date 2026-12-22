@@ -522,7 +522,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-0 overflow-hidden select-none bg-[#15100c]">
+    <div className="fixed inset-0 z-0 overflow-hidden select-none bg-indigo-950">
       {/* Isolated WebGL Canvas Container */}
       <div
         ref={mountRef}
