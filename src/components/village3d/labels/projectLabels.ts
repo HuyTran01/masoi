@@ -66,6 +66,11 @@ export function projectLabels(
     // No plate for yourself (the HUD names you), but other plates still keep off your puppet.
     if (hide || isMeLabel || _projVec.z < -1 || _projVec.z > 1 || x < -40 || x > cW + 40 || y < -40 || y > cH + 40) {
       el.style.display = 'none';
+      // Your own emote / prop-hit bubble still floats above your head (the chip itself stays invisible).
+      if (isMeLabel && !hide && !isDirectLook && _projVec.z < 1 && el.querySelector('[data-testid="character-emote-bubble"], [data-testid="character-prop-reaction"]')) {
+        el.style.display = 'flex';
+        el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
+      }
       if (isMeLabel && !hide && !isDirectLook && seat.group.visible) {
         seat.headGroup.getWorldPosition(_head);
         const top = _projVec.copy(_head).setY(_head.y + 0.2).project(camera).y;
