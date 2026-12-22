@@ -44,15 +44,10 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
 
   const update = (frame: Frame, { seats }: SeatRig) => {
   const { st, dt, simDt, elapsedTotal, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded,
-    activeBiomeKey, isVotingPhase, latestVoteByVoter, radius, viewportAspect, responsiveFraming,
+    activeBiomeKey, isVotingPhase, latestVoteByVoter, radius, framing, reducedMotion,
     isThirdPerson, isDirectLook, isUserGhost, hasMoveInput, isLivingSprinting, isCrouching, inputX,
     staticEnvObstacles } = frame;
 
-    // responsiveFraming.distMultiplier already scales for portrait & circle radius; avoid double-multiplying.
-    // Phones in portrait: pull back ~10% so edge nameplates (#3, #7) clear the 390px bezel.
-    const portraitDistMultiplier = responsiveFraming.distMultiplier * (viewportAspect < 0.75 ? 1.1 : 1);
-    const clampCaveDist = (d: number) =>
-      activeBiomeKey === 'son_doong' ? Math.min(d, 31.0) : d;
     let fpvHeadRoll = 0;
 
     if (activeDeathCinematic) {
@@ -97,31 +92,29 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.aimedCampfire = false;
       st.aimedOwnSeat = false;
       if (st.allowTitleOrbit && (st.isDraggingOrbit || st.hasUserDraggedTitle)) {
-        const dist = clampCaveDist(st.cameraDist * portraitDistMultiplier);
-        const polar = st.polarAngle;
-        const horizDist = Math.cos(polar) * dist;
-        const camY = Math.max(2.0, Math.sin(polar) * dist);
+        const dist = framing.dist * st.cameraDist;
+        const horizDist = Math.cos(st.polarAngle) * dist;
         _targetCamPos.set(
           Math.sin(st.azimuthAngle) * horizDist,
-          camY,
+          Math.max(0.8, Math.sin(st.polarAngle) * dist),
           Math.cos(st.azimuthAngle) * horizDist
         );
-        _targetLookAt.set(0, activeBiomeKey === 'autumn' ? 2.0 : 1.5, -1.2);
       } else {
-        const sweepAngle = Math.sin(elapsedTotal * 0.18) * 0.36;
+        // Slow +-12 degree sweep so the moon and temple roof stay in shot.
+        const sweepAngle = reducedMotion ? 0 : Math.sin((elapsedTotal * Math.PI * 2) / 35) * 0.21;
         if (st.allowTitleOrbit) {
           st.azimuthAngle = sweepAngle;
-          st.polarAngle = 0.36;
-          st.cameraDist = 15.8;
+          st.polarAngle = framing.polar;
+          st.cameraDist = 1;
         }
-        const titleRadius = clampCaveDist(15.8 * portraitDistMultiplier);
+        const horizDist = Math.cos(framing.polar) * framing.dist;
         _targetCamPos.set(
-          Math.sin(sweepAngle) * titleRadius,
-          (5.65 + Math.sin(elapsedTotal * 0.35) * 0.35) * portraitDistMultiplier,
-          Math.cos(sweepAngle) * titleRadius
+          Math.sin(sweepAngle) * horizDist,
+          Math.sin(framing.polar) * framing.dist,
+          Math.cos(sweepAngle) * horizDist
         );
-        _targetLookAt.set(0, activeBiomeKey === 'autumn' ? 2.15 : 1.85, -3.2);
       }
+      _targetLookAt.set(0, framing.lookY, 0);
     } else if (isDirectLook) {
       const mySeatIdx = Math.max(
         0,
@@ -434,17 +427,16 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.aimedPlayerId = null;
       st.aimedCampfire = false;
       st.aimedOwnSeat = false;
-      const dist = clampCaveDist(st.cameraDist * portraitDistMultiplier);
+      const dist = framing.dist * st.cameraDist * (isVotingPhase ? 0.94 : 1);
       const polar = st.polarAngle;
 
       const horizDist = Math.cos(polar) * dist;
-      const camY = Math.max(2.0, Math.sin(polar) * dist);
       _targetCamPos.set(
         Math.sin(st.azimuthAngle) * horizDist,
-        camY,
+        Math.max(0.8, Math.sin(polar) * dist),
         Math.cos(st.azimuthAngle) * horizDist
       );
-      _targetLookAt.set(0, 1.15, -1.25);
+      _targetLookAt.set(0, framing.lookY, 0);
 
       const focusId = st.hoveredPlayerId || st.selectedTargetId;
       if (focusId && !st.isTitleScreen && !st.isDraggingOrbit) {

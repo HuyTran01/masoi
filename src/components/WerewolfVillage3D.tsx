@@ -4,7 +4,6 @@ import { Village2DFallback } from './Village2DFallback';
 import { CAMPFIRE_ABSTAIN_ID, type AgrouMapBiome } from '../game/agrouMechanics';
 import {
   computeCampfireCircleRadius,
-  computeResponsiveCameraFraming,
 } from '../game/fpvCamera';
 import { createRemotePoseSmootherState } from '../game/remotePoseSmoothing';
 import { sound } from '../utils/sound';
@@ -17,6 +16,7 @@ import { createSceneLights, createSceneRenderer, updateSkyAndLights } from './vi
 import { createLightBlender, resolveLightState } from './village3d/lightState';
 import { createMoon } from './village3d/moon';
 import { createEnvReflections } from './village3d/envReflection';
+import { createRingFramer } from './village3d/camera/framing';
 import { createFpvRig } from './village3d/camera/fpvRig';
 import { createInputControls } from './village3d/camera/inputControls';
 import { installVillageDebugHooks } from './village3d/camera/debugHooks';
@@ -156,6 +156,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
     const input = createInputControls(stateRef, renderer, camera, seats, clickables);
     const cameraRig = createCameraRig(camera, fpv);
+    const ringFramer = createRingFramer();
     installVillageDebugHooks(stateRef, camera, seats);
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -326,11 +327,19 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         container && container.clientHeight > 0
           ? container.clientWidth / container.clientHeight
           : window.innerWidth / Math.max(1, window.innerHeight);
-      const responsiveFraming = computeResponsiveCameraFraming({
-        aspect: viewportAspect,
-        baseFov: 46,
-        villageRadius: radius + 0.75,
+      const { framing, changed: framingChanged } = ringFramer({
+        width: container!.clientWidth || window.innerWidth,
+        height: container!.clientHeight || window.innerHeight,
+        radius,
+        seats: Math.max(4, count),
+        biome: activeBiomeKey,
+        preset: st.cameraPreset,
+        title: st.isTitleScreen,
       });
+      if (framingChanged || st.refitCamera) {
+        st.refitCamera = false;
+        st.polarAngle = framing.polar;
+      }
       const isFirstPerson =
         !st.isTitleScreen && !activeDeathCinematic && st.cameraPreset === 'first_person';
       const isThirdPerson =
@@ -347,7 +356,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         ? 62 + (isLivingSprinting && hasMoveInput && !isCrouching ? 5.5 : isCrouching ? -2.5 : 0)
         : isThirdPerson
         ? 56 + (isLivingSprinting && hasMoveInput && !isCrouching ? 4.5 : isCrouching ? -2.0 : 0)
-        : responsiveFraming.targetFov;
+        : activeDeathCinematic
+        ? 40
+        : framing.fov;
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 10, dt);
         camera.updateProjectionMatrix();
@@ -387,7 +398,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
       const frame: Frame = {
         st, dt, simDt, elapsedTotal, shake, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded,
-        activeBiomeKey, isDay, isVotingPhase, latestVoteByVoter, radius, viewportAspect, responsiveFraming,
+        activeBiomeKey, isDay, isVotingPhase, latestVoteByVoter, radius, viewportAspect, framing, reducedMotion,
         isFirstPerson, isThirdPerson, isDirectLook, isUserGhost, canTitleOrbit, targetFov, canUserRoamAlive,
         staticEnvObstacles, mySeatNow, ...move,
       };

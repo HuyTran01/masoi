@@ -457,7 +457,7 @@ export function createInputControls(
     const canTitleOrbit = st.isTitleScreen && Boolean(st.allowTitleOrbit);
     if (st.isTitleScreen ? !canTitleOrbit : st.isUiOverlayOpen) return;
     if (canTitleOrbit) st.hasUserDraggedTitle = true;
-    st.cameraDist = Math.max(8.5, Math.min(27.5, st.cameraDist + e.deltaY * 0.012));
+    st.cameraDist = Math.max(0.75, Math.min(1.35, st.cameraDist + e.deltaY * 0.0008));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

@@ -1,7 +1,7 @@
 import type * as React from 'react';
 import type { Language, NightDeathCinematicState, NightSkillCutsceneEvent, Phase, Player, PropType, ThrownPropEvent, VoteRecord } from '../../../types/game';
 import type { AgrouEmoteEvent, AgrouMapBiome } from '../../../game/agrouMechanics';
-import type { CameraViewPreset, EnvObstacle, computeResponsiveCameraFraming } from '../../../game/fpvCamera';
+import type { CameraViewPreset, EnvObstacle, RingFraming } from '../../../game/fpvCamera';
 import type { RemotePoseSmootherState } from '../../../game/remotePoseSmoothing';
 import type { RealtimePlayerPose } from '../../../server/realtimeRooms';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
@@ -90,7 +90,8 @@ export interface Frame {
   latestVoteByVoter: Map<string, string>;
   radius: number;
   viewportAspect: number;
-  responsiveFraming: ReturnType<typeof computeResponsiveCameraFraming>;
+  framing: RingFraming;
+  reducedMotion: boolean;
   isFirstPerson: boolean;
   isThirdPerson: boolean;
   isDirectLook: boolean;
