@@ -106,7 +106,7 @@ export function GameOverModal({
       ? gameResult.reason
       : { werewolves: t.winReasonWerewolves, villagers: t.winReasonVillagers, lovers: t.winReasonLovers, tanner: t.winReasonTanner, draw: t.winReasonDraw }[winner]
   )
-    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, '') // names may carry brackets of their own: "(Minh (Bot))"
     .split(/(?<=[.!])\s/)[0];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const waitingHost = gameMode === 'online' && !me.isHost;
