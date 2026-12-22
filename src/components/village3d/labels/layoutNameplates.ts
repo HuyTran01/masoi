@@ -18,7 +18,6 @@ export interface PlateItem {
   h: number;
   mode: PlateMode;
   selected: boolean;
-  me: boolean;
   speaking: boolean;
   mayor: boolean;
   hovered: boolean;
@@ -53,7 +52,7 @@ export function commonPlateMode(players: number, width: number, height: number):
   return players > 10 && (width < 480 || height < 480) ? 'pill' : 'name';
 }
 
-const isFocus = (i: PlateItem) => i.selected || i.me || i.speaking || i.mayor || i.hovered;
+const isFocus = (i: PlateItem) => i.selected || i.speaking || i.mayor || i.hovered;
 
 export function layoutNameplates(
   items: readonly PlateItem[],
@@ -66,7 +65,6 @@ export function layoutNameplates(
   const order = [...items].sort(
     (a, b) =>
       Number(b.selected) - Number(a.selected) ||
-      Number(b.me) - Number(a.me) ||
       Number(b.speaking) - Number(a.speaking) ||
       Number(b.mayor) - Number(a.mayor) ||
       Number(b.hovered) - Number(a.hovered) ||
@@ -78,10 +76,8 @@ export function layoutNameplates(
 
   for (const item of order) {
     const under = FOCUS_OFFSETS.length;
-    const onBack = under + 1; // own puppet only, seen from behind: covering your own back hides nobody
     const delta = (offset: number, h: number): readonly [number, number] =>
       offset === under ? [0, (item.footY ?? item.y) - item.y + h]
-      : offset === onBack ? [0, ((item.footY ?? item.y) - item.y) * 0.6]
       : FOCUS_OFFSETS[offset];
     const box = (offset: number, w: number, h: number): Rect => {
       const [dx, dy] = delta(offset, h);
@@ -96,11 +92,6 @@ export function layoutNameplates(
       placed.push({ id: item.id, mode, leader: offset < under && Math.hypot(...FOCUS_OFFSETS[offset]) > 20, ...r });
       memory.set(item.id, { offset, bad });
     };
-    // no hysteresis here: an early frame must not pin your plate over the puppet across the fire
-    if (item.me && item.footY !== undefined && free(box(onBack, item.w, item.h))) {
-      take(onBack, item.mode, item.w, item.h);
-      continue;
-    }
     const before = prev.get(item.id);
     // Hysteresis: keep last offset; move only after three colliding passes in a row.
     if (before) {
@@ -113,9 +104,9 @@ export function layoutNameplates(
         continue;
       }
     }
-    // Your own plate rests on your own back; others sit above the head, under the stool, or nudged.
-    const near = item.me ? [0, 1] : [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
-    const tries = item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], under, ...near.slice(1)];
+    // Above the own head first, then under the own stool, then small nudges.
+    const near = [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
+    const tries = item.footY === undefined ? near : [near[0], under, ...near.slice(1)];
     const offset = (k: number) => tries[k];
     const fit = (w: number, h: number, test = free) => {
       const k = tries.findIndex((_, j) => test(box(offset(j), w, h)));

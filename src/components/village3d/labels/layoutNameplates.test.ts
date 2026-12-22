@@ -15,7 +15,7 @@ function ring(n: number, w: number, h: number, top: number, bottom: number): Pla
       w: i === 0 ? Math.min(150, w * 0.35) : mode === 'pill' ? PILL.w : w < 480 ? 92 : 112,
       h: i === 0 ? 28 : mode === 'pill' ? PILL.h : 24,
       mode: i === 0 ? 'focus' : mode,
-      selected: false, me: i === 0, speaking: false, mayor: false, hovered: false,
+      selected: false, speaking: i === 0, mayor: false, hovered: false,
       depth: 30 - near * 20,
       seat: i,
     };
