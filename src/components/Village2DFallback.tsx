@@ -1,6 +1,6 @@
 import { seatAngle } from '../game/fpvCamera';
 import { resolveLightState } from './village3d/lightState';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Language, Phase, Player } from '../types/game';
 import { AGROU_BIOMES, AgrouMapBiome, CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
 import { ROLES } from '../game/roles';
@@ -197,6 +197,15 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
   const isBlindfolded = isNight && Boolean(me?.isAlive) && !isPlayerAwakeAtNight;
   const t = UI_TEXT[lang];
   const abstainCount = votesMap[CAMPFIRE_ABSTAIN_ID] || 0;
+  // The HUD's vote board (`vote-prints`) shows every player and takes the taps: under it the table keeps only the fire.
+  const [boardBottom, setBoardBottom] = useState(0);
+  useEffect(() => {
+    if (phase !== 'day_voting') return setBoardBottom(0);
+    const read = () => setBoardBottom(Math.round(document.querySelector('[data-testid="vote-prints"]')?.getBoundingClientRect().bottom ?? 0));
+    read();
+    const id = setInterval(read, 400);
+    return () => clearInterval(id);
+  }, [phase]);
 
   return (
     <div
@@ -205,12 +214,13 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       className="fixed inset-0 z-0 overflow-hidden select-none flex items-center justify-center"
       style={{
         background: isNight ? theme.nightBg : theme.dayBg,
+        paddingTop: boardBottom,
       }}
     >
       <Backdrop2D mapBiome={mapBiome} phase={phase} round={round} isTitleScreen={Boolean(isTitleScreen)} isNight={isNight} />
 
       {/* Mobile Compact 2-Column Grid for >= 9 Players so seats never overlap on narrow screens */}
-      {players.length >= 9 && (
+      {players.length >= 9 && !boardBottom && (
         <div
           data-testid="village-2d-mobile-grid"
           className="relative z-20 flex sm:hidden flex-col items-center gap-2.5 w-full max-w-[370px] px-3 pt-14 pb-24"
@@ -356,6 +366,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
 
         {/* Villager Seats Arranged Around Campfire */}
         {!isBlindfolded &&
+          !boardBottom &&
           players.map((p, idx) => {
             const count = Math.max(1, players.length);
             const angle = seatAngle(idx, count);

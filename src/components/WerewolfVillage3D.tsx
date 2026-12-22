@@ -17,7 +17,7 @@ import { createLightBlender, resolveLightState } from './village3d/lightState';
 import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
-import { createRingFramer } from './village3d/camera/framing';
+import { createCoverReader, createRingFramer } from './village3d/camera/framing';
 import { createFpvRig } from './village3d/camera/fpvRig';
 import { createInputControls } from './village3d/camera/inputControls';
 import { installVillageDebugHooks } from './village3d/camera/debugHooks';
@@ -171,6 +171,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const input = createInputControls(stateRef, renderer, camera, seats, clickables);
     const cameraRig = createCameraRig(camera, fpv);
     const ringFramer = createRingFramer();
+    const readCover = createCoverReader();
     installVillageDebugHooks(stateRef, camera, seats);
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -349,6 +350,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         biome: activeBiomeKey,
         preset: st.cameraPreset,
         title: st.isTitleScreen,
+        cover: readCover(st.phase === 'day_voting' && !st.isTitleScreen, performance.now(), container!.clientHeight || window.innerHeight),
       });
       if (framingChanged || st.refitCamera) {
         st.refitCamera = false;
