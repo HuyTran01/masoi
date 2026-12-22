@@ -211,7 +211,8 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
 
   const std = (color: number, roughness = 0.8, extra: THREE.MeshStandardMaterialParameters = {}) =>
     trackMat(new THREE.MeshStandardMaterial({ color, roughness, ...extra }));
-  const earth = std(0xa98a5e, 0.95);
+  const earth = std(0x8f7750, 0.95);
+  const meadow = std(0x56683a, 0.95);
   const bricks = std(0xffffff, 0.85, { map: trackTex(brickTexture(low ? 256 : 512)) });
   const tiles = std(0xffffff, 0.6, { map: trackTex(tileTexture()), side: THREE.DoubleSide });
   const lacquer = std(0xc8321f, 0.35);
@@ -232,6 +233,8 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   groundShape.absarc(0, 0, 60, 0, Math.PI * 2, false);
   groundShape.holes.push(pondHole);
   batch.add(earth, new THREE.ShapeGeometry(groundShape, low ? 24 : 48), { r: [-Math.PI / 2, 0, 0] });
+  // Grass beyond the trodden earth, so the yard does not float on a bare plain.
+  batch.add(meadow, new THREE.RingGeometry(22, 60, low ? 32 : 64), { p: [0, 0.006, 0], r: [-Math.PI / 2, 0, 0] });
 
   const yard = new THREE.Shape();
   yard.moveTo(-13.5, -13.5);
@@ -316,8 +319,8 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   }
 
   // 3. Banyan: trunk, aerial roots, clustered canopy.
-  const bx = -19.5;
-  const bz = -10.5;
+  const bx = -16.5;
+  const bz = -12.5;
   batch.add(bark, cyl(0.85, 1.5, 6, 9), { p: [bx, 3, bz] }, undefined, true);
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
@@ -332,7 +335,7 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     batch.add(
       i % 3 ? leafA : leafB,
       new THREE.IcosahedronGeometry(1.5 + hash(i + 2) * 0.8, low ? 0 : 1),
-      { p: [bx + Math.cos(a) * r * 5.2, 8 + (1 - r) * 2.2 + (hash(i + 9) - 0.5) * 1.6, bz + Math.sin(a) * r * 4.8], s: [1.2, 0.75, 1.15] },
+      { p: [bx + Math.cos(a) * r * 4.2, 7.4 + (1 - r) * 2.2 + (hash(i + 9) - 0.5) * 1.6, bz + Math.sin(a) * r * 3.8], s: [1.2, 0.75, 1.15] },
       undefined,
       true
     );
@@ -360,11 +363,11 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     const x = SAN_DINH_POND.x + Math.cos(a) * (SAN_DINH_POND.rx + 0.16);
     const z = SAN_DINH_POND.z + Math.sin(a) * (SAN_DINH_POND.rz + 0.16);
     const tangent = Math.atan2(-Math.cos(a) * SAN_DINH_POND.rz, -Math.sin(a) * SAN_DINH_POND.rx);
-    batch.add(stone, box((Math.PI * (SAN_DINH_POND.rx + SAN_DINH_POND.rz)) / 40 + 0.06, 0.32, 0.3), { p: [x, 0.06, z], r: [0, tangent, 0] });
+    batch.add(stone, box((Math.PI * (SAN_DINH_POND.rx + SAN_DINH_POND.rz)) / 40 + 0.06, 0.16, 0.24), { p: [x, 0, z], r: [0, tangent, 0] });
   }
   batch.add(ink, new THREE.CircleGeometry(1, 40), { p: [SAN_DINH_POND.x, SAN_DINH_POND_BED_Y, SAN_DINH_POND.z], r: [-Math.PI / 2, 0, 0], s: [SAN_DINH_POND.rx + 0.3, SAN_DINH_POND.rz + 0.3, 1] });
   const pad = std(0x3f7a4a, 0.6, { side: THREE.DoubleSide });
-  const petal = std(0xe98aa4, 0.6);
+  const petal = std(0xffc2d4, 0.6, { emissive: 0xb0607a, emissiveIntensity: 0.25 });
   const inPond = (i: number): [number, number] => {
     const a = i * 2.4;
     const r = 0.25 + 0.68 * hash(i + 71);
@@ -376,8 +379,9 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   }
   for (let i = 0; i < 12; i++) {
     const [x, z] = inPond(i + 100);
+    batch.add(pad, new THREE.CircleGeometry(0.5, 10), { p: [x + 0.2, SAN_DINH_WATER_Y + 0.05, z], r: [-Math.PI / 2, 0, 0] });
     batch.add(pad, cyl(0.02, 0.02, 0.35, 5), { p: [x, -0.1, z] });
-    batch.add(petal, lathe([[0.001, 0], [0.13, 0.04], [0.17, 0.16], [0.09, 0.17], [0.05, 0.1], [0.001, 0.24]], 7), { p: [x, 0.04, z] });
+    batch.add(petal, lathe([[0.001, 0], [0.13, 0.04], [0.17, 0.16], [0.09, 0.17], [0.05, 0.1], [0.001, 0.24]], 7), { p: [x, 0.04, z], s: 1.5 });
   }
 
   // 7. Bamboo hedge (rear and sides) and low hibiscus hedge (camera side, never blocks the view).
@@ -494,7 +498,7 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     lampCore.emissiveIntensity = light.isDay ? 0.1 : 1.4;
     const u = waterMat.uniforms;
     u.uTime.value = elapsed;
-    u.uShallow.value.setHex(light.isDay ? 0x6fa79b : light.name === 'voting' ? 0x5a2a2c : 0x24405a);
+    u.uShallow.value.setHex(light.isDay ? 0x6fa79b : light.name === 'voting' ? 0x5a2a2c : 0x3a6a92);
     u.uDeep.value.setHex(light.isDay ? 0x2d5c5a : light.name === 'voting' ? 0x1a0a10 : 0x0b1626);
     u.uSky.value.copy(light.skyHorizon);
     u.uMoon.value.copy(light.moonDisc);

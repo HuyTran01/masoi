@@ -52,7 +52,7 @@ const MOON_LIGHT_POS: Vec3 = [5.5, 24.6, -31];
 const night: Row = {
   sky: [0x0c1430, 0x182450, 0x2c3a66], hemi: [0x5b74b0, 0x1e2233, 0.62],
   sun: [0xa9bfe8, 1.15, MOON_LIGHT_POS], rim: [0x7e9ad0, 0.35, [-15, 13, 18]],
-  fire: [22, 34], fog: 0.0085, exposure: 1.35, env: 0.35, moon: 1, stars: 1,
+  fire: [22, 34], fog: 0.0085, exposure: 1.5, env: 0.35, moon: 1, stars: 1,
 };
 
 const ROWS: Record<LightName, Row> = {
