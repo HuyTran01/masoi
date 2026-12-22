@@ -375,7 +375,11 @@ export function buildAgrouAdventurerPool(
     }))
   );
   const dustMat = keep(new THREE.MeshBasicMaterial({ color: 0xa89878, transparent: true, opacity: 0.5, depthWrite: false }));
-  const smokeMat = keep(new THREE.MeshBasicMaterial({ color: 0xe8e4da, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+  // the ribbon thins out towards the top
+  const smokeColors = new Float32Array(smokePos.count * 4);
+  for (let i = 0; i < smokePos.count; i++) smokeColors.set([1, 1, 1, 1 - (smokePos.getY(i) - 0.27) / 0.5], i * 4);
+  smokeGeo.setAttribute('color', new THREE.BufferAttribute(smokeColors, 4));
+  const smokeMat = keep(new THREE.MeshBasicMaterial({ color: 0xe8e4da, vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
 
   const musketGeo = keep(
     mergeParts([
@@ -527,7 +531,7 @@ export function buildAgrouAdventurerPool(
     const eyeRightMat = keep(eyeLeftMat.clone());
     for (const [x, m] of [[-0.085, eyeLeftMat], [0.085, eyeRightMat]] as const) {
       const eye = new THREE.Mesh(eyeGeo, m);
-      eye.position.set(x, 0.045, 0.252);
+      eye.position.set(x, 0.045, 0.258);
       headGroup.add(eye);
     }
 
@@ -580,7 +584,8 @@ export function buildAgrouAdventurerPool(
     const tombstoneGroup = new THREE.Group();
     tombstoneGroup.visible = false;
     const stele = new THREE.Group();
-    stele.position.z = -0.5;
+    stele.position.z = -0.55;
+    stele.scale.setScalar(1.45); // tall enough to read above the stool
     const slab = new THREE.Mesh(steleGeo, stoneMat);
     slab.castShadow = castsShadow;
     stele.add(slab);
@@ -637,7 +642,7 @@ export function buildAgrouAdventurerPool(
     spiritPart(ghostRightArm, 'rightArm');
     for (const x of [-0.085, 0.085]) {
       const eye = new THREE.Mesh(eyeGeo, ghostEyeMat);
-      eye.position.set(x, 0.045, 0.252);
+      eye.position.set(x, 0.045, 0.258);
       ghostHeadGroup.add(eye);
     }
     const ghostWolfEarsGroup = new THREE.Group();
@@ -662,7 +667,9 @@ export function buildAgrouAdventurerPool(
     let wornKey = '';
     let faded = false;
     const applyLook = (avatar?: PuppetCosmetics | null) => {
-      const style = puppetStyle(seatNumber, avatar);
+      // A wolf mask (only ever shown to viewers allowed to see it) is worn bare-headed, so no hat pokes through.
+      const masked = wolfEarsGroup.visible || ghostWolfEarsGroup.visible;
+      const style = puppetStyle(seatNumber, masked ? { cloakColor: avatar?.cloakColor, hat: 'none' } : avatar);
       const key = puppetKey(style, level);
       if (key === wornKey) return;
       wornKey = key;

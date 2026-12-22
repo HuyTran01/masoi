@@ -37,7 +37,7 @@ function part(geo: THREE.BufferGeometry, color: string, cell: number, { at, rot,
   const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
   const inner = (t: number) => 0.03 + 0.94 * Math.min(1, Math.max(0, t));
   for (let i = 0; i < uv.count; i++) {
-    const [u, v] = cell === CELL_PAINT || cell === CELL_BRASS
+    const [u, v] = cell === CELL_BRASS
       ? cellUv(cell, 0.5, 0.5)
       : cellUv(cell, inner(uv.getX(i)), inner(uv.getY(i)));
     uv.setXY(i, u, v);
@@ -70,7 +70,7 @@ const SHIN: Profile = [[0, -0.34], [0.055, -0.33], [0.048, -0.3], [0.058, -0.22]
 const UPPER_ARM: Profile = [[0, -0.3], [0.056, -0.28], [0.05, -0.25], [0.062, -0.18], [0.078, -0.06], [0.07, 0.02], [0, 0.05]];
 
 /** Sleeves need fewer points than legs: they are always bent at the elbow join. */
-const SLEEVE: Profile = [UPPER_ARM[0], UPPER_ARM[1], UPPER_ARM[2], UPPER_ARM[4], UPPER_ARM[6]];
+const SLEEVE: Profile = [UPPER_ARM[0], UPPER_ARM[1], UPPER_ARM[2], UPPER_ARM[4], [0, 0.028]];
 
 /** Face texture coordinates come from the profile point index, so the seam sits at the nape. */
 function headShell(seg: number, color: string, face: number) {
@@ -107,8 +107,23 @@ function hairParts(hair: number, level: PuppetLevel): THREE.BufferGeometry[] {
   ];
 }
 
-/** Lacquered-wood hats. Brims stay above y = .14 so brows and eyes are never covered. */
+/** Brimmed hats sit tipped back so a camera looking down still sees the eyes. */
 function hatParts(hat: AgrouHatId, level: PuppetLevel): THREE.BufferGeometry[] {
+  const parts = uprightHat(hat, level);
+  if (hat === 'witch' || hat === 'straw' || hat === 'pirate' || hat === 'knight') {
+    // the cone hat is the widest, so it rides higher and further back
+    const [tilt, lift] = hat === 'straw' ? [-0.32, 0.235] : [-0.24, 0.19];
+    for (const g of parts) g.translate(0, -0.18, 0).rotateX(tilt).translate(0, lift, -0.015);
+  }
+  // open headbands leave the crown of the head bare: give it hair
+  if (hat === 'antlers' || hat === 'crown') {
+    parts.push(part(new THREE.SphereGeometry(0.262, SEGMENTS[level].head, 4, 0, Math.PI * 2, 0, Math.PI * 0.3), INK, CELL_PAINT, { at: [0, 0.062, -0.006], rot: [-0.22, 0, 0] }));
+  }
+  return parts;
+}
+
+/** Lacquered-wood hats. Brims stay above y = .14 so brows and eyes are never covered. */
+function uprightHat(hat: AgrouHatId, level: PuppetLevel): THREE.BufferGeometry[] {
   const s = SEGMENTS[level];
   const p = (g: THREE.BufferGeometry, color: string, o?: Placement) => part(g, color, CELL_PAINT, o);
   const brass = (g: THREE.BufferGeometry, o?: Placement) => part(g, BRASS, CELL_BRASS, o);
@@ -122,8 +137,7 @@ function hatParts(hat: AgrouHatId, level: PuppetLevel): THREE.BufferGeometry[] {
     brim.computeVertexNormals();
     return [
       p(brim, '#4A2D6E', { at: [0, 0.19, 0] }),
-      p(new THREE.ConeGeometry(0.245, 0.4, s.torso), '#4A2D6E', { at: [0, 0.4, -0.01], rot: [-0.08, 0, 0] }),
-      p(new THREE.ConeGeometry(0.085, 0.2, s.limb), '#4A2D6E', { at: [0.05, 0.61, -0.04], rot: [-0.1, 0, -0.55] }),
+      p(new THREE.ConeGeometry(0.245, 0.5, s.torso), '#4A2D6E', { at: [0, 0.45, -0.04], rot: [-0.16, 0, -0.1] }),
       brass(cyl(0.228, 0.25, 0.06, s.torso, true), { at: [0, 0.24, -0.002] }),
     ];
   }
@@ -160,11 +174,24 @@ function hatParts(hat: AgrouHatId, level: PuppetLevel): THREE.BufferGeometry[] {
     ];
   }
   if (hat === 'pirate') {
+    // Tricorn: an upturned wall pushed into three corners, around a crown that swallows the head.
+    const tricorn = (g: THREE.BufferGeometry) => {
+      const pos = g.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const c = Math.cos(3 * Math.atan2(pos.getX(i), pos.getZ(i)));
+        const k = 1 + 0.17 * c;
+        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) + (pos.getY(i) > 0 ? 0.06 * (1 - c) : 0), pos.getZ(i) * k);
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    const wall = () => tricorn(cyl(0.37, 0.25, 0.11, s.head, true));
     return [
-      p(cyl(0.45, 0.29, 0.14, 3), '#26221F', { at: [0, 0.23, -0.02] }),
-      brass(cyl(0.465, 0.45, 0.028, 3, true), { at: [0, 0.3, -0.02] }),
-      p(new THREE.SphereGeometry(0.21, s.torso, 4, 0, Math.PI * 2, 0, Math.PI / 2), '#26221F', { at: [0, 0.28, -0.02] }),
-      brass(ball(0.045, s.ball), { at: [0, 0.27, 0.2] }),
+      p(wall(), '#26221F', { at: [0, 0.23, 0] }),
+      p(wall(), '#26221F', { at: [0, 0.228, 0], scale: [0.96, 1, 0.96] }),
+      brass(tricorn(cyl(0.374, 0.366, 0.02, s.head, true)), { at: [0, 0.29, 0] }),
+      p(new THREE.SphereGeometry(0.245, s.torso, 4, 0, Math.PI * 2, 0, Math.PI / 2), '#26221F', { at: [0, 0.19, 0], scale: [1, 0.85, 1] }),
+      brass(ball(0.045, s.ball), { at: [0, 0.33, 0.24] }),
     ];
   }
   if (hat === 'crown') {
@@ -174,7 +201,7 @@ function hatParts(hat: AgrouHatId, level: PuppetLevel): THREE.BufferGeometry[] {
       p(cyl(0.225, 0.225, 0.02, s.torso), SON, { at: [0, 0.245, 0] }),
       ...[0, 1, 2, 3, 4, 5].map((k) => {
         const a = (k / 6) * Math.PI * 2;
-        return brass(new THREE.ConeGeometry(0.052, 0.15, 4), { at: [Math.sin(a) * 0.225, 0.37, Math.cos(a) * 0.225] });
+        return brass(new THREE.ConeGeometry(0.052, 0.15, 4), { at: [Math.sin(a) * 0.225, 0.35, Math.cos(a) * 0.225] });
       }),
     ];
   }
@@ -246,7 +273,7 @@ export function buildPuppetGeometry(style: PuppetStyle, level: PuppetLevel): Pup
       ring(0.064, { at: [0, -0.475, 0.1], rot: [-0.35, 0, 0] }, mixHex(cloak, HOE, 0.55)),
       ring(0.076, { at: [0, -0.005, 0] }),
       wood(ball(0.064, s.ball), { at: [0, -0.52, 0.11] }),
-      ...(side === 1 ? [wood(cyl(0.016, 0.018, 0.13, 6), { at: [0, -0.61, 0.11] })] : []),
+      ...(side === 1 ? [wood(cyl(0.02, 0.026, 0.07, 6), { at: [0, -0.59, 0.115] })] : []),
     ]);
 
   const thigh = mergeParts([paint(lathe(THIGH, s.limb), trousers), ring(0.089, { at: [0, -0.02, 0] })]);
@@ -263,19 +290,22 @@ export function buildPuppetGeometry(style: PuppetStyle, level: PuppetLevel): Pup
 export function buildWolfMaskGeometry(level: PuppetLevel) {
   const s = SEGMENTS[level];
   const p = (g: THREE.BufferGeometry, color: string, o?: Placement) => part(g, color, CELL_PAINT, o);
-  const fur = '#3B2A22';
-  const plate: Profile = [[0.235, -0.07], [0.258, -0.02], [0.268, 0.06], [0.262, 0.14], [0.235, 0.215]];
+  const fur = '#4C4A47';
+  const plate: Profile = [[0.205, -0.21], [0.248, -0.14], [0.264, -0.06], [0.262, 0.05], [0.263, 0.13], [0.236, 0.215]];
+  // grey-stained wood: has to contrast with every skin tone so it never reads as a beard
+  const carved = (g: THREE.BufferGeometry, o?: Placement) => part(g, '#77736C', CELL_WOOD, o);
   return mergeParts([
-    p(lathe(plate, s.head / 2, -1.2, 2.4), fur),
-    p(cyl(0.062, 0.13, 0.2, 4), fur, { at: [0, -0.055, 0.3], rot: [Math.PI / 2, Math.PI / 4, 0], scale: [1, 0.8, 1] }),
-    p(ball(0.04, s.ball), INK, { at: [0, -0.035, 0.41] }),
-    p(cyl(0.12, 0.12, 0.012, 4), SON, { at: [0, -0.115, 0.3], scale: [0.8, 1, 1] }),
+    carved(lathe(plate, s.head / 2, -1.55, 3.1)),
+    carved(cyl(0.065, 0.14, 0.3, 6), { at: [0, -0.055, 0.34], rot: [Math.PI / 2, 0, 0], scale: [1, 0.8, 1] }),
+    p(ball(0.05, s.ball), INK, { at: [0, -0.035, 0.49] }),
+    p(cyl(0.12, 0.12, 0.012, 4), SON, { at: [0, -0.125, 0.33], scale: [0.8, 1, 1.2] }),
     ...[-1, 1].flatMap((x) => [
-      p(new THREE.ConeGeometry(0.09, 0.24, 4), fur, { at: [x * 0.17, 0.3, 0.1], rot: [0.1, 0, -x * 0.4] }),
-      p(new THREE.ConeGeometry(0.045, 0.14, 4), SON, { at: [x * 0.166, 0.29, 0.14], rot: [0.1, 0, -x * 0.4] }),
-      p(new THREE.ConeGeometry(0.018, 0.07, 4), '#F5EFDC', { at: [x * 0.05, -0.135, 0.36], rot: [Math.PI, 0, 0] }),
-      // ink brow slanting down to the nose: the frown that makes it read as a wolf
-      p(new THREE.BoxGeometry(0.12, 0.03, 0.03), HOE, { at: [x * 0.09, 0.105, 0.258], rot: [0, x * 0.34, x * 0.45] }),
+      p(new THREE.ConeGeometry(0.1, 0.3, 4), fur, { at: [x * 0.19, 0.32, 0.08], rot: [0.1, 0, -x * 0.4] }),
+      p(new THREE.ConeGeometry(0.05, 0.18, 4), SON, { at: [x * 0.186, 0.31, 0.135], rot: [0.1, 0, -x * 0.4] }),
+      p(new THREE.ConeGeometry(0.02, 0.09, 4), '#F5EFDC', { at: [x * 0.055, -0.145, 0.42], rot: [Math.PI, 0, 0] }),
+      // ink eye patch and a slanting brow: the frown that makes it read as a wolf
+      p(new THREE.CylinderGeometry(0.052, 0.052, 0.008, 8), INK, { at: [x * 0.088, 0.045, 0.247], rot: [Math.PI / 2, 0, -x * 0.34], scale: [1.35, 0.75, 1] }),
+      p(new THREE.BoxGeometry(0.14, 0.032, 0.03), HOE, { at: [x * 0.095, 0.115, 0.262], rot: [0, x * 0.34, x * 0.45] }),
     ]),
   ]);
 }

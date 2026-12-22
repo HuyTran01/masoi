@@ -31,6 +31,24 @@ function grain(ctx: CanvasRenderingContext2D, x: number, y: number, alpha: numbe
   }
 }
 
+/** Hairline cracks in old lacquer (same on every client). */
+function craquelure(ctx: CanvasRenderingContext2D, x: number, y: number, alpha: number) {
+  ctx.strokeStyle = `rgba(30, 26, 23, ${alpha})`;
+  ctx.lineWidth = 1.2;
+  for (let i = 1; i <= 34; i++) {
+    let px = x + ((i * 331) % CELL_W);
+    let py = y + ((i * 149) % CELL_H);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let k = 1; k <= 3; k++) {
+      px += ((i * k * 53) % 23) - 11;
+      py += ((i * k * 29) % 19) - 4;
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+}
+
 /** 4x4 atlas painting the shared FACES paths at 1:1 cell pixels; white elsewhere so vertex colours show. */
 export function createFaceAtlas(level: PuppetLevel) {
   const k = level === 'low' ? 0.5 : 1;
@@ -40,14 +58,15 @@ export function createFaceAtlas(level: PuppetLevel) {
     ctx.fillRect(0, 0, 2048, 1024);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    for (let cell = 0; cell <= FACES.length; cell++) {
+    for (let cell = 0; cell <= CELL_PAINT; cell++) {
       const x = (cell % 4) * CELL_W;
       const y = Math.floor(cell / 4) * CELL_H;
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y, CELL_W, CELL_H);
       ctx.clip();
-      grain(ctx, x, y, cell === FACES.length ? 0.22 : 0.07);
+      grain(ctx, x, y, cell === FACES.length ? 0.22 : cell === CELL_PAINT ? 0.2 : 0.09);
+      craquelure(ctx, x, y, cell === CELL_PAINT ? 0.32 : 0.14);
       if (cell < FACES.length) {
         ctx.translate(x + CELL_W / 2, y);
         if (level === 'low') {
