@@ -56,12 +56,12 @@ test('common mode by player count and screen', () => {
   assert.equal(commonPlateMode(15, 1280, 800), 'pill');
 });
 
-test('a plate that would cover a neighbour moves under its own stool, without a leader line', () => {
+test('a plate that would cover a neighbour moves onto its own torso, without a leader line', () => {
   const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
   const item = { ...a, x: 400, y: 300, footY: 420 };
   const neighbour = { id: 'other', x: 340, y: 260, w: 120, h: 45 };
   const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], new Map(), [neighbour]).placed;
-  assert.equal(p.y, 420);
+  assert.equal(p.y + p.h, 372);
   assert.equal(p.leader, false);
 });
 
@@ -71,4 +71,15 @@ test('a plate stays on its own head rather than float up to dodge a neighbour bo
   const neighbour = { id: 'other', x: 340, y: 280, w: 40, h: 45 };
   const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], new Map(), [neighbour]).placed;
   assert.deepEqual([p.x + p.w / 2, p.y + p.h], [400, 300]);
+});
+
+test('a plate that only fits as a pill is never re-inflated by hysteresis', () => {
+  const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
+  const item = { ...a, x: 30, y: 500, w: 90, h: 24 }; // wider than the 60px viewport
+  let memory = new Map();
+  for (let pass = 0; pass < 4; pass++) {
+    const res = layoutNameplates([item], { w: 60, h: 844 }, [], memory);
+    memory = res.memory;
+    for (const p of res.placed) assert.ok(p.x >= 0, `pass ${pass}: ${p.mode} at ${p.x}`);
+  }
 });

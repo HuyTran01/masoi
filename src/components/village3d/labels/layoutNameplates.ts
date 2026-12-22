@@ -78,7 +78,7 @@ export function layoutNameplates(
 
   for (const item of order) {
     const under = FOCUS_OFFSETS.length;
-    const onBack = under + 1; // own puppet only, seen from behind: covering your own back hides nobody
+    const onBack = under + 1; // on its own torso: covers no face and cannot be read as anyone else's
     const delta = (offset: number, h: number): readonly [number, number] =>
       offset === under ? [0, (item.footY ?? item.y) - item.y + h]
       : offset === onBack ? [0, ((item.footY ?? item.y) - item.y) * 0.6]
@@ -115,16 +115,17 @@ export function layoutNameplates(
     }
     // Your own plate rests on your own back; others sit above the head, under the stool, or nudged.
     const near = item.me ? [0, 1] : [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
-    const tries = item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], under, ...near.slice(1)];
+    const tries =
+      item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], onBack, under, ...near.slice(1)];
     const offset = (k: number) => tries[k];
     const fit = (w: number, h: number, test = free) => {
       const k = tries.findIndex((_, j) => test(box(offset(j), w, h)));
       return k < 0 ? -1 : offset(k);
     };
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
-    // Only the two places touching your own puppet (head, stool) are worth dodging a neighbour's body for;
+    // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
     // a plate nudged further away reads as someone else's.
-    let full = tries.find((k) => (k === 0 || k === under) && offBodies(box(k, item.w, item.h))) ?? -1;
+    let full = tries.find((k) => (k === 0 || k === onBack || k === under) && offBodies(box(k, item.w, item.h))) ?? -1;
     if (full < 0) full = fit(item.w, item.h);
     // A focused plate may sit over a face or panel rather than over another plate.
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
@@ -142,7 +143,10 @@ export function layoutNameplates(
       continue;
     }
     const small = fit(PILL.w, PILL.h);
-    if (small >= 0) take(small, 'pill', PILL.w, PILL.h);
+    if (small >= 0) {
+      take(small, 'pill', PILL.w, PILL.h);
+      memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
+    }
   }
   return { placed, memory };
 }
