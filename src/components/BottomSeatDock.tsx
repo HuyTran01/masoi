@@ -62,6 +62,8 @@ export interface BottomSeatDockProps {
   toggleDrawerPanel: (drawer: DrawerTool) => void;
   toggleNotebookPanel: () => void;
   toggleToolPopoverPanel: (popover: 'props' | 'voice') => void;
+  /** Solo: the vote is locked in, seats no longer take it back. */
+  voteLocked: boolean;
   votes: VoteRecord[];
   votesMap: Record<string, number>;
   /** Wolves only: packmates' picks this night. */
@@ -77,7 +79,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
     secondWolfTargetId, selectedTargetId, setActivePropTool, setActiveToolPopover, showOnboardingTour, suspectTags, t,
-    toggleDrawerPanel, toggleNotebookPanel, toggleToolPopoverPanel, votes, votesMap, wolfPackPicks,
+    toggleDrawerPanel, toggleNotebookPanel, toggleToolPopoverPanel, voteLocked, votes, votesMap, wolfPackPicks,
   } = props;
   const h = HUD[lang];
   const { w, h: vh, kind } = useHud();
@@ -159,7 +161,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       Boolean(reason) ||
       (throwing && !me.isAlive) ||
       (night && (!me.isAlive || nightLocked)) ||
-      (voting && !throwing && (!me.isAlive || !p.isAlive || isMe)) ||
+      (voting && !throwing && (!me.isAlive || !p.isAlive || isMe || voteLocked)) ||
       (!night && !p.isAlive);
 
     const name = isMe ? h.you : p.name.trim();
