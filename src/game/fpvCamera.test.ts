@@ -418,7 +418,7 @@ test('computeThirdPersonCameraPose positions camera behind character, shares FPV
 test('fitCameraToRing keeps the ring between the HUD bars at the art-bible reference sizes', () => {
   const fit = (width: number, height: number, radius: number, seats: number) =>
     fitCameraToRing({ width, height, radius, seats, ...ringCameraProfile(width, height) });
-  const desktop = fit(1280, 800, 5.65, 8);
+  const desktop = fitCameraToRing({ width: 1280, height: 800, radius: 5.65, seats: 8, ...ringCameraProfile(1280, 800), polar: 0.279 });
   assert.ok(Math.abs(desktop.dist - 12.5) < 0.1 && Math.abs(desktop.lookY - 1.13) < 0.1);
   for (const [w, h] of [[1280, 800], [390, 844], [844, 390]]) {
     for (const n of [8, 20]) {

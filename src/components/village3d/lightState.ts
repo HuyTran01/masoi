@@ -52,7 +52,7 @@ const MOON_LIGHT_POS: Vec3 = [5.5, 24.6, -31];
 const night: Row = {
   sky: [0x0c1430, 0x182450, 0x2c3a66], hemi: [0x5b74b0, 0x1e2233, 0.62],
   sun: [0xa9bfe8, 1.15, MOON_LIGHT_POS], rim: [0x7e9ad0, 0.35, [-15, 13, 18]],
-  fire: [22, 34], fog: 0.0085, exposure: 1.08, env: 0.35, moon: 1, stars: 1,
+  fire: [22, 34], fog: 0.0085, exposure: 1.35, env: 0.35, moon: 1, stars: 1,
 };
 
 const ROWS: Record<LightName, Row> = {
@@ -66,12 +66,12 @@ const ROWS: Record<LightName, Row> = {
   day: {
     sky: [0x2f78c4, 0x7db8e0, 0xf6ebcf], hemi: [0xdcebfa, 0xa58a62, 1.55],
     sun: [0xfff3d6, 3.3, [-16, 26, 14]], rim: [0xfff0d0, 0.45, [15, 13, -18]],
-    fire: [8, 22], fog: 0.0022, exposure: 1.0, env: 0.45, moon: 0, stars: 0,
+    fire: [8, 22], fog: 0.0022, exposure: 1.1, env: 0.45, moon: 0, stars: 0,
   },
   voting: {
     sky: [0x1a0710, 0x3d1018, 0x7a2a22], hemi: [0xa8524a, 0x24110f, 0.7],
     sun: [0xe0674a, 1.25, MOON_LIGHT_POS], rim: [0xff8a5c, 0.45, [-15, 13, 18]],
-    fire: [24, 34], fog: 0.009, exposure: 1.05, env: 0.4, moon: 1, stars: 0.4,
+    fire: [24, 34], fog: 0.009, exposure: 1.3, env: 0.4, moon: 1, stars: 0.4,
   },
   over: {
     sky: [0x243056, 0x6e5570, 0xd99a66], hemi: [0xc9a28c, 0x4a372a, 1.1],

@@ -233,7 +233,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     if (prevTitleScreen && !isTitleScreen) {
       stateRef.current.hasUserDraggedTitle = false;
       stateRef.current.azimuthAngle = 0;
-      stateRef.current.polarAngle = 0.279;
+      stateRef.current.polarAngle = 0.36;
       stateRef.current.cameraDist = 1;
       stateRef.current.refitCamera = true;
     }
@@ -254,7 +254,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
         stateRef.current.cameraDist = 1;
         stateRef.current.refitCamera = true;
       } else if (cameraPreset === 'campfire' || cameraPreset === 'orbit') {
-        stateRef.current.polarAngle = 0.279;
+        stateRef.current.polarAngle = 0.36;
         stateRef.current.cameraDist = 1;
         stateRef.current.refitCamera = true;
       }

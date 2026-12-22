@@ -30,15 +30,17 @@ const discTexture = (size: number) =>
       [190, 170, 110, 80, 0.16], [300, 150, 62, 48, 0.12], [330, 270, 92, 70, 0.18], [200, 320, 66, 52, 0.14],
       [140, 250, 48, 62, 0.1], [285, 365, 56, 40, 0.13], [370, 190, 40, 46, 0.11],
     ];
+    g.filter = 'blur(14px)'; // soft-edged "seas", not stickers
     for (const [x, y, rx, ry, a] of seas) {
       g.fillStyle = `rgba(92,52,36,${a})`;
       g.beginPath();
       g.ellipse(x, y, rx, ry, (x + y) % 3, 0, Math.PI * 2);
       g.fill();
     }
+    g.filter = 'none';
     g.fillStyle = 'rgba(120,86,60,0.12)';
     for (let i = 0; i < 900; i++) g.fillRect((i * 197.3) % 512, (i * 331.7) % 512, 1 + (i % 2), 1 + (i % 2));
-    g.strokeStyle = 'rgba(30,26,23,0.35)';
+    g.strokeStyle = 'rgba(30,26,23,0.18)';
     g.lineWidth = 6;
     g.beginPath();
     g.arc(256, 256, 252, 0, Math.PI * 2);
@@ -75,7 +77,8 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
   let wasNight = false;
   let rise = 1;
 
-  const update = (camera: THREE.Camera, light: LightState, dt: number, biome: string, reducedMotion: boolean) => {
+  /** `behind`: title-screen override that hangs the moon right behind that point (the roof wolf). */
+  const update = (camera: THREE.Camera, light: LightState, dt: number, biome: string, reducedMotion: boolean, behind: THREE.Vector3 | null = null) => {
     const isNight = light.name === 'night';
     if (isNight && !wasNight && !reducedMotion) rise = 0;
     if (light.name !== 'blind') wasNight = isNight;
@@ -83,6 +86,7 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     const e = rise * rise * (3 - 2 * rise);
     const cave = biome === 'son_doong';
     moonDirection(cave ? 0 : MOON_AZIMUTH, cave ? 34 * DEG : (1 + 5 * e) * DEG, dir);
+    if (behind) dir.subVectors(behind, camera.position).normalize();
     const visible = light.moon > 0.01;
     disc.visible = halo.visible = visible;
     if (!visible) return;
@@ -90,7 +94,7 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     halo.position.copy(disc.position);
     disc.quaternion.copy(camera.quaternion);
     halo.quaternion.copy(camera.quaternion);
-    disc.scale.setScalar(cave ? 1.27 : 1);
+    disc.scale.setScalar(behind ? 1.35 : cave ? 1.27 : 1);
     halo.scale.copy(disc.scale);
     const dm = disc.material as THREE.MeshBasicMaterial;
     const hm = halo.material as THREE.MeshBasicMaterial;

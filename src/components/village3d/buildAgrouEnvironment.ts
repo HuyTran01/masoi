@@ -23,6 +23,7 @@ import {
   createYinYangRoofTexture,
 } from './stylizedAssets';
 import { resolveLightState, type LightState } from './lightState';
+import { buildSanDinhMap } from './buildSanDinhMap';
 import { createRealisticFoliageLibrary } from './buildRealisticFoliage';
 import { buildScenicBackdrops } from './buildScenicBackdrop';
 import { buildCauVangMap } from './buildCauVangMap';
@@ -34,6 +35,7 @@ import {
   buildCauVangObstacles,
   buildHaLongObstacles,
   buildHoiAnObstacles,
+  buildSanDinhObstacles,
   buildSonDoongObstacles,
   getSonDoongStreamZ,
   isVietnameseMapBiome,
@@ -2379,7 +2381,12 @@ export function buildAgrouEnvironment(
   type VietnamBiomeKey = 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an';
   type VietnamMapHandle = ReturnType<typeof buildCauVangMap>;
   const vietnamMaps: Partial<Record<VietnamBiomeKey, VietnamMapHandle>> = {};
+  let sanDinh: ReturnType<typeof buildSanDinhMap> | null = null;
   const ensureVietnamMap = (biomeKey: AgrouMapBiome): VietnamMapHandle | null => {
+    if (biomeKey === 'san_dinh' && !sanDinh) {
+      sanDinh = buildSanDinhMap(vietnamShared);
+      scene.add(sanDinh.group);
+    }
     if (
       biomeKey !== 'cau_vang' &&
       biomeKey !== 'ha_long' &&
@@ -2419,6 +2426,7 @@ export function buildAgrouEnvironment(
   const haLongObstacles = buildHaLongObstacles();
   const sonDoongObstacles = buildSonDoongObstacles();
   const hoiAnObstacles = buildHoiAnObstacles();
+  const sanDinhObstacles = buildSanDinhObstacles();
 
   // =========================================================================
   // 7. AMBIENT PARTICLES (Fireflies in Meadow, Embers in Redwood, Snow in Frostpeak, & Vietnamese Map Motes!)
@@ -2588,6 +2596,18 @@ export function buildAgrouEnvironment(
       leafInst.visible = biomeKey === 'forest' || biomeKey === 'autumn';
     }
 
+    // Sân Đình builds its own ground, hills and scenery.
+    const onSanDinh = biomeKey === 'san_dinh';
+    terrainMesh.visible = !onSanDinh;
+    if (onSanDinh) {
+      scenicBackdrops.group.visible = false;
+      pebbleInst.visible = false;
+    }
+    if (sanDinh) {
+      sanDinh.group.visible = onSanDinh && !isNightBlindfolded;
+      if (sanDinh.group.visible) sanDinh.update({ elapsed, light, isTitleScreen });
+    }
+
     // Update active Vietnamese landmark map animations (clouds, cable cars, boats, sunbeam, lanterns)
     if (vietnamMaps.cau_vang?.group.visible) vietnamMaps.cau_vang.update({ isDay, elapsed, simDt });
     else if (vietnamMaps.ha_long?.group.visible) vietnamMaps.ha_long.update({ isDay, elapsed, simDt });
@@ -2680,7 +2700,7 @@ export function buildAgrouEnvironment(
         sp.z + windZ * rise * 0.22 + Math.cos(elapsed * 1.5 + sp.phase) * 0.14
       );
       sprite.scale.set(sz, sz, 1);
-      smokeSpriteMats[i].opacity = fadeIn * fadeOut * (isDay ? 0.34 : 0.24);
+      smokeSpriteMats[i].opacity = fadeIn * fadeOut * (isDay ? 0.24 : 0.12);
     }
 
     // Tiny glowing rising campfire ember sparks
@@ -2721,7 +2741,7 @@ export function buildAgrouEnvironment(
     // - Frostpeak ('frostpeak'): Soft falling alpine snow slanted by coherent wind
     // - Redwood ('forest'): Warm glowing embers + forest firefly motes
     const isSnow = biomeKey === 'frostpeak';
-    const isMeadowLike = biomeKey === 'autumn' || biomeKey === 'hoi_an' || biomeKey === 'ha_long';
+    const isMeadowLike = biomeKey === 'san_dinh' || biomeKey === 'autumn' || biomeKey === 'hoi_an' || biomeKey === 'ha_long';
     const isCaveMist = biomeKey === 'son_doong';
     const isCloudMist = biomeKey === 'cau_vang';
     for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -2814,6 +2834,8 @@ export function buildAgrouEnvironment(
 
   const getObstacles = (biome: AgrouMapBiome): readonly EnvObstacle[] => {
     switch (biome) {
+      case 'san_dinh':
+        return sanDinhObstacles;
       case 'autumn':
         return meadowObstacles;
       case 'frostpeak':

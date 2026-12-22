@@ -1,7 +1,7 @@
 /** Caches `fitCameraToRing` for the current screen, seat count, map and preset. */
 import { fitCameraToRing, ringCameraProfile, type CameraViewPreset, type RingFraming, type ScreenSafeArea } from '../../../game/fpvCamera';
 
-const TITLE_POLAR = (14 * Math.PI) / 180;
+const TITLE_POLAR = (18 * Math.PI) / 180;
 const DRAMATIC_POLAR = (11 * Math.PI) / 180;
 const OVERHEAD_POLAR = 1.12;
 
@@ -42,9 +42,11 @@ export function createRingFramer() {
       extra = readExtraInsets();
     }
     const profile = ringCameraProfile(p.width, p.height);
+    // The title menu panel covers the bottom third (half on short landscape phones).
+    const panel = kind !== 'title' ? 0 : p.height < 560 ? 0.5 * p.height : 0.33 * p.height;
     const safe = {
       top: profile.safe.top + extra.top,
-      bottom: profile.safe.bottom + extra.bottom,
+      bottom: Math.max(profile.safe.bottom, panel) + extra.bottom,
       left: profile.safe.left + extra.left,
       right: profile.safe.right + extra.right,
     };
@@ -56,7 +58,7 @@ export function createRingFramer() {
       safe,
       fov: kind === 'dramatic' ? 42 : profile.fov,
       polar: kind === 'title' ? TITLE_POLAR : kind === 'dramatic' ? DRAMATIC_POLAR : kind === 'overhead' ? OVERHEAD_POLAR : profile.polar,
-      topLimit: kind === 'overhead' ? safe.top : profile.topLimit,
+      topLimit: kind === 'overhead' ? safe.top : kind === 'title' ? 0.43 * p.height : profile.topLimit,
       maxDist: p.biome === 'son_doong' ? 31 : 48,
     });
     framing = kind === 'dramatic' ? { ...fit, dist: fit.dist * 0.85 } : kind === 'title' ? { ...fit, dist: fit.dist * 1.05 } : fit;

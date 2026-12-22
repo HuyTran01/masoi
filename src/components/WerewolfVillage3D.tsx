@@ -15,6 +15,7 @@ import { useSceneState } from './village3d/scene/useSceneState';
 import { createSceneLights, createSceneRenderer, updateSkyAndLights } from './village3d/scene/renderer';
 import { createLightBlender, resolveLightState } from './village3d/lightState';
 import { createMoon } from './village3d/moon';
+import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
 import { createRingFramer } from './village3d/camera/framing';
 import { createFpvRig } from './village3d/camera/fpvRig';
@@ -139,6 +140,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const rig: SeatRig = { seats, remoteSmoothers, poseSeen };
 
     const moon = createMoon(scene, isLowQuality);
+    const titleMoonAnchor = dinhEaveTip().add(new THREE.Vector3(0, 2.1, 0));
     const blendLight = createLightBlender();
     let envBiome: AgrouMapBiome | null = null;
     let envRefl: ReturnType<typeof createEnvReflections> | null = null;
@@ -439,7 +441,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       deathVfx.update(frame, rig);
       const fpvHeadRoll = cameraRig.update(frame, rig);
       cameraRig.apply(frame, fpvHeadRoll);
-      moon.update(camera, light, dt, activeBiomeKey, reducedMotion);
+      moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
 
       renderer.render(scene, camera);
 
@@ -522,8 +524,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
           // Night: deeper 4-corner vignette (pure CSS, no GPU cost); day keeps the light edge.
           background:
             phase === 'night' && !isTitleScreen
-              ? 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 42%, rgba(6,5,12,0.62) 100%)'
-              : 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.44) 100%)',
+              ? 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 42%, rgba(6,5,12,0.45) 100%)'
+              : 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.28) 100%)',
         }}
       />
 

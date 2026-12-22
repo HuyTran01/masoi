@@ -81,9 +81,9 @@ export interface RingFraming {
 export function ringCameraProfile(width: number, height: number) {
   const aspect = width / Math.max(1, height);
   if (aspect >= 1.2 && height < 560)
-    return { fov: 42, polar: 0.279, safe: { top: 48, bottom: 72, left: 60, right: 60 }, topLimit: 0.287 * height };
+    return { fov: 42, polar: 0.34, safe: { top: 48, bottom: 72, left: 60, right: 60 }, topLimit: 0.287 * height };
   if (aspect >= 1.2)
-    return { fov: 46, polar: 0.279, safe: { top: 76, bottom: 104, left: 24, right: 24 }, topLimit: 0.3625 * height };
+    return { fov: 46, polar: 0.36, safe: { top: 76, bottom: 104, left: 24, right: 24 }, topLimit: 0.3625 * height };
   if (aspect < 0.75)
     return { fov: 54, polar: 0.419, safe: { top: 112, bottom: 168, left: 6, right: 6 }, topLimit: 0.355 * height };
   return { fov: 50, polar: 0.349, safe: { top: 84, bottom: 120, left: 16, right: 16 }, topLimit: 0.36 * height };

@@ -69,7 +69,7 @@ interface MountainRingSpec {
  * Builds a dramatic 360-degree Ridged-Multifractal Mountain Massif ring with slope & altitude
  * vertex coloring (forested slopes -> rocky granite cliff faces -> sunlit/snowy sharp peaks).
  */
-function createRidgedMountainRingGeometry(spec: MountainRingSpec): THREE.BufferGeometry {
+export function createRidgedMountainRingGeometry(spec: MountainRingSpec): THREE.BufferGeometry {
   const {
     innerRadius,
     outerRadius,
