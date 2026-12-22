@@ -3684,7 +3684,11 @@ export default function App() {
           wins: (currentUser.wins || 0) + (didUserWin ? 1 : 0),
         };
         setCurrentUser(updatedUser);
-        localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+        try {
+          localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
+        } catch {
+          // storage full or blocked: the result screen must still open
+        }
       }
 
       // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
@@ -5953,7 +5957,11 @@ export default function App() {
           return;
         }
         if (showOnboardingTour) {
-          localStorage.setItem('werewolf_3d_tour_done', '1');
+          try {
+            localStorage.setItem('werewolf_3d_tour_done', '1');
+          } catch {
+            // storage blocked: still close the tour
+          }
           setShowOnboardingTour(false);
         } else if (showAvatarLocker) {
           setShowAvatarLocker(false);
@@ -7732,7 +7740,11 @@ export default function App() {
         isOpen={showOnboardingTour}
         lang={lang}
         onComplete={() => {
-          localStorage.setItem('werewolf_3d_tour_done', '1');
+          try {
+            localStorage.setItem('werewolf_3d_tour_done', '1');
+          } catch {
+            // storage blocked: still close the tour
+          }
           setShowOnboardingTour(false);
         }}
       />
@@ -7841,7 +7853,11 @@ export default function App() {
               wins: profile.wins ?? currentUser.wins ?? 0,
             };
             setCurrentUser(nextUser);
-            localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+            try {
+              localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+            } catch {
+              // storage full or blocked: keep the profile in memory
+            }
             // Immediately sync updated profile id, name & avatar into 3D village players
             setPlayers((prev) =>
               prev.map((p) =>
