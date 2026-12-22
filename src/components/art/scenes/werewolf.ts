@@ -5,8 +5,8 @@ import {
   arm, card, circle, comb, fill, hatch, ink, knife, line, part, rays, rimHold, shape,
 } from '../kit.ts';
 
-const ROBE = '#2c3a70';
-const FOLD = '#8b9ad6';
+const ROBE = '#4c66b4';
+const FOLD = '#c2cdf4';
 
 export const werewolf = () => {
   const moon = '#f0b04e';

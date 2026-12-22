@@ -11,21 +11,24 @@ export const traitor = () => {
 
   // four-leaf folding screen, two beast eyes in the gap
   const back =
-    [92, 160, 228].map((x, i) => part(`M${x} ${i % 2 ? 44 : 58}L${x + 60} ${i % 2 ? 58 : 44}V370H${x}Z`, '#8e4a34')).join('') +
-    line('M104 76V350M140 68V350M172 68V350M208 76V350M240 76V350M276 68V350', CUT, '#c98a62') +
+    [92, 160, 228].map((x, i) => part(`M${x} ${i % 2 ? 44 : 58}L${x + 60} ${i % 2 ? 58 : 44}V370H${x}Z`, '#c07c52')).join('') +
+    line('M104 76V350M140 68V350M172 68V350M208 76V350M240 76V350M276 68V350', CUT, '#f0c08e') +
+    part('M14 172L92 160V370H14Z', '#c07c52') +
     ink(knife([28, 102], [40, 90], [54, 100], 5) + knife([66, 100], [78, 90], [92, 102], 5), HOE) +
     circle(41, 97, 2.5, INK) +
     circle(79, 97, 2.5, INK);
 
   // back arm with the dagger, painted first so the body hides its shoulder
-  const hand = fist(58, 258, 6);
-  const rear = arm([124, 214], [30, 214], hand.wrist, { col: robe, carve: carved, w: [18, 15, 13] });
+  const hand = fist(82, 280, 6, { rot: 35 });
+  const rear = arm([128, 208], [28, 228], hand.wrist, { col: robe, carve: carved, w: [18, 15, 13] });
   const dagger =
-    band('M58 236V282', '#8a4428', 11) +
-    circle(58, 233, 7, HOE, DET) +
-    part('M38 282Q58 274 78 282L76 290H40Z', HOE) +
-    part('M46 290H70Q72 330 52 360Q44 330 46 290Z', '#dfe3dc', OUT) +
-    line('M58 294Q60 322 53 346', CUT);
+    '<g transform="translate(82 280) rotate(35)">' +
+    band('M0-20V22', '#8a4428', 11) +
+    circle(0, -24, 7, HOE, DET) +
+    part('M-20 22Q0 14 20 22L18 30H-18Z', HOE) +
+    part('M-12 30H12Q14 62-6 84Q-14 62-12 30Z', '#dfe3dc', OUT) +
+    line('M0 34Q2 56-4 72', CUT) +
+    '</g>';
 
   // bowing body: back humped, head pushed forward
   const body =
@@ -44,8 +47,8 @@ export const traitor = () => {
     ink(knife([134, 166], [148, 178], [166, 168], 3), INK) +
     part('M150 172q3 10 10 8q5-3 3-10z', SON, CUT);
 
-  const hold = fist(222, 252, 5, { flip: -1 });
-  const front = arm([186, 232], [236, 330], hold.wrist, { col: robe, carve: carved });
+  const hold = fist(222, 256, 5, { flip: -1, rot: 30 });
+  const front = arm([190, 228], [268, 316], hold.wrist, { col: robe, carve: carved });
 
   const M = 'M168 170C168 138 190 120 218 120C246 120 268 138 268 170C268 204 246 228 218 228C190 228 168 204 168 170Z';
   const mask =
