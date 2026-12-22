@@ -198,6 +198,9 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   const confirmed = isOnlineWaitingConfirm;
   const acted = Boolean(witchHealTargetId || witchPoisonTargetId);
   const frenzy = key === 'werewolf' && wolfPupFrenzy;
+  const healSpent = Boolean(me.hasUsedHeal) || Boolean(me.hasUsedPower);
+  const poisonSpent = Boolean(me.hasUsedPoison) || Boolean(me.hasUsedPower);
+  const dry = isWitch && healSpent && poisonSpent;
 
   const board = confirmed
     ? h.nightDone
@@ -208,7 +211,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
     : key === 'cupid'
     ? pair < 2 ? h.pickTwoBind(pair) : h.picked
     : isWitch
-    ? acted ? h.picked : h.pickPotion
+    ? dry ? (me.hasUsedPower ? h.sealed : h.outOfPotions) : acted ? h.picked : h.pickPotion
     : frenzy && !secondWolfTargetId
     ? h.pickTwoBite(selectedTargetId ? 1 : 0)
     : selectedTargetId
@@ -226,6 +229,8 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   } else if (key === 'cupid') {
     if (pair === 2) primary = confirm(h.bind(nameOf(lovers[0]), nameOf(lovers[1])));
     else locked = h.chooseTwo(pair);
+  } else if (dry) {
+    primary = confirm(h.sleepOn);
   } else if (isWitch) {
     if (witchHealTargetId && witchPoisonTargetId) primary = confirm(h.healPoison(nameOf(witchHealTargetId), nameOf(witchPoisonTargetId)));
     else if (witchHealTargetId) primary = confirm(h.heal(nameOf(witchHealTargetId)));
@@ -247,8 +252,6 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   const isWolfResult = Boolean(seerInspectResult?.includes('🐺'));
 
   const dying = dyingWolfVictimIds.map((id) => players.find((p) => p.id === id)).filter((p): p is Player => Boolean(p));
-  const healSpent = Boolean(me.hasUsedHeal) || Boolean(me.hasUsedPower);
-  const poisonSpent = Boolean(me.hasUsedPoison) || Boolean(me.hasUsedPower);
   const bottle = (spent: boolean) => (
     <span className="relative shrink-0" aria-hidden>
       <FlaskConical className="w-6 h-6" strokeWidth={2.5} fill={spent ? 'none' : 'currentColor'} fillOpacity={0.35} />

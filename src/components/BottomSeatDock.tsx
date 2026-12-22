@@ -154,7 +154,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       else if (stepKey === 'werewolf' && packmate) reason = h.rPack;
       else if (isMe && stepKey && ['werewolf', 'seer', 'hunter', 'witch', 'doppelganger'].includes(stepKey)) reason = h.rSelf;
       else if (stepKey === 'bodyguard' && p.protectedLastNight) reason = h.rLastNight;
-      else if (stepKey === 'witch' && me.hasUsedPoison) reason = h.rUsed;
     } else if (throwing) {
       reason = !p.isAlive ? h.rDead : isMe ? h.rSelf : undefined;
     } else if (night && !p.isAlive && me.isAlive) {
@@ -164,6 +163,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const disabled =
       offline ||
       Boolean(reason) ||
+      // No poison left: seats cannot be tapped, and no label that would read as being about that player.
+      (myNightPick && stepKey === 'witch' && Boolean(me.hasUsedPoison)) ||
       (throwing && !me.isAlive) ||
       (night && (!me.isAlive || nightLocked)) ||
       (voting && !throwing && (!me.isAlive || !p.isAlive || isMe || voteLocked)) ||
