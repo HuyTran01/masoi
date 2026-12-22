@@ -219,6 +219,9 @@ interface SavedAIMatchSnapshot {
   /** The vote is decided and its board is up: a reload shows the board again, never the vote. */
   pendingNight?: { nextPlayers: Player[]; nextRound: number; nextFrenzy: boolean };
   verdict?: GMAnnouncementData;
+  /** The match is decided and its last board is up: a reload records it and opens the result. */
+  finished?: { winner: string; reason: string; players: Player[]; round: number };
+  roomId?: string;
 }
 
 function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
@@ -5540,17 +5543,16 @@ export default function App() {
   // Persist active AI Practice match snapshot to sessionStorage so F5 reload can offer instant resume (BUG-09)
   const lastSnapshotPhaseKeyRef = useRef('');
   useEffect(() => {
+    // Recorded: drop the snapshot. This effect runs in the same commit as finishGame and may have just rewritten it.
+    if (gameMode === 'ai_practice' && phase === 'game_over') return clearSavedAIMatchSnapshot();
     if (
       shellState !== 'playing' ||
       gameMode !== 'ai_practice' ||
-      phase === 'game_over' ||
       phase === 'lobby' ||
       showOnboardingTour
     ) {
       return;
     }
-    // The match is already decided: nothing to resume after a reload.
-    if (pendingSoloFinish) return clearSavedAIMatchSnapshot();
     const save = () => {
     try {
       const snap: SavedAIMatchSnapshot = {
@@ -5589,6 +5591,8 @@ export default function App() {
         eventBanner,
         pendingNight: pendingNightTransition ?? undefined,
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
+        finished: pendingSoloFinish ?? undefined,
+        roomId,
       };
       sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify(snap));
     } catch {
@@ -5596,7 +5600,7 @@ export default function App() {
     }
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
-    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
+    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -5727,7 +5731,11 @@ export default function App() {
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
     setShellState('playing');
-    if (savedMatchSnapshot.pendingNight) {
+    if (savedMatchSnapshot.finished) {
+      // Straight to the result: finishGame records it once and drops the snapshot.
+      if (savedMatchSnapshot.roomId) setRoomId(savedMatchSnapshot.roomId);
+      setPendingSoloFinish(savedMatchSnapshot.finished);
+    } else if (savedMatchSnapshot.pendingNight) {
       // Decided already: put the board back up; "continue" starts the night as it would have.
       isResolvingVoteRef.current = true;
       setPendingNightTransition(savedMatchSnapshot.pendingNight);
@@ -5751,6 +5759,11 @@ export default function App() {
       );
     }
   }, [savedMatchSnapshot, preferredStoryline, currentUser.id, scheduleBotDayVotes, scheduleBotBeats, lang]);
+
+  // A decided match has nothing to offer on the title screen: open its result at once.
+  useEffect(() => {
+    if (savedMatchSnapshot?.finished) handleResumeSavedMatch();
+  }, []);
 
   const handleDismissSavedMatch = useCallback(() => {
     clearSavedAIMatchSnapshot();

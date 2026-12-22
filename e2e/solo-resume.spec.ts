@@ -20,13 +20,13 @@ const saved = (page: Page) =>
   } | null);
 const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
 
-async function startSolo(page: Page) {
+async function startSolo(page: Page, role = 'werewolf', size = 8) {
   // A wolf survives night 1 (the pack does not bite itself), so the human can always vote on day 1.
-  await page.addInitScript(() => {
-    localStorage.setItem('werewolf_pref_role', 'werewolf');
-    localStorage.setItem('werewolf_pref_village_size', '8');
+  await page.addInitScript(([role, size]) => {
+    localStorage.setItem('werewolf_pref_role', role);
+    localStorage.setItem('werewolf_pref_village_size', size);
     localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
-  });
+  }, [role, String(size)]);
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').click();
@@ -127,4 +127,38 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await page.reload();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
+});
+
+test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
+  await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
+  const over = async () =>
+    (await seen(page, 'gm-announcement-continue-btn')) && ((await page.getByTestId('gm-announcement-continue-btn').textContent())?.includes('Xem kết quả') ?? false);
+  await expect
+    .poll(async () => {
+      for (const id of [...CLICK_THROUGH, 'gm-announcement-continue-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
+        if (await over()) return true;
+        const b = page.getByTestId(id).first();
+        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      if ((await seen(page, 'active-day-voting-console')) && (await print(page).isVisible()) && (await print(page).getAttribute('aria-pressed')) !== 'true') {
+        await print(page).click({ timeout: 800 }).catch(() => {});
+      }
+      return over();
+    }, { timeout: 150_000, intervals: [500] })
+    .toBe(true);
+
+  const record = () => page.evaluate(() => ({
+    // Ids of played matches are timestamps; the list also ships two sample entries.
+    matches: (JSON.parse(localStorage.getItem('werewolf_history') || '[]') as { id: string }[]).filter((r) => /^match_\d{10,}$/.test(r.id)).length,
+    played: (JSON.parse(localStorage.getItem('werewolf_user') || '{}') as { matchesPlayed?: number }).matchesPlayed ?? 0,
+  }));
+  const before = await record();
+  await page.reload();
+  await expect(page.getByTestId('gameover-personal-result')).toBeVisible({ timeout: 15_000 });
+  const after = { matches: before.matches + 1, played: before.played + 1 };
+  expect(await record()).toEqual(after);
+  await page.reload();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
+  expect(await record()).toEqual(after);
 });
