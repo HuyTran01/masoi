@@ -283,6 +283,8 @@ export async function createRealtimeAppServer(
       }
     });
     ws.on('close', handlers.onClose);
+    // Oversized / invalid-UTF8 frames emit 'error'; unhandled it would kill the process ('close' still follows).
+    ws.on('error', (err) => console.warn('ws error', err.message));
   });
 
   // Authoritative server tick for ALL active Online 3D rooms, matches, & host disconnect grace transfers

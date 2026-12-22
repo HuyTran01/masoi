@@ -921,6 +921,7 @@ export class RealtimeRoomManager {
     const wasHost = room.hostId === userId;
 
     room.participants = room.participants.filter((p) => p.id !== userId);
+    if (room.status === 'waiting') delete room.votes[userId];
     this.playerSecrets.get(code)?.delete(userId);
     this.playerPoses.get(code)?.delete(userId);
     const remainingHumans = room.participants.filter((p) => !p.isBot);
@@ -979,6 +980,7 @@ export class RealtimeRoomManager {
     }
 
     room.participants = room.participants.filter((p) => p.id !== targetId);
+    delete room.votes[targetId];
     this.playerPoses.get(code)?.delete(targetId);
     this.touchRoom(room);
     return { ok: true, room: this.cloneRoom(room), kickedId: targetId };
@@ -1328,6 +1330,7 @@ export class RealtimeRoomManager {
 
         room.participants = room.participants.filter((p) => !staleSet.has(p.id));
         for (const sid of staleIds) {
+          delete room.votes[sid];
           this.playerSecrets.get(code)?.delete(sid);
           this.playerPoses.get(code)?.delete(sid);
         }
@@ -1641,11 +1644,11 @@ export class RealtimeRoomManager {
     if (recentBySender >= PROP_BURST) {
       return { ok: false, error: 'Bạn ném đạo cụ quá nhanh, chờ một chút nhé.' };
     }
-    if (!list.some((p) => p.id === event.id)) {
-      list.push({ ...event });
-      if (list.length > MAX_RECENT_PROPS) {
-        this.recentProps.set(code, list.slice(-MAX_RECENT_PROPS));
-      }
+    // A replayed id would pass the burst count yet still be broadcast.
+    if (list.some((p) => p.id === event.id)) return { ok: false, error: 'Đạo cụ này đã được ném rồi.' };
+    list.push({ ...event });
+    if (list.length > MAX_RECENT_PROPS) {
+      this.recentProps.set(code, list.slice(-MAX_RECENT_PROPS));
     }
     this.touchRoom(room);
     return { ok: true, event };
@@ -1671,7 +1674,7 @@ export class RealtimeRoomManager {
     }
     const list = this.recentEmotes.get(code) ?? [];
     const nowMs = Date.now();
-    if (list.some((e) => e.id === event.id)) return { ok: true, event };
+    if (list.some((e) => e.id === event.id)) return { ok: false, error: 'Biểu cảm này đã được gửi rồi.' };
     const burst = list.filter((e) => e.playerId === event.playerId && nowMs - e.timestamp < PROP_WINDOW_MS).length;
     if (burst >= PROP_BURST) return { ok: false, error: 'Bạn dùng biểu cảm quá nhanh, chờ một chút nhé.' };
     list.push({ ...event, timestamp: nowMs });
@@ -1855,6 +1858,10 @@ export class RealtimeRoomManager {
       return res;
     }
 
+    // Lobby votes ride along in the room state sent to everyone: bounded to one short entry per seat.
+    if (!room.participants.some((p) => p.id === voterId) || targetId.length > 64) {
+      return { ok: false, error: 'Mục tiêu bỏ phiếu không hợp lệ.' };
+    }
     if (!targetId) {
       delete room.votes[voterId];
     } else {

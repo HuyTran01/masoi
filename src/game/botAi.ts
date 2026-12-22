@@ -218,13 +218,13 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   const selfId = String(r.self?.id ?? '');
   const roleId = String(r.self?.roleId ?? '') as RoleId;
-  if (!ids.has(selfId) || !ROLES[roleId]) return null;
+  if (!ids.has(selfId) || !Object.hasOwn(ROLES, roleId)) return null;
   const self = { id: selfId, name: players.find((p) => p.id === selfId)!.name, roleId };
   if (!players.find((p) => p.id === selfId)!.alive) {
     // Only a DEAD bot answering in the Ghost channel may carry a view; it never holds night/vote/pack/seer knowledge.
     if (kind !== 'chat' || r.ghostChannel !== true) return null;
     const roles: Record<string, RoleId> = {};
-    for (const [id, rid] of Object.entries(r.roles && typeof r.roles === 'object' ? r.roles : {})) if (ids.has(id) && ROLES[rid as RoleId]) roles[id] = rid as RoleId;
+    for (const [id, rid] of Object.entries(r.roles && typeof r.roles === 'object' ? r.roles : {})) if (ids.has(id) && Object.hasOwn(ROLES, String(rid))) roles[id] = rid as RoleId;
     const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-6) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200) })).filter((c) => c.text);
     const gv: BotAiView = { kind, lang, round, self, players, chat: [], ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
     if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined })).filter((c: { text: string }) => c.text);

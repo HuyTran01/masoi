@@ -90,7 +90,6 @@ export interface SocialOverviewPayload {
   friends: FriendWithPresence[];
   incomingRequests: FriendRequestRecord[];
   outgoingRequests: FriendRequestRecord[];
-  onlinePlayers?: PresenceRecord[];
   onlineFriendCount: number;
   totalOnlineCount: number;
 }
@@ -689,7 +688,6 @@ export async function getSocialOverview(
     friends,
     incomingRequests: incomingRequests.map(toPublicFriendRequest),
     outgoingRequests: outgoingRequests.map(toPublicFriendRequest),
-    onlinePlayers,
     onlineFriendCount,
     totalOnlineCount: onlinePlayers.length,
   };

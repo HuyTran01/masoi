@@ -86,6 +86,9 @@ interface SocketMeta {
   msgTokens: number;
   msgAt: number;
   msgDropped: number;
+  /** Separate, slower bucket for messages that change room state (each costs a storage write). */
+  actTokens: number;
+  actAt: number;
   poseFlipAt: number;
   poseFlipCount: number;
   lastInviteAt?: number;
@@ -170,6 +173,10 @@ export interface RealtimeCoreHandle {
   ready: Promise<void>;
 }
 
+// Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
+const WS_ACT_BURST = 200;
+const WS_ACT_RATE_PER_SEC = 2;
+const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'presence:identify', 'friend:invite']);
 const VALID_EMOTE_IDS = new Set<RealtimeEmoteId>(['wave', 'accuse', 'clap', 'laugh', 'panic', 'dance']);
 const VALID_PROP_TYPES = new Set<RealtimePropEvent['propType']>(['tomato', 'rose', 'egg', 'water']);
 const VALID_NIGHT_ACTIONS = new Set<OnlineNightActionType>([
@@ -402,11 +409,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         () => true,
         (err) => {
           console.error('snapshot save failed', err);
+          snapshotDirty = snapshotUrgent = true; // the next flush retries
           return true;
         }
       );
     } catch (err) {
       console.error('snapshot save failed', err);
+      snapshotDirty = snapshotUrgent = true;
       return Promise.resolve(true);
     }
   }
@@ -1207,6 +1216,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     adminEnv: opts.ai?.adminEnv,
     hooks: {
       onRoomMutated(code, kind, extra) {
+        applyEloIfNeeded(code); // an HTTP-path ELO call that failed is retried here with backoff
         scheduleSnapshotSave();
         if (kind === 'deleted') {
           broadcastRoomClosed(
@@ -1312,6 +1322,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       msgTokens: WS_MSG_BURST,
       msgAt: Date.now(),
       msgDropped: 0,
+      actTokens: WS_ACT_BURST,
+      actAt: Date.now(),
       poseFlipAt: 0,
       poseFlipCount: 0,
       clientIp,
@@ -1452,6 +1464,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
 
       const type = String(msg.type || '');
+      if (!opts.disableRateLimits && WS_ACT_TYPES.has(type)) {
+        const t = Date.now();
+        currentMeta.actTokens = Math.min(WS_ACT_BURST, currentMeta.actTokens + ((t - currentMeta.actAt) / 1000) * WS_ACT_RATE_PER_SEC);
+        currentMeta.actAt = t;
+        if (currentMeta.actTokens < 1) {
+          sendJson(ws, { type: 'error', code: 'RATE_LIMITED', message: 'Bạn thao tác quá nhanh, chờ một chút nhé.' });
+          return;
+        }
+        currentMeta.actTokens -= 1;
+      }
       if (type === 'ping') {
         sendJson(ws, { type: 'pong' });
         return;
@@ -2170,6 +2192,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               }
             }
 
+            // Same socket, new identity: the previous one must not stay "online" forever.
+            const previous = socketMeta.get(ws);
+            if (previous?.userId && previous.userId !== cleanUserId && previous.roomCode === code) {
+              void detachSocketFromRoom(ws, { isDisconnect: true }); // never await: we already hold the room lock
+            }
+
             const result = roomManager.createOrJoinRoom(
               code,
               {
@@ -2491,6 +2519,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (!meta) return;
             const nextLang = msg.lang === 'en' ? 'en' : 'vi';
             roomManager.setParticipantLang(code, meta.userId!, nextLang);
+            scheduleSnapshotSave(true);
             const now = Date.now();
             const view = roomManager.getMatchViewForUser(code, meta.userId!, now);
             if (view) {

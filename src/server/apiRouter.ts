@@ -19,7 +19,6 @@ import {
   signSessionToken,
   toPublicAccount,
   updateAccountById,
-  updateAccountByUsername,
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
@@ -530,21 +529,31 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (pendingElo && pendingElo.length > 0) {
-      if (applyEloHook) {
-        const room = mgr.getRoom(code);
-        const matchKey = room && match ? `${code}:${room.createdAt}:${match.matchId}` : code;
-        await applyEloHook(
-          code,
-          matchKey,
-          pendingElo,
-          match ? buildOnlineMatchRecords(match, code, pendingElo) : undefined
-        );
-      } else {
-        await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
-        if (match) {
-          for (const rec of buildOnlineMatchRecords(match, code, pendingElo)) {
-            await recordMatchHistory(store, rec);
+      try {
+        if (applyEloHook) {
+          const room = mgr.getRoom(code);
+          const matchKey = room && match ? `${code}:${room.createdAt}:${match.matchId}` : code;
+          await applyEloHook(
+            code,
+            matchKey,
+            pendingElo,
+            match ? buildOnlineMatchRecords(match, code, pendingElo) : undefined
+          );
+        } else {
+          await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
+          if (match) {
+            for (const rec of buildOnlineMatchRecords(match, code, pendingElo)) {
+              await recordMatchHistory(store, rec);
+            }
           }
+        }
+      } catch (err) {
+        // The action itself is already saved; reopen ELO so a later call (or the WS core) retries it.
+        console.error('ELO update failed', err);
+        if (match) {
+          match.eloApplied = false;
+          const snapshot = persistRooms ? mgr.exportSnapshot(code) : null;
+          if (snapshot) await store.setJSON(roomStateKey(code), snapshot);
         }
       }
     }
@@ -706,7 +715,8 @@ export function createApiRouter(options: ApiRouterOptions) {
           401
         );
       }
-      const found = await findAccountByUsername(store, session.username);
+      // By id, not username: a deleted account's token must not reach a new account that reused the name.
+      const found = await findAccountById(store, session.userId);
       if (!found) {
         return jsonResponse(
           { ok: false, code: 'ACCOUNT_NOT_FOUND', error: 'Tài khoản không tồn tại.' },
@@ -730,7 +740,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       const region: 'VN' | 'SEA' | 'GLOBAL' =
         body.region === 'SEA' ? 'SEA' : body.region === 'GLOBAL' ? 'GLOBAL' : 'VN';
 
-      if (rawUsername.length < 3 || rawUsername.length > 32 || !/^[a-z0-9_.\-@]+$/.test(rawUsername)) {
+      // g_<sub> names belong to Google sign-in; registering one would capture that person's future login.
+      if (rawUsername.length < 3 || rawUsername.length > 32 || !/^[a-z0-9_.\-@]+$/.test(rawUsername) || rawUsername.startsWith('g_')) {
         return jsonResponse(
           {
             ok: false,
@@ -953,7 +964,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
 
       const updatedAccount = await withAccountsLock(() =>
-        updateAccountByUsername(store, session.username, (current) => {
+        updateAccountById(store, session.userId, (current) => {
           if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2 && !isReservedName(body.displayName)) {
             current.displayName = body.displayName.trim().slice(0, 40);
           }
