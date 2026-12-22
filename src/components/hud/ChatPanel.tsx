@@ -9,6 +9,7 @@ import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import { VoiceChatBar } from '../VoiceChatBar';
+import { PlayerPortrait } from '../PlayerPortrait';
 import { tagMe } from '../../utils/tagMe';
 
 type ChatTab = 'ghost' | 'main' | 'wolf';
@@ -46,9 +47,9 @@ const TEXT = {
 
 /** Each channel differs by icon, label and colour so nothing is sent to the wrong one. */
 const CHANNEL = {
-  main: { icon: <Users className="w-4 h-4" aria-hidden />, text: 'text-accent', edge: 'border-accent', send: 'bg-accent', bubble: 'bg-surface-2' },
-  wolf: { icon: <RoleEmblem roleId="werewolf" size={18} />, text: 'text-danger', edge: 'border-danger', send: 'bg-danger', bubble: 'bg-danger/15' },
-  ghost: { icon: <Ghost className="w-4 h-4" aria-hidden />, text: 'text-calm', edge: 'border-calm', send: 'bg-calm', bubble: 'bg-calm/15' },
+  main: { icon: <Users className="w-4 h-4" aria-hidden />, text: 'text-accent', edge: 'border-accent', send: 'bg-accent', tint: '' },
+  wolf: { icon: <RoleEmblem roleId="werewolf" size={18} />, text: 'text-danger', edge: 'border-danger', send: 'bg-danger', tint: 'bg-danger/15 px-1.5' },
+  ghost: { icon: <Ghost className="w-4 h-4" aria-hidden />, text: 'text-calm', edge: 'border-calm', send: 'bg-calm', tint: 'bg-calm/15 px-1.5' },
 } as const;
 
 /** The channel tabs sit in the sheet header: one row instead of a title plus tabs. */
@@ -205,40 +206,53 @@ export function ChatPanel({
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
             if (atBottom.current) setHasNewer(false);
           }}
-          className="h-full overflow-y-auto space-y-1.5 [@media(max-height:320px)]:space-y-0.5 pr-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
+          className="h-full overflow-y-auto bg-surface space-y-2 [@media(max-height:320px)]:space-y-0.5 pr-1 pt-3 [@media(max-height:320px)]:pt-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
         >
           {visible.length === 0 && <p className="text-center text-caption text-fg-muted">{tx.empty}</p>}
           {visible.map((msg) => {
             if (msg.isSystem || msg.senderId === 'sys') {
               return (
-                <p key={msg.id} className="text-center italic text-caption text-fg-muted whitespace-pre-line px-2">
+                <p key={msg.id} className="text-center text-[0.875rem] leading-snug font-bold text-fg whitespace-pre-line px-2">
                   {stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')}
                 </p>
               );
             }
             const own = msg.senderId === me.id;
             const seat = players.findIndex((p) => p.id === msg.senderId) + 1;
+            const speaker = seat > 0 ? players[seat - 1] : undefined;
             const spoken = msg.senderName.includes('🎙️');
             return (
-              // Keyboard open on a tiny screen: name and text share a line so two messages still fit.
-              <div key={msg.id} className={`rounded-cut ${channel.bubble} border-l-4 px-2.5 py-1 [@media(max-height:320px)]:py-0 [@media(max-height:320px)]:flex [@media(max-height:320px)]:gap-1.5 ${channel.edge} ${own ? 'ml-8' : 'mr-4'}`}>
-                <p className="flex items-center gap-1.5 text-caption font-bold text-fg-muted shrink-0 [@media(max-height:320px)]:max-w-[40%]">
-                  {seat > 0 && <span className={`tabular-nums ${channel.text}`}>{seat}</span>}
-                  <span className="min-w-0 truncate">{tagMe(msg.senderName.replace(/^(👻|🎙️|\s)+/u, ''), own ? me.name : undefined, lang)}</span>
-                  {spoken && <Mic className="w-3.5 h-3.5 shrink-0" role="img" aria-label={tx.voiced} />}
-                  <time className="ml-auto shrink-0 font-normal [@media(max-height:320px)]:hidden">
-                    {new Date(msg.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
-                  </time>
-                </p>
-                <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
-                {msg.unsent &&
-                  (canWriteTo(channelOfMessage(msg), me, phase) ? (
-                    <button type="button" data-testid="chat-retry-btn" onClick={() => onRetryMessage(msg)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
-                      {tx.unsent}
-                    </button>
-                  ) : (
-                    <p data-testid="chat-unsent" className="text-caption font-bold text-danger">{tx.unsentClosed}</p>
-                  ))}
+              // Who is talking, then what they said: portrait at the speaker's side, mine mirrored.
+              <div key={msg.id} data-own={own || undefined} className={`flex items-start gap-2 ${own ? 'flex-row-reverse text-right' : ''}`}>
+                {speaker && (
+                  <PlayerPortrait
+                    seat={seat - 1}
+                    avatar={speaker}
+                    alive={speaker.isAlive}
+                    size={36}
+                    className="shrink-0 rounded-cut border-2 border-ink [@media(max-height:320px)]:hidden"
+                  />
+                )}
+                {/* Keyboard open on a tiny screen: name and text share a line so two messages still fit. */}
+                <div className={`min-w-0 flex-1 border-b border-edge pb-1 [@media(max-height:320px)]:flex [@media(max-height:320px)]:gap-1.5 ${channel.tint}`}>
+                  <p className={`flex items-center gap-1.5 text-caption font-bold shrink-0 [@media(max-height:320px)]:max-w-[40%] ${own ? 'flex-row-reverse' : ''}`}>
+                    {seat > 0 && <span className={`tabular-nums ${channel.text}`}>{seat}</span>}
+                    <span className={`min-w-0 truncate ${channel.text}`}>{tagMe(msg.senderName.replace(/^(👻|🎙️|\s)+/u, ''), own ? me.name : undefined, lang)}</span>
+                    {spoken && <Mic className="w-3.5 h-3.5 shrink-0 text-fg-muted" role="img" aria-label={tx.voiced} />}
+                    <time className={`${own ? 'mr-auto' : 'ml-auto'} shrink-0 text-[12px] font-normal text-fg-muted [@media(max-height:320px)]:hidden`}>
+                      {new Date(msg.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+                    </time>
+                  </p>
+                  <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
+                  {msg.unsent &&
+                    (canWriteTo(channelOfMessage(msg), me, phase) ? (
+                      <button type="button" data-testid="chat-retry-btn" onClick={() => onRetryMessage(msg)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
+                        {tx.unsent}
+                      </button>
+                    ) : (
+                      <p data-testid="chat-unsent" className="text-caption font-bold text-danger">{tx.unsentClosed}</p>
+                    ))}
+                </div>
               </div>
             );
           })}

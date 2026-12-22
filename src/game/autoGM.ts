@@ -2043,7 +2043,13 @@ export function buildDuskGMAnnouncement(params: {
     gmQuote,
     spokenNarration,
     chatMessageText,
-    dayBarSummary: headline,
+    // The notebook timeline reads this: everyone who fell today (a lover follows the hanged), never the cause.
+    dayBarSummary: [
+      headline,
+      ...victims
+        .filter((v) => v.id !== lynchedVictim?.id)
+        .map((v) => tr(lang, { vi: `${v.name} (#${v.seatNumber}) cũng đã chết.`, en: `${v.name} (#${v.seatNumber}) died too.` })),
+    ].join(' '),
     victims,
     publicEvents,
     privateNotice,

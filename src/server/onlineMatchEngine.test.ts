@@ -1959,6 +1959,11 @@ test('[Rare 1] Cursed bitten converts to Werewolf (no death), stays masked to vi
   assert.equal(rolesOf(mgr, 'RARE-01', 'c', t0)['w'], 'werewolf', 'next night the pack is complete');
   rareNight(mgr, 'RARE-01', { werewolf: [['c', { actionType: 'wolf_bite', targetId: 'v1' }]] });
   assert.equal(mgr.getMatchState('RARE-01')!.players.find((p) => p.id === 'v1')!.isAlive, false, 'converted Cursed bites');
+  const finalView = (viewer: string) => mgr.getMatchViewForUser('RARE-01', viewer, t0)!;
+  assert.equal(finalView('s').gameResult, null, 'nothing about the conversion travels before the end');
+  rareDay(mgr, 'RARE-01', 'v2'); // 2 wolves vs 2: the pack wins
+  assert.equal(finalView('s').phase, 'game_over');
+  assert.deepEqual(finalView('s').gameResult!.turnedCursedIds, ['c']);
 });
 
 test('[Rare 2] Elder survives the first bite (2 lives), life count is hidden, dies on the second', () => {

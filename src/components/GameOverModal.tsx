@@ -22,6 +22,7 @@ const TEXT = {
   vi: {
     title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
     seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
+    you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
     notes: 'Sổ tay',
@@ -29,6 +30,7 @@ const TEXT = {
   en: {
     title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
     seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
+    you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     moments: 'Key moments',
     chat: 'Chat',
     notes: 'Notes',
@@ -58,6 +60,7 @@ export interface GameOverModalProps {
   /** The viewer's own match log (already filtered to what they saw); the last events are shown. */
   moments?: NotebookTimelineEvent[];
   players: Player[];
+  turnedCursedIds?: string[];
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
   roomId: string;
@@ -79,6 +82,7 @@ export function GameOverModal({
   onOpenNotebook,
   moments = [],
   players,
+  turnedCursedIds,
   remotePlayerPosesRef,
   resetMatchUiState,
   roomId,
@@ -90,6 +94,8 @@ export function GameOverModal({
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
+  // Only deaths: a quiet night or a seer check never decides a match.
+  const keyMoments = moments.filter((m) => m.tone === 'death').slice(-3).reverse();
   const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
   const tx = TEXT[lang] || TEXT.en;
   const winner = (gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
@@ -124,56 +130,65 @@ export function GameOverModal({
       aria-modal="true"
       aria-label={t.finalResultBadge}
       data-testid="game-over-modal"
-      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:justify-end [@media(max-height:500px)]:!p-2 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:!justify-start [@media(max-height:500px)]:!p-2 pointer-events-auto"
     >
-      <div className="ui-panel flex flex-col w-full max-h-[90dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-full [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]">
+      <div className="ui-panel animate-sheet-up flex flex-col w-full max-h-[78dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]">
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
-        {/* Short landscape: result on the left, the village on the right. The fade says "there is more below". */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-3 space-y-4 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] [@media(max-height:500px)]:gap-4 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:items-start [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
-          <div className="flex gap-3 sm:gap-4 items-start">
-            <div className="shrink-0 w-20 sm:w-40 [@media(max-height:500px)]:!w-20 rounded-cut border-4 border-ink overflow-hidden">
-              {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
-            </div>
-            {/* The viewer's own result first (seal), then which side won and why. Nothing else. */}
-            <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-1">
-              <div data-testid="gameover-personal-result" className="flex items-center gap-3">
-                <Seal size={80} stamp label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
-                  <span className="text-[1.15rem]">{tx.seal[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
-                </Seal>
-                {gameResult.eloDelta !== null ? (
-                  <span className={`font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
-                    {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
-                  </span>
-                ) : (
-                  <span data-testid="gameover-elo-info" className="min-w-0 text-[12px] text-fg-muted">{eloNote}</span>
-                )}
+        {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-2 flex flex-col gap-3 [@media(max-height:500px)]:gap-1.5 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
+          <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2 [@media(max-height:500px)]:pb-0">
+            {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
+            <div className="relative shrink-0 w-28 sm:w-36 [@media(max-height:500px)]:!w-[4.5rem]">
+              <div className="rounded-cut border-4 border-ink overflow-hidden">
+                {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
-              <h3 className={`font-title text-name sm:text-title leading-[1.15] ${TITLE_TONE[winner] ?? 'text-fg'} [@media(max-height:500px)]:!text-name`}>{tx.title[winner]}</h3>
+              <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2 origin-bottom-left [@media(max-height:500px)]:scale-75">
+                <Seal size={76} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
+                  <span className="text-[1.1rem]">{tx.seal[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
+                </Seal>
+              </div>
+            </div>
+            <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-0">
+              {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
+              <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
+                {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
+              </h3>
+              <p className={`text-body font-bold leading-snug ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
               <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
+              {gameResult.eloDelta !== null ? (
+                <p className={`font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
+                  {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
+                </p>
+              ) : (
+                <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted">{eloNote}</p>
+              )}
             </div>
           </div>
 
-          <div className="space-y-4 min-w-0">
-          <RoleRevealRoster players={players} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
+          <div className="shrink-0 min-w-0 order-3">
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
+          </div>
 
-          {moments.length > 0 && (
-            <section data-testid="gameover-moments" className="space-y-1">
-              <h4 className="text-caption font-bold text-fg-muted">{tx.moments}</h4>
+          {keyMoments.length > 0 && (
+            // Above the cards, newest first: the death that ended the match is the first line.
+            <section data-testid="gameover-moments" className="shrink-0 space-y-1 order-2">
+              <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
-                {moments.slice(-3).map((ev) => (
-                  <li key={ev.id} className="border-l-4 border-accent pl-2">
-                    <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), me.name, lang)}
+                {keyMoments.map((ev) => (
+                  // Phone, either way up: only the deciding line, so the roles stay in view.
+                  <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
+                    <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
+                    {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang)}
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          </div>
         </div>
 
-        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-3 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
+        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-2 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:flex-wrap [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
           {waitingHost ? (
-            <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted">
+            <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted [@media(max-height:500px)]:basis-full [@media(max-height:500px)]:!py-0 [@media(max-height:500px)]:text-caption">
               {t.waitingHostRematch.replace(/^⏳\s*/, '')}
             </p>
           ) : (
@@ -192,19 +207,19 @@ export function GameOverModal({
               {t.playAgainBtn}
             </Button>
           )}
-          <div className="flex items-center justify-between gap-2">
-            <Button variant="ghost" onClick={goHome}>
+          <div className="flex items-center justify-between gap-2 [@media(max-height:500px)]:flex-1">
+            <Button variant="ghost" onClick={goHome} className="whitespace-nowrap !px-1">
               {t.backToTitleBtn}
             </Button>
             <span className="flex gap-2">
               {onOpenChat && (
-                <Button data-testid="gameover-open-chat-btn" onClick={onOpenChat}>
+                <Button data-testid="gameover-open-chat-btn" onClick={onOpenChat} className="whitespace-nowrap !px-3">
                   <MessageSquare className="w-4 h-4" aria-hidden />
                   {tx.chat}
                 </Button>
               )}
               {onOpenNotebook && (
-                <Button data-testid="gameover-open-notebook-btn" onClick={onOpenNotebook}>
+                <Button data-testid="gameover-open-notebook-btn" onClick={onOpenNotebook} className="whitespace-nowrap !px-3">
                   <BookOpen className="w-4 h-4" aria-hidden />
                   {tx.notes}
                 </Button>

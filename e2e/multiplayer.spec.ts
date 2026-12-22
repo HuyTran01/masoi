@@ -20,6 +20,8 @@ async function setLanguageOnTitle(page: Page, lang: 'vi' | 'en') {
   const select = page.getByTestId('language-select');
   await expect(select).toBeVisible();
   await select.selectOption(lang);
+  // The drawer takes focus a frame after it opens: Escape before that lands outside it and is lost.
+  await select.focus();
   await page.keyboard.press('Escape');
   await expect(select).toBeHidden();
 }
@@ -66,7 +68,9 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
         .locator('option')
         .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
       expect(langOptions).toEqual(['vi', 'en']);
+      await hostPage.getByTestId('language-select').focus(); // same as setLanguageOnTitle
       await hostPage.keyboard.press('Escape');
+      await expect(hostPage.getByTestId('language-select')).toBeHidden();
 
       // Set guestEn to English
       await setLanguageOnTitle(guestEnPage, 'en');
