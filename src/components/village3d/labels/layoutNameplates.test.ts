@@ -55,3 +55,48 @@ test('common mode by player count and screen', () => {
   assert.equal(commonPlateMode(12, 1280, 800), 'name');
   assert.equal(commonPlateMode(15, 1280, 800), 'pill');
 });
+
+test('a plate that would cover a neighbour moves onto its own torso, without a leader line', () => {
+  const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
+  const item = { ...a, x: 400, y: 300, footY: 420 };
+  const neighbour = { id: 'other', x: 340, y: 260, w: 120, h: 45 };
+  const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], new Map(), [neighbour]).placed;
+  assert.equal(p.y + p.h, 372);
+  assert.equal(p.leader, false);
+});
+
+test('a plate stays on its own head rather than float up to dodge a neighbour body', () => {
+  const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
+  const item = { ...a, x: 400, y: 300 };
+  const neighbour = { id: 'other', x: 340, y: 280, w: 40, h: 45 };
+  const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], new Map(), [neighbour]).placed;
+  assert.deepEqual([p.x + p.w / 2, p.y + p.h], [400, 300]);
+});
+
+test('a plate that only fits as a pill is never re-inflated by hysteresis', () => {
+  const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
+  const item = { ...a, x: 30, y: 500, w: 90, h: 24 }; // wider than the 60px viewport
+  let memory = new Map();
+  for (let pass = 0; pass < 4; pass++) {
+    const res = layoutNameplates([item], { w: 60, h: 844 }, [], memory);
+    memory = res.memory;
+    for (const p of res.placed) assert.ok(p.x >= 0, `pass ${pass}: ${p.mode} at ${p.x}`);
+  }
+});
+
+test('a nudged plate returns to its own puppet as soon as there is room', () => {
+  const [a] = ring(8, 1280, 800, 270, 620).slice(2, 3);
+  const item = { ...a, x: 400, y: 300, footY: 420 };
+  const blocked = [{ x: 340, y: 270, w: 120, h: 120 }]; // head, torso
+  const under = { x: 340, y: 390, w: 120, h: 60 };
+  const first = layoutNameplates([item], { w: 1280, h: 800 }, [...blocked, under]);
+  assert.notEqual(first.placed[0].y + first.placed[0].h, 300);
+  const [p] = layoutNameplates([item], { w: 1280, h: 800 }, [], first.memory).placed;
+  assert.deepEqual([p.x + p.w / 2, p.y + p.h], [400, 300]);
+});
+
+test('a plate at the screen edge slides inward and stays on its own head', () => {
+  const [a] = ring(8, 390, 844, 440, 640).slice(2, 3);
+  const [p] = layoutNameplates([{ ...a, x: 19, y: 549, w: 28, h: 22 }], { w: 390, h: 844 }, []).placed;
+  assert.deepEqual([p.x, p.y + p.h, p.leader], [6, 549, false]);
+});

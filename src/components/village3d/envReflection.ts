@@ -31,24 +31,25 @@ export function createEnvReflections(renderer: THREE.WebGLRenderer, biome: Agrou
     };
     const sunPos = new THREE.Vector3(s.sunX, s.sunY, s.sunZ).setLength(6);
     room.add(sky, orb(1.1, s.sunColor, 6, sunPos.x, sunPos.y, sunPos.z), orb(0.7, new THREE.Color(0xff8a2a), 4, 0, -1.2, 0));
-    const tex = pmrem.fromScene(room, 0.03).texture;
+    const target = pmrem.fromScene(room, 0.03);
     room.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         (o.material as THREE.Material).dispose();
       }
     });
-    return tex;
+    return target;
   };
 
-  const nightTex = bake('night');
-  const dayTex = low ? nightTex : bake('day_discussion');
-  const voteTex = low ? nightTex : bake('day_voting');
+  const nightRt = bake('night');
+  const dayRt = low ? nightRt : bake('day_discussion');
+  const voteRt = low ? nightRt : bake('day_voting');
   pmrem.dispose();
 
   return {
     textureFor: (name: LightName) =>
-      name === 'voting' ? voteTex : name === 'day' || name === 'dawn' || name === 'over' ? dayTex : nightTex,
-    dispose: () => new Set([nightTex, dayTex, voteTex]).forEach((t) => t.dispose()),
+      (name === 'voting' ? voteRt : name === 'day' || name === 'dawn' || name === 'over' ? dayRt : nightRt).texture,
+    // Dispose the render targets: disposing only their textures leaks the GPU objects on every map switch.
+    dispose: () => new Set([nightRt, dayRt, voteRt]).forEach((t) => t.dispose()),
   };
 }

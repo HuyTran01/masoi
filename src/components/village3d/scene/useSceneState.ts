@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import type { NightDeathCinematicState, NightSkillCutsceneEvent, PropType, VoteRecord } from '../../../types/game';
 import type { AgrouEmoteEvent, AgrouMapBiome } from '../../../game/agrouMechanics';
-import { computeCampfireCircleRadius, computeDefaultFpvYawFromSeatAngle, isDirectLookCameraPreset } from '../../../game/fpvCamera';
+import { computeCampfireCircleRadius, computeDefaultFpvYawFromSeatAngle, isDirectLookCameraPreset, seatAngle } from '../../../game/fpvCamera';
 import type { RealtimePlayerPose } from '../../../server/realtimeRooms';
 import type { WerewolfVillage3DProps } from './types';
 
@@ -285,11 +285,11 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       if (triggeredReturnSeq && meP && !meP.isAlive) {
         const count = Math.max(1, players.length);
         const circleR = computeCampfireCircleRadius(count);
-        const seatAngle = Math.PI / 2 + (meIdx / count) * Math.PI * 2;
+        const myAngle = seatAngle(meIdx, count);
         stateRef.current.dashTargetPos = new THREE.Vector3(
-          Math.cos(seatAngle) * circleR,
+          Math.cos(myAngle) * circleR,
           0,
-          Math.sin(seatAngle) * circleR
+          Math.sin(myAngle) * circleR
         );
       } else {
         stateRef.current.isUserRoaming = false;
@@ -309,8 +309,8 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     ) {
       const meIdx = Math.max(0, players.findIndex((p) => p.id === userPlayerId));
       const count = Math.max(1, players.length);
-      const seatAngle = Math.PI / 2 + (meIdx / count) * Math.PI * 2;
-      stateRef.current.fpvYaw = computeDefaultFpvYawFromSeatAngle(seatAngle);
+      const myAngle = seatAngle(meIdx, count);
+      stateRef.current.fpvYaw = computeDefaultFpvYawFromSeatAngle(myAngle);
       stateRef.current.fpvPitch = cameraPreset === 'third_person' ? -0.1 : -0.04;
       stateRef.current.resetDirectLookAnchor = true;
       stateRef.current.snapCameraImmediate = true;

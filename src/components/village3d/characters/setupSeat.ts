@@ -1,3 +1,4 @@
+import { seatAngle } from '../../../game/fpvCamera';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
 import type { Frame, SeatSlot } from '../scene/types';
@@ -26,7 +27,7 @@ export function setupSeat(frame: Frame, i: number, seat: AgrouSeatVisual): SeatS
   seat.hitbox.scale.set(hitboxXZScale, 1.08, hitboxXZScale);
   const isMe = p.id === st.userPlayerId;
 
-  const angle = Math.PI / 2 + (i / count) * Math.PI * 2;
+  const angle = seatAngle(i, count);
   seat.baseAngle = angle;
   const hx = Math.cos(angle) * radius;
   const hz = Math.sin(angle) * radius;

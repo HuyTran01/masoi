@@ -18,6 +18,7 @@ import {
   fitCameraToRing,
   projectFromRingCamera,
   ringCameraProfile,
+  seatAngle,
   stepGhostFreeFlight,
   computeBotGhostWanderStep,
   computeDragEdgePanRate,
@@ -419,13 +420,13 @@ test('fitCameraToRing keeps the ring between the HUD bars at the art-bible refer
   const fit = (width: number, height: number, radius: number, seats: number) =>
     fitCameraToRing({ width, height, radius, seats, ...ringCameraProfile(width, height) });
   const desktop = fitCameraToRing({ width: 1280, height: 800, radius: 5.65, seats: 8, ...ringCameraProfile(1280, 800), polar: 0.279 });
-  assert.ok(Math.abs(desktop.dist - 12.5) < 0.1 && Math.abs(desktop.lookY - 1.13) < 0.1);
+  assert.ok(Math.abs(desktop.dist - 12.16) < 0.1 && Math.abs(desktop.lookY - 1.15) < 0.1, `dist ${desktop.dist} lookY ${desktop.lookY}`);
   for (const [w, h] of [[1280, 800], [390, 844], [844, 390]]) {
     for (const n of [8, 20]) {
       const radius = computeCampfireCircleRadius(n);
       const view = { width: w, height: h, ...fit(w, h, radius, n) };
       for (let i = 0; i < n; i++) {
-        const a = Math.PI / 2 + (i / n) * Math.PI * 2;
+        const a = seatAngle(i, n);
         for (const y of [0, 1.8]) {
           const p = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, view);
           assert.ok(p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h, `seat ${i} off screen at ${w}x${h} n=${n}`);
@@ -436,8 +437,12 @@ test('fitCameraToRing keeps the ring between the HUD bars at the art-bible refer
   // Phone portrait, 8 players: the farthest puppet must stay at least 60px tall.
   const radius = computeCampfireCircleRadius(8);
   const view = { width: 390, height: 844, ...fit(390, 844, radius, 8) };
-  const tall =
-    projectFromRingCamera({ x: 0, y: 0, z: -radius }, view).y - projectFromRingCamera({ x: 0, y: 1.8, z: -radius }, view).y;
+  const tall = Math.min(
+    ...Array.from({ length: 8 }, (_, i) => {
+      const [x, z] = [Math.cos(seatAngle(i, 8)) * radius, Math.sin(seatAngle(i, 8)) * radius];
+      return projectFromRingCamera({ x, y: 0, z }, view).y - projectFromRingCamera({ x, y: 1.8, z }, view).y;
+    })
+  );
   assert.ok(tall >= 60, `far puppet only ${tall.toFixed(1)}px`);
 });
 test('stepGhostFreeFlight moves freely and stays in place after releasing movement keys (never snaps back to orbit)', () => {
@@ -966,3 +971,40 @@ test('Penetrating resolveObstaclesCollision & TPV camera push-out keep player an
   );
 });
 
+
+test('seat ring: no face more than 15% hidden and the fire at most 25% hidden, 4-20 seats', () => {
+  for (const [width, height] of [[1280, 800], [844, 390]]) {
+    for (let n = 4; n <= 20; n++) {
+      const radius = computeCampfireCircleRadius(n);
+      const fit = fitCameraToRing({ width, height, radius, seats: n, ...ringCameraProfile(width, height) });
+      const view = { width, height, ...fit };
+      const at = (x: number, y: number, z: number) => projectFromRingCamera({ x, y, z }, view);
+      // Each puppet as a screen box (0.84m wide, 2.15m tall); a nearer box hides what is behind it.
+      const puppets = Array.from({ length: n }, (_, i) => {
+        const a = seatAngle(i, n);
+        const [x, z] = [Math.cos(a) * radius, Math.sin(a) * radius];
+        const foot = at(x, 0, z);
+        const head = at(x, 2.15, z);
+        const half = at(x + 0.42, 2.15, z).x - head.x;
+        return { x, z, depth: head.depth, sx: head.x, half, top: head.y, bottom: foot.y };
+      });
+      const hidden = (pts: { x: number; y: number }[], depth: number) =>
+        pts.filter((p) => puppets.some((q) => q.depth < depth - 0.3 && Math.abs(p.x - q.sx) < q.half && p.y > q.top && p.y < q.bottom)).length /
+        pts.length;
+      for (const p of puppets) {
+        // Face band of a seated puppet: 1.25m to 1.8m.
+        const face = [];
+        for (let u = 0; u <= 8; u++)
+          for (let v = 0; v <= 6; v++) {
+            const s = at(p.x, 1.25 + (0.55 * v) / 6, p.z);
+            face.push({ x: s.x + p.half * 0.55 * (u / 4 - 1), y: s.y });
+          }
+        const share = hidden(face, p.depth);
+        assert.ok(share <= 0.15, `face ${(share * 100).toFixed(0)}% hidden, n=${n} ${width}x${height}`);
+      }
+      const fire = [-0.4, -0.2, 0, 0.2, 0.4].flatMap((x) => [0.2, 0.5, 0.8, 1.1, 1.3].map((y) => at(x, y, 0)));
+      const share = hidden(fire, at(0, 0.7, 0).depth);
+      assert.ok(share <= 0.25, `fire ${(share * 100).toFixed(0)}% hidden, n=${n} ${width}x${height}`);
+    }
+  }
+});

@@ -44,6 +44,7 @@ export function projectLabels(
   if (hovered) hoverUntil.set(hovered, now + 2500);
   const items: PlateItem[] = [];
   const faces: Rect[] = [];
+  const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
 
   for (let i = 0; i < MAX_SEATS; i++) {
@@ -77,8 +78,9 @@ export function projectLabels(
       el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || isMeLabel || speaking || mayor || hover ? 'focus' : common;
     el.dataset.mode = mode;
     el.style.display = 'flex';
+    const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     items.push({
-      id, x, y, mode, selected, me: isMeLabel, speaking, mayor, hovered: hover, seat: i,
+      id, x, y, footY, mode, selected, me: isMeLabel, speaking, mayor, hovered: hover, seat: i,
       depth: camera.position.distanceTo(seat.worldPos),
       w: el.offsetWidth,
       h: el.offsetHeight,
@@ -90,11 +92,32 @@ export function projectLabels(
       const top = _projVec.copy(_head).setY(_head.y + 0.2).project(camera).y;
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
-      faces.push({ x: (_head.x + 1) * 0.5 * cW - size / 2, y: (-_head.y + 1) * 0.5 * cH - size / 2, w: size, h: size });
+      const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
+      // your own head is seen from behind: your own plate may rest on it
+      if (!isMeLabel) faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      if (isMeLabel) bodies.push({ id, x: hx - size / 2, y: hy - size, w: size, h: size * 1.5 }); // others still avoid my hat
+      bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
   }
 
-  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...faces], memory);
+  // The abstain pill over the fire: placed first so no nameplate covers it.
+  const campfire: Rect[] = [];
+  const cfEl = campfireLabelRef.current;
+  if (cfEl) {
+    _projVec.set(0, 1.15, 0).project(camera); // low over the fire, under the faces of the far seats
+    if (isVotingPhase && _projVec.z >= -1 && _projVec.z <= 1) {
+      const sx = (_projVec.x + 1) * 0.5 * cW;
+      const sy = (-_projVec.y + 1) * 0.5 * cH;
+      cfEl.style.display = 'flex';
+      cfEl.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
+      const [w, h] = [cfEl.offsetWidth, cfEl.offsetHeight];
+      campfire.push({ x: sx - w / 2, y: sy - h, w, h });
+    } else {
+      cfEl.style.display = 'none';
+    }
+  }
+
+  const res = layoutNameplates(items, { w: cW, h: cH }, [...hudRects(cW, cH, st.phase), ...campfire, ...faces], memory, bodies);
   memory = res.memory;
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {
@@ -114,23 +137,6 @@ export function projectLabels(
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-    }
-  }
-
-  const cfEl = campfireLabelRef.current;
-  if (cfEl) {
-    if (isVotingPhase) {
-      _projVec.set(0, 1.15, 0).project(camera); // low over the fire, under the faces of the far seats
-      if (_projVec.z >= -1 && _projVec.z <= 1) {
-        const sx = (_projVec.x + 1) * 0.5 * cW;
-        const sy = (-_projVec.y + 1) * 0.5 * cH;
-        cfEl.style.display = 'flex';
-        cfEl.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
-      } else {
-        cfEl.style.display = 'none';
-      }
-    } else {
-      cfEl.style.display = 'none';
     }
   }
 }
