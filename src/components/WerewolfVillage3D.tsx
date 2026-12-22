@@ -371,7 +371,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         simDt,
         elapsed: elapsedTotal,
         onPlaySfx: (kind, pos) => {
-          sound.playSkillCutsceneSfx(kind, pos);
+          // A living actor's speakers would give the role away to the room.
+          if (!me?.isAlive) sound.playSkillCutsceneSfx(kind, pos);
         },
       });
 

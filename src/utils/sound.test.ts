@@ -29,7 +29,7 @@ test('Audio sample manifest references valid, compact MP3 recordings on disk + C
   const manifest = getAudioSampleManifest();
   assert.deepEqual(manifest, sound.getAudioSampleManifest());
   assert.equal(manifest.length, AUDIO_SAMPLE_MANIFEST.length);
-  assert.equal(manifest.length, 16, 'Expected all 16 curated acoustic samples');
+  assert.equal(manifest.length, 14, 'Expected all 14 curated acoustic samples');
 
   const expectedNewKeys = [
     'stream-loop',
@@ -258,6 +258,15 @@ test('All SoundEngine play*, BGM, and speech methods execute safely in Node/SSR 
     sound.playGMAnnouncement('dawn', true, 'Bình minh đã lên!', 'vi');
     sound.playGMAnnouncement('dusk', true, 'Hoàng hôn buông xuống!', 'vi');
     sound.playGMAnnouncement('dawn', false, '', 'en');
+    sound.playPhaseMo();
+    sound.playNightStepEnd();
+    sound.playVoteDrum();
+    sound.playLastSeconds(1);
+    sound.tickLastSeconds('k', 900);
+    sound.playSealStamp();
+    sound.playCardReveal();
+    sound.playGunshot();
+    sound.playDefeat();
 
     assert.equal(sound.speakLocalized('Xin chào', 'vi'), false);
     sound.cancelSpeech();

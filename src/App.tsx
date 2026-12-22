@@ -1079,6 +1079,35 @@ export default function App() {
   }, [villageSize, preferredRole, preferredStoryline, rolePool]);
 
   const me = players.find((p) => p.id === currentUser.id) || players[0];
+
+  // Somebody else's public vote lands as a quiet seal.
+  const seenVotersRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (phase !== 'day_voting') {
+      seenVotersRef.current = null;
+      return;
+    }
+    const seen = seenVotersRef.current;
+    if (seen && votes.some((v) => v.voterId !== me?.id && !seen.has(v.voterId))) sound.playSealStamp(0.12);
+    seenVotersRef.current = new Set(votes.map((v) => v.voterId));
+  }, [votes, phase, me?.id]);
+
+  // Last 5 seconds of a day phase: server deadline online, local timer in Solo. Never at night.
+  useEffect(() => {
+    if ((phase !== 'day_discussion' && phase !== 'day_voting') || (shellState !== 'playing' && shellState !== 'paused')) return;
+    if (gameMode !== 'online') {
+      sound.tickLastSeconds(`solo:${matchInstanceId}:${round}:${phase}`, timerSeconds * 1000);
+      return;
+    }
+    const endsAt = onlineMatchView?.phase === phase ? onlineMatchView.phaseEndsAt : 0;
+    if (!endsAt) return;
+    const key = `${onlineMatchView!.matchId}:${round}:${phase}:${endsAt}`;
+    const id = window.setInterval(
+      () => sound.tickLastSeconds(key, endsAt - (Date.now() + onlineClockOffsetRef.current)),
+      100
+    );
+    return () => window.clearInterval(id);
+  }, [phase, round, shellState, gameMode, matchInstanceId, timerSeconds, onlineMatchView]);
   const myRole = (me && ROLES[me.roleId]) || ROLES.villager;
 
   const handleUpdateTimerConfig = useCallback((next: CustomTimerConfig) => {
@@ -1425,8 +1454,9 @@ export default function App() {
 
   // Sync Ambient BGM with current phase (strictly ONLY during 3D 'playing' mode)
   useEffect(() => {
+    sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'));
     if (shellState === 'playing') {
-      sound.setBGMMode(phase === 'night' ? 'night' : 'day');
+      sound.setBGMMode(phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day');
     } else {
       sound.stopBGM();
     }
@@ -1738,7 +1768,9 @@ export default function App() {
         : currentNightStep.gmNarration[lang]
     );
 
-    if (shellState === 'playing' && !(awakeNow && currentNightStep.key === 'seer')) {
+    if (shellState === 'playing') {
+      if (nightStepIndex > 0) sound.playNightStepEnd();
+      else if (round === 1) sound.playNightBell();
       triggerNightRoleCallout(currentNightStep.roleId);
     }
 
@@ -2180,7 +2212,7 @@ export default function App() {
       if (evt.type === 'presence:update' || evt.type === 'friend:updated') {
         scheduleRefresh();
       } else if (evt.type === 'friend:invite') {
-        sound.playMysticChime();
+        sound.playCardFlip();
         setIncomingRoomInvite({
           fromName: evt.fromName,
           fromAvatar: evt.fromAvatar,
@@ -3048,10 +3080,10 @@ export default function App() {
         if (view.phase === 'night' && view.currentNightStep) {
           if (phaseChanged) {
             sound.playNightBell();
+          } else {
+            sound.playNightStepEnd();
           }
-          if (!(view.isMyNightTurn && view.currentNightStep.key === 'seer')) {
-            triggerNightRoleCallout(view.currentNightStep.roleId);
-          }
+          triggerNightRoleCallout(view.currentNightStep.roleId);
           setEventBanner(
             view.isMyNightTurn
               ? `${view.currentNightStep.gmNarration[curLang]} · ${view.currentNightStep.playerInstruction[curLang]}`
@@ -3063,9 +3095,11 @@ export default function App() {
               ? `☀️ ${curT.dayDiscussTitle(view.round)}: ${view.announcement.dayBarSummary}`
               : `${curT.dayDiscussTitle(view.round)} · ${curT.funPropsLabel}`
           );
+        } else if (view.phase === 'hunter_revenge') {
+          if (phaseChanged) sound.playPhaseMo();
         } else if (view.phase === 'day_voting') {
           if (phaseChanged) {
-            sound.playGavel();
+            sound.playVoteDrum();
           }
           setEventBanner(
             curLang === 'vi'
@@ -3135,22 +3169,18 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        if (view.deathCinematic.causeType === 'witch_poison') {
-          sound.playWitchCauldron();
-        } else if (view.deathCinematic.causeType === 'cupid_lover') {
-          sound.playCupidHarp();
-        } else if (view.deathCinematic.causeType === 'hunter_shot') {
-          sound.playShotgunCock();
-        } else {
-          sound.playDeath();
-        }
-        if (viewer && !viewer.isAlive) {
-          sound.playGhostWail();
-        }
         setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
           setPendingDawnAfterDeath(view.announcement);
+          // Same moment as machines without a film; the cause of death is never audible.
+          sound.playGMAnnouncement(
+            view.announcement.kind,
+            view.announcement.victims.length > 0,
+            view.announcement.spokenNarration,
+            curLang
+          );
+          if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
           appendAnnouncementToNotebook(view.announcement);
         }
       } else if (isNewAnnouncement && view.announcement) {
@@ -3187,7 +3217,9 @@ export default function App() {
         } catch {
           // ignore
         }
-        sound.playVictory();
+        if (view.gameResult.winner === 'draw') sound.playGavel();
+        else if (view.gameResult.myWon) sound.playVictory();
+        else sound.playDefeat();
         confetti({ particleCount: 100, spread: 75 });
 
         const eloDelta = view.gameResult.myEloDelta;
@@ -3619,10 +3651,12 @@ export default function App() {
   // Finish Game & Freeze Snapshot
   const finishGame = useCallback(
     (winner: string, reason: string, finalPlayers: Player[], currentRound: number) => {
-      sound.playVictory();
       confetti({ particleCount: 100, spread: 75 });
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
+      if (winner === 'draw') sound.playGavel();
+      else if (didUserWin) sound.playVictory();
+      else sound.playDefeat();
 
       // Signed-in accounts get their stats from the server (it overwrites the profile on login/refresh), so a local Solo
       // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
@@ -3947,23 +3981,6 @@ export default function App() {
       lang,
     });
 
-    if (deathRevealState) {
-      if (humanDiedTonight) {
-        if (deathRevealState.causeType === 'witch_poison') {
-          sound.playWitchCauldron();
-        } else if (deathRevealState.causeType === 'cupid_lover') {
-          sound.playCupidHarp();
-        } else if (deathRevealState.causeType === 'hunter_shot') {
-          sound.playShotgunCock();
-        } else {
-          sound.playDeath();
-        }
-        sound.playGhostWail();
-      } else {
-        sound.playDeath();
-      }
-    }
-
     // Build authentic, ZERO-LEAK real-life Game Master Dawn Announcement (public text stays neutral; privateNotice tells dead Ghost why they died)
     const dawnAnnouncement = enrichDawnCupidNotices(
       buildDawnGMAnnouncement({
@@ -4024,6 +4041,10 @@ export default function App() {
       realtimeClient.sendChat(roomId, gmChatMessage);
     }
 
+    // Sound goes out now, not after the death film, and is the same whatever the cause.
+    sound.playGMAnnouncement('dawn', dawnAnnouncement.victims.length > 0, dawnAnnouncement.spokenNarration, lang);
+    if (humanDiedTonight) sound.playGhostWail(7.6);
+
     const winCheck = checkWinCondition(effectivePlayers);
     if (winCheck.isOver) {
       // Night functions are fully resolved: play the last night's death film / dawn announcement, then show the result.
@@ -4033,7 +4054,6 @@ export default function App() {
         setPendingDawnAfterDeath(dawnAnnouncement);
       } else {
         setGmAnnouncement(dawnAnnouncement);
-        sound.playGMAnnouncement('dawn', dawnAnnouncement.victims.length > 0, dawnAnnouncement.spokenNarration, lang);
       }
       setPendingSoloFinish({
         winner: winCheck.winner || 'villagers',
@@ -4055,12 +4075,6 @@ export default function App() {
       setPendingDawnAfterDeath(dawnAnnouncement);
     } else {
       setGmAnnouncement(dawnAnnouncement);
-      sound.playGMAnnouncement(
-        'dawn',
-        dawnAnnouncement.victims.length > 0,
-        dawnAnnouncement.spokenNarration,
-        lang
-      );
     }
 
     // Smart AI Bots discuss clues & suspects in staggered beats across Day Discussion using strictly public Dawn facts + private Seer memory
@@ -4519,7 +4533,7 @@ export default function App() {
 
   const handleStartDayVoting = useCallback(() => {
     if (gameMode === 'online') return;
-    sound.playGavel();
+    sound.playVoteDrum();
     clearScheduledBotChats();
     isResolvingVoteRef.current = false;
     setActivePropTool(null);
@@ -4738,7 +4752,7 @@ export default function App() {
 
       const updatedMe = effectivePlayers.find((p) => p.id === me.id);
       if (me.isAlive && updatedMe && !updatedMe.isAlive) {
-        sound.playGhostWail();
+        sound.playGhostWail(5);
       }
 
       const duskAnnouncement = enrichDuskAnnouncementVotes(
@@ -4927,7 +4941,8 @@ export default function App() {
       }
 
       if (!target.isAlive) return;
-      sound.playCardFlip();
+      if (phase === 'day_voting') sound.playSealStamp();
+      else sound.playCardFlip();
 
       if (phase === 'day_voting') {
         if (!me.isAlive || targetId === me.id) return;
@@ -5083,7 +5098,6 @@ export default function App() {
             );
             return;
           }
-          sound.playShieldClang();
           setGuardTargetTonightId(targetId);
           setSelectedTargetId(targetId);
           setEventBanner(`🛡️ ${target.name}!`);
@@ -5103,7 +5117,6 @@ export default function App() {
             return;
           }
           const nextMark = hunterTargetTonightId === targetId ? null : targetId;
-          sound.playShotgunCock();
           setHunterTargetTonightId(nextMark);
           setSelectedTargetId(nextMark);
           setEventBanner(nextMark ? `🎯 ${target.name}!` : '🎯 —');
@@ -5124,7 +5137,6 @@ export default function App() {
             return;
           }
           if (!me.hasUsedPoison) {
-            sound.playWitchCauldron();
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
             setWitchPoisonTargetId(nextPoison);
             setSelectedTargetId(nextPoison);
@@ -5137,7 +5149,6 @@ export default function App() {
             }
           }
         } else if (me.roleId === 'cupid' && round === 1 && currentNightStep?.key === 'cupid') {
-          sound.playCupidHarp();
           if (cupidLovers && cupidLovers[0] === targetId && !cupidLovers[1]) {
             setCupidLovers(null);
             setSelectedTargetId(null);
@@ -5262,8 +5273,6 @@ export default function App() {
 
     if (gameMode === 'online') {
       setIsSeerInspectPending(true);
-      sound.playMysticChime();
-      triggerNightRoleCallout('seer');
       setSeerTargetTonightId(targetId);
       setSelectedTargetId(targetId);
       setEventBanner(
@@ -5281,8 +5290,6 @@ export default function App() {
     setHasInspectedTonight(true);
     setSeerTargetTonightId(targetId);
     setSelectedTargetId(targetId);
-    sound.playMysticChime();
-    triggerNightRoleCallout('seer');
     const isWolf = target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
     setSuspectTags((prev) => ({
       ...prev,
@@ -5848,14 +5855,8 @@ export default function App() {
       const nextDawn = pendingDawnAfterDeath;
       setPendingDawnAfterDeath(null);
       setGmAnnouncement(nextDawn);
-      sound.playGMAnnouncement(
-        'dawn',
-        nextDawn.victims.length > 0,
-        nextDawn.spokenNarration,
-        lang
-      );
     }
-  }, [pendingDawnAfterDeath, lang]);
+  }, [pendingDawnAfterDeath]);
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -6198,7 +6199,7 @@ export default function App() {
         );
         const isMeNewHost = evt.newHostId === currentUserRef.current.id;
         if (isMeNewHost) {
-          sound.playMysticChime();
+          sound.playCardFlip();
           const msg =
             lang === 'vi'
               ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
@@ -7007,7 +7008,6 @@ export default function App() {
                     );
                     return;
                   }
-                  sound.playWitchCauldron();
                   setWitchHealTargetTonightId(victimId);
                   if (gameMode === 'online') {
                     realtimeClient.sendNightAction(roomId, {

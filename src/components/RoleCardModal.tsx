@@ -102,7 +102,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   }
 
   const handleToggleReveal = () => {
-    sound.playCardFlip();
+    sound.playCardReveal();
     setIsRevealed(!isRevealed);
   };
 

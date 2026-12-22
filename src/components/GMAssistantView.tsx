@@ -1042,7 +1042,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     mvpLabel: string
   ) => {
     setGameResult({ ...winCheck, mvp: mvpLabel });
-    sound.playVictory();
+    sound.playGavel(); // the moderator is a spectator
     confetti({ particleCount: 95, spread: 75 });
   };
 
