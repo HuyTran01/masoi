@@ -3,7 +3,6 @@ import { Language, NightDeathCinematicState } from '../types/game';
 import { ROLES } from '../game/roles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button } from './ui/Button';
-import { shortRoleName } from './RoleRevealRoster';
 
 interface NightDeathCinematicOverlayProps {
   cinematic: NightDeathCinematicState;
@@ -64,10 +63,10 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
       <div className="shrink-0 bg-bg border-t-4 border-ink px-4 pt-3 [@media(max-height:500px)]:pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-xl flex flex-col items-center gap-1.5 [@media(max-height:500px)]:gap-1 text-center">
           {reason && <p className="text-[0.9375rem] leading-snug text-balance">{reason}</p>}
-          {!isWolfKillFilm && cinematic.revealKiller && (cinematic.killerName || cinematic.linkedLoverName) && (
+          {!isWolfKillFilm && cinematic.revealKiller && (cinematic.killerName || cinematic.linkedLoverName) && !(cinematic.killerName && reason.includes(cinematic.killerName)) && (
             <p data-testid="ghost-death-cause-reveal" className="text-[0.875rem] font-bold text-accent">
               {cinematic.killerName && cinematic.causeType !== 'cupid_lover'
-                ? `${t.by}: ${cinematic.killerName}${killerRole ? ` · ${shortRoleName(killerRole.name[lang] || killerRole.name.vi)}` : ''}`
+                ? `${t.by}: ${cinematic.killerName}${killerRole ? ` · ${killerRole.name[lang] || killerRole.name.vi}` : ''}`
                 : `${t.lover}: ${cinematic.linkedLoverName}`}
             </p>
           )}

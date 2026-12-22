@@ -5,6 +5,7 @@ import { ROLES } from '../game/roles';
 import { didPlayerWin } from '../game/rules';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleArt } from './art/RoleArt';
+import { FactionSeal } from './art/FactionSeal';
 import { Seal } from './ui/Seal';
 
 interface RoleRevealRosterEntry {
@@ -29,9 +30,6 @@ interface RoleRevealRosterProps {
 
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
 
-/** "Cupid (Thần Tình Yêu)" -> "Cupid": small cards have no room for the gloss. */
-export const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
-
 /** Everyone's role as small cards, in seat order. Only mount it when all roles are public to the viewer. */
 export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true }) => {
   const entries: RoleRevealRosterEntry[] =
@@ -46,31 +44,34 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           {entries.filter((p) => p.isAlive).length}/{entries.length} {UI_TEXT[lang].aliveSuffix}
         </span>
       </p>
+      {/* 5.5rem cards: the longest names ("Kẻ Phản Bội (Tay Sai)") still take only two lines. */}
       <ul
-        className={`grid gap-2 [@media(max-height:500px)]:gap-1.5 justify-items-center ${
-          entries.length <= 8 ? 'grid-cols-4' : 'grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))]'
+        className={`grid gap-1 justify-items-center grid-cols-4 ${
+          entries.length <= 8 ? '' : 'sm:grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]'
         } ${scroll ? 'max-h-[40dvh] overflow-y-auto' : ''}`}
       >
         {entries.map((player, idx) => {
           const role = ROLES[player.roleId];
           const won = hasWinner && didPlayerWin({ roleId: player.roleId, isAlive: player.isAlive, loverId: player.loverId }, winner);
           const isMe = meId ? player.id === meId : Boolean(player.isHuman);
-          const roleName = shortRoleName(role.name[lang] || role.name.vi);
+          const roleName = role.name[lang] || role.name.vi;
           return (
             <li
               key={player.id || `${player.name}_${idx}`}
               data-player-won={hasWinner ? String(won) : undefined}
               data-phase="day"
               title={`#${idx + 1} ${player.name}: ${roleName}${player.isAlive ? '' : vi ? ' (đã chết)' : ' (dead)'}`}
-              className={`relative w-full max-w-[5.5rem] [@media(max-height:500px)]:max-w-[4.75rem] min-w-0 flex flex-col overflow-hidden rounded-cut bg-surface text-fg border-4 ${
+              className={`relative w-full max-w-[5.5rem] min-w-0 flex flex-col overflow-hidden rounded-cut bg-surface text-fg border-4 ${
                 won ? 'border-calm' : 'border-ink'
               }`}
             >
-              <span className="relative block">
+              {/* Short landscape: trim the feet so two rows of cards fit on screen. */}
+              <span className="relative block [@media(max-height:500px)]:aspect-[300/280] [@media(max-height:500px)]:overflow-hidden">
                 <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>
                 </Seal>
+                <FactionSeal faction={role.faction} size={20} className="absolute left-0.5 bottom-0.5" />
                 {!player.isAlive && (
                   // Stele: the dead are marked by shape, not only by the grey.
                   <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className="absolute right-0.5 bottom-0.5 w-6 h-7">
@@ -84,9 +85,9 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                   </span>
                 )}
               </span>
-              <span className="block px-1 py-0.5 border-t-2 border-ink text-center leading-tight">
-                <span className="block text-[12px] font-bold break-words line-clamp-2 [@media(max-height:500px)]:line-clamp-1">{isMe ? (vi ? 'Bạn' : 'You') : player.name}</span>
-                <span className={`block text-[12px] font-semibold line-clamp-2 [@media(max-height:500px)]:line-clamp-1 ${FACTION_TONE[role.faction]}`}>{roleName}</span>
+              <span className="block py-0.5 border-t-2 border-ink text-center leading-tight">
+                <span className="block text-[12px] font-bold break-words line-clamp-2 [@media(max-height:500px)]:line-clamp-1" title={player.name}>{isMe ? (vi ? 'Bạn' : 'You') : player.name}</span>
+                <span className={`block text-[12px] font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{roleName}</span>
               </span>
             </li>
           );
