@@ -223,11 +223,17 @@ const formatClock = (t: number, lang: AdminLang) =>
   new Date(t).toLocaleTimeString(lang === 'en' ? 'en-US' : 'vi-VN', { hour12: false });
 
 async function api<T = any>(path: string, token: string | null, method = 'GET', body?: unknown): Promise<{ status: number; data: T }> {
-  const res = await fetch(path, {
-    method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    // offline: callers treat it like any failed request, so their busy flags are cleared
+    return { status: 0, data: {} as T };
+  }
   let data: any = {};
   try {
     data = await res.json();
@@ -368,7 +374,13 @@ function LangToggleButton({ lang, onToggle }: { lang: AdminLang; onToggle: () =>
 
 export default function AdminPage() {
   const [lang, setLang] = useState<AdminLang>(readInitialAdminLang);
-  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_KEY));
+  const [token, setToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  });
   const [status, setStatus] = useState<{ configured: boolean; recoveryHint: string } | null>(null);
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -403,11 +415,16 @@ export default function AdminPage() {
     void api('/api/admin/status', null).then((r) => setStatus(r.data));
   }, []);
 
-  const saveToken = (tok: string | null) => {
+  const saveToken = useCallback((tok: string | null) => {
     setToken(tok);
-    if (tok) sessionStorage.setItem(TOKEN_KEY, tok);
-    else sessionStorage.removeItem(TOKEN_KEY);
-  };
+    try {
+      if (tok) sessionStorage.setItem(TOKEN_KEY, tok);
+      else sessionStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // storage blocked: the token only lives until reload
+    }
+  }, []);
+  const logout = useCallback(() => saveToken(null), [saveToken]);
 
   const explain = (r: { status: number; data: any }) =>
     r.status === 429
@@ -470,7 +487,7 @@ export default function AdminPage() {
         lang={lang}
         onToggleLang={toggleLang}
         token={token}
-        onLogout={() => saveToken(null)}
+        onLogout={logout}
         onNewToken={saveToken}
       />
     );
@@ -561,35 +578,59 @@ function Panel({
   const [test, setTest] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState('');
   const [pw, setPw] = useState({ open: false, old: '', next: '' });
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadFailed(false);
     const r = await api('/api/admin/ai', token);
     if (r.status === 401) return onLogout();
     if (r.data?.settings) {
       setS(r.data.settings);
       setUsage(r.data.usage);
       setWorkersAi(Boolean(r.data.workersAiAvailable));
-    }
+    } else setLoadFailed(true);
   }, [token, onLogout]);
-  useEffect(() => void load(), [load]);
+  // Once per mount: a new token (password change) must not reload over unsaved form edits.
+  useEffect(() => void load(), []);
   // Live view of the call log: refresh only the usage block so unsaved form edits are never overwritten.
   const loadUsage = useCallback(async () => {
     const r = await api('/api/admin/ai', token);
+    if (r.status === 401) return onLogout();
     if (r.data?.usage) setUsage(r.data.usage);
-  }, [token]);
+  }, [token, onLogout]);
   useEffect(() => {
     if (tab !== 'ai') return;
     const id = window.setInterval(() => void loadUsage(), 8000);
     return () => window.clearInterval(id);
   }, [loadUsage, tab]);
 
-  if (!s) return <main className="min-h-dvh grid place-items-center bg-wood-950 text-parchment-muted">…</main>;
+  if (!s)
+    return (
+      <main className="min-h-dvh grid place-content-center justify-items-center gap-3 bg-wood-950 text-parchment-muted">
+        {loadFailed ? (
+          <>
+            <p role="alert">{t.errorGeneric}</p>
+            <div className="flex gap-2">
+              <button className={iconBtn} title={t.refreshAria} aria-label={t.refreshAria} onClick={() => void load()} data-testid="admin-retry-btn">
+                <RefreshCw className="h-4 w-4" />
+              </button>
+              <button className={iconBtn} title={t.logoutAria} aria-label={t.logoutAria} onClick={onLogout}>
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          </>
+        ) : (
+          '…'
+        )}
+      </main>
+    );
   const set = <K extends keyof PublicSettings>(k: K, v: PublicSettings[K]) => setS({ ...s, [k]: v });
 
   // Exactly what Save sends; Test sends the same, so it always tests what is on screen.
   const formPayload = () => {
     const { apiKeySet: _k, ...rest } = s;
-    return { ...rest, ...(clearKey ? { apiKey: '' } : apiKey ? { apiKey } : {}) };
+    // A newly typed key wins over "clear the old one".
+    return { ...rest, ...(apiKey ? { apiKey } : clearKey ? { apiKey: '' } : {}) };
   };
 
   const save = async () => {
@@ -621,7 +662,11 @@ function Panel({
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return; // a second submit would use the token the first one revokes
+    setBusy('pw');
     const r = await api('/api/admin/password', token, 'POST', { oldPassword: pw.old, newPassword: pw.next });
+    setBusy('');
+    setTab('ai'); // the result note lives on that tab
     if (r.data?.token) {
       onNewToken(r.data.token);
       setPw({ open: false, old: '', next: '' });
@@ -665,7 +710,7 @@ function Panel({
               value={pw.next}
               onChange={(v) => setPw({ ...pw, next: v })}
             />
-            <button className={primaryBtn} title={t.savePasswordAria} aria-label={t.savePasswordAria} disabled={pw.next.length < 10 || !pw.old}>
+            <button className={primaryBtn} title={t.savePasswordAria} aria-label={t.savePasswordAria} disabled={pw.next.length < 10 || !pw.old || busy !== ''}>
               <Save className="h-4 w-4" /> {t.saveBtn}
             </button>
           </form>
@@ -896,12 +941,15 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
   useFocusTrap(Boolean(confirmTarget), deleteModalRef);
   const [deleting, setDeleting] = useState(false);
 
+  const fetchSeqRef = useRef(0);
   const fetchAccounts = useCallback(
     async (q: string) => {
+      const seq = ++fetchSeqRef.current;
       setLoading(true);
       setError('');
       const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
       const r = await api(`/api/admin/accounts${qs}`, token);
+      if (seq !== fetchSeqRef.current) return; // an older search answered late
       setLoading(false);
       if (r.status === 401) return onLogout();
       if (!r.data?.ok || !Array.isArray(r.data.accounts)) {
