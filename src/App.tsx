@@ -7012,7 +7012,7 @@ export default function App() {
           onPause={openPauseModal}
         />
       )}
-      {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showMyRoleModal || showRoleList) && (
+      {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showMyRoleModal || showRoleList || shellState === 'paused' || (isNotebookOpen && window.innerWidth < 640)) && (
         <MicLiveButton lang={lang} onMute={handleToggleMicSafe} />
       )}
       {shellState !== 'title' && (
