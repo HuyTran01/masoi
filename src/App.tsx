@@ -7108,7 +7108,7 @@ export default function App() {
                 isPlayerAwakeAtNight={isPlayerAwakeAtNight}
                 countdown={countdown}
                 selectedTargetId={selectedTargetId}
-                secondWolfTargetId={secondWolfTargetId}
+                secondWolfTargetId={visibleSecondWolfTargetId}
                 dyingWolfVictimIds={dyingWolfVictimIds}
                 witchHealTargetId={witchHealTargetTonightId}
                 witchPoisonTargetId={witchPoisonTargetId}

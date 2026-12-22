@@ -12,6 +12,7 @@ import { Button } from './ui/Button';
 import { useHud } from './hud/HudFrame';
 import { HudBoard, HudTip } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
+import { actionTargets } from './hud/seatLogic';
 
 interface NightActionConsoleProps {
   lang: Language;
@@ -231,7 +232,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
       second = confirm(h.noPotion);
     }
   } else if (selectedTargetId) {
-    const names = [selectedTargetId, secondWolfTargetId].filter(Boolean).map(nameOf).join(', ');
+    const names = actionTargets(key, selectedTargetId, secondWolfTargetId).map(nameOf).join(', ');
     primary = confirm(h.act[key as keyof typeof h.act](names));
     if (key === 'hunter' && onHunterNoMark) second = { label: h.noMark, testId: 'role-console-hunter-no-mark-btn', onClick: onHunterNoMark };
   } else {

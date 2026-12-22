@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chipSpec, hudKind, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
+import { actionTargets, chipSpec, hudKind, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
 
 test('layout kind follows the three target screens', () => {
   assert.equal(hudKind(1280, 800), 'L');
@@ -35,4 +35,9 @@ test('tiles stay inside the screen and above the 44px touch size for 4-20 seats'
       }
     }
   }
+});
+
+test('only the pack button names the second bite', () => {
+  assert.deepEqual(actionTargets('werewolf', 'a', 'b'), ['a', 'b']);
+  assert.deepEqual(actionTargets('hunter', 'a', 'b'), ['a']);
 });

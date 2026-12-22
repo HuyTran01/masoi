@@ -85,3 +85,7 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
   const face = Math.min(w, kind === 'S' ? 46 : cols === n ? 72 : 56);
   return { w, face, named: kind === 'L' && w >= 66, gap, cols };
 }
+
+/** Who the action button names. The second bite belongs to the pack: it never rides along on another role's button. */
+export const actionTargets = (stepKey: string, selected: string, second: string | null): string[] =>
+  stepKey === 'werewolf' && second ? [selected, second] : [selected];
