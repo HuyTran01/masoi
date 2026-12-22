@@ -1,0 +1,535 @@
+import * as THREE from 'three';
+import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
+import {
+  clampCameraRayAgainstObstacles,
+  computeCameraViewRay,
+  computeFpvCameraPose,
+  computeFpvYawTowardOrigin,
+  computeThirdPersonCameraPose,
+  findFpvCrosshairTarget,
+  pushCameraOutsideObstacles,
+} from '../../../game/fpvCamera';
+import { sound } from '../../../utils/sound';
+import { getRiverCenterZ, sampleTerrainHeight } from '../buildAgrouEnvironment';
+import {
+  isVietnameseMapBiome,
+  queryHoiAnBridgeSurface,
+  sampleVietnameseBaseTerrain,
+  sampleWaterSurfaceY,
+} from '../vietnamMapsMath';
+import type { Frame, SeatRig } from '../scene/types';
+import type { createFpvRig } from './fpvRig';
+
+const _targetCamPos = new THREE.Vector3();
+const _targetLookAt = new THREE.Vector3();
+const _currentLookAt = new THREE.Vector3(0, 1.25, -1.2);
+const _earPos = new THREE.Vector3();
+const _earFwd = new THREE.Vector3();
+const _earUp = new THREE.Vector3();
+
+/** Death cinematic, blindfold, title, first/third person and campfire orbit cameras + spatial audio listener. */
+export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType<typeof createFpvRig>) {
+  const {
+    fpvRigGroup,
+    fpvLeftHandGroup,
+    fpvRightHandGroup,
+    fpvClawsGroup,
+    fpvHeldTomato,
+    fpvHeldEgg,
+    fpvHeldRose,
+    fpvHeldWater,
+    fpvPointFinger,
+  } = fpv;
+  let lastSpatialAudioSync = 0;
+
+  const update = (frame: Frame, { seats }: SeatRig) => {
+  const { st, dt, simDt, elapsedTotal, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded,
+    activeBiomeKey, isVotingPhase, latestVoteByVoter, radius, viewportAspect, responsiveFraming,
+    isThirdPerson, isDirectLook, isUserGhost, hasMoveInput, isLivingSprinting, isCrouching, inputX,
+    staticEnvObstacles } = frame;
+
+    // responsiveFraming.distMultiplier already scales for portrait & circle radius; avoid double-multiplying.
+    // Phones in portrait: pull back ~10% so edge nameplates (#3, #7) clear the 390px bezel.
+    const portraitDistMultiplier = responsiveFraming.distMultiplier * (viewportAspect < 0.75 ? 1.1 : 1);
+    const clampCaveDist = (d: number) =>
+      activeBiomeKey === 'son_doong' ? Math.min(d, 31.0) : d;
+    let fpvHeadRoll = 0;
+
+    if (activeDeathCinematic) {
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      const vIdx = activePlayers.findIndex((pl) => pl.id === activeDeathCinematic.victimId);
+      const vSeat = vIdx !== -1 ? seats[vIdx] : seats[0];
+      const vHome = vSeat.homePos;
+      const inward = new THREE.Vector3(-vHome.x, 0, -vHome.z).normalize();
+      const sideVec = new THREE.Vector3(-inward.z, 0, inward.x);
+      const orbitShift = Math.sin(st.deathCinematicElapsed * 0.65) * 0.85;
+      _targetCamPos.set(
+        vHome.x + inward.x * 3.8 + sideVec.x * (1.8 + orbitShift),
+        vHome.y + 2.05,
+        vHome.z + inward.z * 3.8 + sideVec.z * (1.8 + orbitShift)
+      );
+      _targetLookAt.set(
+        vHome.x + inward.x * 0.7,
+        vHome.y + 1.25,
+        vHome.z + inward.z * 0.7
+      );
+    } else if (isNightBlindfolded) {
+      // Pitch-dark sleeping perspective gazing quietly into the lone glowing campfire embers
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      const myIdx = Math.max(0, activePlayers.findIndex((p) => p.id === st.userPlayerId));
+      const myAngle = Math.PI / 2 + (myIdx / Math.max(1, count)) * Math.PI * 2;
+      const eyeDist = Math.min(6.4, radius);
+      _targetCamPos.set(
+        Math.cos(myAngle) * eyeDist,
+        1.62 + Math.sin(elapsedTotal * 1.4) * 0.03,
+        Math.sin(myAngle) * eyeDist
+      );
+      _targetLookAt.set(0, 0.58, 0);
+    } else if (st.isTitleScreen) {
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      if (st.allowTitleOrbit && (st.isDraggingOrbit || st.hasUserDraggedTitle)) {
+        const dist = clampCaveDist(st.cameraDist * portraitDistMultiplier);
+        const polar = st.polarAngle;
+        const horizDist = Math.cos(polar) * dist;
+        const camY = Math.max(2.0, Math.sin(polar) * dist);
+        _targetCamPos.set(
+          Math.sin(st.azimuthAngle) * horizDist,
+          camY,
+          Math.cos(st.azimuthAngle) * horizDist
+        );
+        _targetLookAt.set(0, activeBiomeKey === 'autumn' ? 2.0 : 1.5, -1.2);
+      } else {
+        const sweepAngle = Math.sin(elapsedTotal * 0.18) * 0.36;
+        if (st.allowTitleOrbit) {
+          st.azimuthAngle = sweepAngle;
+          st.polarAngle = 0.36;
+          st.cameraDist = 15.8;
+        }
+        const titleRadius = clampCaveDist(15.8 * portraitDistMultiplier);
+        _targetCamPos.set(
+          Math.sin(sweepAngle) * titleRadius,
+          (5.65 + Math.sin(elapsedTotal * 0.35) * 0.35) * portraitDistMultiplier,
+          Math.cos(sweepAngle) * titleRadius
+        );
+        _targetLookAt.set(0, activeBiomeKey === 'autumn' ? 2.15 : 1.85, -3.2);
+      }
+    } else if (isDirectLook) {
+      const mySeatIdx = Math.max(
+        0,
+        activePlayers.findIndex((p) => p.id === st.userPlayerId)
+      );
+      const mySeat = seats[mySeatIdx] || seats[0];
+      if (st.resetDirectLookAnchor) {
+        const anchorPos = isUserGhost
+          ? mySeat.ghostPos
+          : st.isUserRoaming
+          ? mySeat.currentPos
+          : mySeat.homePos;
+        st.fpvYaw = computeFpvYawTowardOrigin(anchorPos, mySeat.baseAngle);
+        st.fpvPitch = isThirdPerson ? -0.1 : -0.04;
+        st.resetDirectLookAnchor = false;
+        st.snapCameraImmediate = true;
+      }
+      const fpvStance =
+        mySeat.standFactor < 0.25
+          ? 'seated'
+          : mySeat.crouchBlend > 0.35
+          ? 'crouching'
+          : 'standing';
+
+      const myGroundBaseY = mySeat.isSwimming
+        ? mySeat.currentPos.y
+        : mySeat.currentPos.y - mySeat.yOffset;
+      const myCamJumpHeight = mySeat.isSwimming ? 0 : mySeat.yOffset;
+      const myWaterY = sampleWaterSurfaceY(
+        mySeat.currentPos.x,
+        mySeat.currentPos.z,
+        activeBiomeKey,
+        activeBiomeKey === 'autumn' ? getRiverCenterZ(mySeat.currentPos.x) : undefined
+      );
+
+      let directPose;
+      if (isThirdPerson) {
+        const tpvAnchor = isUserGhost ? mySeat.ghostPos : mySeat.currentPos;
+        const approxBackX = tpvAnchor.x - Math.sin(st.fpvYaw) * 3.15;
+        const approxBackZ = tpvAnchor.z - Math.cos(st.fpvYaw) * 3.15;
+        const sampleCamFloorY = (cx: number, cz: number) =>
+          mySeat.isSwimming && isVietnameseMapBiome(activeBiomeKey)
+            ? sampleVietnameseBaseTerrain(cx, cz, activeBiomeKey)
+            : sampleTerrainHeight(cx, cz, activeBiomeKey);
+        const camTerrainY = sampleCamFloorY(approxBackX, approxBackZ);
+        const camWaterY = sampleWaterSurfaceY(
+          approxBackX,
+          approxBackZ,
+          activeBiomeKey,
+          activeBiomeKey === 'autumn' ? getRiverCenterZ(approxBackX) : undefined
+        );
+        const minCamSafeY = Math.max(
+          camTerrainY + 0.55,
+          camWaterY !== null ? camWaterY + 0.42 : -99
+        );
+        directPose = computeThirdPersonCameraPose({
+          charPos: tpvAnchor,
+          isGhost: isUserGhost,
+          yaw: st.fpvYaw,
+          pitch: st.fpvPitch,
+          elapsedSec: elapsedTotal,
+          isMoving: hasMoveInput,
+          stance: fpvStance,
+          isSprinting: isLivingSprinting && !isCrouching,
+          jumpHeight: myCamJumpHeight,
+          crouchBlend: mySeat.crouchBlend,
+          groundY: myGroundBaseY,
+          strafeInput: inputX,
+          minCameraY: minCamSafeY,
+        });
+        // Clamp TPV camera distance & final point cleanly outside walls, rocks, floating houses & sampans
+        if (!isUserGhost) {
+          const camFrac = clampCameraRayAgainstObstacles(
+            tpvAnchor.x,
+            tpvAnchor.z,
+            directPose.eyePos.x,
+            directPose.eyePos.z,
+            staticEnvObstacles,
+            0.38,
+            0.3
+          );
+          if (camFrac < 0.999) {
+            directPose.eyePos.x = THREE.MathUtils.lerp(tpvAnchor.x, directPose.eyePos.x, camFrac);
+            directPose.eyePos.z = THREE.MathUtils.lerp(tpvAnchor.z, directPose.eyePos.z, camFrac);
+          }
+          const pushedCam = pushCameraOutsideObstacles(
+            directPose.eyePos.x,
+            directPose.eyePos.y,
+            directPose.eyePos.z,
+            staticEnvObstacles,
+            0.34,
+            tpvAnchor.x,
+            tpvAnchor.z
+          );
+          if (pushedCam.pushed) {
+            directPose.eyePos.x = pushedCam.x;
+            directPose.eyePos.z = pushedCam.z;
+          }
+          // Keep player cleanly framed when squeezed between a wall/railing and camera (min ~1.2m clearance or high over-shoulder view)
+          const camDx = directPose.eyePos.x - tpvAnchor.x;
+          const camDz = directPose.eyePos.z - tpvAnchor.z;
+          const camHorizDist = Math.hypot(camDx, camDz);
+          if ((camFrac < 0.999 || pushedCam.pushed) && camHorizDist < 1.2) {
+            const squeeze = 1 - camHorizDist / 1.2;
+            directPose.eyePos.y += squeeze * 0.65;
+            // Offset laterally along the wall tangent so the character remains visible instead of occluding the lens
+            const sideDirX = -Math.cos(st.fpvYaw);
+            const sideDirZ = Math.sin(st.fpvYaw);
+            const sideShift = squeeze * 0.75;
+            const candX = directPose.eyePos.x + sideDirX * sideShift;
+            const candZ = directPose.eyePos.z + sideDirZ * sideShift;
+            const sideCheck = pushCameraOutsideObstacles(
+              candX,
+              directPose.eyePos.y,
+              candZ,
+              staticEnvObstacles,
+              0.3,
+              tpvAnchor.x,
+              tpvAnchor.z
+            );
+            directPose.eyePos.x = sideCheck.x;
+            directPose.eyePos.z = sideCheck.z;
+          }
+          if (camFrac < 0.999 || pushedCam.pushed) {
+            const clampedGroundY = sampleCamFloorY(directPose.eyePos.x, directPose.eyePos.z);
+            const clampedWaterY = sampleWaterSurfaceY(
+              directPose.eyePos.x,
+              directPose.eyePos.z,
+              activeBiomeKey,
+              activeBiomeKey === 'autumn' ? getRiverCenterZ(directPose.eyePos.x) : undefined
+            );
+            directPose.eyePos.y = Math.max(
+              clampedGroundY + 0.55,
+              clampedWaterY !== null ? clampedWaterY + 0.42 : -99,
+              directPose.eyePos.y
+            );
+          }
+
+          // Swimming under a Hội An arched bridge (Chùa Cầu / East Bridge): keep camera beneath the deck & above bank terrain!
+          if (mySeat.isSwimming && activeBiomeKey === 'hoi_an') {
+            const anchorBridge = queryHoiAnBridgeSurface(tpvAnchor.x, tpvAnchor.z);
+            const preCamBridge = queryHoiAnBridgeSurface(directPose.eyePos.x, directPose.eyePos.z);
+            if (anchorBridge.onBridge || preCamBridge.onBridge) {
+              const distToCam = Math.hypot(
+                directPose.eyePos.x - tpvAnchor.x,
+                directPose.eyePos.z - tpvAnchor.z
+              );
+              if (distToCam > 1.8) {
+                const pullT = 1.45 / distToCam;
+                directPose.eyePos.x = THREE.MathUtils.lerp(tpvAnchor.x, directPose.eyePos.x, pullT);
+                directPose.eyePos.z = THREE.MathUtils.lerp(tpvAnchor.z, directPose.eyePos.z, pullT);
+              }
+              const postCamBridge = queryHoiAnBridgeSurface(directPose.eyePos.x, directPose.eyePos.z);
+              const deckCap = Math.min(
+                anchorBridge.onBridge ? anchorBridge.deckY : 99,
+                postCamBridge.onBridge ? postCamBridge.deckY : 99
+              );
+              const safeFloor = Math.max(
+                (myWaterY ?? -0.54) + 0.24,
+                sampleVietnameseBaseTerrain(directPose.eyePos.x, directPose.eyePos.z, 'hoi_an') + 0.25
+              );
+              directPose.eyePos.y = Math.max(safeFloor, Math.min(directPose.eyePos.y, deckCap - 0.32));
+            }
+          }
+        }
+        fpvRigGroup.visible = false;
+      } else {
+        directPose = computeFpvCameraPose({
+          charPos: isUserGhost ? mySeat.ghostPos : mySeat.currentPos,
+          isGhost: isUserGhost,
+          yaw: st.fpvYaw,
+          pitch: st.fpvPitch,
+          elapsedSec: elapsedTotal,
+          isMoving: hasMoveInput,
+          stance: fpvStance,
+          isSprinting: isLivingSprinting && !isCrouching,
+          jumpHeight: myCamJumpHeight,
+          crouchBlend: mySeat.crouchBlend,
+          groundY: myGroundBaseY,
+          strafeInput: inputX,
+        });
+        if (!isUserGhost && myWaterY !== null) {
+          directPose.eyePos.y = Math.max(myWaterY + 0.34, directPose.eyePos.y);
+        }
+        fpvRigGroup.visible = !isNightBlindfolded;
+        const handBobFreq = !hasMoveInput ? 2.2 : isLivingSprinting ? 13.8 : 10.4;
+        const handBobAmp = !hasMoveInput ? 0.006 : isLivingSprinting ? 0.032 : 0.019;
+        fpvLeftHandGroup.position.y = -0.25 + Math.sin(elapsedTotal * handBobFreq) * handBobAmp;
+        fpvLeftHandGroup.position.x = -0.27 + Math.cos(elapsedTotal * handBobFreq * 0.5) * handBobAmp;
+
+        if (st.fpvThrowSwingTimer > 0) {
+          st.fpvThrowSwingTimer = Math.max(0, st.fpvThrowSwingTimer - simDt);
+        }
+        const myVotedInFpv = Boolean(
+          isVotingPhase &&
+            me?.isAlive &&
+            (latestVoteByVoter.get(me.id) || st.selectedTargetId) &&
+            (latestVoteByVoter.get(me.id) || st.selectedTargetId) !== CAMPFIRE_ABSTAIN_ID
+        );
+        const isFpvPointing =
+          !st.activePropTool && (myVotedInFpv || (isVotingPhase && Boolean(st.aimedPlayerId)));
+        fpvPointFinger.visible = isFpvPointing;
+
+        let swingY = 0;
+        let swingZ = 0;
+        let swingRotX = 0;
+        if (st.fpvThrowSwingTimer > 0) {
+          const nt = 1 - st.fpvThrowSwingTimer / 0.52;
+          if (nt < 0.32) {
+            const p1 = nt / 0.32;
+            swingY = p1 * 0.14;
+            swingZ = p1 * 0.12;
+            swingRotX = p1 * 0.65;
+          } else {
+            const p2 = (nt - 0.32) / 0.68;
+            swingY = THREE.MathUtils.lerp(0.14, -0.06, p2);
+            swingZ = THREE.MathUtils.lerp(0.12, -0.24, p2);
+            swingRotX = THREE.MathUtils.lerp(0.65, -0.85, p2);
+          }
+        } else if (isFpvPointing) {
+          swingY = 0.05;
+          swingZ = -0.07;
+          swingRotX = 0.04;
+        }
+        fpvRightHandGroup.position.y =
+          -0.28 - Math.sin(elapsedTotal * handBobFreq) * handBobAmp + swingY;
+        fpvRightHandGroup.position.z = -0.48 + swingZ;
+        fpvRightHandGroup.rotation.x = swingRotX;
+        fpvRigGroup.rotation.z = THREE.MathUtils.damp(fpvRigGroup.rotation.z, directPose.headRoll, 10, dt);
+
+        const isMeWolf = Boolean(me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup'));
+        fpvClawsGroup.visible = isMeWolf && !st.activePropTool && !isFpvPointing;
+        fpvHeldTomato.visible = st.activePropTool === 'tomato';
+        fpvHeldEgg.visible = st.activePropTool === 'egg';
+        fpvHeldRose.visible = st.activePropTool === 'rose';
+        fpvHeldWater.visible = st.activePropTool === 'water';
+      }
+
+      fpvHeadRoll = directPose.headRoll;
+      _targetCamPos.set(directPose.eyePos.x, directPose.eyePos.y, directPose.eyePos.z);
+      _targetLookAt.set(directPose.lookTarget.x, directPose.lookTarget.y, directPose.lookTarget.z);
+
+      // Use actual rendered view ray in TPV so center crosshair matches shoulder camera tilt
+      const aimRay = isThirdPerson
+        ? computeCameraViewRay(directPose.eyePos, directPose.lookTarget)
+        : directPose.forward;
+
+      const candidates = [];
+      for (let idx = 0; idx < count; idx++) {
+        const p = activePlayers[idx];
+        const s = seats[idx];
+        if (!p || !s) continue;
+        const useGhostPos = !p.isAlive && s.ghostGroup.visible;
+        const isVisible = useGhostPos ? s.ghostGroup.visible : s.group.visible;
+        if (!isVisible) continue;
+        candidates.push({
+          playerId: p.id,
+          pos: useGhostPos
+            ? {
+                x: s.ghostPos.x,
+                y: s.ghostPos.y + 0.85,
+                z: s.ghostPos.z,
+              }
+            : {
+                x: s.currentPos.x,
+                y: s.currentPos.y + (p.isAlive ? 1.25 : 0.85),
+                z: s.currentPos.z,
+              },
+          visible: isVisible,
+        });
+      }
+      st.aimedPlayerId = findFpvCrosshairTarget({
+        eyePos: directPose.eyePos,
+        forward: aimRay,
+        candidates,
+        selfPlayerId: st.userPlayerId,
+      });
+
+      // Detect aiming directly at own wooden stool when roaming so [E]/Click sits back down!
+      if (!st.aimedPlayerId && st.isUserRoaming && me?.isAlive) {
+        const toStoolX = mySeat.homePos.x - directPose.eyePos.x;
+        const toStoolY = mySeat.homePos.y + 0.45 - directPose.eyePos.y;
+        const toStoolZ = mySeat.homePos.z - directPose.eyePos.z;
+        const sDist = Math.hypot(toStoolX, toStoolY, toStoolZ);
+        const sDot =
+          sDist > 0.35 && sDist < 12
+            ? (toStoolX * aimRay.x + toStoolY * aimRay.y + toStoolZ * aimRay.z) / sDist
+            : 0;
+        st.aimedOwnSeat = sDot > 0.945;
+      } else {
+        st.aimedOwnSeat = false;
+      }
+
+      // Also detect aiming directly at the central Campfire during Voting Phase!
+      if (!st.aimedPlayerId && !st.aimedOwnSeat && isVotingPhase) {
+        const toFireX = -directPose.eyePos.x;
+        const toFireY = 0.72 - directPose.eyePos.y;
+        const toFireZ = -directPose.eyePos.z;
+        const fDist = Math.hypot(toFireX, toFireY, toFireZ);
+        const fDot =
+          fDist > 0.5 && fDist < 18
+            ? (toFireX * aimRay.x + toFireY * aimRay.y + toFireZ * aimRay.z) / fDist
+            : 0;
+        st.aimedCampfire = fDot > 0.945;
+      } else {
+        st.aimedCampfire = false;
+      }
+    } else {
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      const dist = clampCaveDist(st.cameraDist * portraitDistMultiplier);
+      const polar = st.polarAngle;
+
+      const horizDist = Math.cos(polar) * dist;
+      const camY = Math.max(2.0, Math.sin(polar) * dist);
+      _targetCamPos.set(
+        Math.sin(st.azimuthAngle) * horizDist,
+        camY,
+        Math.cos(st.azimuthAngle) * horizDist
+      );
+      _targetLookAt.set(0, 1.15, -1.25);
+
+      const focusId = st.hoveredPlayerId || st.selectedTargetId;
+      if (focusId && !st.isTitleScreen && !st.isDraggingOrbit) {
+        const focusSeat = seats.find((s) => s.playerId === focusId);
+        if (focusSeat && (focusSeat.group.visible || focusSeat.ghostGroup.visible)) {
+          _targetLookAt.lerp(focusSeat.worldPos, 0.16);
+        }
+      }
+    }
+
+    if (st.aimedPlayerId !== st.lastReportedAimedId) {
+      st.lastReportedAimedId = st.aimedPlayerId;
+      st.onAimedPlayerChange?.(st.aimedPlayerId);
+    }
+    if (st.aimedCampfire !== st.lastReportedAimedCampfire) {
+      st.lastReportedAimedCampfire = st.aimedCampfire;
+      st.onAimedCampfireChange?.(st.aimedCampfire);
+    }
+    if (st.aimedOwnSeat !== st.lastReportedAimedOwnSeat) {
+      st.lastReportedAimedOwnSeat = st.aimedOwnSeat;
+      st.onAimedOwnSeatChange?.(st.aimedOwnSeat);
+    }
+    if (st.isUserRoaming !== st.lastReportedRoaming) {
+      st.lastReportedRoaming = st.isUserRoaming;
+      st.onRoamingStateChange?.(st.isUserRoaming);
+    }
+
+    return fpvHeadRoll;
+  };
+
+  const apply = ({ st, dt, shake, isDirectLook, targetFov }: Frame, fpvHeadRoll: number) => {
+    if (st.snapCameraImmediate) {
+      st.snapCameraImmediate = false;
+      camera.position.copy(_targetCamPos);
+      _currentLookAt.copy(_targetLookAt);
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    } else {
+      const dampFactor = 1 - Math.exp((isDirectLook ? -18 : -5.2) * dt);
+      camera.position.lerp(_targetCamPos, dampFactor);
+      _currentLookAt.lerp(_targetLookAt, dampFactor);
+    }
+
+    if (shake > 0.0001) {
+      camera.position.x += (Math.random() - 0.5) * shake * 0.4;
+      camera.position.y += (Math.random() - 0.5) * shake * 0.3;
+    }
+    camera.lookAt(_currentLookAt);
+    if (isDirectLook && Math.abs(fpvHeadRoll) > 0.0005) {
+      camera.rotateZ(fpvHeadRoll);
+    }
+  };
+
+  const syncAudioListener = (
+    { st, activeBiomeKey, isDay, isNightBlindfolded, isDirectLook, isUserGhost, mySeatNow }: Frame,
+    nowMs: number
+  ) => {
+    // Update 3D Spatial Audio Listener at ~18 Hz (every 55ms) with zero-GC scratch vectors
+    if (nowMs - lastSpatialAudioSync >= 55) {
+      lastSpatialAudioSync = nowMs;
+      if (isUserGhost && mySeatNow) {
+        _earPos.set(mySeatNow.ghostPos.x, mySeatNow.ghostPos.y + 1.0, mySeatNow.ghostPos.z);
+      } else if ((isDirectLook || st.isUserRoaming) && mySeatNow) {
+        _earPos.copy(mySeatNow.worldPos);
+      } else {
+        _earPos.copy(camera.position);
+      }
+      _earFwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
+      _earUp.set(0, 1, 0).transformDirection(camera.matrixWorld);
+      sound.updateSpatialFrame({
+        x: _earPos.x,
+        y: _earPos.y,
+        z: _earPos.z,
+        fx: _earFwd.x,
+        fy: _earFwd.y,
+        fz: _earFwd.z,
+        ux: _earUp.x,
+        uy: _earUp.y,
+        uz: _earUp.z,
+        biome: activeBiomeKey,
+        isDay: isDay || st.isTitleScreen, // ambient audio keeps its daytime bed on the title screen
+        isNightBlindfolded,
+      });
+    }
+  };
+
+  return { update, apply, syncAudioListener };
+}
