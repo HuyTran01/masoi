@@ -58,7 +58,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
             }),
           });
       const data = await res.json().catch(() => null);
-      if (!data?.ok) onNotice(data?.error || (vi ? 'Không thể gửi lời mời kết bạn.' : 'Could not send friend request.'));
+      if (!data?.ok) onNotice((vi && data?.error) || (vi ? 'Không thể gửi lời mời kết bạn.' : 'Could not send friend request.'));
       else if (incoming || data.status === 'accepted') onNotice(vi ? 'Đã trở thành bạn bè!' : 'You are now friends!');
       else onNotice(vi ? 'Đã gửi lời mời kết bạn!' : 'Friend request sent!');
       await onChanged();
@@ -85,16 +85,15 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      // 18px dot with a 44px hit area
-      className={`relative before:absolute before:-inset-[13px] w-[18px] h-[18px] min-w-[18px] min-h-[18px] aspect-square self-center rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+      className={`relative w-5 h-5 aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] before:-inset-3 ${
         outgoing
-          ? 'bg-surface-2 border-fg-muted text-fg-muted opacity-70 cursor-default'
+          ? 'bg-surface-2 text-fg-muted cursor-default'
           : incoming
-          ? 'bg-calm border-ivory text-ink cursor-pointer animate-pulse'
-          : 'bg-bg border-calm text-calm hover:bg-calm hover:text-ink cursor-pointer'
+          ? 'bg-celadon text-ink cursor-pointer motion-safe:animate-pulse'
+          : 'bg-ink text-ivory cursor-pointer'
       }`}
     >
-      <Icon className="w-2.5 h-2.5" />
+      <Icon className="w-3.5 h-3.5" />
     </span>
   );
 }

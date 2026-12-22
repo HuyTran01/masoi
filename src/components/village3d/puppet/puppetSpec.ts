@@ -257,11 +257,10 @@ export const FACES: readonly (readonly FaceMark[])[] = [
     nose,
     line('M-10 167Q0 177 10 167', 5),
   ],
-  // 9 Vo sinh: squinted level eyes, heavy knit brows, clenched teeth, indigo stripe
+  // 9 Vo sinh: squinted level eyes, heavy knit brows, clenched teeth
   [
-    { d: both((s) => `M${s * 18} 148L${s * 68} 138L${s * 66} 150L${s * 20} 158Z`), fill: '#2E78A6' },
-    ink(both((s) => `M${s * 18} 125L${s * 44} 123L${s * 40} 133L${s * 21} 132Z`)),
-    line(both((s) => `M${s * 6} 118L${s * 46} 101`), 10),
+    ink(both((s) => `M${s * 17} 135L${s * 48} 130L${s * 43} 147L${s * 21} 146Z`)),
+    line(both((s) => `M${s * 6} 105L${s * 48} 84`), 10),
     nose,
     { d: 'M-17 164h34v14h-34Z', fill: WHITE, stroke: INK, width: 4 },
     line('M-6 164v14M6 164v14', 3),

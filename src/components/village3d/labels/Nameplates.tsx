@@ -188,7 +188,7 @@ export function Nameplates({
             )}
 
             <div
-              className={`rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] max-[479px]:max-w-[92px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-[42px] group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone}`}
+              className={`${isMe ? 'invisible ' : ''}rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] max-[479px]:max-w-[92px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-[42px] group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone}`}
             >
               <div className={`flex w-full min-w-0 items-center justify-center gap-1 text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink}`}>
                 {isMayor && <span title={t.mayorTooltip} className="group-data-[mode=pill]:hidden">👑</span>}

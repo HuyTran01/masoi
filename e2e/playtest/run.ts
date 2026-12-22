@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { domLeakArgs, frameStats, glProbe, scanDomInPage, scanPayload, setRoles, uiStats, type Truth } from './probes';
 
 const PORT = Number(process.env.PLAYTEST_PORT) || 3230;
+process.env.PORT = String(PORT); // vite.config.ts derives its socket port from it
 const OUT = path.resolve(process.env.PLAYTEST_OUT || path.join(os.tmpdir(), 'masoi-playtest'));
 /** The game under test: this repo by default, or any other worktree (needs its own built dist/). */
 const ROOT = path.resolve(process.env.PLAYTEST_ROOT || path.join(import.meta.dirname, '../..'));

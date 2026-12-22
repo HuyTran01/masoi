@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AgrouHatId } from '../../../game/agrouMechanics';
 import {
-  BRASS, BUILDS, HAIRS, HEADS, HOE, INK, SKINS, SON,
+  BRASS, BUILDS, WHITE, HAIRS, HEADS, HOE, INK, SKINS, SON,
   lacquer, mixHex, puppetCosmetics, puppetLook, radiusAt, type Profile, type PuppetCosmetics, type PuppetLook,
 } from './puppetSpec';
 
@@ -77,8 +77,9 @@ const UPPER_ARM: Profile = [[0, -0.3], [0.056, -0.28], [0.05, -0.25], [0.062, -0
 
 /** Sleeves need fewer points than legs: they are always bent at the elbow join. */
 /** Sleeve starts under the wooden shoulder ball. */
-const SLEEVE: Profile = [[0, -0.3], [0.056, -0.28], [0.05, -0.25], [0.068, -0.07], [0, -0.02]];
-const FOREARM: Profile = [[0, -0.28], [0.052, -0.26], [0.046, -0.22], [0.062, -0.05], [0, 0]];
+/** Both halves overlap past the elbow so the arm reads as one piece. */
+const SLEEVE: Profile = [[0, -0.34], [0.062, -0.32], [0.07, -0.26], [0.068, -0.07], [0, -0.02]];
+const FOREARM: Profile = [[0, -0.28], [0.056, -0.26], [0.05, -0.22], [0.068, -0.02], [0, 0.04]];
 
 /** Carved head: painted shell plus a real nose and cheekbones for the fire to catch. */
 function headParts(seg: number, color: string, face: number, shape: number): THREE.BufferGeometry[] {
@@ -273,6 +274,8 @@ export function buildPuppetGeometry(style: PuppetStyle, level: PuppetLevel): Pup
   ]);
 
   const joint = '#9C6B43';
+  // a step lighter than skin so the hands read against every sleeve from the ring view
+  const palm = (g: THREE.BufferGeometry, o?: Placement) => part(g, mixHex(skin, WHITE, 0.4), CELL_WOOD, o);
   const arm = (side: -1 | 1) =>
     mergeParts([
       part(ball(0.08, s.ball), joint, CELL_WOOD),
@@ -280,10 +283,10 @@ export function buildPuppetGeometry(style: PuppetStyle, level: PuppetLevel): Pup
       paint(lathe(FOREARM, s.limb), cloak, { rot: [-0.35, 0, 0], at: [0, -0.27, 0.02] }),
       metal(cyl(0.056, 0.056, 0.026, s.limb, true), { rot: [-0.35, 0, 0], at: [0, -0.47, 0.095] }),
       // mitten hand with a thumb
-      wood(ball(0.066, s.ball), { scale: [0.82, 1.18, 0.72], at: [0, -0.535, 0.115] }),
-      wood(ball(0.03, [6, 4]), { scale: [0.85, 1.4, 0.85], rot: [0, 0, -side * 0.7], at: [-side * 0.052, -0.51, 0.13] }),
+      palm(ball(0.083, s.ball), { scale: [0.82, 1.18, 0.72], at: [0, -0.555, 0.118] }),
+      palm(ball(0.037, [6, 4]), { scale: [0.8, 1.6, 0.8], rot: [0, 0, -side * 1], at: [-side * 0.09, -0.52, 0.135] }),
     ]);
-  const finger = mergeParts([wood(cyl(0.02, 0.026, 0.11, 6), { at: [0, -0.64, 0.115] })]);
+  const finger = mergeParts([palm(cyl(0.025, 0.032, 0.12, 6), { at: [0, -0.675, 0.118] })]);
 
   const thigh = mergeParts([paint(lathe(THIGH, s.limb), trousers), ring(0.089, { at: [0, -0.02, 0] })]);
   const shin = mergeParts([

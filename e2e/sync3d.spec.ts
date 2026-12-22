@@ -29,15 +29,15 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
       await p.getByTestId('role-card-enter-match-btn').click();
     }
 
-    // Mic rules by phase and role: at night a sleeping non-wolf has no mic at all (blindfold hides the dock) or a disabled one,
+    // Mic rules by phase and role: at night a living non-wolf has no mic at all (sleeping or on their own turn),
     // a wolf keeps the private 'wolf' channel; by day nobody is locked. Night 1 can end within seconds, so decide from ONE
     // page evaluation (separate awaits race with the phase change).
-    await expect(host.locator('[data-testid="night-blindfold-overlay"], [data-testid="hud-mic-toggle-btn"]').first()).toBeAttached({ timeout: 15_000 });
+    await expect(host.locator('[data-testid="night-blindfold-overlay"], [data-testid="active-night-role-console"], [data-testid="hud-mic-toggle-btn"]').first()).toBeAttached({ timeout: 15_000 });
     const snap = await host.evaluate(() => {
       const mic = document.querySelector('[data-testid="hud-mic-toggle-btn"]') as HTMLButtonElement | null;
-      return { night: /Đêm \d+/.test(document.body.innerText), channel: mic?.dataset.voiceChannel, disabled: mic?.disabled, hasMic: !!mic };
+      return { night: /Đêm \d+/i.test(document.querySelector('[data-testid="moon-dial"]')?.getAttribute('aria-label') ?? ''), channel: mic?.dataset.voiceChannel, disabled: mic?.disabled, hasMic: !!mic };
     });
-    if (snap.night && snap.hasMic) expect(snap.disabled).toBe(snap.channel !== 'wolf');
+    if (snap.night && snap.hasMic) expect(snap.channel).toBe('wolf');
     if (!snap.night && snap.hasMic) expect(snap.disabled).toBe(false);
 
     // Push the night forward with the real in-game controls (host may skip bot steps; humans confirm/skip own turn).
@@ -45,7 +45,6 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     expect(guestId).toBeTruthy();
     const isDay = (p: Page) => p.getByTestId('day-discussion-console').isVisible().catch(() => false);
     const clickers = [
-      'auto-gm-skip-step-btn',
       'auto-gm-next-step-btn',
       'blindfold-skip-step-btn',
       'blindfold-next-step-btn',
@@ -113,7 +112,8 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     expect(dpadBox && dockBox).toBeTruthy();
     expect(dpadBox!.y + dpadBox!.height).toBeLessThanOrEqual(dockBox!.y + 4);
     const upCenter = (await guest.getByTestId('dpad-up-btn').boundingBox())!;
-    // Push the stick DOWN (mirror of the up target): after KeyW the guest may be right against a neighbour's stool.
+    // Push the stick DOWN (mirror of the up target): after 1.5s of KeyW the guest can be right against the fire
+    // or a neighbour's stool, so "forward" is blocked and would read as 0px.
     await guest.mouse.move(upCenter.x + upCenter.width / 2, 2 * (dpadBox!.y + dpadBox!.height / 2) - (upCenter.y + upCenter.height / 2));
     await guest.mouse.down();
     await guest.waitForTimeout(1100);
