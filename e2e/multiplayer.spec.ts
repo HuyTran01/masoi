@@ -98,6 +98,7 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       // Verify authoritative Role Card modal opens reliably on all 4 contexts!
       for (const page of [hostPage, guestViPage, guestEnPage, mobilePage]) {
         await expect(page.getByTestId('role-card-modal')).toBeVisible({ timeout: 20_000 });
+        await page.getByTestId('role-card').click(); // the button shows once the card is turned
         await page.getByTestId('role-card-enter-match-btn').click();
       }
 
@@ -185,6 +186,7 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
       await expect(guest2Page.getByTestId('gm-host-standalone-shell')).toHaveCount(0);
 
       // Host resets match for rematch redeal
+      await hostPage.getByTestId('gm-menu-btn').click();
       await hostPage.getByTestId('gm-reset-match-btn').click();
       await hostPage.getByTestId('gm-confirm-reset-btn').click();
       await expect(hostPage.getByTestId('gm-setup-panel')).toBeVisible();

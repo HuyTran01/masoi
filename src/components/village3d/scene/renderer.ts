@@ -131,7 +131,10 @@ export function updateSkyAndLights(
     scene.fog.color.copy(light.skyHorizon);
     scene.fog.density = light.fog;
   }
-  renderer.toneMappingExposure = light.exposure;
+  // Narrow screens show mostly ground and dusk sky: lift exposure so the median brightness holds.
+  const canvas = renderer.domElement;
+  const portrait = canvas.clientWidth < canvas.clientHeight * 0.75;
+  renderer.toneMappingExposure = light.exposure * (portrait ? (light.isDay ? 1.05 : light.name === 'voting' ? 1.1 : 1.48) : 1);
   scene.environmentIntensity = light.env;
 
   hemiLight.color.copy(light.hemiSky);

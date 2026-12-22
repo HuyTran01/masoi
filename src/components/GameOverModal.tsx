@@ -3,8 +3,6 @@ import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
-import { FactionSeal } from './art/FactionSeal';
-import { ROLES } from '../game/roles';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
@@ -23,9 +21,6 @@ const TEXT = {
   vi: {
     title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
     seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
-    side: { werewolves: 'Phe Sói', villagers: 'Phe Dân', lovers: 'Cặp đôi', tanner: 'Kẻ Chán Đời', draw: 'Không ai' },
-    youAre: (role: string) => `Bạn là ${role}.`,
-    rounds: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
     notes: 'Sổ tay',
@@ -33,9 +28,6 @@ const TEXT = {
   en: {
     title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
     seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
-    side: { werewolves: 'Wolves', villagers: 'Village', lovers: 'Lovers', tanner: 'Tanner', draw: 'Nobody' },
-    youAre: (role: string) => `You were the ${role}.`,
-    rounds: (n: number) => `${n} nights`,
     moments: 'Key moments',
     chat: 'Chat',
     notes: 'Notes',
@@ -98,11 +90,14 @@ export function GameOverModal({
   const tx = TEXT[lang] || TEXT.en;
   const winner = (gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
   const art = WINNER_ART[winner];
-  const reason =
+  // One sentence: drop the bracketed names and counts (the cards show them) and any second sentence.
+  const reason = (
     lang === 'vi'
       ? gameResult.reason
-      : { werewolves: t.winReasonWerewolves, villagers: t.winReasonVillagers, lovers: t.winReasonLovers, tanner: t.winReasonTanner, draw: t.winReasonDraw }[winner];
-  const myRole = ROLES[me.roleId];
+      : { werewolves: t.winReasonWerewolves, villagers: t.winReasonVillagers, lovers: t.winReasonLovers, tanner: t.winReasonTanner, draw: t.winReasonDraw }[winner]
+  )
+    .replace(/\s*\([^)]*\)/g, '')
+    .split(/(?<=[.!])\s/)[0];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const waitingHost = gameMode === 'online' && !me.isHost;
 
@@ -132,40 +127,25 @@ export function GameOverModal({
         {/* Short landscape: result on the left, the village on the right. The fade says "there is more below". */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-3 space-y-4 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] [@media(max-height:500px)]:gap-4 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:items-start [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
           <div className="flex gap-3 sm:gap-4 items-start">
-            <figure className="shrink-0 w-20 sm:w-40 [@media(max-height:500px)]:!w-20">
-              <div className="rounded-cut border-4 border-ink overflow-hidden">
-                {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
-              </div>
-              {/* Says whose picture this is: it is the winning side, not the viewer's role. */}
-              <figcaption className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1 text-[12px] font-bold text-fg-muted">
-                {art && <FactionSeal faction={ROLES[art].faction} size={18} />}
-                <span className="whitespace-nowrap">{tx.side[winner]}</span>
-              </figcaption>
-            </figure>
+            <div className="shrink-0 w-20 sm:w-40 [@media(max-height:500px)]:!w-20 rounded-cut border-4 border-ink overflow-hidden">
+              {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
+            </div>
+            {/* The viewer's own result first (seal), then which side won and why. Nothing else. */}
             <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-1">
-              <div className="flex items-center gap-3">
-                <Seal size={80} stamp>
+              <div data-testid="gameover-personal-result" className="flex items-center gap-3">
+                <Seal size={80} stamp label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
                   <span className="text-[1.15rem]">{tx.seal[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
                 </Seal>
-                {gameResult.eloDelta !== null && (
+                {gameResult.eloDelta !== null ? (
                   <span className={`font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
                     {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
                   </span>
+                ) : (
+                  <span data-testid="gameover-elo-info" className="min-w-0 text-[12px] text-fg-muted">{eloNote}</span>
                 )}
               </div>
-              {/* The viewer's own result comes first, then which side won and why. */}
-              <p data-testid="gameover-personal-result" className="text-[1.0625rem] font-bold leading-snug">
-                {personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '').replace(/([^!.])$/, '$1.')}{' '}
-                {tx.youAre((myRole.name[lang] || myRole.name.vi).replace(/ (?!\()/g, '\u00a0'))}
-              </p>
               <h3 className="font-title text-name sm:text-title leading-[1.15] text-accent [@media(max-height:500px)]:!text-name">{tx.title[winner]}</h3>
-              <p className="hidden sm:block [@media(max-height:500px)]:!hidden text-caption text-fg-muted text-balance">{reason}</p>
-              <p className="text-caption font-bold text-fg-muted tabular-nums">
-                {tx.rounds(gameResult.rounds)}
-              </p>
-              {gameResult.eloDelta === null && (
-                <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted">{eloNote}</p>
-              )}
+              <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
             </div>
           </div>
 
@@ -187,7 +167,7 @@ export function GameOverModal({
           </div>
         </div>
 
-        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-2 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
+        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-3 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
           {waitingHost ? (
             <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted">
               {t.waitingHostRematch.replace(/^⏳\s*/, '')}

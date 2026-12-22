@@ -858,7 +858,8 @@ test('[Zero-Leak Night Kill Short Film & Dawn Hunter] End-of-night cinematic act
   // One flat sentence, no nested brackets (vi + en): "...: A, B".
   assert.ok(!/[()]/.test(victimWolfCinematic?.reasonText ?? ''), 'death film must not contain nested brackets');
   const victimWolfEn = determineEndOfNightCinematic({ beforeHuman: baseRoster[5], beforePlayers: baseRoster, afterPlayers: confirmedKill.updatedPlayers, nightResult: confirmedKill.result, lang: 'en' });
-  assert.ok(victimWolfEn?.reasonText.includes('wolf pack during the night: ') && !/[()]/.test(victimWolfEn.reasonText));
+  // What happened and who did it are separate lines, so the pack never reads as a list of victims.
+  assert.ok(victimWolfEn?.reasonText.startsWith('Last night the wolf pack bit you.\nCulprit: ') && !/[()]/.test(victimWolfEn.reasonText));
 
   // 7b. Human Werewolf goes hunting & gets poisoned by Witch -> Immediately learns Witch poisoned them!
   const wolfPoisoned = resolveNightActions(baseRoster, {

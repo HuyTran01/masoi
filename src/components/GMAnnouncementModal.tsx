@@ -171,8 +171,6 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
               {announcement.voteBreakdown.map((entry) => {
                 const abstain = entry.playerId === CAMPFIRE_ABSTAIN_ID;
                 const crownedId = announcement.votingMayorId ?? mayorId;
-                // The mayor's ballot counts twice, like the headline and the chat line.
-                const shown = entry.votes + ((entry.voters || []).some((v) => v.id === crownedId) ? 1 : 0);
                 return (
                   <li key={entry.playerId} data-testid={`gm-vote-tally-row-${entry.playerId}`} className="flex items-center gap-2 py-1.5">
                     {abstain ? (
@@ -188,7 +186,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
                     <div className="flex-1 min-w-0">
                       <p className="text-[0.875rem] font-bold leading-tight break-words">{abstain ? t.campfireAbstain : entry.name}</p>
                       {entry.voters && entry.voters.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                           {entry.voters.map((v) => {
                             const mayor = Boolean(crownedId && v.id === crownedId);
                             return (
@@ -208,7 +206,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
                       )}
                     </div>
                     <span className="shrink-0 text-[0.875rem] font-bold tabular-nums">
-                      {shown} {t.votesUnit}
+                      {entry.votes} {t.votesUnit}
                     </span>
                   </li>
                 );

@@ -25,6 +25,7 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     await host.getByTestId('lobby-start-online-btn').click();
     for (const p of [host, guest]) {
       await expect(p.getByTestId('role-card-modal')).toBeVisible({ timeout: 20_000 });
+      await p.getByTestId('role-card').click(); // the button shows once the card is turned
       await p.getByTestId('role-card-enter-match-btn').click();
     }
 
@@ -110,11 +111,9 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     ]);
     expect(dpadBox && dockBox).toBeTruthy();
     expect(dpadBox!.y + dpadBox!.height).toBeLessThanOrEqual(dockBox!.y + 4);
-    const upBtn = guest.getByTestId('dpad-up-btn');
-    const upCenter = (await upBtn.boundingBox())!;
-    // Drag to the lower edge of the stick (walk back): pushing forward again can be a no-op, the W walk above may
-    // already have run the guest into the campfire.
-    await guest.mouse.move(upCenter.x + upCenter.width / 2, upCenter.y + upCenter.height / 2 + 70);
+    const upCenter = (await guest.getByTestId('dpad-up-btn').boundingBox())!;
+    // Push the stick DOWN (mirror of the up target): after KeyW the guest may be right against a neighbour's stool.
+    await guest.mouse.move(upCenter.x + upCenter.width / 2, 2 * (dpadBox!.y + dpadBox!.height / 2) - (upCenter.y + upCenter.height / 2));
     await guest.mouse.down();
     await guest.waitForTimeout(1100);
     await guest.mouse.up();

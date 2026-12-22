@@ -781,9 +781,14 @@ export function buildAgrouEnvironment(
   const yinYangRoofTex = trackTex(createYinYangRoofTexture());
   const hoiAnPlasterTex = trackTex(createHoiAnPlasterTexture());
   const limestoneStrataTex = trackTex(createLimestoneStrataTexture());
-  const weatheredHandStoneTex = trackTex(createWeatheredHandStoneTexture());
-  const hopeaPlankTex = trackTex(createHopeaPlankTexture());
-  const softSunbeamTex = trackTex(createSoftSunbeamTexture());
+  // Textures only some maps use are painted on first access, so unused maps cost nothing.
+  const lazyTex = (create: () => THREE.Texture) => {
+    let tex: THREE.Texture | null = null;
+    return () => (tex ??= trackTex(create()));
+  };
+  const weatheredHandStoneTex = lazyTex(createWeatheredHandStoneTexture);
+  const hopeaPlankTex = lazyTex(createHopeaPlankTexture);
+  const softSunbeamTex = lazyTex(createSoftSunbeamTexture);
   const pineBoughTex = trackTex(createPineBoughTexture());
   const broadleafClusterTex = trackTex(createBroadleafClusterTexture());
   const palmFrondTex = trackTex(createPalmFrondTexture());
@@ -1260,6 +1265,7 @@ export function buildAgrouEnvironment(
   cauldronRim.rotation.x = Math.PI / 2;
   cauldronRim.position.y = 1.1;
   forestHearthGroup.add(cauldronRim);
+  forestHearthGroup.scale.setScalar(0.66); // low pot: it must not hide the far seat
   campfireGroup.add(forestHearthGroup);
 
   // Distinct Frostpeak Hearth Detail: Nordic Runic Stone Dais + Forged-Iron Viking Brazier Claws
@@ -1296,14 +1302,17 @@ export function buildAgrouEnvironment(
   // Glowing ember bed under logs
   const emberBedMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b1808,
-      emissive: 0xff6200,
-      emissiveIntensity: 1.85,
-      roughness: 0.9,
+      color: 0x241008,
+      emissive: 0xd93a00,
+      emissiveIntensity: 0.6,
+      roughness: 0.95,
+      flatShading: true,
       fog: false,
     })
   );
-  const emberBed = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.56, 0.64, 0.09, 12)), emberBedMat);
+  // Lumpy coals, not a flat disc: a flat emissive cap reads as a pink sticker between the stones.
+  const emberBed = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(0.5, 1)), emberBedMat);
+  emberBed.scale.set(1, 0.24, 1);
   emberBed.position.y = 0.04;
   campfireGroup.add(emberBed);
 
@@ -1365,9 +1374,9 @@ export function buildAgrouEnvironment(
   const flameCoreMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: stylizedFlameTex,
-      color: 0xffe8a3,
+      color: 0xffb640,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1411,9 +1420,10 @@ export function buildAgrouEnvironment(
   flameSide2.position.set(-0.22, 0.52, -0.14);
   flameSide2.rotation.set(0, -0.5, 0.18);
   flameGroup.add(flameSide2);
+  if (quality === 'low') flameSide1.visible = flameSide2.visible = false;
 
   // Soft Billowing Campfire Smoke Plume Sprites (matches reference painterly smoke!) + Tiny Rising Ember Sparks
-  const FIRE_SMOKE_COUNT = 16;
+  const FIRE_SMOKE_COUNT = quality === 'low' ? 4 : 16; // one draw call each
   const smokeSprites: THREE.Sprite[] = [];
   const smokeSpriteMats: THREE.SpriteMaterial[] = [];
   const fireSmokeData = Array.from({ length: FIRE_SMOKE_COUNT }, (_, i) => {
@@ -2545,9 +2555,15 @@ export function buildAgrouEnvironment(
     yinYangRoofTex,
     hoiAnPlasterTex,
     limestoneStrataTex,
-    weatheredHandStoneTex,
-    hopeaPlankTex,
-    softSunbeamTex,
+    get weatheredHandStoneTex() {
+      return weatheredHandStoneTex();
+    },
+    get hopeaPlankTex() {
+      return hopeaPlankTex();
+    },
+    get softSunbeamTex() {
+      return softSunbeamTex();
+    },
     foliage: foliageLib,
     trackGeo,
     trackMat,
@@ -2703,7 +2719,7 @@ export function buildAgrouEnvironment(
       glacierCrystalMat.emissiveIntensity = isDay ? 0.1 : 1.05;
       nordicRuneGlowMat.emissiveIntensity = isDay ? 0.1 : 1.5;
       // Shared hearth glows stay subtle by day on these three maps only.
-      const dimHearth = isDay && (biomeKey === 'forest' || biomeKey === 'frostpeak' || biomeKey === 'autumn');
+      const dimHearth = isDay && (biomeKey === 'san_dinh' || biomeKey === 'forest' || biomeKey === 'frostpeak' || biomeKey === 'autumn');
       emberBedMat.emissiveIntensity = dimHearth ? 0.1 : 1.85;
       logMat.emissiveIntensity = dimHearth ? 0.1 : 0.45;
       warmWindowMat.emissiveIntensity = isDay ? 0.04 : 2.15; // cabin windows are dark in daylight
@@ -2834,7 +2850,7 @@ export function buildAgrouEnvironment(
 
     fireGlowPoolMat.opacity = isNightBlindfolded
       ? 0.48 + flicker * 0.08
-      : (isDay ? 0.42 : 0.58) + flicker * 0.09;
+      : (isDay ? 0.08 : 0.58) + flicker * 0.09; // orange glow on sunlit paving reads as a pink stain
     const poolScale = (isNightBlindfolded ? 0.82 : 1) + flicker * 0.1;
     fireGlowPool.scale.set(poolScale, poolScale, 1);
 
@@ -2879,7 +2895,7 @@ export function buildAgrouEnvironment(
       const tLife = THREE.MathUtils.clamp(rise / 3.0, 0, 1);
       const fadeIn = THREE.MathUtils.smoothstep(tLife, 0.0, 0.18);
       const fadeOut = 1 - THREE.MathUtils.smoothstep(tLife, 0.45, 1.0);
-      const sz = (0.65 + tLife * 1.45) * (isNightBlindfolded ? 0.72 : 1.0);
+      const sz = (0.35 + tLife * 0.75) * (isNightBlindfolded ? 0.72 : 1.0); // thin wisps, far seats stay visible
       const sprite = smokeSprites[i];
       sprite.position.set(
         sp.x + windX * rise * 0.22 + Math.sin(elapsed * 1.8 + sp.phase) * 0.14,
@@ -2887,7 +2903,7 @@ export function buildAgrouEnvironment(
         sp.z + windZ * rise * 0.22 + Math.cos(elapsed * 1.5 + sp.phase) * 0.14
       );
       sprite.scale.set(sz, sz, 1);
-      smokeSpriteMats[i].opacity = fadeIn * fadeOut * (isDay ? 0.24 : 0.12);
+      smokeSpriteMats[i].opacity = fadeIn * fadeOut * (isDay ? 0.14 : 0.07);
     }
 
     // Tiny glowing rising campfire ember sparks

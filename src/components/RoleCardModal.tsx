@@ -74,9 +74,36 @@ const TEXT = {
 
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
 
-/** Same box for both faces and all roles: 3:5, art 300x380 over a 300x120 paper block. */
-const CARD_BOX =
-  'relative block shrink-0 aspect-[3/5] h-[clamp(18rem,100dvh-16rem,28rem)] [@media(max-height:500px)]:h-[min(366px,100dvh-1.5rem)] rounded-[5px] border-4 border-ink overflow-hidden cursor-pointer transition-transform duration-200 ease-carve';
+/** The shared frame: 3:5, art 300x380 over a 300x120 paper block. Each screen adds only its height. */
+export const CARD_FRAME = 'relative block shrink-0 aspect-[3/5] rounded-[5px] border-4 border-ink overflow-hidden transition-transform duration-200 ease-carve';
+const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-16rem,28rem)] [@media(max-height:500px)]:h-[min(366px,100dvh-1.5rem)] cursor-pointer`;
+
+/** Face-up side of a role card; fills a `CARD_FRAME`. Never mount it on a face-down card. */
+export const RoleCardFace: React.FC<{ roleId: RoleId; lang: Language; nameTestId?: string }> = ({ roleId, lang, nameTestId }) => {
+  const t = TEXT[lang] || TEXT.en;
+  const role = ROLES[roleId];
+  // "Bán Sói (Kẻ Bị Nguyền)": the gloss takes its own line instead of being cut.
+  const [, name, gloss] = /^(.*?)(\s*\(.*\))?$/.exec(role.name[lang] || role.name.vi)!;
+  return (
+    <span data-phase="day" className="absolute inset-0 flex flex-col bg-surface text-fg">
+      <RoleArt role={roleId} className="block w-full aspect-[300/380] shrink-0" />
+      <span className="flex-1 min-h-0 flex flex-col justify-center px-2.5 border-t-4 border-ink text-left">
+        <span className="flex items-baseline justify-between gap-1.5 flex-wrap">
+          <span data-testid={nameTestId} className="font-title text-[1.375rem] leading-[1.15] [@media(max-height:500px)]:text-[1.125rem]">
+            {name}
+          </span>
+          <span className={`inline-flex items-center gap-1 text-caption font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
+            {/* The seal sits in the caption: on the picture it covered figures. */}
+            <FactionSeal faction={role.faction} size={18} />
+            {t.factions[role.faction]}
+          </span>
+        </span>
+        {gloss && <span className="block text-caption font-bold leading-[1.2]">{gloss}</span>}
+        <span className="block mt-0.5 text-[0.875rem] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
+      </span>
+    </span>
+  );
+};
 
 export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   roleId,
@@ -95,7 +122,6 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const t = TEXT[lang] || TEXT.en;
   const role = ROLES[roleId];
-  const [, name, gloss] = /^(.*?)(\s*\(.*\))?$/.exec(role.name[lang] || role.name.vi)!;
 
   let isFirstVisit = false;
   try {
@@ -160,22 +186,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           className={`${CARD_BOX} ${turning ? '[transform:rotateY(90deg)]' : ''} [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-1 [@media(max-height:500px)]:row-span-4`}
         >
           {isUp ? (
-            <span data-phase="day" className="absolute inset-0 flex flex-col bg-surface text-fg">
-              <RoleArt role={roleId} className="block w-full aspect-[300/380] shrink-0" />
-              <span className="flex-1 min-h-0 flex flex-col justify-center px-2.5 border-t-4 border-ink text-left">
-                <span className="flex items-baseline justify-between gap-1.5 flex-wrap">
-                  <span className="font-title text-[1.375rem] leading-[1.15] [@media(max-height:500px)]:text-[1.125rem]">{name}</span>
-                  <span className={`inline-flex items-center gap-1 text-caption font-bold whitespace-nowrap ${FACTION_TONE[role.faction]}`}>
-                    {/* The seal sits in the caption: on the picture it covered figures. */}
-                    <FactionSeal faction={role.faction} size={18} />
-                    {t.factions[role.faction]}
-                  </span>
-                </span>
-                {/* "Bán Sói (Kẻ Bị Nguyền)": the gloss takes its own line instead of being cut. */}
-                {gloss && <span className="block text-caption font-bold leading-[1.2]">{gloss}</span>}
-                <span className="block mt-0.5 text-[0.875rem] leading-[1.25] text-balance">{ROLE_JOB[roleId][lang]}</span>
-              </span>
-            </span>
+            <RoleCardFace roleId={roleId} lang={lang} />
           ) : (
             <CardBack className="absolute inset-0 w-full h-full" />
           )}
@@ -187,7 +198,9 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
             variant={isUp && !isMidMatch ? 'primary' : 'secondary'}
             data-testid="role-card-enter-match-btn"
             onClick={onClose}
-            className="w-full"
+            disabled={!isUp && !isMidMatch}
+            // Dealt face down: the card is the only thing to do. `invisible` keeps the layout still.
+            className={`w-full ${isUp || isMidMatch ? '' : 'invisible'}`}
           >
             {isMidMatch ? t.close : t.enter}
           </Button>
