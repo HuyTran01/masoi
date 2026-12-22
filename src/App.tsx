@@ -997,6 +997,8 @@ export default function App() {
   const aiCtxRef = useRef({ lang, round, mayorId });
   aiCtxRef.current = { lang, round, mayorId };
   const nightAiTokenRef = useRef('');
+  /** `match:round` once the human witch has been shown the wolves' victim: a late LLM answer must not move the bite elsewhere. */
+  const wolfVictimLockRef = useRef('');
   // LLM bots: own secret night actions of the night that just ended, body-language throttle, vote re-think budget.
   const botNightMemRef = useRef<{ round: number; byBot: Record<string, string[]> }>({ round: 0, byBot: {} });
   const botActLogRef = useRef(new Map<string, { n: number; at: number }>());
@@ -1781,6 +1783,7 @@ export default function App() {
       triggerNightRoleCallout(currentNightStep.roleId);
     }
 
+    if (awakeNow && currentNightStep.key === 'witch') wolfVictimLockRef.current = `${matchInstanceIdRef.current}:${round}`;
     if (soloAiOn()) prefetchNightAi();
 
     // Only execute AI Bot actions when the current step is a Bot step (never overwrite human turn)
@@ -1887,8 +1890,9 @@ export default function App() {
                 prev.map((p) => (p.id === l1 ? { ...p, loverId: l2 } : p.id === l2 ? { ...p, loverId: l1 } : p))
               );
             }
-            if (u.wolfTargetId) setTonightWolfVictimId(u.wolfTargetId);
-            if (u.secondWolfTargetId) setSecondWolfTargetId(u.secondWolfTargetId);
+            const victimShown = wolfVictimLockRef.current === aiToken;
+            if (u.wolfTargetId && !victimShown) setTonightWolfVictimId(u.wolfTargetId);
+            if (u.secondWolfTargetId && !victimShown) setSecondWolfTargetId(u.secondWolfTargetId);
             if (d.step === 'witch') {
               setWitchHealTargetTonightId(u.witchHealTargetId ?? null);
               setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
@@ -3870,7 +3874,8 @@ export default function App() {
       if (a && a.hunterTargetId !== undefined) hunterTarget = a.hunterTargetId;
     }
     {
-      const a = aiOf('werewolf');
+      // The human witch already decided about the victim on screen: keep it.
+      const a = humanIs('witch') && tonightWolfVictimId ? null : aiOf('werewolf');
       if (a?.wolfTargetId) wolfTarget = a.wolfTargetId;
       if (wolfPupFrenzy && a?.secondWolfTargetId) secondTarget = a.secondWolfTargetId;
     }
