@@ -20,11 +20,8 @@ export interface PlayerPortraitProps {
 }
 
 /** Dead portraits are printed in one jade ink. */
-const ghostInk = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  const lum = (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255;
-  return mixHex('#1F332E', '#DDF0E6', lum);
-};
+/** A ghost keeps its own hair and robe colours, washed towards jade, so its seat stays recognisable. */
+const ghostInk = (hex: string) => mixHex(hex, JADE, 0.3);
 
 /** Mirrors a lathe profile into a closed front silhouette. SVG units are centimetres, y down. */
 const silhouette = (p: Profile, dy: number) =>

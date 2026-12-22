@@ -18,7 +18,6 @@ export interface PlateItem {
   h: number;
   mode: PlateMode;
   selected: boolean;
-  me: boolean;
   speaking: boolean;
   mayor: boolean;
   hovered: boolean;
@@ -53,7 +52,7 @@ export function commonPlateMode(players: number, width: number, height: number):
   return players > 10 && (width < 480 || height < 480) ? 'pill' : 'name';
 }
 
-const isFocus = (i: PlateItem) => i.selected || i.me || i.speaking || i.mayor || i.hovered;
+const isFocus = (i: PlateItem) => i.selected || i.speaking || i.mayor || i.hovered;
 
 export function layoutNameplates(
   items: readonly PlateItem[],
@@ -66,7 +65,6 @@ export function layoutNameplates(
   const order = [...items].sort(
     (a, b) =>
       Number(b.selected) - Number(a.selected) ||
-      Number(b.me) - Number(a.me) ||
       Number(b.speaking) - Number(a.speaking) ||
       Number(b.mayor) - Number(a.mayor) ||
       Number(b.hovered) - Number(a.hovered) ||
@@ -98,15 +96,9 @@ export function layoutNameplates(
       placed.push({ id: item.id, mode, leader: offset < under && Math.hypot(...FOCUS_OFFSETS[offset]) > 20, ...r });
       memory.set(item.id, { offset, bad });
     };
-    // no hysteresis here: an early frame must not pin your plate over the puppet across the fire
-    if (item.me && item.footY !== undefined && free(box(onBack, item.w, item.h))) {
-      take(onBack, item.mode, item.w, item.h);
-      continue;
-    }
-    // Your own plate rests on your own back; others sit above the head, on the torso, under the stool, or nudged.
-    const near = item.me ? [0, 1] : [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
-    const tries =
-      item.footY === undefined ? near : item.me ? [onBack, under, ...near] : [near[0], onBack, under, ...near.slice(1)];
+    // Above the head, on the torso, under the stool, or nudged.
+    const near = [...(isFocus(item) ? FOCUS_OFFSETS : OFFSETS).keys()];
+    const tries = item.footY === undefined ? near : [near[0], onBack, under, ...near.slice(1)];
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
     // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
     // a plate nudged further away reads as someone else's.
