@@ -141,7 +141,7 @@ export function GmDay(props: GmDayProps) {
                 aria-label={vi ? 'Số giây còn lại' : 'Seconds left'}
                 className="w-40 text-center bg-transparent font-title text-[4.5rem] leading-[1.15] tabular-nums text-accent rounded-cut"
               />
-              <p className="text-sm text-fg-muted -mt-3">{vi ? 'giây' : 'seconds'}</p>
+              <p className="text-sm text-fg-muted -mt-2">{vi ? 'giây' : 'seconds'}</p>
               <div className="flex gap-2 w-full">
                 <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15))} className="shrink-0">
                   −15

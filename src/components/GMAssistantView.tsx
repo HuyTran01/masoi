@@ -1100,7 +1100,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         >
           <div data-testid="gm-victory-modal" className="space-y-3 text-center">
             <h2 className="text-title">{winTitle}</h2>
-            <p className="text-fg-muted">{gameResult?.reason}</p>
+            {/* ponytail: checkWinCondition only writes Vietnamese; show it in English once rules.ts takes a lang */}
+            {vi && <p className="text-fg-muted">{gameResult?.reason}</p>}
             {lynchCascadeBanner && <p className="font-bold">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
             <div data-phase="night" className="ui-panel p-3 [&_.grid]:max-h-none">
