@@ -434,10 +434,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
       nightDirector.update({
-        sceneEvent:
-          st.phase === 'night' && !st.isTitleScreen && !activeDeathCinematic && !isNightBlindfolded
-            ? st.activeNightScene
-            : null,
+        sceneEvent: st.activeNightScene,
+        cancelled: st.phase !== 'night' || st.isTitleScreen || Boolean(activeDeathCinematic) || isNightBlindfolded,
+        now: performance.now(),
         seats,
         activePlayers,
         biomeKey: activeBiomeKey,
