@@ -44,6 +44,7 @@ import {
   type NightStepKey,
 } from '../game/autoGM.ts';
 import {
+  ANNOUNCEMENT_GRACE_MS,
   CAMPFIRE_ABSTAIN_ID,
   electMayorForVillage,
   getBotCosmetics,
@@ -277,7 +278,6 @@ export interface EloUpdateEntry {
   won: boolean;
 }
 
-const ANNOUNCEMENT_GRACE_MS = 8000;
 const MATCH_START_GRACE_MS = 10_000;
 
 function toCustomTimerConfig(cfg: RealtimeTimerConfig): CustomTimerConfig {

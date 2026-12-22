@@ -109,6 +109,7 @@ import {
   didPlayerWin,
 } from './game/rules';
 import {
+  ANNOUNCEMENT_GRACE_MS,
   AgrouAvatarConfig,
   AgrouEmoteEvent,
   AgrouEmoteId,
@@ -3192,6 +3193,12 @@ export default function App() {
             tone: ann.victims.length > 0 ? 'death' : 'info',
           })
         );
+        // The dusk poster closes by itself: what it told only me stays readable.
+        const note = ann.kind === 'dusk' ? ann.privateNotice : null;
+        if (note) {
+          const day = curLang === 'vi' ? `Ngày ${view.round}` : `Day ${view.round}`;
+          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { round: view.round, phaseLabel: day, text: note, tone: 'info' }));
+        }
       };
 
       if (isNewCinematic && view.deathCinematic) {
@@ -4886,6 +4893,15 @@ export default function App() {
   }, [gameMode, me.id, me.isAlive]);
 
   // Dismiss Active GM Announcement (and trigger pending transition to next Night if Dusk in local mode)
+  // Online the server only adds ANNOUNCEMENT_GRACE_MS to the first night role's time for the dusk poster, so it closes
+  // then, whatever is going on (narration, a resting pointer, a hidden tab). The same on every screen, so a closing
+  // poster says nothing about who has a turn. The voice keeps reading; a private note is kept in the notebook.
+  useEffect(() => {
+    if (gameMode !== 'online' || gmAnnouncement?.kind !== 'dusk') return;
+    const id = window.setTimeout(() => setGmAnnouncement(null), ANNOUNCEMENT_GRACE_MS);
+    return () => window.clearTimeout(id);
+  }, [gameMode, gmAnnouncement?.id, gmAnnouncement?.kind]);
+
   const handleDismissGMAnnouncement = useCallback(() => {
     setGmAnnouncement(null);
     if (gameMode === 'online') return;

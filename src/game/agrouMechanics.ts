@@ -58,6 +58,9 @@ export interface AgrouEmoteEvent {
 
 export const CAMPFIRE_ABSTAIN_ID = '__CAMPFIRE_ABSTAIN__';
 
+/** Online: how long the dusk poster has, counted by the server before the first night role's time and by the client before it closes. */
+export const ANNOUNCEMENT_GRACE_MS = 8000;
+
 export interface AgrouBiomePalette {
   id: AgrouMapBiome;
   icon: string;
