@@ -1,21 +1,15 @@
 import * as THREE from 'three';
-import type { AgrouHatId } from '../../../game/agrouMechanics';
 import { computeBotGhostWanderStep, stepGhostFreeFlight } from '../../../game/fpvCamera';
 import { resetRemotePoseSmootherState, stepRemotePoseSmoothing } from '../../../game/remotePoseSmoothing';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import { getBiomeMaxWalkRadius } from '../vietnamMapsMath';
 import type { Frame, SeatMotion, SeatRig, SeatSlot } from '../scene/types';
-import type { SeatMood } from './animateSeat';
-
-const _ghostBaseTint = new THREE.Color(0x7ee8fa);
-const _ghostEmissiveTint = new THREE.Color(0x22d3ee);
 
 /** Spectral ghost of a dead player: visibility, free flight / wander and shader animation. */
 export function updateGhostSeat(
   frame: Frame,
   slot: SeatSlot,
   motion: SeatMotion,
-  { fallbackCosm, activeHat }: SeatMood,
   { canSeeWolf, isWolfRole }: { canSeeWolf: boolean | undefined; isWolfRole: boolean },
   { remoteSmoothers }: SeatRig
 ) {
@@ -52,13 +46,8 @@ export function updateGhostSeat(
       seat.ghostInitialized = true;
     }
 
-    // Live-sync personalized ghost appearance with the deceased player's actual cosmetics & role!
-    const cloakHex = p.cloakColor ?? fallbackCosm.cloakColor;
-    seat.ghostCloakMat.color.setHex(cloakHex).lerp(_ghostBaseTint, 0.24);
-    seat.ghostCloakMat.emissive.setHex(cloakHex).lerp(_ghostEmissiveTint, 0.35);
-    (Object.keys(seat.ghostHatVariants) as AgrouHatId[]).forEach((hk) => {
-      seat.ghostHatVariants[hk].visible = hk === activeHat;
-    });
+    // The spirit wears the same puppet shape (seat + wardrobe).
+    seat.applyLook(p);
     seat.ghostWolfEarsGroup.visible = Boolean(canSeeWolf && isWolfRole);
     seat.ghostEyeMat.color.setHex(canSeeWolf && isWolfRole ? 0xfca5a5 : 0xe0f2fe);
 
@@ -152,7 +141,6 @@ export function updateGhostSeat(
     for (let sm = 0; sm < seat.ghostShaderMats.length; sm++) {
       seat.ghostShaderMats[sm].uniforms.uTime.value = elapsedTotal + i * 0.9;
     }
-    seat.ghostGroundRune.visible = false;
 
     // Subtle ethereal ghost animation (undulating tail, orbiting motes, floating arms, flight lean)
     const ghostHorizSpeed = isMe
@@ -177,11 +165,10 @@ export function updateGhostSeat(
     seat.worldPos.set(seat.ghostPos.x, seat.ghostPos.y + 1.98, seat.ghostPos.z);
   } else {
     seat.ghostGroup.visible = false;
-    seat.ghostGroundRune.visible = false;
     if (!p.isAlive && !viewerCanSeeGhosts) {
       // Keep nameplate anchored over stationary grave marker so living players NEVER see ghost flight path
       const graveY = sampleTerrainHeight(seat.homePos.x, seat.homePos.z, activeBiomeKey);
-      seat.worldPos.set(seat.homePos.x, graveY + 1.45, seat.homePos.z);
+      seat.worldPos.set(seat.homePos.x, graveY + 0.8, seat.homePos.z);
     }
     if (p.isAlive) {
       seat.ghostInitialized = false;

@@ -917,7 +917,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       match.eloApplied = true;
       return;
     }
-    const records = buildOnlineMatchRecords(match, code, entries);
+    const records = buildOnlineMatchRecords(match, code, entries, undefined, roomManager.getRoom(code)?.mapBiome);
     st.inFlight = true;
     st.attempts += 1;
     eloRetry.set(matchKey, st);

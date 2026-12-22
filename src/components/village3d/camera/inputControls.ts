@@ -423,7 +423,7 @@ export function createInputControls(
         if (raycaster.ray.intersectPlane(groundPlane, groundHitPoint)) {
           const clampedR = Math.max(
             !me.isAlive ? 0.5 : 2.1,
-            Math.min(getBiomeMaxWalkRadius(st.mapBiome || 'forest'), Math.hypot(groundHitPoint.x, groundHitPoint.z))
+            Math.min(getBiomeMaxWalkRadius(st.mapBiome || 'san_dinh'), Math.hypot(groundHitPoint.x, groundHitPoint.z))
           );
           const ang = Math.atan2(groundHitPoint.z, groundHitPoint.x);
           st.dashTargetPos = new THREE.Vector3(
@@ -457,7 +457,7 @@ export function createInputControls(
     const canTitleOrbit = st.isTitleScreen && Boolean(st.allowTitleOrbit);
     if (st.isTitleScreen ? !canTitleOrbit : st.isUiOverlayOpen) return;
     if (canTitleOrbit) st.hasUserDraggedTitle = true;
-    st.cameraDist = Math.max(8.5, Math.min(27.5, st.cameraDist + e.deltaY * 0.012));
+    st.cameraDist = Math.max(0.75, Math.min(1.35, st.cameraDist + e.deltaY * 0.0008));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -479,6 +479,8 @@ export function createInputControls(
     ) {
       return;
     }
+    // Space on a focused control presses that control only; it must not also jump.
+    if (e.code === 'Space' && (e.target as Element | null)?.closest?.('button, a, [role="button"], [role="dialog"]')) return;
     const st = stateRef.current;
     if (
       [
@@ -501,9 +503,7 @@ export function createInputControls(
       st.keysPressed.add(e.code);
     }
     if (e.code === 'Space' && !st.isTitleScreen && !st.isUiOverlayOpen) {
-      if (!(e.target as Element | null)?.closest?.('button, a, [role="button"], [role="dialog"]')) {
-        e.preventDefault();
-      }
+      e.preventDefault();
       const me = st.players.find((p) => p.id === st.userPlayerId);
       if (me?.isAlive && st.phase === 'day_discussion') {
         st.jumpQueued = true;

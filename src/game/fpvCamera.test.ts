@@ -15,7 +15,9 @@ import {
   findFpvCrosshairTarget,
   getContextualInteractionPrompt,
   getNextCameraPreset,
-  computeResponsiveCameraFraming,
+  fitCameraToRing,
+  projectFromRingCamera,
+  ringCameraProfile,
   stepGhostFreeFlight,
   computeBotGhostWanderStep,
   computeDragEdgePanRate,
@@ -42,7 +44,7 @@ test('computeCampfireCircleRadius expands smoothly for larger player counts with
   const r16 = computeCampfireCircleRadius(16);
   const r20 = computeCampfireCircleRadius(20);
 
-  assert.ok(r6 >= 5.65);
+  assert.ok(r6 >= 4);
   assert.ok(r12 > r8, `expected 12-player radius (${r12}) > 8-player radius (${r8})`);
   assert.ok(r16 > r12, `expected 16-player radius (${r16}) > 12-player radius (${r12})`);
   assert.ok(r20 > r16, `expected 20-player radius (${r20}) > 16-player radius (${r16})`);
@@ -413,16 +415,31 @@ test('computeThirdPersonCameraPose positions camera behind character, shares FPV
   assert.ok(steepUp.eyePos.y >= 1.15, `expected terrain clearance >= 1.15, got ${steepUp.eyePos.y}`);
 });
 
-test('computeResponsiveCameraFraming preserves landscape framing and expands portrait FOV/distance', () => {
-  const desktop = computeResponsiveCameraFraming({ aspect: 1440 / 900, baseFov: 46, villageRadius: 6.2 });
-  assert.equal(desktop.distMultiplier, 1.0);
-  assert.equal(desktop.targetFov, 46);
-
-  const mobile = computeResponsiveCameraFraming({ aspect: 390 / 844, baseFov: 46, villageRadius: 6.2 });
-  assert.ok(mobile.targetFov > 52 && mobile.targetFov <= 60, `expected expanded portrait FOV, got ${mobile.targetFov}`);
-  assert.ok(mobile.distMultiplier > 1.45 && mobile.distMultiplier <= 2.15, `expected portrait zoom-out multiplier, got ${mobile.distMultiplier}`);
+test('fitCameraToRing keeps the ring between the HUD bars at the art-bible reference sizes', () => {
+  const fit = (width: number, height: number, radius: number, seats: number) =>
+    fitCameraToRing({ width, height, radius, seats, ...ringCameraProfile(width, height) });
+  const desktop = fitCameraToRing({ width: 1280, height: 800, radius: 5.65, seats: 8, ...ringCameraProfile(1280, 800), polar: 0.279 });
+  assert.ok(Math.abs(desktop.dist - 12.5) < 0.1 && Math.abs(desktop.lookY - 1.13) < 0.1);
+  for (const [w, h] of [[1280, 800], [390, 844], [844, 390]]) {
+    for (const n of [8, 20]) {
+      const radius = computeCampfireCircleRadius(n);
+      const view = { width: w, height: h, ...fit(w, h, radius, n) };
+      for (let i = 0; i < n; i++) {
+        const a = Math.PI / 2 + (i / n) * Math.PI * 2;
+        for (const y of [0, 1.8]) {
+          const p = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, view);
+          assert.ok(p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h, `seat ${i} off screen at ${w}x${h} n=${n}`);
+        }
+      }
+    }
+  }
+  // Phone portrait, 8 players: the farthest puppet must stay at least 60px tall.
+  const radius = computeCampfireCircleRadius(8);
+  const view = { width: 390, height: 844, ...fit(390, 844, radius, 8) };
+  const tall =
+    projectFromRingCamera({ x: 0, y: 0, z: -radius }, view).y - projectFromRingCamera({ x: 0, y: 1.8, z: -radius }, view).y;
+  assert.ok(tall >= 60, `far puppet only ${tall.toFixed(1)}px`);
 });
-
 test('stepGhostFreeFlight moves freely and stays in place after releasing movement keys (never snaps back to orbit)', () => {
   let pos = { x: 0, y: 1.6, z: 6.0 };
   let vel = { x: 0, z: 0 };

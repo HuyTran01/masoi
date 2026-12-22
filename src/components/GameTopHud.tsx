@@ -1,20 +1,7 @@
 import React from 'react';
-import {
-  Compass,
-  Crown,
-  Layers,
-  ListChecks,
-  Heart,
-  Home,
-  Moon,
-  Sparkles,
-  Sun,
-  UserRound,
-  Users,
-  View,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Compass, Crown, Layers, ListChecks, Heart, Sparkles, UserRound, Users, View, Volume2, VolumeX } from 'lucide-react';
+import { MoonDial } from './ui/MoonDial';
+import type { Countdown } from './ui/countdown';
 import { GameMode, Language, Phase, RoleDefinition } from '../types/game';
 import { CameraViewPreset } from '../game/fpvCamera';
 import { RoleEmblem } from './icons/RoleEmblems';
@@ -24,7 +11,7 @@ interface GameTopHudProps {
   lang: Language;
   phase: Phase;
   round: number;
-  timerSeconds: number;
+  countdown: Countdown;
   gameMode: GameMode;
   roomId: string;
   aliveTotal: number;
@@ -49,7 +36,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   lang,
   phase,
   round,
-  timerSeconds,
+  countdown,
   gameMode,
   roomId,
   aliveTotal,
@@ -92,11 +79,13 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         className="pointer-events-auto flex items-center gap-1 sm:gap-2 agrou-wood-panel rounded-xl px-1.5 py-1 sm:px-2.5 min-w-0 shrink"
       >
         <div className="flex items-center gap-1 min-w-0">
-          {phase === 'night' ? (
-            <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ddd6fe] shrink-0" aria-hidden />
-          ) : (
-            <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fde047] shrink-0" aria-hidden />
-          )}
+          <MoonDial
+            source={countdown}
+            phase={phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day'}
+            lang={lang}
+            label={compactPhaseLabel}
+            size={40}
+          />
           <span className="text-[10px] sm:text-xs font-extrabold text-[#f5b82e] whitespace-nowrap truncate">
             {compactPhaseLabel}
           </span>
@@ -105,14 +94,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
               {t.roomBadge(roomId)}
             </span>
           )}
-          <span
-            className={`text-xs sm:text-sm font-black font-mono ${
-              timerSeconds > 0 && timerSeconds <= 10 ? 'text-red-400 animate-pulse' : 'text-[#fff7e8]'
-            }`}
-            style={{ fontVariantNumeric: 'tabular-nums' }}
-          >
-            {Math.round(timerSeconds)}s
-          </span>
         </div>
 
         {/* One compact survivor chip (full labels in tooltips) */}

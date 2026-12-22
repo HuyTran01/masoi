@@ -730,10 +730,10 @@ test('room map is host-owned: stored on create, ignored from guests, broadcast t
   assert.equal(mgr.updateConfig('MAP-1', 'host', { mapBiome: 'ha_long' }).ok, false);
 });
 
-test('rooms default to forest and reject invalid create-time maps', () => {
+test('rooms default to san_dinh and reject invalid create-time maps', () => {
   const mgr = new RealtimeRoomManager();
   assert.equal(mgr.createOrJoinRoom('MAP-2', { id: 'h', name: 'H', avatar: '🐺', elo: 1500 }, { mapBiome: 'bogus' }).ok, true);
-  assert.equal(mgr.getRoom('MAP-2')?.mapBiome, 'forest');
+  assert.equal(mgr.getRoom('MAP-2')?.mapBiome, 'san_dinh');
 });
 
 test('startMatch clears the previous match chat (public and ghost)', () => {

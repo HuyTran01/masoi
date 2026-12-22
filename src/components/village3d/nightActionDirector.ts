@@ -387,6 +387,7 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
         wolf.wolfEarsGroup.visible = morphT > 0.15;
         wolf.eyeLeftMat.color.setHex(0xff2222);
         wolf.eyeRightMat.color.setHex(0xff2222);
+        wolf.eyeLeftMat.visible = wolf.eyeRightMat.visible = true;
         wolf.torsoGroup.scale.set(
           1 + 0.22 * morphT,
           1 + 0.14 * morphT,

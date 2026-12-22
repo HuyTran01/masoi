@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import { AGROU_EMOTES, CAMPFIRE_ABSTAIN_ID, type AgrouEmoteEvent } from '../../../game/agrouMechanics';
 import { ROLES } from '../../../game/roles';
-import type { NightDeathCinematicState, PropType } from '../../../types/game';
+import type { PropType } from '../../../types/game';
 import { UI_TEXT } from '../../../utils/i18n';
 import { PROP_REACTION_META } from '../../../utils/sound';
 import { MAX_SEATS } from '../scene/types';
@@ -32,7 +32,6 @@ type NameplatesProps = Pick<
 > & {
   mayorId: string | null;
   emoteEvents: AgrouEmoteEvent[];
-  deathCinematic: NightDeathCinematicState | null;
   labelContainerRef: RefObject<HTMLDivElement | null>;
   labelElsRef: RefObject<(HTMLDivElement | null)[]>;
   campfireLabelRef: RefObject<HTMLDivElement | null>;
@@ -52,7 +51,6 @@ export function Nameplates({
   votesMap,
   thrownProps,
   emoteEvents,
-  deathCinematic,
   labelContainerRef,
   labelElsRef,
   campfireLabelRef,
@@ -61,6 +59,7 @@ export function Nameplates({
   const nowRender = Date.now();
   const t = UI_TEXT[lang];
   const abstainVotesCount = votesMap[CAMPFIRE_ABSTAIN_ID] || 0;
+  let bubbles = 0;
 
   return (
     <div
@@ -119,10 +118,6 @@ export function Nameplates({
           isMe ||
           (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf);
 
-        // Crowded rooms (>12): idle labels collapse to a short pill so they don't hide characters behind.
-        const isCompactPlate = players.length > 12 && !isMe && !isSelected && !isSpeaking && !isMayor && !showRole;
-        const plateName = isCompactPlate && p.name.length > 7 ? `${p.name.slice(0, 6)}…` : p.name;
-
         const recentProp = [...thrownProps]
           .reverse()
           .find((ev) => ev.toId === p.id && nowRender - ev.timestamp < 5200);
@@ -136,77 +131,77 @@ export function Nameplates({
           ? AGROU_EMOTES.find((e) => e.id === recentEmote.emote)
           : null;
 
+        // At most four bubbles at once, one per seat.
+        const bubble = (propStyle || emoteMeta) && bubbles++ < 4;
+        const ink = !p.isAlive ? 'text-[#8FBFAE]' : 'text-[#F2E6C9]';
+        const tone = !p.isAlive
+          ? 'bg-[#16211f]/85 border-[#8FBFAE]/50'
+          : isSelected
+          ? 'bg-[#5c1d16]/95 border-[#C8321F]'
+          : isMayor || isMe || isSpeaking
+          ? 'bg-[#33220f]/95 border-[#E0A526]'
+          : 'bg-[#1E1A17]/85 border-[#F2E6C9]/40';
+
         return (
           <div
             key={p.id}
             data-testid="player-nameplate"
             data-player-id={p.id}
+            data-alive={p.isAlive}
+            data-speaking={isSpeaking}
+            data-mayor={isMayor}
+            data-role={Boolean(showRole)}
+            data-mode="name"
             ref={(el) => {
               labelElsRef.current[idx] = el;
             }}
             style={{ display: 'none', left: 0, top: 0 }}
-            className="absolute flex flex-col items-center gap-0.5 transition-opacity duration-150"
+            className="group absolute flex flex-col items-center transition-transform duration-[90ms] motion-reduce:transition-none"
           >
-            {/* Agrou Campfire Comic Emote Bubble */}
-            {emoteMeta && !propStyle && (
-              <div
-                data-testid="character-emote-bubble"
-                className="px-2 py-0.5 rounded-xl bg-[#f5ead4] border border-[#8d6134] text-[#2c1a0e] shadow-lg text-[10px] font-extrabold whitespace-nowrap"
-              >
-                {emoteMeta.bubble[lang]}
+            <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
+            {bubble && (
+              <div className="absolute bottom-full mb-0.5 flex flex-col items-center">
+                {emoteMeta && !propStyle && (
+                  <div
+                    data-testid="character-emote-bubble"
+                    className="px-2 py-0.5 rounded-xl bg-[#F2E6C9] border border-[#1E1A17] text-[#1E1A17] shadow-lg text-[11px] font-extrabold whitespace-nowrap"
+                  >
+                    {emoteMeta.bubble[lang]}
+                  </div>
+                )}
+                {propStyle && propReaction && (
+                  <div
+                    data-testid="character-prop-reaction"
+                    data-emotion={propReaction.emotion}
+                    className={`px-2 py-0.5 rounded-xl border shadow-xl text-center motion-safe:animate-bounce ${
+                      propReaction.emotion === 'happy_dance'
+                        ? 'bg-[#4f1930] border-[#f472b6] text-[#fce7f3]'
+                        : 'bg-[#4f1814] border-[#f87171] text-[#fee2e2]'
+                    }`}
+                  >
+                    <span className="text-[11px] font-black uppercase tracking-wider whitespace-nowrap">
+                      {propStyle.icon} {propReaction.badgeText[lang]}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Thrown Prop Impact + Character Emotional Reaction Badge */}
-            {propStyle && propReaction && (
-              <div
-                data-testid="character-prop-reaction"
-                data-emotion={propReaction.emotion}
-                className={`px-2 py-0.5 rounded-xl border shadow-xl flex items-center justify-center text-center animate-bounce ${
-                  propReaction.emotion === 'happy_dance'
-                    ? 'bg-[#4f1930] border-[#f472b6] text-[#fce7f3]'
-                    : 'bg-[#4f1814] border-[#f87171] text-[#fee2e2]'
-                }`}
-              >
-                <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-amber-200 whitespace-nowrap">
-                  {propStyle.icon} {propReaction.badgeText[lang]}
-                </span>
-              </div>
-            )}
-
-            {/* Ghost Soul Indicator if dead (hidden while death cinematic is playing) */}
-            {!p.isAlive && !deathCinematic && (
-              <div className="px-2 py-0.5 rounded-lg bg-[#102d3f]/92 border border-[#72e6ff]/70 text-[#d8f8ff] font-bold text-[8px] sm:text-[9px] shadow-md leading-none">
-                {t.ghostFloatingBadge}
-              </div>
-            )}
-
-            {/* Warm Storybook Wood Nameplate */}
             <div
-              className={`px-2.5 py-0.5 rounded-xl border text-center shadow-lg ${
-                !p.isAlive
-                  ? 'bg-[#191614]/90 border-[#72e6ff]/50 text-[#c6f5ff]/90'
-                  : isSelected
-                  ? phase === 'day_voting'
-                    ? 'bg-[#362312]/95 border-[#ffd15c] text-[#fef3c7] scale-105'
-                    : 'bg-[#5c1d16]/95 border-[#f97316] text-[#fff7ed] scale-105'
-                  : isMayor
-                  ? 'bg-[#332111]/95 border-[#ffd15c] text-[#fef3c7]'
-                  : isMe
-                  ? 'bg-[#33220f]/95 border-[#f5b82e] text-[#fff1d4]'
-                  : 'bg-[#221710]/92 border-[#b5874c]/65 text-[#f7ecd9]'
-              }`}
+              className={`rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] max-[479px]:max-w-[92px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-[42px] group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone}`}
             >
-              <div className="flex items-center gap-0.5 sm:gap-1 text-[9px] sm:text-[11px] font-bold whitespace-nowrap leading-tight">
-                {isMayor && <span title="Mayor">👑</span>}
-                <span className="text-[#f5b82e] font-mono">#{idx + 1}</span>
-                <span className="max-w-[120px] sm:max-w-none truncate">{plateName}</span>
-                {isMe && <span className="text-[#f5c879] hidden sm:inline">{t.youSuffix}</span>}
-                {isSpeaking && <span className="text-[#4ade80]">🔊</span>}
+              <div className={`flex w-full min-w-0 items-center justify-center gap-1 text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink}`}>
+                {isMayor && <span title={t.mayorTooltip} className="group-data-[mode=pill]:hidden">👑</span>}
+                <span className="text-[#E0A526] font-mono">{idx + 1}</span>
+                <span className={`min-w-0 truncate group-data-[mode=pill]:hidden ${!p.isAlive ? 'line-through' : ''}`} title={p.name}>
+                  {p.name}
+                </span>
+                {isMe && <span className="hidden sm:inline group-data-[mode=pill]:!hidden text-[#f5c879]">{t.youSuffix}</span>}
+                {isSpeaking && <span aria-hidden className="group-data-[mode=pill]:hidden">🔊</span>}
               </div>
               {showRole && (
-                <div className="text-[8px] sm:text-[9px] font-mono text-[#fcd34d] font-semibold leading-tight flex items-center justify-center gap-1">
-                  <span>{ROLES[p.roleId].name[lang]}</span>
+                <div className="text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">
+                  <span className="truncate">{ROLES[p.roleId].name[lang]}</span>
                   {isMe && p.roleId === 'elder' && p.isAlive && (
                     <span className="text-rose-300">❤️ {p.elderLives ?? 2}/2</span>
                   )}

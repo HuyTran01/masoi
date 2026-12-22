@@ -4,6 +4,7 @@ import { Language, Player, RoleId } from '../types/game';
 import { ROLES } from '../game/roles';
 import { didPlayerWin } from '../game/rules';
 import { UI_TEXT } from '../utils/i18n';
+import { Seal } from './ui/Seal';
 
 interface RoleRevealRosterEntry {
   id?: string;
@@ -91,9 +92,9 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({
                 <span className="text-sm shrink-0">
                   {player.isAlive ? player.avatar || '👤' : '💀'}
                 </span>
-                <span className="text-amber-400 font-mono text-[11px] shrink-0">
-                  #{idx + 1}
-                </span>
+                <Seal size={22} label={`#${idx + 1}`}>
+                  {idx + 1}
+                </Seal>
                 <span
                   className={`font-bold truncate ${
                     !player.isAlive ? 'opacity-70' : ''

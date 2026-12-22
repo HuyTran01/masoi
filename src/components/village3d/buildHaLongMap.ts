@@ -7,7 +7,7 @@ import {
   sampleHaLongBaseTerrain,
 } from './vietnamMapsMath';
 import { createAnimatedWaterShaderMaterial } from './stylizedAssets';
-import type { VietnamMapHandle, VietnamMapSharedResources } from './buildCauVangMap';
+import { mergeStatic, type VietnamMapHandle, type VietnamMapSharedResources } from './buildCauVangMap';
 
 import type { FoliageLibrary } from './buildRealisticFoliage';
 
@@ -359,21 +359,17 @@ function buildFloatingVillageHouse(
   roofColor: number,
   plankMat: THREE.MeshStandardMaterial,
   glowMat: THREE.MeshStandardMaterial,
+  pontoonMat: THREE.MeshStandardMaterial,
+  trimMat: THREE.MeshStandardMaterial,
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T
 ): THREE.Group {
   const house = new THREE.Group();
   const wallMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.72 })
   );
   const roofMat = trackMat(
     new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.7, metalness: 0.16 })
-  );
-  const pontoonMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2b6cb0, roughness: 0.65 })
-  );
-  const trimMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 })
   );
 
   // Floating timber deck raft
@@ -531,30 +527,23 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
       flatShading: true,
     })
   );
-  const canopyMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2c7d3c,
-      roughness: 0.84,
-      flatShading: true,
-    })
-  );
   const pierPlankMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xa47444,
       map: hopeaPlankTex,
-      roughness: 0.84,
+      roughness: 0.7,
     })
   );
   const darkWoodMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x56361f,
       map: woodGrainTex,
-      roughness: 0.9,
+      roughness: 0.72,
     })
   );
   const junkSailMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc2632b,
+      color: 0x9c3b22,
       roughness: 0.8,
       side: THREE.DoubleSide,
     })
@@ -567,21 +556,36 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
       roughness: 0.32,
     })
   );
-  const frondMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2e7d32,
-      roughness: 0.78,
-      flatShading: true,
-    })
-  );
+
+  // Karst tone steps by world height: dark tidal band at the waterline, lighter crags up high
+  const waterline = new THREE.Color(0x3a4a44);
+  for (const mat of [karstMat, darkKarstMat]) {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWaterline = { value: waterline };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vKarstY;')
+        .replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nvKarstY = (modelMatrix * vec4(transformed, 1.0)).y;'
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vKarstY;\nuniform vec3 uWaterline;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          diffuseColor.rgb *= 1.0 + 0.18 * step(11.0, vKarstY);
+          diffuseColor.rgb = mix(uWaterline, diffuseColor.rgb, step(${(HA_LONG_WATER_Y + 0.9).toFixed(2)}, vKarstY));`
+        );
+    };
+  }
 
   // =========================================================================
   // 1. ENDLESS PHOTOREALISTIC GLSL EMERALD OCEAN (440x440m, SWIMMABLE EVERYWHERE!)
   // =========================================================================
   const bayWaterMat = trackMat(
     createAnimatedWaterShaderMaterial({
-      shallowColor: 0x1fc4b2,
-      deepColor: 0x064458,
+      shallowColor: 0x4fa79a,
+      deepColor: 0x1c5b60,
       skyReflectColor: 0xbae4f2,
       skyZenithColor: 0x1f6bb8,
       sunColor: 0xfff3cc,
@@ -592,6 +596,16 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
     })
   );
   bayWaterMat.uniforms.uFogDensity.value = 0.0029;
+  // 14-degree moon streak (same idea as the San Dinh pond); direction xz matches the moon
+  bayWaterMat.uniforms.uStreak = { value: 0 };
+  bayWaterMat.fragmentShader = `uniform float uStreak;\n${bayWaterMat.fragmentShader}`.replace(
+    'gl_FragColor',
+    `vec2 moonRay = normalize(vWorldPos.xz - cameraPosition.xz + N.xz * 6.0);
+        float streak = smoothstep(0.9877, 0.9962, dot(moonRay, vec2(0.1736, -0.9848)));
+        float glint = 0.55 + 0.45 * sin(vWorldPos.z * 2.2 + uTime * 1.6);
+        col += vec3(0.905, 0.831, 0.631) * streak * glint * 0.55 * uStreak;
+        gl_FragColor`
+  );
   const baySegs = res.quality === 'low' ? 28 : isSoftwareGl ? 42 : 68;
   const bayGeo = trackGeo(new THREE.PlaneGeometry(440, 440, baySegs, baySegs));
   bayGeo.rotateX(-Math.PI / 2);
@@ -678,9 +692,19 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
     [22.8, -21.8, -0.1, 0xe2d2b0, 0x8f3a26],
   ];
   const floatingHouses: Array<{ mesh: THREE.Group; phase: number }> = [];
+  const pontoonMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2b6cb0, roughness: 0.65 }));
   for (let i = 0; i < houseSpecs.length; i++) {
     const [hx, hz, rot, wCol, rCol] = houseSpecs[i];
-    const house = buildFloatingVillageHouse(wCol, rCol, pierPlankMat, warmGlowMat, trackGeo, trackMat);
+    const house = buildFloatingVillageHouse(
+      wCol,
+      rCol,
+      pierPlankMat,
+      warmGlowMat,
+      pontoonMat,
+      darkWoodMat,
+      trackGeo,
+      trackMat
+    );
     house.position.set(hx, HA_LONG_WATER_Y + 0.08, hz);
     house.rotation.y = rot;
     group.add(house);
@@ -819,6 +843,10 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
     // Keep wide panoramic emerald bay sightline behind Hòn Trống Mái & cruise fleet dramatically open!
     if (kz < -18 && Math.abs(kx) < 38 && dist < 94) continue;
     const kr = 5.2 + hash2(i, 7.2) * 4.6;
+    // Moon notch: keep every island footprint out of azimuth 4..16 deg
+    const az = THREE.MathUtils.radToDeg(Math.atan2(kx, -kz));
+    const spread = THREE.MathUtils.radToDeg(Math.asin((kr * 1.8) / dist));
+    if (kz < -14 && az > 4 - spread && az < 16 + spread) continue;
     const kh = 18.0 + hash2(i, 9.1) * 20.0;
     const karst = buildSculptedKarstIsland(kr, kh, i + 7.7, karstMat, darkKarstMat, res.foliage, trackGeo);
     karst.position.set(kx, HA_LONG_WATER_Y, kz);
@@ -869,18 +897,22 @@ export function buildHaLongMap(res: VietnamMapSharedResources): VietnamMapHandle
     });
   }
 
+  const movers = [...floatingHouses.map((fh) => fh.mesh), ...junkBoats.map((jb) => jb.group)];
+  mergeStatic(group, trackGeo, movers);
+  for (const mover of movers) mergeStatic(mover, trackGeo);
+
   const update = ({ isDay, elapsed }: { isDay: boolean; elapsed: number; simDt: number }) => {
     bayWaterMat.uniforms.uTime.value = elapsed;
-    bayWaterMat.uniforms.uShallowColor.value.setHex(isDay ? 0x1fc4b2 : 0x0c4c58);
-    bayWaterMat.uniforms.uDeepColor.value.setHex(isDay ? 0x064458 : 0x041a2b);
+    bayWaterMat.uniforms.uShallowColor.value.setHex(isDay ? 0x4fa79a : 0x1e3f52);
+    bayWaterMat.uniforms.uDeepColor.value.setHex(isDay ? 0x1c5b60 : 0x081521);
     bayWaterMat.uniforms.uSkyColor.value.setHex(isDay ? 0xc2e8f5 : 0x1b304e);
     bayWaterMat.uniforms.uSkyZenithColor.value.setHex(isDay ? 0x1c69b5 : 0x081326);
     bayWaterMat.uniforms.uSunColor.value.setHex(isDay ? 0xfff3cc : 0x8cc0eb);
     bayWaterMat.uniforms.uFogColor.value.setHex(isDay ? 0xd2ecf2 : 0x0d1c30);
     bayWaterMat.uniforms.uFogDensity.value = isDay ? 0.0029 : 0.0075;
 
-    warmGlowMat.emissiveIntensity = isDay ? 0.85 : 2.65;
-    canopyMat.color.setHex(isDay ? 0x226430 : 0x0e2a1b);
+    warmGlowMat.emissiveIntensity = isDay ? 0.1 : 2.65;
+    bayWaterMat.uniforms.uStreak.value = isDay ? 0 : 1;
 
     for (const fh of floatingHouses) {
       fh.mesh.position.y = HA_LONG_WATER_Y + 0.08 + Math.sin(elapsed * 1.15 + fh.phase) * 0.055;

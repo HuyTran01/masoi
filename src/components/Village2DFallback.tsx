@@ -1,3 +1,4 @@
+import { resolveLightState } from './village3d/lightState';
 import React from 'react';
 import { Language, Phase, Player } from '../types/game';
 import { AGROU_BIOMES, AgrouMapBiome, CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
@@ -17,6 +18,7 @@ interface Village2DFallbackProps {
   activeSpeakers: string[];
   revealAllRoles?: boolean;
   mapBiome?: AgrouMapBiome;
+  round?: number;
   mayorId?: string | null;
   onSelectPlayer: (playerId: string) => void;
   onVoteCampfireAbstain?: () => void;
@@ -88,6 +90,15 @@ const BIOME_2D_THEMES: Record<
     treeSecondary: '#3e8238',
     accentColor: '#a7f3d0',
   },
+  san_dinh: {
+    dayBg: 'linear-gradient(180deg, #2f78c4 0%, #7db8e0 45%, #f6ebcf 100%)',
+    nightBg: 'linear-gradient(180deg, #0c1430 0%, #182450 48%, #2c3a66 100%)',
+    groundDay: '#b5654a',
+    groundNight: '#5a3a38',
+    treePrimary: '#4f7a34',
+    treeSecondary: '#6e8f3c',
+    accentColor: '#e0a526',
+  },
   hoi_an: {
     dayBg: 'linear-gradient(180deg, #55426b 0%, #c98157 48%, #8f7b62 100%)',
     nightBg: 'linear-gradient(180deg, #0e1224 0%, #1d223c 48%, #2d2520 100%)',
@@ -97,6 +108,67 @@ const BIOME_2D_THEMES: Record<
     treeSecondary: '#c93b7b',
     accentColor: '#fbbf24',
   },
+};
+
+const hex = (c: { getHexString: () => string }) => `#${c.getHexString()}`;
+
+/** Flat painted backdrop sharing the 3D phase palette: 3 sky bands, the moon, the đình (or tree line), courtyard. */
+const Backdrop2D: React.FC<{ mapBiome: AgrouMapBiome; phase: Phase; round: number; isTitleScreen: boolean; isNight: boolean }> = ({
+  mapBiome,
+  phase,
+  round,
+  isTitleScreen,
+  isNight,
+}) => {
+  const theme = BIOME_2D_THEMES[mapBiome] || BIOME_2D_THEMES.san_dinh;
+  const sanDinh = mapBiome === 'san_dinh';
+  const light = resolveLightState({
+    phase,
+    round,
+    isTitleScreen,
+    isBlindfolded: false,
+    isDeathCinematic: false,
+    mapBiome,
+    sincePhase: 99,
+    prevPhase: null,
+  });
+  const ground = isNight ? theme.groundNight : theme.groundDay;
+  return (
+    <svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+      <rect width="1280" height="130" fill={hex(light.skyTop)} />
+      <rect y="130" width="1280" height="110" fill={hex(light.skyMid)} />
+      <rect y="240" width="1280" height="100" fill={hex(light.skyHorizon)} />
+      <circle cx="900" cy="150" r="92" fill={light.isDay ? '#fff4cf' : hex(light.moonDisc)} />
+      <path d="M0 340 L180 250 L360 310 L560 235 L770 320 L980 300 L1160 270 L1280 250 L1280 340 Z" fill={light.isDay ? '#5b7d68' : '#16223a'} />
+      <rect y="330" width="1280" height="390" fill={sanDinh ? (isNight ? '#2a3022' : '#8f7750') : ground} />
+      {sanDinh ? (
+        <g>
+          {/* Temple: curved two-tier roof, red columns */}
+          <path d="M20 250 Q70 235 95 185 Q215 140 335 185 Q360 235 410 250 Q215 232 20 250 Z" fill="#7a3b26" stroke="#1e1a17" strokeWidth="4" />
+          <path d="M55 300 Q105 285 125 252 Q215 228 305 252 Q325 285 375 300 Q215 284 55 300 Z" fill="#8e4a2e" stroke="#1e1a17" strokeWidth="4" />
+          <path d="M95 296 H335 V360 H95 Z" fill="#4a2418" />
+          <path d="M100 296 h12 v64 h-12z M160 296 h12 v64 h-12z M258 296 h12 v64 h-12z M318 296 h12 v64 h-12z" fill="#c8321f" />
+          <path d="M80 360 H350 V378 H80 Z" fill="#8e8d84" />
+          {/* Bamboo */}
+          {[450, 472, 500, 530, 556, 590, 1090, 1118, 1140, 1172, 1198, 1226, 1250].map((x, i) => (
+            <path key={x} d={`M${x} 345 q-4 -60 ${i % 2 ? 22 : -18} -${105 + (i % 4) * 16}`} stroke="#4f7a34" strokeWidth="6" fill="none" />
+          ))}
+          <ellipse cx="640" cy="440" rx="430" ry="190" fill={isNight ? '#6b3c34' : '#b5654a'} stroke="#8e8d84" strokeWidth="6" />
+          <ellipse cx="1185" cy="368" rx="105" ry="24" fill={isNight ? '#24405a' : '#6fa79b'} stroke="#8e8d84" strokeWidth="5" />
+          <path d="M1120 364 a20 7 0 1 0 40 0z M1185 378 a18 6 0 1 0 36 0z M1225 360 a16 6 0 1 0 32 0z" fill="#3f7a4a" />
+        </g>
+      ) : (
+        <g>
+          {[70, 150, 235, 320, 950, 1045, 1135, 1220].map((tx, i) => (
+            <path key={tx} d={`M${tx} 185 L${tx - 42} 345 L${tx + 42} 345 Z`} fill={i % 2 === 0 ? theme.treePrimary : theme.treeSecondary} />
+          ))}
+          <ellipse cx="640" cy="420" rx="430" ry="190" fill={isNight ? '#2c2017' : '#bfa77e'} stroke={isNight ? '#4a3524' : '#8e734e'} strokeWidth="5" />
+        </g>
+      )}
+      {/* Campfire glow */}
+      <ellipse cx="640" cy="400" rx="150" ry="80" fill="#ff9436" opacity={light.isDay ? 0.18 : 0.32} />
+    </svg>
+  );
 };
 
 export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
@@ -111,13 +183,14 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
   votesMap,
   activeSpeakers,
   revealAllRoles,
-  mapBiome = 'forest',
+  mapBiome = 'san_dinh',
   mayorId = null,
+  round = 1,
   onSelectPlayer,
   onVoteCampfireAbstain,
 }) => {
-  const theme = BIOME_2D_THEMES[mapBiome] || BIOME_2D_THEMES.forest;
-  const biomeMeta = AGROU_BIOMES[mapBiome] || AGROU_BIOMES.forest;
+  const theme = BIOME_2D_THEMES[mapBiome] || BIOME_2D_THEMES.san_dinh;
+  const biomeMeta = AGROU_BIOMES[mapBiome] || AGROU_BIOMES.san_dinh;
   const isNight = phase === 'night' && !isTitleScreen;
   const me = players.find((p) => p.id === userPlayerId);
   const isBlindfolded = isNight && Boolean(me?.isAlive) && !isPlayerAwakeAtNight;
@@ -133,87 +206,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
         background: isNight ? theme.nightBg : theme.dayBg,
       }}
     >
-      {/* Atmospheric Horizon Trees, Mountains & Campfire Clearing SVG */}
-      <svg
-        viewBox="0 0 1280 720"
-        preserveAspectRatio="xMidYMid slice"
-        className="absolute inset-0 w-full h-full pointer-events-none"
-        aria-hidden="true"
-      >
-        <defs>
-          <radialGradient id="campfireGlow2D" cx="50%" cy="54%" r="36%">
-            <stop offset="0%" stopColor="#ff9436" stopOpacity={isNight ? '0.52' : '0.32'} />
-            <stop offset="50%" stopColor="#e86f24" stopOpacity={isNight ? '0.18' : '0.1'} />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-
-        {/* Stars / Moon at night, Sun glow at day */}
-        {isNight ? (
-          <g>
-            <circle cx="1040" cy="110" r="34" fill="#fef3c7" opacity="0.88" />
-            <circle cx="1055" cy="102" r="28" fill="#0f1a2e" opacity="0.72" />
-            {[
-              [140, 80],
-              [260, 120],
-              [420, 65],
-              [610, 95],
-              [790, 72],
-              [910, 130],
-              [1160, 85],
-            ].map(([sx, sy], i) => (
-              <circle key={i} cx={sx} cy={sy} r={i % 2 === 0 ? 2.2 : 1.5} fill="#fef9c3" opacity="0.8" />
-            ))}
-          </g>
-        ) : (
-          <circle cx="980" cy="115" r="46" fill="#fff4cf" opacity="0.65" />
-        )}
-
-        {/* Distant mountain range */}
-        <path
-          d="M0 340 L180 210 L360 300 L560 190 L770 295 L980 200 L1160 280 L1280 225 L1280 720 L0 720 Z"
-          fill={isNight ? '#131d2d' : '#35495c'}
-          opacity="0.72"
-        />
-
-        {/* Ground plane */}
-        <rect
-          x="0"
-          y="330"
-          width="1280"
-          height="390"
-          fill={isNight ? theme.groundNight : theme.groundDay}
-        />
-
-        {/* Stylized pine silhouettes along horizon */}
-        {[70, 150, 235, 320, 950, 1045, 1135, 1220].map((tx, i) => (
-          <g key={i} opacity={isNight ? 0.88 : 0.94}>
-            <polygon
-              points={`${tx},190 ${tx - 42},345 ${tx + 42},345`}
-              fill={i % 2 === 0 ? theme.treePrimary : theme.treeSecondary}
-            />
-            <polygon
-              points={`${tx},155 ${tx - 30},275 ${tx + 30},275`}
-              fill={theme.treePrimary}
-            />
-          </g>
-        ))}
-
-        {/* Dirt Campfire Clearing Ellipse */}
-        <ellipse
-          cx="640"
-          cy="405"
-          rx="410"
-          ry="185"
-          fill={isNight ? '#2c2017' : '#bfa77e'}
-          stroke={isNight ? '#4a3524' : '#8e734e'}
-          strokeWidth="4"
-          opacity="0.92"
-        />
-
-        {/* Warm Campfire Radial Glow */}
-        <rect x="0" y="0" width="1280" height="720" fill="url(#campfireGlow2D)" />
-      </svg>
+      <Backdrop2D mapBiome={mapBiome} phase={phase} round={round} isTitleScreen={Boolean(isTitleScreen)} isNight={isNight} />
 
       {/* Mobile Compact 2-Column Grid for >= 9 Players so seats never overlap on narrow screens */}
       {players.length >= 9 && (
@@ -291,7 +284,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                     <div className="flex items-center justify-between gap-1 text-sm leading-none">
                       <span className="flex items-center gap-1">
                         <span>{p.isAlive ? p.avatar : '👻'}</span>
-                        {isMayor && <span title="Mayor">👑</span>}
+                        {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}>👑</span>}
                         {isSpeaking && <span className="text-emerald-400 text-xs">🔊</span>}
                       </span>
                     </div>
@@ -408,7 +401,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
               >
                 <div className="flex items-center justify-center gap-1 text-base leading-none">
                   <span>{p.isAlive ? p.avatar : '👻'}</span>
-                  {isMayor && <span title="Mayor">👑</span>}
+                  {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}>👑</span>}
                   {isSpeaking && <span className="text-emerald-400 text-xs">🔊</span>}
                 </div>
                 <div className="mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1">

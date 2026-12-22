@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HOI_AN_CANAL, queryHoiAnBridgeSurface } from './vietnamMapsMath';
 import { createAnimatedWaterShaderMaterial, createSilkLanternTexture } from './stylizedAssets';
+import { mergeStatic } from './buildSonDoongMap';
 import type { VietnamMapHandle, VietnamMapSharedResources } from './buildCauVangMap';
 
 function hash2(x: number, z: number): number {
@@ -505,6 +506,25 @@ function buildHoiAnShophouse(
 ): THREE.Group {
   const house = new THREE.Group();
 
+  // One-storey variant for the moon notch: nothing above 3 m.
+  if (height < 3) {
+    const part = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
+      m.position.set(x, y, z);
+      house.add(m);
+      return m;
+    };
+    part(width, height, depth, plasterMat, 0, height / 2, 0).receiveShadow = true;
+    for (const bx of [-width / 4, width / 4]) {
+      part(width * 0.34, 2.2, 0.22, darkWoodMat, bx, 1.1, depth / 2 + 0.06);
+      part(width * 0.26, 1.9, 0.14, glowMat, bx, 1, depth / 2 + 0.12);
+    }
+    for (const s of [-1, 1]) {
+      part(width, 0.22, depth * 0.62, roofMat, 0, 2.65, s * depth * 0.26).rotation.x = s * 0.12;
+    }
+    return house;
+  }
+
   // Main mustard-yellow limewash masonry block
   const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width, height, depth)), plasterMat);
   body.position.y = height / 2;
@@ -744,11 +764,12 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
   const isLow = quality === 'low';
   const group = new THREE.Group();
   // 'high': one shared additive glow material for lanterns (cheap; no post-processing).
-  const lanternGlowSpriteMat =
+  const lanternGlowMat =
     quality === 'high' && !isSoftwareGl
       ? trackMat(
-          new THREE.SpriteMaterial({
+          new THREE.PointsMaterial({
             map: softSmokeTex,
+            size: 3,
             color: 0xffb04a,
             transparent: true,
             opacity: 0,
@@ -770,16 +791,9 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
   );
   const ochrePlasterMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xeac24e,
+      color: 0xe3ae45,
       map: hoiAnPlasterTex,
-      roughness: 0.87,
-    })
-  );
-  const warmAmberPlasterMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xd9a638,
-      map: hoiAnPlasterTex,
-      roughness: 0.89,
+      roughness: 0.85,
     })
   );
   // Iconic weathered warm cream-white masonry plaster for Chùa Cầu's arched canal piers!
@@ -802,28 +816,28 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     new THREE.MeshStandardMaterial({
       color: 0x4c2d1b,
       map: woodGrainTex,
-      roughness: 0.84,
+      roughness: 0.7,
     })
   );
   const shutterTealMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x2c6664,
       map: woodGrainTex,
-      roughness: 0.82,
+      roughness: 0.72,
     })
   );
   const crimsonLacquerMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0x99221a,
-      roughness: 0.48,
-      metalness: 0.14,
+      roughness: 0.55,
+      clearcoat: 0.7,
     })
   );
   const hopeaDeckMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xc48f54,
       map: hopeaPlankTex,
-      roughness: 0.8,
+      roughness: 0.72,
       side: THREE.DoubleSide,
     })
   );
@@ -845,7 +859,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     new THREE.MeshStandardMaterial({
       color: 0xd91e6b,
       emissive: 0x2b0516,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.1,
       roughness: 0.72,
       flatShading: true,
     })
@@ -944,7 +958,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     [-26.0, -22.8, 10.8, -0.5],
     [27.5, -22.5, 9.8, -2.5],
     [-11.5, -29.5, 11.2, 0.9],
-    [12.5, -29.8, 10.4, 2.2],
+    [15.5, -29.8, 10.4, 2.2],
   ];
   for (let i = 0; i < riverPalms.length; i++) {
     const [px, pz, ph, leanAng] = riverPalms[i];
@@ -1096,7 +1110,9 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     { x: 13.5, z: 26.8, w: 14.6, d: 6.2, h: 6.5, rotY: Math.PI, warm: true, boug: true },
     // North riverside promenade shophouses across Hoài River (z = -31.2, facing South +Z -> rotY = 0)
     { x: -14.5, z: -31.2, w: 20.6, d: 6.2, h: 6.9, rotY: 0, warm: true, boug: true },
-    { x: 12.5, z: -31.2, w: 22.6, d: 6.2, h: 7.2, rotY: 0, warm: false, boug: true },
+    // East of the bridge: one storey inside the moon notch (azimuth 4..16deg), two storeys beyond it.
+    { x: 5.75, z: -31.2, w: 9.1, d: 6.2, h: 2.45, rotY: 0, warm: false, boug: false },
+    { x: 17.05, z: -31.2, w: 13.5, d: 6.2, h: 7.2, rotY: 0, warm: false, boug: true },
   ];
   for (let i = 0; i < shophouses.length; i++) {
     const s = shophouses[i];
@@ -1104,7 +1120,7 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
       s.w,
       s.d,
       s.h,
-      s.warm ? warmAmberPlasterMat : ochrePlasterMat,
+      ochrePlasterMat,
       roofTileMat,
       darkTeakMat,
       s.warm ? darkTeakMat : shutterTealMat,
@@ -1194,6 +1210,9 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     group.add(pot);
   }
 
+  // Everything above is static; animated instances are added below.
+  mergeStatic(group, trackGeo);
+
   // =========================================================================
   // 5. CITY OF SILK LANTERNS — HANDCRAFTED RIBBED SILK LANTERN CANOPY & WARM STREET GLOW!
   // =========================================================================
@@ -1220,25 +1239,36 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
   const chuaCauWarmLight = new THREE.PointLight(0xffb44c, 12.0, 34, 1.3);
   chuaCauWarmLight.position.set(0, 4.6, -15.5);
   group.add(chuaCauWarmLight);
-  const streetWarmLightL = new THREE.PointLight(0xffaa44, 8.5, 32, 1.35);
-  streetWarmLightL.position.set(-14, 5.2, 3.5);
-  // Low quality keeps only the main Chùa Cầu light (fewer dynamic lights).
-  if (!isLow) group.add(streetWarmLightL);
-  const streetWarmLightR = new THREE.PointLight(0xffaa44, 8.5, 32, 1.35);
-  streetWarmLightR.position.set(14, 5.2, 3.5);
-  if (!isLow) group.add(streetWarmLightR);
+  // Street lamps are faked: emissive lanterns plus a soft pool of light on the flagstones.
+  const lightPoolMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: softSmokeTex,
+      color: 0xffaa44,
+      transparent: true,
+      opacity: 0.3,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const lightPoolGeo = trackGeo(new THREE.PlaneGeometry(12, 12));
+  lightPoolGeo.rotateX(-Math.PI / 2);
+  const lightPools = new THREE.InstancedMesh(lightPoolGeo, lightPoolMat, 2);
+  [-14, 14].forEach((x, i) => lightPools.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0.06, 3.5)));
 
   const lanternGarlands: Array<{ a: THREE.Vector3; b: THREE.Vector3; count: number }> = [
     { a: new THREE.Vector3(-23, 6.45, -8.8), b: new THREE.Vector3(24, 6.45, -8.8), count: 14 },
-    { a: new THREE.Vector3(-23, 6.2, 1.5), b: new THREE.Vector3(24, 6.2, 1.5), count: 14 },
+    { a: new THREE.Vector3(-23, 6.2, 1.5), b: new THREE.Vector3(-6, 6.2, 1.5), count: 6 },
+    { a: new THREE.Vector3(6, 6.2, 1.5), b: new THREE.Vector3(24, 6.2, 1.5), count: 6 },
     { a: new THREE.Vector3(-23, 6.1, 13.5), b: new THREE.Vector3(24, 6.1, 13.5), count: 14 },
     { a: new THREE.Vector3(-23, 6.0, 22.5), b: new THREE.Vector3(24, 6.0, 22.5), count: 12 },
-    { a: new THREE.Vector3(-22, 6.35, -25.8), b: new THREE.Vector3(23, 6.35, -25.8), count: 13 },
+    { a: new THREE.Vector3(-22, 6.35, -25.8), b: new THREE.Vector3(0.5, 6.35, -25.8), count: 7 },
+    { a: new THREE.Vector3(10, 6.35, -25.8), b: new THREE.Vector3(23, 6.35, -25.8), count: 4 },
     { a: new THREE.Vector3(-22, 6.15, -12.5), b: new THREE.Vector3(-6, 6.15, 23.0), count: 11 },
     { a: new THREE.Vector3(23, 6.15, -12.5), b: new THREE.Vector3(6, 6.15, 23.0), count: 11 },
   ];
 
-  const swayingLanterns: Array<{ group: THREE.Group; phase: number }> = [];
+  const lanterns: Array<{ pos: THREE.Vector3; mat: number; scale: THREE.Vector3; phase: number }> = [];
+  const cordPts: THREE.Vector3[] = [];
   let lanternSeed = 0;
   for (const gSpec of lanternGarlands) {
     const pts: THREE.Vector3[] = [];
@@ -1248,62 +1278,104 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
       p.y -= Math.sin(u * Math.PI) * 0.92;
       pts.push(p);
     }
-    group.add(new THREE.Line(trackGeo(new THREE.BufferGeometry().setFromPoints(pts)), cordMat));
+    for (let s = 1; s < pts.length; s++) cordPts.push(pts[s - 1], pts[s]);
 
     const actualCount = isLow ? Math.max(5, Math.round(gSpec.count * 0.5)) : isSoftwareGl ? Math.max(6, Math.round(gSpec.count * 0.72)) : gSpec.count;
     for (let i = 1; i < actualCount; i++) {
       const u = i / actualCount;
       const pos = new THREE.Vector3().lerpVectors(gSpec.a, gSpec.b, u);
       pos.y -= Math.sin(u * Math.PI) * 0.92;
-      const lGroup = new THREE.Group();
-      lGroup.position.copy(pos);
-
-      const mat = lanternMats[lanternSeed % lanternMats.length];
-      const body = new THREE.Mesh(lanternGeo, mat);
       const shapeKind = lanternSeed % 3;
-      body.scale.set(
-        shapeKind === 0 ? 1.05 : 0.85,
-        shapeKind === 1 ? 1.42 : 1.12,
-        shapeKind === 0 ? 1.05 : 0.85
-      );
-      body.position.y = -0.36;
-      const topCap = new THREE.Mesh(capGeo, darkTeakMat);
-      topCap.position.y = -0.04;
-      const botCap = new THREE.Mesh(capGeo, darkTeakMat);
-      botCap.position.y = -0.68;
-      const tassel = new THREE.Mesh(tasselGeo, crimsonLacquerMat);
-      tassel.position.y = -0.82;
-      lGroup.add(body, topCap, botCap, tassel);
-      if (lanternGlowSpriteMat) {
-        const glow = new THREE.Sprite(lanternGlowSpriteMat);
-        glow.position.y = -0.36;
-        glow.scale.setScalar(1.5);
-        lGroup.add(glow);
-      }
-      group.add(lGroup);
-      swayingLanterns.push({ group: lGroup, phase: lanternSeed * 0.75 });
+      lanterns.push({
+        pos,
+        mat: lanternSeed % lanternMats.length,
+        scale: new THREE.Vector3(
+          shapeKind === 0 ? 1.05 : 0.85,
+          shapeKind === 1 ? 1.42 : 1.12,
+          shapeKind === 0 ? 1.05 : 0.85
+        ),
+        phase: lanternSeed * 0.75,
+      });
       lanternSeed++;
     }
   }
+  group.add(new THREE.LineSegments(trackGeo(new THREE.BufferGeometry().setFromPoints(cordPts)), cordMat));
+
+  // One InstancedMesh per silk colour, one for all caps, one for all tassels.
+  const offset = (y: number, scale = new THREE.Vector3(1, 1, 1)) =>
+    new THREE.Matrix4().makeTranslation(0, y, 0).scale(scale);
+  const lanternParts: Array<{ mesh: THREE.InstancedMesh; index: number; lantern: number; local: THREE.Matrix4 }> = [];
+  const addParts = (geo: THREE.BufferGeometry, mat: THREE.Material, items: Array<[number, THREE.Matrix4]>) => {
+    const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+    items.forEach(([lantern, local], index) => lanternParts.push({ mesh, index, lantern, local }));
+    group.add(mesh);
+  };
+  lanternMats.forEach((mat, c) =>
+    addParts(
+      lanternGeo,
+      mat,
+      lanterns.flatMap((l, i): Array<[number, THREE.Matrix4]> => (l.mat === c ? [[i, offset(-0.36, l.scale)]] : []))
+    )
+  );
+  addParts(capGeo, darkTeakMat, lanterns.flatMap((_, i): Array<[number, THREE.Matrix4]> => [[i, offset(-0.04)], [i, offset(-0.68)]]));
+  addParts(tasselGeo, crimsonLacquerMat, lanterns.map((_, i): [number, THREE.Matrix4] => [i, offset(-0.82)]));
+  // 'high' halos: one Points cloud instead of a sprite per lantern (the few cm of sway is not visible).
+  if (lanternGlowMat) {
+    const glowGeo = trackGeo(
+      new THREE.BufferGeometry().setFromPoints(lanterns.map((l) => l.pos.clone().setY(l.pos.y - 0.36)))
+    );
+    group.add(new THREE.Points(glowGeo, lanternGlowMat));
+  }
+  const lanternPose = new THREE.Object3D();
+  const lanternPoses = lanterns.map(() => new THREE.Matrix4());
+  const partMatrix = new THREE.Matrix4();
+  const swayLanterns = (elapsed: number) => {
+    lanterns.forEach((l, i) => {
+      lanternPose.position.copy(l.pos);
+      lanternPose.rotation.set(Math.cos(elapsed * 1.15 + l.phase) * 0.05, 0, Math.sin(elapsed * 1.45 + l.phase) * 0.08);
+      lanternPose.updateMatrix();
+      lanternPoses[i].copy(lanternPose.matrix);
+    });
+    for (const p of lanternParts) {
+      p.mesh.setMatrixAt(p.index, partMatrix.multiplyMatrices(lanternPoses[p.lantern], p.local));
+      p.mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+  swayLanterns(0);
+  // Bounds are taken once from the rest pose; the sway never leaves them meaningfully.
+  for (const p of lanternParts) if (p.index === 0) p.mesh.computeBoundingSphere();
 
   // =========================================================================
   // 6. MOORED HOÀI RIVER SAMPANS (THUYỀN) & DRIFTING LOTUS HOA ĐĂNG CANDLES!
   // =========================================================================
-  const sampans: Array<{ mesh: THREE.Group; baseX: number; baseZ: number; phase: number }> = [];
   const sampanSpecs: Array<[number, number, number]> = [
     [-10.2, -16.6, 1.48],
     [-19.5, -18.5, 1.62],
     [8.8, -17.2, -1.52],
     [25.2, -18.0, 1.58],
   ];
-  for (let i = 0; i < sampanSpecs.length; i++) {
-    const [bx, bz, rot] = sampanSpecs[i];
-    const boat = buildHoiAnSampan(darkTeakMat, bambooMat, shopGlowMat, trackGeo);
-    boat.position.set(bx, HOI_AN_CANAL.waterY + 0.04, bz);
-    boat.rotation.y = rot;
-    group.add(boat);
-    sampans.push({ mesh: boat, baseX: bx, baseZ: bz, phase: i * 1.7 });
-  }
+  // Build one boat, then instance its merged per-material parts for all four.
+  const boatProto = buildHoiAnSampan(darkTeakMat, bambooMat, shopGlowMat, trackGeo);
+  mergeStatic(boatProto, trackGeo);
+  const boatParts = (boatProto.children as THREE.Mesh[]).map((m) => {
+    const inst = new THREE.InstancedMesh(m.geometry, m.material, sampanSpecs.length);
+    inst.castShadow = m.castShadow;
+    group.add(inst);
+    return inst;
+  });
+  const boatPose = new THREE.Object3D();
+  const floatSampans = (elapsed: number) => {
+    sampanSpecs.forEach(([bx, bz, rot], i) => {
+      const phase = i * 1.7;
+      boatPose.position.set(bx, HOI_AN_CANAL.waterY + 0.05 + Math.sin(elapsed * 1.3 + phase) * 0.04, bz);
+      boatPose.rotation.set(0, rot, Math.sin(elapsed * 1.1 + phase) * 0.032);
+      boatPose.updateMatrix();
+      for (const part of boatParts) part.setMatrixAt(i, boatPose.matrix);
+    });
+    for (const part of boatParts) part.instanceMatrix.needsUpdate = true;
+  };
+  floatSampans(0);
+  for (const part of boatParts) part.computeBoundingSphere();
 
   // Floating lotus Hoa Đăng river candles drifting slowly downstream along Hoài River!
   const HOA_DANG_COUNT = isLow ? 16 : isSoftwareGl ? 24 : 38;
@@ -1324,39 +1396,31 @@ export function buildHoiAnMap(res: VietnamMapSharedResources): VietnamMapHandle 
     speed: 0.35 + hash2(i, 5.1) * 0.32,
     phase: hash2(i, 6.4) * Math.PI * 2,
   }));
-  group.add(hoaDangInst);
+  group.add(hoaDangInst, lightPools);
   const dummy = new THREE.Object3D();
 
   const update = ({ isDay, elapsed }: { isDay: boolean; elapsed: number; simDt: number }) => {
     hoaiWaterMat.uniforms.uTime.value = elapsed;
-    hoaiWaterMat.uniforms.uShallowColor.value.setHex(isDay ? 0x1d7c7e : 0x143e4c);
-    hoaiWaterMat.uniforms.uDeepColor.value.setHex(isDay ? 0x092c3a : 0x061622);
+    hoaiWaterMat.uniforms.uShallowColor.value.setHex(isDay ? 0x1d7c7e : 0x3a3350);
+    hoaiWaterMat.uniforms.uDeepColor.value.setHex(isDay ? 0x092c3a : 0x12101f);
     hoaiWaterMat.uniforms.uSkyColor.value.setHex(isDay ? 0xf4cfa0 : 0x3b2a34);
     hoaiWaterMat.uniforms.uSkyZenithColor.value.setHex(isDay ? 0x3b72a8 : 0x0b1024);
     hoaiWaterMat.uniforms.uSunColor.value.setHex(isDay ? 0xffe4a8 : 0xffb84d);
     hoaiWaterMat.uniforms.uFogColor.value.setHex(isDay ? 0xf2d9bc : 0x161424);
     hoaiWaterMat.uniforms.uFogDensity.value = isDay ? 0.0028 : 0.0095;
 
-    shopGlowMat.emissiveIntensity = isDay ? 0.18 : 0.92;
-    hoaDangMat.emissiveIntensity = isDay ? 0.65 : 2.35;
-    const lanIntensity = isDay ? 0.32 : 1.32;
+    shopGlowMat.emissiveIntensity = isDay ? 0.1 : 0.92;
+    hoaDangMat.emissiveIntensity = isDay ? 0.1 : 2.35;
+    const lanIntensity = isDay ? 0.1 : 1.5;
     for (const lm of lanternMats) {
       lm.emissiveIntensity = lanIntensity;
     }
-    chuaCauWarmLight.intensity = isDay ? 3.0 : 14.5;
-    streetWarmLightL.intensity = isDay ? 1.5 : 10.5;
-    streetWarmLightR.intensity = isDay ? 1.5 : 10.5;
-    if (lanternGlowSpriteMat) lanternGlowSpriteMat.opacity = isDay ? 0 : 0.32;
+    chuaCauWarmLight.intensity = isDay ? 0 : 12;
+    lightPools.visible = !isDay;
+    if (lanternGlowMat) lanternGlowMat.opacity = isDay ? 0 : 0.32;
 
-    for (const sl of swayingLanterns) {
-      sl.group.rotation.z = Math.sin(elapsed * 1.45 + sl.phase) * 0.08;
-      sl.group.rotation.x = Math.cos(elapsed * 1.15 + sl.phase) * 0.05;
-    }
-
-    for (const sp of sampans) {
-      sp.mesh.position.y = HOI_AN_CANAL.waterY + 0.05 + Math.sin(elapsed * 1.3 + sp.phase) * 0.04;
-      sp.mesh.rotation.z = Math.sin(elapsed * 1.1 + sp.phase) * 0.032;
-    }
+    swayLanterns(elapsed);
+    floatSampans(elapsed);
 
     for (let i = 0; i < HOA_DANG_COUNT; i++) {
       const hd = hoaDangData[i];

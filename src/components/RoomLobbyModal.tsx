@@ -241,7 +241,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     return () => onLiveRoomCodeChange?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveWaitingCode]);
-  const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'forest';
+  const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'san_dinh';
   useEffect(() => {
     if (liveRoom) onRoomBiomeChange?.(liveBiome, liveRoom.rolePool);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -399,7 +399,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       clearStartTimeout();
       setIsStarting(false);
       launchedRef.current = true;
-      sound.playNightBell();
+      sound.playPhaseMo();
       const mapped: LobbyParticipant[] = room.participants.map((p) => ({
         id: p.id,
         name: p.name,
@@ -464,7 +464,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       } else if (evt.type === 'room:host_changed') {
         if (evt.newHostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
-          sound.playNightBell();
+          sound.playPhaseMo();
           setLobbyNotice(
             lang === 'vi'
               ? `👑 Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ Phòng mới!`

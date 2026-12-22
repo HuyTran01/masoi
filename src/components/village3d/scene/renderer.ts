@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type { LightState } from '../lightState';
 import { AGROU_BIOMES, type AgrouMapBiome } from '../../../game/agrouMechanics';
 import type { WerewolfVillage3DProps } from './types';
 import type { Frame } from './types';
@@ -43,14 +43,13 @@ export function createSceneRenderer(
     }
   }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   const isLowQuality =
     graphicsQuality === 'low' ||
     (graphicsQuality === 'auto' && (window.innerWidth < 768 || (navigator.hardwareConcurrency || 8) <= 4));
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isLowQuality ? 1.25 : 2));
   renderer.shadowMap.enabled = !isSoftwareGl && !isLowQuality;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const width = container.clientWidth || window.innerWidth;
   const height = container.clientHeight || window.innerHeight;
@@ -75,18 +74,6 @@ export function createSceneRenderer(
   camera.lookAt(0, 1.25, -1.2);
   scene.add(camera);
 
-  // Subtle Studio Environment Reflection Map (kept low so matte snow, canvas tents & stone never glare!)
-  if (!isSoftwareGl) {
-    try {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environmentIntensity = 0.16;
-      pmremGenerator.dispose();
-    } catch {
-      // Skip reflection env map safely if unsupported
-    }
-  }
-
   const dispose = () => {
     renderer.domElement.removeEventListener('webglcontextlost', onWebglContextLost);
   };
@@ -108,12 +95,14 @@ export function createSceneLights(scene: THREE.Scene, initialBiome: AgrouMapBiom
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.set(2048, 2048);
     dirLight.shadow.camera.near = 2;
-    dirLight.shadow.camera.far = 68;
+    dirLight.shadow.camera.far = 80;
     dirLight.shadow.camera.left = -24;
     dirLight.shadow.camera.right = 24;
     dirLight.shadow.camera.top = 24;
     dirLight.shadow.camera.bottom = -24;
     dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.radius = 3;
+    dirLight.shadow.normalBias = 0.03;
   }
   scene.add(dirLight);
 
@@ -122,105 +111,47 @@ export function createSceneLights(scene: THREE.Scene, initialBiome: AgrouMapBiom
   rimLight.position.set(-15, 13, -18);
   scene.add(rimLight);
 
-  return { hemiLight, dirLight, rimLight };
+  // One always-present effect light (death spotlight): toggling light count would recompile shaders mid-game.
+  const fxLight = new THREE.PointLight(0xe8ddc8, 0, 14, 1.4);
+  scene.add(fxLight);
+
+  return { hemiLight, dirLight, rimLight, fxLight };
 }
 
-const _scratchColor = new THREE.Color();
-
-/** Biome- and phase-aware sky, fog and light interpolation. */
+/** Applies the already-blended public light state to sky color, fog, lights and exposure. */
 export function updateSkyAndLights(
-  { dt, activeDeathCinematic, isNightBlindfolded, activeBiomeKey, isDay }: Pick<Frame, 'dt' | 'activeDeathCinematic' | 'isNightBlindfolded' | 'activeBiomeKey' | 'isDay'>,
+  light: LightState,
+  renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
-  { hemiLight, dirLight, rimLight }: ReturnType<typeof createSceneLights>,
-  isSoftwareGl: boolean
+  { hemiLight, dirLight, rimLight, fxLight }: ReturnType<typeof createSceneLights>,
+  { low, radius, victimPos }: { low: boolean; radius: number; victimPos: THREE.Vector3 | null }
 ) {
-  const biome = AGROU_BIOMES[activeBiomeKey];
-  const targetBgHex = activeDeathCinematic
-    ? 0x050308
-    : isDay
-    ? biome.daySky
-    : isNightBlindfolded
-    ? 0x010103
-    : biome.nightSky;
-  const bgLerp = isSoftwareGl ? 0.85 : 1 - Math.exp(-6.0 * dt);
-  _scratchColor.setHex(targetBgHex);
-  (scene.background as THREE.Color).lerp(_scratchColor, bgLerp);
-
+  (scene.background as THREE.Color).copy(light.skyHorizon);
   if (scene.fog instanceof THREE.FogExp2) {
-    const targetFogDensity = isNightBlindfolded
-      ? 0.115
-      : activeDeathCinematic
-      ? 0.085
-      : isDay
-      ? activeBiomeKey === 'forest'
-        ? 0.0042
-        : activeBiomeKey === 'frostpeak'
-        ? 0.0034
-        : activeBiomeKey === 'son_doong'
-        ? 0.0048
-        : activeBiomeKey === 'hoi_an'
-        ? 0.0032
-        : activeBiomeKey === 'cau_vang'
-        ? 0.0026
-        : activeBiomeKey === 'ha_long'
-        ? 0.0028
-        : 0.0034
-      : activeBiomeKey === 'forest'
-      ? 0.012
-      : activeBiomeKey === 'son_doong'
-      ? 0.011
-      : activeBiomeKey === 'hoi_an'
-      ? 0.0085
-      : 0.0095;
-    scene.fog.color.copy(scene.background as THREE.Color);
-    scene.fog.density = isSoftwareGl
-      ? targetFogDensity
-      : THREE.MathUtils.damp(scene.fog.density, targetFogDensity, 6, dt);
+    scene.fog.color.copy(light.skyHorizon);
+    scene.fog.density = light.fog;
+  }
+  renderer.toneMappingExposure = light.exposure;
+  scene.environmentIntensity = light.env;
+
+  hemiLight.color.copy(light.hemiSky);
+  hemiLight.groundColor.copy(light.hemiGround);
+  hemiLight.intensity = light.hemi * (low ? 1.15 : 1);
+  dirLight.color.copy(light.sunColor);
+  dirLight.intensity = light.sun;
+  dirLight.position.set(light.sunX, light.sunY, light.sunZ);
+  rimLight.color.copy(light.rimColor);
+  rimLight.intensity = low ? 0 : light.rim;
+  rimLight.position.set(light.rimX, light.rimY, light.rimZ);
+
+  const half = radius + 5;
+  const cam = dirLight.shadow.camera;
+  if (cam.right !== half) {
+    cam.left = cam.bottom = -half;
+    cam.right = cam.top = half;
+    cam.updateProjectionMatrix();
   }
 
-  hemiLight.color.setHex(isDay ? biome.dayHemiSky : biome.nightHemiSky);
-  hemiLight.groundColor.setHex(isDay ? biome.dayHemiGround : biome.nightHemiGround);
-  const targetHemi = isDay
-    ? activeBiomeKey === 'frostpeak'
-      ? 0.86
-      : activeBiomeKey === 'son_doong'
-      ? 0.85
-      : activeBiomeKey === 'forest'
-      ? 0.94
-      : activeBiomeKey === 'hoi_an'
-      ? 0.96
-      : 1.05
-    : isNightBlindfolded
-    ? 0.015
-    : activeDeathCinematic
-    ? 0.14
-    : activeBiomeKey === 'hoi_an'
-    ? 0.5
-    : 0.44;
-  const targetDir = isDay
-    ? activeBiomeKey === 'frostpeak'
-      ? 1.48
-      : activeBiomeKey === 'son_doong'
-      ? 1.35
-      : activeBiomeKey === 'hoi_an'
-      ? 1.58
-      : activeBiomeKey === 'forest'
-      ? 1.56
-      : 1.75
-    : isNightBlindfolded
-    ? 0.0
-    : activeDeathCinematic
-    ? 0.18
-    : 0.58;
-  // Slightly brighter, warmer daylight to separate day from night.
-  const hemiGoal = isDay ? targetHemi * 1.06 : targetHemi;
-  hemiLight.intensity = isSoftwareGl
-    ? hemiGoal
-    : THREE.MathUtils.damp(hemiLight.intensity, hemiGoal, 5.5, dt);
-  dirLight.intensity = isSoftwareGl
-    ? targetDir
-    : THREE.MathUtils.damp(dirLight.intensity, targetDir, 5.5, dt);
-  dirLight.color.setHex(isDay ? biome.daySunColor : biome.nightMoonLight);
-  rimLight.color.setHex(isDay ? 0xffe0a8 : 0x7ea6cf);
-  rimLight.intensity = isDay ? 0.62 : isNightBlindfolded ? 0.0 : activeDeathCinematic ? 0.22 : 0.36;
+  if (victimPos) fxLight.position.set(victimPos.x, victimPos.y + 3.2, victimPos.z + 1.2);
+  fxLight.intensity = victimPos && light.name === 'death' ? 14 : 0;
 }

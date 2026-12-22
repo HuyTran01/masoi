@@ -1,3 +1,4 @@
+import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
 import {
   findAccountById,
@@ -50,7 +51,7 @@ export interface MatchHistoryRecord {
   ownerId: string;
   roomCode?: string;
   mode: 'ai_practice' | 'online' | 'gm';
-  biome: 'forest' | 'frostpeak' | 'autumn' | 'cau_vang' | 'ha_long' | 'son_doong' | 'hoi_an';
+  biome: AgrouMapBiome;
   roleId: string;
   faction: 'villagers' | 'werewolves' | 'third_party';
   won: boolean;
@@ -830,15 +831,7 @@ export function buildMatchHistoryEntry(
     ownerId: record.ownerId.slice(0, 80),
     roomCode: record.roomCode ? record.roomCode.slice(0, 16) : undefined,
     mode: record.mode === 'online' || record.mode === 'gm' ? record.mode : 'ai_practice',
-    biome:
-      record.biome === 'frostpeak' ||
-      record.biome === 'autumn' ||
-      record.biome === 'cau_vang' ||
-      record.biome === 'ha_long' ||
-      record.biome === 'son_doong' ||
-      record.biome === 'hoi_an'
-        ? record.biome
-        : 'forest',
+    biome: isValidMapBiome(record.biome) ? record.biome : 'san_dinh',
     roleId: String(record.roleId || 'villager').slice(0, 32),
     faction:
       record.faction === 'werewolves' || record.faction === 'third_party'
