@@ -53,9 +53,9 @@ export const tanner = () => {
 
   // the jacket runs down over the hip of the raised leg
   s +=
-    fill('M111 244L216 240V292Q188 304 156 296L150 266Q130 270 112 262Z', COAT) +
+    fill('M111 244L216 240V292Q178 300 158 283Q140 267 111 261Z', COAT) +
     part('M134 230L162 226L166 252L138 256Z', HOE, CUT) +
-    line('M216 246V292Q188 304 156 296L150 266Q130 270 112 262');
+    line('M216 246V292Q178 300 158 283Q140 267 108 260');
 
   // palm-spathe fan
   const grip = fist(42, 196, 5, { flip: -1, rot: 4 });

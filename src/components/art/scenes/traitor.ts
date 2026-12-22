@@ -34,7 +34,6 @@ export const traitor = () => {
   const body =
     shape('M46 400Q60 250 118 196Q160 172 196 214Q222 262 214 400Z', robe) +
     hatch([...comb([96, 244], [70, 372], 6, 34, 112, 98), ...comb([188, 270], [196, 374], 5, 30, 76, 86)], carved) +
-    line('M178 222Q150 270 166 392', DET) +
     band('M80 318Q146 340 213 316', SON, 9);
 
   const head =
@@ -74,9 +73,11 @@ export const traitor = () => {
     rear.cuff +
     head +
     front.sleeve +
+    // flank of the robe over the sleeve's lower root: no loose line beside the mask
+    fill('M168 232L184 228L204 260L190 272L166 244Z', robe) +
     // the deep hanging sleeve of the ao: round elbow, grown out of the flank
     fill('M196 212Q244 222 264 276Q284 322 254 338Q230 350 200 336L196 262Z', robe) +
-    line('M234 232Q256 250 264 276Q284 322 254 338Q232 349 204 338Q196 322 197 298') +
+    line('M196 212Q244 222 264 276Q284 322 254 338Q232 349 204 338Q192 320 204 300Q216 286 236 282') +
     hatch([[244, 272, 40, 68], [220, 316, 30, 24]], carved) +
     mask +
     hold.art +
