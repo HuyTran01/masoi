@@ -81,18 +81,28 @@ const hash = (n: number) => {
   return s - Math.floor(s);
 };
 
+/** Soft round glow for light spill decals. */
+const glowTexture = () =>
+  canvasTexture(128, 1, (g, s) => {
+    const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    grad.addColorStop(0, '#fff');
+    grad.addColorStop(1, '#000');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+  });
+
 /** Bát Tràng bricks in a running bond with pale mortar. */
 const brickTexture = (size: number) =>
   canvasTexture(size, 9, (g, s) => {
-    g.fillStyle = '#cdb590';
+    g.fillStyle = '#7e6656';
     g.fillRect(0, 0, s, s);
     const bw = s / 4;
     const bh = s / 8;
-    const tones = ['#b5654a', '#a85a42', '#bd7153', '#ad6248'];
+    const tones = ['#946252', '#8b5b4c', '#9b6b58', '#8f604e'];
     for (let row = 0; row < 8; row++) {
       for (let col = -1; col < 4; col++) {
         g.fillStyle = tones[Math.floor(hash(row * 17 + ((col + 4) % 4) * 5) * 4)];
-        g.fillRect(col * bw + (row % 2) * (bw / 2) + 2, row * bh + 2, bw - 4, bh - 4);
+        g.fillRect(col * bw + (row % 2) * (bw / 2) + 1, row * bh + 1, bw - 2, bh - 2);
       }
     }
   });
@@ -213,7 +223,7 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     trackMat(new THREE.MeshStandardMaterial({ color, roughness, ...extra }));
   const earth = std(0x8f7750, 0.95);
   const meadow = std(0x56683a, 0.95);
-  const bricks = std(0xffffff, 0.85, { map: trackTex(brickTexture(low ? 256 : 512)) });
+  const bricks = std(0xffffff, 0.92, { map: trackTex(brickTexture(low ? 256 : 512)), vertexColors: true });
   const tiles = std(0xffffff, 0.6, { map: trackTex(tileTexture()), side: THREE.DoubleSide });
   const lacquer = std(0xc8321f, 0.35);
   const wood = std(0x6a4028, 0.7, { map: woodGrainTex });
@@ -236,15 +246,30 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   // Grass beyond the trodden earth, so the yard does not float on a bare plain.
   batch.add(meadow, new THREE.RingGeometry(22, 60, low ? 32 : 64), { p: [0, 0.006, 0], r: [-Math.PI / 2, 0, 0] });
 
-  const yard = new THREE.Shape();
-  yard.moveTo(-13.5, -13.5);
-  yard.lineTo(13.5, -13.5);
-  yard.lineTo(13.5, 13.5);
-  yard.lineTo(-13.5, 13.5);
-  const yardGeo = new THREE.ShapeGeometry(yard);
-  const yuv = yardGeo.attributes.uv as THREE.BufferAttribute;
-  for (let i = 0; i < yuv.count; i++) yuv.setXY(i, yuv.getX(i) / 27, yuv.getY(i) / 27);
-  batch.add(bricks, yardGeo, { p: [0, 0.012, 0], r: [-Math.PI / 2, 0, 0] });
+  // Vertex tint over the repeating bricks: big damp stains, moss toward the edges, ash-worn ring by the fire.
+  const yardGeo = new THREE.PlaneGeometry(27, 27, 54, 54);
+  const yp = yardGeo.attributes.position as THREE.BufferAttribute;
+  const tint = new Float32Array(yp.count * 3);
+  const blot = (x: number, y: number, f: number) => Math.sin(x * f + Math.sin(y * f * 1.7) * 2) * Math.sin(y * f * 1.3 + Math.sin(x * f * 0.8) * 2);
+  const c = new THREE.Color();
+  const moss = new THREE.Color(0.55, 0.78, 0.42);
+  const worn = new THREE.Color(1.12, 1.04, 0.9);
+  for (let i = 0; i < yp.count; i++) {
+    const x = yp.getX(i);
+    const y = yp.getY(i);
+    c.setScalar(0.92 + 0.14 * blot(x, y, 0.33) + 0.07 * blot(y, x, 0.9));
+    const edge = THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(y)), 8, 13.5);
+    c.lerp(moss, edge * THREE.MathUtils.clamp(0.35 + blot(x + 9, y, 0.55), 0, 1));
+    const r = Math.hypot(x, y) + blot(x, y, 1.4) * 0.6;
+    c.lerp(worn, 1 - THREE.MathUtils.smoothstep(r, 1.4, 4.2));
+    c.toArray(tint, i * 3);
+  }
+  yardGeo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+  const yardMesh = new THREE.Mesh(trackGeo(yardGeo), bricks);
+  yardMesh.rotation.x = -Math.PI / 2;
+  yardMesh.position.y = 0.012;
+  yardMesh.receiveShadow = true;
+  group.add(yardMesh);
   // Stone kerb around the yard.
   for (const [w, d, x, z] of [[27.6, 0.3, 0, -13.65], [27.6, 0.3, 0, 13.65], [0.3, 27, -13.65, 0], [0.3, 27, 13.65, 0]]) {
     batch.add(stone, box(w, 0.08, d), { p: [x, 0.02, z] });
@@ -254,8 +279,15 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     const d = 15 + hash(i + 7) * 17;
     const x = Math.cos(a) * d;
     const z = Math.sin(a) * d;
-    if (Math.hypot((x - SAN_DINH_POND.x) / 4.4, (z - SAN_DINH_POND.z) / 3) < 1) continue;
-    batch.add(grass, new THREE.ConeGeometry(0.22 + hash(i + 3) * 0.2, 0.25 + hash(i + 5) * 0.3, 5), { p: [x, 0.1, z] });
+    if (z < -11 || Math.hypot((x - SAN_DINH_POND.x) / 4.4, (z - SAN_DINH_POND.z) / 3) < 1) continue;
+    for (let k = 0; k < 6; k++) {
+      const yaw = k * 1.05 + hash(i + k);
+      batch.add(grass, new THREE.OctahedronGeometry(1, 0), {
+        p: [x + Math.cos(yaw) * 0.14, 0.09, z - Math.sin(yaw) * 0.14],
+        r: [0, yaw, 0.6 + hash(i * 3 + k) * 0.5],
+        s: [0.22 + hash(i + 5) * 0.1, 0.02, 0.045],
+      });
+    }
   }
 
   // 2. Temple (đình): stone plinth, steps, red columns, plank doors, two curved roofs.
@@ -278,16 +310,43 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     else d(doors, box(2.35, 2.8, 0.1), { p: [bay, DINH.floor + 1.4, -0.4] });
   }
   for (const x of [-6.9, 6.9]) d(doors, box(0.12, 2.8, 6), { p: [x, DINH.floor + 1.4, 0] });
+  // Lamp light inside: glowing hall behind the middle bay and a warm spill down the steps (off by day).
+  const hallGlow = trackMat(new THREE.MeshBasicMaterial({ color: 0xffa844, toneMapped: false }));
+  const spill = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(glowTexture()), color: 0xff9a3c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })
+  );
+  const hall = new THREE.Group();
+  hall.position.set(DINH.x, 0, DINH.z);
+  hall.rotation.y = DINH.rotY;
+  const glow = (mat: THREE.Material, w: number, h: number, pos: [number, number, number], flat = false) => {
+    const m = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(w, h)), mat);
+    m.position.set(...pos);
+    if (flat) m.rotation.x = -Math.PI / 2;
+    hall.add(m);
+  };
+  for (const bay of [-2.7, 0, 2.7]) glow(hallGlow, bay ? 1.1 : 2.1, bay ? 1.5 : 2.4, [bay, DINH.floor + (bay ? 1.4 : 1.2), bay ? -3.02 : -0.33]);
+  glow(spill, 9, 5.5, [0, DINH.floor + 0.02, 1.8], true);
+  glow(spill, 8, 5, [0, 0.04, 6.4], true);
+  group.add(hall);
   // Name board above the middle bay (blank: no lettering).
   d(lacquer, box(3, 0.7, 0.12), { p: [0, 3.95, 3.15] });
   d(gold, box(2.6, 0.4, 0.04), { p: [0, 3.95, 3.23] });
 
+  // Cold moonlit line along eaves and ridge: the giant moon visibly lights the roof.
+  const moonEdge = trackMat(new THREE.MeshBasicMaterial({ color: 0x9fc0ff, transparent: true, fog: false }));
+  const edges: THREE.BufferGeometry[] = [];
   const roofs: [number, number, number, number][] = [
     [18, 12, 4.0, 5.6],
     [13, 7.5, 5.8, 8.2],
   ];
   for (const [w, dp, eave, ridge] of roofs) {
     d(tiles, roofGeometry(w, dp, eave, ridge, low ? 12 : 24, low ? 5 : 10), {});
+    const lip: [number, number, number][] = [];
+    for (let k = 0; k <= 16; k++) {
+      const p = roofPoint(w, dp, eave, ridge, k / 8 - 1, 0, 1);
+      lip.push([p.x, p.y + 0.07, p.z]);
+    }
+    edges.push(tube(lip, 0.055, 32, 4));
     // Hip ridges ending in upturned "đao" tips.
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1] as const) {
@@ -302,6 +361,11 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
       }
     }
   }
+  edges.push(tube([[-4.7, 8.44, 0], [0, 8.47, 0], [4.7, 8.44, 0]], 0.055, 8, 4));
+  const edgeGeo = trackGeo(mergeGeometries(edges)!);
+  edges.forEach((g) => g.dispose());
+  edgeGeo.applyMatrix4(dinhM);
+  group.add(new THREE.Mesh(edgeGeo, moonEdge));
   d(wood, box(12.2, 0.7, 6.6), { p: [0, 5.75, 0] });
   d(ink, box(9.5, 0.3, 0.3), { p: [0, 8.28, 0] });
   // "Lưỡng long chầu nguyệt": two dragons facing a moon disc on the ridge.
@@ -318,27 +382,36 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     }
   }
 
-  // 3. Banyan: trunk, aerial roots, clustered canopy.
-  const bx = -16.5;
-  const bz = -12.5;
-  batch.add(bark, cyl(0.85, 1.5, 6, 9), { p: [bx, 3, bz] }, undefined, true);
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2;
-    const r = 1.1 + hash(i + 31) * 1.3;
-    batch.add(bark, tube([[bx + Math.cos(a) * r * 1.25, 0, bz + Math.sin(a) * r * 1.25], [bx + Math.cos(a) * r * 0.8, 2.2, bz + Math.sin(a) * r * 0.8], [bx + Math.cos(a) * r * 1.5, 6.2, bz + Math.sin(a) * r * 1.5]], 0.09 + hash(i) * 0.12, 8), {}, undefined, true);
-  }
-  const leafA = std(0x3f6a2c, 0.9, { flatShading: true });
-  const leafB = std(0x55822f, 0.9, { flatShading: true });
-  for (let i = 0; i < (low ? 10 : 22); i++) {
-    const a = i * 2.4;
-    const r = Math.sqrt((i + 0.5) / 22);
-    batch.add(
-      i % 3 ? leafA : leafB,
-      new THREE.IcosahedronGeometry(1.5 + hash(i + 2) * 0.8, low ? 0 : 1),
-      { p: [bx + Math.cos(a) * r * 4.2, 7.4 + (1 - r) * 2.2 + (hash(i + 9) - 0.5) * 1.6, bz + Math.sin(a) * r * 3.8], s: [1.2, 0.75, 1.15] },
-      undefined,
-      true
-    );
+  // 3. Banyan, short enough to sit whole in the default frame: flared trunk, limbs, hanging roots, tiered canopy.
+  const bx = -12.2;
+  const bz = -14;
+  const banyan = new THREE.Matrix4()
+    .makeTranslation(bx, 0, bz)
+    .scale(new THREE.Vector3(0.8, 0.8, 0.8))
+    .multiply(new THREE.Matrix4().makeTranslation(-bx, 0, -bz));
+  const tree = (mat: THREE.Material, geo: THREE.BufferGeometry, at: Placed = {}) => batch.add(mat, geo, at, banyan, true);
+  tree(bark, lathe([[0.001, 0], [1.45, 0], [0.85, 0.5], [0.66, 1.6], [0.72, 2.8], [0.95, 3.4], [0.001, 3.5]], 11), { p: [bx, 0, bz] });
+  const leafA = std(0x355c2a, 0.9, { flatShading: true });
+  const leafB = std(0x4a7430, 0.9, { flatShading: true });
+  const tiers: [number, number, number, number][] = [
+    // x, y, z, size
+    [-3.1, 4.5, 0.6, 1.5], [3.0, 4.4, 0.4, 1.45], [0.2, 4.7, -2.2, 1.6], [-1.6, 5.8, 0.9, 1.7],
+    [1.7, 5.7, -0.6, 1.7], [0.1, 6.9, 0.1, 1.55],
+  ];
+  tiers.forEach(([dx, y, dz, size], i) => {
+    tree(bark, tube([[bx, 2.6, bz], [bx + dx * 0.45, y - 1.1, bz + dz * 0.45], [bx + dx, y - 0.2, bz + dz]], 0.24, low ? 4 : 8, 6));
+    for (let k = 0; k < (low ? 2 : 4); k++) {
+      const a = k * 1.7 + i;
+      const spread = k === 0 ? 0 : size * 0.75;
+      tree((i + k) % 2 ? leafA : leafB, new THREE.IcosahedronGeometry(size * (k === 0 ? 1 : 0.68), 1), {
+        p: [bx + dx + Math.cos(a) * spread, y + (k === 0 ? 0.15 : -0.12), bz + dz + Math.sin(a) * spread],
+        s: [1.1, 0.55, 1.1],
+      });
+    }
+  });
+  // Aerial roots drop from the limbs straight to the ground.
+  for (const [dx, dz, top] of [[-2.6, 0.7, 4.1], [-1.7, 0.5, 3.6], [2.4, 0.5, 4.0], [1.5, 0.9, 3.3], [3.2, -0.2, 4.1], [-3.0, -0.1, 4.1], [0.9, -1.6, 4.2]]) {
+    tree(bark, tube([[bx + dx, top, bz + dz], [bx + dx * 1.04, top * 0.5, bz + dz], [bx + dx * 1.02, 0, bz + dz * 1.05]], 0.06, 6, 5));
   }
 
   // 4. Well with a small tiled hood.
@@ -350,7 +423,7 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   // 5. Haystack and stone lanterns.
   batch.add(straw, lathe([[0.001, 0], [1.5, 0], [1.6, 0.9], [1.25, 2.1], [0.55, 2.9], [0.001, 3.1]], low ? 9 : 14), { p: [18.5, 0, 8] }, undefined, true);
   batch.add(wood, cyl(0.05, 0.05, 1), { p: [18.5, 3.4, 8] });
-  for (const [x, z] of [[-12, -14.5], [-2.6, -18]]) {
+  for (const [x, z] of [[-9.6, -16.4], [-2.6, -18]]) {
     batch.add(stone, lathe([[0.001, 0], [0.34, 0], [0.28, 0.16], [0.1, 0.24], [0.1, 0.82], [0.28, 0.92], [0.001, 0.92]], 8), { p: [x, 0, z] }, undefined, true);
     batch.add(lampCore, box(0.3, 0.3, 0.3), { p: [x, 1.1, z] });
     for (const [dx, dz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) batch.add(stone, box(0.06, 0.36, 0.06), { p: [x + dx * 0.17, 1.1, z + dz * 0.17] });
@@ -495,7 +568,11 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
   group.add(wolf);
 
   const update = ({ elapsed, light, isTitleScreen }: { elapsed: number; light: LightState; isTitleScreen: boolean }) => {
-    lampCore.emissiveIntensity = light.isDay ? 0.1 : 1.4;
+    lampCore.emissiveIntensity = light.isDay ? 0 : 1.4;
+    lampCore.color.setHex(light.isDay ? 0x6e5a3a : 0xffb04a);
+    hall.visible = !light.isDay;
+    moonEdge.color.copy(light.moonHalo);
+    moonEdge.opacity = light.moon * 0.75;
     const u = waterMat.uniforms;
     u.uTime.value = elapsed;
     u.uShallow.value.setHex(light.isDay ? 0x6fa79b : light.name === 'voting' ? 0x5a2a2c : 0x3a6a92);

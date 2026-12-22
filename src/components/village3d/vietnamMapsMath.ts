@@ -517,10 +517,10 @@ export function sampleVietnameseBaseTerrain(x: number, z: number, biome: AgrouMa
 export function buildSanDinhObstacles(): EnvObstacle[] {
   const obs: EnvObstacle[] = [
     { kind: 'obb', x: -9, z: -24, hx: 7.5, hz: 4.5, rotY: 0.36, baseY: -0.5, topY: 8.2 },
-    { kind: 'circle', x: -16.5, z: -12.5, r: 1.7, baseY: -0.5, topY: 11 },
+    { kind: 'circle', x: -12.2, z: -14, r: 1.3, baseY: -0.5, topY: 7 },
     { kind: 'circle', x: 14.2, z: -8.5, r: 1.15, baseY: -0.5, topY: 0.75 },
     { kind: 'circle', x: 18.5, z: 8, r: 1.6, baseY: -0.5, topY: 3.2 },
-    { kind: 'circle', x: -12, z: -14.5, r: 0.28, baseY: -0.5, topY: 1.6 },
+    { kind: 'circle', x: -9.6, z: -16.4, r: 0.28, baseY: -0.5, topY: 1.6 },
     { kind: 'circle', x: -2.6, z: -18, r: 0.28, baseY: -0.5, topY: 1.6 },
   ];
   return obs; // the bamboo ring sits past the 32m walk radius, so it needs no collider

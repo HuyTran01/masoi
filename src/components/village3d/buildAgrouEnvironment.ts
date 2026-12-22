@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AGROU_BIOMES, AgrouMapBiome } from '../../game/agrouMechanics';
 import type { EnvObstacle } from '../../game/fpvCamera';
 import {
@@ -81,6 +82,105 @@ export function getRiverCenterZ(x: number): number {
   return -16.2 + Math.sin(x * 0.095) * 2.4 + Math.cos(x * 0.045) * 0.95;
 }
 
+// Moon notch (art bible 1.2): keep terrain low around azimuth +10deg (from -Z) behind the camp.
+function lowerInMoonNotch(x: number, z: number, h: number): number {
+  if (z >= -14 || h <= 1.6) return h; // 1.6m ground + grass tufts stays under 3m
+  const off = Math.abs(THREE.MathUtils.radToDeg(Math.atan2(x, -z)) - 10);
+  return THREE.MathUtils.lerp(1.6, h, THREE.MathUtils.smoothstep(off, 8, 14));
+}
+
+// Draw-call saver for static props: geometry+material repeated >= 6 times becomes an InstancedMesh,
+// the remaining meshes sharing a material are merged. Single meshes are left untouched (safe to animate).
+function batchStaticMeshes(
+  group: THREE.Group,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T
+): void {
+  group.updateMatrixWorld(true);
+  const toLocal = group.matrixWorld.clone().invert();
+  type Item = { mesh: THREE.Mesh; geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 };
+  const found: Item[] = [];
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
+    const matrix = toLocal.clone().multiply(mesh.matrixWorld);
+    if (!Array.isArray(mesh.material)) {
+      found.push({ mesh, geo: mesh.geometry, mat: mesh.material, matrix });
+      return;
+    }
+    // Split multi-material meshes into one piece per material group.
+    const flat = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+    for (const part of flat.groups) {
+      const geo = new THREE.BufferGeometry();
+      for (const [name, attr] of Object.entries(flat.attributes)) {
+        const a = attr as THREE.BufferAttribute;
+        const arr = a.array.slice(part.start * a.itemSize, (part.start + part.count) * a.itemSize);
+        geo.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+      }
+      found.push({ mesh, geo: trackGeo(geo), mat: mesh.material[part.materialIndex ?? 0], matrix });
+    }
+  });
+
+  const bucket = (items: Item[], key: (i: Item) => string) => {
+    const map = new Map<string, Item[]>();
+    for (const it of items) {
+      const k = `${it.mat.uuid}|${it.mesh.castShadow}|${it.mesh.receiveShadow}|${key(it)}`;
+      const list = map.get(k);
+      if (list) list.push(it);
+      else map.set(k, [it]);
+    }
+    return [...map.values()];
+  };
+  const place = (out: THREE.Mesh, from: THREE.Mesh) => {
+    out.castShadow = from.castShadow;
+    out.receiveShadow = from.receiveShadow;
+    group.add(out);
+  };
+
+  const rest: Item[] = [];
+  for (const items of bucket(found, (i) => i.geo.uuid)) {
+    if (items.length < 6) {
+      rest.push(...items);
+      continue;
+    }
+    const inst = new THREE.InstancedMesh(items[0].geo, items[0].mat, items.length);
+    items.forEach((it, i) => inst.setMatrixAt(i, it.matrix));
+    inst.computeBoundingSphere();
+    for (const it of items) it.mesh.removeFromParent();
+    place(inst, items[0].mesh);
+  }
+  for (const items of bucket(rest, (i) => Object.keys(i.geo.attributes).sort().join())) {
+    if (items.length < 2) {
+      // A lone piece of a split multi-material mesh still has to be re-added.
+      if (items[0].geo !== items[0].mesh.geometry) {
+        const single = new THREE.Mesh(items[0].geo, items[0].mat);
+        single.applyMatrix4(items[0].matrix);
+        items[0].mesh.removeFromParent();
+        place(single, items[0].mesh);
+      }
+      continue;
+    }
+    const parts = items.map((it) =>
+      (it.geo.index ? it.geo.toNonIndexed() : it.geo.clone()).applyMatrix4(it.matrix)
+    );
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    for (const it of items) it.mesh.removeFromParent();
+    place(new THREE.Mesh(trackGeo(merged), items[0].mat), items[0].mesh);
+  }
+}
+
+// Identically built props each create their own materials; point the copies at the first one's set.
+function shareMaterials(first: THREE.Object3D, copy: THREE.Object3D): void {
+  const mats: THREE.Material[] = [];
+  first.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) mats.push((o as THREE.Mesh).material as THREE.Material);
+  });
+  let i = 0;
+  copy.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mats[i++];
+  });
+}
+
 // Procedural sculpted low-poly terrain height function
 export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome): number {
   if (isVietnameseMapBiome(biome)) {
@@ -126,6 +226,7 @@ export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome):
     if (Math.abs(x) > 20 && z > riverZ - 2) {
       h += THREE.MathUtils.smoothstep(Math.abs(x), 20, 46) * 2.0;
     }
+    h = lowerInMoonNotch(x, z, h);
 
     // Carve smooth swimmable river channel (-1.28m bed vs -0.22m water surface -> 1.06m deep!)
     if (distRiver < 3.7) {
@@ -160,7 +261,7 @@ export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome):
       h += Math.floor(rawPeak / 1.4) * 1.15 + (rawPeak % 1.4) * 0.55;
     }
 
-    return h;
+    return lowerInMoonNotch(x, z, h);
   }
 
   // REDWOOD FOREST CAMP ('forest'): gentle mossy forest hollow
@@ -174,7 +275,7 @@ export function sampleTerrainHeight(x: number, z: number, biome: AgrouMapBiome):
     h += ridgeT * 4.8 * undulating * backBoost;
   }
 
-  return h;
+  return lowerInMoonNotch(x, z, h);
 }
 
 // Create a soft radial glow texture via HTML Canvas (zero external asset requests)
@@ -717,7 +818,7 @@ export function buildAgrouEnvironment(
     u.uStars.value = light.stars;
     u.uCloudLitColor.value.lerpColors(light.skyHorizon, _white, light.isDay ? 0.85 : 0.08);
     u.uCloudShadowColor.value.lerpColors(light.skyMid, light.skyTop, 0.35);
-    u.uCloudCoverage.value = quality === 'low' || light.name === 'blind' ? 0 : 0.52;
+    u.uCloudCoverage.value = quality === 'low' || light.name === 'blind' ? 0 : 0.64;
     u.uSunDir.value.set(-16, 26, 14).normalize();
   };
 
@@ -775,6 +876,10 @@ export function buildAgrouEnvironment(
     cGrass.setHex(isDay ? pal.groundDay : pal.groundNight);
     cGrassSun.copy(cGrass).offsetHSL(-0.025, 0.06, 0.11);
     cGrassDeep.copy(cGrass).multiplyScalar(0.72);
+    if (biome === 'frostpeak' && isDay) {
+      cGrass.setHex(0xe6eef5);
+      cGrassDeep.setHex(0x9db4d0); // shadow snow
+    }
     cCliff.setHex(isDay ? 0x565c58 : 0x242a2e);
     cBank.setHex(isDay ? 0x7a6544 : 0x3c3426);
 
@@ -1419,9 +1524,9 @@ export function buildAgrouEnvironment(
   // 5a. Giant Towering Redwood Trunks (40 massive bark-textured trunks rising gracefully around the glade!)
   const redwoodBarkMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b271c,
+      color: 0x5a3524,
       map: woodGrainTex,
-      roughness: 0.94,
+      roughness: 0.85,
     })
   );
   const redwoodCanopyMat = trackMat(
@@ -1453,6 +1558,10 @@ export function buildAgrouEnvironment(
 
     const tx = Math.cos(ang) * r;
     const tz = Math.sin(ang) * r;
+    // Moon notch: drop trees whose trunk or canopy reaches into azimuth 4..16deg behind the camp.
+    const azimuth = THREE.MathUtils.radToDeg(Math.atan2(tx, -tz));
+    const canopyHalf = THREE.MathUtils.radToDeg(Math.asin((i % 5 === 0 ? 7.2 : 5.0) * (isInner ? 1.14 : 1.26) / r));
+    if (tz < -14 && azimuth + canopyHalf > 4 && azimuth - canopyHalf < 16) continue;
     const ty = sampleTerrainHeight(tx, tz, 'forest');
     const radiusScale = (isInner ? 0.82 : 0.94) + hash2(i, 5.5) * 0.32;
     const heightScale = 0.88 + hash2(i, 7.2) * 0.32;
@@ -1484,17 +1593,22 @@ export function buildAgrouEnvironment(
           });
     pine.position.set(tx, ty - 0.5, tz);
     pine.rotation.y = hash2(i, 4.4) * Math.PI * 2;
+    pine.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.material === foliageLib.barkDarkMat) mesh.material = redwoodBarkMat;
+    });
     redwoodCampGroup.add(pine);
   }
 
   // 5b. 6 Pitched Canvas A-Frame Expedition Tents encircling the expanded clearing
-  const tentFlaps: Array<{ mesh: THREE.Mesh; baseRotY: number; phase: number }> = [];
+  const tentFlaps: Array<{ mesh: THREE.Mesh; tent: THREE.Group; baseRotY: number; phase: number }> = [];
+  const firstTent: Partial<Record<'light' | 'dark', THREE.Group>> = {};
   const tentSpecs: Array<{ x: number; z: number; rotY: number; variant: 'light' | 'dark' }> = [
     { x: -13.6, z: 10.6, rotY: 0.72, variant: 'dark' },
     { x: 12.8, z: 10.4, rotY: -0.78, variant: 'light' },
     { x: -16.2, z: -0.8, rotY: 1.48, variant: 'light' },
     { x: -9.4, z: -15.4, rotY: 2.65, variant: 'dark' },
-    { x: 5.6, z: -15.8, rotY: -2.75, variant: 'light' },
+    { x: -3.5, z: -16.5, rotY: -2.75, variant: 'light' },
     { x: 15.2, z: -8.8, rotY: -1.95, variant: 'light' },
   ];
   tentSpecs.forEach((ts, idx) => {
@@ -1503,9 +1617,16 @@ export function buildAgrouEnvironment(
     tent.position.set(ts.x, ty - 0.03, ts.z);
     tent.rotation.y = ts.rotY;
     redwoodCampGroup.add(tent);
+    // Flaps animate, so they are drawn by one InstancedMesh below instead of being batched.
+    leftFlap.removeFromParent();
+    rightFlap.removeFromParent();
+    const first = firstTent[ts.variant];
+    if (first) shareMaterials(first, tent);
+    else firstTent[ts.variant] = tent;
+    tent.updateMatrix();
     tentFlaps.push(
-      { mesh: leftFlap, baseRotY: 0.32, phase: idx * 1.1 },
-      { mesh: rightFlap, baseRotY: -0.32, phase: idx * 1.1 + 1.5 }
+      { mesh: leftFlap, tent, baseRotY: 0.32, phase: idx * 1.1 },
+      { mesh: rightFlap, tent, baseRotY: -0.32, phase: idx * 1.1 + 1.5 }
     );
     redwoodObstacles.push({
       kind: 'obb',
@@ -1700,10 +1821,11 @@ export function buildAgrouEnvironment(
     trackGeo(new THREE.CylinderGeometry(0.62, 0.95, 11.5, 7)),
     redwoodBarkMat
   );
-  fallenTrunk.position.set(2.8, 2.4, -19.8);
-  fallenTrunk.rotation.set(0.32, 0.48, 0.98);
+  // Lies nearly flat so it stays under 3m inside the moon notch.
+  fallenTrunk.position.set(5.0, 1.0, -19.8);
+  fallenTrunk.rotation.set(0.05, 0.48, Math.PI / 2 - 0.08);
   redwoodCampGroup.add(fallenTrunk);
-  redwoodObstacles.push({ kind: 'obb', x: 2.8, z: -19.8, hx: 4.6, hz: 0.92, rotY: 0.48, baseY: -0.5, topY: 3.2 });
+  redwoodObstacles.push({ kind: 'obb', x: 5.0, z: -19.8, hx: 5.7, hz: 0.92, rotY: 0.48, baseY: -0.5, topY: 2.3 });
 
   const fallenTrunk2 = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.48, 0.72, 9.5, 7)),
@@ -1891,23 +2013,27 @@ export function buildAgrouEnvironment(
   const frostpeakObstacles: EnvObstacle[] = [];
 
   const snowMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xe2eef8, roughness: 0.9, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xe6eef5, roughness: 0.9, metalness: 0.02 })
   );
   const iceBlockMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0xc2e2f7,
-      roughness: 0.36,
+      roughness: 0.18,
       metalness: 0.08,
+      transmission: 0,
+      clearcoat: 0.6,
       flatShading: true,
     })
   );
   const glacierCrystalMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0x7dd3fc,
       emissive: 0x0ea5e9,
       emissiveIntensity: 0.55,
       roughness: 0.18,
       metalness: 0.15,
+      transmission: 0,
+      clearcoat: 0.6,
       transparent: true,
       opacity: 0.86,
       flatShading: true,
@@ -2029,7 +2155,7 @@ export function buildAgrouEnvironment(
   const monolithSpecs = [
     { x: -15.6, z: -2.2, h: 6.2, r: 1.05, rotY: 0.4 },
     { x: 15.6, z: -1.4, h: 5.8, r: 0.98, rotY: -0.6 },
-    { x: 5.4, z: -15.8, h: 7.4, r: 1.25, rotY: 0.9 },
+    { x: 5.4, z: -15.8, h: 2.6, r: 1.25, rotY: 0.9 }, // moon notch: kept low
     { x: -4.2, z: -16.8, h: 6.6, r: 1.12, rotY: 1.5 },
   ];
   for (const ms of monolithSpecs) {
@@ -2197,6 +2323,16 @@ export function buildAgrouEnvironment(
       waveHeight: 0.036,
     })
   );
+  // Moon reflection streak, same math as the Sân Đình pond shader.
+  riverMat.uniforms.uMoon = { value: new THREE.Color(0xf4ebd0) };
+  riverMat.uniforms.uStreak = { value: 0 };
+  riverMat.fragmentShader = `uniform vec3 uMoon;\nuniform float uStreak;\n${riverMat.fragmentShader.replace(
+    '// Smooth atmospheric horizon blend',
+    `float streak = smoothstep(0.9877, 0.9986, dot(normalize(R.xz), vec2(0.1736, -0.9848)));
+        col += uMoon * streak * (0.55 + 0.45 * sin(vWorldPos.z * 9.0 + uTime * 1.6)) * 0.85 * uStreak;
+
+        // Smooth atmospheric horizon blend`
+  )}`;
   const riverMesh = new THREE.Mesh(riverGeo, riverMat);
   riverMesh.renderOrder = 1;
   meadowCampGroup.add(riverMesh);
@@ -2205,17 +2341,23 @@ export function buildAgrouEnvironment(
   const shimmerMat = trackMat(
     new THREE.MeshBasicMaterial({ color: 0xebfbff, transparent: true, opacity: 0.55, depthWrite: false })
   );
-  const shimmerStrips: THREE.Mesh[] = [];
-  for (let s = 0; s < 16; s++) {
-    const sx = -26 + s * 3.6;
-    const sz = getRiverCenterZ(sx) + (s % 2 === 0 ? -0.55 : 0.45);
-    const strip = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.4, 0.16)), shimmerMat);
-    strip.rotation.x = -Math.PI / 2;
-    strip.position.set(sx, -0.18, sz);
-    strip.renderOrder = 2;
-    meadowCampGroup.add(strip);
-    shimmerStrips.push(strip);
-  }
+  const shimmerGeo = trackGeo(new THREE.PlaneGeometry(2.4, 0.16));
+  shimmerGeo.rotateX(-Math.PI / 2);
+  const shimmerInst = new THREE.InstancedMesh(shimmerGeo, shimmerMat, 16);
+  shimmerInst.renderOrder = 2;
+  shimmerInst.frustumCulled = false; // strips drift along the whole river
+  const shimmerX = Array.from({ length: 16 }, (_, s) => -26 + s * 3.6);
+  const placeShimmer = (s: number) => {
+    const sx = shimmerX[s];
+    dummy.position.set(sx, -0.18, getRiverCenterZ(sx) + (s % 2 === 0 ? -0.55 : 0.45));
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    shimmerInst.setMatrixAt(s, dummy.matrix);
+    shimmerInst.instanceMatrix.needsUpdate = true;
+  };
+  shimmerX.forEach((_, s) => placeShimmer(s));
+  meadowCampGroup.add(shimmerInst);
 
   // 6b. Smooth Moss-Draped Riverside & Foreground Boulders + Cattail Reeds + Flowering Meadow Shrubs
   const riverRockMat = trackMat(
@@ -2342,12 +2484,15 @@ export function buildAgrouEnvironment(
   // 6c. Hero Gnarled Storybook Oak Trees (Right foreground framing oak + rolling hilltop oaks matching reference!)
   const oakSpecs = [
     { x: 14.5, z: -6.4, scale: 0.82, rotY: -1.1 },  // Framing right-side foreground oak (Matches right side of reference!)
-    { x: -3.2, z: -31.5, scale: 1.05, rotY: 2.1 },  // Central sunlit hilltop oak behind stream
-    { x: 14.8, z: -33.0, scale: 0.92, rotY: 0.4 },  // Right-back hillside oak
+    { x: -9.0, z: -31.5, scale: 1.05, rotY: 2.1 },  // Central sunlit hilltop oak behind stream
+    { x: 17.5, z: -33.0, scale: 0.92, rotY: 0.4 },  // Right-back hillside oak
     { x: -23.5, z: -28.0, scale: 0.98, rotY: 4.3 }, // Left hillside oak
   ];
+  let firstOak: THREE.Group | null = null;
   for (const os of oakSpecs) {
     const oak = createAncientOakTree(os.scale, woodGrainTex);
+    if (firstOak) shareMaterials(firstOak, oak);
+    else firstOak = oak;
     const oy = sampleTerrainHeight(os.x, os.z, 'autumn');
     oak.position.set(os.x, oy - 0.35, os.z);
     oak.rotation.y = os.rotY;
@@ -2356,6 +2501,38 @@ export function buildAgrouEnvironment(
       meadowObstacles.push({ kind: 'circle', x: os.x, z: os.z, r: 1.35 * os.scale, baseY: oy - 0.6, topY: oy + 12.0 });
     }
   }
+
+  // Batch the static props (tent flaps: one InstancedMesh, updated per frame).
+  // One geometry/material for all flaps: size comes from the instance scale, colour from instanceColor.
+  const flapMat = trackMat((tentFlaps[0].mesh.material as THREE.MeshStandardMaterial).clone());
+  flapMat.color.setHex(0xffffff);
+  const flapInst = new THREE.InstancedMesh(tentFlaps[0].mesh.geometry, flapMat, tentFlaps.length);
+  tentFlaps.forEach(({ mesh }, f) => flapInst.setColorAt(f, (mesh.material as THREE.MeshStandardMaterial).color));
+  const flapMatrix = new THREE.Matrix4();
+  const flapBaseHeight = (tentFlaps[0].mesh.geometry as THREE.BoxGeometry).parameters.height;
+  const poseFlaps = () => {
+    for (let f = 0; f < tentFlaps.length; f++) {
+      const { mesh, tent } = tentFlaps[f];
+      mesh.scale.y = (mesh.geometry as THREE.BoxGeometry).parameters.height / flapBaseHeight;
+      mesh.updateMatrix();
+      flapInst.setMatrixAt(f, flapMatrix.multiplyMatrices(tent.matrix, mesh.matrix));
+    }
+    flapInst.instanceMatrix.needsUpdate = true;
+  };
+  poseFlaps();
+  flapInst.computeBoundingSphere();
+
+  for (const group of [redwoodCampGroup, frostpeakCampGroup, meadowCampGroup, forestHearthGroup, frostpeakHearthGroup]) {
+    batchStaticMeshes(group, trackGeo);
+  }
+  redwoodCampGroup.add(flapInst);
+  const hearthGroup = new THREE.Group();
+  for (const child of [...campfireGroup.children]) {
+    const mat = (child as THREE.Mesh).material;
+    if (mat === hearthStoneMat || mat === logMat) hearthGroup.add(child);
+  }
+  batchStaticMeshes(hearthGroup, trackGeo);
+  campfireGroup.add(hearthGroup);
 
   // =========================================================================
   // 6B. FOUR WALKABLE 3D VIETNAMESE LANDMARK MAPS (Cầu Vàng, Hạ Long, Sơn Đoòng, Hội An)
@@ -2519,16 +2696,21 @@ export function buildAgrouEnvironment(
       // Day/Night shading on Redwood & Frostpeak materials
       redwoodCanopyMat.color.setHex(isDay ? 0x22462d : 0x0f1d16);
       redwoodCanopyHiMat.color.setHex(isDay ? 0x33633c : 0x192a21);
-      mossCapMat.color.setHex(isDay ? 0x4c7c32 : 0x1e2f19);
+      mossCapMat.color.setHex(isDay ? 0x5e7f35 : 0x1e2f19);
       alpineSpruceMat.color.setHex(isDay ? 0x245158 : 0x10262b);
-      snowMat.color.setHex(isDay ? 0xe2eef8 : 0x7a96b2);
+      snowMat.color.setHex(isDay ? 0xe6eef5 : 0x9db4d0);
       iceBlockMat.color.setHex(isDay ? 0xc2e2f7 : 0x5c85a6);
-      glacierCrystalMat.emissiveIntensity = isDay ? 0.52 : 1.05;
+      glacierCrystalMat.emissiveIntensity = isDay ? 0.1 : 1.05;
+      nordicRuneGlowMat.emissiveIntensity = isDay ? 0.1 : 1.5;
+      // Shared hearth glows stay subtle by day on these three maps only.
+      const dimHearth = isDay && (biomeKey === 'forest' || biomeKey === 'frostpeak' || biomeKey === 'autumn');
+      emberBedMat.emissiveIntensity = dimHearth ? 0.1 : 1.85;
+      logMat.emissiveIntensity = dimHearth ? 0.1 : 0.45;
       warmWindowMat.emissiveIntensity = isDay ? 0.04 : 2.15; // cabin windows are dark in daylight
       warmWindowMat.color.setHex(isDay ? 0x4a3b2a : 0xffd166);
 
-      riverMat.uniforms.uShallowColor.value.setHex(isDay ? 0x4dbde8 : 0x1b4566);
-      riverMat.uniforms.uDeepColor.value.setHex(isDay ? 0x16547c : 0x0a1c30);
+      riverMat.uniforms.uShallowColor.value.setHex(isDay ? 0x7fb9b5 : 0x1b4566);
+      riverMat.uniforms.uDeepColor.value.setHex(isDay ? 0x2f6b74 : 0x0a1c30);
       riverMat.uniforms.uSkyColor.value.setHex(isDay ? 0xc2e6f5 : 0x1a2d4c);
       riverMat.uniforms.uFogColor.value.setHex(isDay ? 0xd9e6cc : 0x121e33);
       frozenTarnMat.uniforms.uShallowColor.value.setHex(isDay ? 0x5cc8ea : 0x184c6b);
@@ -2548,19 +2730,20 @@ export function buildAgrouEnvironment(
       for (const au of auroraMeshes) {
         au.mesh.rotation.y = Math.sin(elapsed * 0.16 + au.phase) * 0.12;
         au.mesh.position.y = au.baseY + Math.sin(elapsed * 0.45 + au.phase) * 0.65;
-        const baseOp = isDay ? 0.14 : 0.34;
-        au.mat.opacity = baseOp + Math.sin(elapsed * 0.9 + au.phase) * 0.06;
+        // Peak alpha .20, down to .08 from night 4 so it never competes with the red moon.
+        const maxOp = light.red > 0.8 ? 0.08 : isDay ? 0.1 : 0.2;
+        au.mat.opacity = maxOp * (0.75 + 0.25 * Math.sin(elapsed * 0.9 + au.phase));
       }
     }
 
     // Smooth animated GLSL river waves & shimmer drift in Riverside Meadow
     if (meadowCampGroup.visible) {
       riverMat.uniforms.uTime.value = elapsed;
-      for (let s = 0; s < shimmerStrips.length; s++) {
-        const st = shimmerStrips[s];
-        const sx = ((st.position.x + simDt * 0.8 + 28) % 56) - 28;
-        st.position.x = sx;
-        st.position.z = getRiverCenterZ(sx) + (s % 2 === 0 ? -0.55 : 0.45);
+      riverMat.uniforms.uMoon.value.copy(light.moonDisc);
+      riverMat.uniforms.uStreak.value = light.moon;
+      for (let s = 0; s < shimmerX.length; s++) {
+        shimmerX[s] = ((shimmerX[s] + simDt * 0.8 + 28) % 56) - 28;
+        placeShimmer(s);
       }
     }
 
@@ -2624,7 +2807,8 @@ export function buildAgrouEnvironment(
 
     // Campfire Flame, Ground Light Pool & Dynamic PointLight Dance
     const flicker = reducedMotion ? 0 : Math.sin(elapsed * 11.5) * 0.11 + Math.cos(elapsed * 17.3) * 0.07;
-    const baseScale = isNightBlindfolded ? 0.92 : isDay && !isTitleScreen ? 1.0 : 1.12;
+    // By day the fire has burnt down to embers and smoke so the sun rules the scene.
+    const baseScale = isNightBlindfolded ? 0.92 : isDay && !isTitleScreen ? 0.28 : 1.12;
     flameGroup.rotation.z = -windX * 0.11;
     flameGroup.rotation.x = windZ * 0.11;
     flameOuter.scale.set(
@@ -2668,7 +2852,9 @@ export function buildAgrouEnvironment(
       // Dimmer by day so the fire doesn't haze the characters sitting opposite.
       fireGlowSprite.material.opacity = (isDay ? 0.1 : isNightBlindfolded ? 0.22 : 0.34) + flicker * 0.06;
       fireGlowSprite.scale.setScalar(5.2 * (1 + flicker * 0.25));
+      fireGlowSprite.visible = !isDay || isTitleScreen;
     }
+    fireGlowPool.visible = fireSparkInst.visible = particleInst.visible = !isDay || isTitleScreen;
 
     // Flutter expedition tent entrance flaps with the shared wind
     if (redwoodCampGroup.visible) {
@@ -2677,6 +2863,7 @@ export function buildAgrouEnvironment(
         flap.mesh.rotation.y =
           flap.baseRotY + Math.sin(elapsed * 3.4 + flap.phase) * 0.09 * windStrength;
       }
+      poseFlaps();
     }
 
     // Soft rising billowing painterly campfire smoke puffs (drifting gently downwind!)

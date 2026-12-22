@@ -74,6 +74,7 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
   scene.add(halo, disc);
 
   const dir = new THREE.Vector3();
+  const ndc = new THREE.Vector3();
   let wasNight = false;
   let rise = 1;
 
@@ -94,7 +95,15 @@ export function createMoon(scene: THREE.Scene, low: boolean) {
     halo.position.copy(disc.position);
     disc.quaternion.copy(camera.quaternion);
     halo.quaternion.copy(camera.quaternion);
-    disc.scale.setScalar(behind ? 1.35 : cave ? 1.27 : 1);
+    let size = cave ? 1.27 : 1;
+    if (behind) {
+      // Title hero shot: shrink just enough that the whole disc stays on screen (phones are narrow/short).
+      const cam = camera as THREE.PerspectiveCamera;
+      const p = ndc.copy(behind).project(cam);
+      const ry = radius / DIST / Math.tan((cam.fov * DEG) / 2);
+      size = Math.max(0.65, Math.min(1.1, (0.95 - p.y) / ry, ((0.96 - Math.abs(p.x)) * cam.aspect) / ry));
+    }
+    disc.scale.setScalar(size);
     halo.scale.copy(disc.scale);
     const dm = disc.material as THREE.MeshBasicMaterial;
     const hm = halo.material as THREE.MeshBasicMaterial;

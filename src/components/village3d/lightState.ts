@@ -51,7 +51,7 @@ const MOON_LIGHT_POS: Vec3 = [5.5, 24.6, -31];
 
 const night: Row = {
   sky: [0x0c1430, 0x182450, 0x2c3a66], hemi: [0x5b74b0, 0x1e2233, 0.62],
-  sun: [0xa9bfe8, 1.15, MOON_LIGHT_POS], rim: [0x7e9ad0, 0.35, [-15, 13, 18]],
+  sun: [0xa9bfe8, 1.15, MOON_LIGHT_POS], rim: [0x9fc0ff, 1.5, [10, 12, -30]],
   fire: [22, 34], fog: 0.0085, exposure: 1.5, env: 0.35, moon: 1, stars: 1,
 };
 
@@ -66,7 +66,7 @@ const ROWS: Record<LightName, Row> = {
   day: {
     sky: [0x2f78c4, 0x7db8e0, 0xf6ebcf], hemi: [0xdcebfa, 0xa58a62, 1.55],
     sun: [0xfff3d6, 3.3, [-16, 26, 14]], rim: [0xfff0d0, 0.45, [15, 13, -18]],
-    fire: [8, 22], fog: 0.0022, exposure: 1.1, env: 0.45, moon: 0, stars: 0,
+    fire: [3, 14], fog: 0.0022, exposure: 1.42, env: 0.45, moon: 0, stars: 0,
   },
   voting: {
     sky: [0x1a0710, 0x3d1018, 0x7a2a22], hemi: [0xa8524a, 0x24110f, 0.7],
@@ -98,15 +98,17 @@ interface MapLook {
   voting?: [number, number];
   sun?: number;
   hemiDay?: number;
+  /** Exposure multipliers [day, night, voting], tuned from screenshot median luminance per map. */
+  exposure?: [number, number, number];
 }
 export const MAP_LOOKS: Record<AgrouMapBiome, MapLook> = {
-  san_dinh: { fog: 1.0 },
-  forest: { fog: 1.3, day: [0xbfd8b0, 0.18], night: [0x14301f, 0.12], sun: 0.92 },
-  frostpeak: { fog: 1.1, day: [0xdcebf7, 0.25], night: [0x20406a, 0.15], sun: 0.88, hemiDay: 0.85 },
-  autumn: { fog: 1.0, day: [0xf3e2a8, 0.15] },
-  cau_vang: { fog: 0.8, day: [0xcfe6f5, 0.2] },
-  ha_long: { fog: 0.85, day: [0xcfede8, 0.2], night: [0x123845, 0.1] },
-  son_doong: { fog: 1.5, day: [0x5f7a6a, 0.45], night: [0x0f2024, 0.3], voting: [0x2a1512, 0.2], sun: 0.55, hemiDay: 0.8 },
+  san_dinh: { fog: 1.0, day: [0xbfdcef, 0.35] },
+  forest: { fog: 1.3, day: [0xbfd8b0, 0.18], night: [0x14301f, 0.12], sun: 0.92, exposure: [1.45, 1.5, 1.65] },
+  frostpeak: { fog: 1.1, day: [0xdcebf7, 0.25], night: [0x20406a, 0.15], sun: 0.88, hemiDay: 0.85, exposure: [1, 1.3, 1.9] },
+  autumn: { fog: 1.0, day: [0xf3e2a8, 0.15], exposure: [1.4, 1.6, 1.75] },
+  cau_vang: { fog: 0.8, day: [0xcfe6f5, 0.2], exposure: [0.82, 0.85, 1] },
+  ha_long: { fog: 0.85, day: [0xcfede8, 0.2], night: [0x123845, 0.1], exposure: [0.95, 1.6, 1.5] },
+  son_doong: { fog: 1.5, day: [0x5f7a6a, 0.45], night: [0x0f2024, 0.3], voting: [0x2a1512, 0.2], sun: 0.55, hemiDay: 0.8, exposure: [1.4, 1.45, 1.35] },
   hoi_an: { fog: 0.95, day: [0xf7d9a0, 0.15], night: [0x2b2140, 0.1] },
 };
 
@@ -164,6 +166,7 @@ export function resolveLightState(i: LightInput): LightState {
   if (name !== 'blind' && name !== 'death') {
     const look = MAP_LOOKS[i.mapBiome] ?? MAP_LOOKS.san_dinh;
     state.fog *= look.fog;
+    state.exposure *= look.exposure?.[state.isDay ? 0 : name === 'voting' ? 2 : 1] ?? 1;
     const tint = state.isDay ? look.day : name === 'voting' ? look.voting : look.night;
     if (tint) for (const c of [state.skyTop, state.skyMid, state.skyHorizon]) c.lerp(col(tint[0]), tint[1]);
     if (state.isDay) {
