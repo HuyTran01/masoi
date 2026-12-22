@@ -154,8 +154,8 @@ const Backdrop2D: React.FC<{ mapBiome: AgrouMapBiome; phase: Phase; round: numbe
             <path key={x} d={`M${x} 345 q-4 -60 ${i % 2 ? 22 : -18} -${105 + (i % 4) * 16}`} stroke="#4f7a34" strokeWidth="6" fill="none" />
           ))}
           <ellipse cx="640" cy="440" rx="430" ry="190" fill={isNight ? '#6b3c34' : '#b5654a'} stroke="#8e8d84" strokeWidth="6" />
-          <ellipse cx="1080" cy="382" rx="150" ry="30" fill={isNight ? '#24405a' : '#6fa79b'} stroke="#8e8d84" strokeWidth="5" />
-          <path d="M1010 378 a20 7 0 1 0 40 0z M1090 392 a18 6 0 1 0 36 0z M1140 374 a16 6 0 1 0 32 0z" fill="#3f7a4a" />
+          <ellipse cx="1185" cy="368" rx="105" ry="24" fill={isNight ? '#24405a' : '#6fa79b'} stroke="#8e8d84" strokeWidth="5" />
+          <path d="M1120 364 a20 7 0 1 0 40 0z M1185 378 a18 6 0 1 0 36 0z M1225 360 a16 6 0 1 0 32 0z" fill="#3f7a4a" />
         </g>
       ) : (
         <g>
