@@ -49,6 +49,7 @@ import { tr } from './utils/tr';
 import { GmShell } from './components/menu/GmShell';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
+import { HudFrame, ActionColumn } from './components/hud/HudFrame';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
 import { FpvCrosshair } from './components/hud/FpvCrosshair';
@@ -6962,7 +6963,7 @@ export default function App() {
 
       {/* 3. PLAYING HUD (Streamlined Perimeter + Single-Focus Action Console + Unified Bottom Dock) */}
       {shellState !== 'title' && (
-        <div className={`fixed-safe z-20 pointer-events-none flex flex-col justify-between p-1.5 ${RESERVE_NETLIFY_BADGE ? 'pb-[72px]' : ''} sm:p-3`}>
+        <HudFrame reserveBadge={RESERVE_NETLIFY_BADGE}>
           {/* TOP PERIMETER BAR */}
           <GameTopHud
             lang={lang}
@@ -6992,10 +6993,7 @@ export default function App() {
           />
 
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
-          <div
-            data-tour-id="action-console"
-            className={`mb-auto mt-1 max-w-lg md:max-w-2xl w-full flex flex-col items-center gap-1 ${isNotebookOpen ? 'mx-auto lg:ml-2 lg:mr-auto' : 'mx-auto'}`}
-          >
+          <ActionColumn isNotebookOpen={isNotebookOpen}>
             {phase === 'night' && currentNightStep && !nightDeathCinematic && !isNightBlindfolded && (
               <NightActionConsole
                 lang={lang}
@@ -7157,7 +7155,7 @@ export default function App() {
               isDirectLookCam={isDirectLookCam}
               cameraPreset={cameraPreset}
             />
-          </div>
+          </ActionColumn>
 
           {/* CLICKABLE RETURN-TO-SEAT BUTTON ON DESKTOP (Mobile uses sleek circular pill next to thumbstick) */}
           {shellState === 'playing' &&
@@ -7189,7 +7187,7 @@ export default function App() {
           {!isNightBlindfolded && !nightDeathCinematic && (
         <BottomSeatDock renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} myRole={myRole} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={players} roomId={roomId} round={round} scrollSeatStrip={scrollSeatStrip} seatStripEdges={seatStripEdges} seatStripRef={seatStripRef} secondWolfTargetId={secondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} setIsDockCollapsed={setIsDockCollapsed} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} updateSeatStripHint={updateSeatStripHint} votersByTargetLabels={votersByTargetLabels} votesMap={votesMap} />
           )}
-        </div>
+        </HudFrame>
       )}
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
