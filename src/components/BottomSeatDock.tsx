@@ -12,7 +12,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, Loader2, MessageSquare, Mic, MicOff, Shield, Smartphone, SmilePlus } from 'lucide-react';
+import { BookMarked, Crosshair, Eye, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -24,6 +24,8 @@ import { chipSpec, printSpec, sealSlots, stackedDock, voteLeaders } from './hud/
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
   activeDrawer: DrawerTool;
+  /** The Witch's cure choice tonight (also holds a bot Witch's pick: read it only on my own Witch turn). */
+  healTargetId: string | null;
   /** Any right-hand drawer (chat, notebook, role list, ...): the dock sizes itself for what is left. */
   drawer: 'chat' | 'wide' | null;
   activePropTool: PropType | null;
@@ -75,11 +77,14 @@ export interface BottomSeatDockProps {
   wolfPackPicks: Record<string, { primary?: string; secondary?: string }> | null;
 }
 
+const NIGHT_SEAL: Record<string, typeof Eye> = {
+  werewolf: PawPrint, seer: Eye, witch: Skull, bodyguard: Shield, hunter: Crosshair, cupid: Heart, doppelganger: VenetianMask,
+};
 const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, drawer, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -214,10 +219,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     // On a named tile "Bạn" already says why you cannot pick yourself.
     if (reason && !(voting && !throwing) && !(reason === h.rSelf && chips.named)) {
       strip = <span data-testid={reason === h.rLastNight ? `guard-repeat-badge-${p.id}` : undefined}>{reason}</span>;
-    } else if (selected && myNightPick && stepKey) {
-      const word =
-        stepKey === 'cupid' ? `${h.seals.cupid} ${cupidLovers!.indexOf(p.id) + 1}` : stepKey === 'seer' && nightLocked ? h.seen : h.seals[stepKey];
-      strip = <span className="inline-block rounded-cut bg-son px-1 text-ivory font-title">{word}</span>;
     } else if (packPicks.length) {
       // Packmates' seals on their target, only in a wolf's DOM.
       strip = (
@@ -231,7 +232,23 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       strip = <RoleEmblem roleId={p.roleId} className="mx-auto w-5 h-5" />;
     }
 
+    // My seal: the cross of a vote, or what my night action does. Only my own screen ever draws it.
+    const cured = myNightPick && stepKey === 'witch' && healTargetId === p.id;
+    const SealIcon = cured
+      ? Plus
+      : myNightPick && stepKey && selected
+      ? NIGHT_SEAL[stepKey]
+      : voting && !throwing && me.isAlive && selected
+      ? X
+      : undefined;
+    const locked = night ? myNightPick && nightLocked : voting && voteLocked;
+
     return {
+      // paw and heart read as solid prints, the others as strokes
+      seal: SealIcon ? (
+        <SealIcon className="mx-auto h-[1.3em] w-[1.3em]" strokeWidth={3.5} fill={SealIcon === PawPrint || SealIcon === Heart ? 'currentColor' : 'none'} aria-hidden />
+      ) : null,
+      locked,
       name,
       label,
       isMe,
@@ -272,7 +289,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         height={print ? prints.h : undefined}
         face={spec.face}
         named={spec.named}
-        compact={compact}
+        // short phones: the smaller number pill lets the seal sit higher, so rows stay low
+        compact={compact || (!print && window.innerHeight < 700)}
         name={v.name}
         label={v.label}
         isMe={v.isMe}
@@ -282,7 +300,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         dimmed={v.dimmed}
         badge={v.badge}
         strip={v.strip}
-        stamped={v.selected && !v.disabled}
+        seal={v.seal}
+        locked={v.locked}
+        faded={v.locked && !v.seal}
         dropDelay={Math.min(idx * 30, 280)}
         // Ghost, voting: the role mark sits beside the portrait so prints keep their height.
         side={print && !me.isAlive ? <RoleEmblem roleId={p.roleId} className="w-4 h-4" /> : null}
@@ -293,11 +313,13 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
                 <span
                   key={voter.id}
                   data-vote-seal={voter.seatNumber}
-                  className="inline-flex items-center leading-none"
+                  className="relative inline-flex items-center leading-none"
                 >
                   <span className={`inline-block animate-stamp-in rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''}`}>{seal(voter.seatNumber)}</span>
                   {/* the chief's vote counts twice */}
-                  {voter.id === mayorId && <span data-mayor-seal className="text-[12px] font-bold">×2</span>}
+                  {voter.id === mayorId && (
+                    <span data-mayor-seal className="absolute -right-2 -top-1 z-[1] rounded-cut border border-ink bg-ivory px-px text-[12px] font-bold leading-[12px] text-ink">×2</span>
+                  )}
                 </span>
               ))}
               {slots.more > 0 && <span className="text-[12px] font-bold">+{slots.more}</span>}
@@ -424,7 +446,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             data-tour-id="seats"
             className={
               chips.cols
-                ? 'mx-auto grid w-fit max-w-full items-stretch py-1'
+                ? 'mx-auto grid w-fit max-w-full items-stretch py-1 [@media(max-height:699px)]:!gap-y-1 [@media(max-height:699px)]:py-0'
                 : 'flex w-full overflow-x-auto overscroll-x-contain pt-2 pb-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [justify-content:safe_center]'
             }
             style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, gap: chips.gap } : { gap: chips.gap }}

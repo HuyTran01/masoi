@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PickSeal } from './PickSeal';
 import { Check, Heart } from 'lucide-react';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { RoleEmblem } from '../icons/RoleEmblems';
@@ -80,8 +81,12 @@ export interface SeatTileProps {
   badge?: ReactNode;
   /** Strip under the picture: why it cannot be picked, known role, seat mark. */
   strip?: ReactNode;
-  /** I have just picked this seat: the seal in the strip drops and the print shakes. */
-  stamped?: boolean;
+  /** Icon of my big seal when I have chosen this seat (vote or night action); only ever my own choice. */
+  seal?: ReactNode;
+  /** My choice is locked in. */
+  locked?: boolean;
+  /** Locked in on someone else: this one steps back. */
+  faded?: boolean;
   /** Voting prints hang one after another. */
   dropDelay?: number;
   /** Voting prints: the voter seals. */
@@ -96,21 +101,31 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, isMe, selected, selectable,
-  disabled, dimmed, badge, strip, stamped, dropDelay, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
-  const lift = !selected ? '' : print ? '' : compact ? '-translate-y-1.5' : '-translate-y-2';
+  // no lift on short phones: the rows are packed and the raised card would cover the name above
+  const lift = !selected ? '' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
   // opaque even when dead: world labels sit right behind the prints
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
+  // Big seal on the lower left of the portrait: it may cover a shoulder, never the face, the seat number or the name.
+  const sealSize = Math.max(30, Math.round(width * 0.42));
+  const sealLeft = Math.max(-14, Math.round((width - face + 4) / 2 + (face - 4) * 0.3 - sealSize));
+  const sealTop = Math.max(pill - 3, face + 4 - sealSize);
+  // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
+  // so the name is never covered and nothing jumps when it lands.
+  const room = named && !print && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
+  // what sits under the portrait moves clear of it
+  const clearOfSeal = seal ? { paddingLeft: Math.max(0, sealLeft + sealSize - 4) } : undefined;
   const frame = selected
     ? print
-      ? 'border-4 border-ink outline outline-4 outline-accent bg-accent text-bg'
+      ? `border-4 border-ink outline outline-4 outline-accent ${paper} text-ink`
       : 'border-4 border-accent outline outline-[3px] outline-ink bg-surface text-fg'
     : `${print ? `${paper} text-ink border-ink` : `bg-surface text-fg ${selectable ? 'border-accent' : 'border-edge'}`} border-2`;
   return (
     <div
-      className={`relative flex pointer-events-auto ${lift} transition-transform ${print ? 'animate-print-drop' : ''}`}
+      className={`relative flex pointer-events-auto ${lift} transition-transform ${print ? 'animate-print-drop' : ''} ${faded ? 'brightness-[.65]' : ''}`}
       style={{ width, minHeight: height, animationDelay: print ? `${dropDelay ?? 0}ms` : undefined }}
     >
       <button
@@ -127,7 +142,7 @@ export function SeatTile({
           e.preventDefault();
           onContextMenu();
         }}
-        className={`relative flex w-full min-h-[44px] flex-col items-center justify-start rounded-cut p-0 ${frame} ${stamped ? 'animate-print-shake' : ''} ${
+        className={`relative flex w-full min-h-[44px] flex-col items-center justify-start rounded-cut p-0 ${frame} ${seal ? 'animate-print-shake' : ''} ${
           disabled ? 'cursor-default' : 'cursor-pointer motion-safe:hover:-translate-y-1'
         }`}
       >
@@ -148,18 +163,23 @@ export function SeatTile({
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
         </span>
-        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`}>{seals}</span>}
-        {strip && <span className={`block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2 ${stamped ? 'animate-stamp-in' : ''}`}>{strip}</span>}
+        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={clearOfSeal}>{seals}</span>}
+        {(strip || room > 0) && (
+          <span className="block w-full" style={{ minHeight: room }}>
+            {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2" style={clearOfSeal}>{strip}</span>}
+          </span>
+        )}
         {named && (
           <span
             data-seat-name
             className={`block w-full break-words line-clamp-2 text-center font-semibold ${width >= 100 ? 'px-0.5 text-[15px] leading-[18px]' : width >= 80 ? 'px-0.5 text-[12px] leading-[14px]' : 'tracking-tight text-[12px] leading-[14px]'} ${
               !player.isAlive ? 'line-through' : ''
-            } ${selected && !print ? 'bg-accent text-bg' : ''}`}
+            }`}
           >
             {name}
           </span>
         )}
+        <PickSeal icon={seal} locked={Boolean(locked)} size={sealSize} style={{ left: sealLeft, top: sealTop }} />
       </button>
       {children}
     </div>

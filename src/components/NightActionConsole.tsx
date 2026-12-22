@@ -144,7 +144,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
     const p = players.find((x) => x.id === id);
     return !p ? '' : p.id === me.id ? h.you : nbsp(p.name);
   };
-  const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
+  const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px] [@media(max-height:699px)]:!min-h-[52px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
 
   if (!me.isAlive) {
@@ -255,7 +255,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   const dying = dyingWolfVictimIds.map((id) => players.find((p) => p.id === id)).filter((p): p is Player => Boolean(p));
   // Each bottle keeps its own colour in every state; chosen = a turmeric frame and a ✓.
   const chosenPotion = '!outline !outline-4 !outline-offset-0 !outline-accent';
-  const potion = 'ui-panel !bg-none flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-caption font-semibold leading-tight';
+  const potion = 'ui-panel !bg-none flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-caption font-semibold leading-tight [@media(max-height:699px)]:!min-h-[44px] [@media(max-height:699px)]:!py-0';
 
   const picks =
     (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && key === 'werewolf' && wolfPackPicks

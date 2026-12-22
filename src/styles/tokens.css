@@ -50,9 +50,12 @@
   --ease-stamp: cubic-bezier(.2, 1.5, .4, 1);
   --ease-carve: cubic-bezier(.3, 0, .1, 1);
   --animate-stamp: stamp .42s var(--ease-stamp) both;
-  /* picking someone: the seal falls from 1.6, the sound has already started so it lands early */
+  /* a vote seal or the lock seal arriving */
   --animate-stamp-in: stamp-in .42s var(--ease-carve) both;
-  --animate-print-shake: print-shake .3s var(--ease-carve) .14s;
+  /* picking someone: the sound has already started, so the big seal hits at 90 ms and the print gives way */
+  --animate-seal-press: seal-press .42s linear both;
+  --animate-seal-lift: seal-lift .2s var(--ease-carve) both;
+  --animate-print-shake: print-shake .33s var(--ease-carve) .09s;
   --animate-print-drop: print-drop .32s var(--ease-carve) both;
   --animate-dial-flip: dial-flip .48s var(--ease-carve) both;
   --animate-toast-in: toast-in .18s var(--ease-carve) both;
@@ -72,10 +75,22 @@
     62% { transform: scale(1.06) rotate(-1deg); }
     100% { opacity: 1; transform: none; }
   }
+  @keyframes seal-press {
+    0% { opacity: .35; transform: scale(1.8) rotate(-16deg); animation-timing-function: cubic-bezier(.55, 0, 1, .7); }
+    21% { opacity: 1; transform: scale(.9) rotate(-3deg); animation-timing-function: ease-out; }
+    45% { transform: scale(1.08) rotate(-3deg); }
+    70% { transform: scale(.98) rotate(-3deg); }
+    100% { opacity: 1; transform: scale(1) rotate(-3deg); }
+  }
+  @keyframes seal-lift {
+    from { opacity: 1; transform: rotate(-3deg); }
+    to { opacity: 0; transform: translateY(-10px) scale(1.4) rotate(-3deg); }
+  }
   @keyframes print-shake {
-    20% { transform: translateY(4px) rotate(-1.6deg); }
-    45% { transform: translateY(-2px) rotate(1.2deg); }
-    70% { transform: translateY(1px) rotate(-.6deg); }
+    18% { transform: translateY(5px) scale(.94) rotate(-2.4deg); }
+    40% { transform: translateY(-2px) rotate(1.8deg); }
+    64% { transform: translateY(1px) rotate(-1deg); }
+    82% { transform: rotate(.5deg); }
   }
   @keyframes print-drop {
     from { opacity: 0; transform: translateY(-24px); }
