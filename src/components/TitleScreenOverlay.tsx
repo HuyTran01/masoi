@@ -342,7 +342,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             }}
             className="pointer-events-auto ui-panel min-h-touch flex items-center justify-between gap-2 px-3 text-body cursor-pointer"
           >
-            <span className="truncate">{m.soloSummary(villageSize, AGROU_BIOMES[avatarConfig.mapBiome].name[lang])}</span>
+            <span className="min-w-0 py-1 text-left leading-tight text-balance">{m.soloSummary(villageSize, AGROU_BIOMES[avatarConfig.mapBiome].name[lang])}</span>
             <ChevronRight className="w-5 h-5 shrink-0 text-accent" strokeWidth={2.5} aria-hidden />
           </button>
           {askNewMatch && resumeBanner ? (

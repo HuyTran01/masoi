@@ -14,7 +14,7 @@ import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { BookMarked, Crosshair, Eye, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
-import { IconButton } from './ui/Button';
+import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { Sheet } from './ui/Sheet';
 import { drawerWidth, useHud } from './hud/HudFrame';
@@ -347,23 +347,16 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </>
         )}
         {print && v.count > 0 && (
-          <button
-            type="button"
-            data-compact-touch
+          // To look at only: a tap on it lands on the print (the seat's aria-label already says who voted).
+          <span
+            aria-hidden
             data-testid={`vote-count-${p.id}`}
-            aria-label={h.votes(v.count, v.voters.map((x) => x.name).join(', '))}
-            onClick={() => setTallyOpen(true)}
-            // 44px target ending at the chin line: the disc stays off the name, the vote seals and the neighbour's number
-            className="absolute right-0.5 z-10 flex h-11 w-11 !min-h-[44px] items-end justify-end cursor-pointer"
-            style={{ top: spec.face - 44 }}
+            // ends at the chin line: off the name, the vote seals and the neighbour's number
+            className="pointer-events-none absolute right-0.5 z-10 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
+            style={{ top: spec.face - countSize, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
           >
-            <span
-              className="grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
-              style={{ width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
-            >
-              {v.count}
-            </span>
-          </button>
+            {v.count}
+          </span>
         )}
         {!print && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
           // on the outer edge below the chin line: never over the face
@@ -434,12 +427,17 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         // Vote: the seats leave the dock and hang as prints above the circle.
         <div
           data-testid="vote-prints"
-          className="fixed left-0 z-10 flex justify-center pointer-events-none mt-[env(safe-area-inset-top)]"
+          className="fixed left-0 z-10 flex flex-col items-center pointer-events-none mt-[env(safe-area-inset-top)]"
           style={{ top: kind === 'S' ? 88 : kind === 'P' ? 178 : 198, right: w - screenW }}
         >
           <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
+          {(entries.length > 0 || tally.abstainCount > 0) && (
+            <Button data-testid="vote-tally-btn" onClick={() => setTallyOpen(true)} className="pointer-events-auto mt-2 !min-h-11 !px-3 !py-0">
+              {h.whoVoted}
+            </Button>
+          )}
         </div>
       )}
       {showSeats && !voting && (

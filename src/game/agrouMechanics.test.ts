@@ -18,6 +18,7 @@ import {
   resolveNextMayorIfNeeded,
   tallyVotesWithMayor,
   updateNotebookPlayerEntry,
+  announcementTimelineEvent,
 } from './agrouMechanics';
 import { Player } from '../types/game';
 
@@ -258,3 +259,10 @@ test('resolveClientVoiceChannel reunites dead and living players in living chann
   assert.equal(resolveClientVoiceChannel(true, 'game_over', 'werewolf'), 'living');
 });
 
+
+test('a day verdict is filed under its own day even when the view is already in the next round', () => {
+  const ann = { kind: 'dusk' as const, round: 1, headline: 'Tie', victims: [] };
+  assert.equal(announcementTimelineEvent(ann, 'en').phaseLabel, 'Day 1');
+  assert.equal(announcementTimelineEvent(ann, 'vi').round, 1);
+  assert.equal(announcementTimelineEvent({ ...ann, kind: 'dawn', round: 2 }, 'vi').phaseLabel, 'Đêm 2');
+});

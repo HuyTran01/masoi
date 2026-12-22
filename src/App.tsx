@@ -118,6 +118,7 @@ import {
   CAMPFIRE_ABSTAIN_ID,
   PlayerNotebookNote,
   appendNotebookTimelineEvent,
+  announcementTimelineEvent,
   createInitialNotebook,
   electMayorForVillage,
   formatNotebookShareSummary,
@@ -3177,18 +3178,7 @@ export default function App() {
       }
 
       const appendAnnouncementToNotebook = (ann: NonNullable<typeof view.announcement>) => {
-        setNotebook((prevNb) =>
-          appendNotebookTimelineEvent(prevNb, {
-            round: view.round,
-            // Dawn reports the night, dusk the day.
-            phaseLabel:
-              ann.kind === 'dawn'
-                ? curLang === 'vi' ? `Đêm ${view.round}` : `Night ${view.round}`
-                : curLang === 'vi' ? `Ngày ${view.round}` : `Day ${view.round}`,
-            text: ann.dayBarSummary || ann.headline,
-            tone: ann.victims.length > 0 ? 'death' : 'info',
-          })
-        );
+        setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(ann, curLang)));
       };
 
       if (isNewCinematic && view.deathCinematic) {

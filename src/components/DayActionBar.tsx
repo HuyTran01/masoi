@@ -174,7 +174,8 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           : h.voteNone}
       </HudBoard>
       {tip(me.isAlive ? 'vote' : 'ghost')}
-      <div data-testid="active-day-voting-console" className={actionArea}>
+      {/* wraps instead of spilling left over the tool buttons (narrow phones, English labels) */}
+      <div data-testid="active-day-voting-console" className={`${actionArea} flex-wrap`}>
         {me.isAlive && onVoteCampfireAbstain && (
           <button
             type="button"
@@ -184,7 +185,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             disabled={voteLocked || offline}
             onClick={onVoteCampfireAbstain}
             // Chosen: a bright border and ✓ only, the red "lock" button stays the one thing that shouts.
-            className={`ui-plaque shrink-0 px-2 text-body font-bold leading-tight cursor-pointer ${
+            className={`ui-plaque min-w-0 max-w-[40%] px-2 text-body font-bold leading-tight cursor-pointer ${
               abstaining ? '!bg-[var(--plaque)] !text-[var(--plaque-fg)] !border-accent' : ''
             }`}
           >
@@ -193,14 +194,14 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           </button>
         )}
         {isOnlineMode && dayReadyRequired > 0 && (
-          <span data-testid="day-voting-progress-badge" className={`${note} flex-1`}>
+          <span data-testid="day-voting-progress-badge" className={`${note} order-first basis-full`}>
             {h.votedCount(dayVotedHumanCount, dayReadyRequired)}
           </span>
         )}
         {!me.isAlive && isOnlineMode && onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
         {canAdvancePhase &&
           (me.isAlive ? (
-            <div className="relative min-w-0 flex-1">
+            <div className="relative min-w-[6.5rem] flex-1">
               {/* locking the vote seals the button too */}
               {voteLocked && (
                 <Seal size={40} className="!absolute right-1 -top-7 z-10 animate-stamp-in pointer-events-none">

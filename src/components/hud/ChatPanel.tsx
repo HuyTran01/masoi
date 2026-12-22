@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
-import { ArrowDown, Ghost, Lock, Mic, Send, Users } from 'lucide-react';
+import { ArrowDown, Ghost, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
 import { stripMarkdownAsterisks } from '../../game/autoGM';
 import { canSeeWolfChat, canWriteTo, channelOfMessage } from '../../game/chatChannels';
@@ -9,6 +9,7 @@ import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import { VoiceChatBar } from '../VoiceChatBar';
+import { IconButton } from '../ui/Button';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { tagMe } from '../../utils/tagMe';
 
@@ -28,6 +29,8 @@ const TEXT = {
     unsentClosed: 'Chưa gửi',
     empty: 'Chưa có tin nào.',
     voiced: 'nói',
+    micOn: 'Bật mic',
+    micOff: 'Tắt mic',
   },
   en: {
     tab: { main: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
@@ -42,6 +45,8 @@ const TEXT = {
     unsentClosed: 'Not sent',
     empty: 'No messages yet.',
     voiced: 'spoke',
+    micOn: 'Turn mic on',
+    micOff: 'Turn mic off',
   },
 } as const;
 
@@ -174,6 +179,19 @@ export function ChatPanel({
 
   return (
     <div className="h-[calc(60dvh-4.5rem)] [@media(max-height:500px)]:h-[calc(88dvh-4.5rem)] sm:!h-full flex flex-col gap-1.5">
+      {/* Result screen on a short phone: the dock is gone and the voice bar is hidden, so one small mic button. */}
+      {phase === 'game_over' && (
+        <IconButton
+          label={isMicOn ? tx.micOff : tx.micOn}
+          data-testid="chat-compact-mic-btn"
+          aria-pressed={isMicOn}
+          busy={onlineVoice.isMicConnecting}
+          onClick={handleToggleMicSafe}
+          className="hidden [@media(max-height:450px)]:inline-grid self-end !min-h-11 !min-w-11 w-11"
+        >
+          {isMicOn ? <Mic className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <MicOff className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
+        </IconButton>
+      )}
       {/* Keyboard open on a short screen: messages and the input matter more than the mic. */}
       <div className="shrink-0 [@media(max-height:450px)]:hidden">
         <VoiceChatBar
