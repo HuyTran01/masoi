@@ -660,6 +660,8 @@ export default function App() {
   const lastAutoAdvancedKeyRef = useRef<string>('');
   const botVoteTimeoutRef = useRef<number | null>(null);
   const botPropTimeoutRef = useRef<number | null>(null);
+  // A death film or an announcement is up (set during render): bots keep still behind it.
+  const coveredRef = useRef(false);
   const phaseRef = useRef<Phase>(phase);
   const shellStateRef = useRef(shellState);
   shellStateRef.current = shellState;
@@ -2392,6 +2394,7 @@ export default function App() {
   // Solo LLM bots: body language chosen with their chat line (day only; bots never act at night or when dead).
   botActRef.current = (botId, act) => {
     if (gameMode === 'online' || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
+    if (coveredRef.current) return; // no body language over a film or a poster
     if (!playersRef.current.find((p) => p.id === botId)?.isAlive) return;
     if (act.kind === 'emote') handleTriggerEmote(act.emote, botId);
     else handleThrowProp(botId, act.to, act.prop);
@@ -4121,7 +4124,7 @@ export default function App() {
       if (botPropTimeoutRef.current !== null) {
         window.clearTimeout(botPropTimeoutRef.current);
       }
-      botPropTimeoutRef.current = window.setTimeout(() => {
+      const tease = () => {
         botPropTimeoutRef.current = null;
         if (
           phaseRef.current !== 'day_discussion' ||
@@ -4129,9 +4132,15 @@ export default function App() {
         ) {
           return;
         }
+        // Not over the bite film or the dawn poster: look again once they are gone.
+        if (coveredRef.current) {
+          botPropTimeoutRef.current = window.setTimeout(tease, 900);
+          return;
+        }
         handleThrowProp(botPick.id, otherBot.id, round % 2 === 0 ? 'egg' : 'tomato');
         handleTriggerEmote(dawnAnnouncement.victims.length > 0 ? 'panic' : 'wave', otherBot.id);
-      }, 900);
+      };
+      botPropTimeoutRef.current = window.setTimeout(tease, 900);
     }
   }, [
     players,
@@ -6570,6 +6579,8 @@ export default function App() {
     const id = window.setTimeout(() => setReleasedVerdict(verdict.id), holdMs);
     return () => window.clearTimeout(id);
   }, [verdictHeld, verdict?.id, holdMs]);
+
+  coveredRef.current = Boolean(nightDeathCinematic || gmAnnouncement);
 
   // Dawn/dusk announcement, death film, role card and result screen own the screen: everything behind them is hidden.
   const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic || showMyRoleModal));
