@@ -231,6 +231,13 @@ function runMatchBody(seed: number, balanced = false, chaos = false): void {
       if (!chaos || before?.participants.some((p) => !p.isBot && p.connected !== false)) fail(`room deleted: ${ticked.closedReason}`);
       return;
     }
+    // A deadline already in the past after its tick would re-arm the DO alarm in a tight loop (free-plan quota)
+    const nextAt = mgr.getNextTickAt(t);
+    if (chaos && nextAt !== null && nextAt <= t) {
+      mgr.tickRoom(code, t);
+      const again = mgr.getNextTickAt(t);
+      if (again !== null && again <= t) fail(`alarm hot loop in ${m.phase}: due ${t - again}ms ago`);
+    }
 
     // Inv 4a: night shots only come from hunters who actually died and were not saved
     if (prevPhase === 'night' && m.pendingDawnNightResult !== prevDawn) {
