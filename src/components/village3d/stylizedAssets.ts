@@ -740,6 +740,7 @@ export function createSpectralGhostShaderMaterial(options: {
         vec3 col = mix(coreCol, rimCol, clamp(fresnel * 1.15, 0.0, 1.0)) * shimmer;
         float alpha = clamp(uOpacity * (0.48 + fresnel * 0.68), 0.22, 0.88);
         gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,
@@ -1290,6 +1291,7 @@ export function createAnimatedWaterShaderMaterial(options: {
 
         float alpha = clamp(uOpacity + fresnel * 0.14 + fogFactor * 0.12, 0.74, 1.0);
         gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,
@@ -1459,6 +1461,7 @@ export function createPhotorealSkyShaderMaterial(): THREE.ShaderMaterial {
         }
 
         gl_FragColor = vec4(skyCol, 1.0);
+        #include <colorspace_fragment>
       }
     `,
     side: THREE.BackSide,
@@ -1558,6 +1561,7 @@ export function createVolumetricCloudSeaShaderMaterial(options?: {
         float alpha = cloud * radialFade * uOpacity;
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,

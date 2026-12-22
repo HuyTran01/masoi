@@ -50,7 +50,7 @@ export function createSceneRenderer(
     (graphicsQuality === 'auto' && (window.innerWidth < 768 || (navigator.hardwareConcurrency || 8) <= 4));
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isLowQuality ? 1.25 : 2));
   renderer.shadowMap.enabled = !isSoftwareGl && !isLowQuality;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const width = container.clientWidth || window.innerWidth;
   const height = container.clientHeight || window.innerHeight;
@@ -114,6 +114,7 @@ export function createSceneLights(scene: THREE.Scene, initialBiome: AgrouMapBiom
     dirLight.shadow.camera.top = 24;
     dirLight.shadow.camera.bottom = -24;
     dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.radius = 3;
   }
   scene.add(dirLight);
 
