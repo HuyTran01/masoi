@@ -1,0 +1,130 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Solo: what a reload, the pause sheet and leaving do to a running match (QA 1 #1, #2, #5, #6).
+const CLICK_THROUGH = [
+  'gm-announcement-continue-btn',
+  'night-death-continue-btn',
+  'skip-skill-cutscene-btn',
+  'blindfold-skip-step-btn',
+  'blindfold-skip-night-btn',
+  'role-console-confirm-btn',
+  'auto-gm-next-step-btn',
+];
+const seen = (page: Page, id: string) => page.getByTestId(id).first().isVisible();
+const saved = (page: Page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1') || 'null') as {
+    phase: string;
+    round: number;
+    votes: { voterId: string; targetId: string }[];
+    players: { id: string; isAlive: boolean }[];
+  } | null);
+const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
+
+async function startSolo(page: Page) {
+  // A wolf survives night 1 (the pack does not bite itself), so the human can always vote on day 1.
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_role', 'werewolf');
+    localStorage.setItem('werewolf_pref_village_size', '8');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
+  });
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+}
+
+/** Press whatever moves the night along until `done` says so. */
+async function clickThrough(page: Page, done: () => Promise<boolean>) {
+  await expect
+    .poll(async () => {
+      if (await done()) return true;
+      for (const id of CLICK_THROUGH) {
+        const b = page.getByTestId(id).first();
+        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      return done();
+    }, { timeout: 60_000, intervals: [400] })
+    .toBe(true);
+}
+
+async function toVote(page: Page) {
+  await clickThrough(page, () => seen(page, 'day-discussion-console'));
+  await page.getByTestId('day-console-go-vote-btn').click();
+  await expect(page.getByTestId('active-day-voting-console')).toBeVisible();
+}
+
+const resume = async (page: Page) => {
+  await page.reload();
+  await page.getByTestId('resume-match-btn').click();
+};
+const print = (page: Page) => page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first();
+test.describe.configure({ timeout: 180_000 }); // a whole Solo day, bots voting in their own time
+
+test('reload on the dawn board and during the death film keeps the night resolved', async ({ page }) => {
+  await startSolo(page);
+  const dawn = async () => (await seen(page, 'night-death-continue-btn')) || (await seen(page, 'gm-announcement-continue-btn'));
+  for (let i = 0; i < 60 && !(await dawn()); i++) {
+    const skip = page.getByTestId('blindfold-skip-night-btn').first();
+    if (await skip.isVisible()) await skip.click().catch(() => {});
+    else if (await seen(page, 'role-console-confirm-btn')) await page.getByTestId('role-console-confirm-btn').first().click().catch(() => {});
+    await page.waitForTimeout(400);
+  }
+  await expect.poll(async () => (await saved(page))?.phase).toBe('day_discussion');
+  const before = await dead(page);
+  await resume(page);
+  await expect(page.getByTestId('day-discussion-console')).toBeVisible();
+  expect(await dead(page)).toEqual(before);
+});
+
+test('reload during the vote keeps my vote selected', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  const target = await print(page).getAttribute('data-testid');
+  await page.getByTestId(target!).click();
+  await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
+
+  await resume(page); // right away: the vote must already be stored
+  await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('reload on the dusk board never holds the decided vote again', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  await print(page).click();
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
+  await expect.poll(async () => (await saved(page))?.phase).toBe('day_voting');
+  const before = await dead(page);
+  await resume(page);
+  // The verdict stands: same dusk board, and continuing goes to night 2 without another vote.
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible();
+  await expect(page.getByTestId('voting-console-confirm-btn')).toHaveCount(0);
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect.poll(async () => (await saved(page))?.phase).toBe('night');
+  expect((await saved(page))!.round).toBe(2);
+  expect(await dead(page)).toEqual(expect.arrayContaining(before)); // the hanged stay hanged
+});
+
+test('pause stops the bots voting, resume lets them finish, leaving drops the match', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  // The tally printed on the portraits (the snapshot is not written while paused).
+  const tally = () => page.locator('[data-testid^="vote-count-"]').allTextContents().then((t) => t.reduce((n, x) => n + Number(x), 0));
+  await page.getByTestId('hud-pause-btn').click();
+  await page.waitForTimeout(500);
+  const atPause = await tally();
+  await page.waitForTimeout(12_000);
+  expect(await tally()).toBe(atPause);
+
+  await page.getByTestId('pause-resume-btn').click();
+  await expect.poll(tally, { timeout: 30_000 }).toBeGreaterThan(atPause);
+
+  await page.getByTestId('hud-pause-btn').click();
+  await page.getByTestId('pause-leave-btn').click();
+  await page.getByRole('alert').getByRole('button').first().click();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
+});

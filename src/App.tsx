@@ -216,6 +216,9 @@ interface SavedAIMatchSnapshot {
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
   eventBanner: string;
+  /** The vote is decided and its board is up: a reload shows the board again, never the vote. */
+  pendingNight?: { nextPlayers: Player[]; nextRound: number; nextFrenzy: boolean };
+  verdict?: GMAnnouncementData;
 }
 
 function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
@@ -5529,8 +5532,7 @@ export default function App() {
       gameMode !== 'ai_practice' ||
       phase === 'game_over' ||
       phase === 'lobby' ||
-      showOnboardingTour ||
-      Boolean(pendingNightTransition)
+      showOnboardingTour
     ) {
       return;
     }
@@ -5572,14 +5574,16 @@ export default function App() {
         aiBrain: aiBrainRef.current,
         cursedWolfSince: serializeCursedWolfSince(),
         eventBanner,
+        pendingNight: pendingNightTransition ?? undefined,
+        verdict: (pendingNightTransition && gmAnnouncement) || undefined,
       };
       sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify(snap));
     } catch {
       // ignore quota errors
     }
     };
-    // Phase/round/step changes are saved right away; other state changes are debounced.
-    const phaseKey = `${phase}|${round}|${nightStepIndex}`;
+    // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
+    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -5592,6 +5596,7 @@ export default function App() {
     gameMode,
     showOnboardingTour,
     pendingNightTransition,
+    gmAnnouncement,
     pendingSoloFinish,
     players,
     phase,
@@ -5646,7 +5651,9 @@ export default function App() {
       savedMatchSnapshot.players.find((p) => p.id === currentUser.id) ||
       savedMatchSnapshot.players[0];
     const restoredSelectedTarget =
-      savedMatchSnapshot.phase !== 'night' || !resumedMe
+      savedMatchSnapshot.phase === 'day_voting'
+        ? savedMatchSnapshot.votes.find((v) => v.voterId === resumedMe?.id)?.targetId ?? null
+        : savedMatchSnapshot.phase !== 'night' || !resumedMe
         ? null
         : resumedMe.roleId === 'werewolf' || resumedMe.roleId === 'wolf_pup'
         ? savedMatchSnapshot.tonightWolfVictimId
@@ -5707,7 +5714,12 @@ export default function App() {
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
     setShellState('playing');
-    if (savedMatchSnapshot.phase === 'day_voting') {
+    if (savedMatchSnapshot.pendingNight) {
+      // Decided already: put the board back up; "continue" starts the night as it would have.
+      isResolvingVoteRef.current = true;
+      setPendingNightTransition(savedMatchSnapshot.pendingNight);
+      setGmAnnouncement(savedMatchSnapshot.verdict ?? null);
+    } else if (savedMatchSnapshot.phase === 'day_voting') {
       // Armed after the restored players/round/votes have rendered: this closure still sees the boot-time village.
       resumeVoteRef.current = { mayorId: savedMatchSnapshot.mayorId, wolfIds: savedMatchSnapshot.knownWolfIds ?? [] };
     } else if (savedMatchSnapshot.phase === 'day_discussion' && aiBrainRef.current) {
