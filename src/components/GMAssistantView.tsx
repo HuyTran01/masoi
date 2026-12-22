@@ -1001,7 +1001,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         </IconButton>
         <div className="flex-1 min-w-0 text-center">
           <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight truncate">{title}</h1>
-          <p className="text-xs text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
+          <p className="text-sm text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
         </div>
         <Button
           data-testid="gm-privacy-shield-btn"

@@ -205,6 +205,7 @@ interface TestResult {
   tin?: number;
   tout?: number;
   error?: string;
+  field?: string;
 }
 interface AdminAccount {
   id: string;
@@ -261,7 +262,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block text-sm text-fg-muted space-y-1">
+    <label className="flex flex-col gap-2 text-sm text-fg-muted">
       <span>{label}</span>
       {children}
     </label>
@@ -559,7 +560,8 @@ function Panel({
   const [workersAi, setWorkersAi] = useState(true);
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
-  const [note, setNote] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [note, setNote] = useState<{ kind: 'ok' | 'err'; text: string; field?: string } | null>(null);
+  const keyRef = useRef<HTMLInputElement>(null);
   const [test, setTest] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState('');
   const [pw, setPw] = useState({ open: false, old: '', next: '' });
@@ -609,6 +611,8 @@ function Panel({
         )}
       </main>
     );
+  // The key error belongs beside the key field, not under the buttons.
+  const keyError = note?.field === 'apiKeyRequired' ? note.text : test?.field === 'apiKeyRequired' ? test.error : '';
   const set = <K extends keyof PublicSettings>(k: K, v: PublicSettings[K]) => setS({ ...s, [k]: v });
 
   // Exactly what Save sends; Test sends the same, so it always tests what is on screen.
@@ -631,7 +635,8 @@ function Panel({
       setNote({ kind: 'ok', text: t.saved });
       void load();
     } else {
-      setNote({ kind: 'err', text: r.data?.error ? `${t.saveErrorPrefix}: ${r.data.error}` : t.errorShort });
+      setNote({ kind: 'err', text: r.data?.error ? `${t.saveErrorPrefix}: ${r.data.error}` : t.errorShort, field: r.data?.field });
+      if (r.data?.field === 'apiKeyRequired') keyRef.current?.focus();
     }
   };
 
@@ -642,6 +647,7 @@ function Panel({
     setBusy('');
     if (r.status === 401) return onLogout();
     setTest(r.data);
+    if (r.data?.field === 'apiKeyRequired') keyRef.current?.focus();
     void loadUsage(); // usage only: reloading the settings would wipe the unsaved form that was just tested
   };
 
@@ -778,7 +784,10 @@ function Panel({
               <Field label={t.apiKeyLabel}>
                 <div className="flex gap-2">
                   <input
-                    className={input}
+                    ref={keyRef}
+                    className={`${input} ${keyError ? '!border-danger' : ''}`}
+                    aria-invalid={Boolean(keyError)}
+                    aria-describedby={keyError ? 'admin-key-error' : undefined}
                     type="password"
                     autoComplete="off"
                     value={apiKey}
@@ -793,6 +802,11 @@ function Panel({
                   )}
                 </div>
               </Field>
+              {keyError && (
+                <p id="admin-key-error" role="alert" className="text-sm font-bold text-danger" data-testid="admin-key-error">
+                  {keyError}
+                </p>
+              )}
             </>
           )}
           <div className="grid grid-cols-3 gap-2">
@@ -814,14 +828,14 @@ function Panel({
             <Button onClick={runTest} busy={busy === 'test'} disabled={busy !== ''} aria-label={t.testAria} data-testid="admin-test-btn">
               <Zap className="h-4 w-4" aria-hidden /> {t.testBtn}
             </Button>
-            {(note || test) && (
+            {((note && note.field !== 'apiKeyRequired') || (test && test.field !== 'apiKeyRequired')) && (
               <div className="flex flex-wrap items-center gap-2">
-                {note && (
+                {note && note.field !== 'apiKeyRequired' && (
                   <span role="status" className={`text-sm font-bold break-words ${note.kind === 'err' ? 'text-danger' : 'text-calm'}`} data-testid="admin-note">
                     {note.text}
                   </span>
                 )}
-                {test && (
+                {test && test.field !== 'apiKeyRequired' && (
                   <div
                     className={`min-w-0 max-w-full rounded-cut border-2 px-3 py-1.5 text-sm ${test.ok ? 'border-calm text-calm' : 'border-danger text-danger'}`}
                     role="status"
