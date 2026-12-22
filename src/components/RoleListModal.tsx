@@ -1,10 +1,9 @@
 import React from 'react';
-import { X } from 'lucide-react';
 import { ROLES } from '../game/roles';
 import type { Language, RoleId } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleEmblem } from './icons/RoleEmblems';
-import { useFocusTrap } from '../hooks/useFocusTrap';
+import { Sheet } from './ui/Sheet';
 
 interface RoleListModalProps {
   lang: Language;
@@ -14,9 +13,9 @@ interface RoleListModalProps {
 }
 
 const FACTIONS = [
-  { key: 'villager', label: 'rolesFactionVillage', tone: 'text-emerald-300 border-emerald-500/50' },
-  { key: 'werewolf', label: 'rolesFactionWolf', tone: 'text-red-300 border-red-500/50' },
-  { key: 'neutral', label: 'rolesFactionThird', tone: 'text-purple-300 border-purple-500/50' },
+  { key: 'villager', label: 'rolesFactionVillage', tone: 'text-calm border-calm' },
+  { key: 'werewolf', label: 'rolesFactionWolf', tone: 'text-danger border-danger' },
+  { key: 'neutral', label: 'rolesFactionThird', tone: 'text-accent border-accent' },
 ] as const;
 
 /** First sentence only: one short line per role keeps the list scannable on a phone. */
@@ -31,49 +30,23 @@ export function countWolfSeats(roleIds: RoleId[]): number {
 }
 
 export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onClose }) => {
-  const dialogRef = React.useRef<HTMLDivElement>(null);
-  useFocusTrap(true, dialogRef);
   const t = UI_TEXT[lang];
   const counts = new Map<RoleId, number>();
   for (const id of roleIds) counts.set(id, (counts.get(id) ?? 0) + 1);
   const wolfTotal = countWolfSeats(roleIds);
 
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t.rolesInPlay}
-      data-testid="role-list-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 pointer-events-auto bg-black/70"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md max-h-[85dvh] overflow-y-auto bg-[#18110d] border border-wood-border rounded-2xl p-3 sm:p-4 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <h2 className="text-sm sm:text-base font-extrabold text-[#f5b82e]">{t.rolesInPlay}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.closeAction}
-            title={t.closeAction}
-            className="p-2 min-w-[36px] min-h-[36px] rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 bg-[#1c130c] border border-[#6b4a2e] text-[#f6ebd8] cursor-pointer"
-          >
-            <X className="w-4 h-4 mx-auto" aria-hidden />
-          </button>
-        </div>
-        <p className="text-[11px] text-parchment-muted mb-1">{t.rolesInPlayNote}</p>
+    <Sheet title={t.rolesInPlay} closeLabel={t.closeAction} onClose={onClose} data-testid="role-list-modal">
+        <p className="text-[11px] text-fg-muted mb-1">{t.rolesInPlayNote}</p>
         {wolfTotal > 0 && (
           <div
             data-testid="role-list-wolf-total"
             title={`${t.rolesWolfTotal}: ${wolfTotal}`}
             aria-label={`${t.rolesWolfTotal}: ${wolfTotal}`}
-            className="mb-2 inline-flex items-center gap-1.5 text-xs font-black text-red-300"
+            className="mb-2 inline-flex items-center gap-1.5 text-xs font-black text-danger"
           >
             <RoleEmblem roleId="werewolf" className="w-4 h-4 shrink-0" />
-            <span>{t.rolesWolfTotal}: <span className="font-mono text-gold-400">{wolfTotal}</span></span>
+            <span>{t.rolesWolfTotal}: <span className="font-mono text-accent">{wolfTotal}</span></span>
           </div>
         )}
         {FACTIONS.map((f) => {
@@ -92,11 +65,11 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onC
                     <li key={id} className="flex items-start gap-2 min-w-0" data-testid={`role-list-item-${id}`}>
                       <RoleEmblem roleId={id} className="w-5 h-5 shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-parchment-100">
+                        <div className="text-xs font-bold text-fg">
                           {r.name[lang] || r.name.en}
-                          {n > 1 && <span className="ml-1 font-mono text-gold-400">×{n}</span>}
+                          {n > 1 && <span className="ml-1 font-mono text-accent">×{n}</span>}
                         </div>
-                        <div className="text-[11px] leading-snug text-parchment-200 line-clamp-2" title={r.description[lang]}>
+                        <div className="text-[11px] leading-snug text-fg-muted line-clamp-2" title={r.description[lang]}>
                           {firstSentence(r.description[lang] || r.description.en)}
                         </div>
                       </div>
@@ -107,7 +80,6 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onC
             </section>
           );
         })}
-      </div>
-    </div>
+    </Sheet>
   );
 };

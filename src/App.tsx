@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { GmShell } from './components/menu/GmShell';
@@ -662,7 +663,10 @@ export default function App() {
     return 'night';
   });
   const [round, setRound] = useState<number>(1);
-  const [timerSeconds, setTimerSeconds] = useState<number>(20);
+  // Seconds left live outside React state: only the widgets that show them redraw each tick, not all of App.
+  const [countdown] = useState(() => createCountdown(20));
+  const setTimerSeconds = countdown.set;
+  const timeUp = useSyncExternalStore(countdown.subscribe, () => countdown.get() <= 0);
   const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(false);
   const [elderSealActive, setElderSealActive] = useState<boolean>(false);
   const [matchInstanceId, setMatchInstanceId] = useState<number>(1);
@@ -5481,7 +5485,7 @@ export default function App() {
   // Trigger step-by-step Auto-GM progression when timer reaches 0 (NEVER runs in server-authoritative Online mode!)
   useEffect(() => {
     if (gameMode === 'online') return;
-    if (shellState !== 'playing' || timerSeconds > 0 || !canAutoAdvanceOnZero) {
+    if (shellState !== 'playing' || !timeUp || !canAutoAdvanceOnZero) {
       return;
     }
     const stepGuardKey = `${matchInstanceId}-${round}-${phase}-${nightStepIndex}`;
@@ -5519,7 +5523,7 @@ export default function App() {
   }, [
     gameMode,
     shellState,
-    timerSeconds,
+    timeUp,
     canAutoAdvanceOnZero,
     matchInstanceId,
     round,
@@ -5541,9 +5545,6 @@ export default function App() {
   ]);
 
   // Persist active AI Practice match snapshot to sessionStorage so F5 reload can offer instant resume (BUG-09)
-  // timerSeconds ticks every second: read it through a ref so it never triggers a full-state JSON.stringify.
-  const snapshotTimerSecondsRef = useRef(timerSeconds);
-  snapshotTimerSecondsRef.current = timerSeconds;
   const lastSnapshotPhaseKeyRef = useRef('');
   useEffect(() => {
     if (
@@ -5566,7 +5567,7 @@ export default function App() {
         phase,
         round,
         nightStepIndex,
-        timerSeconds: snapshotTimerSecondsRef.current,
+        timerSeconds: countdown.get(),
         mayorId,
         wolfPupFrenzy,
         elderSealActive,
@@ -6701,10 +6702,22 @@ export default function App() {
     );
   }
 
+  // Theme phase for CSS: public information only (a blindfolded player always gets night).
+  const uiPhase =
+    shellState === 'gameover'
+      ? 'gameover'
+      : shellState === 'title' || isNightBlindfolded || phase === 'night' || phase === 'lobby'
+      ? 'night'
+      : phase === 'day_voting'
+      ? 'voting'
+      : phase === 'game_over'
+      ? 'gameover'
+      : 'day';
+
   return (
-    <div className="relative w-screen h-dvh overflow-hidden select-none bg-[#15100c] text-[#f6ebd8]">
+    <div data-phase={uiPhase} className="relative w-screen h-dvh overflow-hidden select-none bg-indigo-950 text-ivory">
       {/* 1. FULL-VIEWPORT INTERACTIVE AGROU LOW-POLY 3D VILLAGE SCENE */}
-      <React.Suspense fallback={<div className="fixed inset-0 bg-[#15100c]" />}>
+      <React.Suspense fallback={<div className="fixed inset-0 bg-indigo-950" />}>
       <WerewolfVillage3D
         key={graphicsQuality}
         graphicsQuality={graphicsQuality}
@@ -6799,7 +6812,7 @@ export default function App() {
           gameMode={gameMode}
           preferredRole={preferredRole}
           handleSwitchToActiveNightRole={handleSwitchToActiveNightRole}
-          timerSeconds={timerSeconds}
+          countdown={countdown}
           clearSkillCutscenes={clearSkillCutscenes}
           handleAdvanceNightStep={handleAdvanceNightStep}
           handleJumpToMyNightTurn={handleJumpToMyNightTurn}
@@ -6920,7 +6933,7 @@ export default function App() {
             lang={lang}
             phase={phase}
             round={round}
-            timerSeconds={timerSeconds}
+            countdown={countdown}
             gameMode={gameMode}
             roomId={roomId}
             aliveTotal={players.filter((p) => p.isAlive).length}
@@ -6953,7 +6966,7 @@ export default function App() {
                 players={players}
                 currentNightStep={currentNightStep}
                 isPlayerAwakeAtNight={isPlayerAwakeAtNight}
-                timerSeconds={timerSeconds}
+                countdown={countdown}
                 selectedTargetId={selectedTargetId}
                 secondWolfTargetId={secondWolfTargetId}
                 dyingWolfVictimIds={dyingWolfVictimIds}
@@ -7061,7 +7074,6 @@ export default function App() {
                   mayorId={mayorId}
                   hasVoted={hasVoted}
                   selectedTargetId={selectedTargetId}
-                  timerSeconds={timerSeconds}
                   canAdvancePhase={gameMode !== 'online'}
                   isOnlineMode={gameMode === 'online'}
                   dayReadyCount={dayReadyIds.length}
