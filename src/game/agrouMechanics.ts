@@ -604,7 +604,8 @@ export function electMayorForVillage(
 export function resolveNextMayorIfNeeded(
   players: Player[],
   currentMayorId: string | null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  isConnected?: (id: string) => boolean
 ): { nextMayorId: string | null; transferredFromName?: string; transferredToName?: string } {
   const alive = players.filter((p) => p.isAlive);
   if (alive.length === 0) return { nextMayorId: null };
@@ -616,7 +617,8 @@ export function resolveNextMayorIfNeeded(
   const deadMayor = currentMayorId ? players.find((p) => p.id === currentMayorId) : null;
   // Random successor, humans first so a bot never inherits while a real player is still alive.
   const humans = alive.filter((p) => !p.isBot);
-  const pool = humans.length > 0 ? humans : alive;
+  const online = isConnected ? humans.filter((p) => isConnected(p.id)) : [];
+  const pool = online.length > 0 ? online : humans.length > 0 ? humans : alive;
   const successor = pool[Math.floor(rng() * pool.length)];
   return {
     nextMayorId: successor.id,
@@ -772,7 +774,9 @@ export function appendNotebookTimelineEvent(
   state: AgrouNotebookState,
   event: Omit<NotebookTimelineEvent, 'id'>
 ): AgrouNotebookState {
-  const id = `nb_${state.timeline.length + 1}_${event.round}_${event.tone}`;
+  // Numbered after the last id, not the list length: the list is capped, so length repeats.
+  const seq = Number(state.timeline[state.timeline.length - 1]?.id.split('_')[1] ?? 0) + 1;
+  const id = `nb_${seq}_${event.round}_${event.tone}`;
   return {
     ...state,
     timeline: [...state.timeline.slice(-24), { ...event, id }],
