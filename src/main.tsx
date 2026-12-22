@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import { clearSessionData, crashText, isChunkLoadError } from './utils/crashRecovery.ts';
 
 // Code-split: /admin must not download the 3D game bundle (and the game does not carry the admin page).
 const isAdminRoute = /^\/admin\/?$/.test(window.location.pathname);
@@ -28,6 +29,13 @@ class RootErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      let lang: string | null = null;
+      try {
+        lang = localStorage.getItem('werewolf_lang');
+      } catch {
+        // storage blocked: default language
+      }
+      const text = crashText(lang);
       return (
         <div
           style={{
@@ -52,20 +60,21 @@ class RootErrorBoundary extends React.Component<
             }}
           >
             <h2 style={{ color: '#fbbf24', margin: '0 0 8px', fontSize: '18px' }}>
-              Khôi phục dữ liệu phiên chơi
+              {text.title}
             </h2>
             <p style={{ color: '#cbd5e1', fontSize: '13px', marginBottom: '16px' }}>
-              Phát hiện dữ liệu bộ nhớ đệm cũ không tương thích. Nhấn nút bên dưới để làm mới và vào ngay Làng Ma Sói 3D.
+              {text.body}
             </p>
             <button
               type="button"
               onClick={() => {
                 try {
-                  localStorage.removeItem('werewolf_user');
+                  if (!isChunkLoadError(this.state.errorMsg)) clearSessionData(localStorage, sessionStorage);
                 } catch {
                   // ignore
                 }
-                this.setState({ hasError: false, errorMsg: '' });
+                // Must be a real reload: React.lazy caches a rejected import, so re-rendering fails again.
+                window.location.reload();
               }}
               style={{
                 backgroundColor: '#f59e0b',
@@ -77,7 +86,7 @@ class RootErrorBoundary extends React.Component<
                 cursor: 'pointer',
               }}
             >
-              Vào Làng Ma Sói 3D Ngay
+              {text.button}
             </button>
           </div>
         </div>

@@ -45,7 +45,7 @@ import {
   rosterBalance,
   resolveNightActions,
   applyDayLynch,
-  checkWinCondition,
+  checkWinCondition, getDyingWolfVictimsForWitch,
 } from '../game/rules';
 import { sound, ROLE_CALLOUT_LINES } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
@@ -210,6 +210,12 @@ interface GMStoredGame {
   nightActions: NightActions;
   undoStack: GMUndoSnapshot[];
   gameResult: { isOver: boolean; winner: string | null; reason: string; mvp?: string } | null;
+  // Optional: games stored by an older build do not have them.
+  nightStep?: number;
+  wolfPupFrenzy?: boolean;
+  elderSealActive?: boolean;
+  lastNightSummary?: string[];
+  lastNightResult?: NightResult | null;
 }
 
 function loadStoredGMGame(code: string): GMStoredGame | null {
@@ -288,10 +294,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [isGameStarted, setIsGameStarted] = useState<boolean>(stored?.isGameStarted ?? false);
   const [roundNumber, setRoundNumber] = useState<number>(stored?.roundNumber ?? 1);
   const [currentPhase, setCurrentPhase] = useState<'night' | 'day'>(stored?.currentPhase ?? 'night');
-  const [nightStep, setNightStep] = useState<number>(0);
+  const [nightStep, setNightStep] = useState<number>(stored?.nightStep ?? 0);
   const [players, setPlayers] = useState<Player[]>(stored?.players ?? []);
-  const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(false);
-  const [elderSealActive, setElderSealActive] = useState<boolean>(false);
+  const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(stored?.wolfPupFrenzy ?? false);
+  const [elderSealActive, setElderSealActive] = useState<boolean>(stored?.elderSealActive ?? false);
   const defaultCalloutHint =
     lang === 'vi'
       ? 'Bấm các nút Âm Hiệu bên dưới để phát tiếng Sói Hú, Phù Thủy Ma Mị hoặc Thợ Săn "Tao có súng đó nha!"'
@@ -517,8 +523,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [selectedLynchTargetId, setSelectedLynchTargetId] = useState<string>('');
 
-  const [lastNightSummary, setLastNightSummary] = useState<string[]>([]);
-  const [lastNightResult, setLastNightResult] = useState<NightResult | null>(null);
+  const [lastNightSummary, setLastNightSummary] = useState<string[]>(stored?.lastNightSummary ?? []);
+  const [lastNightResult, setLastNightResult] = useState<NightResult | null>(stored?.lastNightResult ?? null);
   const [showSecretGMLog, setShowSecretGMLog] = useState<boolean>(false);
   useEffect(() => {
     const key = GM_GAME_KEY(roomId.trim().toUpperCase());
@@ -526,7 +532,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (isGameStarted) {
         sessionStorage.setItem(
           key,
-          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult })
+          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult })
         );
       } else {
         sessionStorage.removeItem(key);
@@ -534,7 +540,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult]);
+  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -585,7 +591,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       addMatchHistory({
         id: 'match_' + Date.now(),
         roomId,
-        date: new Date().toLocaleString(),
+        date: new Date().toISOString(),
         winner: (gameResult.winner as 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw') || 'villagers',
         rounds: roundNumber,
         playersCount: players.length,
@@ -688,10 +694,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   };
 
-  const handleRegenerateRoles = () => {
+  const handleRegenerateRoles = (pool: RoleId[] | undefined = rolePool) => {
     sound.playCardFlip();
     setSetupWarning('');
-    const newRoles = generateBalancedRoster(seats.length, undefined, Math.random, rolePool);
+    const newRoles = generateBalancedRoster(seats.length, undefined, Math.random, pool);
     setSeats((prev) =>
       prev.map((s, idx) => ({
         ...s,
@@ -1451,7 +1457,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </h3>
             </div>
 
-            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={setRolePool} lang={lang} playerCount={seats.length} />)}
+            {deckMode === 'virtual_deck' && (<RolePoolPicker value={rolePool} onChange={(pool) => { setRolePool(pool); handleRegenerateRoles(pool); }} lang={lang} playerCount={seats.length} />)}
             {/* Quick Presets + Custom Player Count Selector (4..20 players) */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-wood-950 border border-wood-border rounded-xl p-1">
@@ -1532,7 +1538,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               {deckMode === 'virtual_deck' ? (
                 <button
                   type="button"
-                  onClick={handleRegenerateRoles}
+                  onClick={() => handleRegenerateRoles()}
                   className="px-3 py-1.5 rounded-xl bg-wood-800 hover:bg-wood-700 text-xs font-semibold text-amber-300 border border-wood-border flex items-center gap-1.5 cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
@@ -2022,8 +2028,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                     );
                     const healUsed = !maskFake && (isFake || !witchObj || Boolean(witchObj.hasUsedHeal || witchObj.hasUsedPower));
                     const poisonUsed = !maskFake && (isFake || !witchObj || Boolean(witchObj.hasUsedPoison || witchObj.hasUsedPower));
-                    const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId);
-                    const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId);
+                    // Same rule as Online: only someone who would really die can be healed (not shielded, not an Elder with a life left).
+                    const dying = getDyingWolfVictimsForWitch(players, nightActions, wolfPupFrenzy);
+                    const primaryVictim = players.find((p) => p.id === nightActions.wolfTargetId && dying.includes(p.id));
+                    const secondaryVictim = players.find((p) => p.id === nightActions.secondWolfTargetId && dying.includes(p.id));
                     const handleToggleHeal = (victimId: string | null | undefined) => {
                       if (isFake) {
                         if (hideRolesForPrivacy) setDecoyKey((k) => (k === 'heal' ? '' : 'heal'));
@@ -2045,8 +2053,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <button
-                            disabled={healUsed || (!maskFake && !nightActions.wolfTargetId)}
-                            onClick={() => handleToggleHeal(nightActions.wolfTargetId)}
+                            disabled={healUsed || !primaryVictim}
+                            onClick={() => handleToggleHeal(primaryVictim?.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                               (maskFake ? decoyKey === 'heal' : nightActions.witchHealTargetId === nightActions.wolfTargetId &&
                               nightActions.wolfTargetId)

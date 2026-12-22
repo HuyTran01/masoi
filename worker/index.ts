@@ -24,6 +24,7 @@ import {
   type RealtimeCoreHandle,
   type RealtimeCoreOptions,
 } from '../src/server/realtimeCore.ts';
+import { guestCookies } from '../src/server/guestKey.ts';
 import {
   DoHubDirectoryStore,
   DoRoomSnapshotStore,
@@ -62,6 +63,14 @@ export interface Env {
 
 const MAX_API_BODY_BYTES = 100_000;
 const ROOM_CODE_META_KEY = 'meta:room_code';
+/** A bad % escape from a client must end in a 400 (empty code), not an uncaught URIError. */
+const safeDecode = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return '';
+  }
+};
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
 const AUTH_RATE_RE = /^\/api\/(?:accounts\/(?:register|login|update|google)|admin\/(?:login|recover|password))$/;
 const textDecoder = new TextDecoder();
@@ -312,6 +321,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     if (!this.useHibernation) this.ensureIntervals();
     const url = new URL(request.url);
     const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const cookie = request.headers.get('Cookie') ?? undefined;
 
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
@@ -325,13 +335,16 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
       if (this.useHibernation) {
         this.ctx.acceptWebSocket(server);
         try {
-          server.serializeAttachment({ clientIp } satisfies PersistedSocketAttachment);
+          server.serializeAttachment({ clientIp, connectedAt: Date.now(), cookie: guestCookies(cookie) } satisfies PersistedSocketAttachment);
         } catch {
           // ignore
         }
         const coreSocket = this.makeHibernatedCoreSocket(server);
-        const handlers = this.core.onConnection(coreSocket, clientIp);
+        const handlers = this.core.onConnection(coreSocket, clientIp, cookie);
         this.wsMap.set(server, { coreSocket, handlers });
+        // A socket that never sends anything triggers no other sync, and its join deadline needs the alarm.
+        this.alarmDirty = false;
+        await this.syncAlarm(false);
         return new Response(null, { status: 101, webSocket: client });
       }
 
@@ -368,7 +381,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
         },
       };
 
-      const handlers = this.core.onConnection(coreSocket, clientIp);
+      const handlers = this.core.onConnection(coreSocket, clientIp, cookie);
       onCloseHandler = () => {
         void handlers.onClose();
       };
@@ -643,7 +656,7 @@ export class GameRoom extends RealtimeDurableObject {
     const url = new URL(request.url);
     const rawCode =
       url.searchParams.get('room') ?? ROOM_API_RE.exec(url.pathname.replace(/\/+$/, ''))?.[1] ?? '';
-    const code = normalizeRoomCode(decodeURIComponent(rawCode));
+    const code = normalizeRoomCode(safeDecode(rawCode));
     if (code.length >= 3) {
       if (!this.pinnedRoomCode) {
         this.pinnedRoomCode = code; // in-memory only, see housekeeping()
@@ -714,7 +727,7 @@ export default {
           ? url.searchParams.get('room')
           : ROOM_API_RE.exec(pathname)?.[1];
         if (rawCode !== undefined && rawCode !== null) {
-          const code = normalizeRoomCode(decodeURIComponent(rawCode));
+          const code = normalizeRoomCode(safeDecode(rawCode));
           if (code.length < 3) {
             return Response.json(
               { ok: false, error: 'Mã phòng không hợp lệ (tối thiểu 3 ký tự).' },

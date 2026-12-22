@@ -54,6 +54,15 @@ export function trapFocusTab(
   }
 }
 
+type TrapRef = RefObject<HTMLElement | null>;
+const openTraps: TrapRef[] = [];
+
+/** Stacked dialogs: the trap holding focus owns Tab, otherwise the most recently opened one. */
+export function activeTrap(traps: TrapRef[], active: HTMLElement | null): TrapRef | undefined {
+  // ponytail: "newest wins" assumes a later dialog renders on top; move to <dialog>.showModal() if that stops holding.
+  return [...traps].reverse().find((t) => t.current?.contains(active)) ?? traps[traps.length - 1];
+}
+
 /**
  * Traps Tab/Shift+Tab focus inside a modal container while open,
  * and restores focus to the triggering element when closed.
@@ -81,9 +90,10 @@ export function useFocusTrap(
       }
     });
 
+    openTraps.push(containerRef);
     const onKeyDown = (e: KeyboardEvent) => {
       const container = containerRef.current;
-      if (!container) return;
+      if (!container || activeTrap(openTraps, document.activeElement as HTMLElement | null) !== containerRef) return;
       trapFocusTab(e, container, document.activeElement as HTMLElement | null);
     };
 
@@ -91,6 +101,7 @@ export function useFocusTrap(
     return () => {
       window.cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', onKeyDown, true);
+      openTraps.splice(openTraps.lastIndexOf(containerRef), 1);
       const prev = previousActiveRef.current;
       previousActiveRef.current = null;
       restorePreviousFocus(prev);

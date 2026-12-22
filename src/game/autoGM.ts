@@ -748,7 +748,13 @@ export interface BotChatVoteSignals {
   alliesByVoter: Record<string, string[]>;
   suspectsSilentVoters: string[];
   silentPlayerIds: string[];
+  /** Players named by someone who claimed out loud to be the Seer (true or not). */
+  seerClaimSuspects?: string[];
 }
+
+/** A first-person Seer claim, matched on text with Vietnamese tones removed. */
+const SEER_CLAIM = /\b(toi|minh|tui|em|anh|chi)\s+(chinh\s+)?la\s+tien tri\b|\b(i am|i['’]?m)\s+(the\s+|a\s+)?seer\b/;
+const plainText = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 /** Whole-word name match so short names ("An") do not hit inside other names ("Thanh"). */
 export function mentionsPlayer(text: string, name: string): boolean {
@@ -806,7 +812,7 @@ export function extractChatVoteSignals(
     }
 
     const named = alivePlayers.filter(
-      (t) => t.id !== msg.senderId && t.name && mentionsPlayer(text, t.name)
+      (t) => t.id !== msg.senderId && t.name && mentionsPlayer(text, t.name.replace(/\s*\(bot\)\s*$/i, ''))
     );
     // Ambiguous: defends and accuses in one sentence about several players -> can't tell who is who.
     if (isDefend && isAccuse && named.length >= 2) continue;
@@ -838,7 +844,14 @@ export function extractChatVoteSignals(
     return out;
   };
 
+  // The claim counts for the rest of the match; only accusations are scoped to today.
+  const claimers = messages.filter((m) => m && !m.isSystem && !m.isGhost && !m.isWolf && SEER_CLAIM.test(plainText(m.text || '')));
+  const seerClaimSuspects = claimers.flatMap((m) =>
+    alivePlayers.some((p) => p.id === m.senderId) ? Array.from(suspectsByVoter[m.senderId!] ?? []) : []
+  );
+
   return {
+    seerClaimSuspects,
     suspectsByVoter: toRecordArray(suspectsByVoter),
     alliesByVoter: toRecordArray(alliesByVoter),
     suspectsSilentVoters: Array.from(suspectsSilent),
@@ -876,9 +889,7 @@ export function computeSmartBotDayVotes(
   const knownSet = new Set(knownWolfIds);
   const silentSet = new Set(chatSignals?.silentPlayerIds || []);
   const silentVotersSet = new Set(chatSignals?.suspectsSilentVoters || []);
-  const seerPublicSuspects = new Set(
-    alive.filter((p) => p.roleId === 'seer').flatMap((p) => chatSignals?.suspectsByVoter[p.id] || [])
-  );
+  const claimSuspects = new Set(chatSignals?.seerClaimSuspects || []);
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter(
@@ -933,11 +944,8 @@ export function computeSmartBotDayVotes(
       const pick = traitorPool[Math.floor(Math.random() * traitorPool.length)];
       return { voterId: bot.id, targetId: pick.id };
     } else {
-      // 1. Confirmed known wolf takes top priority for Seer & villagers
-      // Private seer results are usable only by the seer, or once the seer accused that player publicly.
-      const knownWolvesAlive = preferredPool.filter(
-        (p) => knownSet.has(p.id) && (bot.roleId === 'seer' || seerPublicSuspects.has(p.id))
-      );
+      // 1. The Seer acts on its own results; everyone else only on what was claimed out loud.
+      const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : claimSuspects.has(p.id)));
       if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || Math.random() < 0.72)) {
         return { voterId: bot.id, targetId: knownWolvesAlive[0].id };
       }
@@ -1880,7 +1888,7 @@ export function buildDuskGMAnnouncement(params: {
     vi: `🌙 Đi Ngủ (Đêm ${nextRound})`,
     en: `🌙 Village Sleeps (Night ${nextRound})`,
   });
-  if (isTie || !lynchedVictim) {
+  if (isTie) {
     headline = tr(lang, {
       vi: 'Hòa phiếu — Không ai bị treo cổ hôm nay!',
       en: 'Tied Vote — Nobody was executed today!',
@@ -1896,6 +1904,23 @@ export function buildDuskGMAnnouncement(params: {
     chatMessageText = tr(lang, {
       vi: `⚖️ [Hoàng Hôn Ngày ${round}] Biểu quyết hòa phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`,
       en: `⚖️ [Day ${round} Dusk] Vote tied! Nobody was executed today. Preparing for Night ${nextRound}.`,
+    });
+  } else if (!lynchedVictim) {
+    headline = tr(lang, {
+      vi: 'Không đủ phiếu — Không ai bị treo cổ hôm nay!',
+      en: 'No verdict — Nobody was executed today!',
+    });
+    gmQuote = tr(lang, {
+      vi: `“Hết giờ bỏ phiếu! Cả làng chưa thống nhất được kẻ nào đáng tội nên hôm nay KHÔNG có ai bị treo cổ. Trời đã tối, bước vào Đêm thứ ${nextRound}!”`,
+      en: `“Voting is closed! The village could not agree on anyone, so nobody is sent to the gallows today. Dusk falls — everyone close your eyes for Night ${nextRound}!”`,
+    });
+    spokenNarration = tr(lang, {
+      vi: `Hết giờ bỏ phiếu! Hôm nay không có ai bị treo cổ. Trời đã tối, mời cả làng nhắm mắt đi ngủ, bước vào đêm thứ ${nextRound}.`,
+      en: `Voting is closed! Nobody is executed today. Close your eyes as Night ${nextRound} begins.`,
+    });
+    chatMessageText = tr(lang, {
+      vi: `⚖️ [Hoàng Hôn Ngày ${round}] Không đủ phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`,
+      en: `⚖️ [Day ${round} Dusk] No verdict! Nobody was executed today. Preparing for Night ${nextRound}.`,
     });
   } else {
     const seat = getSeatNumber(beforePlayers, lynchedVictim.id);

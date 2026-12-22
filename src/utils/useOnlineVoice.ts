@@ -40,6 +40,22 @@ export const MIC_CONSTRAINTS: MediaStreamConstraints = {
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
 };
 
+const METER_INTERVAL_MS = 100;
+
+/** Speaking light only. 10 Hz on purpose: each level change re-renders the whole App (the hook's owner). */
+export function startMicMeter(analyser: AnalyserNode, onLevel: (level: number) => void): () => void {
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  const tick = () => {
+    analyser.getByteFrequencyData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i];
+    onLevel(Math.min(100, Math.max(18, Math.round((sum / data.length / 128) * 100))));
+  };
+  tick();
+  const id = window.setInterval(tick, METER_INTERVAL_MS);
+  return () => window.clearInterval(id);
+}
+
 export function useOnlineVoice({
   enabled,
   onlineRoomCode,
@@ -65,7 +81,7 @@ export function useOnlineVoice({
   const voiceMeshRef = useRef<RoomVoiceMesh | SfuVoice | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const stopMeterRef = useRef<(() => void) | null>(null);
   const isOnlineWsVoice = Boolean(
     enabled &&
       onlineRoomCode &&
@@ -150,10 +166,8 @@ export function useOnlineVoice({
   const holdTimerRef = useRef<number | null>(null);
 
   const stopMeter = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+    stopMeterRef.current?.();
+    stopMeterRef.current = null;
   }, []);
 
   const releaseMic = useCallback(() => {
@@ -175,17 +189,7 @@ export function useOnlineVoice({
     const analyser = analyserRef.current;
     if (!analyser) return;
     stopMeter();
-    const dataArray = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      if (analyserRef.current !== analyser) return;
-      analyser.getByteFrequencyData(dataArray);
-      let sum = 0;
-      for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-      const avg = sum / dataArray.length;
-      setMicLevel(Math.min(100, Math.max(18, Math.round((avg / 128) * 100))));
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    tick();
+    stopMeterRef.current = startMicMeter(analyser, setMicLevel);
   }, [stopMeter]);
 
   useEffect(() => releaseMic, [releaseMic]);
@@ -260,8 +264,7 @@ export function useOnlineVoice({
       }
       if (isCancelled) {
         stream?.getTracks().forEach((tr) => tr.stop());
-        setIsMicConnecting(false);
-        return;
+        return; // cleanup already reset the spinner; a newer attempt may own it now
       }
       if (!stream) {
         setMicLevel(0);
