@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import {
-  BRASS, BUILDS, DEAD_FACE, FACES, HEAD_PROFILE, HOE, INK, JADE, PAPER, SKINS, SON,
+  BRASS, BUILDS, DEAD_FACE, FACES, HEADS, HOE, INK, JADE, PAPER, SKINS, SON,
   lacquer, mixHex, puppetCosmetics, puppetLook, type Profile, type PuppetCosmetics,
 } from './village3d/puppet/puppetSpec';
 
@@ -38,6 +38,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
   const look = puppetLook(seat);
   const { hat, cloakColor } = puppetCosmetics(seat, avatar);
   const build = BUILDS[look.build];
+  const headPath = silhouette(HEADS[look.head], 0);
   const c = (hex: string) => (alive ? hex : ghostInk(hex));
   const ink = c(INK);
   const cloak = c(lacquer(cloakColor));
@@ -66,7 +67,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
     >
       <rect x={x} y={y} width={w} height={w} rx="20" fill={c(PAPER)} />
       {/* block-print offset */}
-      {!small && <path d={silhouette(HEAD_PROFILE, 0)} fill={cloak} opacity="0.2" transform="translate(3 -2)" />}
+      {!small && <path d={headPath} fill={cloak} opacity="0.2" transform="translate(3 -2)" />}
 
       {look.hair === 3 && hat === 'none' && shape('M-27 -8Q-30 -32 0 -34Q30 -32 27 -8L29 20Q22 26 17 20L-4 34L-17 20Q-22 26 -29 20Z', ink)}
 
@@ -75,17 +76,19 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
       <path d={`M-9 ${neckY - 60}Q0 ${neckY - 46} 9 ${neckY - 60}M0 ${neckY - 50}V${neckY}`} fill="none" stroke={ink} strokeWidth="2.2" />
       <circle cx="0" cy={neckY - 40} r="2.6" fill={c(BRASS)} stroke={ink} strokeWidth="1" />
 
-      {shape(silhouette(HEAD_PROFILE, 0), skin)}
+      {/* carved line: heavy on the shadow side, thin on the lit side */}
+      <path d={headPath} fill={ink} transform="translate(2.4 1.8)" />
+      {shape(headPath, skin)}
 
       {/* face: the same paths the 3D atlas paints, pixel space -> centimetres */}
-      <g transform="translate(0 -5) scale(0.31 0.375) translate(0 -128)" strokeLinecap="round" strokeLinejoin="round">
+      <g transform="translate(0 -4) scale(0.36 0.43) translate(0 -128)" strokeLinecap="round" strokeLinejoin="round">
         {face.map((m, i) => (
           <path
             key={i}
             d={m.d}
             fill={m.fill ? c(m.fill) : 'none'}
             stroke={m.stroke ? c(m.stroke) : 'none'}
-            strokeWidth={m.width && m.width * (small ? 1.6 : 1)}
+            strokeWidth={m.width && m.width * (small ? 1.7 : 1.15)}
             opacity={m.alpha}
           />
         ))}
@@ -115,45 +118,47 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
 
       {hat === 'witch' && (
         <>
-          {shape('M-23 -21Q-14 -48 -2 -58Q6 -68 22 -62Q10 -58 12 -48Q18 -34 23 -21Z', c('#4A2D6E'))}
-          {shape('M-21 -27Q0 -22 21 -27L23 -20Q0 -15 -23 -20Z', c(BRASS))}
-          {shape('M-45 -20Q-24 -26 -8 -21Q14 -15 45 -23Q40 -13 4 -12Q-36 -12 -45 -20Z', c('#4A2D6E'))}
+          {shape('M-26 6L-33 34L-25 36L-19 8ZM26 6L33 34L25 36L19 8Z', c(SON))}
+          {shape('M-24 -19L-18 -58Q0 -64 18 -58L24 -19Q0 -28 -24 -19Z', c('#3A2352'))}
+          {shape('M-24 -20Q0 -30 24 -20L23 -27Q0 -36 -23 -27Z', c(BRASS))}
+          {shape('M0 -52L7 -43L0 -34L-7 -43Z', c(BRASS))}
         </>
       )}
       {hat === 'knight' && (
         <>
           {shape('M-24 -19Q-20 -40 0 -42Q20 -40 24 -19Z', c(SON))}
-          {shape('M-33 -15Q0 -30 33 -15Q0 -20 -33 -15Z', c(HOE))}
-          {shape('M-5 -47a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z', c(BRASS))}
-          <path d="M-20 -26Q0 -33 20 -26" fill="none" stroke={c(HOE)} strokeWidth="3" />
+          {shape('M-35 -15Q0 -30 35 -15Q0 -20 -35 -15Z', c(HOE))}
+          {shape('M-6 -47a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z', c(BRASS))}
         </>
       )}
       {hat === 'straw' && (
         <>
-          {shape('M-46 -14L0 -43L46 -14Q0 -24 -46 -14Z', c('#E2C47A'))}
-          <path d="M-35 -18Q0 -27 35 -18M-24 -26Q0 -32 24 -26M-13 -33Q0 -36 13 -33" fill="none" stroke={ink} strokeWidth="1.3" />
+          {shape('M-48 -14L0 -46L48 -14Q0 -25 -48 -14Z', c('#E2C47A'))}
+          <path d="M-36 -19Q0 -29 36 -19M-24 -27Q0 -34 24 -27M-13 -35Q0 -39 13 -35" fill="none" stroke={ink} strokeWidth="1.5" />
         </>
       )}
       {hat === 'antlers' && (
         <>
-          <path
-            d="M-13 -27Q-22 -38 -30 -55M-21 -40L-35 -42M-27 -49L-20 -57M13 -27Q22 -38 30 -55M21 -40L35 -42M27 -49L20 -57"
-            fill="none" stroke={c('#3A2A22')} strokeWidth="6" strokeLinecap="round"
-          />
-          {shape('M-23 -20Q0 -36 23 -20L22 -14Q0 -28 -22 -14Z', c('#3A2A22'))}
+          {shape('M-19 -27Q-44 -25 -48 -55Q-36 -38 -20 -37ZM19 -27Q44 -25 48 -55Q36 -38 20 -37Z', c('#2A211C'))}
+          {shape('M-25 -14Q0 -28 25 -14L23 -27Q0 -40 -23 -27Z', c(SON))}
+          {shape('M0 -36L5 -29L0 -22L-5 -29Z', c(BRASS))}
         </>
       )}
       {hat === 'pirate' && (
         <>
-          {shape('M-44 -18Q-34 -30 -24 -30Q-14 -52 0 -50Q14 -52 24 -30Q34 -30 44 -18Q20 -23 0 -15Q-20 -23 -44 -18Z', c('#26221F'))}
-          <path d="M-42 -19Q-20 -25 0 -17Q20 -25 42 -19" fill="none" stroke={c(HOE)} strokeWidth="3" />
-          <circle cx="0" cy="-34" r="5" fill={c(HOE)} stroke={ink} strokeWidth="1.5" />
+          {shape('M-27 -18L-29 -34Q0 -46 29 -34L27 -18Q0 -28 -27 -18Z', c('#23304F'))}
+          {shape('M-12 -31V-48Q0 -53 12 -48V-31Z', c('#23304F'))}
+          {shape('M-27 -18Q0 -28 27 -18L28 -25Q0 -35 -28 -25Z', c(BRASS))}
+          {shape('M0 -47L6 -40L0 -33L-6 -40Z', c(BRASS))}
+          {shape('M20 -39Q40 -38 43 -18L34 -20Q31 -31 18 -33Z', c(SON))}
         </>
       )}
       {hat === 'crown' && (
         <>
-          {shape('M-23 -18L-27 -42L-15 -31L-9 -47L0 -33L9 -47L15 -31L27 -42L23 -18Q0 -27 -23 -18Z', c(BRASS))}
-          <circle cx="0" cy="-27" r="3.4" fill={c(SON)} stroke={ink} strokeWidth="1.2" />
+          {shape('M-48 -36Q-38 -46 -24 -34Q-34 -26 -48 -36ZM48 -36Q38 -46 24 -34Q34 -26 48 -36Z', c(BRASS))}
+          {shape('M-24 -19Q-24 -47 0 -50Q24 -47 24 -19Z', c('#7E1F18'))}
+          {shape('M-25 -18Q0 -29 25 -18L25 -28Q0 -39 -25 -28Z', c(BRASS))}
+          {shape('M0 -48L7 -39L0 -30L-7 -39Z', c(BRASS))}
         </>
       )}
 

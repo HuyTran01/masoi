@@ -21,10 +21,34 @@ export const HEAD_PROFILE: Profile = [
   [0.246, 0.13], [0.228, 0.2], [0.19, 0.258], [0.135, 0.296], [0.07, 0.315], [0, 0.32],
 ];
 
+/**
+ * Five head shapes (round, long, square, pointed chin, jowly). Only the part below the hat line
+ * changes, so every hat still fits; the point count stays, so the face texture still lines up.
+ */
+export const HEADS: readonly Profile[] = (
+  [
+    (r, y) => [r * 1.09, y],
+    (r, y) => [r * 0.85, y < 0 ? y * 1.2 : y],
+    (r, y) => (y < -0.24 ? [r * 1.55, y * 0.92] : y < 0 ? [Math.max(r, 0.247), y * 0.92] : [r, y]),
+    (r, y) => [r * (1 + Math.min(0, y) * 1.5), y < 0 ? y * 1.14 : y],
+    (r, y) => [y > -0.22 && y < -0.02 ? r * 1.32 : y >= 0 ? r * 0.86 : r, y],
+  ] as Array<(r: number, y: number) => [number, number]>
+).map((shape) => HEAD_PROFILE.map(([r, y]) => (y < 0.13 ? shape(r, y) : ([r, y] as const))));
+
+/** Head radius at a height, for placing noses and cheeks on the surface. */
+export function radiusAt(profile: Profile, y: number) {
+  const i = Math.max(1, profile.findIndex(([, py]) => py >= y));
+  const [r0, y0] = profile[i - 1];
+  const [r1, y1] = profile[i];
+  return r0 + (r1 - r0) * ((y - y0) / Math.max(0.001, y1 - y0));
+}
+
 export interface PuppetBuild {
   torso: Profile;
   /** Shoulder pivot distance from the centre line. */
   armX: number;
+  /** Shoulder height above the torso origin: the ball joint sinks into the trunk there. */
+  shoulderY: number;
   /** Head centre above the torso origin. */
   headY: number;
 }
@@ -33,27 +57,32 @@ export interface PuppetBuild {
 export const BUILDS: readonly PuppetBuild[] = [
   {
     torso: [[0, -0.06], [0.235, -0.06], [0.245, 0], [0.215, 0.12], [0.2, 0.24], [0.225, 0.36], [0.25, 0.45], [0.225, 0.52], [0.13, 0.57], [0.085, 0.6], [0.085, 0.64]],
-    armX: 0.29,
+    armX: 0.28,
+    shoulderY: 0.47,
     headY: 0.86,
   },
   {
     torso: [[0, -0.06], [0.25, -0.06], [0.29, 0.02], [0.32, 0.12], [0.33, 0.22], [0.32, 0.32], [0.285, 0.42], [0.235, 0.5], [0.14, 0.55], [0.09, 0.58], [0.09, 0.62]],
-    armX: 0.34,
+    armX: 0.3,
+    shoulderY: 0.44,
     headY: 0.78,
   },
   {
     torso: [[0, -0.06], [0.21, -0.06], [0.205, 0], [0.19, 0.1], [0.205, 0.22], [0.25, 0.33], [0.3, 0.42], [0.315, 0.48], [0.24, 0.54], [0.1, 0.59], [0.09, 0.64]],
-    armX: 0.36,
+    armX: 0.34,
+    shoulderY: 0.47,
     headY: 0.82,
   },
   {
     torso: [[0, -0.1], [0.35, -0.1], [0.34, -0.03], [0.285, 0.08], [0.225, 0.18], [0.18, 0.27], [0.2, 0.37], [0.225, 0.45], [0.195, 0.52], [0.1, 0.58], [0.08, 0.64]],
-    armX: 0.27,
+    armX: 0.26,
+    shoulderY: 0.46,
     headY: 0.85,
   },
   {
     torso: [[0, -0.06], [0.29, -0.06], [0.3, 0.02], [0.29, 0.1], [0.275, 0.19], [0.28, 0.28], [0.29, 0.36], [0.255, 0.43], [0.17, 0.47], [0.1, 0.5], [0.1, 0.54]],
-    armX: 0.32,
+    armX: 0.31,
+    shoulderY: 0.4,
     headY: 0.72,
   },
 ];
@@ -66,11 +95,12 @@ export interface PuppetLook {
   hair: number;
   face: number;
   skin: number;
+  head: number;
 }
 
 export function puppetLook(seat: number): PuppetLook {
   const s = Math.max(0, Math.floor(seat) || 0);
-  return { build: s % 5, hair: Math.floor(s / 5) % 4, face: (s * 3 + Math.floor(s / 10)) % 10, skin: s % 4 };
+  return { build: s % 5, hair: ((s % 5) + Math.floor(s / 5)) % 4, face: (s * 3 + Math.floor(s / 10)) % 10, skin: s % 4, head: (s * 2 + Math.floor(s / 5)) % 5 };
 }
 
 export interface PuppetCosmetics {
@@ -167,7 +197,8 @@ export const FACES: readonly (readonly FaceMark[])[] = [
     line(both((s) => `M${s * 13} 112L${s * 49} 110`), 5),
     nose,
     line('M0 167Q14 172 24 165', 5),
-    line('M-20 176Q-30 196 -27 214M0 180Q-3 204 1 222M20 176Q30 196 27 214M-20 159Q-30 160 -34 172M20 159Q34 160 38 170', 5),
+    ink('M-4 163Q-22 154 -40 172Q-24 170 -6 172ZM4 163Q22 154 40 172Q24 170 6 172Z'),
+    ink('M-13 180Q0 186 13 180Q10 208 0 224Q-10 208 -13 180Z'),
   ],
   // 6 He gia: one eye open, one shut, uneven brows, crooked mouth
   [

@@ -95,17 +95,17 @@ export function createFaceAtlas(level: PuppetLevel) {
   });
 }
 
-/** G = roughness factor, B = metalness factor (read by roughnessMap and metalnessMap). */
+/** R = clearcoat, G = roughness, B = metalness, per atlas cell. */
 export function createResponseMap() {
   return canvasTexture(64, 64, (ctx) => {
     const fill = (cell: number, color: string) => {
       ctx.fillStyle = color;
       ctx.fillRect((cell % 4) * 16, Math.floor(cell / 4) * 16, 16, 16);
     };
-    ctx.fillStyle = 'rgb(0, 255, 0)';
+    ctx.fillStyle = 'rgb(0, 190, 0)'; // faces and bare wood: matte, no lacquer
     ctx.fillRect(0, 0, 64, 64);
-    fill(CELL_PAINT, 'rgb(0, 195, 0)');
-    fill(CELL_BRASS, 'rgb(0, 140, 255)');
+    fill(CELL_PAINT, 'rgb(255, 118, 0)');
+    fill(CELL_BRASS, 'rgb(60, 70, 255)');
   }, false);
 }
 
