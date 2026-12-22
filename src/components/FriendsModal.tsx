@@ -1,16 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useFocusTrap } from '../hooks/useFocusTrap';
-import {
-  Check,
-  LogIn,
-  RefreshCw,
-  Search,
-  Send,
-  UserMinus,
-  UserPlus,
-  Users,
-  X,
-} from 'lucide-react';
+import { LogIn, RefreshCw, Send, UserMinus, UserPlus } from 'lucide-react';
 import type { Language } from '../types/game';
 import type {
   FriendRequestRecord,
@@ -19,6 +8,11 @@ import type {
   SocialSearchResult,
 } from '../server/socialStore';
 import { sound } from '../utils/sound';
+import { MENU_TEXT } from '../utils/i18nMenu';
+import { PlayerPortrait } from './PlayerPortrait';
+import { Tabs } from './menu/Tabs';
+import { Button, IconButton } from './ui/Button';
+import { Sheet } from './ui/Sheet';
 
 interface FriendsModalProps {
   isOpen: boolean;
@@ -41,59 +35,31 @@ interface FriendsModalProps {
 
 type FriendsTab = 'friends' | 'requests' | 'search';
 
-function formatRelativeOffline(lastSeenAt: number, lang: Language): string {
-  if (!lastSeenAt) return lang === 'vi' ? 'Ngoại tuyến' : 'Offline';
-  const diffSec = Math.max(0, Math.floor((Date.now() - lastSeenAt) / 1000));
-  if (diffSec < 60) return lang === 'vi' ? 'Vừa ngoại tuyến' : 'Just went offline';
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return lang === 'vi' ? `Ngoại tuyến ${mins} phút trước` : `Offline ${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return lang === 'vi' ? `Ngoại tuyến ${hrs} giờ trước` : `Offline ${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return lang === 'vi' ? `Ngoại tuyến ${days} ngày trước` : `Offline ${days}d ago`;
+type Text = (typeof MENU_TEXT)['vi'];
+
+/** Stable portrait seat for someone who is not at a table. */
+const seatOf = (id: string) => Array.from(id).reduce((n, c) => (n + c.charCodeAt(0)) % 20, 0);
+
+function statusText(status: FriendWithPresence['status'], roomCode: string | undefined, lastSeenAt: number, m: Text) {
+  const room = roomCode ? ` · ${roomCode}` : '';
+  if (status === 'in_match') return m.inMatch + room;
+  if (status === 'in_lobby') return m.inLobby + room;
+  if (status === 'online') return m.onlineNow;
+  if (!lastSeenAt) return m.offline;
+  const mins = Math.max(0, Math.floor((Date.now() - lastSeenAt) / 60_000));
+  return m.offlineFor(mins);
 }
 
-function renderStatusBadge(
-  status: 'online' | 'in_lobby' | 'in_match' | 'offline',
-  roomCode: string | undefined,
-  lastSeenAt: number,
-  lang: Language
-) {
-  if (status === 'in_match') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
-        <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-        <span>
-          {lang === 'vi' ? 'Đang trong ván' : 'In match'}
-          {roomCode ? ` · ${roomCode}` : ''}
-        </span>
-      </span>
-    );
-  }
-  if (status === 'in_lobby') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-300">
-        <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
-        <span>
-          {lang === 'vi' ? 'Đang chờ phòng' : 'In lobby'}
-          {roomCode ? ` · ${roomCode}` : ''}
-        </span>
-      </span>
-    );
-  }
-  if (status === 'online') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
-        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-        <span>{lang === 'vi' ? 'Đang online' : 'Online'}</span>
-      </span>
-    );
-  }
+function PersonRow({ id, name, detail, live, testId, children }: { id: string; name: string; detail: string; live?: boolean; testId?: string; children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-parchment-200">
-      <span className="w-2 h-2 rounded-full bg-parchment-muted shrink-0" />
-      <span>{formatRelativeOffline(lastSeenAt, lang)}</span>
-    </span>
+    <li data-testid={testId} className="flex flex-wrap items-center justify-end gap-2 min-h-[56px] py-1.5">
+      <PlayerPortrait seat={seatOf(id)} size={40} className="shrink-0" />
+      <div className="flex-1 min-w-[120px]">
+        <div className="text-body font-bold truncate" title={name}>{name}</div>
+        <div className={`text-caption truncate ${live ? 'text-calm' : 'text-fg-muted'}`}>{detail}</div>
+      </div>
+      {children}
+    </li>
   );
 }
 
@@ -116,6 +82,10 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const m = MENU_TEXT[lang];
+  // Server error strings are Vietnamese only, so English shows its own message.
+  const serverError = (error: unknown, fallback: string) => (lang === 'vi' && typeof error === 'string' && error) || fallback;
 
   const authHeaders = useMemo(() => {
     const h: Record<string, string> = { 'content-type': 'application/json' };
@@ -174,9 +144,6 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     return () => document.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(isOpen, dialogRef);
-
   if (!isOpen) return null;
 
   const friends: FriendWithPresence[] = overview?.friends ?? [];
@@ -206,7 +173,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       });
       const data = await res.json();
       if (!data?.ok) {
-        setNotice({ tone: 'err', text: data?.error || 'Không thể gửi lời mời kết bạn.' });
+        setNotice({ tone: 'err', text: serverError(data?.error, m.requestFailed) });
       } else {
         setNotice({
           tone: 'ok',
@@ -223,7 +190,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         await runSearch(searchQuery);
       }
     } catch {
-      setNotice({ tone: 'err', text: 'Lỗi kết nối máy chủ.' });
+      setNotice({ tone: 'err', text: m.serverDown });
     } finally {
       setBusyKey(null);
     }
@@ -248,7 +215,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       });
       const data = await res.json();
       if (!data?.ok) {
-        setNotice({ tone: 'err', text: data?.error || 'Không thể xử lý lời mời.' });
+        setNotice({ tone: 'err', text: serverError(data?.error, m.respondFailed) });
       } else {
         setNotice({
           tone: 'ok',
@@ -269,7 +236,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         if (activeTab === 'search') await runSearch(searchQuery);
       }
     } catch {
-      setNotice({ tone: 'err', text: 'Lỗi kết nối máy chủ.' });
+      setNotice({ tone: 'err', text: m.serverDown });
     } finally {
       setBusyKey(null);
     }
@@ -295,9 +262,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           text: lang === 'vi' ? 'Đã xóa khỏi danh sách bạn bè.' : 'Removed from friends.',
         });
         await onRefreshOverview();
+      } else {
+        setNotice({ tone: 'err', text: serverError(data?.error, m.removeFailed) });
       }
     } catch {
-      setNotice({ tone: 'err', text: 'Lỗi kết nối máy chủ.' });
+      setNotice({ tone: 'err', text: m.serverDown });
     } finally {
       setBusyKey(null);
     }
@@ -317,437 +286,199 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     });
   };
 
+  const acceptBtn = (busy: boolean, onClick: () => void) => (
+    <Button disabled={busy} onClick={onClick} className="!px-3">
+      {m.accept}
+    </Button>
+  );
+
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={lang === 'vi' ? 'Bạn bè & Trạng thái Online' : 'Friends & Online Presence'}
-      data-testid="friends-modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 pointer-events-auto"
-      style={{ backgroundColor: 'rgba(5, 8, 16, 0.88)' }}
-    >
-      <div className="w-full max-w-xl bg-[#100c09] border border-wood-border rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-[#18110d] border-b border-wood-border flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 shrink-0">
-              <Users className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-parchment-100 truncate">
-                {lang === 'vi' ? 'Bạn Bè & Trạng Thái Online' : 'Friends & Online Status'}
-              </h3>
-              <p className="text-xs text-parchment-200 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  {onlineCount}/{friends.length} {lang === 'vi' ? 'bạn đang online' : 'friends online'}
-                </span>
-                <span className="text-parchment-muted">·</span>
-                <span>
-                  {totalOnlineCount} {lang === 'vi' ? 'người trong server' : 'online on server'}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                sound.playCardFlip();
-                void onRefreshOverview();
-                if (activeTab === 'search') void runSearch(searchQuery);
-              }}
-              aria-label={lang === 'vi' ? 'Làm mới' : 'Refresh'}
-              className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-sky-300 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              data-testid="close-friends-modal-btn"
-              onClick={onClose}
-              aria-label={lang === 'vi' ? 'Đóng' : 'Close'}
-              className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+    <Sheet title={m.friends} closeLabel={m.close} onClose={onClose} data-testid="friends-modal">
+      <div className="space-y-2 max-sm:min-h-[55dvh]">
+        <div className="sticky -top-2 z-10 bg-surface">
+          <Tabs
+            label={m.friends}
+            tabs={[
+              ['friends', m.friends, 'friends-tab-list'],
+              ['requests', incomingRequests.length > 0 ? `${m.requests} ${incomingRequests.length}` : m.requests, 'friends-tab-requests'],
+              ['search', m.find, 'friends-tab-search'],
+            ]}
+            active={activeTab}
+            onSelect={setActiveTab}
+          />
         </div>
 
-        {/* Tabs */}
-        <div className="px-4 pt-3 pb-2 bg-[#100c09] border-b border-wood-border/80 grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            data-testid="friends-tab-list"
-            onClick={() => setActiveTab('friends')}
-            className={`py-2 px-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
-              activeTab === 'friends'
-                ? 'bg-amber-500 text-wood-950'
-                : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
-            }`}
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-caption text-fg-muted">{m.presence(onlineCount, friends.length, totalOnlineCount)}</p>
+          <IconButton
+            label={m.refresh}
+            onClick={() => {
+              sound.playCardFlip();
+              void onRefreshOverview();
+              if (activeTab === 'search') void runSearch(searchQuery);
+            }}
           >
-            {lang === 'vi' ? `Bạn bè (${friends.length})` : `Friends (${friends.length})`}
-          </button>
-          <button
-            type="button"
-            data-testid="friends-tab-requests"
-            onClick={() => setActiveTab('requests')}
-            className={`py-2 px-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
-              activeTab === 'requests'
-                ? 'bg-amber-500 text-wood-950'
-                : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
-            }`}
-          >
-            <span>{lang === 'vi' ? 'Lời mời' : 'Requests'}</span>
-            {incomingRequests.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-xs font-bold">
-                {incomingRequests.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            data-testid="friends-tab-search"
-            onClick={() => setActiveTab('search')}
-            className={`py-2 px-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors flex items-center justify-center gap-1 ${
-              activeTab === 'search'
-                ? 'bg-amber-500 text-wood-950'
-                : 'bg-wood-900 text-parchment-200 hover:bg-wood-800'
-            }`}
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Kết bạn' : 'Add Friend'}</span>
-          </button>
+            <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+          </IconButton>
         </div>
 
-        {/* Notice */}
         {notice && (
-          <div
-            role="status"
-            className={`mx-4 mt-2.5 px-3 py-2 rounded-xl text-xs font-bold border ${
-              notice.tone === 'ok'
-                ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'
-                : 'bg-rose-950/70 border-rose-500/50 text-rose-200'
-            }`}
-          >
+          <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
             {notice.text}
-          </div>
+          </p>
         )}
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-          {activeTab === 'friends' && (
-            <>
-              {friends.length === 0 ? (
-                <div className="py-10 text-center space-y-2.5">
-                  <div className="text-3xl">🐺</div>
-                  <p className="text-xs font-bold text-parchment-200">
-                    {lang === 'vi'
-                      ? 'Bạn chưa có bạn bè nào trong danh sách.'
-                      : 'You have no friends added yet.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('search')}
-                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>{lang === 'vi' ? 'Tìm người chơi ngay' : 'Find players now'}</span>
-                  </button>
-                </div>
-              ) : (
-                friends.map((f) => (
-                  <div
-                    key={f.userId}
-                    data-testid={`friend-row-${f.userId}`}
-                    className="flex items-center justify-between gap-2 bg-[#261b14] border border-wood-border rounded-2xl px-3 py-2.5"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="relative text-xl shrink-0 w-9 h-9 rounded-xl bg-wood-900 border border-wood-border flex items-center justify-center">
-                        <span>{f.avatar}</span>
-                        <span
-                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#261b14] ${
-                            f.status === 'online'
-                              ? 'bg-emerald-400'
-                              : f.status === 'in_lobby'
-                              ? 'bg-sky-400'
-                              : f.status === 'in_match'
-                              ? 'bg-amber-400'
-                              : 'bg-parchment-muted'
-                          }`}
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-extrabold text-parchment-100 truncate">
-                            {f.displayName}
-                          </span>
-                          {f.username && (
-                            <span className="text-xs font-mono text-parchment-200 truncate">
-                              @{f.username}
-                            </span>
-                          )}
-                          <span className="text-xs font-mono text-amber-300">
-                            ELO {f.elo}
-                          </span>
-                        </div>
-                        <div className="mt-0.5">
-                          {renderStatusBadge(f.status, f.roomCode, f.lastSeenAt, lang)}
-                        </div>
-                      </div>
+        {activeTab === 'friends' &&
+          (friends.length === 0 ? (
+            <div className="py-8 text-center space-y-3">
+              <p className="text-body text-fg-muted">{m.noFriends}</p>
+              <Button onClick={() => setActiveTab('search')}>
+                <UserPlus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                {m.findPlayers}
+              </Button>
+            </div>
+          ) : (
+            <ul className="divide-y-2 divide-edge">
+              {friends.map((f) => (
+                <PersonRow
+                  key={f.userId}
+                  testId={`friend-row-${f.userId}`}
+                  id={f.userId}
+                  name={f.displayName}
+                  detail={`${statusText(f.status, f.roomCode, f.lastSeenAt, m)} · ELO ${f.elo}`}
+                  live={f.status !== 'offline'}
+                >
+                  {removingId === f.userId ? (
+                    <div className="basis-full flex items-center justify-end gap-2" role="alert">
+                      <span className="flex-1 text-caption font-bold">{m.unfriendAsk(f.displayName)}</span>
+                      <Button
+                        variant="danger"
+                        disabled={busyKey === `rem:${f.userId}`}
+                        onClick={() => {
+                          setRemovingId(null);
+                          void handleRemoveFriend(f.userId);
+                        }}
+                      >
+                        {m.unfriend}
+                      </Button>
+                      <Button autoFocus onClick={() => setRemovingId(null)}>
+                        {m.keep}
+                      </Button>
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  ) : (
+                    <>
                       {f.status === 'in_lobby' && f.roomCode && (
-                        <button
-                          type="button"
+                        <Button
                           onClick={() => {
                             sound.playCardFlip();
                             onJoinFriendRoom(f.roomCode!);
                             onClose();
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                          className="!px-3"
                         >
-                          <LogIn className="w-3 h-3" />
-                          <span>{lang === 'vi' ? 'Vào phòng' : 'Join'}</span>
-                        </button>
+                          <LogIn className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                          {m.join}
+                        </Button>
                       )}
                       {activeOnlineRoomCode && f.status !== 'offline' && f.roomCode !== activeOnlineRoomCode && (
-                        <button
-                          type="button"
-                          disabled={Boolean(invitedIds[f.userId])}
-                          onClick={() => handleInviteFriend(f.userId)}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>
-                            {invitedIds[f.userId]
-                              ? lang === 'vi'
-                                ? 'Đã mời'
-                                : 'Invited'
-                              : lang === 'vi'
-                              ? 'Mời'
-                              : 'Invite'}
-                          </span>
-                        </button>
+                        <Button disabled={Boolean(invitedIds[f.userId])} onClick={() => handleInviteFriend(f.userId)} className="!px-3">
+                          <Send className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                          {invitedIds[f.userId] ? m.invited : m.invite}
+                        </Button>
                       )}
-                      <button
-                        type="button"
-                        disabled={busyKey === `rem:${f.userId}`}
-                        onClick={() => void handleRemoveFriend(f.userId)}
-                        title={lang === 'vi' ? 'Hủy kết bạn' : 'Unfriend'}
-                        aria-label={lang === 'vi' ? 'Hủy kết bạn' : 'Unfriend'}
-                        className="p-1.5 rounded-xl bg-wood-800 hover:bg-rose-700 text-parchment-200 hover:text-white cursor-pointer"
-                      >
-                        <UserMinus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </>
-          )}
+                      <IconButton label={`${m.unfriend}: ${f.displayName}`} onClick={() => setRemovingId(f.userId)}>
+                        <UserMinus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                      </IconButton>
+                    </>
+                  )}
+                </PersonRow>
+              ))}
+            </ul>
+          ))}
 
-          {activeTab === 'requests' && (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                  {lang === 'vi'
-                    ? `Lời mời đến (${incomingRequests.length})`
-                    : `Incoming Requests (${incomingRequests.length})`}
-                </div>
-                {incomingRequests.length === 0 ? (
-                  <p className="text-xs text-parchment-muted py-2">
-                    {lang === 'vi' ? 'Không có lời mời kết bạn mới.' : 'No incoming friend requests.'}
-                  </p>
-                ) : (
-                  incomingRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      data-testid={`incoming-req-${req.id}`}
-                      className="flex items-center justify-between gap-2 bg-[#261b14] border border-amber-500/35 rounded-2xl px-3 py-2.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xl">{req.senderAvatar}</span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-parchment-100 truncate">
-                            {req.senderName}
-                          </div>
-                          <div className="text-xs text-parchment-200">
-                            {lang === 'vi' ? 'Muốn kết bạn với bạn' : 'Wants to be your friend'}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={busyKey === `resp:${req.id}`}
-                          onClick={() => void handleRespondRequest(req.id, 'accept')}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{lang === 'vi' ? 'Chấp nhận' : 'Accept'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyKey === `resp:${req.id}`}
-                          onClick={() => void handleRespondRequest(req.id, 'decline')}
-                          className="px-2.5 py-1.5 rounded-xl bg-wood-800 hover:bg-rose-700 text-parchment-100 text-xs font-bold cursor-pointer"
-                        >
-                          {lang === 'vi' ? 'Từ chối' : 'Decline'}
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-wood-border">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-parchment-200">
-                  {lang === 'vi'
-                    ? `Đã gửi (${outgoingRequests.length})`
-                    : `Sent Requests (${outgoingRequests.length})`}
-                </div>
-                {outgoingRequests.length === 0 ? (
-                  <p className="text-xs text-parchment-muted py-1">
-                    {lang === 'vi' ? 'Chưa có lời mời đang chờ.' : 'No pending sent requests.'}
-                  </p>
-                ) : (
-                  outgoingRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="flex items-center justify-between gap-2 bg-[#261b14] border border-wood-border rounded-2xl px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-lg">{req.receiverAvatar}</span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-parchment-100 truncate">
-                            {req.receiverName}
-                          </div>
-                          <div className="text-xs text-parchment-200">
-                            {lang === 'vi' ? 'Đang chờ phản hồi...' : 'Pending response...'}
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busyKey === `resp:${req.id}`}
-                        onClick={() => void handleRespondRequest(req.id, 'cancel')}
-                        className="px-2.5 py-1 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 text-xs font-bold cursor-pointer"
-                      >
-                        {lang === 'vi' ? 'Thu hồi' : 'Cancel'}
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'search' && (
-            <div className="space-y-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-parchment-200 absolute left-3 top-1/2 [transform:translateY(-50%)]" />
-                <input
-                  type="text"
-                  data-testid="friends-search-input"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={
-                    lang === 'vi'
-                      ? 'Tìm theo tên hiển thị...'
-                      : 'Search by display name...'
-                  }
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-wood-950 border border-wood-border focus:border-amber-400 text-xs font-semibold text-parchment-100 placeholder:text-parchment-muted focus:outline-none"
-                />
-              </div>
-
-              {isSearching ? (
-                <p className="text-xs text-parchment-200 text-center py-6">
-                  {lang === 'vi' ? 'Đang tìm người chơi...' : 'Searching players...'}
-                </p>
-              ) : searchResults.length === 0 ? (
-                <p className="text-xs text-parchment-muted text-center py-6">
-                  {lang === 'vi'
-                    ? 'Không tìm thấy người chơi phù hợp.'
-                    : 'No matching players found.'}
-                </p>
+        {activeTab === 'requests' && (
+          <div className="space-y-3">
+            <div>
+              <h3 className="text-body font-bold">{m.incoming(incomingRequests.length)}</h3>
+              {incomingRequests.length === 0 ? (
+                <p className="text-caption text-fg-muted">{m.noIncoming}</p>
               ) : (
-                <div className="space-y-2">
-                  {searchResults.map((p) => (
-                    <div
-                      key={p.userId}
-                      data-testid={`social-search-row-${p.userId}`}
-                      className="flex items-center justify-between gap-2 bg-[#261b14] border border-wood-border rounded-2xl px-3 py-2.5"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-xl w-9 h-9 rounded-xl bg-wood-900 border border-wood-border flex items-center justify-center shrink-0">
-                          {p.avatar}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-extrabold text-parchment-100 truncate">
-                              {p.displayName}
-                            </span>
-                            {p.username && (
-                              <span className="text-xs font-mono text-parchment-200">
-                                @{p.username}
-                              </span>
-                            )}
-                            <span className="text-xs font-mono text-amber-300">
-                              ELO {p.elo}
-                            </span>
-                          </div>
-                          <div className="mt-0.5">
-                            {renderStatusBadge(p.status, p.roomCode, p.lastSeenAt, lang)}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0">
-                        {p.relation === 'friend' ? (
-                          <span className="px-2.5 py-1 rounded-xl bg-emerald-950 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
-                            ✓ {lang === 'vi' ? 'Bạn bè' : 'Friends'}
-                          </span>
-                        ) : p.relation === 'outgoing_pending' ? (
-                          <span className="px-2.5 py-1 rounded-xl bg-wood-800 border border-wood-border text-parchment-200 text-xs font-bold">
-                            {lang === 'vi' ? 'Đã gửi' : 'Pending'}
-                          </span>
-                        ) : p.relation === 'incoming_pending' ? (
-                          <button
-                            type="button"
-                            disabled={busyKey === `req:${p.userId}`}
-                            onClick={() => void handleSendRequest(p.userId)}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
-                          >
-                            {lang === 'vi' ? 'Chấp nhận' : 'Accept'}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid={`add-friend-btn-${p.userId}`}
-                            disabled={busyKey === `req:${p.userId}`}
-                            onClick={() => void handleSendRequest(p.userId)}
-                            className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-wood-950 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                          >
-                            <UserPlus className="w-3.5 h-3.5" />
-                            <span>{lang === 'vi' ? 'Kết bạn' : 'Add'}</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                <ul className="divide-y-2 divide-edge">
+                  {incomingRequests.map((req) => (
+                    <PersonRow key={req.id} testId={`incoming-req-${req.id}`} id={req.senderId} name={req.senderName} detail={m.wantsFriend}>
+                      {acceptBtn(busyKey === `resp:${req.id}`, () => void handleRespondRequest(req.id, 'accept'))}
+                      <Button variant="ghost" disabled={busyKey === `resp:${req.id}`} onClick={() => void handleRespondRequest(req.id, 'decline')}>
+                        {m.decline}
+                      </Button>
+                    </PersonRow>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
-          )}
-        </div>
+            <div>
+              <h3 className="text-body font-bold">{m.sent(outgoingRequests.length)}</h3>
+              {outgoingRequests.length === 0 ? (
+                <p className="text-caption text-fg-muted">{m.noSent}</p>
+              ) : (
+                <ul className="divide-y-2 divide-edge">
+                  {outgoingRequests.map((req) => (
+                    <PersonRow key={req.id} id={req.receiverId} name={req.receiverName} detail={m.pending}>
+                      <Button variant="ghost" disabled={busyKey === `resp:${req.id}`} onClick={() => void handleRespondRequest(req.id, 'cancel')}>
+                        {m.cancel}
+                      </Button>
+                    </PersonRow>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'search' && (
+          <div className="space-y-2">
+            <input
+              type="text"
+              data-testid="friends-search-input"
+              aria-label={m.searchByName}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={m.searchByName}
+              className="w-full h-12 px-3 bg-bg border-2 border-fg-muted rounded-cut text-base text-fg placeholder:text-fg-muted"
+            />
+            {isSearching ? (
+              <p className="text-caption text-fg-muted text-center py-4">{m.searching}</p>
+            ) : searchResults.length === 0 ? (
+              <p className="text-caption text-fg-muted text-center py-4">{m.noResults}</p>
+            ) : (
+              <ul className="divide-y-2 divide-edge">
+                {searchResults.map((p) => (
+                  <PersonRow
+                    key={p.userId}
+                    testId={`social-search-row-${p.userId}`}
+                    id={p.userId}
+                    name={p.displayName}
+                    detail={`${statusText(p.status, p.roomCode, p.lastSeenAt, m)} · ELO ${p.elo}`}
+                    live={p.status !== 'offline'}
+                  >
+                    {p.relation === 'friend' ? (
+                      <span className="text-caption font-bold text-calm">{m.alreadyFriend}</span>
+                    ) : p.relation === 'outgoing_pending' ? (
+                      <span className="text-caption text-fg-muted">{m.pending}</span>
+                    ) : p.relation === 'incoming_pending' ? (
+                      acceptBtn(busyKey === `req:${p.userId}`, () => void handleSendRequest(p.userId))
+                    ) : (
+                      <Button data-testid={`add-friend-btn-${p.userId}`} disabled={busyKey === `req:${p.userId}`} onClick={() => void handleSendRequest(p.userId)} className="!px-3">
+                        <UserPlus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                        {m.addFriend}
+                      </Button>
+                    )}
+                  </PersonRow>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </Sheet>
   );
 };

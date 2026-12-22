@@ -32,6 +32,7 @@ import { MENU_TEXT } from '../utils/i18nMenu';
 import { BiomeThumbSvg } from './BiomeThumbSvg';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Button, IconButton } from './ui/Button';
+import { Tabs } from './menu/Tabs';
 import { realtimeClient } from '../utils/realtimeClient';
 import type {
   OpenRoomSummary,
@@ -1247,23 +1248,16 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         </header>
 
         {showTabs && (
-          <div role="tablist" className="shrink-0 grid grid-cols-2 border-b-2 border-edge">
-            {([
-              ['create', t.subTabCreate, openCreateTab],
-              ['join', t.subTabJoin, openJoinTab],
-            ] as const).map(([id, label, open]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={actionTab === id}
-                data-testid={`lobby-subtab-${id}`}
-                onClick={open}
-                className={`min-h-[44px] text-body cursor-pointer border-b-4 ${actionTab === id ? 'border-accent bg-surface-2 font-bold text-fg' : 'border-transparent text-fg-muted'}`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="shrink-0">
+            <Tabs
+              label={title}
+              tabs={[
+                ['create', t.subTabCreate, 'lobby-subtab-create'],
+                ['join', t.subTabJoin, 'lobby-subtab-join'],
+              ]}
+              active={actionTab}
+              onSelect={(id) => (id === 'create' ? openCreateTab() : openJoinTab())}
+            />
           </div>
         )}
 

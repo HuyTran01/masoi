@@ -360,9 +360,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 onOpenLobbyModal('gm');
               }}
-              className="pointer-events-auto flex-[3] !min-h-[50px] !px-2 [@media(max-height:500px)]:!min-h-[46px]"
+              className="pointer-events-auto flex-[3] whitespace-nowrap !min-h-[50px] !px-2 [@media(max-height:500px)]:!min-h-[46px]"
             >
-              <Shield className="w-4 h-4 shrink-0 max-[359px]:hidden" aria-hidden />
+              <Shield className="w-4 h-4 shrink-0 max-[359px]:hidden [@media(max-height:500px)]:hidden" aria-hidden />
               {m.gm}
             </Button>
           </div>

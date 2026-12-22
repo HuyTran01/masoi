@@ -1,23 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  X,
-  User,
-  UserPlus,
-  LogIn,
-  ShieldCheck,
-  LogOut,
-  KeyRound,
-  Eye,
-  EyeOff,
-  Globe,
-  AlertCircle,
-  Trophy,
-  Sparkles,
-} from 'lucide-react';
+import { AlertCircle, ChevronRight, Eye, EyeOff, LogOut } from 'lucide-react';
 import { Language } from '../types/game';
 import { sound } from '../utils/sound';
 import { UI_TEXT } from '../utils/i18n';
-import { useFocusTrap } from '../hooks/useFocusTrap';
+import { Tabs } from './menu/Tabs';
+import { Button } from './ui/Button';
+import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 
@@ -111,10 +99,6 @@ const ACCOUNT_I18N: Record<
     saveProfileBtn: string;
     signOutBtn: string;
     submittingText: string;
-    noAccountYet: string;
-    switchToRegister: string;
-    alreadyHaveAccount: string;
-    switchToLogin: string;
     syncNotice: string;
     errInvalidUsername: string;
     errInvalidPassword: string;
@@ -125,19 +109,19 @@ const ACCOUNT_I18N: Record<
   }
 > = {
   vi: {
-    modalTitle: 'Tài Khoản & Hồ Sơ Người Chơi',
+    modalTitle: 'Tài khoản',
     loggedInBadge: (u) => `Đã đăng nhập · @${u}`,
     guestBadge: 'Đang chơi chế độ Khách',
-    tabLogin: 'Đăng Nhập',
-    tabRegister: 'Đăng Ký Mới',
-    tabProfile: 'Hồ Sơ Cá Nhân',
-    usernameLabel: 'Tên tài khoản (*)',
+    tabLogin: 'Đăng nhập',
+    tabRegister: 'Đăng ký',
+    tabProfile: 'Hồ sơ',
+    usernameLabel: 'Tên tài khoản',
     usernamePlaceholder: 'Tên đăng nhập (3–32 ký tự)',
-    passwordLabel: 'Mật khẩu (*)',
+    passwordLabel: 'Mật khẩu',
     passwordPlaceholder: 'Mật khẩu (từ 6 ký tự)',
-    confirmPasswordLabel: 'Nhập lại mật khẩu (*)',
+    confirmPasswordLabel: 'Nhập lại mật khẩu',
     confirmPasswordPlaceholder: 'Xác nhận lại mật khẩu',
-    displayNameLabel: 'Tên hiển thị trong Làng 3D (*)',
+    displayNameLabel: 'Tên hiển thị',
     displayNamePlaceholder: 'VD: Huy Nguyễn, Thợ Săn Đêm...',
     regionLabel: 'Máy chủ khu vực',
     avatarLabel: 'Biểu tượng đại diện',
@@ -146,10 +130,6 @@ const ACCOUNT_I18N: Record<
     saveProfileBtn: 'Lưu Hồ Sơ',
     signOutBtn: 'Đăng Xuất',
     submittingText: 'Đang xác thực...',
-    noAccountYet: 'Chưa có tài khoản?',
-    switchToRegister: 'Đăng ký ngay →',
-    alreadyHaveAccount: 'Đã có tài khoản?',
-    switchToLogin: '← Quay về Đăng nhập',
     syncNotice: 'Điểm ELO, lịch sử chiến thắng và biểu tượng 3D được lưu an toàn theo tài khoản của bạn.',
     errInvalidUsername: 'Tên tài khoản phải từ 3–32 ký tự (chữ cái, số, _, ., - hoặc @).',
     errInvalidPassword: 'Mật khẩu phải có tối thiểu 6 ký tự.',
@@ -159,19 +139,19 @@ const ACCOUNT_I18N: Record<
     errSessionExpired: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để lưu thay đổi.',
   },
   en: {
-    modalTitle: 'Player Account & Profile',
+    modalTitle: 'Account',
     loggedInBadge: (u) => `Signed in · @${u}`,
     guestBadge: 'Playing as Guest',
     tabLogin: 'Sign In',
-    tabRegister: 'Create Account',
-    tabProfile: 'My Profile',
-    usernameLabel: 'Username (*)',
+    tabRegister: 'Register',
+    tabProfile: 'Profile',
+    usernameLabel: 'Username',
     usernamePlaceholder: 'Username (3–32 chars)',
-    passwordLabel: 'Password (*)',
+    passwordLabel: 'Password',
     passwordPlaceholder: 'Password (6+ chars)',
-    confirmPasswordLabel: 'Confirm Password (*)',
+    confirmPasswordLabel: 'Confirm password',
     confirmPasswordPlaceholder: 'Re-enter your password',
-    displayNameLabel: 'Display Name in 3D Village (*)',
+    displayNameLabel: 'Display name',
     displayNamePlaceholder: 'e.g. Night Hunter',
     regionLabel: 'Server Region',
     avatarLabel: 'Avatar Emblem',
@@ -180,10 +160,6 @@ const ACCOUNT_I18N: Record<
     saveProfileBtn: 'Save Profile',
     signOutBtn: 'Sign Out',
     submittingText: 'Verifying...',
-    noAccountYet: "Don't have an account?",
-    switchToRegister: 'Create one →',
-    alreadyHaveAccount: 'Already have an account?',
-    switchToLogin: '← Back to Sign In',
     syncNotice: 'Your ELO rating, match wins, and 3D emblem stay safely linked to your account.',
     errInvalidUsername: 'Username must be 3–32 characters (letters, numbers, _, ., - or @).',
     errInvalidPassword: 'Password must be at least 6 characters.',
@@ -282,7 +258,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError(data?.error || st.errInvalidPassword);
+        setValidationError((lang === 'vi' && data?.error) || st.errInvalidPassword);
         setIsSubmitting(false);
         return;
       }
@@ -326,7 +302,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError(data?.error || st.errNetwork);
+        setValidationError((lang === 'vi' && data?.error) || st.errNetwork);
         setIsSubmitting(false);
         return;
       }
@@ -426,7 +402,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError(data?.error || st.errInvalidUsername);
+        setValidationError((lang === 'vi' && data?.error) || st.errInvalidUsername);
         setIsSubmitting(false);
         return;
       }
@@ -490,7 +466,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         });
         const data = await res.json();
         if (!res.ok || !data?.ok) {
-          setValidationError(data?.error || st.errSessionExpired);
+          setValidationError((lang === 'vi' && data?.error) || st.errSessionExpired);
           setIsSubmitting(false);
           return;
         }
@@ -541,400 +517,158 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     onClose();
   };
 
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(true, dialogRef);
-
-  return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={st.modalTitle}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 pointer-events-auto"
-      style={{ backgroundColor: 'rgba(4, 7, 15, 0.9)' }}
-      data-testid="account-auth-modal"
-    >
-      <div className="w-full max-w-md bg-[#100c09] border border-wood-border rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-wood-border pb-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-xl shrink-0">
-              {selectedAvatar}
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-parchment-100 truncate">
-                {st.modalTitle}
-              </h3>
-              <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1 truncate">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                {isLoggedInAccount && currentUser.handle
-                  ? st.loggedInBadge(currentUser.handle)
-                  : st.guestBadge}
-              </span>
-            </div>
-          </div>
+  const field = (label: string, testId: string | undefined, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="block">
+      <span className="block text-body font-bold mb-1">{label}</span>
+      <span className="relative block">
+        <input
+          type="text"
+          data-testid={testId}
+          value={value}
+          onChange={(e) => set(e.target.value)}
+          {...extra}
+          className={`w-full h-12 px-3 bg-bg border-2 border-fg-muted rounded-cut text-base text-fg placeholder:text-fg-muted ${extra.autoComplete?.endsWith('password') ? 'pr-12' : ''}`}
+        />
+        {extra.autoComplete?.endsWith('password') && (
           <button
             type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl bg-wood-800 hover:bg-wood-700 text-parchment-200 cursor-pointer shrink-0"
-            aria-label="Close"
+            onClick={() => setShowPassword((v) => !v)}
+            className="absolute right-0 top-0 w-12 h-12 grid place-items-center text-fg-muted cursor-pointer"
+            aria-label={lang === 'vi' ? 'Hiện/ẩn mật khẩu' : 'Toggle password visibility'}
+            aria-pressed={showPassword}
           >
-            <X className="w-4 h-4" />
+            {showPassword ? <EyeOff className="w-5 h-5" aria-hidden /> : <Eye className="w-5 h-5" aria-hidden />}
           </button>
-        </div>
+        )}
+      </span>
+    </label>
+  );
+  const passwordType = showPassword ? 'text' : 'password';
 
-        {/* Navigation Tabs (Hide Login/Register tabs once user is logged in) */}
-        {!isLoggedInAccount && (
-          <div className="grid grid-cols-3 gap-1.5 bg-[#18110d] p-1 rounded-2xl border border-wood-border">
-            <button
-              type="button"
-              data-testid="account-tab-login"
-              onClick={() => handleSwitchTab('login')}
-              className={`py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeTab === 'login'
-                  ? 'bg-amber-500 text-wood-950'
-                  : 'text-parchment-200 hover:text-parchment-100'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>{st.tabLogin}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="account-tab-register"
-              onClick={() => handleSwitchTab('register')}
-              className={`py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeTab === 'register'
-                  ? 'bg-emerald-500 text-wood-950'
-                  : 'text-parchment-200 hover:text-parchment-100'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>{st.tabRegister}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="account-tab-profile"
-              onClick={() => handleSwitchTab('profile')}
-              className={`py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeTab === 'profile'
-                  ? 'bg-sky-500 text-wood-950'
-                  : 'text-parchment-200 hover:text-parchment-100'
-              }`}
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>{st.tabProfile}</span>
-            </button>
-          </div>
+  const avatarPicker = (
+    <details>
+      <summary className="min-h-[44px] flex items-center gap-1 text-body font-bold cursor-pointer">
+        <ChevronRight className="w-5 h-5 [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
+        {st.avatarLabel}: {selectedAvatar}
+      </summary>
+      <div className="grid grid-cols-6 gap-1.5 p-0.5">
+        {AVATAR_OPTIONS.map((av) => (
+          <button
+            key={av}
+            type="button"
+            aria-pressed={selectedAvatar === av}
+            onClick={() => setSelectedAvatar(av)}
+            className={`h-11 rounded-cut border-2 text-lead cursor-pointer ${selectedAvatar === av ? 'border-accent bg-surface-2' : 'border-edge'}`}
+          >
+            {av}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+
+  const submitLabel = { login: st.loginSubmitBtn, register: st.registerSubmitBtn, profile: st.saveProfileBtn }[activeTab];
+  const submitTestId = { login: 'login-submit-btn', register: 'register-submit-btn', profile: 'profile-save-btn' }[activeTab];
+
+  return (
+    <Sheet
+      title={st.modalTitle}
+      closeLabel={lang === 'vi' ? 'Đóng' : 'Close'}
+      onClose={() => {
+        if (!isSubmitting) onClose();
+      }}
+      data-testid="account-auth-modal"
+      footer={
+        <div className="flex items-center gap-2">
+          {activeTab === 'profile' && isLoggedInAccount && (
+            <Button onClick={handleSignOut}>
+              <LogOut className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+              {st.signOutBtn}
+            </Button>
+          )}
+          <Button variant="primary" data-cta type="submit" form="account-form" busy={isSubmitting} data-testid={submitTestId} className="flex-1 [@media(max-height:500px)]:!min-h-[48px]">
+            {isSubmitting ? st.submittingText : submitLabel}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3">
+        {isLoggedInAccount && currentUser.handle ? (
+          <p className="text-caption text-calm">{st.loggedInBadge(currentUser.handle)}</p>
+        ) : (
+          <Tabs
+            label={st.modalTitle}
+            tabs={[
+              ['login', st.tabLogin, 'account-tab-login'],
+              ['register', st.tabRegister, 'account-tab-register'],
+              ['profile', st.tabProfile, 'account-tab-profile'],
+            ]}
+            active={activeTab}
+            onSelect={handleSwitchTab}
+          />
         )}
 
         {validationError && (
-          <div
-            role="alert"
-            data-testid="account-error-banner"
-            className="px-3 py-2.5 rounded-xl bg-rose-950/90 border border-rose-500/60 text-xs text-rose-200 font-semibold flex items-start gap-2"
-          >
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>{validationError}</span>
-          </div>
+          <p role="alert" data-testid="account-error-banner" className="flex items-start gap-2 border-2 border-danger rounded-cut px-3 py-2 text-body font-bold text-danger">
+            <AlertCircle className="w-5 h-5 shrink-0" aria-hidden />
+            {validationError}
+          </p>
         )}
 
-        {/* TAB 1: LOGIN */}
         {activeTab === 'login' && (
-          <form onSubmit={handleLoginSubmit} className="space-y-3">
+          <form id="account-form" onSubmit={handleLoginSubmit} className="space-y-3">
             <div className={googleReady ? 'space-y-2' : 'hidden'}>
               <div ref={googleBtnRef} data-testid="google-signin-btn" className="flex justify-center" />
-              <div className="text-center text-xs uppercase tracking-wider text-parchment-muted">
-                {lang === 'vi' ? 'hoặc' : 'or'}
-              </div>
+              <div className="text-center text-caption text-fg-muted">{lang === 'vi' ? 'hoặc' : 'or'}</div>
             </div>
-            <div>
-              <label className="text-xs font-bold text-amber-300 block mb-1">
-                {st.usernameLabel}
-              </label>
-              <input
-                type="text"
-                autoComplete="username"
-                data-testid="login-username-input"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={st.usernamePlaceholder}
-                className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl px-3 py-2.5 text-xs text-parchment-100 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-amber-300 block mb-1">
-                {st.passwordLabel}
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  data-testid="login-password-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={st.passwordPlaceholder}
-                  className="w-full bg-[#18110d] border border-wood-border focus:border-amber-400 rounded-xl px-3 py-2.5 pr-10 text-xs text-parchment-100 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 [transform:translateY(-50%)] text-parchment-200 hover:text-parchment-100 cursor-pointer"
-                  aria-label={lang === 'vi' ? 'Hiện/ẩn mật khẩu' : 'Toggle password visibility'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              data-testid="login-submit-btn"
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-wood-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <KeyRound className="w-4 h-4" />
-              <span>{isSubmitting ? st.submittingText : st.loginSubmitBtn}</span>
-            </button>
-
-            <div className="text-center text-xs text-parchment-200 pt-1">
-              {st.noAccountYet}{' '}
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('register')}
-                className="text-emerald-400 font-bold hover:underline cursor-pointer"
-              >
-                {st.switchToRegister}
-              </button>
-            </div>
+            {field(st.usernameLabel, 'login-username-input', username, setUsername, { autoComplete: 'username', placeholder: st.usernamePlaceholder })}
+            {field(st.passwordLabel, 'login-password-input', password, setPassword, { type: passwordType, autoComplete: 'current-password', placeholder: st.passwordPlaceholder })}
           </form>
         )}
 
-        {/* TAB 2: REGISTER */}
         {activeTab === 'register' && (
-          <form onSubmit={handleRegisterSubmit} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-xs font-bold text-emerald-300 block mb-1">
-                  {st.usernameLabel}
-                </label>
-                <input
-                  type="text"
-                  autoComplete="username"
-                  data-testid="register-username-input"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder={st.usernamePlaceholder}
-                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-emerald-300 block mb-1">
-                  {st.displayNameLabel}
-                </label>
-                <input
-                  type="text"
-                  data-testid="register-displayname-input"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder={st.displayNamePlaceholder}
-                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-xs font-bold text-emerald-300 block mb-1">
-                  {st.passwordLabel}
-                </label>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  data-testid="register-password-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={st.passwordPlaceholder}
-                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-emerald-300 block mb-1">
-                  {st.confirmPasswordLabel}
-                </label>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  data-testid="register-confirm-input"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder={st.confirmPasswordPlaceholder}
-                  className="w-full bg-[#18110d] border border-wood-border focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-parchment-200 block mb-1">
-                {st.avatarLabel}
-              </label>
-              <div className="grid grid-cols-6 gap-1.5">
-                {AVATAR_OPTIONS.map((av) => (
-                  <button
-                    key={av}
-                    type="button"
-                    onClick={() => setSelectedAvatar(av)}
-                    className={`py-1.5 rounded-lg border text-base cursor-pointer ${
-                      selectedAvatar === av
-                        ? 'bg-emerald-900/70 border-emerald-400'
-                        : 'bg-[#18110d] border-wood-border hover:border-wood-border'
-                    }`}
-                  >
-                    {av}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              data-testid="register-submit-btn"
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-wood-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>{isSubmitting ? st.submittingText : st.registerSubmitBtn}</span>
-            </button>
-
-            <div className="text-center text-xs text-parchment-200">
-              {st.alreadyHaveAccount}{' '}
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('login')}
-                className="text-amber-300 font-bold hover:underline cursor-pointer"
-              >
-                {st.switchToLogin}
-              </button>
-            </div>
+          <form id="account-form" onSubmit={handleRegisterSubmit} className="space-y-3">
+            {field(st.usernameLabel, 'register-username-input', username, setUsername, { autoComplete: 'username', placeholder: st.usernamePlaceholder })}
+            {field(st.displayNameLabel, 'register-displayname-input', displayName, setDisplayName, { placeholder: st.displayNamePlaceholder })}
+            {field(st.passwordLabel, 'register-password-input', password, setPassword, { type: passwordType, autoComplete: 'new-password', placeholder: st.passwordPlaceholder })}
+            {field(st.confirmPasswordLabel, 'register-confirm-input', confirmPassword, setConfirmPassword, { type: passwordType, autoComplete: 'new-password', placeholder: st.confirmPasswordPlaceholder })}
+            {avatarPicker}
           </form>
         )}
 
-        {/* TAB 3: PROFILE */}
         {activeTab === 'profile' && (
-          <form onSubmit={handleUpdateProfileSubmit} className="space-y-3">
-            <div className="grid grid-cols-3 gap-2 bg-[#18110d] border border-wood-border rounded-2xl p-3 text-center">
-              <div>
-                <div className="text-xs uppercase text-parchment-200 font-bold">ELO</div>
-                <div className="text-base font-bold text-amber-300 font-mono flex items-center justify-center gap-1">
-                  <Trophy className="w-3.5 h-3.5" />
-                  {currentUser.elo}
+          <form id="account-form" onSubmit={handleUpdateProfileSubmit} className="space-y-3">
+            <dl className="grid grid-cols-3 text-center">
+              {(
+                [
+                  ['ELO', currentUser.elo],
+                  [lang === 'vi' ? 'Số trận' : 'Matches', currentUser.matchesPlayed || 0],
+                  [lang === 'vi' ? 'Thắng' : 'Wins', currentUser.wins || 0],
+                ] as const
+              ).map(([name, value]) => (
+                <div key={name}>
+                  <dt className="text-caption text-fg-muted">{name}</dt>
+                  <dd className="font-title text-name text-accent">{value}</dd>
                 </div>
-              </div>
-              <div>
-                <div className="text-xs uppercase text-parchment-200 font-bold">
-                  {lang === 'vi' ? 'Số trận' : 'Matches'}
-                </div>
-                <div className="text-base font-bold text-sky-300 font-mono">
-                  {currentUser.matchesPlayed || 0}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs uppercase text-parchment-200 font-bold">
-                  {lang === 'vi' ? 'Thắng' : 'Wins'}
-                </div>
-                <div className="text-base font-bold text-emerald-300 font-mono">
-                  {currentUser.wins || 0}
-                </div>
-              </div>
-            </div>
-
+              ))}
+            </dl>
+            {field(st.displayNameLabel, undefined, displayName, setDisplayName)}
             <div>
-              <label className="text-xs font-bold text-sky-300 block mb-1">
-                {st.displayNameLabel}
-              </label>
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full bg-[#18110d] border border-wood-border focus:border-sky-400 rounded-xl px-3 py-2 text-xs text-parchment-100 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-sky-300 block mb-1 flex items-center gap-1">
-                <Globe className="w-3.5 h-3.5" />
-                {st.regionLabel}
-              </label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <span className="block text-body font-bold mb-1">{st.regionLabel}</span>
+              <div className="grid grid-cols-3 gap-2">
                 {(['VN', 'SEA', 'GLOBAL'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setRegion(r)}
-                    className={`py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                      region === r
-                        ? 'bg-sky-600 border-sky-300 text-white'
-                        : 'bg-[#18110d] border-wood-border text-parchment-200'
-                    }`}
-                  >
+                  <Button key={r} aria-pressed={region === r} onClick={() => setRegion(r)} className="!px-1">
                     {r}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
-
-            <div>
-              <label className="text-xs font-bold text-parchment-200 block mb-1">
-                {st.avatarLabel}
-              </label>
-              <div className="grid grid-cols-6 gap-1.5">
-                {AVATAR_OPTIONS.map((av) => (
-                  <button
-                    key={av}
-                    type="button"
-                    onClick={() => setSelectedAvatar(av)}
-                    className={`py-1.5 rounded-lg border text-base cursor-pointer ${
-                      selectedAvatar === av
-                        ? 'bg-sky-900/70 border-sky-400'
-                        : 'bg-[#18110d] border-wood-border hover:border-wood-border'
-                    }`}
-                  >
-                    {av}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-wood-950 font-bold text-xs cursor-pointer"
-              >
-                {isSubmitting ? st.submittingText : st.saveProfileBtn}
-              </button>
-              {isLoggedInAccount && (
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="px-3.5 py-2.5 rounded-xl bg-rose-950/90 hover:bg-rose-800 border border-rose-500/50 text-rose-200 font-bold text-xs flex items-center gap-1 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>{st.signOutBtn}</span>
-                </button>
-              )}
-            </div>
+            {avatarPicker}
           </form>
         )}
 
-        <p className="text-xs text-parchment-200 text-center leading-relaxed border-t border-wood-border/80 pt-2.5">
-          {st.syncNotice}
-        </p>
+        <p className="text-caption text-fg-muted">{st.syncNotice}</p>
       </div>
-    </div>
+    </Sheet>
   );
 };
