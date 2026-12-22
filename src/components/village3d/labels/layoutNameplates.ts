@@ -41,6 +41,7 @@ const OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [0, -26], [-3
 /** Extra places only a focused plate (own seat, chosen, speaking...) is allowed to move to. */
 const FOCUS_OFFSETS: ReadonlyArray<readonly [number, number]> = [...OFFSETS, [-90, -40], [90, -40], [0, -84], [-130, -12], [130, -12], [0, 34]];
 export const PILL = { w: 28, h: 22 };
+const NAME_H = 24;
 const MARGIN = 6;
 
 export const overlaps = (a: Rect, b: Rect, pad = 0) =>
@@ -53,6 +54,25 @@ export function commonPlateMode(players: number, width: number, height: number):
 }
 
 const isFocus = (i: PlateItem) => i.selected || i.speaking || i.mayor || i.hovered;
+
+/** Speech / prop bubbles yield to nameplates: above the owner's plate, else below or beside it, always on screen. */
+export function placeBubble(plate: Rect, size: { w: number; h: number }, viewport: { w: number; h: number }, taken: readonly Rect[]): Rect {
+  const at = (x: number, y: number): Rect => ({
+    x: Math.max(MARGIN, Math.min(viewport.w - MARGIN - size.w, x)),
+    y: Math.max(MARGIN, Math.min(viewport.h - MARGIN - size.h, y)),
+    ...size,
+  });
+  const centred = plate.x + plate.w / 2 - size.w / 2;
+  const above = plate.y - size.h - 2;
+  const options = [
+    at(centred, above),
+    at(centred, plate.y + plate.h + 2),
+    at(plate.x + plate.w + 4, plate.y),
+    at(plate.x - size.w - 4, plate.y),
+    at(centred, above - size.h - 4),
+  ];
+  return options.find((o) => !taken.some((t) => overlaps(o, t))) ?? options[0];
+}
 
 export function layoutNameplates(
   items: readonly PlateItem[],
@@ -136,6 +156,17 @@ export function layoutNameplates(
       r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
       placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
       memory.set(item.id, { offset: 0, bad: 0 });
+      continue;
+    }
+    if (item.mode === 'role') {
+      // Never down to a bare number: a two-line plate drops the role line and keeps the name.
+      const k = fit(item.w, NAME_H);
+      if (k >= 0) take(k, 'name', item.w, NAME_H);
+      else {
+        const r = box(0, item.w, NAME_H);
+        placed.push({ id: item.id, mode: 'name', leader: false, ...r, y: Math.max(MARGIN, r.y) });
+      }
+      memory.delete(item.id);
       continue;
     }
     const small = fit(PILL.w, PILL.h);

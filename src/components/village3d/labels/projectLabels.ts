@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { RefObject } from 'react';
 import { MAX_SEATS } from '../scene/types';
 import type { Frame, SeatRig } from '../scene/types';
-import { commonPlateMode, layoutNameplates, type LayoutMemory, type PlateItem, type PlateMode, type Rect } from './layoutNameplates';
+import { commonPlateMode, layoutNameplates, placeBubble, type LayoutMemory, type PlateItem, type PlateMode, type Rect } from './layoutNameplates';
 
 const _projVec = new THREE.Vector3();
 
@@ -46,6 +46,7 @@ export function projectLabels(
   const faces: Rect[] = [];
   const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
+  let ownBubble: { el: HTMLDivElement; x: number; y: number } | null = null;
 
   for (let i = 0; i < MAX_SEATS; i++) {
     const el = labelElsRef.current[i];
@@ -67,9 +68,10 @@ export function projectLabels(
     if (hide || isMeLabel || _projVec.z < -1 || _projVec.z > 1 || x < -40 || x > cW + 40 || y < -40 || y > cH + 40) {
       el.style.display = 'none';
       // Your own emote / prop-hit bubble still floats above your head (the chip itself stays invisible).
-      if (isMeLabel && !hide && !isDirectLook && _projVec.z < 1 && el.querySelector('[data-testid="character-emote-bubble"], [data-testid="character-prop-reaction"]')) {
+      if (isMeLabel && !hide && !isDirectLook && _projVec.z < 1 && el.querySelector('[data-bubble]')) {
         el.style.display = 'flex';
         el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
+        ownBubble = { el, x, y };
       }
       if (isMeLabel && !hide && !isDirectLook && seat.group.visible) {
         seat.headGroup.getWorldPosition(_head);
@@ -149,5 +151,24 @@ export function projectLabels(
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     }
+  }
+
+  // Bubbles last: kept on screen and off other players' plates.
+  const taken: Rect[] = [...hudRects(cW, cH, st.phase), ...campfire, ...res.placed];
+  const yieldBubble = (el: HTMLElement, plate: Rect) => {
+    const bubble = el.querySelector<HTMLElement>('[data-bubble]');
+    if (!bubble) return;
+    const size = { w: bubble.offsetWidth, h: bubble.offsetHeight };
+    const r = placeBubble(plate, size, { w: cW, h: cH }, taken);
+    taken.push(r);
+    // offset from the CSS default: centred, 2px above the plate
+    bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - size.w / 2))}px, ${Math.round(r.y - (plate.y - size.h - 2))}px)`;
+  };
+  for (const p of res.placed) yieldBubble(shown.get(p.id)!, p);
+  // cast: TypeScript does not see the assignment made inside the seat loop's branch
+  const own = ownBubble as { el: HTMLDivElement; x: number; y: number } | null;
+  if (own) {
+    const [w, h] = [own.el.offsetWidth, own.el.offsetHeight];
+    yieldBubble(own.el, { x: own.x - w / 2, y: own.y - h, w, h });
   }
 }
