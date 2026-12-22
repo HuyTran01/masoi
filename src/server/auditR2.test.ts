@@ -335,7 +335,7 @@ test("many earlier tabs' guest cookies do not push out the current tab's", async
   const then = Date.now() - 120_000;
   const issue = async (id: string) => (await checkGuestKey(store, id, undefined, then)).setCookie!.split(';')[0];
   assert.doesNotMatch((await checkGuestKey(store, 'usr_probe', undefined, then)).setCookie!, /Max-Age|Expires/i);
-  const jar = [];
+  const jar: string[] = [];
   for (let i = 0; i < 40; i++) jar.push(await issue(`usr_mb1x9k2a_old${i}`));
   jar.push(await issue('usr_mb1x9k2a_now'));
   const header = jar.join('; ');
