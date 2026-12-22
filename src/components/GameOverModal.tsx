@@ -137,9 +137,9 @@ export function GameOverModal({
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
               {/* Says whose picture this is: it is the winning side, not the viewer's role. */}
-              <figcaption className="mt-0.5 flex items-center justify-center gap-1 text-[12px] font-bold text-fg-muted">
+              <figcaption className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1 text-[12px] font-bold text-fg-muted">
                 {art && <FactionSeal faction={ROLES[art].faction} size={18} />}
-                {tx.side[winner]}
+                <span className="whitespace-nowrap">{tx.side[winner]}</span>
               </figcaption>
             </figure>
             <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-1">
