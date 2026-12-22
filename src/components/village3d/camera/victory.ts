@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
+import type { Player } from '../../../types/game';
+import { didPlayerWin } from '../../../game/rules';
 
 export interface Area {
   x: number;
@@ -47,11 +49,11 @@ export function frameWinners(spots: ReadonlyArray<{ x: number; z: number }>, fre
     }
     return { x0, x1, y0, y1 };
   };
-  let [near, far] = [6, 80];
+  let [near, far] = [4.5, 80];
   for (let i = 0; i < 18; i++) {
     const mid = (near + far) / 2;
     const b = box(mid);
-    if (b.x1 - b.x0 <= free.w * 0.88 && b.y1 - b.y0 <= free.h * 0.86) far = mid;
+    if (b.x1 - b.x0 <= free.w * 0.94 && b.y1 - b.y0 <= free.h * 0.88) far = mid;
     else near = mid;
   }
   const b = box(far);
@@ -61,6 +63,32 @@ export function frameWinners(spots: ReadonlyArray<{ x: number; z: number }>, fre
     offX: (b.x0 + b.x1) / 2 - (free.x + free.w / 2),
     offY: (b.y0 + b.y1) / 2 - (free.y + free.h / 2),
   };
+}
+
+/**
+ * Clears the stage for the winners: no ghosts, no losers sitting between them and the camera, and the spare effect
+ * light (always in the scene, so no shader recompile) throws fire colour on them. Seat visibility resets every frame.
+ */
+export function stageWinners(
+  seats: readonly AgrouSeatVisual[],
+  players: readonly Player[],
+  winner: string,
+  camera: THREE.Camera,
+  light: THREE.PointLight
+) {
+  const won = players.map((p) => p.isAlive && didPlayerWin(p, winner));
+  const dist = (i: number) => Math.hypot(seats[i].homePos.x - camera.position.x, seats[i].homePos.z - camera.position.z);
+  const nearest = Math.min(...players.flatMap((_, i) => (won[i] ? [dist(i)] : [])));
+  let [x, z, n] = [0, 0, 0];
+  players.forEach((_, i) => {
+    seats[i].ghostGroup.visible = false;
+    if (won[i]) [x, z, n] = [x + seats[i].homePos.x, z + seats[i].homePos.z, n + 1];
+    else if (Number.isFinite(nearest) && dist(i) < nearest - 0.5) seats[i].group.visible = false;
+  });
+  if (!n) return;
+  light.color.setHex(0xffa95c);
+  light.position.set((x / n) * 0.45, 2.2, (z / n) * 0.45);
+  light.intensity = 14;
 }
 
 /** Winners bounce with both arms up; reduced motion keeps the arms up and still. */

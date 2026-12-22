@@ -18,7 +18,7 @@ import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
 import { didPlayerWin } from '../game/rules';
-import { celebrate } from './village3d/camera/victory';
+import { celebrate, stageWinners } from './village3d/camera/victory';
 import { createDawnGlance } from './village3d/characters/dawnGlance';
 import { isEmptySeat, takeSeat } from './village3d/characters/lobbySeat';
 import { createCoverReader, createRingFramer } from './village3d/camera/framing';
@@ -463,6 +463,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const fpvHeadRoll = cameraRig.update(frame, rig);
       cameraRig.apply(frame, fpvHeadRoll);
       moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
+
+      if (st.gameWinner) stageWinners(seats, activePlayers, st.gameWinner, camera, lights.fxLight);
 
       renderer.render(scene, camera);
 

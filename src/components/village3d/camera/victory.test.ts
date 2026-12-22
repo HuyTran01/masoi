@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { frameWinners, freeArea } from './victory';
+import { frameWinners, freeArea, stageWinners } from './victory';
 
 test('winners land inside what the result sheet leaves free', () => {
   for (const [w, h, sheet] of [
@@ -23,4 +23,21 @@ test('winners land inside what the result sheet leaves free', () => {
       assert.ok(x > free.x && x < free.x + free.w && y > free.y && y < free.y + free.h, `${w}x${h}: ${x},${y}`);
     }
   }
+});
+
+test('the stage keeps the winners and clears ghosts and losers in front of them', () => {
+  const seat = (z: number) => ({ homePos: new THREE.Vector3(0, 0, z), group: { visible: true }, ghostGroup: { visible: true } });
+  const seats = [seat(-4), seat(4), seat(-4.2)] as any;
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0, 3, 10);
+  const light = new THREE.PointLight(0xffffff, 0);
+  const players = [
+    { id: 'w', roleId: 'werewolf', isAlive: true },
+    { id: 'front', roleId: 'villager', isAlive: true },
+    { id: 'behind', roleId: 'villager', isAlive: false },
+  ] as any;
+  stageWinners(seats, players, 'werewolves', camera, light);
+  assert.deepEqual(seats.map((s: any) => s.group.visible), [true, false, true]);
+  assert.ok(seats.every((s: any) => !s.ghostGroup.visible));
+  assert.ok(light.intensity > 0);
 });
