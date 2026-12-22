@@ -259,7 +259,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             onClick={() => onStep(i)}
             className="flex-1 min-w-0 max-w-14 min-h-11 flex items-center cursor-pointer"
           >
-            <span aria-hidden className={`block w-full h-2 rounded-full ${i === index ? 'bg-accent' : i < index ? 'bg-fg-muted' : 'bg-fg-muted/35'}`} />
+            <span aria-hidden className={`block w-full h-2 rounded-full ${i === index ? 'bg-accent' : i < index ? 'bg-fg-muted' : 'bg-fg-muted/50'}`} />
           </button>
         ))}
       </nav>
