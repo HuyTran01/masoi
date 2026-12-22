@@ -2043,24 +2043,9 @@ export default function App() {
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
-    if (!me.isAlive && phase !== 'game_over') {
-      setIsMicOn((prev) => {
-        const next = !prev;
-        setEventBanner(
-          next
-            ? lang === 'vi'
-              ? '👻 Đã bật Mic Kênh Voice Hồn Ma — chỉ các Hồn Ma mới nghe được!'
-              : '👻 Private Ghost Voice Channel ON — only Ghosts can hear you!'
-            : lang === 'vi'
-            ? '👻 Đã tắt Mic Kênh Hồn Ma.'
-            : '👻 Ghost Voice Channel muted.'
-        );
-        return next;
-      });
-      return;
-    }
+    // No toast: the mic button itself names the state and the channel.
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, lang, onlineVoice.unlockAudio, onlineVoice.isMicConnecting]);
+  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -3246,7 +3231,7 @@ export default function App() {
         if (view.gameResult.winner === 'draw') sound.playGavel();
         else if (view.gameResult.myWon) sound.playVictory();
         else sound.playDefeat();
-        confetti({ particleCount: 100, spread: 75 });
+        if (view.gameResult.myWon) confetti({ particleCount: 100, spread: 75 });
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
@@ -3677,9 +3662,10 @@ export default function App() {
   // Finish Game & Freeze Snapshot
   const finishGame = useCallback(
     (winner: string, reason: string, finalPlayers: Player[], currentRound: number) => {
-      confetti({ particleCount: 100, spread: 75 });
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
+      // No confetti over a defeat.
+      if (didUserWin) confetti({ particleCount: 100, spread: 75 });
       if (winner === 'draw') sound.playGavel();
       else if (didUserWin) sound.playVictory();
       else sound.playDefeat();

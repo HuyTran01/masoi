@@ -69,7 +69,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
     : victims.length === 0
       ? tx.quiet
       : victims.length === 1
-        ? tx.one(victims[0].name)
+        ? tx.one(victims[0].name.replace(/ /g, '\u00a0')) // keep the name on one line
         : tx.many(victims.length);
   const cta = isMatchOver ? tx.result : announcement.isHumanDead ? tx.next : isDawn ? tx.discuss : tx.sleep;
 
