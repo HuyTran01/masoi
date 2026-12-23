@@ -13,7 +13,9 @@ function assertSameCount(a: GMAnnouncementData, targetId: string, expected: numb
   const html = renderToStaticMarkup(
     <GMAnnouncementModal announcement={a} lang="vi" isMuted onReplayVoice={() => {}} onContinue={() => {}} />,
   );
-  const headline = /data-testid="gm-announcement-headline"[^>]*>([^<]*)</.exec(html)![1];
+  // the title on screen leaves the number to the row (the spoken and logged headline keeps it)
+  const headline = a.headline;
+  assert.doesNotMatch(/data-testid="gm-announcement-headline"[^>]*>([^<]*)</.exec(html)![1], /phiếu/);
   const row = html.slice(html.indexOf(`data-testid="gm-vote-tally-row-${targetId}"`)).split('</li>')[0];
   assert.equal(Number(/(\d+) phiếu/i.exec(headline)![1]), expected, headline);
   assert.equal(Number(/(\d+) (?:<!-- -->)?phiếu<\/span>/i.exec(row)![1]), expected, row);
