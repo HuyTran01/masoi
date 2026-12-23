@@ -2112,9 +2112,10 @@ export default function App() {
   }, []);
 
   const renderQuickFriend = useCallback(
-    (userId: string) => (
+    (userId: string, big?: boolean) => (
       <QuickFriendButton
         targetId={userId}
+        big={big}
         ctx={{
           overview: friendsOverview,
           currentUser,
@@ -7327,6 +7328,7 @@ export default function App() {
           onOpenNotebook={() => setIsNotebookOpen(true)}
           moments={notebook.timeline}
           players={players}
+          renderQuickFriend={renderQuickFriend}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           remotePlayerPosesRef={remotePlayerPosesRef}
           resetMatchUiState={resetMatchUiState}

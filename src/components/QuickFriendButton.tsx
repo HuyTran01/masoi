@@ -13,7 +13,7 @@ export interface QuickFriendCtx {
 }
 
 /** Tiny "+" to friend a real player met in an Online room. Hidden for self, bots and existing friends. */
-export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendCtx; targetId: string }) {
+export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFriendCtx; targetId: string; big?: boolean }) {
   const { overview, currentUser, authToken, lang, onChanged, onNotice } = ctx;
   const [busy, setBusy] = useState(false);
   if (!targetId || targetId === currentUser.id) return null;
@@ -85,7 +85,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`relative w-5 h-5 aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] before:-inset-3 ${
+      className={`relative ${big ? 'w-8 h-8 before:-inset-2' : 'w-5 h-5 before:-inset-3'} aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] ${
         outgoing
           ? 'bg-surface-2 text-fg-muted cursor-default'
           : incoming
@@ -93,7 +93,7 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
           : 'bg-ink text-ivory cursor-pointer'
       }`}
     >
-      <Icon className="w-3.5 h-3.5" />
+      <Icon className={big ? 'w-5 h-5' : 'w-3.5 h-3.5'} />
     </span>
   );
 }

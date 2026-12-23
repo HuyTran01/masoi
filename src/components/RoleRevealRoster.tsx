@@ -14,6 +14,7 @@ interface RoleRevealRosterEntry {
   roleId: RoleId;
   isAlive: boolean;
   isHuman?: boolean;
+  isBot?: boolean;
   loverId?: string;
   lynched?: boolean;
 }
@@ -28,6 +29,8 @@ interface RoleRevealRosterProps {
   scroll?: boolean;
   /** Players who started as the Cursed and were bitten: their card says so. */
   turnedCursedIds?: string[];
+  /** Corner control on another real player's card (add friend). */
+  renderAction?: (playerId: string) => React.ReactNode;
 }
 
 export const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
@@ -38,7 +41,7 @@ const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 
 const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
 
 /** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
-export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds }) => {
+export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds, renderAction }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
   const hasWinner = Boolean(winner && winner !== 'draw');
@@ -88,6 +91,10 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                     <path d="M4 25V10a8 8 0 0 1 16 0v15ZM1 25h22v2H1Z" className="fill-paper stroke-ink" strokeWidth="1.6" />
                     <path d="M12 8v10M8 12h8" className="stroke-ink" strokeWidth="2" />
                   </svg>
+                )}
+                {renderAction && player.id && !isMe && !player.isBot && (
+                  // Inset far enough that the 44px touch area stays inside the clipped picture.
+                  <span className="absolute left-1.5 bottom-1.5 flex">{renderAction(player.id)}</span>
                 )}
                 {won && (
                   <span className="absolute right-0.5 top-0.5 grid place-items-center w-6 h-6 rounded-full bg-calm text-bg" role="img" aria-label={vi ? 'Phe thắng' : 'Winning side'}>

@@ -60,6 +60,8 @@ export interface GameOverModalProps {
   /** The viewer's own match log (already filtered to what they saw); the last events are shown. */
   moments?: NotebookTimelineEvent[];
   players: Player[];
+  /** Online only: an add-friend button for another real player. */
+  renderQuickFriend?: (userId: string, big?: boolean) => React.ReactNode;
   turnedCursedIds?: string[];
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
@@ -82,6 +84,7 @@ export function GameOverModal({
   onOpenNotebook,
   moments = [],
   players,
+  renderQuickFriend,
   turnedCursedIds,
   remotePlayerPosesRef,
   resetMatchUiState,
@@ -166,7 +169,7 @@ export function GameOverModal({
           </div>
 
           <div className="shrink-0 min-w-0 order-3">
-            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />
           </div>
 
           {keyMoments.length > 0 && (
