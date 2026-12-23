@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   applyOnlineMatchEloUpdates,
   findAccountById,
+  tokenOutlived,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
@@ -73,7 +74,7 @@ const safeDecode = (s: string): string => {
   }
 };
 const ROOM_API_RE = /^\/api\/rooms\/([^/]+)\/(?:join|state|action)$/;
-const AUTH_RATE_RE = /^\/api\/(?:accounts\/(?:register|login|update|google)|admin\/(?:login|recover|password))$/;
+const AUTH_RATE_RE = /^\/api\/(?:accounts\/(?:register|login|update|google|password)|admin\/(?:login|recover|password))$/;
 const textDecoder = new TextDecoder();
 // A configured secret wins everywhere; no cross-DO RPC or stored copy needed.
 function envSessionSecret(env: Env): string | null {
@@ -484,9 +485,10 @@ export class GameHub extends RealtimeDurableObject {
     return holdsGuestKey(this.doStore, userId, cookie);
   }
 
-  async hasAccount(userId: string): Promise<boolean> {
+  async hasAccount(userId: string, issuedAt: number): Promise<boolean> {
     await this.core.ready;
-    return Boolean(await findAccountById(this.doStore, userId));
+    const account = await findAccountById(this.doStore, userId);
+    return Boolean(account) && !tokenOutlived(account!, issuedAt);
   }
 
   /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
@@ -630,7 +632,7 @@ export class GameRoom extends RealtimeDurableObject {
             },
           },
           pinnedRoomCode: () => this.pinnedRoomCode,
-          verifyAccountExists: async (userId) => hubStub().hasAccount(userId),
+          verifyAccountExists: async (userId, issuedAt) => hubStub().hasAccount(userId, issuedAt),
           holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);

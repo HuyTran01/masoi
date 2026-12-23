@@ -189,7 +189,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT } from './utils/account';
+import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -2145,6 +2145,7 @@ export default function App() {
   /** The 7-day sign-in ran out (or the account is gone): say so, and carry on as this tab's guest, from zero. */
   const expireSessionRef = useRef((_token: string) => {});
   expireSessionRef.current = (token: string) => {
+    if (passwordChange.busy) return;
     try {
       const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
       if (stored !== token) {
@@ -2198,6 +2199,7 @@ export default function App() {
   // Signed in again, by whichever button: the expiry line has done its job.
   useEffect(() => {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
+    if (authToken) realtimeClient.refreshAuthToken(authToken);
   }, [authToken]);
 
   // A screen that gets 401 for the stored token (see useApi) ends the session the same way the friends list does.

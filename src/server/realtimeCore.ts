@@ -2,6 +2,7 @@ import {
   findAccountById,
   resolveClusterSessionSecret,
   verifySessionToken,
+  tokenOutlived,
 } from './auth.ts';
 import {
   type HostChangeInfo,
@@ -148,7 +149,7 @@ export interface RealtimeCoreOptions {
   /** Step 4 per-room DO integration hooks. */
   sessionSecretProvider?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
-  verifyAccountExists?: (userId: string) => Promise<boolean>;
+  verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
   /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
   holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   applyElo?: (
@@ -1258,7 +1259,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   const checkAccountExists =
-    opts.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(opts.store, userId)));
+    opts.verifyAccountExists ??
+    (async (userId: string, issuedAt: number) => {
+      const account = await findAccountById(opts.store, userId);
+      return Boolean(account) && !tokenOutlived(account!, issuedAt);
+    });
 
   const holdsGuest =
     opts.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(opts.store, userId, cookie));
@@ -1341,6 +1346,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         scheduleSnapshotSave();
         broadcastGMRoomUpdates(code);
         broadcastOpenGMRooms();
+      },
+      onSessionsRevoked(userId) {
+        // The refresh this asks for answers 401 to a device still on an old token, which then signs itself out.
+        sendToUser(userId, { type: 'friend:updated', reason: 'session' });
+        for (const sock of [...(userSockets.get(userId) ?? [])]) unbindSocketPresence(sock);
       },
       onSocialEvent(targetUserIds, payload) {
         for (const uid of targetUserIds) {
@@ -2090,7 +2100,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             const session = verifySessionToken(rawToken, secret);
             if (!session || session.userId !== uid) return;
-            if (!(await checkAccountExists(session.userId))) return;
+            if (!(await checkAccountExists(session.userId, session.iat))) return;
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             bindSocketPresence(ws, presencePayload);
           };
@@ -2198,11 +2208,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sendJson(ws, { type: 'error', message: 'Phiên đăng nhập không hợp lệ.' });
                 return;
               }
-              if (!(await checkAccountExists(session.userId))) {
+              if (!(await checkAccountExists(session.userId, session.iat))) {
                 sendJson(ws, {
                   type: 'error',
                   code: 'ACCOUNT_NOT_FOUND',
-                  message: 'Tài khoản không còn tồn tại. Vui lòng đăng nhập lại.',
+                  message: 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.',
                 });
                 return;
               }

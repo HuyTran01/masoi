@@ -11,6 +11,9 @@ import {
   verifyPasswordAsync,
   verifySessionToken,
   type DatabaseAccountRecord,
+  createResetCode,
+  LOCKED_PASSWORD,
+  updateAccountById,
 } from './auth.ts';
 import { deleteUserSocialData, isValidSocialUserId, type PresenceTracker } from './socialStore.ts';
 import type { StateStore } from './stateStore.ts';
@@ -45,6 +48,7 @@ const SOLO_DAILY_PER_IP = 400;
 const SOLO_RATE_WINDOW_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const MIN_PASSWORD = 10;
+const RESET_CODE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const FIELD_ERRORS: Record<string, string> = {
   baseUrl: 'URL không hợp lệ (cần https://… hoặc http://localhost).',
@@ -117,6 +121,7 @@ export function createAdminApi(o: {
   env?: () => AdminEnv;
   now?: () => number;
   presenceTracker?: PresenceTracker;
+  onSessionsRevoked?: (userId: string) => void;
 }) {
   const now = o.now ?? Date.now;
   const env = () => o.env?.() ?? {};
@@ -315,6 +320,37 @@ export function createAdminApi(o: {
         accounts: filtered.slice(0, 200).map(toAdminAccount),
       });
     }
+    // "Forgot my password": there is no email to send to, so the owner hands the player a one-time code. It is shown
+    // here once, kept only as a hash, lives 24 hours, and everything signed in to the account is signed out.
+    const reset = method === 'POST' && /^\/api\/admin\/accounts\/([^/]+)\/reset-password$/.exec(pathname);
+    if (reset) {
+      let id = '';
+      try {
+        id = decodeURIComponent(reset[1]).trim();
+      } catch {
+        // falls through as invalid
+      }
+      if (!id || !isValidSocialUserId(id)) return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
+      const code = createResetCode();
+      const codeHash = await hashPasswordAsync(code);
+      const expiresAt = now() + RESET_CODE_TTL_MS;
+      let noPassword = false;
+      const account = await updateAccountById(o.store, id, (current) => {
+        noPassword = !current.passwordHash; // Google sign-in: there is no password to reset
+        if (noPassword) return current;
+        current.passwordHash = LOCKED_PASSWORD;
+        current.passwordResetHash = codeHash;
+        current.passwordResetExpiresAt = expiresAt;
+        current.passwordChangedAt = Date.now();
+        current.updatedAt = now();
+        return current;
+      });
+      if (!account) return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
+      if (noPassword) return json({ ok: false, code: 'NO_PASSWORD', error: 'Tài khoản này đăng nhập bằng Google.' }, 400);
+      o.onSessionsRevoked?.(id);
+      return json({ ok: true, code, expiresAt });
+    }
+
     if (pathname.startsWith('/api/admin/accounts/') && method === 'DELETE') {
       let rawId = '';
       try {

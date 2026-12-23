@@ -1914,6 +1914,11 @@ class WerewolfRealtimeClient {
     if (this.seatedCode !== normalizeClientCode(code)) this.dropJoin(code);
   }
 
+  /** A renewed or replaced token: later re-joins (reconnect, HTTP fallback) must carry it or the seat is refused. */
+  refreshAuthToken(token: string) {
+    for (const join of [this.activeRoomJoin, this.previousSeat]) if (join?.user.id.startsWith('acc_')) join.authToken = token;
+  }
+
   createOrJoinRoom(params: RoomJoinParams) {
     const held = this.activeRoomJoin;
     const code = normalizeClientCode(params.code);

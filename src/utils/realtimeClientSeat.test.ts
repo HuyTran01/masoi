@@ -6,8 +6,9 @@ import { MemoryStateStore } from '../server/stateStore.ts';
 
 // The real client against the real server core: after every "the join came to nothing" the seats must match the screen.
 let online = true;
-const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
-const http = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, roomManager: core.roomManager, disableRateLimits: true });
+const store = new MemoryStateStore();
+const core = createRealtimeCore({ store, disableRateLimits: true });
+const http = createApiRouter({ store, isNetlify: false, persistRooms: false, roomManager: core.roomManager, disableRateLimits: true });
 const httpCalls: string[] = [];
 const timers: Array<{ fn: () => void; dead?: boolean }> = [];
 const sockets: Sock[] = [];
@@ -251,5 +252,25 @@ test('offline for 40 s while the account is registered elsewhere, then a reload:
   await runTimers();
   assert.deepEqual(others(), [account.id]);
   realtimeClient.leaveRoom(code, account.id);
+  await runTimers();
+});
+
+test('after a password change the next reconnect carries the new token and keeps the seat', async () => {
+  const post = async (path: string, body: object, token?: string) =>
+    (await core.apiRouter.handleRequest(new Request(`http://x${path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
+    }))).json() as Promise<{ account: { id: string }; token: string }>;
+  const reg = await post('/api/accounts/register', { username: 'changer', password: 'secret-pw-123', displayName: 'Changer' });
+  realtimeClient.createOrJoinRoom({ code: 'CHANGE', user: user(reg.account.id), authToken: reg.token });
+  await runTimers();
+  await new Promise((r) => setTimeout(r, 5));
+  const done = await post('/api/accounts/password', { currentPassword: 'secret-pw-123', newPassword: 'mat-khau-123' }, reg.token);
+  realtimeClient.refreshAuthToken(done.token);
+  events.length = 0;
+  sockets.filter((s) => s.url.includes('CHANGE')).at(-1)!.drop();
+  await runTimers();
+  assert.deepEqual(seats('CHANGE'), [reg.account.id]);
+  assert.equal(events.some((e) => e.type === 'error'), false);
+  realtimeClient.leaveRoom('CHANGE', reg.account.id);
   await runTimers();
 });

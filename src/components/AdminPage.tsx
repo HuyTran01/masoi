@@ -89,6 +89,14 @@ const ADMIN_TEXT = {
     deleteCascadeNote: 'Bạn bè, lời mời và lịch sử đấu của tài khoản này cũng bị xóa.',
     cancelBtn: 'Hủy',
     deleteBtn: 'Xóa',
+    resetAria: (name: string) => `Đặt lại mật khẩu ${name}`,
+    resetTitle: 'Đặt lại mật khẩu?',
+    resetCodeTitle: 'Mã tạm',
+    resetNote: 'Mật khẩu cũ mất hiệu lực, mọi máy bị đăng xuất.',
+    resetBtn: 'Tạo mã',
+    resetCodeNote: 'Chỉ hiện một lần. Hết hạn sau 24 giờ.',
+    resetFailed: (status: number) => `Đặt lại thất bại (${status}).`,
+    closeBtn: 'Đóng',
     switchLangAria: 'Switch to English',
   },
   en: {
@@ -161,6 +169,14 @@ const ADMIN_TEXT = {
     deleteCascadeNote: 'Friends, requests, and match history for this account will also be removed.',
     cancelBtn: 'Cancel',
     deleteBtn: 'Delete',
+    resetAria: (name: string) => `Reset password for ${name}`,
+    resetTitle: 'Reset password?',
+    resetCodeTitle: 'One-time code',
+    resetNote: 'The old password stops working and every device is signed out.',
+    resetBtn: 'Create code',
+    resetCodeNote: 'Shown once. Expires in 24 hours.',
+    resetFailed: (status: number) => `Reset failed (${status}).`,
+    closeBtn: 'Close',
     switchLangAria: 'Chuyển sang Tiếng Việt',
   },
 } as const;
@@ -923,6 +939,11 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
   const deleteModalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(Boolean(confirmTarget), deleteModalRef);
   const [deleting, setDeleting] = useState(false);
+  // The one-time code lives only here, until the dialog closes.
+  const [reset, setReset] = useState<{ target: AdminAccount; code: string } | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const resetModalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(Boolean(reset), resetModalRef);
 
   const fetchSeqRef = useRef(0);
   const fetchAccounts = useCallback(
@@ -959,6 +980,32 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmTarget, deleting]);
+
+  useEffect(() => {
+    if (!reset || resetting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setReset(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reset, resetting]);
+
+  const confirmReset = async () => {
+    if (!reset || resetting) return;
+    setResetting(true);
+    setError('');
+    setNotice('');
+    const { target } = reset;
+    const r = await api(`/api/admin/accounts/${encodeURIComponent(target.id)}/reset-password`, token, 'POST');
+    setResetting(false);
+    if (r.status === 401) return onLogout();
+    if (!r.data?.ok || !r.data.code) {
+      setReset(null);
+      setError(r.data?.error || t.resetFailed(r.status));
+      return;
+    }
+    setReset({ target, code: String(r.data.code) });
+  };
 
   const confirmDelete = async () => {
     if (!confirmTarget || deleting) return;
@@ -1059,12 +1106,59 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
                   <span>{new Date(acc.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}</span>
                 </div>
               </div>
+              {!acc.hasGoogle && (
+                <IconButton label={t.resetAria(acc.displayName)} onClick={() => setReset({ target: acc, code: '' })} data-testid={`admin-reset-btn-${acc.id}`}>
+                  <KeyRound className="h-5 w-5" aria-hidden />
+                </IconButton>
+              )}
               <IconButton variant="danger" label={t.deleteAccountTitle(acc.displayName)} onClick={() => setConfirmTarget(acc)} data-testid={`admin-delete-btn-${acc.id}`}>
                 <Trash2 className="h-5 w-5" aria-hidden />
               </IconButton>
             </li>
           ))}
         </ul>
+      )}
+
+      {reset && (
+        <div
+          ref={resetModalRef}
+          className="fixed inset-0 z-50 grid place-items-center bg-bg/[.78] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-reset-title"
+          data-testid="admin-reset-modal"
+        >
+          <div className={`${card} w-full max-w-sm max-h-full overflow-y-auto`}>
+            <h3 id="admin-reset-title" className={`${heading} text-base`}>
+              <KeyRound className="h-5 w-5 shrink-0" aria-hidden /> {reset.code ? t.resetCodeTitle : t.resetTitle}
+            </h3>
+            <div className="space-y-1.5 text-sm">
+              <p className="break-words">
+                <strong>{reset.target.displayName}</strong> <span className="text-fg-muted">(@{reset.target.username})</span>
+              </p>
+              {reset.code ? (
+                <>
+                  <p className="select-all text-center font-mono text-2xl tracking-wider py-2 border-2 border-accent rounded-cut" data-testid="admin-reset-code">
+                    {reset.code}
+                  </p>
+                  <p className="text-fg-muted">{t.resetCodeNote}</p>
+                </>
+              ) : (
+                <p className="text-danger">{t.resetNote}</p>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button disabled={resetting} onClick={() => setReset(null)} data-testid="admin-reset-close-btn">
+                {reset.code ? t.closeBtn : t.cancelBtn}
+              </Button>
+              {!reset.code && (
+                <Button variant="danger" busy={resetting} onClick={() => void confirmReset()} data-testid="admin-reset-confirm-btn">
+                  {t.resetBtn}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {confirmTarget && (
