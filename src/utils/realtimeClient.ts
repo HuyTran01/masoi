@@ -218,6 +218,8 @@ class WerewolfRealtimeClient {
   private roomDownListeners = new Set<(down: boolean) => void>();
   /** HTTP transport: the last room request failed (network or 5xx). */
   private httpRoomDown = false;
+  /** The HTTP rejoin of a seat we hold never landed (we were offline): the first poll that gets through sends it again. */
+  private httpRejoinDue = false;
   /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
   private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Last server truth, re-emitted when a game action does not get through. */
@@ -904,10 +906,10 @@ class WerewolfRealtimeClient {
   }
 
   /** Network/tab is back while on HTTP fallback (no voice/poses there): do not sit out a long probe backoff. */
-  private probeWsSoon() {
+  private probeWsSoon(keepBackoff = false) {
     if (this.wsUpgradeProbe) return;
     this.clearWsUpgradeProbe();
-    this.wsUpgradeAttempts = 0;
+    if (!keepBackoff) this.wsUpgradeAttempts = 0;
     this.scheduleWsUpgradeProbe(500);
   }
 
@@ -1427,7 +1429,7 @@ class WerewolfRealtimeClient {
     }
   }
 
-  private async joinRoomHttp(params: RoomJoinParams): Promise<void> {
+  private async joinRoomHttp(params: RoomJoinParams, resend = false): Promise<void> {
     const code = normalizeClientCode(params.code);
     const cachedSecret = this.getPlayerSecret(code, params.user.id);
     const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -1461,6 +1463,9 @@ class WerewolfRealtimeClient {
           return;
         }
         this.setHttpRoomDown(false);
+        this.httpRejoinDue = false;
+        // Back after an outage: bring the pending socket try forward, without restarting its backoff.
+        if (resend) this.probeWsSoon(true);
         this.lastRoomUpdatedAt = 0;
         this.lastRoomVersion = 0;
         this.lastVotesJson = '';
@@ -1488,6 +1493,7 @@ class WerewolfRealtimeClient {
   private retryRoomByPolling(code: string, userId: string) {
     if (!this.isCurrentRoom(code) || !this.getPlayerSecret(code, userId)) return;
     this.setHttpRoomDown(true);
+    this.httpRejoinDue = true;
     this.startRoomHttpPolling();
   }
 
@@ -1547,6 +1553,13 @@ class WerewolfRealtimeClient {
             reason: data?.error || this.msg('closed'),
           });
         }
+        return;
+      }
+      // The network is back. The server does not count these polls for a seat that joined over WebSocket
+      // until a join lands, so send that now.
+      if (this.httpRejoinDue) {
+        this.httpRejoinDue = false;
+        void this.joinRoomHttp(this.activeRoomJoin, true);
         return;
       }
       if (data.unchanged) {

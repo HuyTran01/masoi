@@ -56,6 +56,10 @@ export const writeDraft = (d: ChatDrafts, match: string, channel: ChatChannel, t
   text: { ...(d.match === match ? d.text : {}), [channel]: text },
 });
 
+/** A rematch keeps the unsent line for the village (public). Words for the pack or the ghosts stay with their match. */
+export const carryDraft = (d: ChatDrafts, match: string): ChatDrafts =>
+  d.text.main ? { match, text: { main: d.text.main } } : NO_DRAFTS;
+
 /** A refused line gives its words back to its own channel only, and only to an empty box; a closed channel takes nothing. */
 export function returnRefused(
   d: ChatDrafts,

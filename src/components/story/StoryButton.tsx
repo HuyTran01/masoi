@@ -17,14 +17,15 @@ export function StoryButton({ story, players, winner, lang }: { story?: MatchSto
   if (!story?.ch.length) return null;
   return (
     <>
-      {/* In the free middle of the roster's title line: a 32px plaque with a 44px touch area (::after). */}
+      {/* In the free middle of the roster's title line: a 32px plaque with a 44px touch area (::after). It may stick
+          out 4px past that line, less than the gap to the cards. */}
       <Button
         data-testid="gameover-story-btn"
         onClick={(e) => {
           button.current = e.currentTarget;
           setOpen(true);
         }}
-        className="!h-8 !min-h-8 -my-2 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
+        className="!h-8 !min-h-8 -my-1 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
       >
         <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
         {lang === 'en' ? 'See the tale' : 'Xem truyện ván này'}

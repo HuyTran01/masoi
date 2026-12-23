@@ -25,7 +25,7 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
   const { kind } = useHud();
   const pos =
     kind === 'S'
-      ? 'left-2 top-2 items-start max-w-[300px]'
+      ? 'left-2 top-2 items-start max-w-[min(300px,calc(50vw-52px))]' // stops short of the dial on a 667px screen
       : kind === 'P'
       ? 'inset-x-0 mx-auto top-[7.45rem] items-center max-w-[calc(100vw-24px)]'
       : // narrow enough on a 1024px window that an open 360px drawer does not cut it
