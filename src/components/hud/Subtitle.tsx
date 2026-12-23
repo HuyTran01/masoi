@@ -35,7 +35,7 @@ export function Subtitle() {
       seated ||= Boolean(slot);
       // the player moved on from that board, or the match is over: the line is stale and would cover buttons
       if ((seated && !board) || document.querySelector('[data-testid="game-over-modal"]')) return setLine(null);
-      const tops = [...document.querySelectorAll('[data-tour-id="bottom-dock"], [data-testid^="blindfold-"], [data-testid="toggle-notebook-btn"]')]
+      const tops = [...document.querySelectorAll('[data-tour-id="bottom-dock"], [data-testid^="blindfold-"]')]
         .map((e) => e.getBoundingClientRect())
         .filter((r) => r.height > 0)
         .map((r) => r.top);

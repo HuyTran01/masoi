@@ -83,8 +83,8 @@ export function layoutNameplates(
   prev: LayoutMemory = new Map(),
   /** Other players' bodies: avoided when there is room, never a reason to hide a plate. */
   bodies: ReadonlyArray<Rect & { id: string }> = [],
-  /** Faces: avoided like `blocked`, except by the last-resort seat number on your own head. */
-  faces: readonly Rect[] = []
+  /** Faces: avoided like `blocked`. Another player's face (one with an `id`) is never covered for lack of room. */
+  faces: ReadonlyArray<Rect & { id?: string }> = []
 ): { placed: Placed[]; memory: LayoutMemory } {
   const order = [...items].sort(
     (a, b) =>
@@ -114,13 +114,16 @@ export function layoutNameplates(
       raw.selected || raw.mode === 'pill' || half * 2 >= raw.w ? raw
       : { ...raw, mode: 'pill' as const, ...PILL, speaking: false, mayor: false, hovered: false };
     const onBack = FOCUS_OFFSETS.length; // on its own torso: covers no face and cannot be read as anyone else's
+    const chin = faces.find((f) => f.id === item.id);
     const delta = (offset: number): readonly [number, number] =>
       offset === onBack ? [0, ((item.footY ?? item.y) - item.y) * 0.6] : FOCUS_OFFSETS[offset];
     const box = (offset: number, w: number, h: number): Rect => {
       const [dx, dy] = delta(offset);
       // Slide in from the screen edge rather than fail by a few pixels and get nudged onto a neighbour.
       const x = Math.max(MARGIN, Math.min(viewport.w - MARGIN - w, item.x + dx - w / 2));
-      const r = { x, y: item.y + dy - h, w, h };
+      // a far puppet is smaller than its plate: on the torso it starts under the chin
+      const y = offset === onBack && chin ? Math.max(item.y + dy - h, chin.y + chin.h + 1) : item.y + dy - h;
+      const r = { x, y, w, h };
       // A focused plate that only clips the side of a panel steps a few pixels aside: it still reads as its own.
       if (isFocus(item))
         for (const b of blocked.filter((b) => overlaps(r, b))) {
@@ -132,7 +135,8 @@ export function layoutNameplates(
     const inside = (r: Rect) =>
       r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
     const clear = (r: Rect) => inside(r) && !placed.some((p) => overlaps(r, p, 3));
-    const open = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b));
+    const onOther = (r: Rect) => faces.some((f) => f.id !== undefined && f.id !== item.id && overlaps(r, f));
+    const open = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b)) && !onOther(r);
     const free = (r: Rect) => open(r) && !faces.some((b) => overlaps(r, b));
     const own = (r: Rect) => spines.every((s) => s.id === item.id || gap(r, s) > gap(r, spine(item)));
     const take = (offset: number, mode: PlateMode, w: number, h: number, bad = 0) => {
@@ -145,10 +149,11 @@ export function layoutNameplates(
     const roomy = (r: Rect) => free(r) && !heads.some((h) => overlaps(r, h, 3));
     // A focused plate may move anywhere that still reads as its own puppet's; an ordinary one only sits on its
     // head or torso, and a seat number only on the head.
-    const sits = item.footY === undefined || item.mode === 'pill' ? [0] : [0, onBack];
+    const noBack = item.footY === undefined || item.mode === 'role';
+    const sits = noBack || item.mode === 'pill' ? [0] : [0, onBack];
     const tries = !isFocus(item)
       ? sits.filter((k) => Math.abs(box(k, item.w, item.h).x + item.w / 2 - item.x) <= 16)
-      : [...(item.footY === undefined ? [0] : [0, onBack]), ...[...FOCUS_OFFSETS.keys()].slice(1)].filter(
+      : [...(noBack ? [0] : [0, onBack]), ...[...FOCUS_OFFSETS.keys()].slice(1)].filter(
           (k) => k === 0 || own(box(k, item.w, item.h))
         );
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
@@ -179,7 +184,7 @@ export function layoutNameplates(
     // A focused plate may sit over a face rather than over another plate, and over a HUD panel only when even
     // that fails: the panel can be a button ("who voted whom").
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, open);
-    if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
+    if (full < 0 && item.selected) full = fit(item.w, item.h, (r) => clear(r) && !onOther(r));
     if (full >= 0) {
       take(full, item.mode, item.w, item.h);
       continue;
@@ -189,9 +194,12 @@ export function layoutNameplates(
       const r = box(0, item.w, item.h);
       r.x = Math.min(viewport.w - MARGIN - r.w, Math.max(MARGIN, r.x));
       r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
-      placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
-      memory.set(item.id, { offset: 0, bad: 0 });
-      continue;
+      // ...except onto another name or face: then it is a seat number (the button still names your pick).
+      if (!placed.some((p) => overlaps(r, p)) && !onOther(r)) {
+        placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
+        memory.set(item.id, { offset: 0, bad: 0 });
+        continue;
+      }
     }
     if (item.mode === 'role') {
       const k = fit(item.w, NAME_H); // drop the role line before the name
@@ -206,7 +214,7 @@ export function layoutNameplates(
     for (const [k, dx] of [0, ...(item.footY === undefined ? [] : [onBack]), 1].flatMap((k) => [0, -14, 14].map((dx) => [k, dx]))) {
       const r = box(k, PILL.w, PILL.h);
       r.x += dx;
-      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || ((k || dx) && !own(r))) continue;
+      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || onOther(r) || ((k || dx) && !own(r))) continue;
       placed.push({ id: item.id, mode: 'pill', leader: false, ...r });
       memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
       break;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Lock } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Seal } from './ui/Seal';
 import { Language, Phase, Player, VoteRecord } from '../types/game';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
@@ -30,8 +30,6 @@ interface DayActionBarProps {
   isMyDayReady?: boolean;
   onToggleDayReady?: () => void;
   dayVotedHumanCount?: number;
-  /** Name of the prop in hand, when the player is about to throw something. */
-  propName?: string | null;
   /** Solo: the player locked the vote, the bots are still finishing. */
   voteLocked?: boolean;
   onStartDayVoting: () => void;
@@ -63,7 +61,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   isMyDayReady = false,
   onToggleDayReady,
   dayVotedHumanCount = 0,
-  propName = null,
   voteLocked = false,
   onStartDayVoting,
   onResolveDayVoting,
@@ -76,14 +73,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const h = HUD[lang];
   const { kind } = useHud();
   const phaseName = dialLabel(phase, round, lang);
-  // The board says one thing at a time: last night's news for 4 s, then what to do now.
-  const [newsTold, setNewsTold] = React.useState(false);
-  React.useEffect(() => {
-    setNewsTold(false);
-    if (phase !== 'day_discussion') return;
-    const id = window.setTimeout(() => setNewsTold(true), 4000);
-    return () => window.clearTimeout(id);
-  }, [phase, round]);
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
   const note = 'ui-panel !bg-none grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
@@ -98,26 +87,10 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.hunterWait}</HudBoard>;
 
   if (phase === 'day_discussion') {
-    const summary = (
-      morningSummary || (eventBanner.includes(':') ? eventBanner.slice(eventBanner.indexOf(':') + 1).trim() : eventBanner)
-    )
-      .replace('💀', '')
-      .trim();
+    // No line about who died: the dawn board told it, the tombstones and the notebook keep it.
     return (
       <>
-        <HudBoard phaseName={phaseName} {...reopen}>
-          {offline ? (
-            h.offlineBoard
-          ) : propName ? (
-            h.throwAt(propName)
-          ) : !me.isAlive ? (
-            h.dead
-          ) : isOnlineMode && isMyDayReady ? (
-            h.dayReady(dayReadyCount, dayReadyRequired)
-          ) : (
-            <span data-testid="day-morning-summary-text">{!summary ? t.dayDiscussHint : newsTold ? h.talk : keepNames(summary, players.map((p) => p.name))}</span>
-          )}
-        </HudBoard>
+        {offline && <HudBoard phaseName={phaseName}>{h.offlineBoard}</HudBoard>}
         {tip(me.isAlive ? 'day' : 'ghost')}
         <div data-testid="day-discussion-console" className={actionArea}>
           {canAdvancePhase ? (
@@ -157,22 +130,18 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const chosen = abstaining ? undefined : players.find((p) => p.id === selectedTargetId);
   const blanks = tallyVotesWithMayor(votes, mayorId).abstainCount;
   const voted = hasVoted && (abstaining || Boolean(chosen));
+  // Before a pick the board says what to do; after it the button does. Never both, and never "choose one" twice.
+  // on a phone, once votes are in, this line is "who voted whom" (BottomSeatDock)
+  const tallyLine = kind !== 'L' && votes.length > 0;
+  const boardText = offline ? h.offlineBoard : !tallyLine && me.isAlive && !voted && !voteLocked && !chosen && !abstaining ? h.voteNone : null;
 
   return (
     <>
-      <HudBoard phaseName={phaseName} {...reopen}>
-        {offline
-          ? h.offlineBoard
-          : propName
-          ? h.throwAt(propName)
-          : !me.isAlive
-          ? h.deadShort
-          : voteLocked
-          ? h.voteLocked
-          : voted
-          ? isOnlineMode ? h.voteOnline : h.voteSolo
-          : h.voteNone}
-      </HudBoard>
+      {boardText && (
+        <HudBoard phaseName={phaseName} {...reopen}>
+          {boardText}
+        </HudBoard>
+      )}
       {tip(me.isAlive ? 'vote' : 'ghost')}
       {/* wraps instead of spilling left over the tool buttons (narrow phones, English labels) */}
       <div data-testid="active-day-voting-console" className={`${actionArea} flex-wrap`}>
@@ -201,7 +170,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         {!me.isAlive && isOnlineMode && onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
         {canAdvancePhase &&
           (me.isAlive ? (
-            <div className="relative min-w-[6.5rem] flex-1">
+            (voteLocked || chosen || abstaining) && <div className="relative min-w-[6.5rem] flex-1">
               {/* locking the vote seals the button too */}
               {voteLocked && (
                 <Seal size={40} className="!absolute right-1 -top-7 z-10 animate-stamp-in pointer-events-none">
@@ -211,18 +180,10 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               <Button
                 variant="primary"
                 data-testid="voting-console-confirm-btn"
-                disabled={voteLocked || (!chosen && !abstaining)}
-                lockedLabel={
-                  voteLocked ? undefined : (
-                    <>
-                      <Lock className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
-                      <span className="leading-tight">{h.chooseOne}</span>
-                    </>
-                  )
-                }
+                disabled={voteLocked}
                 onClick={onResolveDayVoting}
                 // Locked in = done, not greyed out or still working: it keeps its vermilion (the dial tells the wait).
-                className={`${primaryCls} ${voteLocked ? '!text-ivory before:!bg-son after:!opacity-80' : !chosen && !abstaining ? LOCKED_PRIMARY : ''}`}
+                className={`${primaryCls} ${voteLocked ? '!text-ivory before:!bg-son after:!opacity-80' : ''}`}
               >
                 <span className="line-clamp-2 leading-tight">
                   {voteLocked

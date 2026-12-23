@@ -10,9 +10,10 @@ import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
-import { sound } from '../utils/sound';
+import { HudBoard } from './hud/HudBoard';
+import { dialLabel } from './hud/phaseName';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, Crosshair, Eye, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
+import { Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -23,6 +24,9 @@ import { chipSpec, printSpec, sealSlots, seatsNeedOwnRow, stackedDock, voteLeade
 
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
+  /** Small screens: get up and walk (undefined when nobody may move now). */
+  onToggleWalk?: () => void;
+  walking?: boolean;
   activeDrawer: DrawerTool;
   /** The Witch's cure choice tonight (also holds a bot Witch's pick: read it only on my own Witch turn). */
   healTargetId: string | null;
@@ -44,7 +48,6 @@ export interface BottomSeatDockProps {
   handleTriggerUserSpeech: (transcript: string) => void;
   isDockCollapsed: boolean;
   isMicOn: boolean;
-  isNotebookOpen: boolean;
   isPlayerAwakeAtNight: boolean;
   lang: Language;
   mayorId: string | null;
@@ -67,7 +70,6 @@ export interface BottomSeatDockProps {
   suspectTags: Record<string, "trusted" | "wolf_suspect" | undefined>;
   t: UITranslationSchema;
   toggleDrawerPanel: (drawer: DrawerTool) => void;
-  toggleNotebookPanel: () => void;
   toggleToolPopoverPanel: (popover: 'props' | 'voice') => void;
   /** Online connection is down: nothing that reaches the server can be pressed. */
   offline: boolean;
@@ -86,12 +88,12 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
-    handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
+    handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
     secondWolfTargetId, selectedTargetId, setActivePropTool, setActiveToolPopover, showOnboardingTour, suspectTags, t,
-    toggleDrawerPanel, toggleNotebookPanel, toggleToolPopoverPanel, offline, voteLocked, votes, votesMap, wolfPackPicks,
+    toggleDrawerPanel, toggleToolPopoverPanel, offline, voteLocked, votes, votesMap, wolfPackPicks,
   } = props;
   const h = HUD[lang];
   const { w, h: vh, kind } = useHud();
@@ -106,6 +108,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
 
   const night = phase === 'night';
   const voting = phase === 'day_voting';
+  // Only the desktop hangs the prints over the village; on a phone they would cover it.
+  const hung = voting && kind === 'L';
   const stepKey = currentNightStep?.key;
   const myNightPick = night && me.isAlive && isPlayerAwakeAtNight;
   const throwing = Boolean(activePropTool) && (phase === 'day_discussion' || voting);
@@ -115,12 +119,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const screenW = w - (drawer ? drawerWidth(w, vh, drawer === 'chat') : 0);
   const micLocked = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   // Phone vote row (art bible 7.9): Solo keeps only chat and notebook so "lock vote" fits beside them.
-  const tightVote = voting && kind === 'P' && gameMode !== 'online';
+  const tightVote = voting && kind !== 'L' && gameMode !== 'online';
   const showEmotes = !night && me.isAlive && !tightVote;
   const showMic = !micLocked && !tightVote;
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
-  const toolCount = 2 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
+  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
@@ -134,13 +138,14 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const inner = barW || screenW - 16;
   const beside = inner - 250 - toolCount * 48 - 16;
   // landscape phones: two rows do not fit beside the buttons from about 15 seats, so the buttons go below
-  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && seatsNeedOwnRow(players.length, beside);
+  const oneRow = players.length * 48 - 4;
+  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || seatsNeedOwnRow(players.length, beside));
   const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) || ownRow ? inner : beside;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));
   const leaders = voting ? voteLeaders(votesMap, CAMPFIRE_ABSTAIN_ID) : [];
-  const chips = chipSpec(kind, players.length, dockW, picking, window.innerHeight < 700);
+  const chips = chipSpec(kind, players.length, dockW, picking || voting, window.innerHeight < 700);
   const prints = printSpec(kind, players.length, screenW);
   const showSeats = !isDockCollapsed || showOnboardingTour;
 
@@ -235,7 +240,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
 
     let strip: React.ReactNode = null;
     // On a named tile "Bạn" already says why you cannot pick yourself.
-    if (reason && !(voting && !throwing) && !(reason === h.rSelf && chips.named)) {
+    if (reason && reason !== h.rPack && !(voting && !throwing) && !(reason === h.rSelf && chips.named)) {
       strip = <span data-testid={reason === h.rLastNight ? `guard-repeat-badge-${p.id}` : undefined}>{reason}</span>;
     } else if (packPicks.length) {
       // Packmates' seals on their target, only in a wolf's DOM.
@@ -286,10 +291,11 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tile = (p: Player, idx: number, print: boolean) => {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
-    const smallCount = compact || prints.w < 100; // 20-seat prints are narrow on desktop too
+    const smallCount = compact || spec.w < 100; // 20-seat prints are narrow on desktop too
     // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
-    const countSize =
+    const chipVote = voting && !print;
+    const countSize = chipVote ? Math.min(22, Math.floor((spec.w - 4) / 2)) :
       baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
     // my own big seal takes the left of the seal row on the print I chose
     const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
@@ -324,6 +330,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         badge={v.badge}
         strip={v.strip}
         seal={v.seal}
+        marks={chipVote ? Boolean(v.seal) || v.count > 0 : undefined}
         locked={v.locked}
         faded={v.locked && !v.seal}
         dropDelay={Math.min(idx * 30, 280)}
@@ -367,14 +374,14 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             )}
           </>
         )}
-        {print && v.count > 0 && (
+        {voting && v.count > 0 && (
           // To look at only: a tap on it lands on the print (the seat's aria-label already says who voted).
           <span
             aria-hidden
             data-testid={`vote-count-${p.id}`}
             // ends at the chin line: off the name, the vote seals and the neighbour's number
             className="pointer-events-none absolute right-0.5 z-10 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
-            style={{ top: spec.face - countSize, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
+            style={{ top: chipVote ? spec.face : spec.face - countSize, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
           >
             {v.count}
           </span>
@@ -419,6 +426,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             onTriggerEmote={(emote) => handleTriggerEmote(emote, me.id)}
             onSelectPropTool={setActivePropTool}
             onClose={() => setActiveToolPopover('none')}
+            onWalk={walking ? undefined : onToggleWalk}
           />
         </div>
       )}
@@ -447,38 +455,36 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
 
-      {showSeats && voting && (
+      {showSeats && hung && (
         // Vote: the seats leave the dock and hang as prints above the circle.
         <div
           data-testid="vote-prints"
           className="fixed left-0 z-10 flex flex-col items-center pointer-events-none mt-[env(safe-area-inset-top)]"
-          style={{ top: kind === 'S' ? 88 : kind === 'P' ? 178 : 198, right: w - screenW }}
+          style={{ top: 198, right: w - screenW }}
         >
           <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
-          {/* steps aside while the voice bar or the emotes are open: on a short phone it sat on their buttons */}
+          {/* steps aside while the voice bar or the emotes are open */}
           {activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
-            // Sideways the ring starts right under the board and plates have nowhere else to go: the button goes
-            // to the sky beside the dial, which no plate reaches.
             <Button
               data-testid="vote-tally-btn"
               onClick={() => setTallyOpen(true)}
-              className={`pointer-events-auto !min-h-11 !px-3 !py-0 ${kind === 'S' ? '!fixed' : 'mt-2'}`}
-              style={kind === 'S' ? { left: screenW / 2 + 44, top: 'calc(env(safe-area-inset-top) + 12px)' } : undefined}
+              className="pointer-events-auto !min-h-11 !px-3 !py-0 mt-2"
             >
               {h.whoVoted}
             </Button>
           )}
         </div>
       )}
-      {showSeats && !voting && (
+      {showSeats && !hung && (
         <div className={`[grid-area:seats] min-w-0 ${chips.stacked ? '-mx-2' : ''}`} data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}
           // sideways from 15 players the seats stand over the near side of the 3D ring: the camera makes room
           data-seats-tall={(kind === 'S' && players.length >= 15) || undefined}>
           <div
             ref={seatStripRef}
             data-tour-id="seats"
+            data-testid={voting ? 'vote-prints' : undefined}
             data-stacked={chips.stacked || undefined}
             className={
               chips.cols
@@ -488,7 +494,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             // stacked rows keep 6px between them for the number pill and badge that overhang a card's top
             style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, columnGap: chips.gap, rowGap: chips.stacked ? 6 : chips.gap } : { gap: chips.gap }}
           >
-            {players.map((p, idx) => <div key={p.id} className={`flex shrink-0 ${chips.stacked ? '' : 'items-end'}`}>{tile(p, idx, false)}</div>)}
+            {players.map((p, idx) => <div key={p.id} className="flex shrink-0">{tile(p, idx, false)}</div>)}
           </div>
         </div>
       )}
@@ -496,25 +502,13 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       <div
         className={`[grid-area:tools] flex items-center gap-1 pointer-events-auto ${kind === 'L' && !voting ? 'justify-end' : ''}`}
       >
-        <IconButton label={t.drawerChatTitle} aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>
+        <IconButton label={t.drawerChatTitle} data-testid="hud-chat-btn" aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>
           <MessageSquare className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           {unread > 0 && (
             <span data-testid="chat-unread-badge" className="absolute -right-1 -top-1 min-w-[18px] rounded-full border border-ink bg-hoe px-1 text-[12px] leading-4 text-ink tabular-nums">
               {unread > 99 ? '99+' : unread}
             </span>
           )}
-        </IconButton>
-        <IconButton
-          label={t.notebookBtn}
-          data-testid="toggle-notebook-btn"
-          aria-pressed={isNotebookOpen}
-          onClick={() => {
-            sound.playCardFlip();
-            toggleNotebookPanel();
-          }}
-          className={tool}
-        >
-          <BookMarked className="w-6 h-6" strokeWidth={2.5} aria-hidden />
         </IconButton>
         {showEmotes && (
           <IconButton
@@ -526,6 +520,17 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             className={tool}
           >
             <SmilePlus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        )}
+        {onToggleWalk && !me.isAlive && (
+          <IconButton
+            label={lang === 'vi' ? 'Bay quanh' : 'Fly around'}
+            data-testid="walk-toggle-btn"
+            aria-pressed={walking}
+            onClick={onToggleWalk}
+            className={`${tool} lg:hidden`}
+          >
+            <Footprints className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         )}
         {/* Single mic control (one source of truth: App isMicOn). Living players have no mic at night, except the pack. */}
@@ -565,6 +570,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </>
         )}
       </div>
+
+      {voting && !hung && !offline && activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
+        <HudBoard phaseName={dialLabel(phase, round, lang)} clickTestId="vote-tally-btn" clickLabel={h.whoVoted} onClick={() => setTallyOpen(true)}>
+          {h.whoVoted} ›
+        </HudBoard>
+      )}
 
       {tallyOpen && voting && (
         <Sheet title={h.whoVoted} closeLabel={h.close} onClose={() => setTallyOpen(false)} data-testid="live-vote-details">

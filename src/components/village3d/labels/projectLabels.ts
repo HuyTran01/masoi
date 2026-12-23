@@ -50,7 +50,7 @@ export function projectLabels(
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
   const items: PlateItem[] = [];
-  const faces: Rect[] = [];
+  const faces: Array<Rect & { id: string }> = [];
   const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
   let ownBubble: { el: HTMLDivElement; x: number; y: number } | null = null;
@@ -67,6 +67,8 @@ export function projectLabels(
     const hide =
       !id ||
       (!onTomb && !seat.group.visible && !seat.ghostGroup.visible) ||
+      // a tombstone says it already; the plate stays for tonight's news and for a ghost that walks
+      (!onTomb && el.dataset.alive === 'false' && !seat.ghostGroup.visible && id !== st.selectedTargetId && !st.verdictIds?.includes(id)) ||
       st.isTitleScreen ||
       Boolean(st.farewell) || // nothing but the lanterns and their names
       (!onTomb && Boolean(st.gameWinner)) || // the result sheet names everyone
@@ -98,6 +100,7 @@ export function projectLabels(
         _head.project(camera);
         const size = Math.abs(top - _head.y) * cH;
         const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
+        faces.push({ id, x: hx - size / 2, y: hy - size / 2, w: size, h: size });
         bodies.push({ id, x: hx - size * 0.55, y: hy - size, w: size * 1.1, h: size * 2.8 });
       }
       continue;
@@ -131,7 +134,9 @@ export function projectLabels(
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
       const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
-      faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      faces.push({ id, x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      // on a small screen the anchor lands inside the face: the plate stands on top of it instead
+      items[items.length - 1].y = Math.min(y, hy - size / 2 - 1);
       bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
   }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Apple, CircleAlert, Droplets, Egg, Flower2, Hand, Laugh, Music, PartyPopper, Pointer, X } from 'lucide-react';
+import { Apple, CircleAlert, Droplets, Egg, Flower2, Footprints, Hand, Laugh, Music, PartyPopper, Pointer, X } from 'lucide-react';
 import { Language, PropType } from '../types/game';
 import { AGROU_EMOTES, AgrouEmoteId } from '../game/agrouMechanics';
 import { UI_TEXT } from '../utils/i18n';
@@ -14,6 +14,8 @@ interface AgrouEmoteWheelProps {
   onTriggerEmote: (emote: AgrouEmoteId) => void;
   onSelectPropTool: (prop: PropType | null) => void;
   onClose?: () => void;
+  /** Small screens: get up from the stool (absent when nobody may move now). */
+  onWalk?: () => void;
 }
 
 const EMOTE_ICON: Record<AgrouEmoteId, typeof Hand> = {
@@ -35,6 +37,7 @@ export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
   onTriggerEmote,
   onSelectPropTool,
   onClose,
+  onWalk,
 }) => {
   const t = UI_TEXT[lang];
 
@@ -55,6 +58,13 @@ export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
         </p>
       ) : (
         <>
+          {onWalk && (
+            <Button data-testid="walk-toggle-btn" onClick={() => { onWalk(); onClose?.(); }} className="w-full lg:hidden">
+              <Footprints className="w-5 h-5" aria-hidden />
+              {lang === 'vi' ? 'Đi lại' : 'Walk'}
+            </Button>
+          )}
+
           <div role="group" aria-label={t.emotes3dLabel} className="grid grid-cols-3 sm:grid-cols-6 gap-1">
             {AGROU_EMOTES.map((em) => {
               const Icon = EMOTE_ICON[em.id];

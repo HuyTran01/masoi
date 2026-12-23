@@ -256,6 +256,11 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
     second = confirm(key === 'hunter' ? h.noMark : h.skip);
   }
 
+  // Once the button says it ("Cắn X", "Đã nhớ") the board stops saying it; "choose one" is said by the board
+  // alone, never by a locked button too. A count of picks (1/2) stays on the button.
+  const quiet = !offline && (board === h.picked || board === h.seerRead);
+  const lockedShown = offline || (locked !== h.chooseOne && locked !== h.choosePotion);
+
   const inspected = seerInspectResult ? players.find((p) => seerInspectResult.startsWith(`${p.name}: `)) : undefined;
   const isWolfResult = Boolean(seerInspectResult?.includes('🐺'));
 
@@ -282,7 +287,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           </IconButton>
         )}
       >
-        {offline ? h.offlineBoard : board}
+        {quiet ? null : offline ? h.offlineBoard : board}
       </HudBoard>
 
       {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} />}
@@ -365,7 +370,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 {second.label}
               </button>
             )}
-            <div data-tour-id="action" className="min-w-0 flex-1">
+            {(primary || lockedShown) && <div data-tour-id="action" className="min-w-0 flex-1">
               <Button
                 variant="primary"
                 data-testid={primary?.testId}
@@ -382,7 +387,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
               >
                 <span className="line-clamp-2 leading-tight">{primary?.label ?? locked}</span>
               </Button>
-            </div>
+            </div>}
           </>
         )}
       </div>

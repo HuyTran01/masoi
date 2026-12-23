@@ -41,6 +41,7 @@ export function ActionColumn({ children }: { children: ReactNode }) {
 export function HudBottom({ voting, drawer, children }: { voting: boolean; drawer: 'chat' | 'wide' | null; children: ReactNode }) {
   const { w, h, kind } = useHud();
   const taken = drawer ? drawerWidth(w, h, drawer === 'chat') : 0;
+  voting &&= kind === 'L'; // on a phone the vote uses the day's rows: the seats stay in the dock
   const style: CSSProperties =
     stackedDock(kind, w - taken)
       ? { gridTemplateColumns: 'auto minmax(0,1fr)', gridTemplateAreas: voting ? '"extra extra" "tools action"' : '"extra extra" "seats seats" "tools action"' }

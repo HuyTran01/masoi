@@ -93,6 +93,8 @@ export interface SeatTileProps {
   faded?: boolean;
   /** Voting prints hang one after another. */
   dropDelay?: number;
+  /** Phone vote card: whether marks (my cross, the count) sit under the face. Undefined everywhere else. */
+  marks?: boolean;
   /** Voting prints: the voter seals. */
   seals?: ReactNode;
   /** Small mark in the margin right of the portrait, under the vote count. */
@@ -105,9 +107,11 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
-  disabled, dimmed, away, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, away, badge, strip, seal, locked, faded, dropDelay, marks, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
+  // the band under the face of a phone vote card holds the marks, or the name when there are none
+  const band = marks === undefined ? 0 : named ? 22 : 28;
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
   const lift = !selected ? '' : tight ? 'z-[1]' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
@@ -115,16 +119,16 @@ export function SeatTile({
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   // Big seal on the lower left of the portrait, wholly inside this seat's tile (it must be clear whose it is),
   // never over the face, the seat number or the name.
-  const sealSize = Math.max(30, Math.round(width * 0.42));
+  const sealSize = band ? Math.min(22, Math.floor((width - 4) / 2)) : Math.max(30, Math.round(width * 0.42));
   const portrait = face - 4;
   const edge = (width - portrait) / 2;
   // Vote prints (the count hangs beside the face) and narrow tiles have no room beside it: the seal goes
   // under the chin, in space kept free while picking.
-  const under = print || width < 56;
-  const sealTop = under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
+  const under = print || width < 56 || band > 0;
+  const sealTop = band ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
   // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
   // so the name is never covered and nothing jumps when it lands.
-  const room = (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
+  const room = !band && (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
   // Beside the face: the portrait steps right, and gets a little smaller where that is not enough.
   let portraitStyle: CSSProperties | undefined;
   if (seal && !under) {
@@ -197,10 +201,19 @@ export function SeatTile({
             {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2" style={clearOfSeal}>{strip}</span>}
           </span>
         )}
+        {band > 0 && (
+          <span className="block w-full shrink-0 overflow-hidden" style={{ height: band }}>
+            {!named && !marks && (
+              <span data-seat-name className={`block w-full break-words line-clamp-2 text-center text-[12px] font-semibold leading-[14px] tracking-tight ${!player.isAlive ? 'line-through' : ''}`}>
+                {name}
+              </span>
+            )}
+          </span>
+        )}
         {named && (
           <span
             data-seat-name
-            className={`block w-full break-words line-clamp-2 text-center font-semibold ${width >= 100 ? 'px-0.5 text-[15px] leading-[18px]' : width >= 80 ? 'px-0.5 text-[12px] leading-[14px]' : 'tracking-tight text-[12px] leading-[14px]'} ${
+            className={`block w-full break-words line-clamp-2 text-center font-semibold ${width >= 100 ? 'px-0.5 text-[15px] leading-[18px]' : width >= 80 ? 'px-0.5 text-[12px] leading-[14px]' : `${width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} text-[12px] leading-[14px]`} ${
               !player.isAlive ? 'line-through' : ''
             }`}
           >

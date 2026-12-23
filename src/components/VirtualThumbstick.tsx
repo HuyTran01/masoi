@@ -9,8 +9,6 @@ interface VirtualThumbstickProps {
   onMoveVector: (vec: { x: number; z: number }) => void;
   onJump: () => void;
   onReturnToSeat: () => void;
-  /** Living players only see "return to seat" once they have left it. */
-  isRoaming: boolean;
   onGhostVerticalRate: (rate: -1 | 0 | 1) => void;
 }
 
@@ -28,7 +26,6 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
   onMoveVector,
   onJump,
   onReturnToSeat,
-  isRoaming,
   onGhostVerticalRate,
 }) => {
   const ringRef = useRef<HTMLDivElement>(null);
@@ -197,8 +194,8 @@ export const VirtualThumbstick: React.FC<VirtualThumbstickProps> = ({
                 {...tapProps(onReturnToSeat)}
                 aria-label={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
                 title={lang === 'vi' ? 'Về ghế' : 'Return to Seat'}
-                // hidden, not removed: the jump button must not move when it appears
-                className={`${btn} ${size} ${isRoaming ? '' : 'invisible'}`}
+                // also puts the pad away when the player never left the stool
+                className={`${btn} ${size}`}
               >
                 <CornerDownLeft className="w-5 h-5" strokeWidth={2.5} />
               </button>

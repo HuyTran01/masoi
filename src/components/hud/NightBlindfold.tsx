@@ -5,7 +5,7 @@ import type { GameMode, Language, RoleId } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import { HUD } from '../../utils/i18nHud';
 import { Button } from '../ui/Button';
-import { BookMarked, MessageSquare } from 'lucide-react';
+import { MessageSquare } from 'lucide-react';
 import { IconButton } from '../ui/Button';
 import { useHud } from './HudFrame';
 import { HudBoard, HudTip } from './HudBoard';
@@ -27,7 +27,6 @@ interface NightBlindfoldProps {
   handleJumpToMyNightTurn: () => void;
   handleAdvancePhaseFast: () => void;
   onOpenChat: () => void;
-  onToggleNotebook: () => void;
   /** The role card is open on top: keep the dark, drop the board and buttons behind it. */
   covered?: boolean;
   offline?: boolean;
@@ -53,7 +52,6 @@ export function NightBlindfold({
   handleJumpToMyNightTurn,
   handleAdvancePhaseFast,
   onOpenChat,
-  onToggleNotebook,
   covered = false,
   offline = false,
 }: NightBlindfoldProps) {
@@ -103,10 +101,7 @@ export function NightBlindfold({
           <IconButton label={t.drawerChatTitle} onClick={onOpenChat} className={tool}>
             <MessageSquare className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
-          <IconButton label={t.notebookBtn} data-testid="toggle-notebook-btn" onClick={onToggleNotebook} className={tool}>
-            <BookMarked className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-          </IconButton>
-          {/* The screen says "close your eyes": neither button shouts. */}
+          {/* The screen says "close your eyes": the buttons stay quiet. */}
           {solo && (
             <>
               <Button

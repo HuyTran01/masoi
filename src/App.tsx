@@ -6014,7 +6014,12 @@ export default function App() {
   }, []);
 
   // Return to own wooden stool around the campfire (Button / Click own stool / [X])
+  // Phones: the thumbstick and jump stay off the village until the player gets up ("walk" beside the emotes).
+  const [walkPad, setWalkPad] = useState(false);
+  useEffect(() => setWalkPad(false), [phase, round]);
+  const walking = walkPad || isUserRoaming;
   const handleReturnToSeat = useCallback(() => {
+    setWalkPad(false);
     sound.playCardFlip();
     setReturnToSeatTrigger((n) => n + 1);
     setReturnToSeatSeq((n) => n + 1);
@@ -7194,20 +7199,10 @@ export default function App() {
 
       {/* DIRECT-LOOK (FIRST-PERSON & BEHIND-THE-BACK) CENTER CROSSHAIR & CONTEXTUAL INTERACTION PROMPT */}
       {shellState === 'playing' &&
-        isDirectLookCam &&
+        cameraPreset === 'first_person' &&
         !isNightBlindfolded &&
         !hudHidden && (
-          <FpvCrosshair
-            fpvPrompt={fpvPrompt}
-            aimedOwnSeat={aimedOwnSeat}
-            isUserRoaming={isUserRoaming}
-            handleReturnToSeat={handleReturnToSeat}
-            aimedPlayer={aimedPlayer}
-            handleSelect3DPlayer={handleSelect3DPlayer}
-            aimedCampfire={aimedCampfire}
-            phase={phase}
-            handleVoteCampfireAbstain={handleVoteCampfireAbstain}
-          />
+          <FpvCrosshair can={Boolean(fpvPrompt?.canInteract)} />
         )}
 
       {/* ANTI-CHEAT NIGHT BLINDFOLD OVERLAY — PITCH DARK EXCEPT THE GLOWING CAMPFIRE IN THE CENTER */}
@@ -7229,7 +7224,6 @@ export default function App() {
           handleJumpToMyNightTurn={handleJumpToMyNightTurn}
           handleAdvancePhaseFast={handleAdvancePhaseFast}
           onOpenChat={() => toggleDrawerPanel('chat')}
-          onToggleNotebook={toggleNotebookPanel}
           covered={showMyRoleModal}
         />
       )}
@@ -7373,12 +7367,14 @@ export default function App() {
           offline={netDown}
           drawer={openDrawer}
           only={!hudHidden ? null : gameMode === 'online' && !nightDeathCinematic && shellState === 'playing' ? 'clock' : 'none'}
-          paused={shellState === 'paused'}
+          paused={shellState === 'paused' && gameMode !== 'online'}
+          live={gameMode === 'online'}
           aliveTotal={players.filter((p) => p.isAlive).length}
           totalPlayers={players.length}
           myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           roleKindCount={new Set(matchRoleDeck).size}
           onOpenRoleList={() => setShowRoleList(true)}
+          onOpenNotebook={toggleNotebookPanel}
           onOpenRoleCard={openRoleCardModal}
           onPause={openPauseModal}
         />
@@ -7433,7 +7429,7 @@ export default function App() {
             )}
 
           {/* MOBILE & TOUCH 360° FOOTBALL-STYLE ANALOG THUMBSTICK (Hidden on lg desktop) */}
-          {canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) && activeToolPopover === 'none' && !showOnboardingTour && (
+          {canUseVirtualDpad && walking && !(phase === 'day_voting' && !me.isAlive) && activeToolPopover === 'none' && !showOnboardingTour && (
             <VirtualThumbstick
               lang={lang}
               isAlive={me.isAlive}
@@ -7441,7 +7437,6 @@ export default function App() {
               onMoveVector={setMoveVector}
               onJump={() => setJumpTriggerSeq((n) => n + 1)}
               onReturnToSeat={handleReturnToSeat}
-              isRoaming={isUserRoaming}
               onGhostVerticalRate={setGhostVerticalRate}
             />
           )}
@@ -7449,7 +7444,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock walking={walking} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
@@ -7547,7 +7542,6 @@ export default function App() {
                   dayVotedHumanCount={dayVotedHumanCount}
                   onStartDayVoting={handleStartDayVoting}
                   offline={netDown}
-                  propName={activePropTool ? t.propButtons[activePropTool].replace(/^[^\p{L}]+/u, '') : null}
                   voteLocked={voteLockKey === `${matchInstanceId}:${round}`}
                   onResolveDayVoting={() => {
                     setVoteLockKey(`${matchInstanceId}:${round}`);

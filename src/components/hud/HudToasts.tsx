@@ -1,4 +1,4 @@
-import { Camera, Ghost, Volume2, View, X } from 'lucide-react';
+import { Camera, Volume2, X } from 'lucide-react';
 import type { GMAnnouncementData } from '../../game/autoGM';
 import type { CameraViewPreset } from '../../game/fpvCamera';
 import type { Language, NightDeathCinematicState, Phase, Player, PropType } from '../../types/game';
@@ -82,13 +82,6 @@ export function HudToasts({
         )}
       </Fade>
 
-      {/* Persistent reminder that the camera is in a direct-look mode (V / Pause to leave). */}
-      {isDirectLookCam && !cameraModeToast && !isNightBlindfolded && !nightDeathCinematic && (
-        <div data-testid="fpv-active-banner" className={`${toast} !text-caption whitespace-nowrap`}>
-          {me.isAlive ? <View className="w-4 h-4 text-accent" aria-hidden /> : <Ghost className="w-4 h-4 text-calm" aria-hidden />}
-          <span>{cameraPreset === 'third_person' ? t.behindCamShort : t.fpvShort}</span>
-        </div>
-      )}
     </>
   );
 }

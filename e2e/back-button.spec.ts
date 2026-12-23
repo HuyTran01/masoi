@@ -143,7 +143,7 @@ test('Solo day: Back closes chat, then the notebook, never the match', async ({ 
       return false;
     }, { timeout: 60_000, intervals: [500] })
     .toBe(true);
-  for (const button of [page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }), page.getByTestId('toggle-notebook-btn')]) {
+  for (const button of [page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }), page.getByTestId('hud-role-list-btn')]) {
     await button.click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await back(page);
