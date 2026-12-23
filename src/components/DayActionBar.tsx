@@ -194,7 +194,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
           </button>
         )}
         {isOnlineMode && dayReadyRequired > 0 && (
-          <span data-testid="day-voting-progress-badge" className={`${note} order-first basis-full`}>
+          <span data-testid="day-voting-progress-badge" className={`${note} ${kind === 'S' ? '' : 'order-first basis-full'}`}>
             {h.votedCount(dayVotedHumanCount, dayReadyRequired)}
           </span>
         )}

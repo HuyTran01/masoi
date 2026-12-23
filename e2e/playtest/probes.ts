@@ -81,7 +81,9 @@ export function scanDomInPage(targets: { id: string; name: string; roles: string
     const s = ['title', 'aria-label', 'alt'].map((a) => el.getAttribute(a)).filter(Boolean) as string[];
     const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim();
     if (own) s.push(own);
-    if (el.children.length && el.children.length < 6 && (el.textContent?.length ?? 0) < 120) s.push(el.textContent!);
+    // A wrapper round several seats (dock tiles, or 3D nameplates while asleep) glues every name to whatever it says
+    // about no one ("Calling the Werewolves"), so its text as a whole proves nothing; each seat is still read on its own.
+    if (el.children.length && el.children.length < 6 && (el.textContent?.length ?? 0) < 120 && el.querySelectorAll('[data-testid^="dock-player-"], [data-player-id]').length < 2) s.push(el.textContent!);
     return s;
   };
   for (const el of document.body.querySelectorAll('*')) {

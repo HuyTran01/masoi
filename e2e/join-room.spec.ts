@@ -140,3 +140,125 @@ test('Invite in mid-match: joining leaves the match cleanly, a room that refuses
     await guest.context().close();
   }
 });
+
+/** A guest seated in the host's waiting room folds it with the back button and stays on Home. */
+async function foldedGuest(browser: Browser) {
+  const host = await open(browser);
+  const guest = await open(browser);
+  const code = await roomCode(host);
+  await typeCode(guest, code);
+  await guest.getByTestId('lobby-join-submit-btn').click();
+  await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+  await guest.keyboard.press('Escape');
+  await expect(guest.getByTestId('room-lobby-modal')).toBeHidden();
+  return { host, guest, code, close: () => Promise.all([host.context().close(), guest.context().close()]) };
+}
+
+for (const wardrobe of [false, true]) {
+  test(`Folded waiting room: the match takes the guest in${wardrobe ? ' and closes the wardrobe' : ''}`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const { host, guest, code, close } = await foldedGuest(browser);
+    try {
+      // Home still says which room we are in.
+      await expect.soft(guest.getByTestId('title-room-seat')).toHaveText('2/8');
+      await expect.soft(guest.getByTestId('title-play-online-btn')).toHaveAccessibleName(new RegExp(code.match(/ONL-\w+/)![0]));
+      if (wardrobe) {
+        await guest.getByTestId('title-menu-btn').click();
+        await guest.getByTestId('open-avatar-locker-btn').click();
+        await expect(guest.getByTestId('agrou-avatar-locker-modal')).toBeVisible();
+      }
+      await startWithBots(host);
+      await expect(guest.getByTestId('role-card')).toBeVisible({ timeout: 20_000 });
+      await expect(guest.getByTestId('agrou-avatar-locker-modal')).toBeHidden();
+    } finally {
+      await close();
+    }
+  });
+}
+
+test('Folded waiting room: playing the bots gives the chair back first', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { host, guest, close } = await foldedGuest(browser);
+  try {
+    await expect(host.getByTestId('lobby-human-count')).toContainText('2');
+    await guest.getByTestId('title-quick-play-ai-btn').click();
+    await guest.getByTestId('role-card').click();
+    await guest.getByTestId('role-card-enter-match-btn').click();
+    await expect(host.getByTestId('lobby-human-count')).toContainText('1');
+    await startWithBots(host);
+    await guest.waitForTimeout(5000); // a start packet must not pull us out of our own match
+    await expect(guest.getByTestId('role-card')).toBeHidden();
+    await expect(guest.getByTestId('moon-dial')).toBeVisible(); // still playing the bots
+  } finally {
+    await close();
+  }
+});
+
+test('Folded waiting room: a host opening Game Master hands the room over, a removed guest is told', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { host, guest, close } = await foldedGuest(browser);
+  try {
+    await host.keyboard.press('Escape');
+    await host.getByTestId('title-play-gm-btn').click();
+    await expect(guest.getByText(/Bạn vừa trở thành Chủ Phòng mới/)).toBeVisible();
+    await expect(guest.getByTestId('title-room-seat')).toHaveText('1/8');
+    await guest.getByTestId('title-play-online-btn').click();
+    await expect(guest.getByTestId('lobby-start-online-btn')).toBeVisible();
+
+    // The old host comes back as a guest, folds, and is removed.
+    await host.keyboard.press('Escape');
+    await typeCode(host, (await guest.getByTestId('lobby-room-code').innerText()).trim());
+    await host.getByTestId('lobby-join-submit-btn').click();
+    await expect(host.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await host.keyboard.press('Escape');
+    const seat = guest.getByTestId('lobby-seat-filled-2');
+    await seat.getByRole('button').first().click();
+    await seat.getByRole('button', { name: /Mời .* ra/ }).click();
+    await expect(host.getByText(/mời .*ra khỏi phòng|kicked|đã bị/i)).toBeVisible();
+    await expect(host.getByTestId('title-room-seat')).toBeHidden();
+  } finally {
+    await close();
+  }
+});
+
+for (const dropped of [true, false]) {
+  const name = dropped ? 'a link that drops' : 'packets lost, then "Chơi với bạn"';
+  test(`Folded waiting room: a start missed through ${name} still takes the guest in`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    let deaf = false;
+    let down = false;
+    const sockets: { close: () => Promise<void> }[] = [];
+    const host = await open(browser);
+    const guest = await open(browser);
+    await guest.routeWebSocket(/.*/, (ws) => {
+      if (down) return void ws.close();
+      const server = ws.connectToServer();
+      ws.onMessage((m) => server.send(m));
+      server.onMessage((m) => deaf || ws.send(m));
+      sockets.push(ws);
+    });
+    await guest.reload();
+    try {
+      await typeCode(guest, await roomCode(host));
+      await guest.getByTestId('lobby-join-submit-btn').click();
+      await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+      await guest.keyboard.press('Escape');
+      if (dropped) {
+        down = true;
+        await Promise.all(sockets.splice(0).map((ws) => ws.close()));
+      } else deaf = true;
+      await startWithBots(host);
+      await guest.waitForTimeout(3000);
+      // With the socket down the client polls over HTTP and may be in already; deaf, it has really missed it.
+      if (!dropped) await expect(guest.getByTestId('role-card')).toBeHidden();
+      down = false;
+      deaf = false;
+      if (!dropped) await guest.getByTestId('title-play-online-btn').click();
+      await expect(guest.getByTestId('role-card')).toBeVisible({ timeout: 40_000 });
+      await expect(guest.getByTestId('room-lobby-modal')).toBeHidden();
+    } finally {
+      await host.context().close();
+      await guest.context().close();
+    }
+  });
+}

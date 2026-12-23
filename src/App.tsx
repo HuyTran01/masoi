@@ -468,6 +468,7 @@ export default function App() {
 
   // Code of the Online lobby the user currently sits in (reported by RoomLobbyModal), advertised so friends can join.
   const [lobbyRoomCode, setLobbyRoomCode] = useState<string | null>(null);
+  const [lobbySeats, setLobbySeats] = useState<string | undefined>(undefined);
 
   // Interactive Spotlight Onboarding Guide ("Guild hướng dẫn")
   const [showOnboardingTour, setShowOnboardingTour] = useState<boolean>(false);
@@ -2101,7 +2102,7 @@ export default function App() {
   const storedLobbyCodeRef = useRef(false);
   useEffect(() => {
     if (activeOnlineRoomCodeRef.current) return; // a match owns the key
-    const code = lobbyModalState.isOpen ? lobbyRoomCode : null;
+    const code = lobbyModalState.mode === 'online' ? lobbyRoomCode : null; // folded counts: the seat is ours
     try {
       if (code) sessionStorage.setItem(ACTIVE_ONLINE_ROOM_KEY, code);
       else if (storedLobbyCodeRef.current) sessionStorage.removeItem(ACTIVE_ONLINE_ROOM_KEY);
@@ -2109,7 +2110,16 @@ export default function App() {
       return; // storage unavailable: a reload simply lands on the title
     }
     storedLobbyCodeRef.current = Boolean(code);
-  }, [lobbyModalState.isOpen, lobbyRoomCode]);
+  }, [lobbyModalState.isOpen, lobbyModalState.mode, lobbyRoomCode]);
+
+  /** Playing anything else gives the waiting-room chair back first, or its host could deal us into a match. */
+  const giveUpLobbySeat = () => {
+    if (!lobbyRoomCode) return;
+    realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
+    setLobbyRoomCode(null);
+    setRestoreRoomCode(null);
+    setLobbyResetKey((k) => k + 1);
+  };
 
   // Auto-dismiss room lifecycle notices (Host Migration / Room Cancelled)
   useEffect(() => {
@@ -3521,6 +3531,11 @@ export default function App() {
         lastSeenGameOverMatchIdRef.current = 0;
         lastNotebookSeerKeyRef.current = '';
         setOnlineMatchView(null);
+        // The match can start while the waiting room is folded: close whatever was opened on Home.
+        setShowFriendsModal(false);
+        setShowProfileModal(false);
+        setShowOnboardingTour(false);
+        setActiveDrawer('none');
       } else {
         setActiveOnlineRoomCode(null);
         lastReceivedMatchStateRef.current = null;
@@ -6221,7 +6236,8 @@ export default function App() {
     const isOnlineSessionActive =
       gameMode === 'online' &&
       (shellState === 'playing' || shellState === 'paused' || shellState === 'gameover');
-    const isOnlineLobbyOpen = lobbyModalState.isOpen && lobbyModalState.mode === 'online';
+    // Open, or folded with a seat: the first match_state must not be dropped either way.
+    const isOnlineLobbyOpen = lobbyModalState.mode === 'online' && (lobbyModalState.isOpen || Boolean(lobbyRoomCode));
     if (!isOnlineSessionActive && !isOnlineLobbyOpen) return;
 
     return realtimeClient.subscribe((evt) => {
@@ -6302,7 +6318,10 @@ export default function App() {
             setSelectedTargetId(myV ? myV.targetId : null);
           }
         }
-      } else if (evt.type === 'room:host_changed' && targetCode && evt.code === targetCode) {
+      } else if (
+        evt.type === 'room:host_changed' &&
+        ((targetCode && evt.code === targetCode) || (!lobbyModalState.isOpen && evt.code === lobbyRoomCode))
+      ) {
         setPlayers((prev) =>
           prev.map((p) => ({
             ...p,
@@ -7129,11 +7148,14 @@ export default function App() {
             void refreshFriendsOverview();
             setShowFriendsModal(true);
           }}
+          roomSeat={lobbyRoomCode && lobbySeats ? { code: lobbyRoomCode, seats: lobbySeats } : null}
           onOpenLobbyModal={(mode) => {
+            if (mode === 'gm') giveUpLobbySeat();
             setLobbyJoinCode(null);
             setLobbyModalState({ isOpen: true, mode });
           }}
-          onStartAIPractice={() =>
+          onStartAIPractice={() => {
+            giveUpLobbySeat();
             handleStartMatch(
               villageSize,
               preferredRole,
@@ -7143,9 +7165,10 @@ export default function App() {
               undefined,
               undefined,
               true
-            )
-          }
+            );
+          }}
           onStartOnboardingTour={() => {
+            giveUpLobbySeat();
             // The Bodyguard is easy to grasp and, without Cupid or the Doppelgänger in the deck, is called first,
             // so the tour never starts behind the blindfold.
             handleStartMatch(villageSize, 'bodyguard', 'ai_practice', undefined, undefined, undefined, undefined, false, undefined, undefined, undefined, ['seer', 'bodyguard', 'witch']);
@@ -7160,7 +7183,10 @@ export default function App() {
                 lang={lang}
                 round={savedMatchSnapshot.round}
                 players={savedMatchSnapshot.players}
-                handleResumeSavedMatch={handleResumeSavedMatch}
+                handleResumeSavedMatch={() => {
+                  giveUpLobbySeat();
+                  handleResumeSavedMatch();
+                }}
                 handleDismissSavedMatch={handleDismissSavedMatch}
               />
             ) : null
@@ -7418,9 +7444,12 @@ export default function App() {
         initialJoinCode={lobbyJoinCode}
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
         renderQuickFriend={renderQuickFriend}
-        onLiveRoomCodeChange={setLobbyRoomCode}
+        onLiveRoomCodeChange={(code, seats) => {
+          setLobbyRoomCode(code);
+          setLobbySeats(seats);
+        }}
         restoreRoomCode={restoreRoomCode}
-        onRestoreFailed={(why) => {
+        onRestoreFailed={(why, reason) => {
           setActiveOnlineRoomCode(null);
           setRestoreRoomCode(null);
           setLobbyJoinCode(null);
@@ -7429,9 +7458,10 @@ export default function App() {
           setRoomStatusNotice({
             tone: 'closed',
             text:
-              why === 'kicked'
+              reason ||
+              (why === 'kicked'
                 ? lang === 'vi' ? 'Chủ phòng đã mời bạn ra khỏi phòng.' : 'The host removed you from the room.'
-                : lang === 'vi' ? 'Không vào lại được: phòng đã đóng hoặc đã bắt đầu.' : 'Could not rejoin: the room has closed or already started.',
+                : lang === 'vi' ? 'Không vào lại được: phòng đã đóng hoặc đã bắt đầu.' : 'Could not rejoin: the room has closed or already started.'),
           });
         }}
         mapBiome={avatarConfig.mapBiome}

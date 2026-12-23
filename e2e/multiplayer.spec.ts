@@ -230,7 +230,6 @@ const friendButtonsOnFaces = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('[data-tour-id="seats"] [data-testid^="quick-friend-"]')].flatMap((button) => {
       const card = button.closest('[data-testid^="dock-player-"]')?.parentElement ?? button.parentElement!.parentElement!;
-      if (card.querySelector('[data-tomb]')) return []; // the night killed them: a tombstone has no face to cover
       const p = card.querySelector('svg[viewBox="-50 -62 100 100"]')!.getBoundingClientRect();
       const b = button.getBoundingClientRect();
       const x = Math.min(b.right, p.left + p.width * 0.64) - Math.max(b.left, p.left + p.width * 0.36);
@@ -239,62 +238,107 @@ const friendButtonsOnFaces = (page: Page) =>
     })
   );
 
-for (const size of [6, 8]) {
+// Short landscape: every seat takes its own taps, none of it under the buttons or off the screen.
+const unreachableSeats = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="dock-player-"]')].flatMap((seat, k) => {
+      const r = seat.getBoundingClientRect();
+      const reached = [0.15, 0.5, 0.85].every((x) =>
+        [0.15, 0.5, 0.85].every((y) => seat.parentElement!.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))
+      );
+      return reached && r.width >= 43.5 && r.height >= 43.5 ? [] : [`seat ${k + 1}`];
+    })
+  );
+
+// A tap in the middle of a card picks that seat: nothing else on the card may sit there.
+const centresMissed = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="dock-player-"]')].flatMap((seat, k) => {
+      seat.scrollIntoView({ inline: 'nearest', block: 'nearest' }); // the narrow row scrolls sideways
+      const r = seat.getBoundingClientRect();
+      return seat.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) ? [] : [`seat ${k + 1}`];
+    })
+  );
+
+for (const size of [6, 8, 20]) {
   test(`Online discussion on phones: every seat card keeps its own taps (${size} seats)`, async ({ browser }) => {
-    test.setTimeout(240_000); // a whole Online night runs in real time
+    test.setTimeout(900_000); // up to 4 rooms, each with a whole Online night in real time
     const contexts: BrowserContext[] = [];
     try {
-      const pages: Page[] = [];
-      for (let i = 0; i < 2; i++) {
-        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-        await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
-        await ctx.addInitScript((n) => localStorage.setItem('werewolf_pref_village_size', n), String(size));
-        contexts.push(ctx);
-        const page = await ctx.newPage();
-        await page.goto('/');
-        pages.push(page);
-      }
-      const [host, guest] = pages;
-      await host.getByTestId('title-play-online-btn').click();
-      const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
-      await guest.getByTestId('title-play-online-btn').click();
-      await guest.getByTestId('lobby-subtab-join').click();
-      await guest.getByTestId('lobby-join-code-input').fill(code);
-      await guest.getByTestId('lobby-join-submit-btn').click();
-      await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
-      await host.getByTestId('lobby-fill-bots-btn').click();
-      await host.getByTestId('lobby-start-online-btn').click();
-      for (const page of pages) {
-        await page.getByTestId('role-card').click();
-        await page.getByTestId('role-card-enter-match-btn').click();
-      }
+      let host!: Page;
+      // Night 1 is random: it can kill a human (the host then has a ghost's pad, a dead friend has no face) or end a
+      // small match outright. Only a table where both humans see the day has what this test looks at.
+      let ready = false;
+      for (let attempt = 1; attempt <= 4 && !ready; attempt++) {
+        for (const ctx of contexts.splice(0)) await ctx.close();
+        const pages: Page[] = [];
+        for (let i = 0; i < 2; i++) {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+          await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+          await ctx.addInitScript((n) => localStorage.setItem('werewolf_pref_village_size', n), String(size));
+          contexts.push(ctx);
+          const page = await ctx.newPage();
+          await page.goto('/');
+          pages.push(page);
+        }
+        const guest = pages[1];
+        host = pages[0];
+        await host.getByTestId('title-play-online-btn').click();
+        const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+        await guest.getByTestId('title-play-online-btn').click();
+        await guest.getByTestId('lobby-subtab-join').click();
+        await guest.getByTestId('lobby-join-code-input').fill(code);
+        await guest.getByTestId('lobby-join-submit-btn').click();
+        await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+        await host.getByTestId('lobby-fill-bots-btn').click();
+        await host.getByTestId('lobby-start-online-btn').click();
+        for (const page of pages) {
+          await page.getByTestId('role-card').click();
+          await page.getByTestId('role-card-enter-match-btn').click();
+        }
 
-      // Play the night on both phones until the village is talking.
-      await expect
-        .poll(
-          async () => {
-            if (await host.getByTestId('day-discussion-console').isVisible()) return true;
-            for (const page of pages) {
-              const night = page.getByTestId('active-night-role-console');
-              if (await night.isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
-              for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn']) {
-                const b = page.getByTestId(id).first();
-                if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+        // Play the night on both phones until the village is talking (or the match is already over).
+        await expect
+          .poll(
+            async () => {
+              if ((await host.getByTestId('day-discussion-console').isVisible()) || (await host.getByTestId('game-over-modal').isVisible())) return true;
+              for (const page of pages) {
+                const night = page.getByTestId('active-night-role-console');
+                if (await night.isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
+                for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn']) {
+                  const b = page.getByTestId(id).first();
+                  if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+                }
               }
-            }
-            return false;
-          },
-          { timeout: 180_000, intervals: [500] }
-        )
-        .toBe(true);
-      await host.getByTestId('gm-announcement-continue-btn').click({ timeout: 2000 }).catch(() => {});
-      await expect(host.locator('[data-tour-id="seats"] [data-testid^="quick-friend-"]')).toBeVisible();
+              return false;
+            },
+            { timeout: 180_000, intervals: [500] }
+          )
+          .toBe(true);
+        await host.getByTestId('gm-announcement-continue-btn').click({ timeout: 2000 }).catch(() => {});
+        ready =
+          (await host.getByTestId('day-discussion-console').isVisible()) &&
+          (await host.locator('[data-ghost]').count()) + (await guest.locator('[data-ghost]').count()) === 0;
+      }
+      expect(ready, 'both humans alive on day 1 in one of 4 rooms').toBe(true);
+      const friendButton = host.locator('[data-tour-id="seats"] [data-testid^="quick-friend-"]');
       for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
         await host.setViewportSize({ width, height });
         await host.waitForTimeout(900); // the row re-measures itself
         if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/after-final-${size}-${width}.png` });
         expect(await tapsStolenByNeighbour(host), `${width}x${height}`).toEqual([]);
-        expect(await friendButtonsOnFaces(host), `${width}x${height}`).toEqual([]);
+        // soft: one run names every screen that is wrong
+        expect.soft(await centresMissed(host), `${width}x${height}`).toEqual([]);
+        await expect.soft(friendButton, `${width}x${height}: narrow cards carry no friend button`).toHaveCount(0);
+        if (width > height) expect.soft(await unreachableSeats(host), `${width}x${height}`).toEqual([]);
+      }
+      // Wide cards keep the button, clear of the face (a full village is narrow even on a desktop).
+      if (size <= 8) {
+        await host.setViewportSize({ width: 1280, height: 800 });
+        await expect(friendButton).toBeVisible();
+        expect(await friendButtonsOnFaces(host)).toEqual([]);
+        expect(await centresMissed(host)).toEqual([]);
+        await host.setViewportSize({ width: 390, height: 844 });
       }
       // Still seated: no "return to seat" button on the touch pad.
       await expect(host.getByTestId('dpad-jump-btn')).toBeVisible();

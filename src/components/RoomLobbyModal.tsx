@@ -66,10 +66,12 @@ interface RoomLobbyModalProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
   onInviteFriend?: (friendUserId: string, roomCode: string) => void;
   /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
-  onLiveRoomCodeChange?: (code: string | null) => void;
+  /** The waiting room we hold a seat in (also while the modal is folded), with its "2/8". */
+  onLiveRoomCodeChange?: (code: string | null, seats?: string) => void;
   /** Room to take the seat back in after a page reload (equals initialJoinCode then). */
   restoreRoomCode?: string | null;
-  onRestoreFailed?: (why: 'kicked' | 'closed') => void;
+  /** A seat we held is gone: a reload restore refused, or kicked / closed while the modal was folded. */
+  onRestoreFailed?: (why: 'kicked' | 'closed', reason?: string) => void;
   /** Host's own Title-screen map: used only when CREATING a room; the room's map then wins for everyone. */
   mapBiome?: AgrouMapBiome;
   /** Reports the joined room's server-side map so the 3D scene matches the host. */
@@ -275,11 +277,18 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const liveRoomRef = useRef<RealtimeRoomState | null>(null);
   liveRoomRef.current = liveRoom;
   const liveWaitingCode = liveRoom && liveRoom.status === 'waiting' ? liveRoom.code : null;
+  const liveSeats = liveWaitingCode ? `${liveRoom!.participants.length}/${liveRoom!.villageSize}` : undefined;
   useEffect(() => {
-    onLiveRoomCodeChange?.(liveWaitingCode);
+    onLiveRoomCodeChange?.(liveWaitingCode, liveSeats);
     return () => onLiveRoomCodeChange?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveWaitingCode]);
+  }, [liveWaitingCode, liveSeats]);
+  // Folding the modal keeps the seat, so it keeps listening to that room (BUG-26).
+  const listening = isOpen || Boolean(liveWaitingCode);
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
+  const onSeatLostRef = useRef(onRestoreFailed);
+  onSeatLostRef.current = onRestoreFailed;
   const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'san_dinh';
   useEffect(() => {
     if (liveRoom) onRoomBiomeChange?.(liveBiome, liveRoom.rolePool);
@@ -413,6 +422,20 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         lang,
       });
     } else {
+      // Back to a folded seat: ask again, so a start we never heard about takes us into the match.
+      const held = liveRoomRef.current;
+      if (initialMode === 'online' && held?.status === 'waiting') {
+        realtimeClient.createOrJoinRoom({
+          code: held.code,
+          user: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar, elo: currentUser.elo },
+          createIfMissing: false,
+          isReconnect: true,
+          authToken: getStoredAuthToken(),
+          avatarConfig,
+          lang,
+        });
+        realtimeClient.requestRoomList();
+      }
       setModeTab(initialMode);
       modeTabRef.current = initialMode;
       if (initialMode === 'gm' || !liveRoomRef.current) {
@@ -445,9 +468,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     lang,
   ]);
 
-  // Subscribe to real WebSocket/HTTP room events while modal is open
+  // Subscribe to real WebSocket/HTTP room events while modal is open or holds a seat
   useEffect(() => {
-    if (!isOpen) return;
+    if (!listening) return;
 
     const launchRoomMatch = (
       room: RealtimeRoomState,
@@ -477,6 +500,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         initialServerNow,
         room.chatMessages
       );
+      // The seat is a match now: stop listening, the match screen owns the room.
+      setLiveRoom(null);
+      liveRoomRef.current = null;
     };
 
     const unsubStatus = realtimeClient.subscribeStatus(setWsStatus);
@@ -497,6 +523,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           onRestoreFailed?.(evt.type === 'room:kicked' ? 'kicked' : 'closed');
           return;
         }
+      }
+      // A held seat the server no longer honours (it started or closed while we were away).
+      if (evt.type === 'error' && evt.code === 'JOIN_REJECTED' && liveRoomRef.current && !pendingJoinCodeRef.current) {
+        setLiveRoom(null);
+        liveRoomRef.current = null;
+        onSeatLostRef.current?.('closed', evt.message);
+        return;
       }
       if (evt.type === 'room:list') {
         setOpenRooms(evt.rooms);
@@ -570,6 +603,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setLobbyNotice('');
         realtimeClient.requestRoomList();
         fetchOpenOnlineRooms();
+        if (!isOpenRef.current) onSeatLostRef.current?.('closed', evt.reason);
       } else if (evt.type === 'room:kicked' && evt.targetId === currentUser.id) {
         clearJoinTimeout();
         clearStartTimeout();
@@ -583,6 +617,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setJoinError(evt.reason);
         setLobbyNotice('');
         realtimeClient.requestRoomList();
+        if (!isOpenRef.current) onSeatLostRef.current?.('kicked', evt.reason);
       } else if (evt.type === 'room:match_started' && !launchedRef.current) {
         launchRoomMatch(evt.room);
       } else if (
@@ -619,7 +654,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       unsubEvents();
     };
   }, [
-    isOpen,
+    listening,
     currentUser.id,
     fetchOpenOnlineRooms,
     fetchOpenGMRooms,
