@@ -276,19 +276,13 @@ test('closing "roles in play" and "my role" from the keyboard returns focus to t
   }
 });
 
-test('the focus ring of the chat box does not cover the "send to" line on a phone', async ({ page }) => {
+test('the pack chat box carries its own mark, there is no "send to" line', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await startSolo(page); // a wolf has the pack's chat box from night 1
   await page.getByRole('button', { name: /^Chat Làng/ }).first().click();
-  const input = page.getByTestId('chat-message-input');
-  await input.click();
-  await expect(input).toBeFocused();
-  const gap = await input.evaluate((el) => {
-    const s = getComputedStyle(el);
-    const ringTop = el.getBoundingClientRect().top - parseFloat(s.outlineWidth) - parseFloat(s.outlineOffset);
-    return ringTop - document.querySelector('[data-testid="chat-send-to"]')!.getBoundingClientRect().bottom;
-  });
-  expect(gap).toBeGreaterThanOrEqual(0);
+  await expect(page.getByTestId('chat-channel-mark')).toBeVisible();
+  await expect(page.getByTestId('chat-message-input')).toHaveAttribute('aria-label', /Bầy Sói/);
+  expect((await page.getByTestId('chat-send-to').boundingBox())!.height).toBeLessThanOrEqual(1);
 });
 
 test('a player who never opens the Game Master screens does not download them', async ({ page }) => {
