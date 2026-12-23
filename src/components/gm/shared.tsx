@@ -3,7 +3,7 @@ import { Undo2 } from 'lucide-react';
 import type { Language, Player, RoleId } from '../../types/game';
 import { ROLES } from '../../game/roles';
 import { generateQrMatrix } from '../../utils/qrSvg';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 
 export const roleName = (id: RoleId, lang: Language) =>
   (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
@@ -51,13 +51,9 @@ export const PrimaryCta = (props: React.ComponentProps<typeof Button>) => (
 );
 
 export const UndoButton = ({ label, count, onClick }: { label: string; count: number; onClick: () => void }) => (
-  <Button data-testid="gm-undo-btn" onClick={onClick} className="shrink-0 flex-col !gap-0.5 !px-3 !text-caption">
-    <Undo2 className="w-5 h-5" aria-hidden />
-    <span>
-      {label}
-      {count > 1 ? ` (${count})` : ''}
-    </span>
-  </Button>
+  <IconButton label={count > 1 ? `${label} (${count})` : label} data-testid="gm-undo-btn" onClick={onClick} className="self-center">
+    <Undo2 className="w-6 h-6" aria-hidden />
+  </IconButton>
 );
 
 export function Qr({ url, label, className = '' }: { url: string; label: string; className?: string }) {

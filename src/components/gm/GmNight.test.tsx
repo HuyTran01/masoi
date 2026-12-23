@@ -21,8 +21,8 @@ describe('moderator night', () => {
   it('a witch with no bottle left gets her own note, without "point at the victim"', () => {
     const html = render({ hasUsedHeal: true, hasUsedPoison: true });
     assert.match(html, /Cả hai bình đã dùng/);
-    assert.doesNotMatch(html, /Chỉ vào người bị cắn/);
-    assert.match(render({}), /Chỉ vào người bị cắn. Chạm ghế để đầu độc./);
+    assert.doesNotMatch(html, /Chỉ người bị cắn/);
+    assert.match(render({}), /Chỉ người bị cắn, chạm họ để cứu. Chạm người khác để đầu độc./);
   });
 
   it('locks the poison on the first night of a small table', () => {

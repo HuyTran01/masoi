@@ -51,7 +51,6 @@ export function GmSetup(props: GmSetupProps) {
   return (
     <Stage
       testId="gm-setup-panel"
-      keepBelow
       // A long table needs wider side seats, or "10 · No role" wraps and the table outgrows the screen.
       sides={seats.length > 16 ? 17 : 14}
       plain
@@ -239,16 +238,8 @@ export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: 
                     </Button>
                   )}
                 </div>
-                {(seat.claimedByUserId || seat.roleSource === 'self_input') && (
-                  <p className="pl-[2.125rem] text-xs text-calm font-bold">
-                    {[
-                      seat.claimedByUserId ? (vi ? 'Đã vào bằng máy' : 'On their phone') : '',
-                      seat.roleSource === 'self_input' ? (vi ? 'tự nhập bài' : 'picked own card') : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                )}
+                {/* "Free seat" already says a phone holds it. */}
+                {seat.roleSource === 'self_input' && <p className="pl-[2.125rem] text-xs text-calm font-bold">{vi ? 'tự nhập bài' : 'picked own card'}</p>}
               </li>
             ))}
           </ul>

@@ -17,23 +17,16 @@ const onShape = (cb: () => void) => {
   return () => lists.forEach((l) => l.removeEventListener('change', cb));
 };
 export const useShape = () => useSyncExternalStore(onShape, shapeNow, (): TableShape => 'tall');
-/** A small phone: the sentence is read before the table. */
+/** Under 700px tall: no faces on a wide screen. */
 const useLow = () => useSyncExternalStore(onShape, lowNow, () => false);
 /** A phone too short for faces and airy rows. */
 const useTight = () => useSyncExternalStore(onShape, tightNow, () => false);
-/** Rows are pulled together and the moon walks flat: a long table, or a short phone. */
+/** Rows are pulled together: a long table, or a short phone. */
 export function useDense(n: number) {
   const shape = useShape();
   const tight = useTight();
   return shape === 'tall' && (tight || n >= 16);
 }
-/** Even dense it would not fit: the card gives up the middle to the sentence. */
-export function useCrowded(n: number) {
-  const shape = useShape();
-  const tight = useTight();
-  return shape === 'tall' && (n > 16 || (tight && n > 12));
-}
-
 /** How many seats sit along the top and bottom edges; the rest go down the two sides. */
 export const rowFor = (n: number, shape: TableShape, tight = false) =>
   shape === 'tall' ? (n <= 10 ? 2 : n <= 14 && !tight ? 3 : 4) : n <= 6 ? 2 : n <= 8 ? 3 : n <= 12 ? 4 : n <= 16 && shape === 'short' ? 5 : 6;
@@ -124,11 +117,9 @@ export interface SeatsProps {
 }
 
 interface TableProps extends SeatsProps {
-  /** Lies in the middle of the mat, between the side seats. */
-  center: ReactNode;
-  /** A full-width strip under the middle, still inside the ring. */
-  below?: ReactNode;
-  /** Upright phone: how many of 60 columns each side takes (narrower leaves more middle). */
+  /** Lies in the middle of the mat. Only the lobby's QR: the middle is otherwise left empty. */
+  center?: ReactNode;
+  /** With a center on an upright phone: how many of 60 columns each side takes. */
   sides?: number;
 }
 
@@ -242,15 +233,16 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
 }
 
 /** The mat with everyone sitting around it. */
-export function Table({ center, below, sides, ...seats }: TableProps) {
+export function Table({ center, sides, ...seats }: TableProps) {
   const shape = useShape();
   const n = seats.players.length;
   const tight = useTight();
   const snug = useDense(n);
   const { top, right, bottom, places } = ring(n, rowFor(n, shape, tight));
   const rows = Math.max(right, 1);
-  const wing = shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
-  const last = rows + (below ? 3 : 2);
+  // With nothing in the middle the side seats take the room, and long names stay on one line.
+  const wing = !center ? (shape === 'wide' ? 16 : 20) : shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
+  const last = rows + 2;
   const at = ({ edge, k }: SeatPlace): CSSProperties =>
     edge === 'top'
       ? { gridRow: 1, gridColumn: `${1 + k * (COLS / top)} / span ${COLS / top}` }
@@ -264,7 +256,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       className="relative grow grid w-full mx-auto max-w-[72rem] pt-2 lg:pt-5"
       style={{
         gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`,
-        gridTemplateRows: `auto repeat(${rows}, minmax(auto, 1fr)) ${below ? 'auto ' : ''}auto`,
+        gridTemplateRows: `auto repeat(${rows}, minmax(auto, 1fr)) auto`,
       }}
     >
       {/* chiếu hoa: the woven mat they sit around */}
@@ -279,11 +271,6 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       >
         {center}
       </div>
-      {below && (
-        <div className="relative min-w-0 space-y-1.5 px-1 py-1" style={{ gridRow: rows + 2, gridColumn: `1 / span ${COLS}` }}>
-          {below}
-        </div>
-      )}
       <ul className="contents">
         {seats.players.map((p, i) => (
           <li key={p.id} className={`relative min-w-0 flex items-center justify-center ${snug ? 'px-0.5 py-0.5' : 'px-1 py-1.5'}`} style={at(places[i])}>
@@ -296,47 +283,37 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
 }
 
 interface StageProps extends SeatsProps {
-  /** Above the table (the moon). */
-  sky?: ReactNode;
-  /** The card or control lying in the middle. */
-  center: ReactNode;
+  /** Lies in the middle of the mat (the lobby's QR). */
+  center?: ReactNode;
   /** What is read aloud and what the moderator must do. */
   read?: ReactNode;
   footer: ReactNode;
   testId?: string;
   sides?: number;
-  /** Keep the middle as it is on a long table (the lobby's QR leaves no room). */
-  keepBelow?: boolean;
 }
 
-/** One moderator screen: the table, with the next move under the thumb. */
-export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }: StageProps) {
+/** One moderator screen: what to read, the table, and the next move under the thumb. */
+export function Stage({ read, footer, testId, ...seats }: StageProps) {
   const shape = useShape();
-  const low = useLow();
-  const n = seats.players.length;
-  const long = useCrowded(n) && !keepBelow;
-  // A small phone: the sentence would fall below the fold, so it goes first.
-  const readFirst = shape === 'tall' && !long && low;
   const actions = (
     <div className="shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:px-0 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto w-full max-w-xl flex items-stretch gap-2">{footer}</div>
     </div>
   );
-  if (shape === 'short')
+  if (shape !== 'tall')
     return (
-      // Sideways phone: the table takes the left, what to read and the button take the right.
-      <div data-testid={testId} className="flex-1 min-h-0 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 px-2">
+      // Sideways phone and desktop: the table takes the left, what to read and the button take the right.
+      <div data-testid={testId} className="flex-1 min-h-0 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 px-2 lg:gap-6 lg:px-6 lg:pb-3 w-full max-w-7xl mx-auto">
         <div className="min-h-0 flex flex-col">
           <ScrollCue>
             <div className="min-h-full flex flex-col">
-              <Table {...seats} center={center} />
+              <Table {...seats} />
             </div>
           </ScrollCue>
         </div>
         <div className="min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5">
-            {sky}
-            {read}
+          <div className="flex-1 min-h-0 overflow-y-auto pt-2">
+            <div className="min-h-full flex flex-col justify-center gap-1.5">{read}</div>
           </div>
           {actions}
         </div>
@@ -346,35 +323,8 @@ export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }
     <>
       <ScrollCue data-testid={testId}>
         <div className="min-h-full flex flex-col px-2 pb-1">
-          {/* Without the moon the top stamps still need room under the header. */}
-          {sky ?? <div aria-hidden className="h-3 shrink-0" />}
-          {shape === 'wide' ? (
-            <Table
-              {...seats}
-              center={
-                <div className="flex items-center justify-center gap-5">
-                  <div className="w-60 shrink-0 self-stretch flex flex-col justify-center gap-2">{center}</div>
-                  {read && <div className="flex-1 min-w-0 max-w-md space-y-2">{read}</div>}
-                </div>
-              }
-            />
-          ) : long ? (
-            <Table
-              {...seats}
-              sides={14}
-              center={
-                <>
-                  {center}
-                  {read}
-                </>
-              }
-            />
-          ) : (
-            <>
-              {readFirst && read && <div className="space-y-1.5 pb-1">{read}</div>}
-              <Table {...seats} center={center} below={readFirst ? undefined : read} />
-            </>
-          )}
+          {read && <div className="shrink-0 space-y-1.5 pt-1 pb-2">{read}</div>}
+          <Table {...seats} />
         </div>
       </ScrollCue>
       {actions}
