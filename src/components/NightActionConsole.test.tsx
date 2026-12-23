@@ -32,7 +32,8 @@ describe('night board', () => {
 
   it('a witch with one bottle left still chooses a potion', () => {
     const html = board(player('me', 'witch', { hasUsedHeal: true }), 'witch');
-    assert.match(html, /Chọn một bình/);
+    assert.match(html, /Dùng bình thuốc, hoặc bỏ qua/);
+    assert.match(primary(html), /Không dùng/);
   });
 
   it('a frenzied pack with nobody picked is asked for two', () => {

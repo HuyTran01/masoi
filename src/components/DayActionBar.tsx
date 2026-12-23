@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Lock } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Seal } from './ui/Seal';
 import { Language, Phase, Player, VoteRecord } from '../types/game';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
@@ -98,6 +98,9 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.hunterWait}</HudBoard>;
 
   if (phase === 'day_discussion') {
+    // One thing, one place: the dawn board has told last night's news, the button says what comes next and how many
+    // are ready, a ghost has its chat button. On a phone the board only speaks for what nothing else says.
+    const boardSpeaks = offline || Boolean(propName) || (kind === 'L' && me.isAlive);
     const summary = (
       morningSummary || (eventBanner.includes(':') ? eventBanner.slice(eventBanner.indexOf(':') + 1).trim() : eventBanner)
     )
@@ -105,19 +108,17 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
       .trim();
     return (
       <>
-        <HudBoard phaseName={phaseName} {...reopen}>
-          {offline ? (
-            h.offlineBoard
-          ) : propName ? (
-            h.throwAt(propName)
-          ) : !me.isAlive ? (
-            h.dead
-          ) : isOnlineMode && isMyDayReady ? (
-            h.dayReady(dayReadyCount, dayReadyRequired)
-          ) : (
-            <span data-testid="day-morning-summary-text">{!summary ? t.dayDiscussHint : newsTold ? h.talk : keepNames(summary, players.map((p) => p.name))}</span>
-          )}
-        </HudBoard>
+        {boardSpeaks && (
+          <HudBoard phaseName={phaseName} {...reopen}>
+            {offline ? (
+              h.offlineBoard
+            ) : propName ? (
+              h.throwAt(propName)
+            ) : (
+              <span data-testid="day-morning-summary-text">{!summary ? t.dayDiscussHint : newsTold ? h.talk : keepNames(summary, players.map((p) => p.name))}</span>
+            )}
+          </HudBoard>
+        )}
         {tip(me.isAlive ? 'day' : 'ghost')}
         <div data-testid="day-discussion-console" className={actionArea}>
           {canAdvancePhase ? (
@@ -157,22 +158,16 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const chosen = abstaining ? undefined : players.find((p) => p.id === selectedTargetId);
   const blanks = tallyVotesWithMayor(votes, mayorId).abstainCount;
   const voted = hasVoted && (abstaining || Boolean(chosen));
+  // Before a pick the board says what to do; after it the button does. Never both, and never "choose one" twice.
+  const boardText = offline ? h.offlineBoard : propName ? h.throwAt(propName) : me.isAlive && !voted && !voteLocked && !chosen && !abstaining ? h.voteNone : null;
 
   return (
     <>
-      <HudBoard phaseName={phaseName} {...reopen}>
-        {offline
-          ? h.offlineBoard
-          : propName
-          ? h.throwAt(propName)
-          : !me.isAlive
-          ? h.deadShort
-          : voteLocked
-          ? h.voteLocked
-          : voted
-          ? isOnlineMode ? h.voteOnline : h.voteSolo
-          : h.voteNone}
-      </HudBoard>
+      {boardText && (
+        <HudBoard phaseName={phaseName} {...reopen}>
+          {boardText}
+        </HudBoard>
+      )}
       {tip(me.isAlive ? 'vote' : 'ghost')}
       {/* wraps instead of spilling left over the tool buttons (narrow phones, English labels) */}
       <div data-testid="active-day-voting-console" className={`${actionArea} flex-wrap`}>
@@ -201,7 +196,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
         {!me.isAlive && isOnlineMode && onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}
         {canAdvancePhase &&
           (me.isAlive ? (
-            <div className="relative min-w-[6.5rem] flex-1">
+            (voteLocked || chosen || abstaining) && <div className="relative min-w-[6.5rem] flex-1">
               {/* locking the vote seals the button too */}
               {voteLocked && (
                 <Seal size={40} className="!absolute right-1 -top-7 z-10 animate-stamp-in pointer-events-none">
@@ -211,18 +206,10 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
               <Button
                 variant="primary"
                 data-testid="voting-console-confirm-btn"
-                disabled={voteLocked || (!chosen && !abstaining)}
-                lockedLabel={
-                  voteLocked ? undefined : (
-                    <>
-                      <Lock className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
-                      <span className="leading-tight">{h.chooseOne}</span>
-                    </>
-                  )
-                }
+                disabled={voteLocked}
                 onClick={onResolveDayVoting}
                 // Locked in = done, not greyed out or still working: it keeps its vermilion (the dial tells the wait).
-                className={`${primaryCls} ${voteLocked ? '!text-ivory before:!bg-son after:!opacity-80' : !chosen && !abstaining ? LOCKED_PRIMARY : ''}`}
+                className={`${primaryCls} ${voteLocked ? '!text-ivory before:!bg-son after:!opacity-80' : ''}`}
               >
                 <span className="line-clamp-2 leading-tight">
                   {voteLocked
