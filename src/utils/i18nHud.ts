@@ -16,7 +16,7 @@ const vi = {
   picked: 'Bấm nút dưới cùng để chốt, hoặc đổi người',
   nightDone: 'Xong. Nhắm mắt, chờ trời sáng',
   seerRead: 'Đọc xong thì bấm Đã nhớ',
-  voteNone: 'Ai là Sói? Chạm một bức tranh',
+  voteNone: 'Ai là Sói?',
   hunterWait: 'Chờ Thợ Săn',
   acting: (role: string) => `${role} đang chọn`,
   // Buttons
@@ -116,7 +116,7 @@ const en: typeof vi = {
   picked: 'Confirm below, or pick again',
   nightDone: 'Done. Close your eyes',
   seerRead: 'Read it, then press Got it',
-  voteNone: 'Who is the Wolf? Tap a print',
+  voteNone: 'Who is the Wolf?',
   hunterWait: 'Waiting for the Hunter',
   acting: (role) => `${role} choosing`,
   act: { bodyguard: (n) => `Protect ${n}`, werewolf: (n) => `Bite ${n}`, seer: (n) => `Inspect ${n}`, hunter: (n) => `Mark ${n}`, doppelganger: (n) => `Copy ${n}` },

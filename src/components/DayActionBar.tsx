@@ -154,7 +154,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             disabled={voteLocked || offline}
             onClick={onVoteCampfireAbstain}
             // Chosen: a bright border and ✓ only, the red "lock" button stays the one thing that shouts.
-            className={`ui-plaque min-w-0 max-w-[40%] px-2 text-body font-bold leading-tight cursor-pointer ${
+            className={`ui-plaque shrink-0 whitespace-nowrap px-2 text-body font-bold leading-tight cursor-pointer ${
               abstaining ? '!bg-[var(--plaque)] !text-[var(--plaque-fg)] !border-accent' : ''
             }`}
           >
