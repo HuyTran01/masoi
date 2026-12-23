@@ -177,18 +177,19 @@ export function SeatTile({
           {seat + 1}
         </span>
         {badge && <span className={`absolute -top-1 z-[1] leading-none ${print ? '-right-1' : 'right-0.5'}`}>{badge}</span>}
-        {/* In the corner of a face that keeps its colour: not taken for a dead seat, and still who it was.
-            Wide cards have the friend button in that corner, so there it sits under the chin. */}
-        {away && player.isAlive && (
-          <span data-testid={`seat-away-${player.id}`} aria-hidden className={`pointer-events-none absolute z-[1] grid h-6 w-6 place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${named ? 'left-1/2 -translate-x-1/2' : '-right-px'}`} style={{ top: face - 20 }}>
-            <WifiOff width={15} height={15} strokeWidth={3} />
-          </span>
-        )}
         {side && <span className="absolute left-0.5 leading-none" style={{ top: face - 16 }}>{side}</span>}
         <span className="relative mt-px block shrink-0 leading-[0] transition-transform duration-200" style={{ width: portrait, height: portrait, ...portraitStyle }}>
           <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
+          {/* On the foot of a face that keeps its colour: not taken for a dead seat, and still who it was. Bound
+              to the picture, so it never hangs out of its card or over the name. Narrow cards: the right corner,
+              clear of the eyes; wide ones have the friend button there, so under the chin. */}
+          {away && player.isAlive && (
+            <span data-testid={`seat-away-${player.id}`} aria-hidden className={`pointer-events-none absolute bottom-0 z-[1] grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${width < 66 ? 'h-5 w-5' : 'h-6 w-6'}`} style={width < 66 ? { right: -Math.max(0, edge - 2) } : { left: (portrait - 24) / 2 }}>
+              <WifiOff width={width < 66 ? 13 : 15} height={width < 66 ? 13 : 15} strokeWidth={3} />
+            </span>
+          )}
         </span>
         {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={{ ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
         {(strip || (room > 0 && !print)) && (
