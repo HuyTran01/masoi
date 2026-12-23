@@ -494,10 +494,10 @@ const gm = () => scenario('gm', async (cs) => {
   await go(player, 'gm-reveal-my-card-btn');
   player.roles.push((await tid(player, 'gm-revealed-role-name').innerText()).trim());
   await player.page.screenshot({ path: path.join(host.dir, 'player-revealed.png') });
-  // Seats are the aria-pressed buttons of the moderator's seat list; every other control has a testid.
-  const seatBtns = host.page.locator('ul button[aria-pressed]');
+  // Seats are the aria-pressed seat buttons of the moderator's table; every other control has a testid.
+  const seatBtns = host.page.locator('button[data-seat][aria-pressed]');
   const pickOne = async () => {
-    const free = host.page.locator('ul button[aria-pressed="false"]:not([disabled])');
+    const free = host.page.locator('button[data-seat][aria-pressed="false"]:not([disabled])');
     const n = await free.count();
     if (n) await free.nth(Math.floor(Math.random() * n)).click({ timeout: 1500 }).catch(() => {});
   };
@@ -510,13 +510,15 @@ const gm = () => scenario('gm', async (cs) => {
     const night = ids.has('gm-next-step-btn') ? 'gm-next-step-btn' : ids.has('gm-resolve-night-btn') ? 'gm-resolve-night-btn' : '';
     const before = idle;
     if (ids.has('gm-cover')) await tap(host, 'gm-cover');
+    // After the deal the roles in the game are read out before the first night.
+    else if (ids.has('gm-enter-night-btn')) await tap(host, 'gm-enter-night-btn');
     // Hanging the Elder or a lover is read out on its own screen before the game goes on.
     else if (ids.has('gm-dismiss-lynch-banner-btn')) await tap(host, 'gm-dismiss-lynch-banner-btn');
     else if (night) {
       // Cupid links two: one tap still lets the host move on, and only the last step then refuses to resolve.
-      const cupid = await host.page.locator('nav button[aria-current="step"][aria-label*="Cupid"]').count();
+      const cupid = await host.page.getByText(/Cupid thức dậy|Cupid, wake up/).count();
       if (await seatBtns.count()) {
-        for (let i = await host.page.locator('ul button[aria-pressed="true"]').count(); i < (cupid ? 2 : 1); i++) await pickOne();
+        for (let i = await host.page.locator('button[data-seat][aria-pressed="true"]').count(); i < (cupid ? 2 : 1); i++) await pickOne();
       }
       if (await tid(host, night).isDisabled()) await pickOne();
       else await tap(host, night);
