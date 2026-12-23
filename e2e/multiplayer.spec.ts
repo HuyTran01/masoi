@@ -421,9 +421,12 @@ for (const size of [6, 8, 16, 20]) {
         expect(await centresMissed(host)).toEqual([]);
         await host.setViewportSize({ width: 390, height: 844 });
       }
-      // Still seated: no "return to seat" button on the touch pad.
+      // Still seated: no stick or jump over the village; "walk" brings them up and "back to seat" puts them away.
+      await expect(host.getByTestId('dpad-jump-btn')).toHaveCount(0);
+      await host.getByTestId('walk-toggle-btn').click();
       await expect(host.getByTestId('dpad-jump-btn')).toBeVisible();
-      await expect(host.getByTestId('dpad-return-seat-btn')).toBeHidden();
+      await host.getByTestId('dpad-return-seat-btn').click();
+      await expect(host.getByTestId('virtual-dpad')).toHaveCount(0);
     } finally {
       await Promise.all(contexts.map((c) => c.close()));
     }

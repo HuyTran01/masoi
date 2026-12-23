@@ -12,7 +12,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, Crosshair, Eye, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
+import { BookMarked, Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -23,6 +23,9 @@ import { chipSpec, printSpec, sealSlots, seatsNeedOwnRow, stackedDock, voteLeade
 
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
+  /** Small screens: get up and walk (undefined when nobody may move now). */
+  onToggleWalk?: () => void;
+  walking?: boolean;
   activeDrawer: DrawerTool;
   /** The Witch's cure choice tonight (also holds a bot Witch's pick: read it only on my own Witch turn). */
   healTargetId: string | null;
@@ -86,7 +89,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -526,6 +529,17 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             className={tool}
           >
             <SmilePlus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        )}
+        {onToggleWalk && (
+          <IconButton
+            label={me.isAlive ? (lang === 'vi' ? 'Đi lại' : 'Walk') : lang === 'vi' ? 'Bay quanh' : 'Fly around'}
+            data-testid="walk-toggle-btn"
+            aria-pressed={walking}
+            onClick={onToggleWalk}
+            className={`${tool} lg:hidden`}
+          >
+            <Footprints className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         )}
         {/* Single mic control (one source of truth: App isMicOn). Living players have no mic at night, except the pack. */}
