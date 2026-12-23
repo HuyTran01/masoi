@@ -266,7 +266,8 @@ test('a real-card game of eight runs from setup to the end without picking a rol
         }
       }
     }
-    if (/(Chọn đủ|Link) 2/.test(await move.innerText())) {
+    // Link on Cupid's own call: its button lets you go on without, and only the last one of the night says so.
+    if (/Cupid/.test(await host.getByRole('heading', { level: 1 }).innerText())) {
       const village = host.locator('button[data-seat]:enabled:not(:has([data-role="werewolf"], [data-role="wolf_pup"]))');
       await village.nth(0).click();
       await village.nth(1).click();
