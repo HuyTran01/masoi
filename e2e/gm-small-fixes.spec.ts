@@ -160,3 +160,52 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
     await expect(page.locator('[data-mark="fallen"]')).toHaveCount(0);
   });
 }
+
+test('the deck of a started real-card match is there again in the next room', async ({ page }) => {
+  await openTable(page);
+  await tap(page, 'gm-mode-physical-cards-btn');
+  await page.waitForTimeout(1500); // the room settles its table size after opening
+  const witches = page.getByTestId('gm-deck-count-witch');
+  const villagers = page.getByTestId('gm-deck-count-villager');
+  await tap(page, 'gm-deck-dec-villager');
+  await tap(page, 'gm-deck-inc-witch');
+  const kept = [await witches.innerText(), await villagers.innerText()];
+  await page.getByTestId('gm-menu').locator('header button').click();
+  await tap(page, 'gm-start-match-btn');
+  await expect(page.getByTestId('gm-enter-night-btn')).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.clear()); // another evening: a new room on the same device
+  await openTable(page);
+  await tap(page, 'gm-mode-physical-cards-btn');
+  await expect(witches).toHaveText(kept[0]);
+  await expect(villagers).toHaveText(kept[1]);
+});
+
+test('twelve cards are all above the bar at game over on a sideways phone', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openTable(page);
+  await tap(page, 'gm-mode-physical-cards-btn');
+  await page.waitForTimeout(1500);
+  for (let n = 8; n < 12; n++) await tap(page, 'gm-custom-count-inc');
+  await page.getByTestId('gm-menu').locator('header button').click();
+  await tap(page, 'gm-start-match-btn');
+  await expect(page.getByTestId('gm-enter-night-btn')).toBeVisible();
+  await page.waitForTimeout(500); // the match is stored
+  // Jump to the end of the match: only the result screen is under test.
+  await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find((k) => k.startsWith('gm_host_game_'))!;
+    const game = JSON.parse(sessionStorage.getItem(key)!);
+    sessionStorage.setItem(key, JSON.stringify({ ...game, rolesView: null, gameResult: { isOver: true, winner: 'villagers', reason: 'Hết Sói.' } }));
+  });
+  await page.reload();
+  const home = page.getByTestId('title-play-gm-btn');
+  if (await home.isVisible()) await home.click();
+  const cards = page.getByTestId('role-reveal-roster').locator('li');
+  await expect(cards).toHaveCount(12);
+  const bar = (await page.getByTestId('gm-play-new-match-btn').boundingBox())!.y;
+  for (const card of await cards.all()) {
+    const box = (await card.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(bar);
+  }
+  await page.screenshot({ path: test.info().outputPath('victory-844.png') });
+});

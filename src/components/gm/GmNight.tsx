@@ -43,6 +43,15 @@ interface GmNightProps {
   onUndo: () => void;
 }
 
+/** First night with real cards, once the seats are known: whose choice the next tap records. */
+const ASK: Partial<Record<RoleId, [string, string]>> = {
+  doppelganger: ['Nhân Bản chọn ai? Chạm người đó.', 'Whom does the Doppelganger copy? Tap them.'],
+  bodyguard: ['Bảo Vệ che chở ai? Chạm người đó.', 'Whom does the Bodyguard protect? Tap them.'],
+  hunter: ['Thợ Săn ghim ai? Chạm người đó.', 'Whom does the Hunter mark? Tap them.'],
+  werewolf: ['Sói cắn ai? Chạm người đó.', 'Whom do the Wolves bite? Tap them.'],
+  seer: ['Tiên Tri soi ai? Chạm người đó.', 'Whom does the Seer inspect? Tap them.'],
+};
+
 /** What a call records, so "Fix" can drop it together with the seats. */
 const TARGETS: Partial<Record<RoleId, (keyof NightActions)[]>> = {
   cupid: ['cupidLovers'],
@@ -252,13 +261,13 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   if (finding) {
     // Holders typed before the match are not to be tapped, so they are not counted in what is asked.
     const ask = need - holders.filter((p) => !blind.includes(p.id)).length;
-    task = !missing
-      ? ''
-      : known
-        ? vi ? `Chạm thêm ${ask} ghế vừa mở mắt.` : `Tap ${ask} more who opened their eyes.`
-        : need === 1
-          ? vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.'
-          : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
+    const role = shortRoleName(step.roleId, lang);
+    const tapThem = known
+      ? vi ? `Chạm thêm ${ask} ghế vừa mở mắt.` : `Tap ${ask} more who opened their eyes.`
+      : need === 1
+        ? vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.'
+        : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
+    task = !missing ? '' : `${vi ? `Ai là ${role}?` : `Who has the ${role} card?`} ${tapThem}`;
     onPick = (p) => onPointOut(p.id);
     // Lit: everyone whose eyes should be open now.
     seat = (p) => ({
@@ -268,7 +277,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     });
   } else if (need) {
     // The line under the sentence stays, so the table does not jump as the taps change meaning.
-    task ||= vi ? 'Giờ chạm người được chọn.' : 'Now tap who they choose.';
+    task ||= ASK[step.roleId]?.[vi ? 0 : 1] ?? '';
     // These never pick themselves, so tapping their own seat again takes it back.
     if (step.roleId === 'seer' || step.roleId === 'hunter' || step.roleId === 'doppelganger') {
       const act = onPick;

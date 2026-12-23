@@ -52,6 +52,30 @@ export function claimClash(lang: Language, suggested: readonly RoleId[], seats: 
   return null;
 }
 
+const DECKS = 'masoi_gm_decks';
+const readDecks = (): Record<string, unknown> => {
+  try {
+    return (JSON.parse(localStorage.getItem(DECKS) || '{}') as Record<string, unknown> | null) ?? {};
+  } catch {
+    return {};
+  }
+};
+
+/** The deck this device last started a real-card match with at this head count; null if none, or no longer usable. */
+export function savedDeck(seats: number): RoleId[] | null {
+  const deck = readDecks()[seats];
+  const usable = Array.isArray(deck) && deck.length === seats && deck.every((id) => Object.hasOwn(ROLES, id)) && deck.some((id) => id === 'werewolf' || id === 'wolf_pup');
+  return usable ? (deck as RoleId[]) : null;
+}
+
+export function rememberDeck(deck: readonly RoleId[]): void {
+  try {
+    localStorage.setItem(DECKS, JSON.stringify({ ...readDecks(), [deck.length]: deck }));
+  } catch {
+    /* private mode or a full disk: the suggestion still works */
+  }
+}
+
 /** The night target a role may never aim at itself: dropped when that seat turns out to be the role's own. */
 export function withoutSelfTarget(actions: NightActions, role: RoleId, id: string): NightActions {
   const key = ({ hunter: 'hunterTargetId', doppelganger: 'doppelgangerTargetId', witch: 'witchPoisonTargetId', seer: 'seerTargetId' } as const)[
@@ -67,7 +91,12 @@ export function deckProblem(lang: Language, deck: readonly RoleId[], known: read
   if (off) return vi ? `${off > 0 ? 'Thiếu' : 'Thừa'} ${Math.abs(off)} lá` : `${Math.abs(off)} card${Math.abs(off) > 1 ? 's' : ''} ${off > 0 ? 'short' : 'too many'}`;
   const count = (list: readonly RoleId[], id: RoleId) => list.filter((r) => r === id).length;
   const short = known.find((id) => count(known, id) > count(deck, id));
-  if (short) return vi ? `Thiếu lá ${shortRoleName(short, lang)}` : `No ${shortRoleName(short, lang)} card left`;
+  if (short) {
+    const name = shortRoleName(short, lang);
+    const [named, have] = [count(known, short), count(deck, short)];
+    if (named < 2) return vi ? `Thiếu lá ${name}` : `No ${name} card left`;
+    return vi ? `${named} người nhận ${name}, ${have ? `chỉ có ${have} lá` : 'không có lá'}` : `${named} players claim ${name}, ${have || 'no'} card${have > 1 ? 's' : ''}`;
+  }
   if (!deck.some((id) => id === 'werewolf' || id === 'wolf_pup')) return vi ? 'Chưa có lá Sói' : 'No Wolf card';
   return null;
 }
