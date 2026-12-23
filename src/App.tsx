@@ -9,6 +9,7 @@ import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
+import { HUD } from './utils/i18nHud';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -7478,6 +7479,11 @@ export default function App() {
           isMidMatch={!isRoleCardInitialOpen}
           privateSound={gameMode === 'ai_practice'}
           elderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
+          nightTurn={
+            phase === 'night' && me.isAlive && !isRoleCardInitialOpen && currentNightStep
+              ? myNightStepIdx >= 0 ? HUD[lang].turnTonight(myNightStepIdx + 1, currentNightStep.totalSteps) : HUD[lang].noTurnTonight
+              : null
+          }
           lang={lang}
           onClose={() => {
             setShowMyRoleModal(false);

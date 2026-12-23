@@ -62,6 +62,8 @@ export function NightBlindfold({
   const solo = gameMode !== 'online';
   const role = currentNightStep ? ROLES[currentNightStep.roleId].name[lang].replace(/\s*\(.*\)$/, '') : undefined;
   const turnAhead = myNightStepIdx > nightStepIndex;
+  // From the deck and the round only (dead roles are still called), so every screen reads the same.
+  const step = currentNightStep ? `${currentNightStep.stepIndex + 1}/${currentNightStep.totalSteps}` : '';
   const wide = kind === 'P' ? 'flex-1 min-w-0' : 'w-[200px]';
   const tool = '!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0 pointer-events-auto';
   return (
@@ -74,7 +76,12 @@ export function NightBlindfold({
             'radial-gradient(circle at 50% 52%, transparent 0%, color-mix(in srgb, var(--color-indigo-950) 30%, transparent) 30%, color-mix(in srgb, var(--color-indigo-950) 88%, transparent) 72%, var(--color-indigo-950) 100%)',
         }}
       />
-      {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{offline ? h.offlineBoard : h.asleep(role)}</HudBoard>}
+      {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{offline ? h.offlineBoard : (
+        <>
+          {h.asleep(role)}
+          {step && <span data-testid="night-step-count" className="whitespace-nowrap tabular-nums text-fg-muted"> · {step}</span>}
+        </>
+      )}</HudBoard>}
 
       <div
         hidden={covered}
