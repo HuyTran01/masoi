@@ -149,14 +149,14 @@ export function GmDay(props: GmDayProps) {
       setStarted(true);
       props.onRunning(!props.running);
     };
-    const half = 'flex-1 basis-0 !px-2 min-h-[74px] [@media(max-height:500px)]:min-h-12';
+    const half = 'flex-1 basis-0 !px-2 min-h-[74px] [@media(max-height:500px)]:min-h-12 [@media(max-height:500px)]:!text-base';
     return (
       <Stage
         players={players}
         lang={lang}
         center={
           <div className="ui-panel w-full max-w-60 mx-auto flex flex-col items-center gap-1 !p-2 text-center">
-            <h2 className="text-lead">{vi ? 'Cả làng bàn luận' : 'The village talks'}</h2>
+            <h2 className="text-lead [@media(max-height:500px)]:sr-only">{vi ? 'Cả làng bàn luận' : 'The village talks'}</h2>
             <NumericDraftInput
               min={5}
               max={600}

@@ -6,14 +6,17 @@ import { Seal } from '../ui/Seal';
 
 /** tall: upright phone. short: phone on its side. wide: desktop and tablet. */
 export type TableShape = 'tall' | 'short' | 'wide';
-const QUERIES = ['(max-height: 500px)', '(min-width: 1024px)'];
+const QUERIES = ['(max-height: 500px)', '(min-width: 1024px)', '(max-height: 700px)'];
 const shapeNow = (): TableShape => (window.matchMedia(QUERIES[0]).matches ? 'short' : window.matchMedia(QUERIES[1]).matches ? 'wide' : 'tall');
+const lowNow = () => window.matchMedia(QUERIES[2]).matches;
 const onShape = (cb: () => void) => {
   const lists = QUERIES.map((q) => window.matchMedia(q));
   lists.forEach((l) => l.addEventListener('change', cb));
   return () => lists.forEach((l) => l.removeEventListener('change', cb));
 };
 export const useShape = () => useSyncExternalStore(onShape, shapeNow, (): TableShape => 'tall');
+/** A small phone: seats go without faces. */
+const useLow = () => useSyncExternalStore(onShape, lowNow, () => false);
 
 /** How many seats sit along the top and bottom edges; the rest go down the two sides. */
 export const rowFor = (n: number, shape: TableShape) =>
@@ -118,7 +121,8 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const dead = !p.isAlive;
   const locked = dead || s.locked;
   const note = dead ? (vi ? 'Đã chết' : 'Dead') : s.note;
-  const face = shape === 'tall' ? n <= 10 : shape === 'wide' && n <= 16;
+  const low = useLow();
+  const face = !low && (shape === 'tall' ? n <= 10 : shape === 'wide' && n <= 16);
   const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
   const votes = s.votes ?? 0;
@@ -137,7 +141,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
           : `bg-wood text-ivory outline outline-2 -outline-offset-[5px] outline-[#dba65a]/45 ${marks.length ? 'border-son outline-son !outline-4 !outline-offset-0' : 'border-ink'}`;
   // Stamps overhang the top corners, the first one towards the middle of the table. They only reach into the
   // top row (the face, or the number where there is no face), never onto the name.
-  const size = marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 44;
+  const size = marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
   const number = (
     <span data-num className="font-title tabular-nums">
       {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
@@ -153,9 +157,9 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         ? { type: 'button' as const, 'aria-pressed': plain ? undefined : (s.pressed ?? Boolean(s.chosen || marks.length || votes)), disabled: mute || locked, onClick: () => onPick(p) }
         : {})}
       className={`relative ${big ? 'w-52' : shape === 'wide' ? 'w-40' : 'w-[6.75rem]'} max-w-full ${
-        shape === 'short' ? 'min-h-12' : big ? 'min-h-[6.5rem] [@media(max-height:700px)]:min-h-16' : face ? 'min-h-20 [@media(max-height:700px)]:min-h-14' : 'min-h-14'
+        shape === 'short' ? 'min-h-12' : face ? (big ? 'min-h-[6.5rem]' : 'min-h-20') : 'min-h-14'
       } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} px-1 flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
-        face ? 'rounded-t-[26px] rounded-b-[6px] [@media(max-height:700px)]:rounded-[10px]' : 'rounded-[10px]'
+        face ? 'rounded-t-[26px] rounded-b-[6px]' : 'rounded-[10px]'
       } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone}`}
     >
       {face && (
@@ -164,7 +168,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
           avatar={p}
           alive={p.isAlive}
           size={big ? 56 : shape === 'wide' ? 40 : 34}
-          className={`shrink-0 [@media(max-height:700px)]:hidden ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}
+          className={`shrink-0 ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}
         />
       )}
       {!face && <span className="text-lead leading-[1.35rem]">{number}</span>}
@@ -244,7 +248,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       )}
       <ul className="contents">
         {seats.players.map((p, i) => (
-          <li key={p.id} className="relative min-w-0 flex items-center justify-center px-1 py-1.5" style={at(places[i])}>
+          <li key={p.id} className={`relative min-w-0 flex items-center justify-center px-1 ${n > 16 && shape === 'tall' ? 'py-0.5' : 'py-1.5'}`} style={at(places[i])}>
             <Seat {...seats} p={p} i={i} n={n} shape={shape} edge={places[i].edge} />
           </li>
         ))}
@@ -268,6 +272,10 @@ interface StageProps extends SeatsProps {
 /** One moderator screen: the table, with the next move under the thumb. */
 export function Stage({ sky, center, read, footer, testId, ...seats }: StageProps) {
   const shape = useShape();
+  const low = useLow();
+  // With a long table the sentence would fall below the fold, so it moves above the table.
+  const n = seats.players.length;
+  const readFirst = shape === 'tall' && (n > 16 || (low && n > 8));
   const actions = (
     <div className="shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:px-0 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto w-full max-w-xl flex items-stretch gap-2">{footer}</div>
@@ -308,7 +316,10 @@ export function Stage({ sky, center, read, footer, testId, ...seats }: StageProp
               }
             />
           ) : (
-            <Table {...seats} center={center} below={read} />
+            <>
+              {readFirst && read && <div className="space-y-1.5 pb-1">{read}</div>}
+              <Table {...seats} center={center} below={readFirst ? undefined : read} />
+            </>
           )}
         </div>
       </div>
