@@ -10,7 +10,8 @@ const vi = {
   soloSettings: 'Bày ván chơi',
   close: 'Đóng',
   menu: 'Menu',
-  playFriendsSeated: (code: string, seats: string) => `Chơi với bạn, đang ở phòng ${code}, ${seats} người`,
+  backToRoom: 'Về phòng',
+  backToRoomLabel: (code: string, seats: string) => `Về phòng ${code}, ${seats} người`,
   menuNews: (requests: number, online: number) =>
     requests ? `Menu, ${requests} lời mời kết bạn` : online ? `Menu, ${online} bạn đang online` : 'Menu',
   playerCount: 'Số người',
@@ -169,7 +170,8 @@ const en: typeof vi = {
   soloSettings: 'Set up a match',
   close: 'Close',
   menu: 'Menu',
-  playFriendsSeated: (code, seats) => `Play with friends, in room ${code}, ${seats} players`,
+  backToRoom: 'Back to room',
+  backToRoomLabel: (code, seats) => `Back to room ${code}, ${seats} players`,
   menuNews: (requests, online) =>
     requests ? `Menu, ${requests} friend request${requests > 1 ? 's' : ''}` : online ? `Menu, ${online} friend${online > 1 ? 's' : ''} online` : 'Menu',
   playerCount: 'Players',

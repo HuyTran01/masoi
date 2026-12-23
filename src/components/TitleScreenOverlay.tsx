@@ -407,7 +407,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <Button
               data-cta
               data-testid="title-play-online-btn"
-              aria-label={roomSeat ? m.playFriendsSeated(roomSeat.code, roomSeat.seats) : undefined}
+              aria-label={roomSeat ? m.backToRoomLabel(roomSeat.code, roomSeat.seats) : undefined}
               onClick={() => {
                 sound.playCardFlip();
                 onOpenLobbyModal('online');
@@ -415,7 +415,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               className="pointer-events-auto flex-[5] !min-h-[50px] !px-2 [@media(max-height:500px)]:!min-h-[46px]"
             >
               <Users className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
-              {m.playFriends}
+              {roomSeat ? m.backToRoom : m.playFriends}
               {/* Still holding a chair in a folded waiting room */}
               {roomSeat && (
                 <span data-testid="title-room-seat" className="absolute -bottom-2 -right-1 h-5 px-1.5 rounded-full bg-calm border-2 border-ink text-ink text-xs font-bold leading-4">

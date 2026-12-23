@@ -7621,6 +7621,8 @@ export default function App() {
             setInitialAccountTab(null);
           }}
           onSaveProfile={(profile, token) => {
+            // Signing out gives a held waiting-room chair back, while the account's token can still prove it is ours.
+            if (token === null && currentUser.id.startsWith('acc_')) giveUpLobbySeat();
             if (token !== undefined) {
               setAuthToken(token);
               try {

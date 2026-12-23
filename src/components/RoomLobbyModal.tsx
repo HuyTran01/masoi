@@ -662,11 +662,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     clearStartTimeout,
   ]);
 
-  // Signed in while holding a guest seat (lobby closed, account made, lobby reopened): join again so the server
-  // hands that seat to the account. The effect below would not: it sees a room hosted by somebody else.
+  // Signed in while holding a guest seat (the lobby folded, or closed and reopened): join again so the server hands
+  // that seat to the account. The effect below would not: it sees a room hosted by somebody else.
   const seatUserIdRef = useRef(currentUser.id);
   useEffect(() => {
-    if (!isOpen) return;
     const held = seatUserIdRef.current;
     seatUserIdRef.current = currentUser.id;
     const room = liveRoomRef.current;
@@ -679,7 +678,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       avatarConfig,
       lang,
     });
-  }, [isOpen, currentUser.id]);
+  }, [currentUser.id]);
 
   // Automatically create the Host's own online room ONLY when on Create tab and NOT already in that room
   useEffect(() => {
