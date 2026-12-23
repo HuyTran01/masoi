@@ -1063,12 +1063,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       </div>
       <header className="shrink-0 grid grid-cols-[minmax(5rem,1fr)_minmax(0,auto)_minmax(5rem,1fr)] items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))]">
         {isGameStarted ? (
-          <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)} className="justify-self-start">
+          <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)} className="justify-self-start self-start">
             <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         ) : (
           // Before the match this is the drawer with everything that is set once.
-          <Button data-testid="gm-menu-btn" onClick={() => setupProps.onSettings(null)} className="justify-self-start min-h-12 !px-3 !text-sm">
+          <Button data-testid="gm-menu-btn" onClick={() => setupProps.onSettings(null)} className="justify-self-start self-start min-h-12 !px-3 !text-sm">
             <Settings className="w-5 h-5" aria-hidden />
             {vi ? 'Cài đặt' : 'Setup'}
           </Button>
@@ -1086,7 +1086,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setCopyToast('');
             setHideRolesForPrivacy((prev) => !prev);
           }}
-          className={`justify-self-end min-h-12 !px-3 !text-sm ${PRESSED}`}
+          // Pinned to the corner: a title that wraps must not move it.
+          className={`justify-self-end self-start min-h-12 !px-3 !text-sm ${PRESSED}`}
         >
           {hideRolesForPrivacy ? <Eye className="w-5 h-5" aria-hidden /> : <EyeOff className="w-5 h-5" aria-hidden />}
           {hideRolesForPrivacy ? (vi ? 'Mở' : 'Show') : vi ? 'Che' : 'Hide'}

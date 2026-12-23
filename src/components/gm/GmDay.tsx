@@ -51,7 +51,7 @@ interface GmDayProps {
 
 /** The sheet the moderator reads from. */
 const Sheet = ({ children, ...rest }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div data-phase="day" className="ui-panel !bg-none px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]" {...rest}>
+  <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]" {...rest}>
     {children}
   </div>
 );

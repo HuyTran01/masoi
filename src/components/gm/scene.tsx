@@ -45,7 +45,7 @@ export function MoonTrack({ steps, index, round, lang, onStep }: { steps: { id: 
   const lift = (i: number) => (n > 1 ? Math.round(14 * ((2 * i) / (n - 1) - 1) ** 2) : 0);
   const red = Math.round(moonRedness(round) * 100);
   return (
-    <nav aria-label={lang === 'vi' ? 'Các bước đêm' : 'Night steps'} className="relative shrink-0 w-full max-w-md mx-auto h-16 [@media(max-height:500px)]:h-14">
+    <nav aria-label={lang === 'vi' ? 'Các bước đêm' : 'Night steps'} className="relative shrink-0 w-full max-w-md mx-auto h-16 mt-2 [@media(max-height:700px)]:mt-0 [@media(max-height:500px)]:h-14">
       <svg aria-hidden viewBox="0 0 100 64" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
         <path d="M4 40Q50 6 96 40" fill="none" stroke="var(--fg-muted)" strokeOpacity=".5" strokeWidth="1.5" strokeDasharray="1 6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>

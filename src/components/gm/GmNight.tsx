@@ -3,10 +3,9 @@ import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
-import { RoleEmblem } from '../icons/RoleEmblems';
 import { Button, IconButton } from '../ui/Button';
 import { MoonTrack } from './scene';
-import { PRESSED, PrimaryCta, READ_TEXT, UndoButton, roleName } from './shared';
+import { PrimaryCta, READ_TEXT, UndoButton, roleName } from './shared';
 import { Stage, type MarkKind, type SeatState } from './Table';
 
 export interface NightStepDef {
@@ -153,13 +152,13 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         } else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
       };
       potions = (
-        <div className="space-y-1.5 text-center">
+        <div className="space-y-1 text-center">
           {healUsed ? (
             <p className="text-sm font-bold text-fg-muted">{vi ? 'Đã hết bình cứu' : 'Heal potion used'}</p>
           ) : victims.length === 0 ? (
-            <p className="text-sm font-bold text-fg-muted">{vi ? 'Đêm nay không ai cần cứu' : 'Nobody to heal tonight'}</p>
+            <p className="text-sm font-bold text-fg-muted">{vi ? 'Không ai cần cứu' : 'Nobody to heal'}</p>
           ) : (
-            <p data-testid="gm-witch-bitten" className="font-title text-lead">
+            <p data-testid="gm-witch-bitten" className="font-title text-lead leading-tight">
               {vi ? `${bitten} bị cắn` : `${bitten} was bitten`}
             </p>
           )}
@@ -176,16 +175,19 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                   }
                   setActions((prev) => ({ ...prev, witchHealTargetId: heal }));
                 }}
-                className={`w-full min-h-14 !px-2 ${PRESSED}`}
+                className="w-full min-h-12 !px-2 aria-pressed:!bg-celadon aria-pressed:!text-ink"
               >
-                {vi ? `Cứu ${v.name}` : `Heal ${v.name}`}
+                {/* The name is right above; only a second victim needs telling apart. */}
+                <span>
+                  {vi ? 'Cứu' : 'Heal'}
+                  <span className={victims.length > 1 ? '' : 'sr-only'}> {v.name}</span>
+                </span>
               </Button>
             ))}
-          <p className="text-sm font-bold text-fg">
-            {poisonUsed ? (vi ? 'Đã hết bình độc' : 'Poison used') : vi ? 'Đầu độc ai? Chạm ghế.' : 'Poison who? Tap a seat.'}
-          </p>
         </div>
       );
+      if (!witch || healUsed && poisonUsed) break;
+      task = `${poisonUsed ? (vi ? 'Đã hết bình độc.' : 'Poison is used.') : vi ? 'Đầu độc: chạm ghế.' : 'Poison: tap a seat.'} ${task}`;
       break;
     }
     case 'seer': {
@@ -236,23 +238,15 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           <div
             data-phase="day"
             data-testid="gm-call-card"
-            className={`ui-panel !p-1 flex flex-col text-center w-full max-w-44 lg:max-w-60 mx-auto shadow-[0_6px_0_rgb(0_0_0/.45)] ${potions ? '' : 'grow'}`}
+            className="ui-panel !bg-none !bg-paper-2 !p-1 flex flex-col text-center w-full max-w-44 lg:max-w-60 mx-auto grow lg:grow-0 shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
           >
-            {/* The Witch has the most controls, so her card is only its name plate. */}
-            {!potions && (
-              <div key={step.id} className="relative grow basis-0 min-h-20 [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none">
-                <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
-              </div>
-            )}
-            <div className="flex items-center gap-1">
-              <span aria-hidden className="w-11 shrink-0 grid place-items-center">
-                {potions && <RoleEmblem role={step.roleId} size={32} />}
-              </span>
-              <h2 className="flex-1 min-w-0 text-name leading-tight [@media(max-height:500px)]:text-lead">{roleName(step.roleId, lang)}</h2>
-              <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
-                <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-              </IconButton>
+            <div
+              key={step.id}
+              className={`relative grow basis-0 lg:grow-0 lg:basis-auto lg:h-[clamp(9rem,30dvh,17rem)] [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'min-h-14 [@media(max-height:700px)]:min-h-10' : 'min-h-24 [@media(max-height:700px)]:min-h-16'}`}
+            >
+              <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
             </div>
+            <h2 className="text-name leading-tight whitespace-nowrap [@media(max-height:500px)]:text-lead">{roleName(step.roleId, lang)}</h2>
           </div>
           {potions}
         </>
@@ -260,12 +254,17 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       read={
         <>
           {/* The sheet the moderator reads from: the line big, the hand signals under the cut. */}
-          <div data-phase="day" className="ui-panel !bg-none px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]">
+          <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]">
             <p className={READ_TEXT}>“{step.say}”</p>
-            {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
-            <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className="border-t-2 border-dashed border-fg-muted/50 pt-1 text-sm font-bold text-fg">
-              {task}
-            </p>
+            <div className="flex items-center gap-2 border-t-2 border-dashed border-fg-muted/50 pt-1.5">
+              {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
+              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className="flex-1 min-w-0 text-sm font-bold text-fg">
+                {task}
+              </p>
+              <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
+                <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+              </IconButton>
+            </div>
           </div>
           {answer && (
             <p role="status" className="ui-panel p-2 text-center font-title text-name text-accent">

@@ -62,10 +62,10 @@ const MARKS: Record<MarkKind, [ReactNode, string, string]> = {
   fallen: [<Skull />, 'vừa chết đêm qua', 'died last night'],
 };
 
-/** The vermilion stamp a role leaves on a seat. */
-export const Mark = ({ kind, size = 30, className = '' }: { kind: MarkKind; size?: number; className?: string }) => (
-  <Seal size={size} className={`animate-stamp-in ${className}`}>
-    <span className="grid place-items-center [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-[2.75]" style={{ width: size * 0.62, height: size * 0.62 }}>
+/** The stamp a role leaves on a seat: vermilion, celadon for the healing potion. */
+export const Mark = ({ kind, size }: { kind: MarkKind; size: number }) => (
+  <Seal size={size} className={`animate-stamp-in ${kind === 'heal' ? '[&>svg>path]:fill-celadon [&>svg>rect]:stroke-ink [&>span]:text-ink' : ''}`}>
+    <span className="grid place-items-center [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-[2.75]" style={{ width: size * 0.64, height: size * 0.64 }}>
       {MARKS[kind][0]}
     </span>
   </Seal>
@@ -112,49 +112,71 @@ interface TableProps extends SeatsProps {
 
 const COLS = 60;
 
-function Seat({ p, i, n, shape, lang, state, onPick, mute, plain }: SeatsProps & { p: Player; i: number; n: number; shape: TableShape }) {
+function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsProps & { p: Player; i: number; n: number; shape: TableShape; edge: SeatPlace['edge'] }) {
   const s = state?.(p, i) ?? {};
   const vi = lang === 'vi';
   const dead = !p.isAlive;
   const locked = dead || s.locked;
   const note = dead ? (vi ? 'Đã chết' : 'Dead') : s.note;
   const face = shape === 'tall' ? n <= 10 : shape === 'wide' && n <= 16;
-  // One size of stool for everyone, so nobody at the table looks more important.
-  const stool = shape === 'wide' ? 'w-40' : 'w-[6.75rem]';
-  const lit = s.chosen && !locked;
+  const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
   const votes = s.votes ?? 0;
+  const marks = s.marks ?? [];
+  const healed = marks.includes('heal');
+  // A seat somebody chose fills with colour; the bite a Witch is only shown keeps its wood.
+  const picked = s.chosen || healed || (marks.length > 0 && s.pressed !== false);
+  const tone = marks.includes('fallen')
+    ? 'border-ivory bg-son text-ivory outline outline-[3px] outline-ink'
+    : healed
+      ? 'border-ink bg-celadon text-ink outline outline-4 outline-ivory'
+      : picked
+        ? `border-ink bg-hoe text-ink outline outline-4 ${marks.length ? 'outline-son' : 'outline-ivory'}`
+        : locked || s.dim
+          ? 'border-dashed border-fg-muted/60 bg-bg/80 text-fg-muted'
+          : `bg-wood text-ivory outline outline-2 -outline-offset-[5px] outline-[#dba65a]/45 ${marks.length ? 'border-son outline-son !outline-4 !outline-offset-0' : 'border-ink'}`;
+  // Stamps overhang the top corners, the first one towards the middle of the table. They only reach into the
+  // top row (the face, or the number where there is no face), never onto the name.
+  const size = marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 44;
+  const number = (
+    <span data-num className="font-title tabular-nums">
+      {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
+      {i + 1}
+      {face ? '.' : ''}
+    </span>
+  );
+  const inner = edge === 'right' ? 'left' : 'right';
   return (
     <Tile
       data-seat={i + 1}
       {...(onPick
-        ? { type: 'button' as const, 'aria-pressed': plain ? undefined : (s.pressed ?? Boolean(s.chosen || s.marks?.length || votes)), disabled: mute || locked, onClick: () => onPick(p) }
+        ? { type: 'button' as const, 'aria-pressed': plain ? undefined : (s.pressed ?? Boolean(s.chosen || marks.length || votes)), disabled: mute || locked, onClick: () => onPick(p) }
         : {})}
-      className={`relative ${stool} max-w-full ${shape === 'short' ? 'min-h-12' : face ? 'min-h-20 [@media(max-height:700px)]:min-h-14' : 'min-h-14'} ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} px-1 flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${face ? 'rounded-t-[26px] rounded-b-[6px] [@media(max-height:700px)]:rounded-[10px]' : 'rounded-[10px]'} ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${
-        locked || s.dim
-          ? 'border-dashed border-fg-muted/60 bg-bg/80 text-fg-muted'
-          : lit
-            ? 'border-ink bg-hoe text-ink outline outline-[3px] outline-ivory'
-            : s.marks?.length
-              ? 'border-son bg-ivory text-ink outline outline-[3px] outline-son'
-            : onPick
-              ? 'border-ink bg-paper-2 text-ink'
-              : 'border-edge bg-surface-2 text-fg'
-      }`}
+      className={`relative ${big ? 'w-52' : shape === 'wide' ? 'w-40' : 'w-[6.75rem]'} max-w-full ${
+        shape === 'short' ? 'min-h-12' : big ? 'min-h-[6.5rem] [@media(max-height:700px)]:min-h-16' : face ? 'min-h-20 [@media(max-height:700px)]:min-h-14' : 'min-h-14'
+      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} px-1 flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
+        face ? 'rounded-t-[26px] rounded-b-[6px] [@media(max-height:700px)]:rounded-[10px]' : 'rounded-[10px]'
+      } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone}`}
     >
-      {face && <PlayerPortrait seat={i} avatar={p} alive={p.isAlive} size={shape === 'wide' ? 44 : 34} className="shrink-0 [@media(max-height:700px)]:hidden" />}
-      <span className={`font-bold leading-tight max-w-full break-words text-balance ${shape === 'wide' ? 'text-lead' : 'text-sm'}`}>
-        <span data-num className="font-title tabular-nums">
-          {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
-          {i + 1}.
-        </span>{' '}
+      {face && (
+        <PlayerPortrait
+          seat={i}
+          avatar={p}
+          alive={p.isAlive}
+          size={big ? 56 : shape === 'wide' ? 40 : 34}
+          className={`shrink-0 [@media(max-height:700px)]:hidden ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}
+        />
+      )}
+      {!face && <span className="text-lead leading-[1.35rem]">{number}</span>}
+      <span className={`font-bold leading-tight max-w-full break-words text-balance ${shape === 'wide' ? 'text-[1.125rem]' : 'text-sm'}`}>
+        {face && <>{number} </>}
         <span data-name>{p.name}</span>
       </span>
       {note && <span className="text-caption font-bold leading-tight">{note}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
-      {s.marks?.map((m, k) => (
-        <span key={m} className="absolute -top-2.5 pointer-events-none" style={{ right: -8 + k * 24 }}>
-          <Mark kind={m} />
+      {marks.map((m, k) => (
+        <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
+          <Mark kind={m} size={size} />
           <span className="sr-only">{MARKS[m][vi ? 1 : 2]}</span>
         </span>
       ))}
@@ -167,8 +189,8 @@ function Seat({ p, i, n, shape, lang, state, onPick, mute, plain }: SeatsProps &
               </Seal>
             ))}
           </span>
-          <span className="absolute -top-3 -right-2 pointer-events-none">
-            <Seal size={28} className="!rotate-0">
+          <span className="absolute -top-4 -right-3 pointer-events-none">
+            <Seal size={big ? 44 : 34} className="!rotate-0">
               {votes}
             </Seal>
             <span className="sr-only">{vi ? ' phiếu' : ' votes'}</span>
@@ -185,7 +207,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
   const n = seats.players.length;
   const { top, right, bottom, places } = ring(n, rowFor(n, shape));
   const rows = Math.max(right, 1);
-  const wing = shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : 11;
+  const wing = shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
   const last = rows + (below ? 3 : 2);
   const at = ({ edge, k }: SeatPlace): CSSProperties =>
     edge === 'top'
@@ -223,7 +245,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       <ul className="contents">
         {seats.players.map((p, i) => (
           <li key={p.id} className="relative min-w-0 flex items-center justify-center px-1 py-1.5" style={at(places[i])}>
-            <Seat {...seats} p={p} i={i} n={n} shape={shape} />
+            <Seat {...seats} p={p} i={i} n={n} shape={shape} edge={places[i].edge} />
           </li>
         ))}
       </ul>
@@ -279,7 +301,7 @@ export function Stage({ sky, center, read, footer, testId, ...seats }: StageProp
               {...seats}
               center={
                 <div className="flex items-center justify-center gap-5">
-                  <div className="w-60 shrink-0 flex flex-col gap-2">{center}</div>
+                  <div className="w-60 shrink-0 self-stretch flex flex-col justify-center gap-2">{center}</div>
                   {read && <div className="flex-1 min-w-0 max-w-md space-y-2">{read}</div>}
                 </div>
               }
