@@ -5,8 +5,8 @@ import { getDyingWolfVictimsForWitch, witchCanPoison } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { MoonTrack } from './scene';
-import { PrimaryCta, READ_TEXT, UndoButton, calledName, nameList, roleName } from './shared';
-import { Stage, useCrowded, useDense, type MarkKind, type SeatState } from './Table';
+import { PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
+import { Stage, useCrowded, useShape, type MarkKind, type SeatState } from './Table';
 
 export interface NightStepDef {
   id: string;
@@ -44,7 +44,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   const fake = Boolean(step.isFakeCallout);
   const next = steps[index + 1];
   const cupidMissing = steps.some((s) => s.id === 'cupid') && !(actions.cupidLovers?.[0] && actions.cupidLovers?.[1]);
-  const nameOf = (id: string | null | undefined) => players.find((p) => p.id === id)?.name;
   const toggle = (key: 'doppelgangerTargetId' | 'seerTargetId' | 'guardTargetId' | 'hunterTargetId', id: string) =>
     setActions((prev) => ({ ...prev, [key]: prev[key] === id ? null : id }));
 
@@ -68,14 +67,13 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   const then = !next ? (vi ? 'trời sáng' : 'morning') : vi ? `gọi ${roleName(next.roleId, lang)}` : `call ${roleName(next.roleId, lang)}`;
   const nextLabel = done ? then[0].toUpperCase() + then.slice(1) : `${skip[vi ? 0 : 1]}, ${then}`;
 
-  // What the moderator has to do, under the sentence.
+  // The one thing to do, under the sentence.
   let task = step.note;
   let answer: string | null = null;
   let potions: React.ReactNode = null;
-  /** The Witch's second move, on its own line. */
-  let hint: string | null = null;
   const crowded = useCrowded(players.length);
-  const dense = useDense(players.length);
+  // The header already names the step: only the desktop keeps the moon walking through them.
+  const wide = useShape() === 'wide';
   let onPick: (p: Player) => void = () => {};
   let seat: (p: Player) => SeatState = () => ({});
   // A tapped seat takes this role's stamp. A fake call records nothing, so it never shows one.
@@ -83,9 +81,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
 
   switch (step.roleId) {
     case 'cupid':
-      answer = actions.cupidLovers?.[0]
-        ? `${nameOf(actions.cupidLovers[0])} + ${nameOf(actions.cupidLovers[1]) ?? '…'}`
-        : null;
       seat = (p) => stamp('love', () => Boolean(actions.cupidLovers?.includes(p.id)), p);
       onPick = (p) =>
         setActions((prev) => {
@@ -130,14 +125,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
         .map((id) => players.find((p) => p.id === id && dying.includes(p.id)))
         .filter((p): p is Player => Boolean(p));
-      const bitten = nameList(lang, victims.map((v) => calledName(lang, players, v.id)));
-      if (witch && healUsed && poisonUsed) {
-        task = vi ? 'Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi gọi tiếp.' : 'Both potions are used: read the line, wait a moment, then move on.';
-      } else if (!healUsed || !poisonUsed) {
-        // Only a Witch who can still heal may learn (or be shown) who was bitten.
-        const point = !healUsed && victims.length ? (vi ? 'Chỉ tay vào người bị cắn. ' : 'Point at the victim. ') : '';
-        task = point + (vi ? 'Không dùng bình nào cũng được.' : 'Using no potion is fine.');
-      }
       seat = (p) => {
         // A fake call leaves every seat looking like a real one; taps are already muted.
         if (fake) return {};
@@ -158,20 +145,10 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           onToast(vi ? 'Phù Thủy không thể tự đầu độc.' : 'The Witch cannot poison themselves.');
         } else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
       };
-      // A long table has no height for a note that only says both potions are out; the hint below the line says it.
-      potions = crowded && healUsed && poisonUsed ? null : (
-        <div className="space-y-1 lg:space-y-3 text-center">
-          {healUsed ? (
-            <p className="text-sm font-bold text-fg-muted">{vi ? 'Đã hết bình cứu' : 'Heal potion used'}</p>
-          ) : victims.length === 0 ? (
-            <p className="text-sm font-bold text-fg-muted">{vi ? 'Không ai cần cứu' : 'Nobody to heal'}</p>
-          ) : (
-            <p data-testid="gm-witch-bitten" className="font-title text-lead lg:text-name leading-tight lg:leading-tight first-letter:uppercase">
-              {vi ? `${bitten} bị cắn` : `${bitten} was bitten`}
-            </p>
-          )}
-          {!healUsed &&
-            victims.map((v) => (
+      // The button names who was bitten, so nothing else has to.
+      potions = healUsed || victims.length === 0 ? null : (
+        <div data-testid="gm-witch-bitten" className="space-y-1.5 lg:space-y-3 text-center">
+          {victims.map((v) => (
               <Button
                 key={v.id}
                 aria-pressed={actions.witchHealTargetId === v.id}
@@ -186,25 +163,29 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                 // The words change instead of growing a tick: "✓ Cứu" reads as done and as to-do at once.
                 className="w-full min-h-12 lg:min-h-14 !px-2 aria-pressed:!bg-celadon aria-pressed:!text-ink aria-pressed:before:!content-none"
               >
-                {/* The name is right above; only a second victim needs telling apart. */}
-                <span>
-                  {actions.witchHealTargetId === v.id ? (vi ? 'Đã cứu' : 'Healed') : vi ? 'Cứu' : 'Heal'}
-                  <span className={victims.length > 1 ? '' : 'sr-only'}> {calledName(lang, players, v.id)}</span>
+                <span className="min-w-0 break-words">
+                  {actions.witchHealTargetId === v.id ? (vi ? 'Đã cứu' : 'Healed') : vi ? 'Cứu' : 'Heal'} {calledName(lang, players, v.id)}
                 </span>
               </Button>
             ))}
         </div>
       );
-      // Once a seat is poisoned the line names it, as the heal side does above.
-      const poisoned = fake ? undefined : players.find((p) => p.id === actions.witchPoisonTargetId);
-      if (witch && !(healUsed && poisonUsed))
-        hint = poisonUsed
-          ? vi ? 'Đã hết bình độc' : 'Poison is used'
-          : poisonBarred
-          ? vi ? 'Đêm đầu chưa dùng được bình độc' : 'No poison on the first night'
-          : poisoned
-            ? `${vi ? 'Đầu độc' : 'Poisoning'} ${calledName(lang, players, poisoned.id)}`
-            : vi ? 'Chạm ghế để đầu độc' : 'Tap a seat to poison';
+      if (!witch) break;
+      // Only a Witch who can still heal may learn (or be shown) who was bitten.
+      const poisoned = players.find((p) => p.id === actions.witchPoisonTargetId);
+      task =
+        healUsed && poisonUsed
+          ? vi ? 'Cả hai bình đã dùng: đọc, chờ vài giây rồi gọi tiếp.' : 'Both potions are used: read it, wait a moment, move on.'
+          : [
+              healUsed ? (vi ? 'Hết bình cứu.' : 'No heal left.') : victims.length ? (vi ? 'Chỉ vào người bị cắn.' : 'Point at the victim.') : vi ? 'Không ai cần cứu.' : 'Nobody to heal.',
+              poisonUsed
+                ? vi ? 'Hết bình độc.' : 'No poison left.'
+                : poisonBarred
+                  ? vi ? 'Đêm đầu chưa dùng được bình độc.' : 'No poison on the first night.'
+                  : poisoned
+                    ? `${vi ? 'Đầu độc' : 'Poisoning'} ${calledName(lang, players, poisoned.id)}.`
+                    : vi ? 'Chạm ghế để đầu độc.' : 'Tap a seat to poison.',
+            ].join(' ');
       break;
     }
     case 'seer': {
@@ -215,6 +196,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         answer = wolf
           ? vi ? `Chỉ ngón cái xuống: ${name} là Sói` : `Thumbs down: ${name} is a Wolf`
           : vi ? `Giơ ngón cái lên: ${name} không phải Sói` : `Thumbs up: ${name} is not a Wolf`;
+        task = ''; // the answer below is now the thing to do
       }
       seat = (p) => stamp('see', () => actions.seerTargetId === p.id, p);
       onPick = (p) => toggle('seerTargetId', p.id);
@@ -237,11 +219,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   }
 
   if (fake) {
-    task = crowded
-      ? vi ? 'Gọi giả: đọc to, chờ 5 đến 10 giây.' : 'Fake call: read it, wait 5 to 10 seconds.'
-      : vi
-        ? 'Gọi giả: vai này đã mất hoặc hết phép. Vẫn đọc to, chờ 5 đến 10 giây rồi gọi tiếp.'
-        : 'Fake call: this role is gone or spent. Still read it, wait 5 to 10 seconds, then move on.';
+    task = vi ? 'Gọi giả: đọc to, chờ 5 đến 10 giây.' : 'Fake call: read it, wait 5 to 10 seconds.';
   }
 
   return (
@@ -251,7 +229,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       state={seat}
       onPick={onPick}
       mute={fake}
-      sky={<MoonTrack steps={steps} index={index} round={round} lang={lang} onStep={onStep} flat={dense} />}
+      sky={wide ? <MoonTrack steps={steps} index={index} round={round} lang={lang} onStep={onStep} /> : undefined}
       center={
         // A long table has no room for the card; the role's name is in the header.
         crowded ? (
@@ -262,7 +240,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           <div
             data-phase="day"
             data-testid="gm-call-card"
-            className="ui-panel !bg-none !bg-paper-2 !p-1 flex flex-col text-center w-full max-w-44 lg:max-w-60 mx-auto grow lg:grow-0 shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
+            aria-hidden
+            className="ui-panel !bg-none !bg-paper-2 !p-1 flex flex-col w-full max-w-44 lg:max-w-60 mx-auto grow lg:grow-0 shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
           >
             <div
               key={step.id}
@@ -270,7 +249,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             >
               <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
             </div>
-            <h2 className="text-name leading-tight whitespace-nowrap [@media(max-height:500px)]:text-lead">{roleName(step.roleId, lang)}</h2>
           </div>
           {potions}
         </>
@@ -278,14 +256,19 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       }
       read={
         <>
-          {/* The sheet the moderator reads from: the line big, the hand signals under the cut. */}
+          {/* The sheet the moderator reads from: the line big, the one thing to do under the cut. */}
           <div data-phase="day" className={`ui-panel !bg-none !bg-paper py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)] ${crowded ? 'px-1.5' : 'px-3'}`}>
             <p className={READ_TEXT}>“{step.say}”</p>
-            {hint && <p className="text-lead lg:text-name leading-snug lg:leading-snug font-bold text-accent">{hint}</p>}
             <div className="flex flex-wrap items-center justify-center gap-x-2 border-t-2 border-dashed border-fg-muted/50 pt-1.5">
               {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
-              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`flex-1 ${crowded ? 'min-w-24' : 'min-w-36'} text-sm font-bold text-fg`}>
+              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`flex-1 ${crowded ? 'min-w-24' : 'min-w-36'} text-base leading-snug font-bold text-accent`}>
                 {task}
+                {/* The Elder was hanged: why the Village's calls are now empty. */}
+                {fake && sealed && (
+                  <span data-testid="gm-village-sealed" className="block text-sm text-fg-muted">
+                    {vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}
+                  </span>
+                )}
               </p>
               <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
                 <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
@@ -295,11 +278,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           {answer && (
             <p role="status" className="ui-panel p-2 text-center font-title text-name text-accent">
               {answer}
-            </p>
-          )}
-          {sealed && (
-            <p data-testid="gm-village-sealed" className="px-2 text-center text-sm font-bold text-accent">
-              {vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}
             </p>
           )}
         </>

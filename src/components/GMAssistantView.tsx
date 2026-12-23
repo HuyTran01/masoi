@@ -723,17 +723,17 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     hasDoppel &&
       call('doppelganger', ['Nhân Bản thức dậy, chọn một người làm hình mẫu.', 'Doppelganger, wake up and pick a role model.'], ['Chạm người được chọn.', 'Tap the chosen player.']),
     hasCupid &&
-      call('cupid', ['Cupid thức dậy, chọn hai người làm tình nhân.', 'Cupid, wake up and link two Lovers.'], ['Chạm 2 người, rồi vỗ vai họ để họ biết nhau.', 'Tap two, then touch their shoulders so they know each other.']),
+      call('cupid', ['Cupid thức dậy, chọn hai người làm tình nhân.', 'Cupid, wake up and link two Lovers.'], ['Chạm 2 người, rồi vỗ vai họ.', 'Tap two, then touch their shoulders.']),
     has('bodyguard') &&
-      call('bodyguard', ['Bảo Vệ thức dậy, chọn một người để che chở đêm nay.', 'Bodyguard, wake up and pick someone to protect.'], ['Không che một người 2 đêm liền.', 'Not the same player two nights running.']),
+      call('bodyguard', ['Bảo Vệ thức dậy, chọn một người để che chở đêm nay.', 'Bodyguard, wake up and pick someone to protect.'], ['Chạm người được che.', 'Tap who is protected.']),
     has('hunter') &&
-      call('hunter', ['Thợ Săn thức dậy, chỉ một người để ghim đạn, hoặc lắc đầu.', 'Hunter, wake up and mark a target, or shake your head.'], ['Súng chỉ nổ nếu Thợ Săn chết đêm nay, xuyên cả Bảo Vệ và bình cứu.', 'Fires only if the Hunter dies tonight, through guard and heal.']),
+      call('hunter', ['Thợ Săn thức dậy, chỉ một người để ghim đạn, hoặc lắc đầu.', 'Hunter, wake up and mark a target, or shake your head.'], ['Chạm người bị ghim.', 'Tap the marked player.']),
     call(
       'werewolf',
       ['Ma Sói thức dậy, cùng chọn một người để cắn.', 'Werewolves, wake up and agree on a victim.'],
       wolfPupFrenzy
         ? ['Sói Con đã chết: được cắn 2 người. Đừng nói to.', 'The Wolf Pup fell: they may bite two. Do not say it aloud.']
-        : ['Chạm người bị cắn. Sói được tự cắn Sói.', 'Tap the victim. Wolves may bite a wolf.']
+        : ['Chạm người bị cắn.', 'Tap the victim.']
     ),
     has('witch') &&
       call(
@@ -745,7 +745,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         ['Mỗi bình dùng 1 lần. Chỉ tay vào người bị cắn.', 'One use each. Point at the victim.']
       ),
     has('seer') &&
-      call('seer', ['Tiên Tri thức dậy, chọn một người để soi.', 'Seer, wake up and point at someone to inspect.'], ['Chạm người được soi, rồi ra dấu tay.', 'Tap who they point at, then answer by hand.']),
+      call('seer', ['Tiên Tri thức dậy, chọn một người để soi.', 'Seer, wake up and point at someone to inspect.'], ['Chạm người được soi.', 'Tap who they point at.']),
   ].filter((s): s is NightStepDef => Boolean(s));
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
