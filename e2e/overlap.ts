@@ -1,5 +1,5 @@
 // What floats over the scene, and what it hides. Shared by the phone layout specs:
-//   const { pairs, covered } = await overlaps(page);
+//   const { pairs, covered, buttons, words } = await overlaps(page);
 // `pairs`: two floating things that intersect. `covered`: a floating thing over the head or body of a living
 // puppet (needs the dev-server hook window.__VILLAGE_DEBUG__.getBodies). Both empty = a clean screen.
 import type { Page } from '@playwright/test';
@@ -7,6 +7,9 @@ import type { Page } from '@playwright/test';
 export interface Overlaps {
   pairs: string[];
   covered: string[];
+  /** Tappable things and words on screen, seat cards and name plates not counted. */
+  buttons: number;
+  words: number;
 }
 
 /**
@@ -92,5 +95,21 @@ export const overlaps = (page: Page): Promise<Overlaps> =>
         }
       }
     }
-    return { pairs, covered };
+    const skip = '[data-tour-id="seats"], [data-testid="vote-prints"], [data-testid^="dock-player-"], [data-testid="player-nameplate"], [aria-hidden="true"], .sr-only';
+    const reachable = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 3 || r.height < 3 || el.closest(skip)) return false;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return Boolean(hit && (el.contains(hit) || hit.contains(el)));
+    };
+    const buttons = [...document.querySelectorAll('button, [role="button"], a[href]')].filter(reachable).length;
+    const words = [...document.body.querySelectorAll('*')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 2 && r.height > 2 && !el.closest(skip) && s.visibility !== 'hidden' && (!top || top.contains(el));
+      })
+      .flatMap((el) => [...el.childNodes].filter((n) => n.nodeType === 3).flatMap((n) => n.textContent!.split(/\s+/)))
+      .filter((w) => /\p{L}/u.test(w)).length;
+    return { pairs, covered, buttons, words };
   });

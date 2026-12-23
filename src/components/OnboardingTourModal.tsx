@@ -23,9 +23,9 @@ const TARGETS: Record<SpotlightZone, string> = {
   'bottom-dock': '[data-tour-id="seats"], [data-tour-id="action"]',
   'top-left': '[data-tour-id="top-left"]',
 };
-/** Lit as well, as one box, but the card is not placed against it: chat and notebook beside the seats. */
+/** Lit as well, as one box, but the card is not placed against it: the chat button beside the seats. */
 const ALSO_LIT: Partial<Record<SpotlightZone, string>> = {
-  'top-left': ':has(+ [data-testid="toggle-notebook-btn"]), [data-testid="toggle-notebook-btn"]',
+  'top-left': '[data-testid="hud-chat-btn"]',
 };
 /** Clock and turn board: never left half under the card. */
 const CLOCK_AND_BOARD = '[data-testid="moon-dial"], [data-tour-id="action-console"]';

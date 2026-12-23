@@ -31,12 +31,12 @@ export function RoomNotices({
   overResult,
 }: RoomNoticesProps) {
   return (
-    // Mid-screen: the top belongs to the countdown dial, the board and its tip.
+    // Under the countdown dial: the middle of the screen stays empty.
     <div
       className={`fixed inset-x-0 z-[66] flex flex-col items-center gap-2 pointer-events-none ${
         overResult
           ? 'top-[max(0.5rem,env(safe-area-inset-top))] sm:left-auto sm:right-2 sm:items-end sm:[&>*]:!max-w-[min(38vw,420px)]'
-          : 'top-1/2'
+          : 'top-[6.5rem] [@media(max-height:500px)]:top-[5.25rem] [@media(min-width:640px)_and_(min-height:501px)]:top-32'
       }`}
     >
       {roomSuperseded && (

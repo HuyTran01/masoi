@@ -10,7 +10,6 @@ import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
-import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { Crosshair, Eye, Footprints, Heart, ListChecks, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
@@ -47,7 +46,6 @@ export interface BottomSeatDockProps {
   handleTriggerUserSpeech: (transcript: string) => void;
   isDockCollapsed: boolean;
   isMicOn: boolean;
-  isNotebookOpen: boolean;
   isPlayerAwakeAtNight: boolean;
   lang: Language;
   mayorId: string | null;
@@ -70,7 +68,6 @@ export interface BottomSeatDockProps {
   suspectTags: Record<string, "trusted" | "wolf_suspect" | undefined>;
   t: UITranslationSchema;
   toggleDrawerPanel: (drawer: DrawerTool) => void;
-  toggleNotebookPanel: () => void;
   toggleToolPopoverPanel: (popover: 'props' | 'voice') => void;
   /** Online connection is down: nothing that reaches the server can be pressed. */
   offline: boolean;
@@ -91,10 +88,10 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
     activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
-    handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
+    handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
     secondWolfTargetId, selectedTargetId, setActivePropTool, setActiveToolPopover, showOnboardingTour, suspectTags, t,
-    toggleDrawerPanel, toggleNotebookPanel, toggleToolPopoverPanel, offline, voteLocked, votes, votesMap, wolfPackPicks,
+    toggleDrawerPanel, toggleToolPopoverPanel, offline, voteLocked, votes, votesMap, wolfPackPicks,
   } = props;
   const h = HUD[lang];
   const { w, h: vh, kind } = useHud();
@@ -505,7 +502,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             <ListChecks className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         )}
-        <IconButton label={t.drawerChatTitle} aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>
+        <IconButton label={t.drawerChatTitle} data-testid="hud-chat-btn" aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>
           <MessageSquare className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           {unread > 0 && (
             <span data-testid="chat-unread-badge" className="absolute -right-1 -top-1 min-w-[18px] rounded-full border border-ink bg-hoe px-1 text-[12px] leading-4 text-ink tabular-nums">

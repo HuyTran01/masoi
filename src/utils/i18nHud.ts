@@ -18,7 +18,6 @@ const vi = {
   seerRead: 'Đọc xong thì bấm Đã nhớ',
   voteNone: 'Ai là Sói? Chạm một bức tranh',
   hunterWait: 'Chờ Thợ Săn',
-  throwAt: (prop: string) => `Ném ${prop} vào ai?`,
   acting: (role: string) => `${role} đang chọn`,
   // Buttons
   act: { bodyguard: (n: string) => `Bảo vệ ${n}`, werewolf: (n: string) => `Cắn ${n}`, seer: (n: string) => `Soi ${n}`, hunter: (n: string) => `Ghim ${n}`, doppelganger: (n: string) => `Theo ${n}` },
@@ -116,7 +115,6 @@ const en: typeof vi = {
   seerRead: 'Read it, then press Got it',
   voteNone: 'Who is the Wolf? Tap a print',
   hunterWait: 'Waiting for the Hunter',
-  throwAt: (prop) => `Throw ${prop} at whom?`,
   acting: (role) => `${role} choosing`,
   act: { bodyguard: (n) => `Protect ${n}`, werewolf: (n) => `Bite ${n}`, seer: (n) => `Inspect ${n}`, hunter: (n) => `Mark ${n}`, doppelganger: (n) => `Copy ${n}` },
   bind: (a, b) => `Bind ${a} and ${b}`,

@@ -30,8 +30,6 @@ interface DayActionBarProps {
   isMyDayReady?: boolean;
   onToggleDayReady?: () => void;
   dayVotedHumanCount?: number;
-  /** Name of the prop in hand, when the player is about to throw something. */
-  propName?: string | null;
   /** Solo: the player locked the vote, the bots are still finishing. */
   voteLocked?: boolean;
   onStartDayVoting: () => void;
@@ -63,7 +61,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   isMyDayReady = false,
   onToggleDayReady,
   dayVotedHumanCount = 0,
-  propName = null,
   voteLocked = false,
   onStartDayVoting,
   onResolveDayVoting,
@@ -93,9 +90,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     // No line about who died: the dawn board told it, the tombstones and the notebook keep it.
     return (
       <>
-        {(offline || propName) && (
-          <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.throwAt(propName!)}</HudBoard>
-        )}
+        {offline && <HudBoard phaseName={phaseName}>{h.offlineBoard}</HudBoard>}
         {tip(me.isAlive ? 'day' : 'ghost')}
         <div data-testid="day-discussion-console" className={actionArea}>
           {canAdvancePhase ? (
@@ -136,7 +131,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const blanks = tallyVotesWithMayor(votes, mayorId).abstainCount;
   const voted = hasVoted && (abstaining || Boolean(chosen));
   // Before a pick the board says what to do; after it the button does. Never both, and never "choose one" twice.
-  const boardText = offline ? h.offlineBoard : propName ? h.throwAt(propName) : me.isAlive && !voted && !voteLocked && !chosen && !abstaining ? h.voteNone : null;
+  const boardText = offline ? h.offlineBoard : me.isAlive && !voted && !voteLocked && !chosen && !abstaining ? h.voteNone : null;
 
   return (
     <>

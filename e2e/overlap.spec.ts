@@ -21,26 +21,6 @@ const click = async (page: Page, id: string) => {
   return true;
 };
 
-/** What is on screen besides the seats and the name plates: things to tap, and words to read. */
-const count = () => {
-  const skip = '[data-tour-id="seats"], [data-testid="vote-prints"], [data-testid^="dock-player-"], [data-testid="player-nameplate"], [aria-hidden="true"], .sr-only';
-  const seen = (el: Element) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 3 || r.height < 3 || el.closest(skip)) return false;
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return Boolean(hit && (el.contains(hit) || hit.contains(el)));
-  };
-  const buttons = [...document.querySelectorAll('button')].filter(seen).length;
-  const words = [...document.body.querySelectorAll('*')]
-    .flatMap((el) => [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent!.trim()).map((n) => [el, n.textContent!.trim()] as const))
-    .filter(([el]) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 2 && r.height > 2 && !el.closest(skip) && getComputedStyle(el).visibility !== 'hidden';
-    })
-    .flatMap(([, t]) => t.split(/\s+/).filter((w) => /\p{L}/u.test(w))).length;
-  return { buttons, words };
-};
-
 async function check(page: Page, state: string) {
   // With OVERLAP_SHOTS, a desktop shot too (the phone rules are only asserted on phones).
   if (SHOTS) {
@@ -54,10 +34,10 @@ async function check(page: Page, state: string) {
     const found = await overlaps(page);
     if (SHOTS) {
       await page.screenshot({ path: `${SHOTS}/${state}-${w}x${h}.png` });
-      console.log('COUNT', state, `${w}x${h}`, JSON.stringify(await page.evaluate(count)));
+      console.log('COUNT', state, `${w}x${h}`, JSON.stringify({ buttons: found.buttons, words: found.words }));
     }
     if (found.pairs.length || found.covered.length) console.log('OVERLAP', state, `${w}x${h}`, JSON.stringify(found));
-    expect.soft(found, `${state} at ${w}x${h}`).toEqual({ pairs: [], covered: [] });
+    expect.soft({ pairs: found.pairs, covered: found.covered }, `${state} at ${w}x${h}`).toEqual({ pairs: [], covered: [] });
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(400);
