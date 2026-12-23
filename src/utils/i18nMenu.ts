@@ -89,7 +89,7 @@ const vi = {
   offline: 'Ngoại tuyến',
   offlineFor: (mins: number) =>
     mins < 1 ? 'Vừa ngoại tuyến' : mins < 60 ? `Vắng ${mins} phút` : mins < 1440 ? `Vắng ${Math.floor(mins / 60)} giờ` : `Vắng ${Math.floor(mins / 1440)} ngày`,
-  presence: (on: number, total: number, server: number) => `${on}/${total} bạn online · ${server} người trên máy chủ`,
+  presence: (on: number, total: number, server: number) => `${total ? `${on}/${total} bạn online · ` : ''}${server} người trên máy chủ`,
   refresh: 'Làm mới',
   noFriends: 'Bạn chưa có bạn bè nào.',
   findPlayers: 'Tìm bạn',
@@ -231,7 +231,7 @@ const en: typeof vi = {
   offline: 'Offline',
   offlineFor: (mins) =>
     mins < 1 ? 'Just went offline' : mins < 60 ? `Away ${mins}m` : mins < 1440 ? `Away ${Math.floor(mins / 60)}h` : `Away ${Math.floor(mins / 1440)}d`,
-  presence: (on, total, server) => `${on}/${total} friends online · ${server} on server`,
+  presence: (on, total, server) => `${total ? `${on}/${total} friends online · ` : ''}${server} on server`,
   refresh: 'Refresh',
   noFriends: 'You have no friends yet.',
   findPlayers: 'Find friends',

@@ -311,20 +311,24 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             active={activeTab}
             onSelect={setActiveTab}
           />
-        </div>
-
-        <div className="flex items-center justify-end gap-2">
-          {friends.length > 0 && <p className="mr-auto text-caption text-fg-muted">{m.presence(onlineCount, friends.length, totalOnlineCount)}</p>}
-          <IconButton
-            label={m.refresh}
-            onClick={() => {
-              sound.playCardFlip();
-              void onRefreshOverview();
-              if (activeTab === 'search') void runSearch(searchQuery);
-            }}
-          >
-            <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-          </IconButton>
+          <div className="flex items-center justify-end gap-2 pt-2 pb-1">
+            {/* The viewer is online too, so 0 only means "not counted yet": say nothing rather than a false zero */}
+            {totalOnlineCount > 0 && (
+              <p data-testid="friends-presence" className="mr-auto text-caption text-fg-muted">
+                {m.presence(onlineCount, friends.length, totalOnlineCount)}
+              </p>
+            )}
+            <IconButton
+              label={m.refresh}
+              onClick={() => {
+                sound.playCardFlip();
+                void onRefreshOverview();
+                if (activeTab === 'search') void runSearch(searchQuery);
+              }}
+            >
+              <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+          </div>
         </div>
 
         {notice && (
