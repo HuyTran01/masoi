@@ -291,3 +291,15 @@ test('a wardrobe saved before Sân Đình became the default moves to it once, a
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
 });
+
+test('the notebook line of a day carries who voted for whom, which the chat no longer shows', () => {
+  const voter = (id: string, seatNumber: number) => ({ id, name: id.toUpperCase(), seatNumber });
+  const ann = {
+    kind: 'dusk' as const, round: 2, headline: 'h', victims: [],
+    voteBreakdown: [{ name: 'An', seatNumber: 1, votes: 2, voters: [voter('b', 2), voter('c', 3)] }, { name: 'Phiếu trắng', seatNumber: 0, votes: 1, voters: [voter('a', 1)] }],
+    votingMayorId: 'c', publicEvents: ['Elder!'],
+  };
+  assert.equal(announcementTimelineEvent(ann, 'vi').detail, '#1 An (3) ← 2, 3👑\nPhiếu trắng (1) ← 1\nElder!');
+  assert.equal(announcementTimelineEvent({ ...ann, voteBreakdown: [], publicEvents: [] }, 'vi').detail, undefined);
+  assert.equal(announcementTimelineEvent({ ...ann, kind: 'dawn' }, 'vi').detail, undefined);
+});

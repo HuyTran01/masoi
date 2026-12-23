@@ -449,13 +449,13 @@ export const AGROU_EMOTES: AgrouEmoteOption[] = [
   {
     id: 'accuse',
     icon: '👉',
-    label: { vi: 'Chỉ Mặt Nghi Vấn', en: 'Accuse',},
+    label: { vi: 'Chỉ Mặt', en: 'Accuse',},
     bubble: { vi: '👉 Rất đáng nghi!', en: '👉 Looking sus!',},
   },
   {
     id: 'clap',
     icon: '👏',
-    label: { vi: 'Vỗ Tay Tán Thưởng', en: 'Applaud',},
+    label: { vi: 'Vỗ Tay', en: 'Applaud',},
     bubble: { vi: '👏 Suy luận hay lắm!', en: '👏 Great deduction!',},
   },
   {
@@ -473,7 +473,7 @@ export const AGROU_EMOTES: AgrouEmoteOption[] = [
   {
     id: 'dance',
     icon: '💃',
-    label: { vi: 'Nhảy Mừng Lửa Trại', en: 'Campfire Dance',},
+    label: { vi: 'Nhảy Múa', en: 'Campfire Dance',},
     bubble: { vi: '💃 Quẩy quanh lửa trại!', en: '💃 Campfire groove!',},
   },
 ];
@@ -749,6 +749,8 @@ export interface NotebookTimelineEvent {
   phaseLabel: string;
   text: string;
   tone: 'info' | 'death' | 'clue' | 'mayor';
+  /** Shown only in the notebook: who voted for whom, and public warnings of that day. */
+  detail?: string;
 }
 
 export interface AgrouNotebookState {
@@ -784,15 +786,53 @@ export function updateNotebookPlayerEntry(
   };
 }
 
+/** "An (3: #1 Bình, #3 Chi) | Dũng (1: #2 An)"; the Mayor's extra vote counts in the shown total. Null without voters. */
+export function voteSummary(
+  entries: { name: string; votes: number; voters?: { id: string; name: string; seatNumber: number }[] }[] | undefined,
+  mayorVoterId: string | null | undefined
+): string | null {
+  if (!entries?.some((e) => e.voters && e.voters.length > 0)) return null;
+  return entries
+    .map((entry) => {
+      const voters = entry.voters || [];
+      const names = voters.map((v) => `#${v.seatNumber} ${v.name}${v.id === mayorVoterId ? ' (👑 x2)' : ''}`).join(', ');
+      const shown = entry.votes + (voters.some((v) => v.id === mayorVoterId) ? 1 : 0);
+      return names ? `${entry.name} (${shown}: ${names})` : `${entry.name} (${shown})`;
+    })
+    .join(' | ');
+}
+
 /**
  * The notebook line for a server announcement. Its own round, not the view's: a day's verdict arrives when
  * the view has already moved on to the next round.
  */
 export function announcementTimelineEvent(
-  ann: { kind: 'dawn' | 'dusk'; round: number; headline: string; dayBarSummary?: string; victims: unknown[] },
+  ann: {
+    kind: 'dawn' | 'dusk';
+    round: number;
+    headline: string;
+    dayBarSummary?: string;
+    victims: unknown[];
+    voteBreakdown?: (NonNullable<Parameters<typeof voteSummary>[0]>[number] & { seatNumber: number })[];
+    votingMayorId?: string | null;
+    publicEvents?: string[];
+  },
   lang: Language
 ) {
+  const dusk = ann.kind === 'dusk';
+  // One line per target, voters by seat number so it fits a phone: "#3 An (4) ← 2, 5, 7👑".
+  const votes = dusk
+    ? (ann.voteBreakdown ?? [])
+        .filter((e) => e.voters?.length)
+        .map((e) => {
+          const mayor = e.voters!.some((v) => v.id === ann.votingMayorId);
+          const from = e.voters!.map((v) => `${v.seatNumber}${v.id === ann.votingMayorId ? '👑' : ''}`).join(', ');
+          return `${e.seatNumber ? `#${e.seatNumber} ` : ''}${e.name} (${e.votes + (mayor ? 1 : 0)}) ← ${from}`;
+        })
+    : [];
+  const detail = [...votes, ...(dusk ? ann.publicEvents ?? [] : [])].join('\n');
   return {
+    ...(detail ? { detail } : {}),
     round: ann.round,
     // Dawn reports the night, dusk the day.
     phaseLabel:

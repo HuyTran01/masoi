@@ -423,6 +423,8 @@ export function animateSeat(
         const worldYaw = Math.atan2(dx, dz);
         const relYaw = worldYaw - (seat.group.rotation.y + seat.bodyGroup.rotation.y + seat.torsoGroup.rotation.y);
         desiredHeadYaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(relYaw), Math.cos(relYaw)), -1.05, 1.05);
+      } else if (p.isAlive && !reduced) {
+        desiredHeadYaw = Math.sin(t12 * 0.55 + i * 2.1) ** 3 * 0.55; // mostly still, now and then a look aside
       }
     }
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogIn, RefreshCw, Send, UserMinus, UserPlus } from 'lucide-react';
+import { LogIn, Send, UserMinus, UserPlus } from 'lucide-react';
 import type { Language } from '../types/game';
 import type {
   FriendRequestRecord,
@@ -132,6 +132,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     setNotice(null);
     void onRefreshOverview();
     void runSearch(searchQuery);
+    const id = window.setInterval(() => void onRefreshOverview(), 10_000);
+    return () => window.clearInterval(id);
   }, [isOpen, onRefreshOverview]);
 
   useEffect(() => {
@@ -314,25 +316,12 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             active={activeTab}
             onSelect={setActiveTab}
           />
-          <div className="flex items-center justify-end gap-2 pt-2 pb-1">
-            {/* The viewer is online too, so 0 only means "not counted yet": say nothing rather than a false zero */}
-            {totalOnlineCount > 0 && (
-              <p data-testid="friends-presence" className="mr-auto text-caption text-fg-muted">
-                {m.presence(onlineCount, friends.length, totalOnlineCount)}
-              </p>
-            )}
-            <IconButton
-              label={m.refresh}
-              onClick={async () => {
-                sound.playCardFlip();
-                if (activeTab === 'search') void runSearch(searchQuery);
-                const reached = await onRefreshOverview();
-                setNotice(reached === false ? { tone: 'err', text: m.serverDown } : null);
-              }}
-            >
-              <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-            </IconButton>
-          </div>
+          {/* The viewer is online too, so 0 only means "not counted yet": say nothing rather than a false zero */}
+          {totalOnlineCount > 0 && (
+            <p data-testid="friends-presence" className="py-2 text-caption text-fg-muted">
+              {m.presence(onlineCount, friends.length, totalOnlineCount)}
+            </p>
+          )}
           {notice && (
             <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 mb-1 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
               {notice.text}

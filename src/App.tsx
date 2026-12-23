@@ -183,7 +183,7 @@ import {
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatDrafts } from './game/chatChannels';
-import { isPackRole } from './game/chatChannels';
+import { isPackRole, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -443,7 +443,7 @@ export default function App() {
       return null;
     }
   });
-  const [activeToolPopover, setActiveToolPopover] = useState<'none' | 'props' | 'voice'>('none');
+  const [activeToolPopover, setActiveToolPopover] = useState<'none' | 'props'>('none');
   const [virtualCardRoomId, setVirtualCardRoomId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     return (params.get('gm') || params.get('gmroom') || params.get('room') || readActiveGmHost()?.code || '').toUpperCase();
@@ -950,6 +950,14 @@ export default function App() {
       return prev?.expired && n?.tone === 'closed' && !n.expired ? prev : n;
     });
   }, []);
+
+  // Mic trouble is told beside the mic button (and in the chat), not in the middle of the screen.
+  const [micNote, setMicNote] = useState('');
+  useEffect(() => {
+    if (!micNote) return;
+    const tid = window.setTimeout(() => setMicNote(''), 6500);
+    return () => window.clearTimeout(tid);
+  }, [micNote]);
 
   const t = UI_TEXT[lang];
 
@@ -1976,45 +1984,18 @@ export default function App() {
     }
   }, [gameMode, phase, round, nightStepIndex, shellState, matchInstanceId]);
 
-  // Simulate ambient voice speakers in the village (AI Practice only — Online uses real WebRTC/SFU speakers)
+  // Solo: the speaking light follows real messages (Online uses the voice session: see after useOnlineVoice).
   useEffect(() => {
-    if (shellState !== 'playing') return;
-    if (gameMode === 'online') return; // real speakers: see the effect after useOnlineVoice
-    const interval = setInterval(() => {
-      if (phase === 'night') {
-        const isWolf = me.roleId === 'werewolf' || me.roleId === 'wolf_pup';
-        if (!isWolf || !me.isAlive) {
-          setActiveSpeakers([]);
-          return;
-        }
-        const otherLivingWolves = players.filter(
-          (p) =>
-            p.isAlive &&
-            p.id !== me.id &&
-            (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
-        );
-        const speakers: string[] = [];
-        if (otherLivingWolves.length > 0) {
-          const pick =
-            otherLivingWolves[Math.floor(Math.random() * otherLivingWolves.length)];
-          speakers.push(pick.name);
-        }
-        if (isMicOn && me.isAlive) speakers.push(me.name);
-        setActiveSpeakers(speakers);
-        return;
-      }
-
-      const alive = players.filter((p) => p.isAlive);
-      if (alive.length === 0) return;
-      const pick = alive[Math.floor(Math.random() * alive.length)];
-      const speakers = [pick.name];
-      if (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
-        speakers.push(me.isAlive ? me.name : `👻 ${me.name}`);
-      }
-      setActiveSpeakers(speakers);
-    }, 3000);
+    if (shellState !== 'playing' || gameMode === 'online') return;
+    const update = () => {
+      const micOn = isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
+      const next = soloSpeakers(messages, players, me, phase, micOn, Date.now());
+      setActiveSpeakers((prev) => (prev.join('\n') === next.join('\n') ? prev : next));
+    };
+    update();
+    const interval = setInterval(update, 500);
     return () => clearInterval(interval);
-  }, [shellState, gameMode, phase, players, isMicOn, me]);
+  }, [shellState, gameMode, phase, players, messages, isMicOn, me]);
 
   // Leaving the match, switching room, starting a rematch, changing voice channel (incl. death) or being locked
   // for the night must not carry a live mic over.
@@ -2046,18 +2027,17 @@ export default function App() {
     isNightMuted: onlineVoiceNightMuted,
     onMicFailed: (reason) => {
       setIsMicOn(false);
-      // Floating notice: visible in every phase (eventBanner is hidden outside the day bar).
-      setRoomStatusNotice({
-        tone: 'host',
-        text:
+      const text =
         reason === 'denied'
           ? lang === 'vi'
             ? '🎙️ Chưa được cấp quyền micro — hãy cho phép micro trong trình duyệt rồi bật lại.'
             : '🎙️ Microphone permission denied — allow it in your browser, then turn the mic on again.'
           : lang === 'vi'
           ? '🎙️ Không mở được micro (đang bận hoặc không có thiết bị). Thử bật lại.'
-          : '🎙️ Could not open the microphone (busy or missing). Try again.'
-      });
+          : '🎙️ Could not open the microphone (busy or missing). Try again.';
+      // The result screen has no tool row to stand beside.
+      if (shellState === 'gameover') setRoomStatusNotice({ tone: 'host', text });
+      else setMicNote(text);
     },
   });
 
@@ -2085,9 +2065,13 @@ export default function App() {
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
       return;
     }
-    // No toast: the mic button itself names the state and the channel.
+    // A server without live voice: say so beside the button, or the open mic looks like it works.
+    if (!isMicOn && gameMode === 'online' && realtimeClient.getTransportMode() === 'http') {
+      setMicNote(UI_TEXT[lang].voiceHttpUnavailable);
+    }
+    // No toast otherwise: the mic button itself names the state and the channel.
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting]);
+  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting, isMicOn, gameMode, lang]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -3318,7 +3302,7 @@ export default function App() {
         // A poster can close by itself or be skipped: what it told only me stays readable.
         const note = ann.privateNotice;
         if (note) {
-          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info' }));
+          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info', detail: undefined }));
         }
       };
 
@@ -3787,8 +3771,8 @@ export default function App() {
         senderId: 'sys',
         senderName: tr(lang, { vi: '🤖 Quản Trò Máy', en: '🤖 Auto-GM' }),
         text: tr(lang, {
-          vi: `🤖 Quản Trò Máy: Ván đấu ${count} người bắt đầu! Vai trò bí mật của bạn là ${assignedDef.name.vi}.`,
-          en: `🤖 Auto-GM: ${count}-player match started! Your secret role is ${assignedDef.name.en}.`,
+          vi: `🤖 Quản Trò Máy: Ván đấu ${count} người bắt đầu!`,
+          en: `🤖 Auto-GM: ${count}-player match started!`,
         }),
         timestamp: Date.now(),
         isSystem: true,
@@ -4196,7 +4180,7 @@ export default function App() {
     });
 
     const gmChatMessage: ChatMessage = {
-      id: `sys_dawn_${Date.now()}`,
+      id: `sys_dawn_${Date.now()}_${round}`,
       senderId: 'sys',
       senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
       text: mayorCheck.transferredToName
@@ -4850,10 +4834,11 @@ export default function App() {
                 ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
                 : `⚖️ No execution (${tally.abstainCount > 0 ? `${tally.abstainCount} abstain` : 'tied vote'}).`,
             tone: 'info',
+            detail: announcementTimelineEvent(tieAnnouncement, lang).detail,
           })
         );
         const tieMsg: ChatMessage = {
-          id: `tie_${Date.now()}`,
+          id: `tie_${Date.now()}_${round}`,
           senderId: 'sys',
           senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
           text: tieAnnouncement.chatMessageText,
@@ -4940,12 +4925,7 @@ export default function App() {
       );
 
       setNotebook((prevNb) => {
-        let nextNb = appendNotebookTimelineEvent(prevNb, {
-          round,
-          phaseLabel: lang === 'vi' ? `Ngày ${round}` : `Day ${round}`,
-          text: duskAnnouncement.dayBarSummary,
-          tone: 'death',
-        });
+        let nextNb = appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(duskAnnouncement, lang));
         if (mayorCheck.transferredToName) {
           nextNb = appendNotebookTimelineEvent(nextNb, {
             round,
@@ -4961,7 +4941,7 @@ export default function App() {
       });
 
       const duskMsg: ChatMessage = {
-        id: `lynch_${Date.now()}`,
+        id: `lynch_${Date.now()}_${round}`,
         senderId: 'sys',
         senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
         text: mayorCheck.transferredToName
@@ -6050,7 +6030,7 @@ export default function App() {
     });
   }, []);
 
-  const toggleToolPopoverPanel = useCallback((popover: 'props' | 'voice') => {
+  const toggleToolPopoverPanel = useCallback((popover: 'props') => {
     setActiveToolPopover((cur) => {
       const next = cur === popover ? 'none' : popover;
       if (next !== 'none') {
@@ -7373,7 +7353,8 @@ export default function App() {
           totalPlayers={players.length}
           myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           roleKindCount={new Set(matchRoleDeck).size}
-          onOpenRoleList={() => setShowRoleList(true)}
+          // The head-count button opens the one lookup sheet, on its log tab.
+          onOpenRoleList={() => (showRoleList ? setShowRoleList(false) : toggleNotebookPanel())}
           onOpenNotebook={toggleNotebookPanel}
           onOpenRoleCard={openRoleCardModal}
           onPause={openPauseModal}
@@ -7444,7 +7425,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock walking={walking} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock micNote={micNote} walking={walking} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
@@ -7564,7 +7545,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
@@ -7709,8 +7690,6 @@ export default function App() {
         <RoleListModal
           lang={lang}
           roleIds={matchRoleDeck}
-          alive={players.filter((p) => p.isAlive).length}
-          total={players.length}
           onShowNotebook={() => {
             setShowRoleList(false);
             setIsNotebookOpen(true);
@@ -7851,7 +7830,6 @@ export default function App() {
             isOpen={showAvatarLocker}
             lang={lang}
             config={avatarConfig}
-            playerName={currentUser.name}
             onChange={(next) => {
               handleUpdateAvatarConfig(next);
               saveOutfitToAccount(next);

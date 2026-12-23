@@ -2,8 +2,7 @@ import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { ArrowDown, Ghost, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
-import { stripMarkdownAsterisks } from '../../game/autoGM';
-import { canSeeWolfChat, canWriteTo, channelOfMessage } from '../../game/chatChannels';
+import { canSeeWolfChat, canWriteTo, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
@@ -29,6 +28,7 @@ const TEXT = {
     unsentClosed: 'Chưa gửi',
     empty: 'Chưa có tin nào.',
     voiced: 'nói',
+    period: (p: ChatPeriod) => (p.kind === 'over' ? 'Tàn ván' : p.kind === 'night' ? `Đêm ${p.n}` : `Ngày ${p.n}`),
     micOn: 'Bật mic',
     micOff: 'Tắt mic',
   },
@@ -45,6 +45,7 @@ const TEXT = {
     unsentClosed: 'Not sent',
     empty: 'No messages yet.',
     voiced: 'spoke',
+    period: (p: ChatPeriod) => (p.kind === 'over' ? 'After the match' : p.kind === 'night' ? `Night ${p.n}` : `Day ${p.n}`),
     micOn: 'Turn mic on',
     micOff: 'Turn mic off',
   },
@@ -133,7 +134,8 @@ export function ChatPanel({
   t,
 }: ChatPanelProps) {
   const tx = TEXT[lang] || TEXT.en;
-  const visible = messages.filter((m) =>
+  const periods = chatPeriods(messages);
+  const visible = messages.filter(isTalk).filter((m) =>
     chatTab === 'wolf'
       ? Boolean(m.isWolf) && canSeeWolfChat(me)
       : !me.isAlive && chatTab === 'ghost'
@@ -175,7 +177,6 @@ export function ChatPanel({
   const isNightLocked = phase === 'night' && me.isAlive && chatTab === 'main';
   const isDeadLocked = !me.isAlive && phase !== 'game_over' && chatTab === 'main';
   const channel = CHANNEL[chatTab];
-  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
 
   return (
     <div className="h-[calc(60dvh-4.5rem)] [@media(max-height:500px)]:h-[calc(88dvh-4.5rem)] sm:!h-full flex flex-col gap-1.5">
@@ -193,6 +194,7 @@ export function ChatPanel({
         </IconButton>
       )}
       {/* Keyboard open on a short screen: messages and the input matter more than the mic. */}
+      {(!(isNightLocked || isDeadLocked) || onlineVoice.audioBlocked) && (
       <div className="shrink-0 [@media(max-height:450px)]:hidden">
         <VoiceChatBar
           players={players}
@@ -213,6 +215,7 @@ export function ChatPanel({
           lang={lang}
         />
       </div>
+      )}
 
       <div className="relative flex-1 min-h-0">
         <div
@@ -227,21 +230,22 @@ export function ChatPanel({
           className="h-full overflow-y-auto bg-surface space-y-2 [@media(max-height:320px)]:space-y-0.5 pr-1 pt-3 [@media(max-height:320px)]:pt-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
         >
           {visible.length === 0 && <p className="text-center text-caption text-fg-muted">{tx.empty}</p>}
-          {visible.map((msg) => {
-            if (msg.isSystem || msg.senderId === 'sys') {
-              return (
-                <p key={msg.id} className="text-center text-[0.875rem] leading-snug font-bold text-fg whitespace-pre-line px-2">
-                  {stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')}
-                </p>
-              );
-            }
+          {visible.map((msg, i) => {
+            const period = tx.period(periods.get(msg.id)!);
+            const newPeriod = i === 0 || period !== tx.period(periods.get(visible[i - 1].id)!);
             const own = msg.senderId === me.id;
             const seat = players.findIndex((p) => p.id === msg.senderId) + 1;
             const speaker = seat > 0 ? players[seat - 1] : undefined;
             const spoken = msg.senderName.includes('🎙️');
             return (
-              // Who is talking, then what they said: portrait at the speaker's side, mine mirrored.
-              <div key={msg.id} data-own={own || undefined} className={`flex items-start gap-2 ${own ? 'flex-row-reverse text-right' : ''}`}>
+              <React.Fragment key={msg.id}>
+              {newPeriod && (
+                <p data-testid="chat-period" className="flex items-center gap-2 text-[12px] font-bold text-fg-muted before:flex-1 before:border-t before:border-edge after:flex-1 after:border-t after:border-edge">
+                  {period}
+                </p>
+              )}
+              {/* Who is talking, then what they said: portrait at the speaker's side, mine mirrored. */}
+              <div data-own={own || undefined} className={`flex items-start gap-2 ${own ? 'flex-row-reverse text-right' : ''}`}>
                 {speaker && (
                   <PlayerPortrait
                     seat={seat - 1}
@@ -257,9 +261,6 @@ export function ChatPanel({
                     {seat > 0 && <span className={`tabular-nums ${channel.text}`}>{seat}</span>}
                     <span className={`min-w-0 truncate ${channel.text}`}>{tagMe(msg.senderName.replace(/^(👻|🎙️|\s)+/u, ''), own ? me.name : undefined, lang)}</span>
                     {spoken && <Mic className="w-3.5 h-3.5 shrink-0 text-fg-muted" role="img" aria-label={tx.voiced} />}
-                    <time className={`${own ? 'mr-auto' : 'ml-auto'} shrink-0 text-[12px] font-normal text-fg-muted [@media(max-height:320px)]:hidden`}>
-                      {new Date(msg.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
-                    </time>
                   </p>
                   <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
                   {msg.unsent &&
@@ -272,6 +273,7 @@ export function ChatPanel({
                     ))}
                 </div>
               </div>
+              </React.Fragment>
             );
           })}
           <div ref={chatBottomRef} />
@@ -312,7 +314,7 @@ export function ChatPanel({
         <div className="shrink-0">
           <p
             data-testid={chatTab === 'ghost' ? 'ghost-channel-hint' : 'chat-send-to'}
-            className={`flex items-center gap-1.5 text-caption font-bold [@media(max-height:320px)]:sr-only ${channel.text}`}
+            className={chatTab === 'main' ? 'sr-only' : `flex items-center gap-1.5 text-caption font-bold [@media(max-height:320px)]:sr-only ${channel.text}`}
           >
             {channel.icon}
             {tx.to[chatTab]}

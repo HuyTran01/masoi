@@ -72,6 +72,72 @@ export function returnRefused(
   return canWriteTo(channel, me, phase) && !readDraft(d, match, channel) ? writeDraft(d, match, channel, msg.text) : d;
 }
 
+/** A line a player said. GM and system lines stay in the log (bots read them) but are not shown in the chat. */
+export const isTalk = (m: { isSystem?: boolean; senderId: string }): boolean => !m.isSystem && m.senderId !== 'sys';
+
+export interface ChatPeriod {
+  kind: 'night' | 'day' | 'over';
+  n: number;
+}
+
+/** The periods just before and after a GM line, read from its id; null when the line marks no change. */
+function boundary(id: string): { before?: ChatPeriod; after: ChatPeriod } | null {
+  if (id.startsWith('sys_rematch_')) return { after: { kind: 'night', n: 1 } };
+  if (id.startsWith('sys_gameover_')) return { after: { kind: 'over', n: 0 } };
+  const m = /^(sys_dawn|sys_dusk|lynch|tie)_.*_(\d{1,2})$/.exec(id);
+  if (!m) return null;
+  const n = Number(m[2]);
+  return m[1] === 'sys_dawn'
+    ? { before: { kind: 'night', n }, after: { kind: 'day', n } }
+    : { before: { kind: 'day', n }, after: { kind: 'night', n: n + 1 } };
+}
+
+/**
+ * Which night or day each line was said in. The GM line before it says so; when the log has been trimmed past it,
+ * the next one does; with neither, the match has only just begun.
+ */
+export function chatPeriods(all: { id: string }[]): Map<string, ChatPeriod> {
+  const periods = new Map<string, ChatPeriod>();
+  let now: ChatPeriod | undefined;
+  let waiting: string[] = [];
+  const settle = (p: ChatPeriod) => {
+    for (const id of waiting) periods.set(id, p);
+    waiting = [];
+  };
+  for (const msg of all) {
+    const b = boundary(msg.id);
+    if (b) {
+      settle(b.before ?? { kind: 'night', n: 1 });
+      now = b.after;
+    } else if (now) periods.set(msg.id, now);
+    else waiting.push(msg.id);
+  }
+  settle({ kind: 'night', n: 1 });
+  return periods;
+}
+
+/**
+ * Who is speaking in a Solo match: only whoever really said something in the last 4 s, as this viewer may hear it,
+ * plus the viewer on an open mic. At night that is the pack and only for a living wolf, so no light points at a role.
+ */
+export function soloSpeakers(
+  messages: { senderId: string; timestamp: number; isSystem?: boolean; isWolf?: boolean; isGhost?: boolean }[],
+  players: { id: string; name: string; isAlive: boolean }[],
+  me: Player,
+  phase: Phase,
+  micOn: boolean,
+  now: number
+): string[] {
+  const night = phase === 'night';
+  const mine = micOn ? [me.isAlive ? me.name : `👻 ${me.name}`] : [];
+  if (night && !(me.isAlive && canSeeWolfChat(me))) return [];
+  const said = new Set(
+    messages.filter((m) => isTalk(m) && !m.isGhost && Boolean(m.isWolf) === night && now - m.timestamp < 4000).map((m) => m.senderId)
+  );
+  const names = players.filter((p) => p.isAlive && said.has(p.id)).map((p) => p.name);
+  return [...new Set([...names, ...mine])];
+}
+
 export const channelOfMessage = (m: { isWolf?: boolean; isGhost?: boolean }): ChatChannel => (m.isWolf ? 'wolf' : m.isGhost ? 'ghost' : 'main');
 
 const ASKS = /giết|cắn|ai\b|\?|kill|bite|who/i;

@@ -6,7 +6,6 @@ import { useBack } from '../hooks/useBack';
 import {
   Plus,
   LogOut,
-  Copy,
   Check,
   Smartphone,
   AlertCircle,
@@ -19,7 +18,6 @@ import {
   Minus,
   WifiOff,
   RefreshCw,
-  Lock,
   Crown,
   LogIn,
   Settings,
@@ -907,14 +905,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     realtimeClient.requestRoomList();
   };
 
-  const handleCopyCode = () => {
-    sound.playCardFlip();
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(activeRoomCode).catch(() => {});
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   latestSizeRef.current = effectiveSize;
 
@@ -1076,16 +1066,22 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     fetchOpenGMRooms();
   };
 
+  const copyText = (text: string) => {
+    sound.playCardFlip();
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => {}
+    );
+  };
+
   // ponytail: shares the code as text; add a ?join=CODE deep link when the app can open the lobby from a URL.
   const handleShareCode = () => {
     const text = m.shareText(activeRoomCode, window.location.origin);
     if (navigator.share) navigator.share({ text }).catch(() => {});
-    else {
-      sound.playCardFlip();
-      navigator.clipboard?.writeText(text).catch(() => {});
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    else copyText(text);
   };
 
   // Accepts a full invite message, a bare code, or just the four digits typed on a phone keypad.
@@ -1103,18 +1099,17 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     <div className="text-center max-sm:portrait:flex max-sm:portrait:items-center max-sm:portrait:gap-2 max-sm:portrait:text-left">
       <div className="max-sm:portrait:flex-1 max-sm:portrait:min-w-0">
         <span className="block text-caption text-fg-muted">{isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel}</span>
-        <span data-testid="lobby-room-code" className="block font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap select-all">
-          {activeRoomCode}
-        </span>
+        <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="block min-h-11 mx-auto max-sm:portrait:mx-0 cursor-pointer">
+          <span data-testid="lobby-room-code" className="block font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap">
+            {activeRoomCode}
+          </span>
+        </button>
+        {copied && <span role="status" className="block text-caption font-bold text-calm">{t.copiedCode}</span>}
       </div>
       <div className="flex justify-center gap-2 mt-1 max-sm:portrait:mt-0 max-sm:portrait:[&>button]:flex-col max-sm:portrait:[&>button]:gap-0 max-sm:portrait:[&>button]:!px-2 max-sm:portrait:[&>button]:text-xs max-sm:portrait:[&>button]:flex-none max-sm:portrait:[&>button]:whitespace-nowrap">
-        <Button onClick={handleCopyCode} data-testid="lobby-copy-code-btn" className="flex-1 max-w-[180px]">
-          {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Copy className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
-          {copied ? t.copiedCode : t.copyCode}
-        </Button>
         <Button onClick={handleShareCode} data-testid="lobby-share-code-btn" className="flex-1 max-w-[180px]">
-          <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-          {m.share}
+          {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
+          {copied ? t.copiedCode : m.share}
         </Button>
       </div>
     </div>
@@ -1158,18 +1153,19 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     </div>
   );
 
+  // Friends already at this table are on the seats; only the others are worth inviting.
+  const invitable = onlineFriends.filter((fr) => !participants.some((p) => p.id === fr.userId));
   const inviteBlock =
-    onInviteFriend && onlineFriends.length > 0 && liveRoom ? (
+    onInviteFriend && invitable.length > 0 && liveRoom ? (
         <div>
-          <span className={LABEL}>{m.inviteOnline(onlineFriends.length)}</span>
+          <span className={LABEL}>{m.inviteOnline(invitable.length)}</span>
           <div className="flex flex-wrap gap-2">
-            {onlineFriends.slice(0, 6).map((fr) => {
-              const alreadyInRoom = participants.some((p) => p.id === fr.userId);
+            {invitable.slice(0, 6).map((fr) => {
               const invited = Boolean(invitedFriendIds[fr.userId]);
               return (
                 <Button
                   key={fr.userId}
-                  disabled={alreadyInRoom || invited}
+                  disabled={invited}
                   onClick={() => {
                     sound.playCardFlip();
                     onInviteFriend(fr.userId, liveRoom.code);
@@ -1178,11 +1174,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   className="!px-3 !text-caption"
                 >
                   <span className="max-w-[120px] truncate">{fr.displayName}</span>
-                  {alreadyInRoom ? (
-                    <Check className="w-4 h-4" strokeWidth={3} aria-label={m.inRoom} />
-                  ) : (
-                    <span className="font-normal">{invited ? m.invited : `+ ${m.invite}`}</span>
-                  )}
+                  <span className="font-normal">{invited ? m.invited : `+ ${m.invite}`}</span>
                 </Button>
               );
             })}
@@ -1198,12 +1190,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
           {t.humanCountBadge(humanCount)}
         </span>
-        {botCount > 0 && <span aria-hidden>·</span>}
-        {botCount > 0 && (
-          <span data-testid="lobby-bot-count" className="text-caption font-normal text-fg-muted">
-            {t.botCountBadge(botCount)}
-          </span>
-        )}
         {compact && isHost && participants.length < effectiveSize && (
           <span className="ml-auto flex items-center gap-1">
             <IconButton label={m.addBot} data-testid="lobby-add-bot-btn" onClick={handleAddOneBot}>
@@ -1389,10 +1375,18 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         <div className="space-y-4 pt-1 pb-3">{ruleControls}</div>
       </details>
     ) : isGuestInOnlineRoom ? (
-      <p data-testid="lobby-guest-room-settings-summary" className="ui-panel px-3 py-2 text-caption text-fg-muted">
-        {m.roomRules}: {AGROU_BIOMES[liveBiome].name[lang]} · {effectiveSize} {t.lbSeats} · {t.lbTimerNight} {effectiveTimer.nightActionSec}s ({m.wolves}{' '}
-        {effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · {t.lbTimerDebate} {effectiveTimer.dayDiscussSec}s · {t.lbTimerVote} {effectiveTimer.dayVoteSec}s
-      </p>
+      <details data-testid="lobby-guest-room-settings-summary" className="ui-panel px-3">
+        <summary className="min-h-[48px] flex items-center gap-2 text-body font-bold cursor-pointer">
+          <ChevronRight className="w-5 h-5 shrink-0 text-accent [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
+          <span className="min-w-0 truncate">
+            {AGROU_BIOMES[liveBiome].name[lang]}, {timerName}
+          </span>
+        </summary>
+        <p className="pb-3 text-caption text-fg-muted">
+          {t.lbTimerNight} {effectiveTimer.nightActionSec}s ({m.wolves} {effectiveTimer.nightActionSec + WOLF_PACK_BONUS_SEC}s) · {t.lbTimerDebate}{' '}
+          {effectiveTimer.dayDiscussSec}s · {t.lbTimerVote} {effectiveTimer.dayVoteSec}s
+        </p>
+      </details>
     ) : null;
 
   const footer = isJoinTab ? (
@@ -1419,11 +1413,24 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       onClick={handleStartOnlineClick}
       className="w-full [@media(max-height:500px)]:!min-h-[48px]"
     >
-      {isStarting ? t.lbStarting : isHostSyncing ? t.lbSyncingRoom : t.startOnlineMatchBtn(participants.length, effectiveSize)}
+      {isStarting ? t.lbStarting : isHostSyncing ? t.lbSyncingRoom : t.startOnlineMatchBtn}
     </Button>
   );
 
   const openList = isOnline ? openRooms : openGMRooms;
+
+  // Folds the lobby away. Seated, it says the seat is kept, so it cannot be mistaken for "Leave".
+  const backBtn =
+    isInJoinedOnlineRoom && !isJoinTab ? (
+      <Button aria-label={`${m.back}, ${m.keepSeat}`} disabled={isStarting} onClick={handleCloseModal} className="!px-2 !text-caption whitespace-nowrap">
+        <ArrowLeft className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+        {m.keepSeat}
+      </Button>
+    ) : (
+      <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
+        <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+      </IconButton>
+    );
 
   return (
     <div
@@ -1441,35 +1448,32 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       >
         {compact ? (
           <header className="shrink-0 flex items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1 pl-[max(0.375rem,env(safe-area-inset-left))]">
-            <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
-              <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-            </IconButton>
+            {backBtn}
             <h3 className="sr-only">{title}</h3>
-            <span data-testid="lobby-room-code" title={isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel} className="flex-1 min-w-0 text-center font-title text-name text-accent whitespace-nowrap select-all">
-              {activeRoomCode}
-            </span>
-            <IconButton label={copied ? t.copiedCode : t.copyCode} data-testid="lobby-copy-code-btn" onClick={handleCopyCode}>
-              {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Copy className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
-            </IconButton>
-            <IconButton label={m.share} data-testid="lobby-share-code-btn" onClick={handleShareCode}>
-              <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="flex-1 min-w-0 min-h-11 text-center cursor-pointer">
+              <span data-testid="lobby-room-code" className="block font-title text-name leading-tight text-accent whitespace-nowrap">
+                {activeRoomCode}
+              </span>
+              {copied && <span role="status" className="block text-xs leading-3 font-bold text-calm">{t.copiedCode}</span>}
+            </button>
+            <IconButton label={copied ? t.copiedCode : m.share} data-testid="lobby-share-code-btn" onClick={handleShareCode}>
+              {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
             </IconButton>
             {isInJoinedOnlineRoom && (
-              <IconButton label={t.lbLeaveRoom} data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom}>
-                <LogOut className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-              </IconButton>
+              <Button variant="danger" aria-label={t.lbLeaveRoom} data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-2 !text-caption whitespace-nowrap">
+                <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+                {m.leaveShort}
+              </Button>
             )}
           </header>
         ) : (
         // Keyboard up on a sideways phone: only the code field and its button fit
         <header className={`shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
-          <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
-            <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-          </IconButton>
+          {backBtn}
           <h3 className="flex-1 min-w-0 line-clamp-2 break-words font-title text-name max-sm:text-lead text-accent">{title}</h3>
           {isInJoinedOnlineRoom && !isJoinTab && (
-            <Button data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
+            <Button variant="danger" data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
               <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
               {t.lbLeaveRoom}
             </Button>
@@ -1499,8 +1503,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </p>
           )}
           {isGuestInOnlineRoom && (
-            <p data-testid="lobby-guest-readonly-badge" className={compact ? 'sr-only' : 'flex items-center gap-1.5 text-caption text-fg-muted'}>
-              <Lock className="w-4 h-4 shrink-0" aria-hidden />
+            <p data-testid="lobby-guest-readonly-badge" className="sr-only">
               {t.lbGuestReadonly}
             </p>
           )}

@@ -36,9 +36,8 @@ interface AgrouNotebookDrawerProps {
 
 const TEXT = {
   vi: {
-    close: 'Đóng sổ tay',
-    private: 'Chỉ mình bạn thấy',
-    alive: 'còn sống',
+    close: 'Đóng nhật ký',
+    empty: 'Chưa có gì xảy ra.',
     mayor: 'Thị Trưởng',
     trust: { trusted: 'Tin', suspicious: 'Nghi', wolf_lock: 'Sói' },
     role: 'Vai?',
@@ -48,17 +47,14 @@ const TEXT = {
     unknown: 'Chưa rõ vai',
     memo: 'Ghi chú nhanh...',
     notes: 'Ghi chép của bạn',
-    notesHint: 'VD: Đêm 1 không ai chết, chắc Bảo Vệ đỡ...',
     log: 'Nhật ký ván',
+    seats: 'Nghi ai',
     shareVillage: 'Gửi vào chat Làng',
     sharePack: 'Gửi vào kênh Sói',
-    ghostLocked: 'Hồn ma không gửi được vào làng',
-    nightLocked: 'Ban đêm chat làng đóng',
   },
   en: {
-    close: 'Close notebook',
-    private: 'Only you can see this',
-    alive: 'alive',
+    close: 'Close the log',
+    empty: 'Nothing has happened yet.',
     mayor: 'Mayor',
     trust: { trusted: 'Trust', suspicious: 'Unsure', wolf_lock: 'Wolf' },
     role: 'Role?',
@@ -68,12 +64,10 @@ const TEXT = {
     unknown: 'Unknown role',
     memo: 'Quick clue...',
     notes: 'Your notes',
-    notesHint: 'e.g. Quiet night 1, the Bodyguard probably blocked...',
     log: 'Match log',
+    seats: 'Suspects',
     shareVillage: 'Send to village chat',
     sharePack: 'Send to the pack',
-    ghostLocked: 'Ghosts cannot write to the village',
-    nightLocked: 'Village chat is closed at night',
   },
 } as const;
 
@@ -116,7 +110,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   const toPack = phase === 'night' && isAlive && isWolf;
 
   return (
-    <div className="relative z-[55]">
+    <div className="relative z-[55] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
       <Sheet
         title={<DrawerTabs lang={lang} active="notebook" onShowRoles={onShowRoles} />}
         closeLabel={t.close}
@@ -124,34 +118,46 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
         modal={phase === 'game_over'}
         data-testid="agrou-notebook-drawer"
         footer={
-          <>
-            {!canShare && (
-              <p
-                data-testid={isGhostShareLocked ? 'notebook-ghost-share-notice' : 'notebook-night-share-notice'}
-                className="text-caption font-bold text-fg-muted text-center pb-1"
-              >
-                {isGhostShareLocked ? t.ghostLocked : t.nightLocked}
-              </p>
-            )}
-            <Button
-              data-testid="notebook-share-chat-btn"
-              disabled={!canShare}
-              onClick={() => canShare && onShareSummaryToChat()}
-              className="w-full !min-h-11"
-            >
+          canShare && (
+            <Button data-testid="notebook-share-chat-btn" onClick={onShareSummaryToChat} className="w-full !min-h-11">
               <Send className="w-4 h-4" aria-hidden />
               {toPack ? t.sharePack : t.shareVillage}
             </Button>
-          </>
+          )
         }
       >
-        <div className="h-[calc(70dvh-9rem)] [@media(max-height:500px)]:h-auto sm:h-auto space-y-3">
-          <div className="flex items-end justify-between gap-2 text-caption text-fg-muted">
-            <span>
-              {t.private} · {players.filter((p) => p.isAlive).length}/{players.length} {t.alive}
-            </span>
-            {/* Column legend: the icons are learnt once. */}
-            <span className="flex gap-1 text-[12px] font-bold shrink-0">
+        <div className="h-[calc(60dvh-9rem)] [@media(max-height:500px)]:h-auto sm:h-auto space-y-3">
+          {/* Newest first, so what just happened is on screen the moment the sheet opens. */}
+          <ul data-testid="notebook-log" aria-label={t.log} className="space-y-1.5 text-[0.875rem] leading-snug">
+            {notebook.timeline.length === 0 && <li className="text-caption text-fg-muted">{t.empty}</li>}
+            {[...notebook.timeline].reverse().map((ev) => {
+              const text = tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), players.find((p) => p.id === meId)?.name, lang, players.map((p) => p.name));
+              const line = (
+                <>
+                  <b>{ev.phaseLabel}</b> · {text}
+                </>
+              );
+              return (
+                <li key={ev.id} className={`border-l-4 pl-2 ${ev.tone === 'death' ? 'border-danger' : ev.tone === 'clue' ? 'border-calm' : 'border-edge'}`}>
+                  {text.length > 90 ? (
+                    <details className="group">
+                      <summary className="min-h-11 flex items-center cursor-pointer">
+                        <span className="line-clamp-2 group-open:line-clamp-none">{line}</span>
+                      </summary>
+                    </details>
+                  ) : (
+                    <p>{line}</p>
+                  )}
+                  {ev.detail && <p data-testid="notebook-log-detail" className="text-caption text-fg-muted whitespace-pre-line tabular-nums">{ev.detail}</p>}
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Column legend: the icons are learnt once. */}
+          <div className="flex items-end justify-between gap-2 border-t-2 border-edge pt-2">
+            <h3 className="font-body text-caption font-bold">{t.seats}</h3>
+            <span className="flex gap-1 text-[12px] font-bold text-fg-muted shrink-0" aria-hidden>
               {TRUST.map((tr) => (
                 <span key={tr.level} className="w-11 text-center">
                   {t.trust[tr.level]}
@@ -261,32 +267,15 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
             })}
           </ul>
 
-          <label className="block space-y-1">
-            <span className="text-caption font-bold text-fg-muted">{t.notes}</span>
-            <textarea
-              data-testid="notebook-freetext-input"
-              rows={3}
-              value={notebook.freeText}
-              onChange={(e) => onUpdateFreeText(e.target.value)}
-              placeholder={t.notesHint}
-              className="w-full rounded-cut border-2 border-fg-muted bg-bg text-fg text-base px-3 py-2 resize-none"
-            />
-          </label>
-
-          {notebook.timeline.length > 0 && (
-            <details>
-              <summary className="min-h-11 flex items-center text-caption font-bold text-accent cursor-pointer">
-                {t.log} ({notebook.timeline.length})
-              </summary>
-              <ul className="space-y-1 text-[0.875rem] leading-snug">
-                {notebook.timeline.map((ev) => (
-                  <li key={ev.id} className="border-l-4 border-edge pl-2">
-                    <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), players.find((p) => p.id === meId)?.name, lang, players.map((p) => p.name))}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
+          <textarea
+            data-testid="notebook-freetext-input"
+            rows={2}
+            aria-label={t.notes}
+            value={notebook.freeText}
+            onChange={(e) => onUpdateFreeText(e.target.value)}
+            placeholder={`${t.notes}…`}
+            className="w-full rounded-cut border-2 border-fg-muted bg-bg text-fg text-base px-3 py-2 resize-none"
+          />
         </div>
       </Sheet>
     </div>

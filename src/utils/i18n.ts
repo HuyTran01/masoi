@@ -26,7 +26,6 @@ export interface UITranslationSchema {
   youSuffix: string;
   votesUnit: string;
   rolesInPlay: string;
-  rolesInPlayNote: string;
   rolesFactionVillage: string;
   rolesFactionWolf: string;
   rolesWolfTotal: string;
@@ -73,7 +72,6 @@ export interface UITranslationSchema {
   copiedCode: string;
   maxSeatsLabel: (size: number) => string;
   humanCountBadge: (cnt: number) => string;
-  botCountBadge: (cnt: number) => string;
   hostRoleLabel: string;
   botRoleLabel: string;
   lbWaitingHostStart: string;
@@ -117,7 +115,7 @@ export interface UITranslationSchema {
   lbVirtual: string;
   lbJoining: string;
   lbChecking: string;
-  startOnlineMatchBtn: (cnt: number, size: number) => string;
+  startOnlineMatchBtn: string;
   minPlayersWarning: (cnt: number) => string;
   joinGMCardBtn: string;
 
@@ -199,8 +197,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     },
     youSuffix: '(Bạn)',
     votesUnit: 'PHIẾU',
-    rolesInPlay: 'Các vai trong ván',
-    rolesInPlayNote: 'Bộ vai chủ phòng đã bật. Không cho biết ai giữ vai nào.',
+    rolesInPlay: 'Nhật ký và vai trong ván',
     rolesFactionVillage: 'Phe Dân',
     rolesFactionWolf: 'Phe Sói',
     rolesWolfTotal: 'Tổng Sói',
@@ -214,7 +211,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     drawerLeaderboardTitle: 'Bảng Xếp Hạng Cao Thủ Ma Sói',
     drawerHistoryTitle: 'Lịch Sử Các Trận Đấu',
     drawerRulesTitle: 'Cẩm Nang 13 Vai Trò Ma Sói',
-    chatPlaceholder: 'Nhập tin nhắn suy luận...',
+    chatPlaceholder: 'Nhắn cả làng...',
     sendBtn: 'Gửi',
     pauseTitle: 'Tạm Dừng',
     settings: 'Cài đặt',
@@ -240,7 +237,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     copiedCode: 'Đã chép',
     maxSeatsLabel: (s) => `Số ghế (${s})`,
     humanCountBadge: (c) => `${c} người`,
-    botCountBadge: (c) => `${c} bot`,
     hostRoleLabel: '👑 Chủ phòng',
     botRoleLabel: '🤖 Bot AI',
     lbWaitingHostStart: 'Chờ chủ phòng...',
@@ -267,9 +263,9 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbTimerVote: 'Phiếu',
     lbStarting: 'Đang bắt đầu...',
     lbSyncingRoom: 'Đang đồng bộ...',
-    lbNoPhysicalDeck: 'Chia bài trên máy',
+    lbNoPhysicalDeck: 'Chia bài qua máy',
     lbNoPhysicalDeckDesc: 'App tự chia vai riêng từng người.',
-    lbHavePhysicalDeck: 'Dùng bài giấy',
+    lbHavePhysicalDeck: 'Có bộ bài thật',
     lbHavePhysicalDeckDesc: 'Người chơi hoặc Quản trò tự nhập bài.',
     lbCompanionStep1: (c) => `1. Quản Trò mở bảng ${c} để gọi đêm.`,
     lbCompanionStep2: (c) => `2. Người chơi nhập mã ${c} để xem vai của mình.`,
@@ -280,11 +276,11 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbJoin: 'Vào ngay',
     lbOpenGMRooms: 'Phòng Quản Trò đang mở:',
     lbNoGMRooms: 'Chưa có phòng Quản Trò nào đang mở. Hãy tạo phòng hoặc nhập mã từ Quản Trò!',
-    lbPhysical: '🎴 Bài giấy',
-    lbVirtual: '🃏 Chia bài ảo',
+    lbPhysical: '🎴 Bài thật',
+    lbVirtual: '🃏 Qua máy',
     lbJoining: 'Đang vào phòng...',
     lbChecking: 'Đang kiểm tra mã phòng...',
-    startOnlineMatchBtn: (c, size) => `Bắt Đầu (${c}/${size})`,
+    startOnlineMatchBtn: 'Bắt đầu',
     minPlayersWarning: (c) =>
       `⚠️ Cần tối thiểu 4 người trong phòng để bắt đầu (hiện có ${c} người). Hãy thêm bạn bè hoặc bấm "+1 Bot AI"!`,
     joinGMCardBtn: 'NHẬN THẺ BÀI TỪ PHÒNG QUẢN TRÒ',
@@ -362,8 +358,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     },
     youSuffix: '(You)',
     votesUnit: 'VOTE(S)',
-    rolesInPlay: 'Roles in this game',
-    rolesInPlayNote: 'Roles enabled for this match. Never shows who holds which role.',
+    rolesInPlay: 'Match log and roles',
     rolesFactionVillage: 'Village',
     rolesFactionWolf: 'Wolves',
     rolesWolfTotal: 'Total wolves',
@@ -377,7 +372,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     drawerLeaderboardTitle: 'Werewolf Grandmaster Leaderboard',
     drawerHistoryTitle: 'Match History Archive',
     drawerRulesTitle: 'Encyclopedia of All 13 Roles',
-    chatPlaceholder: 'Type your deduction...',
+    chatPlaceholder: 'Message the village...',
     sendBtn: 'Send',
     pauseTitle: 'Paused',
     settings: 'Settings',
@@ -403,7 +398,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     copiedCode: 'Copied',
     maxSeatsLabel: (s) => `Seats (${s})`,
     humanCountBadge: (c) => `${c} ${c === 1 ? 'human' : 'humans'}`,
-    botCountBadge: (c) => `${c} ${c === 1 ? 'bot' : 'bots'}`,
     hostRoleLabel: '👑 Host',
     botRoleLabel: '🤖 AI Bot',
     lbWaitingHostStart: 'Waiting for host...',
@@ -430,9 +424,9 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbTimerVote: 'Vote',
     lbStarting: 'Starting...',
     lbSyncingRoom: 'Syncing...',
-    lbNoPhysicalDeck: 'Deal on device',
+    lbNoPhysicalDeck: 'Deal to phones',
     lbNoPhysicalDeckDesc: 'App deals each player a private role.',
-    lbHavePhysicalDeck: 'Paper cards',
+    lbHavePhysicalDeck: 'Real cards',
     lbHavePhysicalDeckDesc: 'Players or GM enter the cards.',
     lbCompanionStep1: (c) => `1. GM opens ${c} to run the nights.`,
     lbCompanionStep2: (c) => `2. Players enter ${c} to see their own role.`,
@@ -443,11 +437,11 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbJoin: 'Join',
     lbOpenGMRooms: 'Active GM rooms on server:',
     lbNoGMRooms: 'No active GM rooms yet. Create one or enter your Game Master’s code!',
-    lbPhysical: '🎴 Physical',
-    lbVirtual: '🃏 Virtual',
+    lbPhysical: '🎴 Real cards',
+    lbVirtual: '🃏 To phones',
     lbJoining: 'Joining room...',
     lbChecking: 'Checking room...',
-    startOnlineMatchBtn: (c, size) => `Start (${c}/${size})`,
+    startOnlineMatchBtn: 'Start',
     minPlayersWarning: (c) =>
       `⚠️ Need at least 4 players in the room to start (currently ${c}). Invite friends or tap "+1 AI Bot"!`,
     joinGMCardBtn: 'RECEIVE SECRET CARD FROM GM',

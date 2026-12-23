@@ -41,13 +41,17 @@ test('each title panel: Back closes it and stays on the game', async ({ page }) 
     ['menu-leaderboard-btn', null],
     ['menu-history-btn', null],
     ['guide-option-rules-btn', null],
-    ['menu-account-btn', null],
   ] as const) {
     await menu(page, item);
     await expect(panel ? page.getByTestId(panel) : page.getByRole('dialog').last()).toBeVisible();
     await back(page);
     await atHome(page);
   }
+  // The account sheet opens from the profile button, not from the menu.
+  await tap(page, 'title-profile-btn');
+  await expect(page.getByRole('dialog').last()).toBeVisible();
+  await back(page);
+  await atHome(page);
   await tap(page, 'title-menu-btn');
   await back(page);
   await atHome(page);

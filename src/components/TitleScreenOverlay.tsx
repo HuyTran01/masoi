@@ -9,7 +9,6 @@ import {
   Compass,
   Eye,
   History,
-  LogIn,
   Megaphone,
   Menu,
   Minus,
@@ -25,7 +24,7 @@ import { getRoleBadge, ROLES } from '../game/roles';
 import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
-import { AGROU_BIOMES, AGROU_TITLES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
+import { AGROU_BIOMES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { UI_TEXT } from '../utils/i18n';
 import { MENU_TEXT } from '../utils/i18nMenu';
@@ -130,6 +129,7 @@ const NumericDraftInput: React.FC<NumericDraftInputProps> = ({
       max={max}
       value={draft}
       onFocus={(e) => {
+        e.target.select(); // typing "16" over "8" must not become "816"
         skipNextBlurRef.current = false;
         setFocused(true);
         onFocus?.(e);
@@ -266,9 +266,42 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     sound.playCardFlip();
     onChangeVillageSize(size);
   };
+  // Held down, a stepper keeps going: 8 to 16 is one press, not eight.
+  const sizeRef = useRef(villageSize);
+  sizeRef.current = villageSize;
+  const held = useRef({ timer: 0, ran: false });
+  const stopHold = () => window.clearTimeout(held.current.timer);
+  useEffect(() => stopHold, []);
+  const stepSize = (step: number) => {
+    const next = Math.max(4, Math.min(20, sizeRef.current + step));
+    if (next !== sizeRef.current) setSize((sizeRef.current = next));
+  };
+  const holdToStep = (step: number) => {
+    const again = (ms: number) => {
+      held.current.timer = window.setTimeout(() => {
+        held.current.ran = true;
+        stepSize(step);
+        again(110);
+      }, ms);
+    };
+    return {
+      onPointerDown: () => {
+        stopHold();
+        held.current.ran = false;
+        again(400);
+      },
+      onPointerUp: stopHold,
+      onPointerLeave: stopHold,
+      onPointerCancel: stopHold,
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+      onClick: (e: React.MouseEvent) => {
+        // the click that ends a hold is not one more step; a keyboard click has no hold before it
+        if (!(held.current.ran && e.detail > 0)) stepSize(step);
+        held.current.ran = false;
+      },
+    };
+  };
   const paceName = { fast: t.presetFast, standard: t.presetStandard, relaxed: t.presetRelaxed };
-  const equippedTitle = AGROU_TITLES.find((ti) => ti.id === avatarConfig.titleId)?.label[lang];
-
   if (isTitleMenuMinimized) {
     return (
       <div className="fixed inset-x-0 bottom-0 z-[45] flex justify-center pointer-events-none pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -301,18 +334,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <span className="block truncate text-body">{currentUser.name}</span>
                 <span className="block truncate text-xs font-normal">
                   ELO {currentUser.elo}
-                  {equippedTitle && <span data-testid="title-player-title" className={isLoggedIn ? undefined : 'max-sm:hidden'}> · {equippedTitle}</span>}
-                  {/* Phones hide the sign-in button beside this card: the card has to say it. */}
-                  {!isLoggedIn && <span data-testid="title-card-signin" className="sm:hidden"> · {t.signIn}</span>}
+                  {!isLoggedIn && <span data-testid="title-login-account-btn" className="font-bold text-accent"> · {t.signIn}</span>}
                 </span>
               </span>
             </Button>
-            {!isLoggedIn && (
-              <Button data-testid="title-login-account-btn" title={t.saveEloHint} onClick={openAccount} className="pointer-events-auto max-sm:!hidden">
-                <LogIn className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-                {t.signIn}
-              </Button>
-            )}
           </div>
           <div className="title-corner flex items-center gap-2">
             <IconButton label={isMuted ? m.soundOn : m.soundOff} aria-pressed={isMuted} onClick={onToggleMute} className="pointer-events-auto">
@@ -474,28 +499,19 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <span className={LABEL}>{m.playerCount}</span>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <div className="flex items-center gap-1">
-                  <IconButton label={m.fewer} data-testid="custom-player-count-dec" disabled={villageSize <= 4} onClick={() => setSize(Math.max(4, villageSize - 1))}>
+                  <IconButton label={m.fewer} data-testid="custom-player-count-dec" disabled={villageSize <= 4} {...holdToStep(-1)} className="select-none touch-manipulation">
                     <Minus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
                   </IconButton>
                   <NumericDraftInput min={4} max={20} data-testid="custom-player-count-input" aria-label={m.playerCount} value={villageSize} onCommit={onChangeVillageSize} className={`w-14 ${NUMBER}`} />
-                  <IconButton label={m.more} data-testid="custom-player-count-inc" disabled={villageSize >= 20} onClick={() => setSize(Math.min(20, villageSize + 1))}>
+                  <IconButton label={m.more} data-testid="custom-player-count-inc" disabled={villageSize >= 20} {...holdToStep(1)} className="select-none touch-manipulation">
                     <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
                   </IconButton>
-                </div>
-                <div role="radiogroup" aria-label={m.playerCount} className="flex flex-1 min-w-[180px] [@media(max-height:500px)]:hidden">
-                  {[6, 8, 12, 16].map((n) => (
-                    <label key={n} className={`${CHOICE} flex-1`}>
-                      <input type="radio" name="solo-size" className="sr-only" checked={villageSize === n} onChange={() => setSize(n)} />
-                      {n}
-                    </label>
-                  ))}
                 </div>
               </div>
             </div>
 
             <div>
               <span className={LABEL}>{m.scene}</span>
-              <p data-testid="title-biome-desc" className="mb-1 text-caption text-fg-muted">{BIOME_DESCRIPTIONS[avatarConfig.mapBiome]?.[lang]}</p>
               <div data-testid="title-biome-strip" className="grid grid-cols-2 [@media(max-height:500px)]:grid-cols-3 gap-2 p-0.5">
                 {SOLO_BIOMES.map((id) => {
                   const active = avatarConfig.mapBiome === id;
@@ -608,7 +624,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
       {menuOpen && (
         <Sheet title={m.menu} closeLabel={m.close} onClose={() => setMenuOpen(false)} data-testid="guide-options-menu">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 [&>*:last-child:nth-child(odd)]:col-span-2">
             {onOpenFriendsModal && (
               <Button data-testid="title-friends-btn" onClick={fromMenu(onOpenFriendsModal)} className={MENU_ITEM}>
                 <Users className="w-5 h-5 shrink-0" aria-hidden />
@@ -640,10 +656,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <Button data-testid="menu-history-btn" onClick={fromMenu(onOpenHistory)} className={MENU_ITEM}>
               <History className="w-5 h-5 shrink-0" aria-hidden />
               {m.history}
-            </Button>
-            <Button data-testid="menu-account-btn" onClick={fromMenu(openAccount)} className={MENU_ITEM}>
-              <LogIn className="w-5 h-5 shrink-0" aria-hidden />
-              {isLoggedIn ? m.account : t.signIn}
             </Button>
             <Button data-testid="toggle-title-menu-btn" onClick={fromMenu(onToggleMinimize)} className={MENU_ITEM}>
               <Eye className="w-5 h-5 shrink-0" aria-hidden />
