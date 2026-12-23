@@ -81,7 +81,9 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
                 {server && elo(server.eloDelta)}
               </div>
               <div className="text-caption text-fg-muted">
-                {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} · {record.roomId}
+                {/* A Solo table carries a made-up "ONL-…" code, so name the mode unless the game really was Online. */}
+                {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} ·{' '}
+                {record.id.startsWith('match_onl_') ? record.roomId : record.roomId.startsWith('GM-') ? tx.gm : tx.playBots}
               </div>
               <details>
                 <summary className="min-h-[44px] flex items-center gap-1 text-body font-bold cursor-pointer">

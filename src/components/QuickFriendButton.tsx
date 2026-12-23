@@ -101,8 +101,10 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
       }}
       className={`relative flex items-center justify-center shrink-0 pointer-events-auto border-ink before:absolute before:content-[''] ${
         big
-          ? // 28px strip, its touch area reaching 16px up into the picture: 44px.
-            'w-full h-7 gap-1 border-t-2 text-xs font-bold leading-none whitespace-nowrap before:inset-x-0 before:bottom-0 before:-top-4'
+          ? // Something to press is a raised button (touch area 46px, reaching up into the picture); a state is a flat strip.
+            `w-full h-7 gap-1 text-xs font-bold leading-none whitespace-nowrap ${
+              done ? 'border-t-2' : 'mx-0.5 mb-0.5 border-2 rounded-cut before:-inset-x-0.5 before:-bottom-1 before:-top-[18px]'
+            }`
           : 'w-5 h-5 aspect-square rounded-full border-2 before:inset-0'
       } ${
         state === 'friends'

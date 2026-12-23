@@ -32,7 +32,7 @@ export function RoomNotices({
     <div
       className={`fixed inset-x-0 z-[66] flex flex-col items-center gap-2 pointer-events-none ${
         overResult
-          ? 'top-2 sm:left-auto sm:right-2 sm:items-end sm:[&>*]:!max-w-[min(38vw,420px)]'
+          ? 'top-[max(0.5rem,env(safe-area-inset-top))] sm:left-auto sm:right-2 sm:items-end sm:[&>*]:!max-w-[min(38vw,420px)]'
           : 'top-1/2'
       }`}
     >
