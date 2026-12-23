@@ -36,16 +36,16 @@ export const LOGIC_TEST_SCENARIOS: LogicTestScenario[] = [
   {
     id: 'test-01-roster-6p',
     category: 'Roster & Setup',
-    title: 'Phân chia vai cân bằng bàn 6 người (2 Sói vs 4 Dân)',
+    title: 'Phân chia vai cân bằng bàn 6 người (1 Sói vs 5 Dân)',
     description:
-      'Kiểm tra bàn 6 người có 2 Ma Sói + Tiên Tri và tổng điểm cân bằng vai trong ngưỡng cho phép.',
-    expectedSummary: '6 người: 2 Ma Sói, 1 Tiên Tri, điểm cân bằng trong ngưỡng',
+      'Kiểm tra bàn 6 người có 1 Ma Sói + Tiên Tri và tổng điểm cân bằng vai trong ngưỡng cho phép.',
+    expectedSummary: '6 người: 1 Ma Sói, 1 Tiên Tri, điểm cân bằng trong ngưỡng',
     run: () => {
       const r6 = generateBalancedRoster(6);
       const wolves = r6.filter((r) => r === 'werewolf' || r === 'wolf_pup');
       const passed =
         r6.length === 6 &&
-        wolves.length === 2 &&
+        wolves.length === 1 &&
         r6.includes('seer') &&
         Math.abs(rosterBalance(r6)) <= BALANCE_TOLERANCE;
       return {
@@ -164,7 +164,7 @@ export const LOGIC_TEST_SCENARIOS: LogicTestScenario[] = [
         wolfTargetId: 'p2',
         witchHealTargetId: 'p2',
         witchPoisonTargetId: 'p4',
-      });
+      }, { roundNumber: 2 }); // four seats: no poison on night 1
       const witchAfterN1 = n1.updatedPlayers.find((p) => p.id === 'p3')!;
       // Night 2: Witch tries to heal p2 again -> fails because hasUsedHeal is true
       const n2 = resolveNightActions(n1.updatedPlayers, {

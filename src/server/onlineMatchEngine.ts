@@ -23,6 +23,7 @@ import {
   checkWinCondition,
   didPlayerWin,
   generateBalancedRoster,
+  witchCanPoison,
   getDyingWolfVictimsForWitch,
   resolveNightActions,
 } from '../game/rules.ts';
@@ -1730,6 +1731,9 @@ export function applyOnlineNightAction(
         return { ok: false, error: 'Bạn đã dùng Bình Độc hoặc quyền năng đã bị phong ấn.' };
       }
       if (targetId !== null) {
+        if (!witchCanPoison(match.round, match.players.length)) {
+          return { ok: false, error: 'Đêm đầu chưa dùng được bình độc.' };
+        }
         if (targetId === userId) {
           return { ok: false, error: 'Phù Thủy không thể tự đầu độc chính mình.' };
         }
