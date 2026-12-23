@@ -13,6 +13,7 @@ import {
   type FootstepSurface,
 } from './sound.ts';
 import type { Language, NightSkillCutsceneKind, PropType, RoleId } from '../types/game.ts';
+import { captionChunks } from '../components/hud/Subtitle';
 
 const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
 
@@ -519,4 +520,12 @@ test('with sound off the narrator line is handed to the subtitle listener, with 
   assert.equal(heard.length, 2);
   if (sound.getMuted() !== wasMuted) sound.toggleMute();
   stop();
+});
+
+test('a long narrator line becomes short captions that keep every word in order', () => {
+  const line = 'Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua là một đêm đẫm máu, có tới 3 người đã thiệt mạng gồm Minh Hoàng, Thảo My, Phương Thảo và Khách 882. Ngôi làng chỉ còn 9 người sống sót.';
+  const chunks = captionChunks(line);
+  assert.ok(chunks.length > 2 && chunks.every((c) => c.length <= 76), chunks.join(' | '));
+  assert.equal(chunks.join(' '), line);
+  assert.deepEqual(captionChunks('Trời tối rồi.'), ['Trời tối rồi.']);
 });
