@@ -259,6 +259,7 @@ test('Game Master table: Back over setup, QR, night, day, the drop question and 
   await menuByBack(page, 'gm-menu-btn');
 
   await tap(page, 'gm-menu-btn');
+  await page.getByTestId('gm-menu').getByText(/Thêm máy người chơi|Add a phone/).click();
   await tap(page, 'gm-zoom-qr-btn');
   await expect(page.getByTestId('gm-qr-modal')).toBeVisible();
   await back(page);

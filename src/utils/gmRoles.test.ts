@@ -40,8 +40,10 @@ test('the deck reads as counts, wolves first and villagers last, whatever the se
   const deck: RoleId[] = ['villager', 'seer', 'werewolf', 'villager', 'werewolf'];
   assert.deepEqual(roleCounts(deck), [['werewolf', 2], ['seer', 1], ['villager', 2]]);
   assert.deepEqual(roleCounts(deck), roleCounts([...deck].reverse()));
-  assert.equal(roleSentence('vi', deck), 'Ván này có 2 Ma Sói, 1 Tiên Tri, 2 Dân Làng.');
-  assert.match(roleSentence('en', deck), /^This game has 2 Werewolves, 1 Seer, 2 Villagers\.$/);
+  const read = (lang: 'vi' | 'en') => roleSentence(lang, deck).replace(/\u00a0/g, ' ');
+  assert.match(roleSentence('vi', deck), /2\u00a0Ma\u00a0Sói/);
+  assert.equal(read('vi'), 'Ván này có 2 Ma Sói, 1 Tiên Tri, 2 Dân Làng.');
+  assert.match(read('en'), /^This game has 2 Werewolves, 1 Seer, 2 Villagers\.$/);
   assert.deepEqual(roleCounts(['seer', null, undefined]), [['seer', 1]]);
   assert.equal(roleSentence('vi', [null]), '');
 });

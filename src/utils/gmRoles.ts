@@ -26,7 +26,8 @@ const plural = (name: string) => (/wolf$/i.test(name) ? name.replace(/f$/i, 'ves
 /** The sentence the moderator reads out. */
 export function roleSentence(lang: Language, deck: ReadonlyArray<RoleId | null | undefined>): string {
   const list = roleCounts(deck)
-    .map(([id, n]) => `${n} ${lang === 'en' && n > 1 ? plural(shortRoleName(id, lang)) : shortRoleName(id, lang)}`)
+    // No-break spaces: "2 Ma Sói" never splits across two lines of the sentence.
+    .map(([id, n]) => `${n} ${lang === 'en' && n > 1 ? plural(shortRoleName(id, lang)) : shortRoleName(id, lang)}`.replace(/ /g, '\u00a0'))
     .join(', ');
   if (!list) return '';
   return lang === 'vi' ? `Ván này có ${list}.` : `This game has ${list}.`;
