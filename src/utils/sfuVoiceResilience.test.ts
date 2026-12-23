@@ -504,6 +504,135 @@ test('waitForIceGathering gives srflx a brief grace window when relay arrives fi
   assert.equal(doneB, true, 'resolves with relay after grace window without waiting for full 1500ms cap');
 });
 
+const linkUp = (pc: { connectionState: string; onconnectionstatechange: (() => void) | null }) => {
+  pc.connectionState = 'connected';
+  pc.onconnectionstatechange?.();
+};
+/** Answer the pull in flight for `userId` with an SFU offer, then accept the renegotiation. */
+const answerPull = async (h: Awaited<ReturnType<typeof harness>>, userId: string) => {
+  h.reply(h.lastOp('pull').reqId, { requiresImmediateRenegotiation: true, sdp: { type: 'offer', sdp: 'v=0' }, tracks: [{ userId, mid: `m_${userId}` }] });
+  await flush();
+  h.reply(h.lastOp('renegotiate').reqId);
+  await flush();
+};
+const bob = [{ userId: 'bob', name: 'Bob', hasAudio: true, publishId: 'p1' }];
+const sessions = (h: Awaited<ReturnType<typeof harness>>) => h.sentOps().filter((m) => m.op === 'session').length;
+/** Run every pending timer a few times over, answering whatever session is asked for: several minutes of a quiet room. */
+const idle = async (h: Awaited<ReturnType<typeof harness>>) => {
+  for (let i = 0; i < 20; i++) {
+    h.fireTimers();
+    await flush();
+    const s = h.lastOp('session');
+    if (s) h.reply(s.reqId);
+    await flush();
+  }
+};
+
+test('a listener in a silent room keeps its one session for minutes', async () => {
+  const h = await harness();
+  const sfu = await h.startListener(null);
+  await idle(h);
+  assert.equal(sessions(h), 1);
+  sfu.stop();
+});
+
+test('a listener whose first pull never connects is still rebuilt', async () => {
+  const h = await harness();
+  const sfu = await h.startListener(null);
+  h.peers(bob);
+  await flush();
+  await answerPull(h, 'bob');
+  h.fireTimers();
+  await flush();
+  assert.equal(sessions(h), 2);
+  sfu.stop();
+});
+
+test('connected after the watchdog fired: the waiting rebuild is dropped', async () => {
+  const h = await harness();
+  const sfu = await h.startListener(new h.FakeStream([mkTrack('mic')]));
+  (sfu as unknown as { recoveryAttempts: number }).recoveryAttempts = 2; // so that the rebuild waits
+  h.fireTimers(); // watchdog
+  linkUp(h.pcs[0]);
+  h.fireTimers();
+  await flush();
+  assert.equal(h.pcs.length, 1);
+  assert.equal(h.pcs[0].closed, false);
+  sfu.stop();
+});
+
+test('connected while the watchdog rebuild queues behind another operation: dropped as well', async () => {
+  const h = await harness();
+  const sfu = await h.startListener(null);
+  h.peers(bob);
+  await flush();
+  await answerPull(h, 'bob'); // arms the watchdog
+  h.peers([...bob, { userId: 'cat', name: 'Cat', hasAudio: true, publishId: 'p1' }]);
+  await flush(); // Cat's pull holds the queue
+  h.fireTimers();
+  linkUp(h.pcs[0]);
+  await answerPull(h, 'cat');
+  assert.equal(h.pcs.length, 1);
+  sfu.stop();
+});
+
+test('a half-done publish is rebuilt even though the link came up, also when the watchdog asked first', async () => {
+  const h = await harness();
+  const sfu = await h.startListener(null);
+  h.peers(bob);
+  await flush();
+  await answerPull(h, 'bob');
+  (sfu as unknown as { recoveryAttempts: number }).recoveryAttempts = 2;
+  h.fireTimers(); // watchdog: a rebuild is waiting
+  sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+  await flush();
+  h.fail(h.lastOp('publish').reqId, 'Không thể đăng ký track SFU.');
+  await flush();
+  linkUp(h.pcs[0]);
+  h.fireTimers();
+  await flush();
+  assert.equal(h.pcs.length, 2);
+  sfu.stop();
+});
+
+test('expired session: the first speaker and the listener both rebuild at once, without waiting for backoff', async () => {
+  for (const op of ['publish', 'pull']) {
+    const h = await harness();
+    const sfu = await h.startListener(null);
+    (sfu as unknown as { recoveryAttempts: number }).recoveryAttempts = 4;
+    if (op === 'publish') sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    else h.peers(bob);
+    await flush();
+    h.fail(h.lastOp(op).reqId, 'Chưa có phiên SFU hợp lệ.');
+    await flush();
+    assert.equal(h.pcs.length, 2, `${op}: rebuilt with no timer fired`);
+    sfu.stop();
+  }
+});
+
+test('a session left unused for minutes is replaced at once however the SFU words its refusal', async (t) => {
+  const refusals = [
+    ['publish', (h: Awaited<ReturnType<typeof harness>>) => h.fail(h.lastOp('publish').reqId, 'SFU từ chối track local.')],
+    ['pull', (h: Awaited<ReturnType<typeof harness>>) => h.fail(h.lastOp('pull').reqId, 'Không thể kéo luồng SFU.')],
+    ['pull', (h: Awaited<ReturnType<typeof harness>>) => h.reply(h.lastOp('pull').reqId, { tracks: [] })],
+  ] as const;
+  for (const [op, refuse] of refusals) {
+    const h = await harness();
+    const sfu = await h.startListener(null);
+    (sfu as unknown as { recoveryAttempts: number }).recoveryAttempts = 4;
+    const later = Date.now() + 5 * 60_000;
+    const clock = t.mock.method(Date, 'now', () => later);
+    if (op === 'publish') sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    else h.peers(bob);
+    await flush();
+    refuse(h);
+    await flush();
+    assert.equal(h.pcs.length, 2, `${op}: rebuilt with no timer fired`);
+    clock.mock.restore();
+    sfu.stop();
+  }
+});
+
 test('computeQuotaBackoffDelayMs enforces 429/503 backoff floor until quotaBackoffUntil expires', async () => {
   const { computeQuotaBackoffDelayMs, HTTP_QUOTA_BACKOFF_MS } = await import('./realtimeClient.ts');
   assert.equal(HTTP_QUOTA_BACKOFF_MS >= 15_000, true);
