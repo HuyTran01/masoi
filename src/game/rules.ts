@@ -828,13 +828,14 @@ export function applyDayLynch(
 export function castSingleDayVote(
   votes: VoteRecord[],
   voterId: string,
-  targetId: string | null
+  targetId: string | null,
+  auto = false
 ): VoteRecord[] {
   const withoutVoter = votes.filter((v) => v.voterId !== voterId);
   if (!targetId) {
     return withoutVoter;
   }
-  return [...withoutVoter, { voterId, targetId }];
+  return [...withoutVoter, { voterId, targetId, ...(auto && { auto: true as const }) }];
 }
 
 export interface VoteTallyVoter {

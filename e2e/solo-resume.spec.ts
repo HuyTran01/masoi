@@ -376,3 +376,37 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
     await expect(page.getByTestId('live-vote-breakdown')).toBeVisible();
   });
 }
+
+// The Mayor's blank counts twice only when he casts it himself. Table of 4, rigged through the saved match: me the
+// Mayor, two bot votes into one bot, that bot voting elsewhere.
+// ("Lock" stays disabled until something is chosen, so the clock is the only way to end a vote without one.)
+for (const how of ['letting the clock run out', 'choosing the blank myself'] as const) {
+  test(`Mayor ${how}`, async ({ page }) => {
+    await startSolo(page, 'villager', 4);
+    await toVote(page);
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('e2e_rig') !== 'on') return;
+      sessionStorage.removeItem('e2e_rig');
+      const key = 'werewolf_active_match_v1';
+      const s = JSON.parse(sessionStorage.getItem(key)!);
+      const me = s.players.find((p: { isBot?: boolean }) => !p.isBot);
+      const [a, b, c] = s.players.filter((p: { isBot?: boolean }) => p.isBot);
+      for (const p of s.players) Object.assign(p, { isAlive: true, lynched: false, isMayor: p === me, roleId: p === c ? 'werewolf' : 'villager', loverId: undefined });
+      s.mayorId = me.id;
+      s.votes = [{ voterId: a.id, targetId: b.id }, { voterId: c.id, targetId: b.id }, { voterId: b.id, targetId: a.id }];
+      sessionStorage.setItem(key, JSON.stringify(s));
+      sessionStorage.setItem('e2e_target', b.id);
+    });
+    await page.evaluate(() => sessionStorage.setItem('e2e_rig', 'on'));
+    await resume(page);
+    await expect(page.getByTestId('active-day-voting-console')).toBeVisible();
+    const target = (await page.evaluate(() => sessionStorage.getItem('e2e_target')))!;
+    const own = how === 'choosing the blank myself';
+    if (own) await page.getByTestId('vote-campfire-abstain-btn').click();
+    if (own) await page.getByTestId('voting-console-confirm-btn').click();
+    await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(async () => (await saved(page))!.players.find((p) => p.id === target)!.isAlive).toBe(own);
+    const blank = page.getByTestId('gm-vote-tally-row-__CAMPFIRE_ABSTAIN__');
+    await expect(blank.getByText('x2')).toHaveCount(own ? 1 : 0);
+  });
+}

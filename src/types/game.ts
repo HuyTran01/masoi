@@ -143,6 +143,8 @@ export interface NightResult {
 export interface VoteRecord {
   voterId: string;
   targetId: string;
+  /** A blank the game cast for somebody who never voted (clock, dropped link, vote ended early). */
+  auto?: true;
 }
 
 export interface ChatMessage {

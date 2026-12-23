@@ -52,6 +52,7 @@ import {
   getBotCosmetics,
   resolveNextMayorIfNeeded,
   tallyVotesWithMayor,
+  doubleVoterId,
 } from '../game/agrouMechanics.ts';
 import type {
   RealtimeChatMessage,
@@ -1055,6 +1056,7 @@ function finalizeDusk(
   const playerTargetVotes = allDuskVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
   const votingMayorId = beforePlayers.find((p) => p.isMayor)?.id ?? null;
   const duskTally = tallyVotesWithMayor(allDuskVotes, votingMayorId);
+  const doubled = doubleVoterId(allDuskVotes, votingMayorId);
 
   updateMayorAfterDeaths(match, ctx, 'dusk', now);
   {
@@ -1109,6 +1111,7 @@ function finalizeDusk(
     }
     weightedBreakdown.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
     ann.voteBreakdown = weightedBreakdown;
+    ann.votingMayorId = doubled;
     const nextRound = match.round + 1;
     let chatMsg: string;
     if (!match.pendingDuskIsTie && !lynchedVictim) {
@@ -1134,7 +1137,7 @@ function finalizeDusk(
       const voterSummaryText = weightedBreakdown
         .map((entry) => {
           const voterNames = (entry.voters || [])
-            .map((v) => `#${v.seatNumber} ${v.name}${v.id === votingMayorId ? ' (👑 x2)' : ''}`)
+            .map((v) => `#${v.seatNumber} ${v.name}${v.id === doubled ? ' (👑 x2)' : ''}`)
             .join(', ');
           return voterNames
             ? `${entry.name} (${entry.votes}: ${voterNames})`
@@ -1306,7 +1309,7 @@ function resolveDayVotingToDusk(
   const votedIds = new Set(match.dayVotes.map((v) => v.voterId));
   for (const p of match.players) {
     if (p.isAlive && !votedIds.has(p.id)) {
-      match.dayVotes = castSingleDayVote(match.dayVotes, p.id, CAMPFIRE_ABSTAIN_ID);
+      match.dayVotes = castSingleDayVote(match.dayVotes, p.id, CAMPFIRE_ABSTAIN_ID, true);
     }
   }
   syncVotesMap(match, ctx);

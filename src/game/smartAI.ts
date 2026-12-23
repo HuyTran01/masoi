@@ -11,6 +11,7 @@ import {
 import { ROLES } from './roles';
 import { dealtAtSize, getDyingWolfVictimsForWitch } from './rules';
 import { believedClaim, FOLLOW_CLAIM, pickPackPrey } from './seerTrust';
+import { tallyVotesWithMayor } from './agrouMechanics';
 
 // Pick the bot chat line for the current language (falls back to English).
 const tr = (lang: Language, m: Record<Language, string>) => m[lang] ?? m.en;
@@ -231,7 +232,6 @@ const ALL_PERSONAS: BotPersonaId[] = [
   'wildcard',
 ];
 
-const CAMPFIRE_ABSTAIN_TOKEN = '__CAMPFIRE_ABSTAIN__';
 /** A Seer claim puts the same weight on its target whoever makes it: from outside, true and false look alike. */
 const CLAIM_SUSPICION = 30;
 /** Share of matches whose bluffing wolf claims before anybody accused it. */
@@ -936,18 +936,7 @@ function computeMayorWeightedCounts(
   votes: VoteRecord[],
   mayorId: string | null | undefined
 ): Record<string, number> {
-  const latest = new Map<string, string>();
-  for (const v of votes) {
-    if (v.voterId && v.targetId && v.targetId !== CAMPFIRE_ABSTAIN_TOKEN) {
-      latest.set(v.voterId, v.targetId);
-    }
-  }
-  const counts: Record<string, number> = {};
-  for (const [voterId, targetId] of latest.entries()) {
-    const w = mayorId && voterId === mayorId ? 2 : 1;
-    counts[targetId] = (counts[targetId] || 0) + w;
-  }
-  return counts;
+  return tallyVotesWithMayor(votes, mayorId ?? null).counts; // blanks are not in counts
 }
 
 /**

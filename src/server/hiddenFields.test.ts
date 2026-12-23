@@ -7,7 +7,7 @@ import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import type { OnlinePlayerMatchView } from './onlineMatchEngine.ts';
 import type { AutoGMNightStep } from '../game/autoGM.ts';
-import type { Player } from '../types/game.ts';
+import type { Player, VoteRecord } from '../types/game.ts';
 
 // Every field of everything a client is sent, classified. A new one fails `npm run lint` here until somebody
 // decides whether the whole table may read it (true) or nobody may (false), and `npm test` once it is sent.
@@ -36,6 +36,7 @@ const PLAYER = {
   loverId: true, protectedLastNight: true, elderLives: true, targetPlayerId: true, targetRoleId: true, hat: true,
   cloakColor: true, isMayor: true,
 } satisfies Record<keyof Player, boolean>;
+const BALLOT = { voterId: true, targetId: true, auto: true } satisfies Record<keyof VoteRecord, boolean>;
 const STEP = {
   key: true, roleId: true, stepIndex: true, totalSteps: true, title: true, gmNarration: true, playerInstruction: true,
   humanDurationSec: true, botDurationSec: true, hasLivingActor: true, isHumanTurn: true,
@@ -79,6 +80,8 @@ test('a sleeping villager is sent only cleared fields', () => {
   assert.deepEqual(Object.keys(view).sort(), allowed(VIEW));
   for (const p of view.players) assert.deepEqual(Object.keys(p).sort(), allowed(PLAYER));
   onlyAllowed(view.currentNightStep!, STEP, 'the night step');
+  onlyAllowed({ voterId: '', targetId: '', auto: true } satisfies Required<VoteRecord>, BALLOT, 'a ballot');
+  for (const v of view.votes) onlyAllowed(v, BALLOT, 'a ballot');
 });
 
 test('wolf and ghost lines move nothing a villager can count, and still reach their readers over HTTP', async () => {

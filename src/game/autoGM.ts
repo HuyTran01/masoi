@@ -17,7 +17,7 @@ import {
   getDyingWolfVictimsForWitch,
   VoteTallyVoter,
 } from './rules';
-import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from './agrouMechanics';
+import { CAMPFIRE_ABSTAIN_ID, doubleVoterId, tallyVotesWithMayor } from './agrouMechanics';
 import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, type SeerClaim } from './seerTrust';
 import {
   AIMatchBrain,
@@ -1546,7 +1546,7 @@ export interface GMAnnouncementData {
   publicEvents: string[];
   privateNotice: string | null;
   voteBreakdown?: GMVoteTallyEntry[];
-  /** Mayor who held the x2 vote while ballots were cast (may be dead by the time Dusk is shown). */
+  /** Mayor whose ballot weighed x2 (may be dead by the time Dusk is shown); null when nobody's did. */
   votingMayorId?: string | null;
   aliveCount: number;
   totalCount: number;
@@ -1865,7 +1865,7 @@ export function enrichDuskAnnouncementVotes(
     });
   }
   weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
-  return { ...announcement, voteBreakdown: weightedEntries };
+  return { ...announcement, voteBreakdown: weightedEntries, votingMayorId: doubleVoterId(allVotes, announcement.votingMayorId ?? currentMayorId) };
 }
 
 /**

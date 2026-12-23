@@ -3,7 +3,7 @@ import { useScrollFade } from './hud/useScrollFade';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { AgrouEmoteWheel } from './AgrouEmoteWheel';
 import { VoiceChatBar } from './VoiceChatBar';
-import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
+import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, doubleVoterId, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
 import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
@@ -398,7 +398,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tool = 'relative !w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0';
 
   const abstainers = tally.abstainerIds.map((id) => players.find((p) => p.id === id)).filter((p): p is Player => Boolean(p));
-  const voterName = (id: string, fallback: string) => `${id === me.id ? h.you : fallback}${id === mayorId ? ' (x2)' : ''}`;
+  const voterName = (id: string, fallback: string) => `${id === me.id ? h.you : fallback}${id === doubleVoterId(votes, mayorId) ? ' (x2)' : ''}`;
 
   return (
     <>
