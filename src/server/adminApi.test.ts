@@ -360,9 +360,8 @@ test('admin accounts API: auth guard, no secret leakage, search ?q=, delete + fu
   assert.equal((await call('GET', `/api/social/overview?userId=${target.account.id}`, undefined, { token: target.token })).status, 401);
   assert.equal((await call('POST', '/api/accounts/login', { username: 'qtoast8pwqt', password: 'player-pw-123' })).status, 401);
 
-  const lb = (await (await call('GET', '/api/accounts/list')).json()) as { accounts: Array<{ id: string }> };
-  assert.equal(lb.accounts.some((a) => a.id === target.account.id), false);
-  assert.equal(lb.accounts.some((a) => a.id === keep.account.id), true);
+  const lb = (await (await call('GET', '/api/accounts/list')).json()) as { total: number };
+  assert.equal(lb.total, 2, 'deleted account left the board: keep + third remain');
 
   // Friendships, pending requests, match history cleaned up; keepme_test intact
   const keepOverview = (await (await call('GET', `/api/social/overview?userId=${keep.account.id}`, undefined, { token: keep.token })).json()) as { friends: unknown[] };

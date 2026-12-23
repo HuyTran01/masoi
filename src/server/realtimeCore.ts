@@ -1,5 +1,4 @@
 import {
-  applyOnlineMatchEloUpdates,
   findAccountById,
   resolveClusterSessionSecret,
   verifySessionToken,
@@ -24,14 +23,15 @@ import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { createApiRouter } from './apiRouter.ts';
-import { checkGuestKey, guestCookies } from './guestKey.ts';
+import { checkGuestKey, guestCookies, holdsGuestKey } from './guestKey.ts';
 import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
-import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
+import { type MatchHistoryRecord } from './socialStore.ts';
+import { recordOnlineResults } from './guestClaim.ts';
 
 export const WS_OPEN = 1;
 
@@ -149,6 +149,8 @@ export interface RealtimeCoreOptions {
   sessionSecretProvider?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string) => Promise<boolean>;
+  /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
+  holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   applyElo?: (
     roomCode: string,
     matchKey: string,
@@ -974,7 +976,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const st = eloRetry.get(matchKey) ?? { code, attempts: 0, nextAt: 0, inFlight: false };
     if (st.inFlight || now < st.nextAt) return;
     // Legacy snapshots (no eloEntries) fall back to the stored deltas.
-    const entries =
+    const played =
       eloUpdates ??
       match.eloEntries ??
       match.players
@@ -984,6 +986,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           delta: match.eloDeltasByPlayer?.[p.id] ?? 0,
           won: (match.eloDeltasByPlayer?.[p.id] ?? 0) > 0,
         }));
+    const entries = roomManager.writableResults(code, played);
     if (entries.length === 0) {
       match.eloApplied = true;
       return;
@@ -996,10 +999,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     try {
       p = opts.applyElo
         ? opts.applyElo(code, matchKey, entries, records)
-        : Promise.all([
-            applyOnlineMatchEloUpdates(opts.store, entries),
-            ...records.map((r) => recordMatchHistory(opts.store, r)),
-          ]);
+        : recordOnlineResults(opts.store, entries, records);
     } catch (err) {
       p = Promise.reject(err);
     }
@@ -1260,6 +1260,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const checkAccountExists =
     opts.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(opts.store, userId)));
 
+  const holdsGuest =
+    opts.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(opts.store, userId, cookie));
+
   const apiRouter = createApiRouter({
     store: opts.store,
     isNetlify: false,
@@ -1271,6 +1274,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     disableRateLimits: opts.disableRateLimits,
     resolveSessionSecret: opts.sessionSecretProvider,
     verifyAccountExists: checkAccountExists,
+    holdsGuest,
     applyElo: opts.applyElo,
     listExternalOpenRooms: opts.extraOpenRoomsProvider,
     aiSource,
@@ -2207,6 +2211,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
 
             const meta = socketMeta.get(ws);
+            if (
+              verifiedAccountUserId &&
+              typeof msg.guestSeatId === 'string' &&
+              roomManager.claimSeat(code, msg.guestSeatId, String(msg.guestSeatSecret || ''), verifiedAccountUserId) &&
+              meta?.userId === msg.guestSeatId
+            ) {
+              meta.userId = verifiedAccountUserId; // same chair, not a second identity on this socket
+            }
             const existingRoom = roomManager.getRoom(code);
             if (
               !existingRoom &&
@@ -2231,11 +2243,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             );
             const providedSecret =
               typeof msg.playerSecret === 'string' ? msg.playerSecret.trim() : undefined;
+            // Only the cookie says a public guest id is this browser's: it decides whether results are written, and
+            // lets a closed and reopened tab, which lost the room secret, take its seat back.
+            const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, meta?.cookie));
+            const cookieProof = alreadyParticipant && !verifiedAccountUserId && holdsCookie;
             if (
               alreadyParticipant &&
               roomManager.hasPlayerSecret(code, cleanUserId) &&
               !roomManager.verifyPlayerSecret(code, cleanUserId, providedSecret) &&
-              verifiedAccountUserId !== cleanUserId
+              verifiedAccountUserId !== cleanUserId &&
+              !cookieProof
             ) {
               sendJson(ws, {
                 type: 'error',
@@ -2273,7 +2290,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 const secretMatches = Boolean(
                   providedSecret && roomManager.verifyPlayerSecret(code, cleanUserId, providedSecret)
                 );
-                if (!tokenMatches && !secretMatches) {
+                if (!tokenMatches && !secretMatches && !cookieProof) {
                   sendJson(ws, {
                     type: 'error',
                     message: 'Người chơi này đang hoạt động trong phòng trên một kết nối khác.',
@@ -2342,6 +2359,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               detachSocketFromRoom(ws);
             }
 
+            roomManager.noteSeating(result.room.code, cleanUserId, providedSecret, holdsCookie);
             const playerSecret = roomManager.getOrIssuePlayerSecret(result.room.code, cleanUserId);
 
             if (meta) {

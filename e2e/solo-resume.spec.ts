@@ -328,14 +328,14 @@ test('reload on the final board opens the result and records the match exactly o
   await toFinalBoard(page);
 
   const record = () => page.evaluate(() => ({
-    // Ids of played matches are timestamps; the list also ships two sample entries.
+    // Ids of played matches are timestamps.
     matches: (JSON.parse(localStorage.getItem('werewolf_history') || '[]') as { id: string }[]).filter((r) => /^match_\d{10,}$/.test(r.id)).length,
     played: (JSON.parse(localStorage.getItem('werewolf_user') || '{}') as { matchesPlayed?: number }).matchesPlayed ?? 0,
   }));
   const before = await record();
   await page.reload();
   await expect(page.getByTestId('gameover-personal-result')).toBeVisible({ timeout: 15_000 });
-  const after = { matches: before.matches + 1, played: before.played + 1 };
+  const after = { matches: before.matches + 1, played: before.played }; // Solo does not count towards the profile
   expect(await record()).toEqual(after);
   // The result screen and its story survive F5 as often as the player likes, without recording again...
   await page.reload();

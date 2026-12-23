@@ -7,6 +7,7 @@ import type {
   RealtimeRoomState,
   RealtimeTimerConfig,
 } from '../server/realtimeRooms';
+import { keepsGuestCookie } from './guestIdentity';
 import type { PresenceRecord } from '../server/socialStore';
 import type { GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import type {
@@ -104,6 +105,9 @@ interface RoomJoinParams {
   lang?: Language;
   /** Taking back a seat we already had (page reload): a closed room or a kick is reported, never a new seat after a kick. */
   isReconnect?: boolean;
+  /** A guest seat of ours that this signed-in join takes over (see RealtimeRoomManager.claimSeat). */
+  guestSeatId?: string;
+  guestSeatSecret?: string;
 }
 
 type ActiveGmSub =
@@ -1253,6 +1257,29 @@ class WerewolfRealtimeClient {
     const k = `${normalizeClientCode(code)}:${userId}`;
     this.playerSecrets.set(k, secret);
     saveCachedPlayerSecret(code, userId, secret);
+    if (userId.startsWith('usr_')) void this.proveSeat(normalizeClientCode(code), userId, secret);
+  }
+
+  /**
+   * A guest's result is only written down once the server has seen this browser's cookie for the id, and a room
+   * socket opened before the first cookie arrived carries none. Fire and forget: nobody waits for it.
+   */
+  private async proveSeat(code: string, userId: string, secret: string): Promise<void> {
+    for (let wait = 1000; wait <= 8000; wait *= 2) {
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-room-player-secret': secret },
+          body: JSON.stringify({ userId, action: 'prove' }),
+        });
+        if (((await res.json()) as { proven?: boolean }).proven) return;
+        // No cookie yet: this hands one out if the id has none.
+        await fetch(`/api/social/overview?userId=${encodeURIComponent(userId)}${keepsGuestCookie(userId) ? '&keep=1' : ''}`);
+      } catch {
+        // offline or the room is gone: try again, then give up (the game counts for nobody, as before accounts)
+      }
+      await new Promise((r) => setTimeout(r, wait));
+    }
   }
 
   private handleHttpQuotaResponse(status: number): boolean {
@@ -1880,6 +1907,10 @@ class WerewolfRealtimeClient {
     if (!held || normalizeClientCode(held.code) !== code) {
       if (held && this.seatedCode === normalizeClientCode(held.code)) this.previousSeat = held;
       this.seatedCode = null;
+    } else if (held.user.id.startsWith('usr_') && params.user.id.startsWith('acc_')) {
+      // Signed in while holding a guest seat in this room: ask for that seat instead of a second one.
+      const guestSeatSecret = this.getPlayerSecret(held.code, held.user.id);
+      if (guestSeatSecret) params = { ...params, guestSeatId: held.user.id, guestSeatSecret };
     }
     this.activeRoomJoin = params;
     this.httpRoomDown = false;

@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { clearSessionData, crashText, isChunkLoadError } from './utils/crashRecovery.ts';
+import { claimGuestIdentity } from './utils/guestIdentity.ts';
 
 // Code-split: /admin must not download the 3D game bundle (and the game does not carry the admin page).
 const isAdminRoute = /^\/admin\/?$/.test(window.location.pathname);
@@ -96,10 +97,13 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <RootErrorBoundary>
-    <Suspense fallback={null}>
-      <Root />
-    </Suspense>
-  </RootErrorBoundary>
+// The game reads its guest id synchronously on first render, so it is settled before that (the admin page has none).
+void (isAdminRoute ? Promise.resolve() : claimGuestIdentity()).finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <RootErrorBoundary>
+      <Suspense fallback={null}>
+        <Root />
+      </Suspense>
+    </RootErrorBoundary>
+  )
 );

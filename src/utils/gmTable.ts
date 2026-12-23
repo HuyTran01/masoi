@@ -65,6 +65,8 @@ export interface GMStoredGame {
   timerRunning?: boolean;
   discussSec?: number;
   votes?: string[];
+  /** History row of the running game. */
+  gameId?: string;
 }
 
 export function loadStoredGMGame(code: string): GMStoredGame | null {

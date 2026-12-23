@@ -14,7 +14,8 @@ const vi = {
   leftRoom: (code: string) => `Bạn đã rời phòng ${code}.`,
   seatExpired: (code: string) => `Bạn mất kết nối quá lâu nên đã mất ghế ở phòng ${code}. Vào lại bằng mã nếu phòng còn chờ.`,
   lostLink: (name: string) => `${name} đang mất kết nối`,
-  playFriendsSeated: (code: string, seats: string) => `Chơi với bạn, đang ở phòng ${code}, ${seats} người`,
+  backToRoom: 'Về phòng',
+  backToRoomLabel: (code: string, seats: string) => `Về phòng ${code}, ${seats} người`,
   menuNews: (requests: number, online: number) =>
     requests ? `Menu, ${requests} lời mời kết bạn` : online ? `Menu, ${online} bạn đang online` : 'Menu',
   playerCount: 'Số người',
@@ -151,6 +152,19 @@ const vi = {
   side: 'Phe',
   everySide: 'Mọi phe',
   noRole: 'Không có vai nào khớp.',
+  loading: 'Đang tải…',
+  loadFailed: 'Không tải được. Kiểm tra mạng rồi thử lại.',
+  retry: 'Thử lại',
+  you: 'Bạn',
+  boardSignIn: 'Đăng nhập để có tên trên bảng.',
+  boardEmpty: 'Chưa có ai trên bảng xếp hạng',
+  unranked: 'Chưa có hạng',
+  record: (wins: number, matches: number) =>
+    matches ? `Thắng ${wins}/${matches} (${Math.round((wins / matches) * 100)}%)` : 'Chưa có ván tính ELO',
+  historyEmpty: 'Chưa có ván nào.',
+  onlineHistoryFailed: 'Không tải được ván Online.',
+  youWon: 'Bạn thắng',
+  youLost: 'Bạn thua',
 };
 
 const en: typeof vi = {
@@ -165,7 +179,8 @@ const en: typeof vi = {
   leftRoom: (code) => `You left room ${code}.`,
   seatExpired: (code) => `You were disconnected too long and lost your seat in room ${code}. Join by code again if it is still waiting.`,
   lostLink: (name) => `${name} has lost connection`,
-  playFriendsSeated: (code, seats) => `Play with friends, in room ${code}, ${seats} players`,
+  backToRoom: 'Back to room',
+  backToRoomLabel: (code, seats) => `Back to room ${code}, ${seats} players`,
   menuNews: (requests, online) =>
     requests ? `Menu, ${requests} friend request${requests > 1 ? 's' : ''}` : online ? `Menu, ${online} friend${online > 1 ? 's' : ''} online` : 'Menu',
   playerCount: 'Players',
@@ -302,6 +317,18 @@ const en: typeof vi = {
   side: 'Side',
   everySide: 'All sides',
   noRole: 'No role matches.',
+  loading: 'Loading…',
+  loadFailed: 'Could not load. Check your connection and try again.',
+  retry: 'Try again',
+  you: 'You',
+  boardSignIn: 'Sign in to appear on the board.',
+  boardEmpty: 'No one is on the leaderboard yet',
+  unranked: 'Unranked',
+  record: (wins, matches) => (matches ? `Won ${wins}/${matches} (${Math.round((wins / matches) * 100)}%)` : 'No rated match yet'),
+  historyEmpty: 'No matches yet.',
+  onlineHistoryFailed: 'Could not load Online matches.',
+  youWon: 'You won',
+  youLost: 'You lost',
 };
 
 export const MENU_TEXT: Record<Language, typeof vi> = { vi, en };

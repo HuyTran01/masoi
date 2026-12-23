@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import type { StateStore } from './stateStore.ts';
 import {
   ACCOUNT_SCHEMA_VERSION,
-  applyOnlineMatchEloUpdates,
   createAccountInStore,
   createDefaultAccountStats,
+  type DatabaseAccountRecord,
   extractBearerToken,
   findAccountById,
   findAccountByUsername,
@@ -22,7 +22,8 @@ import {
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
-import { checkGuestKey } from './guestKey.ts';
+import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
+import { claimedUserId, claimGuestData, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
@@ -107,6 +108,8 @@ export interface ApiRouterOptions {
   resolveSessionSecret?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string) => Promise<boolean>;
+  /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
+  holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
   applyElo?: (
     roomCode: string,
@@ -168,6 +171,9 @@ const CHAT_RATE_WINDOW_MS = 10_000;
 const CHAT_RATE_LIMIT = 15;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
+/** Ids travel to other players (rosters, search, friends), so they say nothing about the login name. */
+const newAccountId = () => `acc_${crypto.randomBytes(12).toString('hex')}`;
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -225,6 +231,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
   const checkAccountExists =
     options.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(store, userId)));
+  const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
   const aiSource = options.aiSource ?? createLocalAiSource(store);
   const admin = createAdminApi({
     store,
@@ -519,6 +526,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
     }
 
+    if (pendingElo) pendingElo = mgr.writableResults(code, pendingElo);
     if (pendingElo && pendingElo.length > 0) {
       try {
         if (applyEloHook) {
@@ -531,12 +539,8 @@ export function createApiRouter(options: ApiRouterOptions) {
             match ? buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome) : undefined
           );
         } else {
-          await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
-          if (match) {
-            for (const rec of buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome)) {
-              await recordMatchHistory(store, rec);
-            }
-          }
+          const records = match ? buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome) : [];
+          await withAccountsLock(() => recordOnlineResults(store, pendingElo, records));
         }
       } catch (err) {
         // The action itself is already saved; reopen ELO so a later call (or the WS core) retries it.
@@ -635,7 +639,8 @@ export function createApiRouter(options: ApiRouterOptions) {
 
   /** 403 response when the caller does not hold the guest id's cookie; remembers a freshly issued one. */
   async function guestGate(req: Request, userId: string, now: number): Promise<Response | null> {
-    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now);
+    const keep = new URL(req.url, 'http://localhost').searchParams.get('keep') === '1';
+    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now, true, keep);
     if (res.setCookie) {
       const https = req.url.startsWith('https:') || readHeader(req, 'x-forwarded-proto') === 'https';
       // None+Partitioned keeps it working when the app runs inside a cross-site iframe (AI Studio preview).
@@ -644,6 +649,17 @@ export function createApiRouter(options: ApiRouterOptions) {
     return res.ok
       ? null
       : jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
+  }
+
+  /** First sign-in of a new account: bring this browser's guest along (see guestClaim.ts). */
+  async function claimGuest(req: Request, guestId: unknown, account: DatabaseAccountRecord, now: number) {
+    const claimed = await withAccountsLock(() =>
+      claimGuestData(store, String(guestId || ''), account, readHeader(req, 'cookie'), now)
+    );
+    if (claimed?.otherIds.length) {
+      hooks?.onSocialEvent?.(claimed.otherIds, { type: 'friend:updated', reason: 'accepted' });
+    }
+    return claimed;
   }
 
   async function handleRequest(req: Request, meta?: { clientIp?: string; now?: number }): Promise<Response> {
@@ -705,12 +721,24 @@ export function createApiRouter(options: ApiRouterOptions) {
         sort,
         limit: Number.isFinite(limit) ? limit : 100,
         offset: Number.isFinite(offset) ? offset : 0,
+        playedOnly: url.searchParams.get('played') === '1',
       });
-      // Login handles are not public: strip them from the leaderboard listing.
+      // Public board: an allow list. The id is built from the login handle, so it stays private too,
+      // as do last-seen time and preferences. A signed-in caller only learns which row is theirs.
+      const bearer = extractBearerToken(readHeader(req, 'authorization'));
+      const viewer = bearer ? verifySessionToken(bearer, await getSessionSecret()) : null;
       return jsonResponse({
         ok: true,
         ...result,
-        accounts: result.accounts.map(({ username: _u, ...rest }) => rest),
+        accounts: result.accounts.map((a) => ({
+          displayName: a.displayName,
+          avatar: a.avatar,
+          region: a.region,
+          elo: a.elo,
+          matchesPlayed: a.matchesPlayed,
+          wins: a.wins,
+          me: a.id === viewer?.userId,
+        })),
       });
     }
 
@@ -793,7 +821,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const created = await withAccountsLock(() =>
         createAccountInStore(store, {
-          id: `acc_${rawUsername.replace(/[^a-z0-9]/g, '')}_${now.toString(36)}`,
+          id: newAccountId(),
           username: rawUsername,
           passwordHash,
           displayName,
@@ -825,9 +853,10 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      const claimed = await claimGuest(req, body.guestId, created, now);
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: created.id, username: created.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(created) });
+      return jsonResponse({ ok: true, token, account: toPublicAccount(claimed?.account ?? created), claimedGuest: Boolean(claimed) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/login') {
@@ -907,6 +936,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       // so password login can never match it). The email is intentionally not stored.
       const username = `g_${g.sub}`.slice(0, 32);
       let account = await findAccountByUsername(store, username);
+      let claimedGuest = false;
       if (account) {
         account = await withAccountsLock(() =>
           updateAccountById(store, account!.id, (acc) => {
@@ -919,7 +949,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         const name = (g.name || '').trim().slice(0, 40);
         account = await withAccountsLock(() =>
           createAccountInStore(store, {
-            id: `acc_g${g.sub.replace(/[^a-z0-9]/gi, '')}_${now.toString(36)}`.slice(0, 80),
+            id: newAccountId(),
             username,
             passwordHash: '',
             displayName: name.length >= 2 ? name : 'Người chơi',
@@ -937,7 +967,15 @@ export function createApiRouter(options: ApiRouterOptions) {
             updatedAt: now,
           })
         );
-        if (!account) account = await findAccountByUsername(store, username); // lost a create race
+        if (account) {
+          const claimed = await claimGuest(req, parsed.body.guestId, account, now);
+          if (claimed) {
+            account = claimed.account;
+            claimedGuest = true;
+          }
+        } else {
+          account = await findAccountByUsername(store, username); // lost a create race
+        }
       }
       if (!account) {
         return jsonResponse({ ok: false, code: 'GOOGLE_ACCOUNT_FAILED', error: 'Không thể tạo tài khoản. Vui lòng thử lại.' }, 500);
@@ -945,7 +983,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: account.id, username: account.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(account) });
+      return jsonResponse({ ok: true, token, account: toPublicAccount(account), claimedGuest });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/update') {
@@ -1086,7 +1124,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             username: typeof senderObj.username === 'string' ? senderObj.username.slice(0, 32) : undefined,
             elo: typeof senderObj.elo === 'number' ? senderObj.elo : undefined,
           },
-          targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : undefined,
+          targetUserId: typeof body.targetUserId === 'string' ? await claimedUserId(store, body.targetUserId.trim()) : undefined,
           targetUsername: typeof body.targetUsername === 'string' ? body.targetUsername : undefined,
         },
         now
@@ -1239,6 +1277,10 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.ownerId || body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      // A guest's history is capped: rows written by a stranger would push out the games a registration is built from.
+      if (actor.userId.startsWith('usr_') && !(await holdsGuest(actor.userId, readHeader(req, 'cookie')))) {
+        return jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
+      }
       // Online results are written by the server when the match ends; a client must not self-report them.
       if (body.mode === 'online') {
         return jsonResponse({ ok: false, error: 'Lịch sử ván Online do máy chủ tự ghi khi kết thúc ván.' }, 403);
@@ -1508,6 +1550,10 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr } = await loadOnlineRoomManager(code);
+        if (cleanUserId.startsWith('acc_') && typeof body.guestSeatId === 'string') {
+          // verifiedAccountUserId: the token was checked above for every acc_ id.
+          mgr.claimSeat(code, body.guestSeatId, String(body.guestSeatSecret || ''), cleanUserId);
+        }
         const existingRoom = mgr.getRoom(code);
         if (
           !existingRoom &&
@@ -1525,11 +1571,13 @@ export function createApiRouter(options: ApiRouterOptions) {
           );
         }
         const alreadyInRoom = Boolean(existingRoom?.participants.some((p) => p.id === cleanUserId));
+        const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, readHeader(req, 'cookie')));
         if (
           alreadyInRoom &&
           mgr.hasPlayerSecret(code, cleanUserId) &&
           !mgr.verifyPlayerSecret(code, cleanUserId, providedSecret) &&
-          verifiedAccountUserId !== cleanUserId
+          verifiedAccountUserId !== cleanUserId &&
+          !holdsCookie
         ) {
           return jsonResponse(
             { ok: false, error: 'Người chơi này đang hoạt động trong phòng với phiên khác.' },
@@ -1572,6 +1620,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           return jsonResponse(joinRes, 400);
         }
 
+        mgr.noteSeating(joinRes.room.code, cleanUserId, providedSecret, holdsCookie);
         const playerSecret = mgr.getOrIssuePlayerSecret(joinRes.room.code, cleanUserId);
         mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
@@ -1769,6 +1818,16 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
         if (!mgr.verifyPlayerSecret(code, userId, playerSecret)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
+        }
+
+        if (action === 'prove') {
+          const proven = await holdsGuest(userId, readHeader(req, 'cookie'));
+          if (proven) {
+            mgr.proveGuest(code, userId);
+            await saveOnlineRoomManager(mgr, code);
+            hooks?.onRoomMutated?.(code, 'state');
+          }
+          return jsonResponse({ ok: true, proven });
         }
 
         const beforeMatch = mgr.getMatchState(code);

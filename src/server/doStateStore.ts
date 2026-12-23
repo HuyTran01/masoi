@@ -17,7 +17,10 @@ import {
   MAX_MATCH_HISTORY_PER_USER,
   type FriendRequestRecord,
   type FriendshipRecord,
+  movedFriendship,
+  movedRequest,
   type MatchHistoryRecord,
+  type SocialProfile,
   type SocialStore,
 } from './socialStore.ts';
 
@@ -398,6 +401,7 @@ export class DoSqliteAccountsStore implements AccountsStore {
       where.push('region=?');
       args.push(options.region);
     }
+    if (options.playedOnly) where.push('matches>0');
     const q = String(options.q || '');
     if (q) {
       where.push(
@@ -645,6 +649,34 @@ export class DoSqliteSocialStore implements SocialStore {
         )
         .toArray();
       return { records: this.parseAll<MatchHistoryRecord>(rows), total };
+    });
+  }
+
+  async reassignUser(fromId: string, to: SocialProfile) {
+    return this.tx(() => {
+      const otherIds: string[] = [];
+      const friendships = this.parseAll<FriendshipRecord>(
+        this.sql.exec<JsonRow>('SELECT json FROM friendships WHERE user_a=? OR user_b=?', fromId, fromId).toArray()
+      );
+      this.sql.exec('DELETE FROM friendships WHERE user_a=? OR user_b=?', fromId, fromId);
+      for (const f of friendships) {
+        const moved = movedFriendship(f, fromId, to);
+        if (!moved) continue;
+        this.insertFriendship(moved);
+        otherIds.push(moved.userIds.find((id) => id !== to.userId)!);
+      }
+      const requests = this.parseAll<FriendRequestRecord>(
+        this.sql.exec<JsonRow>('SELECT json FROM friend_requests WHERE sender_id=? OR receiver_id=?', fromId, fromId).toArray()
+      );
+      for (const r of requests) {
+        if (r.status === 'pending') otherIds.push(r.senderId === fromId ? r.receiverId : r.senderId);
+        this.insertRequest(movedRequest(r, fromId, to));
+      }
+      const matches = this.parseAll<MatchHistoryRecord>(
+        this.sql.exec<JsonRow>('SELECT json FROM match_history WHERE owner_id=?', fromId).toArray()
+      ).map((m) => ({ ...m, ownerId: to.userId }));
+      for (const m of matches) this.insertMatchRow(m);
+      return { matches, otherIds };
     });
   }
 

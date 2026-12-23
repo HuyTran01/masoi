@@ -254,6 +254,8 @@ export interface OnlinePlayerMatchView {
     /** null = this match awards no ELO to the viewer (too few humans, or they left): the UI must not show a number. */
     myEloDelta: number | null;
     myWon: boolean;
+    /** Server time the match ended. */
+    endedAt: number;
   } | null;
   /** The key exists only at game_over, and only on rooms that recorded a story. */
   story?: MatchStory;
@@ -779,7 +781,8 @@ export function buildOnlineMatchRecords(
   match: OnlineMatchState,
   roomCode: string,
   entries: EloUpdateEntry[],
-  now = Date.now(),
+  /** The match end by default, so a client can tell its own copy of the game from this record. */
+  now = match.phaseStartedAt,
   biome: MatchHistoryRecord['biome'] = 'san_dinh'
 ): Array<Omit<MatchHistoryRecord, 'id'>> {
   const byId = new Map(entries.map((e) => [e.userId, e]));
@@ -2287,6 +2290,7 @@ export function buildPlayerMatchView(
             ? match.eloDeltasByPlayer?.[viewerId] ?? 0
             : null,
           myWon: match.wonByPlayer?.[viewerId] ?? false,
+          endedAt: match.phaseStartedAt,
         }
       : null,
     // ANTI-LEAK: keyed on the phase alone. Ghosts see roles early, but not this.

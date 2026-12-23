@@ -43,7 +43,7 @@ type Text = (typeof MENU_TEXT)['vi'];
 /** Stable portrait seat for someone who is not at a table. */
 const seatOf = (id: string) => Array.from(id).reduce((n, c) => (n + c.charCodeAt(0)) % 20, 0);
 
-function statusText(status: FriendWithPresence['status'], roomCode: string | undefined, lastSeenAt: number, m: Text) {
+function statusText(status: FriendWithPresence['status'], roomCode: string | undefined, lastSeenAt: number | undefined, m: Text) {
   const room = roomCode ? ` · ${roomCode}` : '';
   if (status === 'in_match') return m.inMatch + room;
   if (status === 'in_lobby') return m.inLobby + room;

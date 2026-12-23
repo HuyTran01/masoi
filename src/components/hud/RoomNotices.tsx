@@ -12,7 +12,7 @@ interface RoomNoticesProps {
   t: UITranslationSchema;
   roomSuperseded: boolean;
   setRoomSuperseded: Dispatch<SetStateAction<boolean>>;
-  roomStatusNotice: { text: string; tone: 'host' | 'closed' | string } | null;
+  roomStatusNotice: { text: string; tone: 'host' | 'closed' | string; action?: { label: string; run: () => void } } | null;
   setRoomStatusNotice: (value: null) => void;
   /** The result screen is up: its cards fill the middle, so notices go over the 3D scene (above or right of it). */
   overResult?: boolean;
@@ -65,6 +65,11 @@ export function RoomNotices({
           className={`${note} ${roomStatusNotice.tone === 'host' ? '!border-accent' : '!border-danger'}`}
         >
           <span>{roomStatusNotice.text}</span>
+          {roomStatusNotice.action && (
+            <Button data-testid="room-status-action" onClick={roomStatusNotice.action.run} className="shrink-0">
+              {roomStatusNotice.action.label}
+            </Button>
+          )}
           <IconButton label={lang === 'vi' ? 'Đóng thông báo' : 'Dismiss notification'} onClick={() => setRoomStatusNotice(null)}>
             <X className="w-5 h-5" strokeWidth={2.5} aria-hidden />
           </IconButton>

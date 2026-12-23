@@ -707,6 +707,24 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     clearStartTimeout,
   ]);
 
+  // Signed in while holding a guest seat (the lobby folded, or closed and reopened): join again so the server hands
+  // that seat to the account. The effect below would not: it sees a room hosted by somebody else.
+  const seatUserIdRef = useRef(currentUser.id);
+  useEffect(() => {
+    const held = seatUserIdRef.current;
+    seatUserIdRef.current = currentUser.id;
+    const room = liveRoomRef.current;
+    if (!held.startsWith('usr_') || !currentUser.id.startsWith('acc_') || !room?.participants.some((p) => p.id === held)) return;
+    realtimeClient.createOrJoinRoom({
+      code: room.code,
+      user: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar, elo: currentUser.elo },
+      createIfMissing: false,
+      authToken: getStoredAuthToken(),
+      avatarConfig,
+      lang,
+    });
+  }, [currentUser.id]);
+
   // Automatically create the Host's own online room ONLY when on Create tab and NOT already in that room
   useEffect(() => {
     if (!isOpen || modeTabRef.current !== 'online' || actionTab !== 'create') return;

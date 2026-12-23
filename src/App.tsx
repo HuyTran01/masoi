@@ -189,6 +189,8 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
+import { countOnlineResult, saveOutfitToAccount, syncOutfit } from './utils/account';
+import { ACTIVE_ONLINE_ROOM_KEY, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
@@ -276,7 +278,6 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
   }
 }
 
-const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 // A GM host who reloads mid-game must land back in the SAME room (GMAssistantView restores its state by room code).
 const ACTIVE_GM_HOST_KEY = 'werewolf_active_gm_host';
 // `home` marks a table left through the Home button: a reload then stays on the title screen.
@@ -361,7 +362,7 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
   try {
     let uid = sessionStorage.getItem('werewolf_client_uid');
     if (!uid || uid === 'usr_me') {
-      uid = `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      uid = newGuestId();
       sessionStorage.setItem('werewolf_client_uid', uid);
     }
     const savedLang = localStorage.getItem('werewolf_lang') as Language | null;
@@ -371,6 +372,7 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
       guestName = `${prefix} ${randomSuffix()}`;
       sessionStorage.setItem('werewolf_guest_name', guestName);
     }
+    rememberGuestName(uid, guestName);
     return { id: uid, defaultName: localizeAutoGuestName(guestName, savedLang === 'en' ? 'en' : 'vi') };
   } catch {
     const suf = randomSuffix();
@@ -934,6 +936,8 @@ export default function App() {
   const [roomStatusNotice, setRoomStatusNotice] = useState<{
     tone: 'host' | 'closed';
     text: string;
+    /** A notice that asks for something: it has a button and stays until answered or closed. */
+    action?: { label: string; run: () => void };
   } | null>(null);
 
   const t = UI_TEXT[lang];
@@ -1353,25 +1357,7 @@ export default function App() {
         // Signed out (or switched account) while this was in flight: the answer is about an old session.
         if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
         if (res.status === 401 || res.status === 404) {
-          setAuthToken(null);
-          try {
-            localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-          } catch {
-            // ignore
-          }
-          // Without a token the server rejects the account id, so fall back to this tab's guest identity.
-          const guest = getOrCreateTabGuestIdentity();
-          setCurrentUser((prev) => {
-            if (prev.provider === 'guest' || !prev.provider) return prev;
-            const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
-            try {
-              localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
-            } catch {
-              // ignore
-            }
-            setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
-            return nextUser;
-          });
+          expireSessionRef.current(token);
           return;
         }
         if (!res.ok) return;
@@ -1386,7 +1372,11 @@ export default function App() {
           elo?: number;
           matchesPlayed?: number;
           wins?: number;
+          avatarConfig?: AgrouAvatarConfig;
         };
+        const outfit = syncOutfit(avatarConfigRef.current, acc.avatarConfig);
+        if (outfit.apply) handleUpdateAvatarConfig(outfit.apply);
+        if (outfit.push) saveOutfitToAccount(avatarConfigRef.current);
         setCurrentUser((prev) => {
           const prevId = prev.id;
           const nextUser: UserProfileData = {
@@ -1425,7 +1415,8 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // On every sign-in too, not only on load: the account's outfit comes with it.
+  }, [authToken]);
 
   // Ensure living players can never view the dead-only Ghost chat tab
   useEffect(() => {
@@ -2103,9 +2094,10 @@ export default function App() {
       const headers: Record<string, string> = {};
       if (authToken) headers.authorization = `Bearer ${authToken}`;
       const res = await fetch(
-        `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}`,
+        `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}${keepsGuestCookie(currentUser.id) ? '&keep=1' : ''}`,
         { headers }
       );
+      if (res.status === 401 && authToken) expireSessionRef.current(authToken);
       const data = await res.json();
       if (data?.ok) {
         setFriendsOverview({
@@ -2137,6 +2129,44 @@ export default function App() {
     storedLobbyCodeRef.current = Boolean(code);
   }, [lobbyModalState.isOpen, lobbyModalState.mode, lobbyRoomCode]);
 
+  /** The 7-day sign-in ran out (or the account is gone): say so, and carry on as this tab's guest, from zero. */
+  const expireSessionRef = useRef((_token: string) => {});
+  expireSessionRef.current = (token: string) => {
+    try {
+      if (localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return; // already dealt with, or signed in again
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    giveUpLobbySeat();
+    setAuthToken(null);
+    // Without a token the server rejects the account id, so fall back to this tab's guest identity.
+    const guest = getOrCreateTabGuestIdentity();
+    setCurrentUser((prev) => {
+      if (prev.provider === 'guest' || !prev.provider) return prev;
+      const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
+      try {
+        localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+      } catch {
+        // ignore
+      }
+      setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
+      setRoomStatusNotice({
+        tone: 'closed',
+        text: lang === 'vi' ? `Phiên đăng nhập của ${prev.name} đã hết hạn.` : `${prev.name}'s sign-in has expired.`,
+        action: {
+          label: lang === 'vi' ? 'Đăng nhập' : 'Sign in',
+          run: () => {
+            setRoomStatusNotice(null);
+            setInitialAccountTab('login');
+            setShowProfileModal(true);
+          },
+        },
+      });
+      return nextUser;
+    });
+  };
+
   /** Playing anything else gives the waiting-room chair back first, or its host could deal us into a match. */
   const giveUpLobbySeat = () => {
     if (!lobbyRoomCode) return;
@@ -2149,7 +2179,7 @@ export default function App() {
 
   // Auto-dismiss room lifecycle notices (Host Migration / Room Cancelled)
   useEffect(() => {
-    if (!roomStatusNotice) return;
+    if (!roomStatusNotice || roomStatusNotice.action) return;
     const tid = window.setTimeout(() => setRoomStatusNotice(null), 6500);
     return () => window.clearTimeout(tid);
   }, [roomStatusNotice]);
@@ -2162,9 +2192,10 @@ export default function App() {
   }, []);
 
   const renderQuickFriend = useCallback(
-    (userId: string) => (
+    (userId: string, big?: boolean) => (
       <QuickFriendButton
         targetId={userId}
+        big={big}
         ctx={{
           overview: friendsOverview,
           currentUser,
@@ -2222,7 +2253,7 @@ export default function App() {
     const sendHttpHeartbeat = async () => {
       if (isWsConnected()) return;
       try {
-        await fetch('/api/presence/heartbeat', {
+        await fetch(`/api/presence/heartbeat${keepsGuestCookie(identity.userId) ? '?keep=1' : ''}`, {
           method: 'POST',
           // acc_ ids must prove ownership, otherwise the server answers 401
           headers: {
@@ -3316,13 +3347,7 @@ export default function App() {
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
-        // Same clamp as the server (auth.ts): 0..10000. wins follow the real result, not the ELO change.
-        const nextElo = eloDelta === null ? userNow.elo : Math.max(0, Math.min(10000, userNow.elo + eloDelta));
-        const nextMatches = (userNow.matchesPlayed || 0) + 1;
-        const nextWins = (userNow.wins || 0) + (view.gameResult.myWon ? 1 : 0);
-        const updatedUser: UserProfileData = alreadyApplied
-          ? userNow
-          : { ...userNow, elo: nextElo, matchesPlayed: nextMatches, wins: nextWins };
+        const updatedUser: UserProfileData = alreadyApplied ? userNow : countOnlineResult(userNow, view.gameResult);
         if (!alreadyApplied) {
           setCurrentUser(updatedUser);
           try {
@@ -3356,6 +3381,8 @@ export default function App() {
           rounds: view.gameResult.rounds,
           playersCount: syncedPlayers.length,
           mvp: userNow.name,
+          ownerId: userNow.id,
+          endedAt: view.gameResult.endedAt,
           roster: syncedPlayers.map((p) => ({
             name: p.name,
             roleId: p.roleId,
@@ -3781,26 +3808,7 @@ export default function App() {
         else sound.playDefeat();
       });
 
-      // Signed-in accounts get their stats from the server (it overwrites the profile on login/refresh), so a local Solo
-      // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
-      const isAccount = currentUser.id.startsWith('acc_');
-      const eloDelta: number | null = isAccount ? null : winner === 'draw' ? 0 : didUserWin ? 28 : -14;
-      if (!isAccount) {
-        const updatedUser: UserProfileData = {
-          ...currentUser,
-          elo: Math.max(0, Math.min(10000, currentUser.elo + (eloDelta ?? 0))),
-          matchesPlayed: (currentUser.matchesPlayed || 0) + 1,
-          wins: (currentUser.wins || 0) + (didUserWin ? 1 : 0),
-        };
-        setCurrentUser(updatedUser);
-        try {
-          localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
-        } catch {
-          // storage full or blocked: the result screen must still open
-        }
-      }
-
-      // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
+      // ELO, matches and wins move in Online rooms only (the server computes them); numbers already on this device stay.
       clearSavedAIMatchSnapshot();
       setSavedMatchSnapshot(null);
       setPhase('game_over');
@@ -3809,7 +3817,7 @@ export default function App() {
         winner,
         reason,
         rounds: currentRound,
-        eloDelta,
+        eloDelta: null,
         eloNote: 'solo',
         won: didUserWin,
         survivors: finalPlayers.filter((p) => p.isAlive).length,
@@ -7546,6 +7554,7 @@ export default function App() {
           moments={notebook.timeline}
           players={players}
           story={gameMode === 'online' ? onlineMatchView?.story : storyRef.current}
+          renderQuickFriend={renderQuickFriend}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           roomId={roomId}
           t={t}
@@ -7746,6 +7755,8 @@ export default function App() {
             setInitialAccountTab(null);
           }}
           onSaveProfile={(profile, token) => {
+            // Signing out gives a held waiting-room chair back, while the account's token can still prove it is ours.
+            if (token === null && currentUser.id.startsWith('acc_')) giveUpLobbySeat();
             if (token !== undefined) {
               setAuthToken(token);
               try {
@@ -7808,7 +7819,10 @@ export default function App() {
             lang={lang}
             config={avatarConfig}
             playerName={currentUser.name}
-            onChange={handleUpdateAvatarConfig}
+            onChange={(next) => {
+              handleUpdateAvatarConfig(next);
+              saveOutfitToAccount(next);
+            }}
             onClose={() => setShowAvatarLocker(false)}
           />
         </React.Suspense>

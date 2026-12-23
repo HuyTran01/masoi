@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserPlus, Clock, UserCheck } from 'lucide-react';
+import { UserPlus, Send, UserCheck, Users } from 'lucide-react';
 import type { Language } from '../types/game';
 import type { SocialOverviewResponse } from '../server/socialStore';
 
@@ -12,27 +12,41 @@ export interface QuickFriendCtx {
   onNotice: (text: string) => void;
 }
 
-/** Tiny "+" to friend a real player met in an Online room. Hidden for self, bots and existing friends. */
-export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendCtx; targetId: string }) {
+/**
+ * Friend a real player met in an Online room. Tiny "+" on a seat (hidden once friends); `big` is the labelled
+ * strip across a result card, which also says when the two already are friends.
+ */
+export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFriendCtx; targetId: string; big?: boolean }) {
   const { overview, currentUser, authToken, lang, onChanged, onNotice } = ctx;
   const [busy, setBusy] = useState(false);
   if (!targetId || targetId === currentUser.id) return null;
   const vi = lang === 'vi';
-  if (overview?.friends.some((f) => f.userId === targetId)) return null;
+  const isFriend = Boolean(overview?.friends.some((f) => f.userId === targetId));
+  if (isFriend && !big) return null;
   const incoming = overview?.incomingRequests.find((r) => r.senderId === targetId);
   const outgoing = overview?.outgoingRequests.some((r) => r.receiverId === targetId);
 
-  const label = incoming
+  const state = isFriend ? 'friends' : incoming ? 'incoming' : outgoing ? 'sent' : 'none';
+  const label = isFriend
+    ? vi ? 'Đã là bạn bè' : 'Already friends'
+    : incoming
     ? vi ? 'Chấp nhận lời mời kết bạn' : 'Accept friend request'
     : outgoing
     ? vi ? 'Đã gửi lời mời kết bạn' : 'Friend request sent'
     : vi ? 'Kết bạn' : 'Add friend';
-  const Icon = incoming ? UserCheck : outgoing ? Clock : UserPlus;
+  const Icon = isFriend ? Users : incoming ? UserCheck : outgoing ? Send : UserPlus;
+  const short = {
+    none: vi ? 'Kết bạn' : 'Add',
+    incoming: vi ? 'Đồng ý' : 'Accept',
+    sent: vi ? 'Đã mời' : 'Sent',
+    friends: vi ? 'Bạn bè' : 'Friends',
+  }[state];
+  const done = state === 'sent' || state === 'friends';
 
   const act = async (e: React.SyntheticEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    if (busy || outgoing) return;
+    if (busy || done) return;
     setBusy(true);
     try {
       const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -76,24 +90,37 @@ export default function QuickFriendButton({ ctx, targetId }: { ctx: QuickFriendC
       data-compact-touch
       tabIndex={0}
       data-testid={`quick-friend-${targetId}`}
-      data-state={incoming ? 'incoming' : outgoing ? 'sent' : 'none'}
+      data-state={state}
       aria-label={label}
-      aria-disabled={busy || outgoing}
+      aria-disabled={busy || done}
       title={label}
       onClick={act}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`relative w-5 h-5 aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] before:inset-0 ${
-        outgoing
-          ? 'bg-surface-2 text-fg-muted cursor-default'
-          : incoming
+      className={`relative flex items-center justify-center shrink-0 pointer-events-auto border-ink before:absolute before:content-[''] ${
+        big
+          ? // Something to press is a raised button (touch area 46px, reaching up into the picture); a state is a flat strip.
+            `w-full h-7 gap-1 text-xs font-bold leading-none whitespace-nowrap ${
+              done ? 'border-t-2' : 'mx-0.5 mb-0.5 border-2 rounded-cut before:-inset-x-0.5 before:-bottom-1 before:-top-[18px]'
+            }`
+          : 'w-5 h-5 aspect-square rounded-full border-2 before:inset-0'
+      } ${
+        state === 'friends'
+          ? 'bg-calm text-bg cursor-default'
+          : state === 'sent'
+          ? 'bg-fg-muted text-surface cursor-default' // darker than the name box right under it
+          : state === 'incoming'
           ? 'bg-celadon text-ink cursor-pointer motion-safe:animate-pulse'
+          : big
+          ? 'bg-hoe text-ink cursor-pointer'
           : 'bg-ink text-ivory cursor-pointer'
       }`}
     >
-      <Icon className="w-3.5 h-3.5" />
+      {/* The narrowest cards (20 seats) keep the word and drop the icon. */}
+      <Icon className={big ? 'w-3.5 h-3.5 shrink-0 @max-[4.25rem]:hidden' : 'w-3.5 h-3.5'} aria-hidden />
+      {big && short}
     </span>
   );
 }

@@ -177,6 +177,71 @@ for (const wardrobe of [false, true]) {
   });
 }
 
+/** Opens the account screen from Home. */
+const account = async (page: Page) => {
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('menu-account-btn').click();
+  await expect(page.getByTestId('account-auth-modal')).toBeVisible();
+};
+
+for (const signsIn of [false, true]) {
+  test(`Folded waiting room: a guest who ${signsIn ? 'logs in' : 'registers'} keeps the chair and is dealt in`, async ({ browser, request }) => {
+    test.setTimeout(150_000);
+    const username = `ghe_${signsIn ? 'vao' : 'moi'}_${Date.now().toString(36)}`;
+    const password = 'secret-pw-123';
+    if (signsIn) expect((await request.post('/api/accounts/register', { data: { username, password, displayName: 'Ghế Cũ' } })).ok()).toBe(true);
+    const { host, guest, close } = await foldedGuest(browser);
+    try {
+      await account(guest);
+      if (signsIn) {
+        await guest.getByTestId('login-username-input').fill(username);
+        await guest.getByTestId('login-password-input').fill(password);
+        await guest.getByTestId('login-submit-btn').click();
+      } else {
+        await guest.getByTestId('account-tab-register').click();
+        await guest.getByTestId('register-username-input').fill(username);
+        await guest.getByTestId('register-displayname-input').fill('Ghế Mới');
+        await guest.getByTestId('register-password-input').fill(password);
+        await guest.getByTestId('register-confirm-input').fill(password);
+        await guest.getByTestId('register-submit-btn').click();
+      }
+      await expect(guest.getByTestId('account-auth-modal')).toBeHidden();
+      await expect(guest.getByTestId('title-room-seat')).toHaveText('2/8');
+      await expect(guest.getByTestId('title-play-online-btn')).toContainText('Về phòng');
+      // The chair carries the account's name now, and it is still one chair.
+      await expect(host.getByTitle(signsIn ? 'Ghế Cũ' : 'Ghế Mới').first()).toBeAttached(); // crowded nameplates hide the text
+      await expect(host.getByTestId('lobby-human-count')).toContainText('2');
+      await startWithBots(host);
+      await expect(guest.getByTestId('role-card')).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await close();
+    }
+  });
+}
+
+test('Folded waiting room: signing out gives the chair back', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { host, guest, close } = await foldedGuest(browser);
+  try {
+    await account(guest);
+    await guest.getByTestId('account-tab-register').click();
+    await guest.getByTestId('register-username-input').fill(`ghe_ra_${Date.now().toString(36)}`);
+    await guest.getByTestId('register-displayname-input').fill('Ghế Ra');
+    await guest.getByTestId('register-password-input').fill('secret-pw-123');
+    await guest.getByTestId('register-confirm-input').fill('secret-pw-123');
+    await guest.getByTestId('register-submit-btn').click();
+    await expect(guest.getByTestId('account-auth-modal')).toBeHidden();
+    await expect(host.getByTitle('Ghế Ra').first()).toBeAttached();
+    await account(guest);
+    await guest.getByRole('button', { name: 'Đăng Xuất' }).click();
+    await expect(host.getByTestId('lobby-human-count')).toContainText('1');
+    await expect(guest.getByTestId('title-room-seat')).toBeHidden();
+    await expect(guest.getByTestId('title-play-online-btn')).toContainText('Chơi với bạn');
+  } finally {
+    await close();
+  }
+});
+
 test('Folded waiting room: playing the bots gives the chair back first', async ({ browser }) => {
   test.setTimeout(120_000);
   const { host, guest, code, close } = await foldedGuest(browser);
@@ -439,5 +504,26 @@ test('Lost link: a host alone for 40 s still has the room, and a friend joins it
   } finally {
     await friend.context().close();
     await host.close();
+  }
+});
+
+test('An expired sign-in says so, starts a clean guest and offers to sign in again', async ({ browser }) => {
+  const page = await open(browser, {
+    token: 'expired-token',
+    user: { id: 'acc_old', name: 'Chị Hết Hạn', avatar: '🦊', elo: 1777, provider: 'account', handle: 'het_han', matchesPlayed: 9, wins: 5 },
+  });
+  try {
+    const notice = page.getByTestId('room-status-notice');
+    await expect(notice).toContainText('Phiên đăng nhập của Chị Hết Hạn đã hết hạn');
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('werewolf_user') || '{}'));
+    expect([saved.provider, saved.id.startsWith('usr_'), saved.avatar, saved.elo, saved.matchesPlayed, saved.wins]).toEqual(['guest', true, '🐺', 1620, 0, 0]);
+    await page.waitForTimeout(7000); // other notices leave by themselves after 6.5 s
+    await page.screenshot({ path: 'test-results/session-expired.png' });
+    await notice.getByTestId('room-status-action').click();
+    await expect(page.getByTestId('account-auth-modal')).toBeVisible();
+    await expect(page.getByTestId('login-username-input')).toBeVisible();
+    await expect(notice).toBeHidden();
+  } finally {
+    await page.context().close();
   }
 });

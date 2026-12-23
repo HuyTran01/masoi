@@ -24,7 +24,8 @@ import {
   type RealtimeCoreHandle,
   type RealtimeCoreOptions,
 } from '../src/server/realtimeCore.ts';
-import { guestCookies } from '../src/server/guestKey.ts';
+import { guestCookies, holdsGuestKey } from '../src/server/guestKey.ts';
+import { redirectClaimed, withGuestClaimLock } from '../src/server/guestClaim.ts';
 import {
   DoHubDirectoryStore,
   DoRoomSnapshotStore,
@@ -478,6 +479,11 @@ export class GameHub extends RealtimeDurableObject {
     return envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore);
   }
 
+  async holdsGuest(userId: string, cookie: string | undefined): Promise<boolean> {
+    await this.core.ready;
+    return holdsGuestKey(this.doStore, userId, cookie);
+  }
+
   async hasAccount(userId: string): Promise<boolean> {
     await this.core.ready;
     return Boolean(await findAccountById(this.doStore, userId));
@@ -527,27 +533,38 @@ export class GameHub extends RealtimeDurableObject {
     entries: EloUpdateEntry[],
     matchRecords: Array<Omit<MatchHistoryRecord, 'id'>> = []
   ): Promise<void> {
+    await this.core.ready;
+    await withGuestClaimLock(this.doStore, async () => {
+      const r = await redirectClaimed(this.doStore, entries, matchRecords);
+      await this.writeMatchResults(matchKey, r.entries, r.records);
+    });
+  }
+
+  private async writeMatchResults(
+    matchKey: string,
+    entries: EloUpdateEntry[],
+    records: Array<Omit<MatchHistoryRecord, 'id'>>
+  ): Promise<void> {
+    // ELO is for accounts; history is kept for guests too, so registering later can replay it.
     const accountEntries = entries.filter((u) => u.userId.startsWith('acc_'));
-    // History is only kept for real accounts (guests have no profile to show it on).
-    const accountRecords = matchRecords.filter((r) => r.ownerId.startsWith('acc_'));
-    if (accountEntries.length === 0 && accountRecords.length === 0) return;
+    if (accountEntries.length === 0 && records.length === 0) return;
 
     if (this.sqliteAccounts && this.directory) {
       this.directory.applyEloIdempotent(matchKey, () => {
         if (accountEntries.length > 0) this.sqliteAccounts!.applyEloUpdatesSync(accountEntries, Date.now());
-        for (const rec of accountRecords) {
+        for (const rec of records) {
           const entry = buildMatchHistoryEntry(rec);
           if (this.sqliteSocial) this.sqliteSocial.addMatchSync(entry);
         }
       });
       if (!this.sqliteSocial) {
-        for (const rec of accountRecords) await recordMatchHistory(this.doStore, rec);
+        for (const rec of records) await recordMatchHistory(this.doStore, rec);
       }
       return;
     }
     if (this.directory && !this.directory.tryMarkEloApplied(matchKey)) return;
     await applyOnlineMatchEloUpdates(this.doStore, accountEntries);
-    for (const rec of accountRecords) await recordMatchHistory(this.doStore, rec);
+    for (const rec of records) await recordMatchHistory(this.doStore, rec);
   }
 
   async deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void> {
@@ -614,6 +631,7 @@ export class GameRoom extends RealtimeDurableObject {
           },
           pinnedRoomCode: () => this.pinnedRoomCode,
           verifyAccountExists: async (userId) => hubStub().hasAccount(userId),
+          holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);
             if (envSecret) return envSecret;

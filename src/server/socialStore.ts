@@ -82,7 +82,8 @@ export interface SocialSearchCandidate {
   region?: string;
   status: PresenceStatus;
   roomCode?: string;
-  lastSeenAt: number;
+  /** Friends only: a stranger does not learn when somebody was last around. */
+  lastSeenAt?: number;
   relation: 'self' | 'friend' | 'outgoing_pending' | 'incoming_pending' | 'none';
   pendingRequestId?: string;
 }
@@ -291,6 +292,46 @@ export interface SocialStore {
   addMatch(entry: MatchHistoryRecord): Promise<void>;
   listMatches(ownerId: string, limit: number, offset: number): Promise<{ records: MatchHistoryRecord[]; total: number }>;
   deleteUserData(userId: string): Promise<void>;
+  /** Moves friendships, friend requests and history to another id. Returns the moved matches and the friends to notify. */
+  reassignUser(fromId: string, to: SocialProfile): Promise<{ matches: MatchHistoryRecord[]; otherIds: string[] }>;
+}
+
+export interface SocialProfile {
+  userId: string;
+  displayName: string;
+  avatar: string;
+  username: string;
+  elo: number;
+}
+
+/** The friendship `f` as seen after `fromId` became `to`; null when that would pair the player with themself. */
+function movedFriendship(f: FriendshipRecord, fromId: string, to: SocialProfile): FriendshipRecord | null {
+  const other = f.userIds[0] === fromId ? f.userIds[1] : f.userIds[0];
+  if (other === to.userId) return null;
+  const { userId, ...profile } = to;
+  return {
+    id: makeFriendshipId(userId, other),
+    userIds: [userId, other].sort() as [string, string],
+    profiles: { [userId]: profile, [other]: f.profiles[other] },
+    createdAt: f.createdAt,
+  };
+}
+
+function movedRequest(r: FriendRequestRecord, fromId: string, to: SocialProfile): FriendRequestRecord {
+  const next = { ...r };
+  if (r.senderId === fromId) {
+    next.senderId = to.userId;
+    next.senderName = to.displayName;
+    next.senderAvatar = to.avatar;
+    next.senderUsername = to.username;
+  }
+  if (r.receiverId === fromId) {
+    next.receiverId = to.userId;
+    next.receiverName = to.displayName;
+    next.receiverAvatar = to.avatar;
+    next.receiverUsername = to.username;
+  }
+  return next;
 }
 
 export const MAX_MATCH_HISTORY_PER_USER = 50;
@@ -387,6 +428,42 @@ class KvSocialStore implements SocialStore {
       if (next.length !== all.length) await this.store.setJSON(MATCH_HISTORY_KEY, next);
     });
   }
+
+  async reassignUser(fromId: string, to: SocialProfile) {
+    const otherIds: string[] = [];
+    await runWithKeyLock(this.store, FRIENDSHIPS_KEY, async () => {
+      const all = await this.friendships();
+      const next = new Map(all.filter((f) => !f.userIds.includes(fromId)).map((f) => [f.id, f]));
+      for (const f of all.filter((x) => x.userIds.includes(fromId))) {
+        const moved = movedFriendship(f, fromId, to);
+        if (!moved) continue;
+        next.set(moved.id, moved);
+        otherIds.push(moved.userIds.find((id) => id !== to.userId)!);
+      }
+      await this.store.setJSON(FRIENDSHIPS_KEY, [...next.values()]);
+    });
+    await runWithKeyLock(this.store, FRIEND_REQUESTS_KEY, async () => {
+      const all = await this.requests();
+      for (const r of all) {
+        if (r.status === 'pending' && (r.senderId === fromId || r.receiverId === fromId)) {
+          otherIds.push(r.senderId === fromId ? r.receiverId : r.senderId);
+        }
+      }
+      await this.store.setJSON(FRIEND_REQUESTS_KEY, all.map((r) => movedRequest(r, fromId, to)));
+    });
+    const matches: MatchHistoryRecord[] = [];
+    await runWithKeyLock(this.store, MATCH_HISTORY_KEY, async () => {
+      const all = (await this.store.getJSON<MatchHistoryRecord[]>(MATCH_HISTORY_KEY)) || [];
+      const next = all.map((m) => {
+        if (m.ownerId !== fromId) return m;
+        const moved = { ...m, ownerId: to.userId };
+        matches.push(moved);
+        return moved;
+      });
+      if (matches.length) await this.store.setJSON(MATCH_HISTORY_KEY, next);
+    });
+    return { matches, otherIds };
+  }
 }
 
 const kvAdapters = new WeakMap<StateStore, SocialStore>();
@@ -403,6 +480,12 @@ function socialOf(store: StateStore): SocialStore {
 export async function deleteUserSocialData(store: StateStore, userId: string): Promise<void> {
   await socialOf(store).deleteUserData(userId);
 }
+
+export async function reassignUserSocialData(store: StateStore, fromId: string, to: SocialProfile) {
+  return socialOf(store).reassignUser(fromId, to);
+}
+
+export { movedFriendship, movedRequest };
 
 export async function sendFriendRequest(
   store: StateStore,
@@ -801,13 +884,15 @@ export async function searchSocialPlayers(
     const aOn = a.status !== 'offline' ? 0 : 1;
     const bOn = b.status !== 'offline' ? 0 : 1;
     if (aOn !== bOn) return aOn - bOn;
-    return b.elo - a.elo || b.lastSeenAt - a.lastSeenAt;
+    return b.elo - a.elo || a.displayName.localeCompare(b.displayName);
   });
 
   // Strangers never learn which private room someone sits in (friends and public lobbies are fine).
-  return candidates.slice(0, cappedLimit).map((c) =>
-    c.roomCode && c.relation !== 'friend' && !publicRoomCodes.has(c.roomCode) ? { ...c, roomCode: undefined } : c
-  );
+  return candidates.slice(0, cappedLimit).map((c) => {
+    if (c.relation === 'friend') return c;
+    const { lastSeenAt: _seen, roomCode, ...rest } = c;
+    return roomCode && publicRoomCodes.has(roomCode) ? { ...rest, roomCode } : rest;
+  });
 }
 
 export function buildMatchHistoryEntry(

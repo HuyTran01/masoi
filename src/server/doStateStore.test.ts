@@ -1,31 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DoStateStore, type DurableObjectStorageLike } from './doStateStore.ts';
-
-function createFakeStorage(backing = new Map<string, unknown>()): DurableObjectStorageLike {
-  return {
-    async get<T = unknown>(key: string): Promise<T | undefined> {
-      const val = backing.get(key);
-      return val === undefined ? undefined : (structuredClone(val) as T);
-    },
-    async put<T = unknown>(key: string, value: T): Promise<void> {
-      backing.set(key, structuredClone(value));
-    },
-    async delete(key: string): Promise<boolean> {
-      return backing.delete(key);
-    },
-    async list<T = unknown>(options?: { prefix?: string }): Promise<Map<string, T>> {
-      const prefix = options?.prefix ?? '';
-      const out = new Map<string, T>();
-      for (const [k, v] of backing.entries()) {
-        if (k.startsWith(prefix)) {
-          out.set(k, structuredClone(v) as T);
-        }
-      }
-      return out;
-    },
-  } as unknown as DurableObjectStorageLike;
-}
+import { createFakeStorage, createSqliteStorage } from './testSqliteStorage.ts';
 
 test('DoStateStore prefixes keys with store: and supports get/set/setJSONIfNew/listKeys/delete', async () => {
   const backing = new Map<string, unknown>();
@@ -186,52 +162,9 @@ test('DoRoomSnapshotStore persists >1.9MB total across rooms and retries after a
 });
 
 // ---- DoSqliteAccountsStore (real SQLite via node:sqlite) ----
-import { DatabaseSync } from 'node:sqlite';
 import { createApiRouter } from './apiRouter.ts';
 import { applyOnlineMatchEloUpdates, DEMO_ACCOUNT_IDS, type DatabaseAccountRecord } from './auth.ts';
 import { getSocialOverview, PresenceTracker, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
-
-function createSqliteStorage(backing = new Map<string, unknown>(), db = new DatabaseSync(':memory:')) {
-  const base = createFakeStorage(backing) as unknown as Record<string, unknown>;
-  const sql = {
-    exec(query: string, ...bindings: unknown[]) {
-      const stmts = query.split(';').map((q) => q.trim()).filter(Boolean);
-      let rows: Record<string, unknown>[] = [];
-      for (const q of stmts) {
-        const st = db.prepare(q);
-        if (/^\s*(SELECT|PRAGMA)/i.test(q)) rows = st.all(...(bindings as never[])) as never;
-        else st.run(...(bindings as never[]));
-      }
-      return { toArray: () => rows, one: () => rows[0] };
-    },
-  };
-  let depth = 0;
-  const storage = {
-    ...base,
-    sql,
-    transactionSync<T>(fn: () => T): T {
-      if (depth++ > 0) {
-        try {
-          return fn();
-        } finally {
-          depth--;
-        }
-      }
-      db.exec('BEGIN');
-      try {
-        const r = fn();
-        db.exec('COMMIT');
-        return r;
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      } finally {
-        depth--;
-      }
-    },
-  } as unknown as DurableObjectStorageLike;
-  return { storage, backing, db };
-}
 
 async function makeSqliteStore(backing?: Map<string, unknown>, opts?: { accountsBackend?: 'sqlite' | 'kv' }) {
   const { storage, backing: b, db } = createSqliteStorage(backing);
@@ -299,21 +232,23 @@ test('SQLite accounts: list filters, unicode + long search, sorts, pagination, u
   const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
   const list = async (qs: string) =>
     (await (await router.handleRequest(new Request(`http://x/api/accounts/list?${qs}`))).json()) as {
-      accounts: Array<{ id: string; username?: string }>; total: number; hasMore: boolean;
+      accounts: Array<{ displayName: string; id?: string; username?: string }>; total: number; hasMore: boolean;
     };
 
   const all = await list('limit=100');
   assert.equal(all.total, 7);
-  assert.equal(all.accounts[0].id, 'acc_p9', 'elo desc');
+  assert.ok(all.accounts[0].displayName.startsWith('Nguyễn Hoàng'), 'elo desc');
   assert.equal('username' in all.accounts[0], false);
-  assert.deepEqual((await list('region=SEA&limit=100')).accounts.map((a) => a.id).sort(), ['acc_p1', 'acc_p3', 'acc_p5', 'acc_p9']);
+  assert.equal('id' in all.accounts[0], false);
+  assert.deepEqual((await list('region=SEA&limit=100')).accounts.map((a) => a.displayName.slice(0, 14)).sort(), ['Nguyễn Hoàng x', 'Người Chơi 1', 'Người Chơi 3', 'Người Chơi 5']);
+  assert.equal((await list('played=1')).total, 0, 'nobody has a rated match yet');
   assert.equal((await list('q=' + encodeURIComponent('nguyễn'))).total, 1);
   assert.equal((await list('q=' + encodeURIComponent('nguyễn hoàng ' + 'x'.repeat(70)))).total, 1, 'long q (>50 bytes) must work');
   assert.equal((await list('q=100%25')).total, 0, '% is literal, not a wildcard');
   const page = await list('limit=3&offset=3');
   assert.equal(page.accounts.length, 3);
   assert.equal(page.hasMore, true);
-  assert.equal((await list('sort=recent&limit=1')).accounts[0].id, 'acc_p9');
+  assert.ok((await list('sort=recent&limit=1')).accounts[0].displayName.startsWith('Nguyễn Hoàng'));
 });
 
 test('SQLite accounts: ELO updates apply stats atomically', async () => {
