@@ -56,6 +56,22 @@ async function toVote(page: Page) {
   await expect(page.getByTestId('active-day-voting-console')).toBeVisible();
 }
 
+/** To the day-1 vote as a living wolf: the Hunter can take me on night 1, and then there is nothing to press. */
+async function toVoteAlive(page: Page, size: number) {
+  await startSolo(page, 'werewolf', size);
+  for (let deal = 1; ; deal++) {
+    await clickThrough(page, async () => (await seen(page, 'day-discussion-console')) || (await seen(page, 'game-over-modal')));
+    const alive = !(await seen(page, 'game-over-modal')) && (await saved(page))?.players.find((p) => !p.id.startsWith('bot_'))?.isAlive;
+    if (alive) return toVote(page);
+    expect(deal, 'dead before the vote in every deal').toBeLessThan(5);
+    await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('werewolf_active_match_v1'); });
+    await page.goto('/');
+    await page.getByTestId('title-quick-play-ai-btn').click();
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+  }
+}
+
 const resume = async (page: Page) => {
   await page.reload();
   await page.getByTestId('resume-match-btn').click();
@@ -372,8 +388,7 @@ const stolenTaps = (page: Page) =>
 for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
   test(`every print and bottom button takes its own tap (${size} players, ${lang})`, async ({ page }) => {
     await page.addInitScript((l) => localStorage.setItem('werewolf_lang', l), lang);
-    await startSolo(page, 'werewolf', size);
-    await toVote(page);
+    await toVoteAlive(page, size);
     await expect(page.locator('[data-testid^="vote-count-"]').first()).toBeVisible({ timeout: 30_000 });
     await print(page).click();
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {

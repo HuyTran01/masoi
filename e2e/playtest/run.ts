@@ -508,8 +508,10 @@ const gm = () => scenario('gm', async (cs) => {
     if (ids.has('gm-victory-modal')) break;
     const usable = (id: string) => ids.has(id) && !ids.get(id)!.off;
     const night = ids.has('gm-next-step-btn') ? 'gm-next-step-btn' : ids.has('gm-resolve-night-btn') ? 'gm-resolve-night-btn' : '';
-    idle = 0;
+    const before = idle;
     if (ids.has('gm-cover')) await tap(host, 'gm-cover');
+    // Hanging the Elder or a lover is read out on its own screen before the game goes on.
+    else if (ids.has('gm-dismiss-lynch-banner-btn')) await tap(host, 'gm-dismiss-lynch-banner-btn');
     else if (night) {
       // Cupid links two: one tap still lets the host move on, and only the last step then refuses to resolve.
       const cupid = await host.page.locator('nav button[aria-current="step"][aria-label*="Cupid"]').count();
@@ -524,6 +526,7 @@ const gm = () => scenario('gm', async (cs) => {
       if (!usable('gm-execute-lynch-btn')) await pickOne();
       await tap(host, (await tid(host, 'gm-execute-lynch-btn').isEnabled()) ? 'gm-execute-lynch-btn' : 'gm-skip-lynch-btn');
     } else idle++;
+    if (idle === before) idle = 0; // only steps in a row with nothing to press count
     if (steps % 6 === 0) await host.page.screenshot({ path: path.join(host.dir, `gm-step-${String(steps).padStart(3, '0')}.png`) });
     await host.page.waitForTimeout(800);
     // The player's page must not tie another living seat to its role before the result.
