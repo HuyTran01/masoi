@@ -29,7 +29,8 @@ interface FriendsModalProps {
   authToken?: string | null;
   activeOnlineRoomCode?: string | null;
   overview: SocialOverviewResponse | null;
-  onRefreshOverview: () => Promise<void> | void;
+  /** Resolves false when the server could not be reached. */
+  onRefreshOverview: () => Promise<boolean | void> | void;
   onJoinFriendRoom: (roomCode: string) => void;
   onInviteFriendToRoom: (friendUserId: string, roomCode: string) => void;
   onClose: () => void;
@@ -115,6 +116,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         if (seq !== searchSeqRef.current) return; // a newer keyword is on its way
         if (data?.ok && Array.isArray(data.players)) {
           setSearchResults(data.players);
+          setNotice((n) => (n?.text === m.serverDown ? null : n)); // reached the server again
         }
       } catch {
         // ignore transient errors
@@ -311,27 +313,31 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             active={activeTab}
             onSelect={setActiveTab}
           />
+          <div className="flex items-center justify-end gap-2 pt-2 pb-1">
+            {/* The viewer is online too, so 0 only means "not counted yet": say nothing rather than a false zero */}
+            {totalOnlineCount > 0 && (
+              <p data-testid="friends-presence" className="mr-auto text-caption text-fg-muted">
+                {m.presence(onlineCount, friends.length, totalOnlineCount)}
+              </p>
+            )}
+            <IconButton
+              label={m.refresh}
+              onClick={async () => {
+                sound.playCardFlip();
+                if (activeTab === 'search') void runSearch(searchQuery);
+                const reached = await onRefreshOverview();
+                setNotice(reached === false ? { tone: 'err', text: m.serverDown } : null);
+              }}
+            >
+              <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+          </div>
+          {notice && (
+            <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 mb-1 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
+              {notice.text}
+            </p>
+          )}
         </div>
-
-        <div className="flex items-center justify-end gap-2">
-          {friends.length > 0 && <p className="mr-auto text-caption text-fg-muted">{m.presence(onlineCount, friends.length, totalOnlineCount)}</p>}
-          <IconButton
-            label={m.refresh}
-            onClick={() => {
-              sound.playCardFlip();
-              void onRefreshOverview();
-              if (activeTab === 'search') void runSearch(searchQuery);
-            }}
-          >
-            <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-          </IconButton>
-        </div>
-
-        {notice && (
-          <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
-            {notice.text}
-          </p>
-        )}
 
         {activeTab === 'friends' &&
           (friends.length === 0 ? (

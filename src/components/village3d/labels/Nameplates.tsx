@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { Trophy } from 'lucide-react';
 import { AGROU_EMOTES, type AgrouEmoteEvent } from '../../../game/agrouMechanics';
+import { plainName } from '../../../game/botAi';
 import { ROLES } from '../../../game/roles';
 import type { PropType } from '../../../types/game';
 import { UI_TEXT } from '../../../utils/i18n';
@@ -149,7 +150,7 @@ export function Nameplates({
                 {isMayor && <span title={t.mayorTooltip} className="group-data-[mode=pill]:hidden">👑</span>}
                 <span className="text-[#E0A526] font-mono">{idx + 1}</span>
                 <span data-name className={`min-w-0 truncate group-data-[mode=pill]:hidden ${!p.isAlive ? 'line-through group-data-[winner=true]:no-underline' : ''}`} title={p.name}>
-                  {p.name}
+                  {plainName(p.name)}
                 </span>
                 {isMe && <span className="hidden sm:inline group-data-[mode=pill]:!hidden text-[#f5c879]">{t.youSuffix}</span>}
                 {isSpeaking && <span aria-hidden className="group-data-[mode=pill]:hidden">🔊</span>}

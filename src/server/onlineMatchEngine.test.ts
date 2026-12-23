@@ -1560,6 +1560,55 @@ test('Server system and bot chat is delivered in each viewer language', () => {
   assert.ok(!('textEn' in find('u_en')));
 });
 
+test('WS relay: a living player sitting still sends nothing to the table, so only movement is heard (role leak)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-sit-'));
+  const srv = await createRealtimeAppServer({
+    port: 0,
+    host: '127.0.0.1',
+    accountsDbPath: path.join(tmpDir, 'a.json'),
+    snapshotPath: path.join(tmpDir, 's.json'),
+    enableSnapshots: false,
+    attachVite: false,
+    quiet: true,
+  });
+  try {
+    const ids = ['sa', 'sb', 'sc', 'sd'];
+    const cl = await Promise.all(ids.map(() => connectTestWs(srv.wsUrl)));
+    for (let i = 0; i < ids.length; i++) {
+      cl[i].send({ type: 'room:join', code: 'SIT', user: { id: ids[i], name: ids[i], avatar: '🙂', elo: 1500 }, villageSize: 4, createIfMissing: i === 0 });
+      await cl[i].waitFor((m) => m.type === 'room:joined' && m.userId === ids[i]);
+    }
+    assert.equal(srv.roomManager.startMatch('SIT', 'sa', { customRoles: { sa: 'werewolf', sb: 'villager', sc: 'villager', sd: 'seer' } }).ok, true);
+    const match = srv.roomManager.getMatchState('SIT')!;
+    match.phase = 'day_discussion';
+    match.phaseEndsAt = Date.now() + 60_000;
+
+    const send = async (stance: string, yaw = 0) => {
+      cl[0].send({ type: 'room:pose', code: 'SIT', pose: { x: 2, y: 0, z: 1, yaw, stance, isRoaming: stance !== 'seated', crouchBlend: 0, jumpOffset: 0, isGhost: false } });
+      await roundTrip(cl[0]);
+      await new Promise((r) => setTimeout(r, 120)); // past the pose throttle
+      await roundTrip(cl[1]);
+    };
+    const heard = () => cl[1].messages.filter((m) => m.type === 'room:pose').map((m) => (m.pose as { stance: string }).stance);
+
+    await send('seated');
+    assert.deepEqual(heard(), [], 'the first pose of a sitter');
+    await send('seated', 1.2); // turned in the chair, as the bite film does
+    assert.deepEqual(heard(), []);
+    await send('walking');
+    await send('seated');
+    await send('seated', 0.6);
+    assert.deepEqual(heard(), ['walking', 'seated'], 'sitting down again is news once');
+
+    match.phase = 'game_over';
+    await send('seated', 2);
+    assert.deepEqual(heard(), ['walking', 'seated', 'seated'], 'nothing left to hide');
+    cl.forEach((c) => c.ws.close());
+  } finally {
+    await srv.close();
+  }
+});
+
 test('WS relay: living voice blocked at night, stop-moving pose is never throttled away, ghosts hidden from the living', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'masoi-relay-'));
   const srv = await createRealtimeAppServer({

@@ -19,6 +19,8 @@ import {
   tallyVotesWithMayor,
   updateNotebookPlayerEntry,
   announcementTimelineEvent,
+  loadAgrouAvatarConfig,
+  saveAgrouAvatarConfig,
 } from './agrouMechanics';
 import { Player } from '../types/game';
 
@@ -265,4 +267,27 @@ test('a day verdict is filed under its own day even when the view is already in 
   assert.equal(announcementTimelineEvent(ann, 'en').phaseLabel, 'Day 1');
   assert.equal(announcementTimelineEvent(ann, 'vi').round, 1);
   assert.equal(announcementTimelineEvent({ ...ann, kind: 'dawn', round: 2 }, 'vi').phaseLabel, 'Đêm 2');
+});
+
+test('a wardrobe saved before Sân Đình became the default moves to it once, and only off the old default', () => {
+  const mem = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  const stored = (mapBiome: string) =>
+    mem.set('werewolf_agrou_avatar_v1', JSON.stringify({ hat: 'witch', cloakColor: 0, titleId: 'campfire_sleuth', mapBiome, _v: 2 }));
+  try {
+    stored('forest');
+    const moved = loadAgrouAvatarConfig();
+    assert.equal(moved.mapBiome, 'san_dinh');
+    // Picked again on purpose: it stays.
+    saveAgrouAvatarConfig({ ...moved, mapBiome: 'forest' });
+    assert.equal(loadAgrouAvatarConfig().mapBiome, 'forest');
+    stored('ha_long');
+    assert.equal(loadAgrouAvatarConfig().mapBiome, 'ha_long');
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });

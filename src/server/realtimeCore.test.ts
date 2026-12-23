@@ -637,7 +637,8 @@ test('room:sfu supports publish-after-listen upgrade with voice_peers broadcast 
     }>;
     const lisUpgraded = peersArr.find((p) => p.userId === 'u_lis')!;
     assert.equal(lisUpgraded.hasAudio, true);
-    assert.match(String(lisUpgraded.publishId || ''), /^pub_[a-z0-9]+_\d+$/);
+    // Nine random digits, not a counter: a gap would count the publishes of channels the listener cannot see.
+    assert.match(String(lisUpgraded.publishId || ''), /^pub_[a-z0-9]+_\d{9}$/);
 
     // u_lis pulls u_spk1 and u_spk2 where CF response omits sessionId (trackName fallback) and both sessionId+trackName (positional fallback)
     clients[0].sent.length = 0;
@@ -781,6 +782,48 @@ test('C-1 Dusk->Night zero living voice_peers leak & night voice_join blocked; C
   assert.equal(clients[1].sent.some((m) => m.type === 'room:match_state'), true, 'Packmate w2 receives match_state on wolf_bite');
   assert.equal(clients[4].sent.some((m) => m.type === 'room:match_state'), true, 'Dead Ghost g1 receives match_state');
 
+  core.closeAll();
+});
+
+test('at dawn the village channel fills from empty, in one list by seat', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, dawnVoiceHoldMs: 500 }); // far longer than the 20 ms pauses below, even on a busy machine
+  await core.ready;
+  const clients = ['w1', 'w2', 'v1', 'v2'].map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'DAWNV', user: { id: c.id, name: c.id }, villageSize: 8 }));
+    await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+  }
+  clients[0].h.onMessage(JSON.stringify({ type: 'room:fill_bots', code: 'DAWNV' }));
+  await new Promise((r) => setTimeout(r, 20));
+  const customRoles = Object.fromEntries(
+    core.roomManager.getRoom('DAWNV')!.participants.map((p) => [p.id, p.id.startsWith('w') ? 'werewolf' : 'villager'])
+  ) as Record<string, 'werewolf' | 'villager'>;
+  assert.equal(core.roomManager.startMatch('DAWNV', 'w1', { customRoles }).ok, true);
+  for (const c of clients) c.h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
+  await new Promise((r) => setTimeout(r, 20));
+  for (const c of clients) c.sent.length = 0;
+
+  const match = core.roomManager.getMatchState('DAWNV')!;
+  for (let i = 0; i < 40 && match.phase === 'night'; i++) {
+    match.phaseEndsAt = Date.now() - 1;
+    await core.tick(Date.now());
+  }
+  assert.equal(match.phase, 'day_discussion');
+  assert.equal(
+    clients.some((c) => c.sent.some((m) => m.type === 'room:voice_peers')),
+    false,
+    'dawn itself puts nobody in the village channel'
+  );
+  // A villager asks first, a wolf a moment later (both wolves come back the way everybody does: by asking).
+  for (const i of [2, 0]) clients[i].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(clients[2].sent.some((m) => m.type === 'room:voice_peers'), false, 'the order of arrival is on show');
+  await new Promise((r) => setTimeout(r, 600));
+  const lists = clients[2].sent.filter((m) => m.type === 'room:voice_peers') as unknown as Array<{ peers: Array<{ userId: string }> }>;
+  assert.deepEqual(lists.map((m) => m.peers.map((p) => p.userId)), [['w1', 'v1']], 'one list, by seat');
   core.closeAll();
 });
 
