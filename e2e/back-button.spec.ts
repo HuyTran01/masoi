@@ -343,3 +343,71 @@ test('result screen: Back closes the story scroll, then stays on the result', as
   await back(page);
   await expect(page.getByTestId('game-over-modal')).toBeVisible();
 });
+
+test('a rematch closes the notebook over the new role card and keeps the unsent chat line', async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  const guestCtx = await browser.newContext({ ...devices['Pixel 5'], viewport: { width: 390, height: 844 } });
+  try {
+    const guest = await guestCtx.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem('werewolf_pref_village_size', '4'); // over within two days
+      localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 15, botStepSec: 3, dayDiscussSec: 25, dayVoteSec: 15 }));
+    });
+    await open(page);
+    await tap(page, 'title-play-online-btn');
+    const code = (await page.getByTestId('lobby-room-code').innerText()).trim();
+    await open(guest);
+    await tap(guest, 'title-play-online-btn');
+    await tap(guest, 'lobby-subtab-join');
+    await guest.getByTestId('lobby-join-code-input').fill(code);
+    await tap(guest, 'lobby-join-submit-btn');
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await tap(page, 'lobby-fill-bots-btn');
+    await tap(page, 'lobby-start-online-btn');
+    for (const p of [page, guest]) {
+      await p.getByTestId('role-card').click({ timeout: 20_000 });
+      await tap(p, 'role-card-enter-match-btn');
+    }
+    await expect
+      .poll(async () => {
+        for (const p of [page, guest]) {
+          for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'day-ready-vote-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn', 'role-console-confirm-btn']) {
+            const b = p.getByTestId(id).first();
+            if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+          }
+        }
+        return (await page.getByTestId('game-over-modal').isVisible()) && (await guest.getByTestId('game-over-modal').isVisible());
+      }, { timeout: 240_000, intervals: [700] })
+      .toBe(true);
+    await tap(guest, 'gameover-open-chat-btn');
+    await guest.getByTestId('chat-message-input').fill('đang gõ dở');
+    await back(guest);
+    await tap(guest, 'gameover-open-notebook-btn');
+    await expect(guest.getByTestId('agrou-notebook-drawer')).toBeVisible();
+
+    await tap(page, 'gameover-online-rematch-btn');
+    await expect(guest.getByTestId('role-card')).toBeVisible({ timeout: 20_000 });
+    await expect(guest.getByTestId('agrou-notebook-drawer')).toHaveCount(0);
+    await tap(guest, 'role-card');
+    await tap(guest, 'role-card-enter-match-btn');
+    // The village box is locked at night: read the unsent line in the morning (a guest bitten in the night has none).
+    await expect
+      .poll(async () => {
+        for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn']) {
+          const b = guest.getByTestId(id).first();
+          if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+        }
+        return guest.getByTestId('day-discussion-console').isVisible();
+      }, { timeout: 120_000, intervals: [700] })
+      .toBe(true);
+    await guest.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }).click();
+    const box = guest.getByTestId('chat-message-input');
+    if (await box.isVisible()) {
+      await expect(box).toHaveValue('đang gõ dở');
+      test.info().annotations.push({ type: 'draft', description: 'checked' });
+      console.log('draft checked in the browser');
+    } else console.log('draft not checked: the guest is dead');
+  } finally {
+    await guestCtx.close();
+  }
+});
