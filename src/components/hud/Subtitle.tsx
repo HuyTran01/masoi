@@ -1,0 +1,49 @@
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { sound } from '../../utils/sound';
+
+const CAPTION = 'rounded-cut bg-ink/90 px-3 py-1.5 text-center text-[0.875rem] leading-snug text-ivory pointer-events-none animate-toast-in';
+
+/** The narrator's line as one caption, only while the player has sound off (sound.onMutedLine). */
+export function Subtitle() {
+  const [line, setLine] = useState<{ text: string; at: number } | null>(null);
+  const [place, setPlace] = useState<{ slot: Element | null; bottom: number }>({ slot: null, bottom: 16 });
+  useEffect(() => sound.onMutedLine((text) => setLine({ text, at: Date.now() })), []);
+  // Measured after the commit, and again while the line shows: a board may open late (held behind a death shot).
+  useLayoutEffect(() => {
+    if (!line) return;
+    let seated = false;
+    const measure = () => {
+      // an open announcement board makes room for it above its button; otherwise it sits above the bottom buttons
+      const board = document.querySelector('[data-subtitle-slot]');
+      const slot = board && getComputedStyle(board).visibility === 'visible' ? board : null;
+      seated ||= Boolean(slot);
+      // the player moved on from that board, or the match is over: the line is stale and would cover buttons
+      if ((seated && !board) || document.querySelector('[data-testid="game-over-modal"]')) return setLine(null);
+      const tops = [...document.querySelectorAll('[data-tour-id="bottom-dock"], [data-testid^="blindfold-"], [data-testid="toggle-notebook-btn"]')]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.height > 0)
+        .map((r) => r.top);
+      const bottom = slot ? 0 : Math.min(tops.length ? window.innerHeight - Math.min(...tops) + 8 : 16, window.innerHeight * 0.45);
+      setPlace((was) => (was.slot === slot && was.bottom === bottom ? was : { slot, bottom }));
+    };
+    measure();
+    const id = window.setInterval(measure, 200);
+    return () => window.clearInterval(id);
+  }, [line]);
+  useEffect(() => {
+    if (!line) return;
+    // reading time, same range as the spoken line
+    const id = window.setTimeout(() => setLine(null), Math.max(3500, Math.min(12000, line.text.length * 70)));
+    return () => window.clearTimeout(id);
+  }, [line]);
+  if (!line) return null;
+  const caption = (className: string, style?: { bottom: number }) => (
+    <p key={line.at} role="status" data-testid="narrator-subtitle" className={`${CAPTION} ${className}`} style={style}>
+      {line.text}
+    </p>
+  );
+  return place.slot?.isConnected
+    ? createPortal(caption('order-first w-full mb-1.5'), place.slot)
+    : caption('fixed inset-x-3 z-[70] mx-auto w-fit max-w-[min(40rem,calc(100vw-1.5rem))]', { bottom: place.bottom });
+}

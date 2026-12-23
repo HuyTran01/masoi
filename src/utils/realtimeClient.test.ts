@@ -121,6 +121,26 @@ test('a dropped room socket is reported while the shared one stays up, and click
   stop();
 });
 
+test('clicks queued for a phase that passed while offline are dropped; chat and clicks of this phase still go', () => {
+  realtimeClient.createOrJoinRoom({ code: 'PHAS', user });
+  const first = roomSockets('PHAS')[0];
+  first.open();
+  const state = (phase: string) => ({ data: JSON.stringify({ type: 'room:match_state', code: 'PHAS', serverNow: 1, view: { matchId: 1, round: 1, phase, nightStepIndex: 0, votes: [] } }) });
+  const rejoinDuring = (phase: string) => {
+    roomSockets('PHAS').at(-1)!.drop();
+    realtimeClient.sendDayReady('PHAS', true);
+    realtimeClient.sendChat('PHAS', { id: 'c' + phase, senderId: 'u1', senderName: 'u1', text: 'hi', timestamp: 1, isSystem: false });
+    const next = roomSockets('PHAS').at(-1)!;
+    next.open();
+    next.onmessage!(state(phase));
+    return next.sent.map((m) => m.type).filter((t) => t !== 'room:join' && t !== 'ping');
+  };
+  first.onmessage!(state('day_discussion'));
+  assert.deepEqual(rejoinDuring('day_discussion'), ['room:chat', 'room:day_ready']);
+  assert.deepEqual(rejoinDuring('day_voting'), ['room:chat']);
+  realtimeClient.leaveRoom('PHAS', 'u1');
+});
+
 test('a room socket that goes silent without closing is replaced, and a hung reconnect is retried', () => {
   const realNow = Date.now;
   let skew = 0;

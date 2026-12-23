@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
-import type { Dispatch, SetStateAction, RefObject } from 'react';
+import React from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { LobbyParticipant } from './RoomLobbyModal';
-import { UserProfileData } from './SocialLoginModal';
 import { CameraViewPreset, getNextCameraPreset } from '../game/fpvCamera';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
-import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '../server/realtimeRooms';
+import { RealtimeChatMessage, RealtimeTimerConfig } from '../server/realtimeRooms';
 import { DrawerTool, GameMode, Language, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
-import { realtimeClient } from '../utils/realtimeClient';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
 import { MENU_TEXT } from '../utils/i18nMenu';
@@ -18,7 +16,6 @@ import { Sheet } from './ui/Sheet';
 export interface PauseModalProps {
   cameraPreset: CameraViewPreset;
   commitPauseTimerField: (field: 'nightActionSec' | 'dayDiscussSec' | 'dayVoteSec', min: number, max: number) => void;
-  currentUser: UserProfileData;
   freeLook360: boolean;
   gameMode: GameMode;
   handleChangeLanguage: (nextLang: Language) => void;
@@ -29,19 +26,14 @@ export interface PauseModalProps {
   isBgmMuted: boolean;
   isSfxMuted: boolean;
   lang: Language;
+  leaveMatch: () => void;
   pauseTimerDraft: { nightActionSec: string; dayDiscussSec: string; dayVoteSec: string; };
-  remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
-  resetMatchUiState: () => void;
   /** Leaving drops the Solo snapshot, so a reload does not offer the abandoned match again. */
   clearSavedMatch: () => void;
-  roomId: string;
   setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
-  setActiveOnlineRoomCode: (code: string | null) => void;
   setCameraPreset: Dispatch<SetStateAction<CameraViewPreset>>;
   setIsBgmMuted: Dispatch<SetStateAction<boolean>>;
   setIsSfxMuted: Dispatch<SetStateAction<boolean>>;
-  setLobbyResetKey: Dispatch<SetStateAction<number>>;
-  setOnlineMatchView: Dispatch<SetStateAction<OnlinePlayerMatchView | null>>;
   setPauseTimerDraft: Dispatch<SetStateAction<{ nightActionSec: string; dayDiscussSec: string; dayVoteSec: string; }>>;
   setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
   setShowOnboardingTour: Dispatch<SetStateAction<boolean>>;
@@ -54,7 +46,6 @@ export interface PauseModalProps {
 export function PauseModal({
   cameraPreset,
   commitPauseTimerField,
-  currentUser,
   freeLook360,
   gameMode,
   handleChangeLanguage,
@@ -65,18 +56,13 @@ export function PauseModal({
   isBgmMuted,
   isSfxMuted,
   lang,
+  leaveMatch,
   pauseTimerDraft,
-  remotePlayerPosesRef,
-  resetMatchUiState,
   clearSavedMatch,
-  roomId,
   setActiveDrawer,
-  setActiveOnlineRoomCode,
   setCameraPreset,
   setIsBgmMuted,
   setIsSfxMuted,
-  setLobbyResetKey,
-  setOnlineMatchView,
   setPauseTimerDraft,
   setShellState,
   setShowOnboardingTour,
@@ -92,16 +78,8 @@ export function PauseModal({
     resume();
   };
   const leave = () => {
-    if (gameMode === 'online' && roomId) {
-      realtimeClient.leaveRoom(roomId, currentUser.id);
-      setActiveOnlineRoomCode(null);
-      remotePlayerPosesRef.current = {};
-      setOnlineMatchView(null);
-    }
     if (gameMode === 'ai_practice') clearSavedMatch();
-    resetMatchUiState();
-    setLobbyResetKey((k) => k + 1);
-    setShellState('title');
+    leaveMatch();
   };
   const is360Active = freeLook360 || (cameraPreset !== 'first_person' && cameraPreset !== 'third_person');
   const LABEL = 'block text-body font-bold mb-1';

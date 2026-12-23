@@ -145,6 +145,10 @@ const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
 const WS_INITIAL_RETRY_MS = 1500;
 const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;
 
+/** Commands that only mean something in the phase they were clicked in (chat does not: it is always sent). */
+const PHASE_CLICKS = new Set(['room:vote', 'room:day_ready', 'room:night_action']);
+const phaseOf = (v: OnlinePlayerMatchView) => `${v.matchId}:${v.round}:${v.phase}:${v.nightStepIndex}`;
+
 export function normalizeClientCode(raw: string): string {
   return String(raw || '')
     .toUpperCase()
@@ -210,6 +214,8 @@ class WerewolfRealtimeClient {
   private roomDownListeners = new Set<(down: boolean) => void>();
   /** HTTP transport: the last room request failed (network or 5xx). */
   private httpRoomDown = false;
+  /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
+  private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Last server truth, re-emitted when a game action does not get through. */
   private lastView: { event: Extract<ServerWsEvent, { type: 'room:match_state' }>; at: number } | null = null;
   private lastVotes: ServerWsEvent | null = null;
@@ -231,6 +237,10 @@ class WerewolfRealtimeClient {
   private hasConnectedOnce = false;
 
   private activeRoomJoin: RoomJoinParams | null = null;
+  /** Code whose room:state has shown us seated for `activeRoomJoin`. */
+  private seatedCode: string | null = null;
+  /** The seat we held while trying another code; taken back if that join comes to nothing. */
+  private previousSeat: RoomJoinParams | null = null;
   /** Join params of a room another tab of the same user took over; only takeOverRoom() (user click) reuses them. */
   private supersededJoin: RoomJoinParams | null = null;
   private activeGmSub: ActiveGmSub | null = null;
@@ -279,6 +289,16 @@ class WerewolfRealtimeClient {
       this.lastVotes = null;
     } else if (event.type === 'room:votes') {
       this.lastVotes = event;
+    } else if (event.type === 'room:state') {
+      const me = this.activeRoomJoin?.user.id;
+      if (this.isCurrentRoom(event.room.code) && event.room.participants?.some((p) => p.id === me)) {
+        this.seatedCode = normalizeClientCode(event.room.code);
+        if (this.previousSeat) this.releaseSeat(this.previousSeat);
+        this.previousSeat = null;
+      }
+    } else if (event.type === 'error' && event.code === 'JOIN_REJECTED' && this.activeRoomJoin) {
+      // Refused means no seat: nothing may send this join again (reconnect, wardrobe save, HTTP fallback).
+      this.dropJoin(this.activeRoomJoin.code);
     }
     this.listeners.forEach((fn) => {
       try {
@@ -825,6 +845,7 @@ class WerewolfRealtimeClient {
       console.error('[realtimeClient] message handler error', err);
     }
     this.emit(data);
+    if (data.type === 'room:match_state') this.releaseHeldClicks(data.code, data.view);
   }
 
   private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
@@ -1220,12 +1241,12 @@ class WerewolfRealtimeClient {
   // HTTP DUAL-TRANSPORT ENGINE (Netlify Serverless / Non-WS Environments)
   // =========================================================================
 
-  private getPlayerSecret(code: string, userId: string): string | null {
+  getPlayerSecret(code: string, userId: string): string | null {
     const k = `${normalizeClientCode(code)}:${userId}`;
     return this.playerSecrets.get(k) ?? loadCachedPlayerSecret(code, userId);
   }
 
-  private setPlayerSecret(code: string, userId: string, secret: string): void {
+  setPlayerSecret(code: string, userId: string, secret: string): void {
     const k = `${normalizeClientCode(code)}:${userId}`;
     this.playerSecrets.set(k, secret);
     saveCachedPlayerSecret(code, userId, secret);
@@ -1337,6 +1358,7 @@ class WerewolfRealtimeClient {
         view: data.matchView,
         serverNow,
       });
+      this.releaseHeldClicks(room.code, data.matchView);
     }
 
     // Emit unseen chat messages & props for listeners subscribing to granular events
@@ -1747,6 +1769,15 @@ class WerewolfRealtimeClient {
     }
   }
 
+  /** A view fresh from the server: send the held clicks still belonging to its phase, drop the rest. */
+  private releaseHeldClicks(code: string, view: OnlinePlayerMatchView) {
+    const held = this.heldClicks;
+    this.heldClicks = [];
+    for (const click of held) {
+      if (click.code === normalizeClientCode(code) && click.phase === phaseOf(view)) this.send(click.payload);
+    }
+  }
+
   private send(payload: Record<string, unknown>) {
     this.connect();
     if (this.transportMode === 'http') {
@@ -1764,8 +1795,12 @@ class WerewolfRealtimeClient {
       } else if (!this.roomWs && this.activeRoomJoin && normalizeClientCode(this.activeRoomJoin.code) === targetCode) {
         this.ensureRoomSocket(targetCode, true);
       }
+      const seen = this.lastView?.event;
       if (this.roomWs && this.roomWsCode === targetCode && this.roomWs.readyState === WebSocket.OPEN) {
         this.roomWs.send(JSON.stringify(payload));
+      } else if (PHASE_CLICKS.has(type) && seen && normalizeClientCode(seen.code) === targetCode) {
+        if (this.heldClicks.length > 30) this.heldClicks.shift();
+        this.heldClicks.push({ code: targetCode, phase: phaseOf(seen.view), payload });
       } else {
         if (this.roomPendingQueue.length > 30) this.roomPendingQueue.shift();
         this.roomPendingQueue.push(payload);
@@ -1798,10 +1833,49 @@ class WerewolfRealtimeClient {
     this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
   }
 
+  /** Forget `activeRoomJoin` for `rawCode` and go back to the seat held before it, if any. */
+  private dropJoin(rawCode: string) {
+    if (!this.isCurrentRoom(rawCode)) return;
+    const back = this.previousSeat;
+    this.activeRoomJoin = null;
+    this.previousSeat = null;
+    this.seatedCode = null;
+    this.activeVoiceChannel = null;
+    this.stopRoomHttpPolling();
+    this.closeRoomSocket(); // also empties the queue a not-yet-sent join sits in
+    if (back) this.createOrJoinRoom({ ...back, createIfMissing: false, isReconnect: true });
+  }
+
+  /** Give back a lobby chair in a room whose socket is already closed, or its host could deal us into a match. */
+  private releaseSeat(join: RoomJoinParams) {
+    const code = normalizeClientCode(join.code);
+    const secret = this.getPlayerSecret(code, join.user.id);
+    if (!secret) return;
+    void fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-room-player-secret': secret },
+      // The server keeps the chair if a match is running there: we may not have heard it start.
+      body: JSON.stringify({ userId: join.user.id, action: 'leave', lobbyOnly: true }),
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    }).catch(() => {}); // ponytail: one try; a lost one leaves the chair to the server's disconnect pruning
+  }
+
+  /**
+   * The screen gave up on a join nobody answered. No leave is sent: a seat this user already had (a running
+   * match) stays the server's to keep, and one the join just took is pruned like any dropped connection.
+   */
+  withdrawJoin(code: string) {
+    if (this.seatedCode !== normalizeClientCode(code)) this.dropJoin(code);
+  }
+
   createOrJoinRoom(params: RoomJoinParams) {
-    // Signed in while holding a guest seat in this room: ask for that seat instead of a second one.
     const held = this.activeRoomJoin;
-    if (held && held.code === params.code && held.user.id.startsWith('usr_') && params.user.id.startsWith('acc_')) {
+    const code = normalizeClientCode(params.code);
+    if (!held || normalizeClientCode(held.code) !== code) {
+      if (held && this.seatedCode === normalizeClientCode(held.code)) this.previousSeat = held;
+      this.seatedCode = null;
+    } else if (held.user.id.startsWith('usr_') && params.user.id.startsWith('acc_')) {
+      // Signed in while holding a guest seat in this room: ask for that seat instead of a second one.
       const guestSeatSecret = this.getPlayerSecret(held.code, held.user.id);
       if (guestSeatSecret) params = { ...params, guestSeatId: held.user.id, guestSeatSecret };
     }
@@ -1834,6 +1908,9 @@ class WerewolfRealtimeClient {
   }
 
   leaveRoom(code: string, userId: string) {
+    if (this.previousSeat && normalizeClientCode(this.previousSeat.code) === normalizeClientCode(code)) {
+      this.previousSeat = null;
+    }
     if (
       this.activeRoomJoin &&
       normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(code)

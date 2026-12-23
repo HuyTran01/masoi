@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { IdCard, Pause, Users, WifiOff } from 'lucide-react';
 import { MoonDial } from './ui/MoonDial';
 import { IconButton } from './ui/Button';
@@ -50,6 +50,13 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   onOpenRoleCard,
   onPause,
 }) => {
+  // The role card unmounts this HUD, so there is no old button to give focus back to: focus the new one.
+  const cardFromKeys = useRef(false);
+  useEffect(() => {
+    if (only || !cardFromKeys.current) return;
+    cardFromKeys.current = false;
+    document.querySelector<HTMLElement>('[data-testid="hud-my-role-btn"]')?.focus();
+  }, [only]);
   const t = UI_TEXT[lang];
   const h = HUD[lang];
   const { w, h: height, kind } = useHud();
@@ -67,7 +74,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         label={myCard}
         data-testid="hud-my-role-btn"
         onClick={(e) => {
-          e.currentTarget.blur();
+          if (e.detail) e.currentTarget.blur(); // pointer only: from the keyboard, closing gives focus back
+          else cardFromKeys.current = true;
           onOpenRoleCard();
         }}
         className={wide ? '!h-12 !px-3 gap-2 !text-body' : square}
@@ -90,7 +98,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
           label={`${t.rolesInPlay} · ${h.aliveOf(aliveTotal, totalPlayers)}`}
           data-testid="hud-role-list-btn"
           onClick={(e) => {
-            e.currentTarget.blur();
+            if (e.detail) e.currentTarget.blur();
             onOpenRoleList();
           }}
           className={wide ? '!h-12 !px-3 gap-2 !text-body' : square}
