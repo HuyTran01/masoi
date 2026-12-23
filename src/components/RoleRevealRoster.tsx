@@ -46,7 +46,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
   const hasWinner = Boolean(winner && winner !== 'draw');
   const vi = lang === 'vi';
   return (
-    <div data-testid="role-reveal-roster" className="text-left space-y-2.5">
+    <div data-testid="role-reveal-roster" className="text-left space-y-3.5">
       <div className="flex items-center justify-between gap-2 text-caption font-bold text-fg-muted">
         <span>{UI_TEXT[lang].roleRevealRosterTitle}</span>
         {headerAction}
