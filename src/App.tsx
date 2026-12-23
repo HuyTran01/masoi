@@ -2059,7 +2059,8 @@ export default function App() {
 
   const handleToggleMicSafe = useCallback(() => {
     onlineVoice.unlockAudio();
-    if (onlineVoice.isMicConnecting) {
+    // Turning the mic off always works; only a second turn-on waits for the connection.
+    if (onlineVoice.isMicConnecting && !isMicOn) {
       return;
     }
     if (isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {

@@ -115,9 +115,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const isQuickSpeechDisabled = isNightMuted || (Boolean(onlineRoomCode) && phase === 'night' && isUserAlive);
   const isVoiceHttpUnavailable = Boolean(onlineRoomCode) && transportMode === 'http';
   const isConnecting = !isNightMuted && Boolean(isMicConnecting);
-  const isMicOn = !isNightMuted && !isConnecting && (controlledMicOn !== undefined ? controlledMicOn : internalMicOn);
+  const wantsMic = controlledMicOn !== undefined ? controlledMicOn : internalMicOn;
+  const isMicOn = !isNightMuted && !isConnecting && wantsMic;
+  // While connecting, a tap may still turn the mic off.
+  const tapBlocked = isNightMuted || (isConnecting && !wantsMic);
   const handleToggleMic = () => {
-    if (isNightMuted || isConnecting) return;
+    if (tapBlocked) return;
     if (onToggleMic) onToggleMic();
     else setInternalMicOn((m) => !m);
   };
@@ -162,7 +165,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           disabled={isNightMuted}
           aria-busy={isConnecting || undefined}
           onClick={() => {
-            if (isConnecting) return;
+            if (tapBlocked) return;
             sound.playCardFlip();
             handleToggleMic();
           }}

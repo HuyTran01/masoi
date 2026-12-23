@@ -119,3 +119,24 @@ describe('Solo speaking light', () => {
     assert.deepEqual(soloSpeakers(log, seats, me('villager'), 'day_voting', true, 10_000), ['Vil', 'me']);
   });
 });
+
+describe('mic while voice is connecting', () => {
+  const compact = (isMicOn: boolean) =>
+    renderToStaticMarkup(
+      <ChatPanel
+        activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab="main"
+        gameMode="online" handleSendMessage={() => {}} onRetryMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
+        isMicOn={isMicOn} lang="vi" me={player('v', 'villager')} messages={[]}
+        onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0, isMicConnecting: true } as never}
+        phase="game_over" players={[player('v', 'villager')]} roomId="R" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
+      />,
+    ).match(/<button[^>]*data-testid="chat-compact-mic-btn"[^>]*>|<button[^>]*chat-compact-mic-btn[^>]*>/)![0];
+
+  it('can still be turned off, without looking live; turning it on again waits', () => {
+    const on = compact(true);
+    assert.doesNotMatch(on, /disabled=""/);
+    assert.match(on, /aria-busy="true"/);
+    assert.match(on, /aria-pressed="false"/);
+    assert.match(compact(false), /disabled=""/);
+  });
+});
