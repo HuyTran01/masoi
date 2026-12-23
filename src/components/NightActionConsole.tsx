@@ -1,6 +1,6 @@
 import { useSecondsLeft, type Countdown } from './ui/countdown';
 import React from 'react';
-import { Lock } from 'lucide-react';
+import { EyeOff, Lock } from 'lucide-react';
 import { PotionGourd } from './hud/PotionGourd';
 import { GhostNightSpectatorView, Language, Player } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
@@ -9,7 +9,7 @@ import { UI_TEXT } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { PlayerPortrait } from './PlayerPortrait';
 import { FactionSeal } from './art/FactionSeal';
-import { Button } from './ui/Button';
+import { Button, IconButton } from './ui/Button';
 import { useHud } from './hud/HudFrame';
 import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
@@ -38,6 +38,8 @@ interface NightActionConsoleProps {
   wakingActors?: Player[];
   wolfPupFrenzy?: boolean;
   onSkipStepFast?: () => void;
+  /** Only on the viewer's own turn: hide the screen from whoever sits beside. */
+  onShutEyes?: () => void;
   onSelectWitchHealTarget: (victimId: string | null) => void;
   onConfirmSeerInspect?: () => void;
   onHunterNoMark?: () => void;
@@ -127,6 +129,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   wolfPupFrenzy = false,
   onSkipStepFast,
   onSelectWitchHealTarget,
+  onShutEyes,
   onConfirmSeerInspect,
   onHunterNoMark,
   onConfirmNightAction,
@@ -266,7 +269,15 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
 
   return (
     <>
-      <HudBoard phaseName={phaseName} data-testid={confirmed || timerSeconds === 0 ? 'role-console-timeout-cue' : undefined}>
+      <HudBoard
+        phaseName={phaseName}
+        data-testid={confirmed || timerSeconds === 0 ? 'role-console-timeout-cue' : undefined}
+        corner={onShutEyes && (
+          <IconButton label={h.shutEyes} data-testid="night-shut-eyes-btn" onClick={onShutEyes} className="!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0 shrink-0">
+            <EyeOff className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        )}
+      >
         {offline ? h.offlineBoard : board}
       </HudBoard>
 

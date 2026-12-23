@@ -13,13 +13,15 @@ interface HudBoardProps {
   clickLabel?: string;
   clickTestId?: string;
   'data-testid'?: string;
+  /** A small icon button inside the board, right of the line. */
+  corner?: ReactNode;
 }
 
 /**
  * The wooden board under the moon dial: the ONE line that says what to do now.
  * Exactly one component renders it for any game state.
  */
-export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId, 'data-testid': testId }: HudBoardProps) {
+export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId, 'data-testid': testId, corner }: HudBoardProps) {
   const { kind } = useHud();
   const pos =
     kind === 'S'
@@ -50,6 +52,11 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
             {/* says "hear it again" without looking like a web link */}
             <Megaphone className="w-5 h-5 shrink-0 text-accent" aria-hidden />
           </button>
+        ) : corner ? (
+          <div className={`${cls} flex items-center gap-2 !pr-1`}>
+            <span className="min-w-0">{body}</span>
+            {corner}
+          </div>
         ) : (
           <div className={cls}>{body}</div>
         )}
