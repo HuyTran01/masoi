@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACCOUNT_ROOM_MAX, ACCOUNT_ROOM_TTL_MS, noteAccountRoom, type AccountRooms } from './accountRooms.ts';
+import { ACCOUNT_ROOM_MAX, ACCOUNT_ROOM_TTL_MS, dropOnce, noteAccountRoom, type AccountRooms } from './accountRooms.ts';
 
 /** The hub's side: store what is returned, and forget a row once its room has answered. */
 function hub() {
@@ -50,4 +50,31 @@ test('joining again costs no write, never evicts the room being entered, and sav
   h.wait(ACCOUNT_ROOM_TTL_MS);
   assert.deepEqual(h.join('LATER'), { rows: h.rows(), evict: [] });
   assert.deepEqual(Object.keys(h.rows()), ['LATER']);
+});
+
+test('200 made-up codes at once ask each pushed-off room once, and the list still comes back to size', async () => {
+  let rows: AccountRooms = {};
+  const inFlight = new Set<string>();
+  const drops: Promise<void>[] = [];
+  let asked = 0;
+  let answer!: () => void;
+  const answered = new Promise<void>((r) => (answer = r)); // every room is still answering while the codes pour in
+  let now = 1_800_000_000_000;
+  for (let i = 0; i < 200; i++) {
+    const r = noteAccountRoom(rows, `JUNK${i}`, (now += 1));
+    if (r.rows) rows = r.rows;
+    for (const code of r.evict) {
+      const drop = dropOnce(inFlight, `acc_x/${code}`, async () => {
+        asked += 1;
+        await answered;
+        delete rows[code];
+      });
+      if (drop) drops.push(drop);
+    }
+  }
+  answer();
+  await Promise.all(drops);
+  assert.equal(asked, 200 - ACCOUNT_ROOM_MAX);
+  assert.equal(Object.keys(rows).length, ACCOUNT_ROOM_MAX);
+  assert.equal(inFlight.size, 0, 'a room that did not answer can be asked again');
 });

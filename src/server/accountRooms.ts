@@ -27,3 +27,13 @@ export function noteAccountRoom(rows: AccountRooms, code: string, now: number): 
     evict: others.slice(ACCOUNT_ROOM_MAX - 1).map(([c]) => c),
   };
 }
+
+/**
+ * Starts `drop` unless one for the same row is still on its way. Every join while rows wait to be dropped names them
+ * again, so a burst of made-up codes would otherwise ask each room once per join: a day's quota in minutes.
+ */
+export function dropOnce(inFlight: Set<string>, key: string, drop: () => Promise<void>): Promise<void> | null {
+  if (inFlight.has(key)) return null;
+  inFlight.add(key);
+  return drop().finally(() => inFlight.delete(key));
+}

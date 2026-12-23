@@ -5,7 +5,7 @@ import {
   tokenOutlived,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
-import { noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
+import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog } from '../src/server/aiService.ts';
 import {
@@ -439,6 +439,8 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
 
 export class GameHub extends RealtimeDurableObject {
   private doStore!: DoStateStore;
+  /** `userId/roomCode` of the room drops still on their way. */
+  private dropping = new Set<string>();
   private directory: DoHubDirectoryStore | null = null;
   private sqliteAccounts: DoSqliteAccountsStore | null = null;
   private sqliteSocial: DoSqliteSocialStore | null = null;
@@ -496,7 +498,10 @@ export class GameHub extends RealtimeDurableObject {
       const { rows, evict } = noteAccountRoom((await this.ctx.storage.get<AccountRooms>(key)) ?? {}, roomCode, Date.now());
       if (rows) await this.ctx.storage.put(key, rows);
       // Not awaited: the room asking holds its lock, and the one being told may be asking the hub too.
-      for (const code of evict) this.ctx.waitUntil(this.dropAccountRoom(userId, code, rows![code]));
+      for (const code of evict) {
+        const drop = dropOnce(this.dropping, `${userId}/${code}`, () => this.dropAccountRoom(userId, code, rows![code]));
+        if (drop) this.ctx.waitUntil(drop);
+      }
     }
     const account = await findAccountById(this.doStore, userId);
     return Boolean(account) && !tokenOutlived(account!, issuedAt);
