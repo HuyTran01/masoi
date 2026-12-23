@@ -13,12 +13,10 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { tagMe } from '../utils/tagMe';
-import { BookOpen, MessageSquare, Play, ScrollText } from 'lucide-react';
+import { BookOpen, MessageSquare, Play } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
-
-// Loaded only when asked for: the pictures and the picture maker stay out of the first load.
-const MatchScroll = React.lazy(() => import('./story/MatchScroll'));
+import { StoryButton } from './story/StoryButton';
 
 const TEXT = {
   vi: {
@@ -27,7 +25,6 @@ const TEXT = {
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
-    story: 'Xem truyện ván này',
     chat: 'Chat',
     notes: 'Sổ tay',
   },
@@ -37,7 +34,6 @@ const TEXT = {
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
-    story: 'See the tale',
     chat: 'Chat',
     notes: 'Notes',
   },
@@ -91,13 +87,6 @@ export function GameOverModal({
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
-  const [storyOpen, setStoryOpen] = React.useState(false);
-  const storyBtnRef = React.useRef<HTMLButtonElement | null>(null);
-  const hasStory = Boolean(story?.ch.length);
-  const closeStory = () => {
-    setStoryOpen(false);
-    requestAnimationFrame(() => storyBtnRef.current?.focus());
-  };
   // Only deaths: a quiet night or a seer check never decides a match.
   const keyMoments = moments.filter((m) => m.tone === 'death').slice(-3).reverse();
   const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
@@ -116,7 +105,6 @@ export function GameOverModal({
   const waitingHost = gameMode === 'online' && !me.isHost;
 
   return (
-    <>
     <div
       ref={dialogRef}
       role="dialog"
@@ -160,31 +148,8 @@ export function GameOverModal({
           </div>
 
           <div className="shrink-0 min-w-0 order-3">
-            <RoleRevealRoster
-              players={players}
-              turnedCursedIds={turnedCursedIds}
-              meId={me.id}
-              lang={lang}
-              winner={gameResult.winner}
-              scroll={false}
-              headerAction={
-                hasStory && (
-                  // Right under the key moments, in the free middle of the roster's title line: the sheet grows no taller.
-                  // 32px plaque, 44px touch area (::after).
-                  <Button
-                    data-testid="gameover-story-btn"
-                    onClick={(e) => {
-                      storyBtnRef.current = e.currentTarget;
-                      setStoryOpen(true);
-                    }}
-                    className="!h-8 !min-h-8 -my-2 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
-                  >
-                    <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
-                    {tx.story}
-                  </Button>
-                )
-              }
-            />
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
+              headerAction={<StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />} />
           </div>
 
           {keyMoments.length > 0 && (
@@ -247,11 +212,5 @@ export function GameOverModal({
         </div>
       </div>
     </div>
-    {storyOpen && story && (
-      <React.Suspense fallback={null}>
-        <MatchScroll story={story} players={players} winner={gameResult.winner} lang={lang} onClose={closeStory} />
-      </React.Suspense>
-    )}
-    </>
   );
 }

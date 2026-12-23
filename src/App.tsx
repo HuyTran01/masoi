@@ -24,6 +24,7 @@ import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
+import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Landing/lobby/GM screens must not download Three.js (~640 kB) before a match scene is needed.
 const WerewolfVillage3D = React.lazy(() =>
@@ -290,27 +291,6 @@ function readActiveOnlineRoomCode(): string | null {
   }
 }
 
-// The Solo result screen (and its story scroll) survives a reload, until the player leaves it.
-const FINISHED_SOLO_KEY = 'werewolf_finished_solo';
-interface FinishedSolo {
-  players: Player[];
-  gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number };
-  story: MatchStory | null;
-  cursed?: Record<string, number>;
-  timeline: AgrouNotebookState['timeline'];
-}
-function readFinishedSolo(): FinishedSolo | null {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('gm') || params.get('gmroom') || params.get('room') || params.get('autostart')) return null;
-    if (readActiveGmHost() || readActiveOnlineRoomCode()) return null;
-    const v = JSON.parse(sessionStorage.getItem(FINISHED_SOLO_KEY) || 'null') as FinishedSolo | null;
-    return v?.gameResult && Array.isArray(v.players) && v.players.every((p) => p?.roleId in ROLES) ? v : null;
-  } catch {
-    return null;
-  }
-}
-
 function clearSavedAIMatchSnapshot(): void {
   try {
     sessionStorage.removeItem(ACTIVE_MATCH_SNAPSHOT_KEY);
@@ -398,7 +378,7 @@ function capOnlineCountdown(remaining: number, capSec: number): number {
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
-  const [finishedSolo] = useState(readFinishedSolo);
+  const [finishedSolo] = useState(() => (readActiveGmHost() || readActiveOnlineRoomCode() ? null : readFinishedSolo()));
   const [shellState, setShellState] = useState<
     'title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player'
   >(() => {
@@ -1239,14 +1219,9 @@ export default function App() {
   const storyRef = useRef<MatchStory | null>(finishedSolo ? finishedSolo.story : emptyStory());
   useState(() => finishedSolo && restoreCursedWolfSince(finishedSolo.cursed));
   useEffect(() => {
-    try {
-      if (shellState === 'title' || shellState === 'playing') sessionStorage.removeItem(FINISHED_SOLO_KEY);
-      else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
-        const done: FinishedSolo = { players, gameResult, story: storyRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline };
-        sessionStorage.setItem(FINISHED_SOLO_KEY, JSON.stringify(done));
-      }
-    } catch {
-      // storage full or blocked: only the reload convenience is lost
+    if (shellState === 'title' || shellState === 'playing') writeFinishedSolo(null);
+    else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
+      writeFinishedSolo({ players, gameResult, story: storyRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
     }
   }, [shellState, gameMode, gameResult, players, notebook.timeline]);
 

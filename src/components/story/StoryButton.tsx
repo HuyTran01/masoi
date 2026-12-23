@@ -1,0 +1,49 @@
+// The button on the result screen and the scroll it opens. Kept out of GameOverModal so that file stays small.
+import React from 'react';
+import { createPortal } from 'react-dom';
+import { ScrollText } from 'lucide-react';
+import type { MatchStory } from '../../game/matchStory';
+import type { Language, Player } from '../../types/game';
+import { Button } from '../ui/Button';
+
+// Loaded only when asked for: the pictures and the picture maker stay out of the first load.
+const MatchScroll = React.lazy(() => import('./MatchScroll'));
+
+export function StoryButton({ story, players, winner, lang }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language }) {
+  const [open, setOpen] = React.useState(false);
+  const button = React.useRef<HTMLButtonElement | null>(null);
+  // Nothing recorded (an older room): no button.
+  if (!story?.ch.length) return null;
+  return (
+    <>
+      {/* In the free middle of the roster's title line: a 32px plaque with a 44px touch area (::after). */}
+      <Button
+        data-testid="gameover-story-btn"
+        onClick={(e) => {
+          button.current = e.currentTarget;
+          setOpen(true);
+        }}
+        className="!h-8 !min-h-8 -my-2 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
+      >
+        <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
+        {lang === 'en' ? 'See the tale' : 'Xem truyện ván này'}
+      </Button>
+      {open &&
+        createPortal(
+          <React.Suspense fallback={null}>
+            <MatchScroll
+              story={story}
+              players={players}
+              winner={winner}
+              lang={lang}
+              onClose={() => {
+                setOpen(false);
+                requestAnimationFrame(() => button.current?.focus());
+              }}
+            />
+          </React.Suspense>,
+          document.body,
+        )}
+    </>
+  );
+}
