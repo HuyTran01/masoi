@@ -79,7 +79,7 @@ export function GmSetup(props: GmSetupProps) {
             aria-label={`${t.gmZoomQr.replace(/^🔍\s*/, '')} (${roomId})`}
             className="max-w-full bg-ivory p-1.5 border-[3px] border-ink rounded-cut cursor-pointer"
           >
-            <Qr url={props.joinUrl} label={`QR ${roomId}`} className="block max-w-full aspect-square h-auto w-44 lg:w-60 [@media(max-height:500px)]:w-28 [@media(max-height:700px)_and_(min-height:501px)]:w-36" />
+            <Qr url={props.joinUrl} label={`QR ${roomId}`} className={`block max-w-full aspect-square h-auto w-44 lg:w-60 [@media(max-height:500px)]:w-28 [@media(max-height:700px)_and_(min-height:501px)]:w-36 ${seats.length > 16 ? '[@media(min-height:701px)_and_(max-width:1023px)]:w-36' : ''}`} />
           </button>
         </div>
       }

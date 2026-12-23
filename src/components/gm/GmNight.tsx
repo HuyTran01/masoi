@@ -156,7 +156,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           onToast(vi ? 'Phù Thủy không thể tự đầu độc.' : 'The Witch cannot poison themselves.');
         } else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
       };
-      potions = (
+      // A long table has no height for a note that only says both potions are out; the hint below the line says it.
+      potions = crowded && healUsed && poisonUsed ? null : (
         <div className="space-y-1 lg:space-y-3 text-center">
           {healUsed ? (
             <p className="text-sm font-bold text-fg-muted">{vi ? 'Đã hết bình cứu' : 'Heal potion used'}</p>
@@ -278,7 +279,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             {hint && <p className="text-lead lg:text-name leading-snug lg:leading-snug font-bold text-accent">{hint}</p>}
             <div className="flex flex-wrap items-center justify-center gap-x-2 border-t-2 border-dashed border-fg-muted/50 pt-1.5">
               {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
-              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className="flex-1 min-w-36 text-sm font-bold text-fg">
+              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`flex-1 ${crowded ? 'min-w-24' : 'min-w-36'} text-sm font-bold text-fg`}>
                 {task}
               </p>
               <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
