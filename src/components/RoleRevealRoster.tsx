@@ -106,8 +106,9 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                   </span>
                 )}
               </span>
-              <span className="block py-0.5 border-t-2 border-ink text-center leading-tight">
-                <span className={`block text-[13px] leading-tight font-bold break-words line-clamp-2 ${isMe ? 'text-accent' : ''}`} title={player.name}>{player.name}</span>
+              <span className="@container block py-0.5 border-t-2 border-ink text-center leading-tight">
+                {/* ponytail: 0.61em per letter is an estimate; measure the text if a name is ever cut */}
+                <span data-card-name className={`block text-[13px] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:truncate [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:!leading-4 [@media(max-height:500px)]:tracking-[-0.04em] ${isMe ? 'text-accent' : ''}`} style={{ '--fit': `clamp(8px, ${(100 / (0.61 * Math.max(1, player.name.length))).toFixed(1)}cqw, 13px)` } as React.CSSProperties} title={player.name}>{player.name}</span>
                 {/* My card is framed; the word stays for screen readers only. */}
                 {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
                 <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
