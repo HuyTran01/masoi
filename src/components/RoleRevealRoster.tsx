@@ -80,7 +80,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               } ${isMe ? 'outline-solid outline-4 outline-hoe' : ''}`}
             >
               {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
-              <span className="relative block aspect-[300/280] overflow-hidden">
+              {/* clip, not hidden: focusing the corner button must not scroll the picture inside its box */}
+              <span className="relative block aspect-[300/280] overflow-clip">
                 <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>

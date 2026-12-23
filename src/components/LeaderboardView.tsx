@@ -7,7 +7,6 @@ import { Button } from './ui/Button';
 
 interface Row {
   displayName: string;
-  avatar: string;
   elo: number;
   matchesPlayed: number;
   wins: number;
@@ -26,7 +25,6 @@ export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfil
   if (data && isAccount && !rows.some((r) => r.me)) {
     rows.push({
       displayName: currentUser.name,
-      avatar: currentUser.avatar,
       elo: currentUser.elo,
       matchesPlayed: currentUser.matchesPlayed ?? 0,
       wins: currentUser.wins ?? 0,
@@ -63,7 +61,6 @@ export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfil
             </span>
             <span className="flex-1 min-w-0">
               <span className="block text-body font-bold break-words">
-                <span aria-hidden>{user.avatar} </span>
                 {user.displayName}
                 {user.me && <span className="ml-2 text-caption font-normal text-accent">{tx.you}</span>}
               </span>
