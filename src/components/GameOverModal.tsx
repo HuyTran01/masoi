@@ -114,7 +114,7 @@ export function GameOverModal({
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
         {/* Sized so up to 8 role cards are all in view on a desktop and an upright phone; more than that scrolls. */}
-        <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 flex flex-col gap-2 [@media(max-height:500px)]:gap-1.5">
+        <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:!pt-0.5 flex flex-col gap-2 [@media(max-height:500px)]:gap-1">
           <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2 [@media(max-height:500px)]:pb-0">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
             <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-10">
@@ -132,6 +132,7 @@ export function GameOverModal({
               <h3 className={`flex flex-wrap items-baseline gap-x-2 font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
                 <span className="whitespace-nowrap">{tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
                 <span data-testid="gameover-nights" className="whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
+                {gameResult.eloDelta === null && <span className="hidden [@media(max-height:500px)]:inline font-sans font-normal text-[12px] text-fg-muted">{eloNote}</span>}
                 {gameResult.eloDelta !== null && (
                   <span className={`whitespace-nowrap font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
                     {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
@@ -139,7 +140,7 @@ export function GameOverModal({
                 )}
               </h3>
               <p data-testid="gameover-reason" className={`text-body font-bold leading-snug text-balance ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
-              {gameResult.eloDelta === null && <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted">{eloNote}</p>}
+              {gameResult.eloDelta === null && <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted [@media(max-height:500px)]:hidden">{eloNote}</p>}
             </div>
           </div>
 
@@ -168,7 +169,7 @@ export function GameOverModal({
 
         <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-2 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:flex-wrap [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2 [@media(min-width:640px)_and_(min-height:501px)]:flex-row [@media(min-width:640px)_and_(min-height:501px)]:items-center">
           {waitingHost ? (
-            <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted [@media(max-height:500px)]:basis-full [@media(max-height:500px)]:!py-0 [@media(max-height:500px)]:text-caption">
+            <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted [@media(max-height:500px)]:min-w-0 [@media(max-height:500px)]:!py-0 [@media(max-height:500px)]:text-[12px] [@media(max-height:500px)]:leading-[14px]">
               {t.waitingHostRematch.replace(/^⏳\s*/, '')}
             </p>
           ) : (
@@ -181,7 +182,7 @@ export function GameOverModal({
                   : // true = reveal the new role card like a fresh start
                     handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)
               }
-              className="w-full [@media(max-height:500px)]:!min-h-11 [@media(max-height:500px)]:flex-auto [@media(min-width:640px)_and_(min-height:501px)]:flex-1 whitespace-nowrap"
+              className="w-full [@media(max-height:500px)]:!min-h-11 [@media(max-height:500px)]:!w-auto [@media(max-height:500px)_and_(max-width:700px)]:!px-3 [@media(max-height:500px)]:flex-auto [@media(min-width:640px)_and_(min-height:501px)]:flex-1 whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current" aria-hidden />
               {t.playAgainBtn}
@@ -195,13 +196,13 @@ export function GameOverModal({
               {onOpenChat && (
                 <Button data-testid="gameover-open-chat-btn" onClick={onOpenChat} className="whitespace-nowrap !px-3">
                   <MessageSquare className="w-4 h-4" aria-hidden />
-                  {tx.chat}
+                  <span className="[@media(max-height:500px)_and_(max-width:700px)]:sr-only">{tx.chat}</span>
                 </Button>
               )}
               {onOpenNotebook && (
                 <Button data-testid="gameover-open-notebook-btn" onClick={onOpenNotebook} className="whitespace-nowrap !px-3">
                   <BookOpen className="w-4 h-4" aria-hidden />
-                  {tx.notes}
+                  <span className="[@media(max-height:500px)_and_(max-width:700px)]:sr-only">{tx.notes}</span>
                 </Button>
               )}
             </span>
