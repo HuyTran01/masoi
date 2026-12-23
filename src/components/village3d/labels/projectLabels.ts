@@ -30,7 +30,7 @@ function hudRects(w: number, h: number, phase: string): Rect[] {
 
 /** Projects 3D seat positions onto the floating HTML nameplates and keeps them from overlapping. */
 export function projectLabels(
-  { st, activePlayers, isNightBlindfolded, isDirectLook, isVotingPhase, activeDeathCinematic }: Frame,
+  { st, activePlayers, isNightBlindfolded, isDirectLook, isVotingPhase, activeDeathCinematic, bite }: Frame,
   { seats }: SeatRig,
   camera: THREE.PerspectiveCamera,
   container: HTMLDivElement,
@@ -68,7 +68,9 @@ export function projectLabels(
       st.isTitleScreen ||
       (!onTomb && Boolean(st.gameWinner)) || // the result sheet names everyone
       isNightBlindfolded ||
-      (activeDeathCinematic && id !== activeDeathCinematic.victimId);
+      (activeDeathCinematic && id !== activeDeathCinematic.victimId) ||
+      // the wolves' scene names only the one they are biting
+      (bite && id !== bite.primaryTargetId && id !== bite.secondaryTargetId);
     _projVec.copy(seat.worldPos);
     if (id === glancedAt || st.verdictIds?.includes(id)) _projVec.y += 1.1; // dawn: the village is looking at their slumped body, clear it
     if (onTomb) {
@@ -105,7 +107,7 @@ export function projectLabels(
     const mayor = !numbersOnly && el.dataset.mayor === 'true';
     const hover = !numbersOnly && (hoverUntil.get(id) ?? 0) > now;
     const full = el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
-    let mode: PlateMode = numbersOnly && !selected ? 'pill' : full;
+    let mode: PlateMode = numbersOnly && !selected && !bite ? 'pill' : full;
     el.dataset.mode = mode;
     el.style.display = 'flex';
     // A name that does not fit its chip becomes the seat number: "Minh Ho…" names nobody.

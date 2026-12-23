@@ -253,6 +253,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         Boolean(me?.isAlive) &&
         !st.isPlayerAwakeAtNight;
 
+      const bite =
+        st.activeNightScene?.kind === 'werewolf' && st.phase === 'night' && !st.isTitleScreen && !activeDeathCinematic && !isNightBlindfolded
+          ? st.activeNightScene
+          : null;
+
       const activeBiomeKey: AgrouMapBiome = st.mapBiome || 'san_dinh';
       // Title/Home scene is lit as a warm campfire dusk (night lighting) so the fire pit glows on the cast; in-match lighting is unchanged.
       const isDay =
@@ -422,7 +427,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const mySeatNow = collectObstacles(st, seats, activePlayers, count, radius, staticEnvObstacles);
 
       const frame: Frame = {
-        st, dt, simDt, elapsedTotal, shake, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded,
+        st, dt, simDt, elapsedTotal, shake, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded, bite,
         activeBiomeKey, isDay, isVotingPhase, latestVoteByVoter, radius, viewportAspect, framing, reducedMotion,
         isFirstPerson, isThirdPerson, isDirectLook, isUserGhost, canTitleOrbit, targetFov, canUserRoamAlive,
         staticEnvObstacles, mySeatNow, ...move,
@@ -447,7 +452,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const glancedAt = dawnGlance(st.phase, activePlayers, isNightBlindfolded || Boolean(activeDeathCinematic), elapsedTotal, seats, reducedMotion);
 
       // Run 3D Night Skill Micro-Cutscene Director (strictly non-lethal except hunter_shot!)
+      const cameraAzimuths = cameraRig.stageBite(frame, rig);
       nightDirector.update({
+        cameraAzimuths,
         sceneEvent: st.activeNightScene,
         cancelled: st.phase !== 'night' || st.isTitleScreen || Boolean(activeDeathCinematic) || isNightBlindfolded,
         now: performance.now(),

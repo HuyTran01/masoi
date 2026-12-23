@@ -1,5 +1,5 @@
 import { FLIGHT, STAGE_PUSH_MS } from '../deathTimeline';
-import { frameVerdict } from './verdictShot';
+import { BITTEN, BITTEN_TALL, frameVerdict } from './verdictShot';
 import { frameWinners, freeArea, resultFocus } from './victory';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
@@ -505,7 +505,14 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     }
 
     boardUp = false;
-    if (st.verdictIds?.length && !activeDeathCinematic && !st.gameWinner && !reducedMotion) {
+    if (biteShot) {
+      // The pack's scene: the victim's face in three-quarter, held still.
+      fpvRigGroup.visible = false;
+      _targetLookAt.copy(biteShot.look);
+      _targetCamPos.copy(biteShot.pos);
+      // short landscape screens: the banners reach down to the head, so sit the victim a little lower
+      verdictShift = { x: biteShot.offX, y: window.innerHeight < 560 ? -window.innerHeight * 0.08 : 0 };
+    } else if (st.verdictIds?.length && !activeDeathCinematic && !st.gameWinner && !reducedMotion) {
       // A public death: cut to a three-quarter shot of that seat with the village behind, and hold still.
       const victims = activePlayers.flatMap((p, i) => (st.verdictIds!.includes(p.id) ? [i] : []));
       if (victims.length) {
@@ -532,6 +539,32 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     return fpvHeadRoll;
   };
   let verdictShift: { x: number; y: number } | null = null; // view offset of a staged death: clear of the poster or film bands
+
+  type BiteShot = ReturnType<typeof frameVerdict>;
+  let biteShot: BiteShot | null = null;
+  let biteCache: { key: string; start: number; shots: BiteShot[]; azimuths: number[] } | null = null;
+  /**
+   * The shot of the wolf pack's scene (both victims of a frenzy, one after the other), and the lens azimuth from each
+   * victim so the pack stands clear of it. Null when there is no scene, or the viewer looks through their own eyes.
+   */
+  const stageBite = ({ st, bite, isDirectLook, activePlayers, framing }: Frame, { seats }: SeatRig): number[] | null => {
+    const victims = [bite?.primaryTargetId, bite?.secondaryTargetId]
+      .map((id) => activePlayers.findIndex((p) => p.id === id))
+      .filter((i) => i >= 0);
+    if (!bite || isDirectLook || !victims.length) return (biteShot = biteCache = null);
+    const { innerWidth: w, innerHeight: h } = window;
+    const key = `${bite.id}|${w}x${h}`;
+    if (biteCache?.key !== key) {
+      const spots = seats.slice(0, activePlayers.length).map((s) => s.homePos);
+      const sitting = activePlayers.map((p) => p.isAlive && !bite.actorIds.includes(p.id)); // the wolves left their stools
+      const shots = victims.map((i) => frameVerdict(spots, sitting, [i], { w, h, fov: framing.fov }, w < h ? BITTEN_TALL : BITTEN));
+      const azimuths = shots.map((shot, k) => Math.atan2(shot.pos.x - spots[victims[k]].x, shot.pos.z - spots[victims[k]].z));
+      biteCache = { key, start: performance.now(), shots, azimuths };
+    }
+    // 1.05 s: the pack turns to its second victim (see nightActionDirector)
+    biteShot = biteCache.shots[performance.now() - biteCache.start > 1050 ? biteCache.shots.length - 1 : 0];
+    return biteCache.azimuths;
+  };
   let boardUp = false;
 
   let staging: { key: string; pos: THREE.Vector3; look: THREE.Vector3; offX: number; boardY: number; victims: number[]; steleYaw: number[] } | null = null; // computed once
@@ -558,7 +591,10 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     const staged = verdictShift !== null && !activeDeathCinematic;
     if (activeDeathCinematic && !wasFilm) st.snapCameraImmediate = true; // framed from its first frame
     wasFilm = Boolean(activeDeathCinematic);
-    if (staged && !wasStaged) fly(STAGE_PUSH_MS);
+    if (staged && !wasStaged) {
+      if (reducedMotion) st.snapCameraImmediate = true; // a cut, not a move
+      else fly(STAGE_PUSH_MS);
+    }
     wasStaged = staged;
     if (flight) {
       st.snapCameraImmediate = false;
@@ -705,5 +741,5 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     }
   };
 
-  return { update, apply, syncAudioListener };
+  return { update, apply, syncAudioListener, stageBite };
 }

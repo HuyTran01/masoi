@@ -9,7 +9,11 @@ type Spot = { x: number; z: number };
 /** The hanged puppet, metres above the ground: dangling feet, hat top, and the middle the camera looks at. */
 export const HANG_FEET = 1.45;
 export const HANG_TOP = 3.7;
-const MID = 1.85;
+const HUNG = { feet: HANG_FEET, mid: 1.85, top: HANG_TOP };
+/** The wolves' victim, still on their stool: the same kind of shot, lower (face in three-quarter). */
+export const BITTEN = { feet: 0.3, mid: 1.15, top: 2.1 };
+/** On a tall phone the camera steps back, so the wolves beside the victim stay in the picture. */
+export const BITTEN_TALL = { feet: 0, mid: 1.15, top: 2.4 };
 /** What a sight line may not cross: the fire, another seated puppet, an empty stool with its stele. */
 export const FIRE = { r: 1.2, h: 2.2 };
 export const SITTER = { r: 0.55, h: 2 };
@@ -24,7 +28,8 @@ export function frameVerdict(
   spots: readonly Spot[],
   alive: readonly boolean[],
   victims: readonly number[],
-  view: { w: number; h: number; fov: number }
+  view: { w: number; h: number; fov: number },
+  subject = HUNG
 ) {
   const { w, h } = view;
   const one = victims.length === 1;
@@ -32,9 +37,9 @@ export function frameVerdict(
   const cz = victims.reduce((s, i) => s + spots[i].z, 0) / victims.length;
   const first = spots[victims[0]];
   const inward = Math.atan2(-first.x, -first.z); // azimuth from the (first) victim to the fire
-  const look = new THREE.Vector3(cx, MID, cz);
+  const look = new THREE.Vector3(cx, subject.mid, cz);
   const tan = Math.tan((view.fov * DEG) / 2);
-  const base = (HANG_TOP - HANG_FEET) / (2 * tan); // distance at which the puppet would fill the screen
+  const base = (subject.top - subject.feet) / (2 * tan); // distance at which the puppet would fill the screen
 
   const camera = new THREE.PerspectiveCamera(view.fov, w / h, 0.12, 520);
   const v = new THREE.Vector3();
@@ -49,7 +54,7 @@ export function frameVerdict(
 
   const obstacles = [{ x: 0, z: 0, ...FIRE, seat: -1 }, ...spots.map((s, i) => ({ x: s.x, z: s.z, ...(alive[i] ? SITTER : STOOL), seat: i }))];
   const clear = (from: THREE.Vector3, victim: number) =>
-    [HANG_FEET + 0.4, MID, HANG_TOP - 0.4].every((y) =>
+    [subject.feet + 0.4, subject.mid, subject.top - 0.4].every((y) =>
       obstacles.every((o) => {
         if (o.seat === victim) return true;
         // closest point of the sight line to the obstacle's axis, then how high the line passes there
@@ -72,7 +77,7 @@ export function frameVerdict(
     const at = spots[victim];
     const k = 1.1 / (Math.hypot(at.x, at.z) || 1);
     const lying = { x: at.x + at.z * k, z: at.z - at.x * k }; // it falls to the puppet's right, along the ring
-    const parts = [column(at, 0.7, HANG_TOP), column(lying, 0.7, 0.7)];
+    const parts = [column(at, 0.7, subject.top), column(lying, 0.7, 0.7)];
     return spots.some((s, i) => {
       if (!alive[i] || victims.includes(i)) return false;
       const o = column(s, SITTER.r * 0.8, SITTER.h);
@@ -85,13 +90,13 @@ export function frameVerdict(
     const r = Math.hypot(s.x, s.z) || 1;
     const [ix, iz] = [-s.x / r, -s.z / r];
     return [-1, 1].every((k) => {
-      const c = column({ x: s.x + k * (0.35 * iz - 0.5 * ix), z: s.z - k * (0.35 * ix + 0.5 * iz) }, 0.45, HANG_TOP - 0.6);
+      const c = column({ x: s.x + k * (0.35 * iz - 0.5 * ix), z: s.z - k * (0.35 * ix + 0.5 * iz) }, 0.45, subject.top - 0.6);
       return c.x0 > 0 && c.x1 < w;
     });
   };
 
   let best: { score: number; pos: THREE.Vector3; offX: number; groundY: number } | null = null;
-  const azimuths = one ? range(Number(process.env.A0||50), Number(process.env.A1||80), 5).flatMap((a) => [inward + a * DEG, inward - a * DEG]) : range(0, 345, 15).map((a) => inward + a * DEG);
+  const azimuths = one ? range(50, 80, 5).flatMap((a) => [inward + a * DEG, inward - a * DEG]) : range(0, 345, 15).map((a) => inward + a * DEG);
   const fractions = one ? [0.35, 0.32, 0.38, 0.31] : [0.35, 0.27, 0.21, 0.16, 0.12, 0.09];
   const elevations = one ? [0.2, 0.3, 0.42, 0.55, 0.7] : [0.25, 0.45, 0.7];
   for (const azimuth of azimuths)
@@ -110,17 +115,16 @@ export function frameVerdict(
           let ok = true;
           let tall = 0;
           for (const i of victims) {
-            const feet = screen(spots[i].x, HANG_FEET, spots[i].z);
-            const top = screen(spots[i].x, HANG_TOP, spots[i].z);
+            const feet = screen(spots[i].x, subject.feet, spots[i].z);
+            const top = screen(spots[i].x, subject.top, spots[i].z);
             tall = (feet.y - top.y) / h;
             ok &&= inFrame(feet) && inFrame(top, 0.08) && feet.x > w * 0.19 && feet.x < w * 0.81 && clear(pos, i);
             if (one) ok &&= !covered(i);
-            if (one && w < h) ok &&= swingFits(spots[i]);
             if (one) ok &&= tall >= 0.305 && tall <= 0.395;
           }
           if (!ok) continue;
 
-          const vx = screen(cx, MID, cz).x;
+          const vx = screen(cx, subject.mid, cz).x;
           let score = 0;
           let watching = 0;
           spots.forEach((s, i) => {

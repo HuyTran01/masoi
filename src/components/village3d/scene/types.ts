@@ -87,6 +87,8 @@ export interface Frame {
   me: Player | undefined;
   activeDeathCinematic: NightDeathCinematicState | null;
   isNightBlindfolded: boolean;
+  /** The wolf pack's night scene, while this viewer is shown it. */
+  bite: NightSkillCutsceneEvent | null;
   activeBiomeKey: AgrouMapBiome;
   isDay: boolean;
   isVotingPhase: boolean;

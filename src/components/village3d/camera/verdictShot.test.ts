@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { computeCampfireCircleRadius, ringCameraProfile, seatAngle } from '../../../game/fpvCamera';
-import { FIRE, HANG_FEET, HANG_TOP, SITTER, frameVerdict } from './verdictShot';
+import { BITTEN, BITTEN_TALL, FIRE, HANG_FEET, HANG_TOP, SITTER, frameVerdict } from './verdictShot';
 
 const VIEWS = [[1280, 800, 2], [390, 844, 1], [844, 390, 1]] as const;
 const ring = (n: number) => {
@@ -73,6 +73,24 @@ test('two deaths at once are both in the frame', () => {
         assert.ok(shot.found, `${n} ${w}x${h} ${other}`);
         const see = look(w, h, fov, shot);
         for (const i of [0, other]) assert.ok(see(spots[i], HANG_FEET).in && see(spots[i], HANG_TOP).in, `${n} ${w}x${h}: seat ${i}`);
+      }
+});
+
+test('the wolves\' victim on their stool: a clear three-quarter shot of every seat', () => {
+  for (const n of [4, 8, 12, 20])
+    for (const [w, h] of VIEWS)
+      for (let victim = 0; victim < n; victim++) {
+        const spots = ring(n);
+        const { fov } = ringCameraProfile(w, h);
+        const subject = w < h ? BITTEN_TALL : BITTEN;
+        const shot = frameVerdict(spots, spots.map(() => true), [victim], { w, h, fov }, subject);
+        const at = `${n} seats, ${w}x${h}, seat ${victim}`;
+        assert.ok(shot.found, at);
+        const see = look(w, h, fov, shot);
+        const face = see(spots[victim], 1.6);
+        assert.ok(face.in && face.x > w * 0.15 && face.x < w * 0.85, `${at}: face at ${(face.x / w).toFixed(2)}`);
+        const tall = (see(spots[victim], subject.feet).y - see(spots[victim], subject.top).y) / h;
+        assert.ok(tall > 0.28 && tall < 0.42, `${at}: ${tall.toFixed(2)} of the frame`);
       }
 });
 
