@@ -90,6 +90,30 @@ export function installVillageDebugHooks(
           })),
       };
     },
+    /** Screen boxes (CSS px) of the head and body of every living puppet in sight: e2e/overlap.ts. */
+    getBodies: () => {
+      const st = stateRef.current;
+      const canvas = document.querySelector('[data-testid="village-3d-canvas"] canvas, canvas[data-testid="village-3d-canvas"]') ?? document.querySelector('canvas');
+      const box = canvas!.getBoundingClientRect();
+      const at = new THREE.Vector3();
+      const head = new THREE.Vector3();
+      return seats.flatMap((seat, i) => {
+        const p = st.players.find((x) => x.id === seat.playerId);
+        if (!p?.isAlive || !seat.group.visible || !seat.bodyGroup.visible) return [];
+        seat.headGroup.getWorldPosition(head);
+        const top = at.copy(head).setY(head.y + 0.2).project(camera).y;
+        head.project(camera);
+        if (head.z < -1 || head.z > 1) return [];
+        const size = Math.abs(top - head.y) * box.height;
+        const x = box.left + (head.x + 1) * 0.5 * box.width;
+        const y = box.top + (-head.y + 1) * 0.5 * box.height;
+        return [{
+          seat: i + 1,
+          head: { x: x - size / 2, y: y - size / 2, w: size, h: size },
+          body: { x: x - size * 0.55, y: y + size / 2, w: size * 1.1, h: size * 1.3 },
+        }];
+      });
+    },
     /** Wall-clock moment each lotus opens (0: already open on arrival). */
     getLanterns: () => [...lotuses].map(([id, at]) => ({ id, at: Number.isFinite(at) ? Math.round(performance.timeOrigin + at) : 0 })),
     setDebugScenario: (opts: {
