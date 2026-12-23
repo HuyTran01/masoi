@@ -78,9 +78,11 @@ function Voters({ art, people, verdict, facing }: { art: StoryScene; people: Sto
     <>
       {voters.map((seat, i) => {
         const left = facing === 'right' || i < half;
-        const x = facing === 'right' ? 370 - (voters.length - 1 - i) * 36 : left ? 42 + i * 37 : 358 - (i - half) * 37;
+        const x = facing === 'right' ? 356 - (voters.length - 1 - i) * 36 : left ? 42 + i * 37 : 358 - (i - half) * 37;
         const sad = seat === mourner;
         const both = seat === art.mayor;
+        // The bowed one raises the outer hand, or the neighbour would hide the slip.
+        const inner = left !== sad;
         return (
           <Figure
             key={seat}
@@ -90,8 +92,8 @@ function Voters({ art, people, verdict, facing }: { art: StoryScene; people: Sto
             y={288 - (i % 2) * (facing === 'right' ? 10 : 14)}
             s={facing === 'right' ? 0.46 : 0.45}
             tilt={sad ? 14 : 0}
-            arms={both ? ['up', 'up'] : left ? ['down', 'up'] : ['up', 'down']}
-            holds={both ? [slip, slip] : left ? [undefined, slip] : [slip, undefined]}
+            arms={both ? ['up', 'up'] : inner ? ['down', 'up'] : ['up', 'down']}
+            holds={both ? [slip, slip] : inner ? [undefined, slip] : [slip, undefined]}
             mood={sad ? 'sad' : mood}
             gaze={left ? 1 : -1}
             tag={false}

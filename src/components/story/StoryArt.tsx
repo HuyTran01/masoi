@@ -408,7 +408,7 @@ export function StoryArt({ art, extras, seats, people, title, label }: { art: St
         {extras?.length ? <Strip extras={extras} people={people} /> : null}
         <rect x={x} y={14} width={w} height={h} fill={SON} stroke={INK} strokeWidth={3} />
         <rect x={x + 4} y={18} width={w - 8} height={h - 8} fill="none" stroke={verdict ? HOE : IVORY} strokeWidth={verdict ? 2 : 1.2} />
-        <text x={x + w / 2} y={verdict ? 48 : 37} textAnchor="middle" fontFamily={TITLE_FONT} fontSize={size} fill={IVORY} stroke="none" textLength={natural > max ? w - 24 : undefined} lengthAdjust="spacingAndGlyphs">
+        <text x={x + w / 2} y={verdict ? 50 : 37} textAnchor="middle" fontFamily={TITLE_FONT} fontSize={size} fill={IVORY} stroke="none" textLength={natural > max ? w - 24 : undefined} lengthAdjust="spacingAndGlyphs">
           {title}
         </text>
       </g>
