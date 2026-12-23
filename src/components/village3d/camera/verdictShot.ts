@@ -91,7 +91,7 @@ export function frameVerdict(
   };
 
   let best: { score: number; pos: THREE.Vector3; offX: number; groundY: number } | null = null;
-  const azimuths = one ? range(50, 80, 5).flatMap((a) => [inward + a * DEG, inward - a * DEG]) : range(0, 345, 15).map((a) => inward + a * DEG);
+  const azimuths = one ? range(Number(process.env.A0||50), Number(process.env.A1||80), 5).flatMap((a) => [inward + a * DEG, inward - a * DEG]) : range(0, 345, 15).map((a) => inward + a * DEG);
   const fractions = one ? [0.35, 0.32, 0.38, 0.31] : [0.35, 0.27, 0.21, 0.16, 0.12, 0.09];
   const elevations = one ? [0.2, 0.3, 0.42, 0.55, 0.7] : [0.25, 0.45, 0.7];
   for (const azimuth of azimuths)
@@ -115,6 +115,7 @@ export function frameVerdict(
             tall = (feet.y - top.y) / h;
             ok &&= inFrame(feet) && inFrame(top, 0.08) && feet.x > w * 0.19 && feet.x < w * 0.81 && clear(pos, i);
             if (one) ok &&= !covered(i);
+            if (one && w < h) ok &&= swingFits(spots[i]);
             if (one) ok &&= tall >= 0.305 && tall <= 0.395;
           }
           if (!ok) continue;
@@ -135,8 +136,8 @@ export function frameVerdict(
           if (inFrame(fire, 0)) score -= Math.abs(fire.x - vx) < w * 0.25 ? 14 : Math.abs(fire.x - w / 2) < w * 0.3 ? 8 : 0;
           if (one) score -= Math.abs(Math.abs(Math.atan2(Math.sin(azimuth - inward), Math.cos(azimuth - inward))) / DEG - 65) / 15;
           score += tall * 10 - (one ? Math.abs(shift) * 5 : 0) - Math.abs(elevation - 0.25) * 2;
-          // the swing stays whole on screen; only a watcher is worth more (four seats on a phone)
-          if (one && !swingFits(spots[victims[0]])) score -= 30;
+          // the swing stays whole on screen, even if nobody else then fits (four seats on a phone)
+          if (one && !swingFits(spots[victims[0]])) score -= 100;
           if (!best || score > best.score) best = { score, pos, offX: shift * w, groundY: screen(cx, 0.5, cz).y }; // groundY: the stele on screen
         }
   // ponytail: a crowded table with no clean line (never in the tested rings) gets a plain shot from above

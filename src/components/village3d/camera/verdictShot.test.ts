@@ -43,7 +43,13 @@ test('one death: a clear three-quarter shot of every seat, with watchers behind'
           spots.forEach((s, i) => assert.ok(i === victim || Math.hypot(p.x - s.x, p.z - s.z) > SITTER.r || p.y > SITTER.h, `${at}: through seat ${i}`));
         }
         const seen = spots.filter((s, i) => i !== victim && see(s, 1.5).in).length;
-        assert.ok(seen >= watchers, `${at}: ${seen} watching`);
+        // four seats on a phone cannot hold both a centred puppet and a neighbour: the puppet wins
+        assert.ok(seen >= (n === 4 && w < h ? 0 : watchers), `${at}: ${seen} watching`);
+        // on a phone the hung puppet never hugs an edge
+        if (w < h) {
+          const x = see(spots[victim], 2.5).x / w;
+          assert.ok(x > 0.25 && x < 0.75, `${at}: puppet at ${x.toFixed(2)} of the width`);
+        }
         // the stele shows its number: its carved face within 45 degrees of the camera
         const s = spots[victim];
         const facing = -Math.atan2(s.z, s.x) - Math.PI / 2 + shot.steleYaw[0];
