@@ -85,7 +85,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
               {/* clip, not hidden: focusing the corner button must not scroll the picture inside its box. min-h-0: a clip box
                   otherwise grows to the whole picture and the aspect ratio stops cropping it. */}
-              <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250] [@media(max-height:500px)]:aspect-[300/170]' : 'aspect-[300/280]'}`}>
+              <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250] [@media(max-height:500px)]:aspect-[300/170] [@media(max-height:400px)]:!aspect-[300/110]' : 'aspect-[300/280]'}`}>
                 <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>
@@ -107,7 +107,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                   </span>
                 )}
               </span>
-              <span className="@container block py-0.5 border-t-2 border-ink text-center leading-tight">
+              <span className="@container block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight">
                 {/* ponytail: 0.61em per letter is an estimate; measure the text if a name is ever cut */}
                 <span data-card-name className={`block text-[13px] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:truncate [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:!leading-4 [@media(max-height:500px)]:tracking-[-0.04em] ${isMe ? 'text-accent' : ''}`} style={{ '--fit': `clamp(10px, ${(100 / (0.61 * Math.max(1, player.name.length))).toFixed(1)}cqw, 13px)` } as React.CSSProperties} title={player.name}>{player.name}</span>
                 {/* My card is framed; the word stays for screen readers only. */}

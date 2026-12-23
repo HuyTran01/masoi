@@ -401,12 +401,40 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
   });
 }
 
-// A sideways phone: one row of buttons under the result, so both rows of 8 role cards are whole without scrolling.
-for (const lang of ['vi', 'en']) {
-  test(`result on a sideways phone shows all 8 role cards (${lang})`, async ({ page }) => {
-    const names = ['Khách 807', 'Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn Kiệt', 'Bảo Châu', 'Quỳnh Anh', 'Phương Linh'];
-    const players = names.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i ? 'villager' : 'werewolf', isAlive: !i, isBot: i > 0, isHost: !i }));
-    const gameResult = { winner: 'werewolves', reason: 'x', rounds: 3, eloDelta: null, won: true, survivors: 1 };
+// A sideways phone: one row of buttons under the result and both rows of 8 role cards whole, at every size people hold.
+// 320 high has no room for both rows: there the arrow must say there is more.
+async function sweepSidewaysResult(page: Page, who: string) {
+  await expect(page.getByTestId('role-reveal-roster').locator('li')).toHaveCount(8);
+  for (const height of [320, 342, 375, 390, 430])
+    for (const width of [640, 667, 700, 750, 800, 844, 932]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(
+          () =>
+            page.getByTestId('game-over-modal').evaluate((modal, short) => {
+              const cards = [...modal.querySelectorAll('[data-testid="role-reveal-roster"] li')];
+              const box = cards[0].closest('.overflow-y-auto')!;
+              const foot = box.parentElement!.parentElement!.lastElementChild!;
+              const middles = [...foot.querySelectorAll('button, p')].map((e) => e.getBoundingClientRect()).map((r) => r.top + r.height / 2);
+              if (Math.max(...middles) - Math.min(...middles) > 20) return 'two rows of buttons';
+              // read the layout itself: the fade and arrow follow a frame later
+              const more = box.scrollHeight - box.clientHeight - box.scrollTop > 4;
+              if (short) return !more || modal.querySelector('[data-testid="scroll-more"]') ? 'ok' : 'more below and no arrow';
+              const whole = cards.filter((c) => c.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1).length;
+              return whole === 8 && !more ? 'ok' : `${whole}/8 cards whole, or faded`;
+            }, height === 320),
+          { message: `${who} ${width}x${height}` }
+        )
+        .toBe('ok');
+    }
+}
+
+const NAMES = ['Khách 807', 'Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn Kiệt', 'Bảo Châu', 'Quỳnh Anh', 'Phương Linh'];
+for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
+  // the longest verdict line of each language
+  test(`result on a sideways phone shows all 8 role cards at every size (Solo, ${lang})`, async ({ page }) => {
+    const players = NAMES.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i === 7 ? 'tanner' : i ? 'villager' : 'werewolf', isAlive: !i, isBot: i > 0, isHost: !i }));
+    const gameResult = { winner, reason: 'x', rounds: 3, eloDelta: null, won: false, survivors: 1 };
     await page.addInitScript(
       ([l, done]) => {
         localStorage.setItem('werewolf_lang', l);
@@ -414,21 +442,71 @@ for (const lang of ['vi', 'en']) {
       },
       [lang, JSON.stringify({ players, gameResult, story: null, timeline: [] })]
     );
-    await page.setViewportSize({ width: 844, height: 390 });
     await page.goto('/');
-    const cards = page.getByTestId('role-reveal-roster').locator('li');
-    await expect(cards).toHaveCount(8);
-    // whole, and nothing below to scroll to (which would fade the last row)
-    await expect
-      .poll(() =>
-        cards.last().evaluate((li) => {
-          const box = li.closest('.overflow-y-auto')!;
-          return li.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1 && !box.hasAttribute('data-more');
-        })
-      )
-      .toBe(true);
+    await sweepSidewaysResult(page, `Solo ${lang}`);
   });
 }
+
+test('result on a sideways phone shows all 8 role cards at every size (Online host and guest, vi + en)', async ({ browser }) => {
+  test.setTimeout(900_000); // a whole Online match of 8 seats in real time
+  const contexts = [await browser.newContext(), await browser.newContext()];
+  try {
+    const [host, guest] = await Promise.all(
+      contexts.map(async (c) => {
+        await c.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+        const page = await c.newPage();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto('/');
+        return page;
+      })
+    );
+    await host.getByTestId('title-play-online-btn').click();
+    const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+    await guest.getByTestId('title-play-online-btn').click();
+    await guest.getByTestId('lobby-subtab-join').click();
+    await guest.getByTestId('lobby-join-code-input').fill(code);
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await host.getByTestId('lobby-room-rules').locator('summary').click();
+    await host.getByTestId('lobby-timer-preset-fast').click();
+    await host.getByTestId('lobby-fill-bots-btn').click();
+    await host.getByTestId('lobby-start-online-btn').click();
+    for (const page of [host, guest]) {
+      await page.getByTestId('role-card').click({ timeout: 20_000 });
+      await page.getByTestId('role-card-enter-match-btn').click();
+    }
+    await expect
+      .poll(
+        async () => {
+          for (const page of [host, guest]) {
+            for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn', 'day-ready-vote-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
+              const b = page.getByTestId(id).first();
+              if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+            }
+            // a human who picks nobody can keep a match from ever ending: choose a seat once
+            if (!(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
+              await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
+          }
+          return (await seen(host, 'game-over-modal')) && (await seen(guest, 'game-over-modal'));
+        },
+        { timeout: 600_000, intervals: [700] }
+      )
+      .toBe(true);
+    for (const lang of ['vi', 'en']) {
+      for (const [who, page] of [['host', host], ['guest', guest]] as const) {
+        if (lang === 'en') {
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.evaluate(() => localStorage.setItem('werewolf_lang', 'en'));
+          await page.reload();
+          await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 20_000 });
+        }
+        await sweepSidewaysResult(page, `${who} ${lang}`);
+      }
+    }
+  } finally {
+    for (const c of contexts) await c.close();
+  }
+});
 
 test('a tutorial match keeps its guidance after a reload and "resume"', async ({ page }) => {
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
