@@ -83,11 +83,22 @@ export function rosterWolvesWinAfterCursedBite(deck: readonly RoleId[]): boolean
   return checkWinCondition(players).winner === 'werewolves';
 }
 
+// Rooms of up to six seats ("small", counted at the start of the match) play with one biting wolf, without Cupid or
+// the Hunter in the deal, and without the Witch's poison on the first night: any of these could end them on night 1.
+const SMALL_TABLE = 6;
+
+/** Is this role dealt (or allowed as a preference) at this table size? */
+export const dealtAtSize = (tableSize: number, role: RoleId) => tableSize > SMALL_TABLE || (role !== 'cupid' && role !== 'hunter');
+
+/** `tableSize` is the number of seats at the start of the match, not the number still alive. */
+export const witchCanPoison = (round: number, tableSize: number) => round > 1 || tableSize > SMALL_TABLE;
+
 // shortcut: wolf count capped so village weights can offset it; revisit for >20 players
-const bitingWolfCount = (n: number) => (n < 6 ? 1 : n < 11 ? 2 : n < 17 ? 3 : 4);
+const bitingWolfCount = (n: number) => (n <= SMALL_TABLE ? 1 : n < 11 ? 2 : n < 17 ? 3 : 4);
 
 /** May a player pick this role at this table size? Same night-1 check the dealer applies to random decks. */
 export function canPreferRole(playerCount: number, role: RoleId): boolean {
+  if (!dealtAtSize(playerCount, role)) return false;
   if (role !== 'cursed') return true;
   const wolves = Math.min(bitingWolfCount(playerCount), playerCount - 1);
   const friendliestDeck: RoleId[] = [...Array(wolves).fill('werewolf'), 'cursed', ...Array(Math.max(0, playerCount - wolves - 1)).fill('villager')];
@@ -104,7 +115,7 @@ export function generateBalancedRoster(
   rng: () => number = Math.random,
   allowedRoles?: readonly RoleId[]
 ): RoleId[] {
-  const ok = (r: RoleId) => !allowedRoles || allowedRoles.includes(r);
+  const ok = (r: RoleId) => dealtAtSize(playerCount, r) && (!allowedRoles || allowedRoles.includes(r));
   if (customSelection && customSelection.length === playerCount) {
     return fisherYatesShuffle(customSelection, rng);
   }
@@ -188,7 +199,8 @@ export function assignPreferredRoleToDeck(
   deck: RoleId[],
   roleChoice: RoleId | 'random'
 ): RoleId[] {
-  const result = seatPreferredRole(deck, roleChoice);
+  const choice = roleChoice !== 'random' && !dealtAtSize(deck.length, roleChoice) ? 'random' : roleChoice;
+  const result = seatPreferredRole(deck, choice);
   // A forced pick that would let a night-1 bite end the game is ignored.
   return rosterWolvesWinAfterCursedBite(result) ? fisherYatesShuffle([...deck]) : result;
 }
@@ -546,6 +558,7 @@ export function resolveNightActions(
   // 6. Witch Poison potion (1 use per game; bypasses Bodyguard shield and Elder 2-lives)
   if (
     actions.witchPoisonTargetId &&
+    witchCanPoison(options.roundNumber ?? 1, players.length) &&
     witchPlayer && !witchPlayer.hasUsedPoison && !witchPlayer.hasUsedPower
   ) {
     const poisoned = updated.find((p) => p.id === actions.witchPoisonTargetId && p.isAlive);

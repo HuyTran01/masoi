@@ -33,10 +33,10 @@ function withSeed<T>(seed: number, fn: () => T): T {
 const P = (id: string, roleId: RoleId, x: Partial<Player> = {}): Player => ({ id, name: id, avatar: '', roleId, isAlive: true, ...x });
 
 test('Cursed cannot be picked at table sizes where a night-1 bite wins', () => {
-  assert.deepEqual([4, 5, 6, 8, 10, 12].map((n) => R.canPreferRole(n, 'cursed')), [false, true, false, true, true, true]);
+  assert.deepEqual([4, 5, 6, 8, 10, 12].map((n) => R.canPreferRole(n, 'cursed')), [false, true, true, true, true, true]);
   assert.equal(R.canPreferRole(4, 'seer'), true);
   withSeed(7, () => {
-    for (const n of [4, 6]) {
+    for (const n of [4]) {
       for (let i = 0; i < 300; i++) {
         const forced = R.assignPreferredRoleToDeck(R.generateBalancedRoster(n), 'cursed');
         assert.ok(!forced.includes('cursed'), `n=${n} ${forced}`);

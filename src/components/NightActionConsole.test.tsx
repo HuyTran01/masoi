@@ -46,4 +46,15 @@ describe('night board', () => {
     assert.match(html, /Xem tiếp/);
     assert.doesNotMatch(html, /Bỏ qua lượt này/);
   });
+
+  it('the poison bottle is locked on the first night of a table of up to six, and says why', () => {
+    const at = (round: number, seats: number) =>
+      board(player('me', 'witch'), 'witch', {
+        round, dyingWolfVictimIds: [], players: [player('me', 'witch'), ...Array.from({ length: seats - 1 }, (_, i) => player(`v${i}`, 'villager'))],
+      });
+    const locked = (html: string) => html.includes('Đêm đầu chưa dùng được');
+    assert.ok(locked(at(1, 6)), 'no lock on the first night');
+    assert.ok(primary(at(1, 6)).includes('Ngủ tiếp'), 'nobody bitten, no poison: nothing to choose');
+    for (const open of [at(2, 6), at(1, 7)]) assert.ok(!locked(open) && open.includes('Chạm một người'), 'still locked');
+  });
 });

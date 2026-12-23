@@ -5,6 +5,7 @@ import { PotionGourd } from './hud/PotionGourd';
 import { GhostNightSpectatorView, Language, Player } from '../types/game';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
+import { witchCanPoison } from '../game/rules';
 import { UI_TEXT } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { PlayerPortrait } from './PlayerPortrait';
@@ -205,6 +206,9 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   const healSpent = Boolean(me.hasUsedHeal) || Boolean(me.hasUsedPower);
   const poisonSpent = Boolean(me.hasUsedPoison) || Boolean(me.hasUsedPower);
   const dry = isWitch && healSpent && poisonSpent;
+  const poisonBarred = !poisonSpent && !witchCanPoison(round, players.length);
+  // First night of a small table with no one to cure: nothing to choose, only sleep (the step still runs its length).
+  const idle = isWitch && poisonBarred && (healSpent || dyingWolfVictimIds.length === 0);
 
   const board = confirmed
     ? h.nightDone
@@ -215,7 +219,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
     : key === 'cupid'
     ? pair < 2 ? h.pickTwoBind(pair) : h.picked
     : isWitch
-    ? dry ? (me.hasUsedPower ? h.sealed : h.outOfPotions) : acted ? h.picked : h.pickPotion
+    ? dry ? (me.hasUsedPower ? h.sealed : h.outOfPotions) : idle ? h.firstNight : acted ? h.picked : h.pickPotion
     : frenzy && !secondWolfTargetId
     ? h.pickTwoBite(selectedTargetId ? 1 : 0)
     : selectedTargetId
@@ -233,7 +237,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   } else if (key === 'cupid') {
     if (pair === 2) primary = confirm(h.bind(nameOf(lovers[0]), nameOf(lovers[1])));
     else locked = h.chooseTwo(pair);
-  } else if (dry) {
+  } else if (dry || idle) {
     primary = confirm(h.sleepOn);
   } else if (isWitch) {
     if (witchHealTargetId && witchPoisonTargetId) primary = confirm(h.healPoison(nameOf(witchHealTargetId), nameOf(witchPoisonTargetId)));
@@ -321,12 +325,12 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
               );
             })
           )}
-          <div data-testid="role-console-witch-poison-status" className={`${potion} ${poisonSpent ? 'text-fg-muted' : '!bg-[#2a1530] !text-ivory'} ${witchPoisonTargetId ? chosenPotion : ''}`}>
-            <PotionGourd kind="poison" spent={poisonSpent} />
+          <div data-testid="role-console-witch-poison-status" className={`${potion} ${poisonSpent || poisonBarred ? 'text-fg-muted' : '!bg-[#2a1530] !text-ivory'} ${witchPoisonTargetId ? chosenPotion : ''}`}>
+            <PotionGourd kind="poison" spent={poisonSpent || poisonBarred} />
             <span className="min-w-0">
               <b className="block">{h.poisonBottle}{witchPoisonTargetId ? ' ✓' : ''}</b>
-              <span className="line-clamp-2">
-                {me.hasUsedPower ? h.sealed : me.hasUsedPoison ? h.used : witchPoisonTargetId ? nameOf(witchPoisonTargetId) : h.tapSeat}
+              <span className={poisonBarred ? undefined : 'line-clamp-2'}>
+                {me.hasUsedPower ? h.sealed : me.hasUsedPoison ? h.used : poisonBarred ? h.firstNight : witchPoisonTargetId ? nameOf(witchPoisonTargetId) : h.tapSeat}
               </span>
             </span>
           </div>

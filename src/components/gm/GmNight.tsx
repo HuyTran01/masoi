@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
-import { getDyingWolfVictimsForWitch } from '../../game/rules';
+import { getDyingWolfVictimsForWitch, witchCanPoison } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { MoonTrack } from './scene';
@@ -123,6 +123,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const witch = players.find((p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower);
       const healUsed = fake || !witch || Boolean(witch.hasUsedHeal || witch.hasUsedPower);
       const poisonUsed = fake || !witch || Boolean(witch.hasUsedPoison || witch.hasUsedPower);
+      // A small table keeps the poison locked on its first night.
+      const poisonBarred = !poisonUsed && !witchCanPoison(round, players.length);
       // Same rule as Online: only someone who would really die can be healed (not shielded, not an Elder with a life left).
       const dying = getDyingWolfVictimsForWitch(players, actions, frenzy);
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
@@ -145,10 +147,10 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         if (actions.witchHealTargetId === p.id) marks.push('heal');
         if (actions.witchPoisonTargetId === p.id) marks.push('poison');
         // The button poisons, so that is all "pressed" means here; a bitten seat is not yet chosen.
-        return { marks, locked: poisonUsed, pressed: actions.witchPoisonTargetId === p.id };
+        return { marks, locked: poisonUsed || poisonBarred, pressed: actions.witchPoisonTargetId === p.id };
       };
       onPick = (p) => {
-        if (poisonUsed) return;
+        if (poisonUsed || poisonBarred) return;
         const id = actions.witchPoisonTargetId === p.id ? null : p.id;
         if (id && id === actions.witchHealTargetId) {
           onToast(vi ? 'Không thể vừa cứu vừa đầu độc một người.' : 'Cannot heal and poison the same player.');
@@ -198,6 +200,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       if (witch && !(healUsed && poisonUsed))
         hint = poisonUsed
           ? vi ? 'Đã hết bình độc' : 'Poison is used'
+          : poisonBarred
+          ? vi ? 'Đêm đầu chưa dùng được bình độc' : 'No poison on the first night'
           : poisoned
             ? `${vi ? 'Đầu độc' : 'Poisoning'} ${calledName(lang, players, poisoned.id)}`
             : vi ? 'Chạm ghế để đầu độc' : 'Tap a seat to poison';

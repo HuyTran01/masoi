@@ -858,7 +858,7 @@ test('[Zero-Leak Night Kill Short Film & Dawn Hunter] End-of-night cinematic act
   const wolfPoisoned = resolveNightActions(baseRoster, {
     wolfTargetId: 'b_vil',
     witchPoisonTargetId: 'u_wolf',
-  });
+  }, { roundNumber: 2 });
   const poisonedWolfCinematic = determineEndOfNightCinematic({
     beforeHuman: baseRoster[0], // u_wolf died to Witch poison
     beforePlayers: baseRoster,
@@ -1455,7 +1455,7 @@ test('[Night-Aim 2] Witch Heal saves the Hunter from the bite but a dead Hunter\
     hunterTargetId: 'v1',
     witchHealTargetId: 'v1',
     witchPoisonTargetId: 'hn',
-  });
+  }, { roundNumber: 2 });
   assert.equal(poisoned.updatedPlayers.find((p) => p.id === 'hn')?.isAlive, false);
   assert.equal(poisoned.updatedPlayers.find((p) => p.id === 'v1')?.isAlive, false, 'Heal must NOT cancel the Hunter bullet');
 });
@@ -1559,7 +1559,8 @@ test('[W3-rules 1] Seer reads a Cursed player bitten the same night as a Village
 test('[W3-rules 2] Dead Witch cannot poison and dead Bodyguard cannot shield', () => {
   const poison = resolveNightActions(
     [w3Player('wf', 'werewolf'), w3Player('wi', 'witch', { isAlive: false }), w3Player('v1', 'villager')],
-    { witchPoisonTargetId: 'v1' }
+    { witchPoisonTargetId: 'v1' },
+    { roundNumber: 2 }
   );
   assert.equal(poison.updatedPlayers.find((p) => p.id === 'v1')?.isAlive, true);
   const guard = resolveNightActions(
@@ -1575,7 +1576,8 @@ test('[W3-rules 3] Doppelgänger dying the same night as its model does not inhe
       w3Player('wf', 'werewolf'), w3Player('wi', 'witch'), w3Player('v1', 'villager'),
       w3Player('dp', 'doppelganger', { targetPlayerId: 'v1', targetRoleId: 'villager' }),
     ],
-    { wolfTargetId: 'v1', witchPoisonTargetId: 'dp' }
+    { wolfTargetId: 'v1', witchPoisonTargetId: 'dp' },
+    { roundNumber: 2 }
   );
   const dp = updatedPlayers.find((p) => p.id === 'dp')!;
   assert.equal(dp.isAlive, false);
@@ -1616,11 +1618,11 @@ test('[W3-mayor] Dusk announcement keeps the voting Mayor even if the Mayor died
 // ---------------------------------------------------------------------------
 // Wave 0 tests: 6p balance, night-only Hunter, 0s timeout = null, uniform night timer
 // ---------------------------------------------------------------------------
-test('[Wave 0] 6-player roster: 2 wolves + Seer, point-balanced', () => {
+test('[Wave 0] 6-player roster: 1 wolf + Seer, point-balanced', () => {
   for (let i = 0; i < 50; i++) {
     const r6 = generateBalancedRoster(6);
     assert.equal(r6.length, 6);
-    assert.equal(r6.filter((r) => r === 'werewolf' || r === 'wolf_pup').length, 2);
+    assert.equal(r6.filter((r) => r === 'werewolf' || r === 'wolf_pup').length, 1);
     assert.ok(r6.includes('seer'));
     assert.ok(Math.abs(rosterBalance(r6)) <= BALANCE_TOLERANCE, `unbalanced: ${r6.join(',')}`);
   }
@@ -1757,8 +1759,8 @@ test('[Balance] no roster lets night-1 Cursed bite hand wolves the win (n=4..12,
       }
     }
   }
-  for (const n of [4, 6]) assert.equal(withCursed.get(`a${n}`) ?? 0, 0, `Cursed must never appear at n=${n}`);
-  for (const n of [5, 7, 8, 9, 10, 11, 12]) assert.ok((withCursed.get(`a${n}`) ?? 0) > 0, `Cursed should still appear at n=${n}`);
+  assert.equal(withCursed.get('a4') ?? 0, 0, 'Cursed must never appear at n=4');
+  for (const n of [5, 6, 7, 8, 9, 10, 11, 12]) assert.ok((withCursed.get(`a${n}`) ?? 0) > 0, `Cursed should still appear at n=${n}`);
 });
 
 test('[RolePool] random deal stays inside the chosen pool', () => {

@@ -6,6 +6,7 @@ import {
   resolveNightActions,
   applyDayLynch,
   checkWinCondition,
+  witchCanPoison,
 } from '../game/rules';
 import { sound } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
@@ -734,7 +735,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         : ['Chạm người bị cắn. Sói được tự cắn Sói.', 'Tap the victim. Wolves may bite a wolf.']
     ),
     has('witch') &&
-      call('witch', ['Phù Thủy thức dậy. Cứu người này không? Có đầu độc ai không?', 'Witch, wake up. Heal this one? Poison anyone?'], ['Mỗi bình dùng 1 lần. Chỉ tay vào người bị cắn.', 'One use each. Point at the victim.']),
+      call(
+        'witch',
+        // A small table's first night keeps the poison locked, so the line read out loud does not offer it.
+        witchCanPoison(roundNumber, players.length)
+          ? ['Phù Thủy thức dậy. Cứu người này không? Có đầu độc ai không?', 'Witch, wake up. Heal this one? Poison anyone?']
+          : ['Phù Thủy thức dậy. Cứu người này không?', 'Witch, wake up. Heal this one?'],
+        ['Mỗi bình dùng 1 lần. Chỉ tay vào người bị cắn.', 'One use each. Point at the victim.']
+      ),
     has('seer') &&
       call('seer', ['Tiên Tri thức dậy, chọn một người để soi.', 'Seer, wake up and point at someone to inspect.'], ['Chạm người được soi, rồi ra dấu tay.', 'Tap who they point at, then answer by hand.']),
   ].filter((s): s is NightStepDef => Boolean(s));

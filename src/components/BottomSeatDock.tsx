@@ -6,7 +6,7 @@ import { VoiceChatBar } from './VoiceChatBar';
 import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
-import { buildVoteTallyEntries } from '../game/rules';
+import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
@@ -189,7 +189,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       offline ||
       Boolean(reason) ||
       // No poison left: seats cannot be tapped, and no label that would read as being about that player.
-      (myNightPick && stepKey === 'witch' && Boolean(me.hasUsedPoison)) ||
+      (myNightPick && stepKey === 'witch' && (Boolean(me.hasUsedPoison) || !witchCanPoison(round, players.length))) ||
       (throwing && !me.isAlive) ||
       (night && (!me.isAlive || nightLocked)) ||
       (voting && !throwing && (!me.isAlive || !p.isAlive || isMe || voteLocked)) ||
