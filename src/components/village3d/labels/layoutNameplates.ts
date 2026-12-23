@@ -114,13 +114,16 @@ export function layoutNameplates(
       raw.selected || raw.mode === 'pill' || half * 2 >= raw.w ? raw
       : { ...raw, mode: 'pill' as const, ...PILL, speaking: false, mayor: false, hovered: false };
     const onBack = FOCUS_OFFSETS.length; // on its own torso: covers no face and cannot be read as anyone else's
+    const chin = faces.find((f) => f.id === item.id);
     const delta = (offset: number): readonly [number, number] =>
       offset === onBack ? [0, ((item.footY ?? item.y) - item.y) * 0.6] : FOCUS_OFFSETS[offset];
     const box = (offset: number, w: number, h: number): Rect => {
       const [dx, dy] = delta(offset);
       // Slide in from the screen edge rather than fail by a few pixels and get nudged onto a neighbour.
       const x = Math.max(MARGIN, Math.min(viewport.w - MARGIN - w, item.x + dx - w / 2));
-      const r = { x, y: item.y + dy - h, w, h };
+      // a far puppet is smaller than its plate: on the torso it starts under the chin
+      const y = offset === onBack && chin ? Math.max(item.y + dy - h, chin.y + chin.h + 1) : item.y + dy - h;
+      const r = { x, y, w, h };
       // A focused plate that only clips the side of a panel steps a few pixels aside: it still reads as its own.
       if (isFocus(item))
         for (const b of blocked.filter((b) => overlaps(r, b))) {
