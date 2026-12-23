@@ -383,6 +383,9 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
             const b = p.getByTestId(id).first();
             if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
           }
+          // A human wolf (or voter) who picks nobody can keep a match from ever ending: choose a seat once.
+          if (!(await p.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
+            await p.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
         }
         return (await page.getByTestId('game-over-modal').isVisible()) && (await guest.getByTestId('game-over-modal').isVisible());
       }, { timeout: 240_000, intervals: [700] })
