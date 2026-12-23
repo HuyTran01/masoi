@@ -304,7 +304,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               {isMuted ? <VolumeX className="w-6 h-6" strokeWidth={2.5} aria-hidden /> : <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />}
             </IconButton>
             <IconButton
-              label={m.menu}
+              label={m.menuNews(pendingFriendRequestCount, onlineFriendCount)}
               data-testid="title-menu-btn"
               aria-haspopup="dialog"
               onClick={() => {
@@ -315,10 +315,15 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               className="pointer-events-auto"
             >
               <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-              {pendingFriendRequestCount > 0 && (
+              {/* Friend news without opening the menu: the request count, else a jade dot while a friend is online */}
+              {pendingFriendRequestCount > 0 ? (
                 <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-hoe text-ink text-xs font-bold leading-5">
                   {pendingFriendRequestCount}
                 </span>
+              ) : (
+                onlineFriendCount > 0 && (
+                  <span data-testid="title-friends-online-dot" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-calm border-2 border-ink" />
+                )
               )}
             </IconButton>
           </div>
@@ -401,7 +406,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 sound.playCardFlip();
                 onOpenLobbyModal('gm');
               }}
-              className="pointer-events-auto flex-[3] whitespace-nowrap !min-h-[50px] !px-2 [@media(max-height:500px)]:!min-h-[46px]"
+              className="pointer-events-auto flex-[3] min-w-fit whitespace-nowrap !min-h-[50px] !px-2 [@media(max-height:500px)]:!min-h-[46px]"
             >
               <Megaphone className="w-4 h-4 shrink-0 max-[359px]:hidden [@media(max-height:500px)]:hidden" aria-hidden />
               {m.gm}
