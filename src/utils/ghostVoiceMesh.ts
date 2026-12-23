@@ -18,56 +18,75 @@ const RTC_CONFIG: RTCConfiguration = {
   ],
 };
 
+export type VoiceIceConfig = { mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] };
+
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = RTC_CONFIG.iceServers ?? [];
+
+/**
+ * Only the server decides the mode: null means "no answer", never a guessed 'mesh' (a lone mesh phone in an
+ * SFU room hears nobody). `timeoutMs` Infinity keeps asking (after 1s, 2s, 4s, then every 5s) until answered
+ * or cancelled: a request fails to send, or goes unanswered while the socket is still rebinding to its room.
+ */
 export async function fetchVoiceIceConfig(
   roomCode: string,
   timeoutMs = 2000,
   onCancel?: (cancel: () => void) => void
-): Promise<{ mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }> {
-  const defaultIce = RTC_CONFIG.iceServers ?? [];
+): Promise<VoiceIceConfig | null> {
   const normalizedRoom = normalizeClientCode(roomCode);
-  if (
-    !normalizedRoom ||
-    realtimeClient.getTransportMode() !== 'ws' ||
-    realtimeClient.getStatus() !== 'connected'
-  ) {
-    return { mode: 'mesh', iceServers: defaultIce };
-  }
+  if (!normalizedRoom) return null;
 
-  let unsubIce: (() => void) | null = null;
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  try {
-    let settled = false;
-    let finish!: (res: { mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }) => void;
-    const icePromise = new Promise<{ mode: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }>(
-      (resolve) => {
-        finish = (res) => {
-          if (settled) return;
-          settled = true;
-          resolve(res);
-        };
-      }
-    );
-    onCancel?.(() => finish({ mode: 'mesh', iceServers: defaultIce }));
-    unsubIce = realtimeClient.subscribe((evt) => {
-      if (evt.type === 'room:voice_ice' && normalizeClientCode(evt.code) === normalizedRoom) {
-        const mode: 'sfu' | 'mesh' = evt.mode === 'sfu' ? 'sfu' : 'mesh';
-        const iceServers =
-          Array.isArray(evt.iceServers) && evt.iceServers.length > 0
-            ? evt.iceServers
-            : defaultIce;
-        finish({ mode, iceServers });
-      }
-    });
-    if (!realtimeClient.requestVoiceIce(roomCode)) {
-      finish({ mode: 'mesh', iceServers: defaultIce });
-    } else if (!settled) {
-      timeoutId = setTimeout(() => finish({ mode: 'mesh', iceServers: defaultIce }), timeoutMs);
+  let finish!: (res: VoiceIceConfig | null) => void;
+  const answer = new Promise<VoiceIceConfig | null>((resolve) => {
+    finish = resolve;
+  });
+  onCancel?.(() => finish(null));
+  const unsubscribe = realtimeClient.subscribe((evt) => {
+    if (evt.type === 'room:voice_ice' && normalizeClientCode(evt.code) === normalizedRoom) {
+      finish({
+        mode: evt.mode === 'sfu' ? 'sfu' : 'mesh',
+        iceServers: Array.isArray(evt.iceServers) && evt.iceServers.length > 0 ? evt.iceServers : DEFAULT_ICE_SERVERS,
+      });
     }
-    return await icePromise;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let delay = 1000;
+  const ask = () => {
+    const sent = realtimeClient.requestVoiceIce(roomCode);
+    if (timeoutMs === Infinity) {
+      timer = setTimeout(ask, delay);
+      delay = Math.min(delay * 2, 5000);
+    } else if (!sent) finish(null);
+    else timer = setTimeout(() => finish(null), timeoutMs);
+  };
+  ask();
+  try {
+    return await answer;
   } finally {
-    if (timeoutId !== null) clearTimeout(timeoutId);
-    if (unsubIce) unsubIce();
+    clearTimeout(timer);
+    unsubscribe();
   }
+}
+
+/**
+ * Calls `onRebound` when the room socket was lost and the server has seated us again. It dropped our voice
+ * session with the old socket, and a short drop changes neither the socket status nor the transport.
+ */
+export function watchRoomRebind(onRebound: () => void): () => void {
+  let wasUp = false;
+  let lost = false;
+  const offDown = realtimeClient.subscribeRoomDown((down) => {
+    if (!down) wasUp = true;
+    else if (wasUp) lost = true;
+  });
+  const offEvents = realtimeClient.subscribe((evt) => {
+    if (evt.type !== 'room:joined' || !lost) return;
+    lost = false;
+    onRebound();
+  });
+  return () => {
+    offDown();
+    offEvents();
+  };
 }
 
 const UNLOCK_GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'touchend', 'click'] as const;
@@ -309,12 +328,12 @@ export class RoomVoiceMesh {
     if (this.closed) return;
     this.localStream = stream;
     if (!this.hasInitialIceServers) {
-      const { iceServers } = await fetchVoiceIceConfig(this.roomCode, 2000, (cancel) => {
+      const cfg = await fetchVoiceIceConfig(this.roomCode, 2000, (cancel) => {
         this.abortIceWait = cancel;
       });
       this.abortIceWait = null;
-      if (!this.closed && iceServers.length > 0) {
-        this.rtcConfig = { iceServers };
+      if (!this.closed && cfg) {
+        this.rtcConfig = { iceServers: cfg.iceServers };
       }
     }
     if (this.closed) return;

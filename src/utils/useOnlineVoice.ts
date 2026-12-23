@@ -3,6 +3,7 @@ import { realtimeClient, type TransportMode } from './realtimeClient';
 import {
   fetchVoiceIceConfig,
   RoomVoiceMesh,
+  watchRoomRebind,
   type VoiceChannelKind,
   type VoicePeerInfo,
 } from './ghostVoiceMesh';
@@ -95,6 +96,9 @@ export function useOnlineVoice({
 
   useEffect(() => realtimeClient.subscribeStatus(setWsStatus), []);
   useEffect(() => realtimeClient.subscribeTransport(setTransportMode), []);
+  // Bumped when the room socket came back: the voice session died with the old one, build a new one.
+  const [roomEpoch, setRoomEpoch] = useState(0);
+  useEffect(() => watchRoomRebind(() => setRoomEpoch((n) => n + 1)), [onlineRoomCode]);
 
   // Online transport effect: joins voice channel in listen-only mode even when !isMicOn
   useEffect(() => {
@@ -116,10 +120,16 @@ export function useOnlineVoice({
     }
 
     let isCancelled = false;
+    let stopAsking: (() => void) | undefined;
+    // A live mic has nowhere to go until the new transport is up: show it connecting, not talking.
+    if (mediaStreamRef.current?.getAudioTracks()[0]?.enabled) setIsMicConnecting(true);
 
     void (async () => {
-      const { mode, iceServers } = await fetchVoiceIceConfig(onlineRoomCode);
-      if (isCancelled) return;
+      const config = await fetchVoiceIceConfig(onlineRoomCode, Infinity, (cancel) => {
+        stopAsking = cancel;
+      });
+      if (!config || isCancelled) return;
+      const { mode, iceServers } = config;
       const commonOptions = {
         roomCode: onlineRoomCode,
         localUserId: userPlayerId,
@@ -151,6 +161,7 @@ export function useOnlineVoice({
 
     return () => {
       isCancelled = true;
+      stopAsking?.();
       if (voiceMeshRef.current) {
         voiceMeshRef.current.stop();
         voiceMeshRef.current = null;
@@ -158,7 +169,7 @@ export function useOnlineVoice({
       setVoicePeers([]);
       setAudioBlocked(false);
     };
-  }, [enabled, onlineRoomCode, userPlayerId, channel, isNightMuted, wsStatus, transportMode]);
+  }, [enabled, onlineRoomCode, userPlayerId, channel, isNightMuted, wsStatus, transportMode, roomEpoch]);
 
   // Local mic: first unmute acquires the stream; a mute only disables the track for MUTE_HOLD_MS so an
   // immediate unmute is instant (no getUserMedia, no re-publish). After that, or on night/death/leave, hardware is released.
@@ -234,7 +245,8 @@ export function useOnlineVoice({
         // Idempotent: makes the transport verify/re-attach the track (and rebuild itself if its pc died while we were muted).
         void transport?.setStream(held);
         runMeter();
-        setIsMicConnecting(false);
+        // Online with no transport yet (still asking the server): the new transport's start() clears this.
+        setIsMicConnecting(!transport && isOnlineWsVoiceRef.current);
         return;
       }
       // Track ended/muted or transport unhealthy: a plain `enabled = true` would light the UI but send silence.
