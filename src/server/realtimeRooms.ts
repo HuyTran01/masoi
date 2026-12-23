@@ -623,6 +623,19 @@ export class RealtimeRoomManager {
     return entries.filter((e) => !e.userId.startsWith('usr_') || proven?.has(e.userId));
   }
 
+  /** Rooms where this user holds a seat secret. */
+  seatedRooms(userId: string): string[] {
+    return [...this.playerSecrets].filter(([, map]) => map.has(userId)).map(([code]) => code);
+  }
+
+  /** A new secret nobody has been told: the old one stops working, the seat stays. */
+  rotatePlayerSecret(rawCode: string, userId: string): boolean {
+    const map = this.playerSecrets.get(normalizeRoomCode(rawCode));
+    if (!map?.has(userId)) return false;
+    map.set(userId, crypto.randomBytes(12).toString('hex'));
+    return true;
+  }
+
   hasPlayerSecret(rawCode: string, userId: string): boolean {
     const code = normalizeRoomCode(rawCode);
     return Boolean(this.playerSecrets.get(code)?.has(userId));

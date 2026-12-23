@@ -444,9 +444,10 @@ export async function verifyPasswordAsync(password: string, storedHash: string):
 export function signSessionToken(
   input: { userId: string; username: string },
   secret?: string,
-  ttlMs: number = DEFAULT_SESSION_TTL_MS
+  ttlMs: number = DEFAULT_SESSION_TTL_MS,
+  /** When the account was read: a password change made after that must kill this token. */
+  now: number = Date.now()
 ): string {
-  const now = Date.now();
   const payload: SessionTokenPayload = {
     userId: input.userId,
     username: input.username.toLowerCase(),

@@ -121,7 +121,9 @@ export function createAdminApi(o: {
   env?: () => AdminEnv;
   now?: () => number;
   presenceTracker?: PresenceTracker;
-  onSessionsRevoked?: (userId: string) => void;
+  onSessionsRevoked?: (userId: string, changedAt: number) => void | Promise<void>;
+  /** The lock every other account write takes: on Netlify the whole list is one blob. */
+  withAccountsLock: <T>(fn: () => Promise<T>) => Promise<T>;
 }) {
   const now = o.now ?? Date.now;
   const env = () => o.env?.() ?? {};
@@ -335,19 +337,20 @@ export function createAdminApi(o: {
       const codeHash = await hashPasswordAsync(code);
       const expiresAt = now() + RESET_CODE_TTL_MS;
       let noPassword = false;
-      const account = await updateAccountById(o.store, id, (current) => {
+      const changedAt = Date.now(); // the clock tokens are signed with
+      const account = await o.withAccountsLock(() => updateAccountById(o.store, id, (current) => {
         noPassword = !current.passwordHash; // Google sign-in: there is no password to reset
         if (noPassword) return current;
         current.passwordHash = LOCKED_PASSWORD;
         current.passwordResetHash = codeHash;
         current.passwordResetExpiresAt = expiresAt;
-        current.passwordChangedAt = Date.now();
+        current.passwordChangedAt = changedAt;
         current.updatedAt = now();
         return current;
-      });
+      }));
       if (!account) return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
       if (noPassword) return json({ ok: false, code: 'NO_PASSWORD', error: 'Tài khoản này đăng nhập bằng Google.' }, 400);
-      o.onSessionsRevoked?.(id);
+      await o.onSessionsRevoked?.(id, changedAt);
       return json({ ok: true, code, expiresAt });
     }
 
@@ -361,12 +364,13 @@ export function createAdminApi(o: {
       if (!rawId || rawId.includes('/') || !isValidSocialUserId(rawId)) {
         return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
       }
-      const deleted = await deleteAccountById(o.store, rawId);
+      const deleted = await o.withAccountsLock(() => deleteAccountById(o.store, rawId));
       if (!deleted) {
         return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
       }
       await deleteUserSocialData(o.store, rawId);
       o.presenceTracker?.removeUser(rawId);
+      await o.onSessionsRevoked?.(rawId, Date.now());
       return json({ ok: true, id: rawId });
     }
     return json({ ok: false, error: 'API endpoint not found.' }, 404);

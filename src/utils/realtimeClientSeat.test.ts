@@ -255,7 +255,7 @@ test('offline for 40 s while the account is registered elsewhere, then a reload:
   await runTimers();
 });
 
-test('after a password change the next reconnect carries the new token and keeps the seat', async () => {
+test('a password change puts the old token out of the room; this device takes its seat back with the new one', async () => {
   const post = async (path: string, body: object, token?: string) =>
     (await core.apiRouter.handleRequest(new Request(`http://x${path}`, {
       method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
@@ -263,14 +263,20 @@ test('after a password change the next reconnect carries the new token and keeps
   const reg = await post('/api/accounts/register', { username: 'changer', password: 'secret-pw-123', displayName: 'Changer' });
   realtimeClient.createOrJoinRoom({ code: 'CHANGE', user: user(reg.account.id), authToken: reg.token });
   await runTimers();
+  const oldSocket = sockets.filter((s) => s.url.includes('CHANGE')).at(-1)!;
   await new Promise((r) => setTimeout(r, 5));
   const done = await post('/api/accounts/password', { currentPassword: 'secret-pw-123', newPassword: 'mat-khau-123' }, reg.token);
-  realtimeClient.refreshAuthToken(done.token);
   events.length = 0;
-  sockets.filter((s) => s.url.includes('CHANGE')).at(-1)!.drop();
+  // the worst order: the server's revoke closes the socket and it reconnects before the new token is known here
+  await new Promise((r) => setTimeout(r, 5));
+  oldSocket.drop();
+  await runTimers();
+  assert.equal(core.roomManager.getRoom('CHANGE')!.participants[0].connected, false, 'the old token was refused');
+  realtimeClient.refreshAuthToken(done.token);
   await runTimers();
   assert.deepEqual(seats('CHANGE'), [reg.account.id]);
-  assert.equal(events.some((e) => e.type === 'error'), false);
+  assert.equal(core.roomManager.getRoom('CHANGE')!.participants[0].connected, true);
+  assert.equal(events.some((e) => e.type === 'error' && 'code' in e && e.code === 'JOIN_REJECTED'), false);
   realtimeClient.leaveRoom('CHANGE', reg.account.id);
   await runTimers();
 });

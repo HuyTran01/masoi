@@ -64,6 +64,9 @@ export interface Env {
 }
 
 const MAX_API_BODY_BYTES = 100_000;
+const ACCOUNT_ROOM_TTL_MS = 7 * 24 * 60 * 60 * 1000; // as long as a session token lives
+const ACCOUNT_ROOM_REFRESH_MS = 24 * 60 * 60 * 1000; // one write a day per seat, not one per join
+const ACCOUNT_ROOM_MAX = 100;
 const ROOM_CODE_META_KEY = 'meta:room_code';
 /** A bad % escape from a client must end in a 400 (empty code), not an uncaught URIError. */
 const safeDecode = (s: string): string => {
@@ -465,6 +468,7 @@ export class GameHub extends RealtimeDurableObject {
           maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           rejectDirectRoomJoin: useRoomDo,
+          onAccountRevoked: (userId, changedAt) => this.ctx.waitUntil(this.revokeInRooms(userId, changedAt)),
           ai: {
             runWorkersAi: workersAiRunner(this.env),
             adminEnv: () => ({ password: this.env.ADMIN_PASSWORD, recoveryEmail: this.env.ADMIN_RECOVERY_EMAIL }),
@@ -485,10 +489,38 @@ export class GameHub extends RealtimeDurableObject {
     return holdsGuestKey(this.doStore, userId, cookie);
   }
 
-  async hasAccount(userId: string, issuedAt: number): Promise<boolean> {
+  /** `roomCode`: the room about to seat this account, noted so that a password change can reach it. */
+  async hasAccount(userId: string, issuedAt: number, roomCode?: string | null): Promise<boolean> {
     await this.core.ready;
+    // Noted before the account is read: a change right after the read still finds the room.
+    if (roomCode) {
+      const key = `acc_rooms:${userId}`;
+      const now = Date.now();
+      const rooms = (await this.ctx.storage.get<Record<string, number>>(key)) ?? {};
+      if ((rooms[roomCode] ?? 0) < now + ACCOUNT_ROOM_TTL_MS - ACCOUNT_ROOM_REFRESH_MS) {
+        const kept = Object.entries(rooms).filter(([, until]) => until > now).slice(-ACCOUNT_ROOM_MAX);
+        await this.ctx.storage.put(key, { ...Object.fromEntries(kept), [roomCode]: now + ACCOUNT_ROOM_TTL_MS });
+      }
+    }
     const account = await findAccountById(this.doStore, userId);
     return Boolean(account) && !tokenOutlived(account!, issuedAt);
+  }
+
+  /** Tells every room this account sat in lately. One that does not answer gets a second try, then a log line. */
+  private async revokeInRooms(userId: string, changedAt: number): Promise<void> {
+    const room = this.env.ROOM;
+    if (!room || this.env.ROOM_DO === '0') return;
+    const rooms = (await this.ctx.storage.get<Record<string, number>>(`acc_rooms:${userId}`)) ?? {};
+    await Promise.all(
+      Object.entries(rooms)
+        .filter(([, until]) => until > Date.now())
+        .map(async ([code]) => {
+          const tell = () => room.get(room.idFromName(code), { locationHint: 'apac' }).revokeAccount(userId, changedAt);
+          await tell()
+            .catch(tell)
+            .catch((err) => console.error('revoke failed for room', code, err));
+        })
+    );
   }
 
   /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
@@ -632,7 +664,7 @@ export class GameRoom extends RealtimeDurableObject {
             },
           },
           pinnedRoomCode: () => this.pinnedRoomCode,
-          verifyAccountExists: async (userId, issuedAt) => hubStub().hasAccount(userId, issuedAt),
+          verifyAccountExists: async (userId, issuedAt) => hubStub().hasAccount(userId, issuedAt, this.pinnedRoomCode),
           holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);
@@ -670,6 +702,14 @@ export class GameRoom extends RealtimeDurableObject {
         };
       });
     });
+  }
+
+  /** The hub's call when an account's sessions are revoked (RPC). */
+  async revokeAccount(userId: string, changedAt: number): Promise<void> {
+    await this.core.ready;
+    await this.core.revokeAccount(userId, changedAt);
+    this.alarmDirty = false;
+    await this.syncAlarm(false); // the seat's grace timer
   }
 
   async fetch(request: Request): Promise<Response> {

@@ -87,8 +87,8 @@ export interface ApiRouterHooks {
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
   onGMRoomMutated?: (code: string) => void;
   onSocialEvent?: (targetUserIds: string[], payload: Record<string, unknown>) => void;
-  /** The account's older tokens just died: tell its connected devices and stop counting them as that player. */
-  onSessionsRevoked?: (userId: string) => void;
+  /** The account's older tokens just died: tell its connected devices, and put them out of its rooms. */
+  onSessionsRevoked?: (userId: string, changedAt: number) => void;
 }
 
 export interface ApiRouterOptions {
@@ -252,7 +252,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     verifyGoogleToken: options.verifyGoogleToken ?? verifyGoogleIdToken,
     env: options.adminEnv ?? (() => ({ password: readEnv('ADMIN_PASSWORD'), recoveryEmail: readEnv('ADMIN_RECOVERY_EMAIL') })),
     presenceTracker,
-    onSessionsRevoked: (userId) => hooks?.onSessionsRevoked?.(userId),
+    onSessionsRevoked: (userId, changedAt) => revokeSessions(userId, changedAt),
+    withAccountsLock: (fn) => withAccountsLock(fn), // declared below
   });
 
   async function verifyActorUserId(
@@ -324,6 +325,30 @@ export function createApiRouter(options: ApiRouterOptions) {
   // Accounts live in one array: serialise read-modify-write across Netlify lambdas too.
   const withAccountsLock = <T>(fn: () => Promise<T>): Promise<T> =>
     isNetlify && persistRooms ? runWithRoomLock('__accounts__', fn) : fn();
+
+  /**
+   * A live process (Express, Worker) puts the sessions out itself. Where rooms only exist in the store (Netlify) their
+   * seat secrets are replaced here. A room that cannot be written must not undo the password change.
+   */
+  async function revokeSessions(userId: string, changedAt: number): Promise<void> {
+    hooks?.onSessionsRevoked?.(userId, changedAt);
+    if (!persistRooms) return;
+    try {
+      const codes = (await store.listKeys('rooms/')).filter((k) => k.endsWith('/state')).map((k) => k.split('/')[1]);
+      for (const code of codes) {
+        const rotate = () =>
+          runWithRoomLock(code, async () => {
+            const { mgr } = await loadOnlineRoomManager(code);
+            if (mgr.rotatePlayerSecret(code, userId)) await saveOnlineRoomManager(mgr, code);
+          });
+        await rotate()
+          .catch(rotate)
+          .catch((err) => console.error('revoke failed for room', code, err));
+      }
+    } catch (err) {
+      console.error('revoke failed', err);
+    }
+  }
 
   const runLockedRoute = async (lockKey: string, fn: () => Promise<Response>): Promise<Response> => {
     try {
@@ -792,6 +817,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
       // By id, not username: a deleted account's token must not reach a new account that reused the name.
+      const asOf = Date.now();
       const found = await findAccountById(store, session.userId);
       if (!found) {
         return jsonResponse(
@@ -804,7 +830,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
       // The session slides: whoever opens the game once a week is never thrown out. The old token keeps its own expiry.
       const renewed = Date.now() - session.iat > SESSION_RENEW_AFTER_MS
-        ? signSessionToken({ userId: found.id, username: found.username }, secret)
+        ? signSessionToken({ userId: found.id, username: found.username }, secret, undefined, asOf)
         : undefined;
       return jsonResponse({ ok: true, account: toPublicAccount(found), ...(renewed ? { token: renewed } : {}) });
     }
@@ -922,6 +948,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
 
       const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      const asOf = Date.now();
+      let setByCode = 0; // when signing in with a one-time code set the password
       const loginResult = await (async () => {
         // Verify (slow scrypt) outside the accounts lock; lock only for the small write.
         const found = await findAccountByUsername(store, rawUsername);
@@ -931,7 +959,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (now > (found.passwordResetExpiresAt ?? 0)) return 'CODE_EXPIRED' as const;
           if (!newPassword) return 'PASSWORD_CHANGE_REQUIRED' as const;
           if (!validPassword(newPassword) || newPassword === password) return 'INVALID_PASSWORD' as const;
-          return replacePassword(found, await hashPasswordAsync(newPassword), now);
+          const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
+          setByCode = account?.passwordChangedAt ?? 0;
+          return account;
         }
         const newHash = needsPasswordRehash(found.passwordHash)
           ? await hashPasswordAsync(password)
@@ -973,7 +1003,9 @@ export function createApiRouter(options: ApiRouterOptions) {
       const secret = await getSessionSecret();
       const token = signSessionToken(
         { userId: loginResult.id, username: loginResult.username },
-        secret
+        secret,
+        undefined,
+        setByCode || asOf
       );
       return jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) });
     }
@@ -1004,8 +1036,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
       const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
       if (!account) return jsonResponse({ ok: false, code: 'CONFLICT', error: 'Mật khẩu vừa được đổi ở nơi khác.' }, 409);
-      hooks?.onSessionsRevoked?.(account.id);
-      return jsonResponse({ ok: true, token: signSessionToken({ userId: account.id, username: account.username }, secret) });
+      await revokeSessions(account.id, account.passwordChangedAt!);
+      return jsonResponse({ ok: true, token: signSessionToken({ userId: account.id, username: account.username }, secret, undefined, account.passwordChangedAt) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/google') {

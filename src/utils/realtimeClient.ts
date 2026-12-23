@@ -7,6 +7,7 @@ import type {
   RealtimeRoomState,
   RealtimeTimerConfig,
 } from '../server/realtimeRooms';
+import { passwordChange } from './account';
 import { keepsGuestCookie, tabGuestId } from './guestIdentity';
 import type { PresenceRecord } from '../server/socialStore';
 import type { GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
@@ -220,6 +221,7 @@ class WerewolfRealtimeClient {
   private httpRoomDown = false;
   /** The HTTP rejoin of a seat we hold never landed (we were offline): the first poll that gets through sends it again. */
   private httpRejoinDue = false;
+  private rejoinedFor = '';
   /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
   private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Last server truth, re-emitted when a game action does not get through. */
@@ -1498,7 +1500,8 @@ class WerewolfRealtimeClient {
   }
 
   private async pollOnlineRoomOnce(): Promise<void> {
-    if (this.roomPollInFlight || !this.activeRoomJoin) return;
+    // Changing our own password: the new token and room secret are on their way, an answer now means nothing.
+    if (this.roomPollInFlight || !this.activeRoomJoin || passwordChange.busy) return;
     const code = normalizeClientCode(this.activeRoomJoin.code);
     const userId = this.activeRoomJoin.user.id;
     const secret = this.getPlayerSecret(code, userId);
@@ -1521,6 +1524,12 @@ class WerewolfRealtimeClient {
       if (this.handleHttpQuotaResponse(res.status) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
         this.setHttpRoomDown(false);
+        // An account's secret is replaced when its password changes: ask for the seat once more, with the token.
+        if (userId.startsWith('acc_') && this.rejoinedFor !== secret) {
+          this.rejoinedFor = secret;
+          this.httpRejoinDue = true;
+          return;
+        }
         this.stopRoomHttpPolling();
         // In a waiting room this means the chair is gone (the grace ran out while we were away).
         this.emit({ type: 'error', message: this.msg('join'), ...(this.launchedMatchIds.has(code) ? {} : { code: 'JOIN_REJECTED' }) });
@@ -1916,7 +1925,13 @@ class WerewolfRealtimeClient {
 
   /** A renewed or replaced token: later re-joins (reconnect, HTTP fallback) must carry it or the seat is refused. */
   refreshAuthToken(token: string) {
-    for (const join of [this.activeRoomJoin, this.previousSeat]) if (join?.user.id.startsWith('acc_')) join.authToken = token;
+    const active = this.activeRoomJoin;
+    const stale = active?.user.id.startsWith('acc_') && active.authToken !== token;
+    for (const join of [active, this.previousSeat, this.supersededJoin]) if (join?.user.id.startsWith('acc_')) join.authToken = token;
+    // Ask for the seat again: the server may already have put the old token out of the room (password changed).
+    if (!stale) return;
+    const secret = this.getPlayerSecret(active!.code, active!.user.id);
+    this.send({ type: 'room:join', ...active!, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
   }
 
   createOrJoinRoom(params: RoomJoinParams) {

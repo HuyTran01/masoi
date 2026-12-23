@@ -1,10 +1,12 @@
 // Change and reset of an account password: what dies, what stays, and what never leaves the server.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { signSessionToken, resolveClusterSessionSecret, verifyPasswordAsync } from './auth.ts';
 import { recordOnlineResults } from './guestClaim.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { createApiRouter } from './apiRouter.ts';
+import { PresenceTracker } from './socialStore.ts';
 
 const OLD = 'secret-pw-123';
 const NEW = 'mat-khau-123';
@@ -162,4 +164,141 @@ test('a Google account has no password to change or reset', async () => {
   assert.deepEqual([r.status, r.data.code], [400, 'NO_PASSWORD']);
   assert.equal((await w.call('/api/accounts/me', undefined, bearer(token))).status, 200);
   w.core.closeAll();
+});
+
+// --- seats held in rooms ----------------------------------------------------------------------------------------
+
+type Seat = ReturnType<Awaited<ReturnType<typeof world>>['socket']>;
+const last = (s: Seat, type: string) => [...s.got].reverse().find((m) => m.type === type);
+const role = (s: Seat, id: string) => (s.got.reduce((v, m) => m.view ?? v, null) as any)?.players.find((p: any) => p.id === id)?.roleId;
+
+for (const how of ['changed', 'reset from /admin'] as const) {
+  test(`password ${how}: a session already seated, in a lobby or mid-match, is put out; the owner takes the seat back`, async () => {
+    const w = await world();
+    const players = [await w.make('nan_nhan'), await w.make('ban_mot'), await w.make('ban_hai'), await w.make('ban_ba')];
+    const [a] = players;
+    // somebody else holds the owner's token: seated in a running match, and hosting a waiting room
+    const thief = w.socket('10.1.0.1');
+    const others = [w.socket('10.1.0.2'), w.socket('10.1.0.3'), w.socket('10.1.0.4')];
+    await thief.send({ type: 'room:join', code: 'GAME', user: { id: a.id, name: 'A' }, authToken: a.token, villageSize: 4 });
+    for (const [i, s] of others.entries()) await s.send({ type: 'room:join', code: 'GAME', user: { id: players[i + 1].id, name: `P${i}` }, authToken: players[i + 1].token });
+    await thief.send({ type: 'room:start', code: 'GAME' });
+    const dealt = role(thief, a.id);
+    assert.ok(dealt, 'the match is running');
+    const lobby = w.socket('10.1.0.5');
+    await lobby.send({ type: 'room:join', code: 'LOBBY', user: { id: a.id, name: 'A' }, authToken: a.token, villageSize: 4 });
+    const secrets = { GAME: last(thief, 'room:joined').playerSecret, LOBBY: last(lobby, 'room:joined').playerSecret };
+    const state = (code: 'GAME' | 'LOBBY') => w.call(`/api/rooms/${code}/state?userId=${a.id}`, undefined, { 'x-room-player-secret': secrets[code] });
+    assert.equal((await state('GAME')).status, 200);
+    await new Promise((r) => setTimeout(r, 5));
+
+    let next: () => Promise<string>;
+    if (how === 'changed') {
+      const done = await w.call('/api/accounts/password', { currentPassword: OLD, newPassword: NEW }, bearer(a.token));
+      next = async () => done.data.token;
+    } else {
+      const code = (await w.call(`/api/admin/accounts/${a.id}/reset-password`, undefined, bearer(w.admin), 'POST')).data.code;
+      next = async () => (await w.call('/api/accounts/login', { username: a.username, password: code, newPassword: NEW })).data.token;
+    }
+    await settle();
+
+    for (const code of ['GAME', 'LOBBY'] as const) {
+      const r = await state(code);
+      assert.notEqual(r.status, 200, `${code}: the old room secret is dead`);
+      assert.doesNotMatch(JSON.stringify(r.data), /roleId/);
+      assert.notEqual((await w.call(`/api/rooms/${code}/action`, { userId: a.id, action: 'chat', message: { text: 'x' } }, { 'x-room-player-secret': secrets[code] })).status, 200);
+    }
+    const heard = others[0].got.length;
+    await thief.send({ type: 'room:chat', code: 'GAME', message: { id: 'stolen-1', text: 'toi la chu tai khoan' } });
+    await thief.send({ type: 'room:vote', code: 'GAME', targetId: players[1].id });
+    await lobby.send({ type: 'room:fill_bots', code: 'LOBBY' });
+    await lobby.send({ type: 'room:start', code: 'LOBBY' });
+    assert.equal(others[0].got.slice(heard).some((m) => JSON.stringify(m).includes('stolen-1')), false, 'no chat from the old socket');
+    assert.equal(w.core.roomManager.getMatchState('LOBBY'), null, 'it starts nothing');
+    assert.equal(w.core.roomManager.getRoom('GAME')!.participants.find((p) => p.id === a.id)!.connected, false, 'the seat waits like after a dropped link');
+    const again = w.socket('10.1.0.6');
+    await again.send({ type: 'room:join', code: 'GAME', user: { id: a.id, name: 'A' }, authToken: a.token });
+    assert.equal(again.got.some((m) => m.type === 'room:joined'), false, 'the old token does not get back in');
+
+    const owner = w.socket('10.1.0.7');
+    await owner.send({ type: 'room:join', code: 'GAME', user: { id: a.id, name: 'A' }, authToken: await next(), isReconnect: true });
+    assert.equal(role(owner, a.id), dealt, 'same chair, same role');
+    assert.equal(w.core.roomManager.getRoom('GAME')!.participants.length, 4);
+    w.core.closeAll();
+  });
+}
+
+test('rooms that only live in the store (Netlify) lose the old secret too', async () => {
+  const store = new MemoryStateStore();
+  const router = createApiRouter({ store, isNetlify: true, persistRooms: true, disableRateLimits: true, presenceTracker: new PresenceTracker() });
+  const call = async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const res = await router.handleRequest(new Request(`http://x${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined }));
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const reg = (await call('/api/accounts/register', { username: 'netlify_mk', password: OLD, displayName: 'Netlify' })).data;
+  const joined = (await call('/api/rooms/NETF/join', { user: { id: reg.account.id, name: 'N' }, villageSize: 4 }, bearer(reg.token))).data;
+  const state = () => call(`/api/rooms/NETF/state?userId=${reg.account.id}`, undefined, { 'x-room-player-secret': joined.playerSecret });
+  assert.equal((await state()).status, 200);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await call('/api/accounts/password', { currentPassword: OLD, newPassword: NEW }, bearer(reg.token))).status, 200);
+  assert.equal((await state()).status, 403);
+});
+
+test('a token renewed while the password was changing dies with it', async () => {
+  const w = await world();
+  const a = await w.make('doc_cham');
+  const secret = await resolveClusterSessionSecret(w.store);
+  const clock = mock.method(Date, 'now', () => new Date().getTime() - 2 * 24 * 60 * 60 * 1000);
+  const old = signSessionToken({ userId: a.id, username: a.username }, secret);
+  clock.mock.restore();
+  const read = w.store.getJSON.bind(w.store);
+  let release!: () => void;
+  let hold: Promise<void> | null = new Promise<void>((r) => (release = r));
+  w.store.getJSON = (async (key: string) => {
+    const value = await read(key);
+    const wait = key === 'accounts/list' ? hold : null;
+    if (wait) {
+      hold = null;
+      await wait;
+    }
+    return value;
+  }) as typeof w.store.getJSON;
+  const me = w.call('/api/accounts/me', undefined, bearer(old)); // has read the account before the change
+  await settle();
+  assert.equal((await w.call('/api/accounts/password', { currentPassword: OLD, newPassword: NEW }, bearer(a.token))).status, 200);
+  release();
+  const renewed = (await me).data.token as string;
+  assert.ok(renewed, 'it was renewed from the older read');
+  assert.equal((await w.call('/api/accounts/me', undefined, bearer(renewed))).status, 401);
+  w.core.closeAll();
+});
+
+test('Netlify: a reset from /admin is not lost under another account write', async () => {
+  const store = new MemoryStateStore();
+  // Two lambdas: one blob, but nothing shared in memory (so each gets its own store object).
+  const views = [Object.create(store) as MemoryStateStore, Object.create(store) as MemoryStateStore];
+  const lambda = (view: MemoryStateStore) => createApiRouter({ store: view, isNetlify: true, persistRooms: true, disableRateLimits: true, presenceTracker: new PresenceTracker(), adminEnv: () => ({ password: ADMIN }) });
+  const [one, two] = views.map(lambda);
+  const call = async (router: ReturnType<typeof lambda>, path: string, body: unknown, token?: string) => {
+    const res = await router.handleRequest(new Request(`http://x${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? bearer(token) : {}) }, body: JSON.stringify(body) }));
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const reg = (await call(one, '/api/accounts/register', { username: 'ghi_de', password: OLD, displayName: 'Ghi De' })).data;
+  const admin = (await call(two, '/api/admin/login', { password: ADMIN })).data.token as string;
+  const write = store.setJSON.bind(store);
+  let slow = true;
+  views[0].setJSON = (async (key: string, value: unknown) => {
+    if (slow && key === 'accounts/list') {
+      slow = false;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return write(key, value);
+  }) as typeof store.setJSON;
+  const profile = call(one, '/api/accounts/update', { bio: 'dang ghi' }, reg.token);
+  await new Promise((r) => setTimeout(r, 100));
+  const reset = await call(two, `/api/admin/accounts/${reg.account.id}/reset-password`, {}, admin);
+  await profile;
+  assert.equal(reset.status, 200);
+  assert.equal((await call(one, '/api/accounts/login', { username: 'ghi_de', password: OLD })).status, 401);
+  assert.equal((await call(one, '/api/accounts/login', { username: 'ghi_de', password: reset.data.code })).data.code, 'PASSWORD_CHANGE_REQUIRED');
 });
