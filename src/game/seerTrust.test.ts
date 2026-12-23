@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { believedClaim } from './seerTrust.ts';
+import { believedClaim, pickPackPrey } from './seerTrust.ts';
 import { buildBotDayDiscussionLines, computeAutoGMBotNightStepAction, extractChatVoteSignals } from './autoGM.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
@@ -53,4 +53,21 @@ test('two claimers: most believe the first; a claim made after being named is we
   assert.ok(even > 0.5 && even < 0.6, String(even));
   assert.ok(named > 0.8 && named < 0.9, String(named)); // still not everybody
   assert.ok(Math.abs(answering - even) < 0.02 && Math.abs(later - even) < 0.02, `${answering} ${later}`);
+});
+
+test('the pack bite: any claimer by chance (not by seat), Wolf lovers spared, the second bite by the same rule', () => {
+  const pack = [{ ...P('w1', 'werewolf', 'Wulf'), loverId: 'l' }, P('l', 'villager', 'Lan'), P('a', 'villager', 'An'), P('b', 'seer', 'Binh'), P('c', 'villager', 'Chi'), P('d', 'villager', 'Dung')];
+  const rng = seq();
+  const hits: Record<string, number> = {};
+  let secondClaimer = 0;
+  for (let i = 0; i < 2000; i++) {
+    const first = pickPackPrey(pack, ['b', 'c', 'l'], null, rng)!;
+    hits[first] = (hits[first] ?? 0) + 1;
+    const second = pickPackPrey(pack, ['b', 'c'], first, Math.random)!;
+    assert.ok(second !== first && second !== 'l' && second !== 'w1', second);
+    secondClaimer += ['b', 'c'].includes(second) ? 1 : 0;
+  }
+  assert.deepEqual([hits.l, hits.w1], [undefined, undefined]);
+  assert.ok(hits.b > 700 && hits.c > 700, JSON.stringify(hits));
+  assert.ok(secondClaimer > 1400, String(secondClaimer));
 });

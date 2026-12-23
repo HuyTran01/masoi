@@ -18,7 +18,7 @@ import {
   VoteTallyVoter,
 } from './rules';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from './agrouMechanics';
-import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, type SeerClaim } from './seerTrust';
+import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, type SeerClaim } from './seerTrust';
 import {
   AIMatchBrain,
   computeSmartBotNightAction,
@@ -616,36 +616,14 @@ export function computeAutoGMBotNightStepAction(
       return {};
     }
 
-    const livingWolves = alivePlayers.filter(
-      (p) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
-    );
-    // Avoid biting non-wolves who are Lovers with a living wolf
-    const wolfLoverIds = new Set(
-      livingWolves.map((w) => w.loverId).filter(Boolean) as string[]
-    );
-    const nonWolves = alivePlayers.filter(
-      (p) => p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup'
-    );
-    const preferredPrey = nonWolves.filter((p) => !wolfLoverIds.has(p.id));
-    const preyPool = preferredPrey.length > 0 ? preferredPrey : nonWolves;
-
     const updates: Partial<NightActions> = {};
     if (!currentActions.wolfTargetId) {
-      if (preyPool.length > 0) {
-        // Whoever claimed Seer in public is worth biting (not always: the Bodyguard may be waiting there).
-        const claimer = preyPool.find((p) => options.seerClaimerIds?.includes(p.id));
-        const primary = claimer && Math.random() < 0.75 ? claimer : preyPool[Math.floor(Math.random() * preyPool.length)];
-        updates.wolfTargetId = primary.id;
-      }
+      const primary = pickPackPrey(players, options.seerClaimerIds ?? []);
+      if (primary) updates.wolfTargetId = primary;
     }
-
-    const chosenPrimary = updates.wolfTargetId || currentActions.wolfTargetId;
     if (options.wolfPupFrenzy && !currentActions.secondWolfTargetId) {
-      const secondPool = preyPool.filter((p) => p.id !== chosenPrimary);
-      if (secondPool.length > 0) {
-        const secondary = secondPool[Math.floor(Math.random() * secondPool.length)];
-        updates.secondWolfTargetId = secondary.id;
-      }
+      const secondary = pickPackPrey(players, options.seerClaimerIds ?? [], updates.wolfTargetId || currentActions.wolfTargetId);
+      if (secondary) updates.secondWolfTargetId = secondary;
     }
     return updates;
   }

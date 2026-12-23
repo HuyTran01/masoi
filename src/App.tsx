@@ -175,6 +175,7 @@ import {
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
+  suggestWolfPackTargets,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
@@ -3886,12 +3887,8 @@ export default function App() {
         secondTarget = act.secondWolfTargetId;
       }
       if (!wolfTarget) {
-        const fallbackPrey = players.filter(
-          (p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup'
-        );
-        if (fallbackPrey.length > 0) {
-          wolfTarget = fallbackPrey[Math.floor(Math.random() * fallbackPrey.length)].id;
-        }
+        const suggested = aiBrainRef.current && suggestWolfPackTargets(aiBrainRef.current, players, false).primaryTargetId;
+        if (suggested) wolfTarget = suggested;
       }
     }
     if (

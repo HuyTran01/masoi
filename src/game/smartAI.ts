@@ -10,7 +10,7 @@ import {
 } from '../types/game';
 import { ROLES } from './roles';
 import { dealtAtSize, getDyingWolfVictimsForWitch } from './rules';
-import { believedClaim, FOLLOW_CLAIM } from './seerTrust';
+import { believedClaim, FOLLOW_CLAIM, pickPackPrey } from './seerTrust';
 
 // Pick the bot chat line for the current language (falls back to English).
 const tr = (lang: Language, m: Record<Language, string>) => m[lang] ?? m.en;
@@ -598,89 +598,17 @@ export function recordRoundPublicOutcome(
 // ROLE-LEGAL SMART NIGHT DECISIONS (ZERO CHEATING)
 // ============================================================================
 
-/**
- * Computes wolf pack target suggestions using ONLY wolf-legal knowledge
- * (packmate ids, lovers, and public board state). Works even when Human is a Wolf.
- */
+/** The pack's targets from wolf-legal knowledge (packmates, lovers, public claims). Works even when the human is a Wolf. */
 export function suggestWolfPackTargets(
   brain: AIMatchBrain,
   players: Player[],
   wolfPupFrenzy: boolean,
   rng: () => number = Math.random
 ): { primaryTargetId: string | null; secondaryTargetId: string | null } {
-  const alive = players.filter((p) => p.isAlive);
-  const livingWolves = alive.filter((p) => isBitingWolf(p.roleId));
-  const wolfLoverIds = new Set(
-    livingWolves.map((w) => w.loverId).filter(Boolean) as string[]
-  );
-  const nonWolves = alive.filter((p) => !isBitingWolf(p.roleId));
-  const preferredPrey = nonWolves.filter((p) => !wolfLoverIds.has(p.id));
-  const preyPool = preferredPrey.length > 0 ? preferredPrey : nonWolves;
-
-  if (preyPool.length === 0) {
-    return { primaryTargetId: null, secondaryTargetId: null };
-  }
-
-  const seerClaimers = getLivingSeerClaimers(brain, players);
-  const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
-  const guardDodgeActive =
-    rng() < (brain.activeStoryline === 'silent_night_paranoia' ? 0.45 : 0.28);
-
-  const publicPowerClaimMap = new Map<string, RoleId>();
-  for (const c of brain.publicClaims) {
-    if (c.claimedRole === 'witch' || c.claimedRole === 'bodyguard') {
-      publicPowerClaimMap.set(c.speakerId, c.claimedRole);
-    }
-  }
-
-  const scored = preyPool.map((p) => {
-    let score = 10;
-    const susp = brain.publicSuspicion[p.id] ?? 0;
-    const spoken = brain.spokenCounts[p.id] ?? 0;
-    const persona = brain.personas[p.id];
-
-    // +50 for uncontested revealed Seer (with smart Bodyguard-dodge chance)
-    if (uncontestedSeerId === p.id) {
-      score += guardDodgeActive ? 12 : 50;
-    } else if (seerClaimers.includes(p.id)) {
-      score += 20;
-    }
-
-    if (publicPowerClaimMap.has(p.id)) {
-      score += 26;
-    }
-
-    // +25 for living Mayor (especially in mayor_coup!)
-    if (p.isMayor) {
-      score += brain.activeStoryline === 'mayor_coup' ? 40 : 25;
-    }
-
-    // +20 for vocal detective / analytical town leaders
-    if (spoken >= 2 || (persona === 'detective' && spoken >= 1)) {
-      score += 20;
-    }
-
-    // -40 for suspected Tanner / high-suspicion daytime scapegoats
-    if (susp >= 30) {
-      score -= 40;
-    } else if (susp <= -15) {
-      score += 15; // Trusted townies are dangerous to leave alive
-    }
-
-    return { item: p, score };
-  });
-
-  const primary = pickWeightedTop(scored, rng, 10);
-  let secondary: Player | null = null;
-  if (wolfPupFrenzy && primary) {
-    const rest = scored.filter((s) => s.item.id !== primary.id);
-    secondary = pickWeightedTop(rest, rng, 10);
-  }
-
-  return {
-    primaryTargetId: primary?.id ?? null,
-    secondaryTargetId: secondary?.id ?? null,
-  };
+  const claimers = getLivingSeerClaimers(brain, players);
+  const primaryTargetId = pickPackPrey(players, claimers, null, rng);
+  const secondaryTargetId = wolfPupFrenzy && primaryTargetId ? pickPackPrey(players, claimers, primaryTargetId, rng) : null;
+  return { primaryTargetId, secondaryTargetId };
 }
 
 /**

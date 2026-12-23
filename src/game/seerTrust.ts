@@ -1,4 +1,4 @@
-// How scripted villagers weigh Seer claims, shared by Solo (smartAI) and Online (autoGM). Public information only.
+// What scripted bots do about Seer claims, shared by Solo (smartAI) and Online (autoGM). Public information only.
 
 /** One thing a Seer claimer said out loud: who, and whom they called a Wolf. Lists are in the order they were said. */
 export interface SeerClaim {
@@ -27,4 +27,26 @@ export function believedClaim(said: SeerClaim[], rng: () => number = Math.random
   const by = claimers.find((_, i) => (roll -= weights[i]) < 0) ?? claimers[0];
   if (!by) return null;
   return { by, wolves: said.flatMap((s) => (s.by === by ? s.wolves : [])), contested: claimers.length > 1 };
+}
+
+/**
+ * The bite of a scripted pack, in both modes: usually somebody who claimed Seer (any of them, by chance; not always,
+ * the Bodyguard may be waiting there), else anybody. Wolf lovers are spared while there is another choice.
+ * `taken` is the first bite when this is the second one.
+ */
+export function pickPackPrey(
+  players: Array<{ id: string; roleId: string; isAlive: boolean; loverId?: string | null }>,
+  claimerIds: readonly string[],
+  taken?: string | null,
+  rng: () => number = Math.random
+): string | null {
+  const isWolf = (p: { roleId: string }) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
+  const alive = players.filter((p) => p.isAlive);
+  const lovers = new Set(alive.filter(isWolf).map((w) => w.loverId));
+  const prey = alive.filter((p) => !isWolf(p));
+  const spared = prey.filter((p) => !lovers.has(p.id));
+  const pool = (spared.length ? spared : prey).filter((p) => p.id !== taken);
+  const claimers = pool.filter((p) => claimerIds.includes(p.id));
+  const from = claimers.length && rng() < 0.75 ? claimers : pool;
+  return from[Math.floor(rng() * from.length)]?.id ?? null;
 }
