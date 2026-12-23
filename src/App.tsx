@@ -20,7 +20,6 @@ import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
 import { FpvCrosshair } from './components/hud/FpvCrosshair';
 import { SkillCutscenePill } from './components/hud/SkillCutscenePill';
-import { ReturnToSeatButton } from './components/hud/ReturnToSeatButton';
 import { RoomNotices } from './components/hud/RoomNotices';
 import { BottomSeatDock } from './components/BottomSeatDock';
 import { ChatDrawerModal } from './components/ChatDrawerModal';
@@ -7395,18 +7394,6 @@ export default function App() {
             />
           </ActionColumn>
 
-          {/* CLICKABLE RETURN-TO-SEAT BUTTON ON DESKTOP (Mobile uses sleek circular pill next to thumbstick) */}
-          {shellState === 'playing' &&
-            isUserRoaming &&
-            me.isAlive &&
-            !isNightBlindfolded &&
-            !nightDeathCinematic && (
-              <ReturnToSeatButton
-                t={t}
-                handleReturnToSeat={handleReturnToSeat}
-              />
-            )}
-
           {/* MOBILE & TOUCH 360° FOOTBALL-STYLE ANALOG THUMBSTICK (Hidden on lg desktop) */}
           {canUseVirtualDpad && walking && !(phase === 'day_voting' && !me.isAlive) && activeToolPopover === 'none' && !showOnboardingTour && (
             <VirtualThumbstick
@@ -7423,7 +7410,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock micNote={micNote} walking={walking} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock micNote={micNote} walking={walking} onReturnToSeat={isUserRoaming && me.isAlive && phase !== 'night' && shellState === 'playing' ? handleReturnToSeat : undefined} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole

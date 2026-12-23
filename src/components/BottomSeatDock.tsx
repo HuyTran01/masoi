@@ -13,7 +13,7 @@ import { HUD } from '../utils/i18nHud';
 import { HudBoard } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, Volume2, VolumeX, X } from 'lucide-react';
+import { Armchair, Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, Volume2, VolumeX, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -27,6 +27,8 @@ export interface BottomSeatDockProps {
   /** Small screens: get up and walk (undefined when nobody may move now). */
   onToggleWalk?: () => void;
   walking?: boolean;
+  /** Desktop, standing up by day: sit back down. */
+  onReturnToSeat?: () => void;
   /** Why the mic could not open, shown beside its button. */
   micNote?: string;
   activeDrawer: DrawerTool;
@@ -90,7 +92,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, micNote, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, cupidLovers, currentNightStep,
+    activeDrawer, micNote, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -513,6 +515,11 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             </span>
           )}
         </IconButton>
+        {onReturnToSeat && (
+          <IconButton label={t.sitBackBtn} data-testid="return-to-seat-btn" onClick={onReturnToSeat} className={`${tool} max-lg:hidden`}>
+            <Armchair className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        )}
         {showEmotes && (
           <IconButton
             label={t.emotesAndProps}
