@@ -7,15 +7,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Player } from '../../../types/game';
+import { DESCENT, FAREWELL } from '../deathTimeline';
+export { DESCENT, FAREWELL };
 
 /**
  * Ms. `delay`: from the death until the stele stands. The flame also waits for the screen to show the village, flies
  * for `fly`, and the bud starts to open as it touches; `name` is how long it then says whose it is.
  */
 export const LOTUS = { delay: 2100, settle: 500, fly: 1700, touch: 1550, bloom: 600, name: 2200 } as const;
-/** Seconds of the farewell at the end of a match: in the sky with the moon, then the camera's way back down. */
-export const FAREWELL = 3.2;
-export const DESCENT = 0.9;
 const TRAIL = 14;
 const MAX = 20;
 

@@ -57,3 +57,8 @@ export function biteWolf(t: number, reduced = false) {
 
 /** Flight from the title into the ring: fly, rest, then the role card; never later than `capMs`. */
 export const FLIGHT = { ms: 900, restMs: 150, capMs: 1400 } as const;
+
+/** Seconds of the farewell at the end of a match: in the sky with the moon, then the camera's way back down.
+ * Here, not beside the lanterns: the HUD reads these and must not pull Three.js into the first load. */
+export const FAREWELL = 3.2;
+export const DESCENT = 0.9;

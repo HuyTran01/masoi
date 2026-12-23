@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DESCENT, FAREWELL } from '../components/village3d/effects/lotusString';
+import { DESCENT, FAREWELL } from '../components/village3d/deathTimeline';
 import { sound } from '../utils/sound';
 
 /**
