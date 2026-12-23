@@ -24,6 +24,9 @@ const vi = {
   bind: (a: string, b: string) => `Ghép ${a} và ${b}`,
   heal: (n: string) => `Cứu ${n}`,
   poison: (n: string) => `Đầu độc ${n}`,
+  /** In a one-line strip, after the role name: which bottle goes where. */
+  witchHeals: 'cứu',
+  witchPoisons: 'độc',
   healPoison: (a: string, b: string) => `Cứu ${a}, độc ${b}`,
   chooseOne: 'Chọn một người',
   chooseTwo: (n: number) => `Chọn hai người (${n}/2)`,
@@ -120,6 +123,8 @@ const en: typeof vi = {
   bind: (a, b) => `Bind ${a} and ${b}`,
   heal: (n) => `Save ${n}`,
   poison: (n) => `Poison ${n}`,
+  witchHeals: 'heals',
+  witchPoisons: 'poisons',
   healPoison: (a, b) => `Save ${a}, poison ${b}`,
   chooseOne: 'Pick someone',
   chooseTwo: (n) => `Pick two (${n}/2)`,

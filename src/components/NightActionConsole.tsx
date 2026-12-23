@@ -81,8 +81,8 @@ function ghostReadout(
   const h = HUD[lang];
   if (stepKey === 'witch') {
     const parts = [
-      nameOf(a.witchHealTargetId) && h.heal(nameOf(a.witchHealTargetId)!),
-      nameOf(a.witchPoisonTargetId) && h.poison(nameOf(a.witchPoisonTargetId)!),
+      nameOf(a.witchHealTargetId) && `${h.witchHeals} → ${nameOf(a.witchHealTargetId)}`,
+      nameOf(a.witchPoisonTargetId) && `${h.witchPoisons} → ${nameOf(a.witchPoisonTargetId)}`,
     ].filter(Boolean);
     if (parts.length) return parts.join(' · ');
     const dying = join(view.dyingWolfVictimIds || []);
