@@ -320,6 +320,27 @@ test('Lost link: a guest away for 40 s keeps the chair and is dealt into the mat
   }
 });
 
+test('Lost link: the waiting room drops its connection error once the room answers again', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  // The host stays connected, so the room survives and nothing else replaces the guest's error line.
+  const host = await open(browser);
+  const guest = await behindProxy(browser, baseURL!);
+  try {
+    await typeCode(guest.page, await roomCode(host));
+    await guest.page.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.page.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    const error = guest.page.getByText(/Lỗi kết nối máy chủ phòng chơi|Không thể tham gia phòng/);
+    const away = guest.lose(20_000);
+    await expect(error.first()).toBeVisible({ timeout: 19_000 });
+    await away;
+    await expect(error).toHaveCount(0, { timeout: 40_000 });
+    await expect(guest.page.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+  } finally {
+    await host.context().close();
+    await guest.close();
+  }
+});
+
 test('Lost link: a host alone for 40 s still has the room, and a friend joins it by code', async ({ browser, baseURL }) => {
   test.setTimeout(150_000);
   const host = await behindProxy(browser, baseURL!);

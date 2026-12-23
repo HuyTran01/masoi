@@ -138,6 +138,8 @@ const MSG = {
   closed: ['Phòng đã bị hủy vì không còn người chơi nào.', 'The room was closed because no players remain.'],
   send: ['Không thể gửi thao tác đến máy chủ.', 'Could not send the action to the server.'],
 } as const;
+/** The client's own "the link failed" lines: stale once the room answers again. */
+export const isLinkErrorText = (text: string) => ([...MSG.conn, ...MSG.join] as string[]).includes(text);
 const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
 const WS_INITIAL_RETRY_MS = 1500;
 const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;

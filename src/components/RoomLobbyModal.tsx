@@ -36,7 +36,7 @@ import { Button, IconButton } from './ui/Button';
 import { Tabs } from './menu/Tabs';
 import { Sheet } from './ui/Sheet';
 import { FactionSeal } from './art/FactionSeal';
-import { realtimeClient } from '../utils/realtimeClient';
+import { isLinkErrorText, realtimeClient } from '../utils/realtimeClient';
 import type {
   OpenRoomSummary,
   RealtimeChatMessage,
@@ -582,6 +582,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         liveRoomRef.current = evt.room;
         // Not when the client goes back to the same room after a refused code: that message stays readable.
         if (prevRoom?.code !== evt.room.code) setJoinError('');
+        // The room answers again: a "connection failed" line from before is no longer true.
+        setJoinError((line) => (isLinkErrorText(line) ? '' : line));
+        setLobbyNotice((line) => (isLinkErrorText(line) ? '' : line));
         if (evt.room.hostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
           preservedCodesRef.current.online = evt.room.code;
