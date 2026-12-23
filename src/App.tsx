@@ -7811,7 +7811,6 @@ export default function App() {
             isOpen={showAvatarLocker}
             lang={lang}
             config={avatarConfig}
-            playerName={currentUser.name}
             onChange={handleUpdateAvatarConfig}
             onClose={() => setShowAvatarLocker(false)}
           />

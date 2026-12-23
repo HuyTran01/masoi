@@ -70,7 +70,6 @@ export interface UITranslationSchema {
   copiedCode: string;
   maxSeatsLabel: (size: number) => string;
   humanCountBadge: (cnt: number) => string;
-  botCountBadge: (cnt: number) => string;
   hostRoleLabel: string;
   botRoleLabel: string;
   lbWaitingHostStart: string;
@@ -114,7 +113,7 @@ export interface UITranslationSchema {
   lbVirtual: string;
   lbJoining: string;
   lbChecking: string;
-  startOnlineMatchBtn: (cnt: number, size: number) => string;
+  startOnlineMatchBtn: string;
   minPlayersWarning: (cnt: number) => string;
   joinGMCardBtn: string;
 
@@ -210,7 +209,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     drawerLeaderboardTitle: 'Bảng Xếp Hạng Cao Thủ Ma Sói',
     drawerHistoryTitle: 'Lịch Sử Các Trận Đấu',
     drawerRulesTitle: 'Cẩm Nang 13 Vai Trò Ma Sói',
-    chatPlaceholder: 'Nhập tin nhắn suy luận...',
+    chatPlaceholder: 'Nhắn cả làng...',
     sendBtn: 'Gửi',
     pauseTitle: 'Tạm Dừng',
     resumeBtn: 'Tiếp tục',
@@ -235,7 +234,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     copiedCode: 'Đã chép',
     maxSeatsLabel: (s) => `Số ghế (${s})`,
     humanCountBadge: (c) => `${c} người`,
-    botCountBadge: (c) => `${c} bot`,
     hostRoleLabel: '👑 Chủ phòng',
     botRoleLabel: '🤖 Bot AI',
     lbWaitingHostStart: 'Chờ chủ phòng...',
@@ -279,7 +277,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbVirtual: '🃏 Chia bài ảo',
     lbJoining: 'Đang vào phòng...',
     lbChecking: 'Đang kiểm tra mã phòng...',
-    startOnlineMatchBtn: (c, size) => `Bắt Đầu (${c}/${size})`,
+    startOnlineMatchBtn: 'Bắt đầu',
     minPlayersWarning: (c) =>
       `⚠️ Cần tối thiểu 4 người trong phòng để bắt đầu (hiện có ${c} người). Hãy thêm bạn bè hoặc bấm "+1 Bot AI"!`,
     joinGMCardBtn: 'NHẬN THẺ BÀI TỪ PHÒNG QUẢN TRÒ',
@@ -371,7 +369,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     drawerLeaderboardTitle: 'Werewolf Grandmaster Leaderboard',
     drawerHistoryTitle: 'Match History Archive',
     drawerRulesTitle: 'Encyclopedia of All 13 Roles',
-    chatPlaceholder: 'Type your deduction...',
+    chatPlaceholder: 'Message the village...',
     sendBtn: 'Send',
     pauseTitle: 'Paused',
     resumeBtn: 'Resume',
@@ -396,7 +394,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     copiedCode: 'Copied',
     maxSeatsLabel: (s) => `Seats (${s})`,
     humanCountBadge: (c) => `${c} ${c === 1 ? 'human' : 'humans'}`,
-    botCountBadge: (c) => `${c} ${c === 1 ? 'bot' : 'bots'}`,
     hostRoleLabel: '👑 Host',
     botRoleLabel: '🤖 AI Bot',
     lbWaitingHostStart: 'Waiting for host...',
@@ -440,7 +437,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbVirtual: '🃏 Virtual',
     lbJoining: 'Joining room...',
     lbChecking: 'Checking room...',
-    startOnlineMatchBtn: (c, size) => `Start (${c}/${size})`,
+    startOnlineMatchBtn: 'Start',
     minPlayersWarning: (c) =>
       `⚠️ Need at least 4 players in the room to start (currently ${c}). Invite friends or tap "+1 AI Bot"!`,
     joinGMCardBtn: 'RECEIVE SECRET CARD FROM GM',

@@ -15,7 +15,6 @@ interface AgrouAvatarLockerModalProps {
   isOpen: boolean;
   lang: Language;
   config: AgrouAvatarConfig;
-  playerName: string;
   onChange: (next: AgrouAvatarConfig) => void;
   onClose: () => void;
 }
@@ -35,7 +34,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = (pr
   props.isOpen ? <Locker {...props} /> : null;
 
 // Mounted only while open, so the draft starts from the saved look every time.
-function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLockerModalProps) {
+function Locker({ lang, config, onChange, onClose }: AgrouAvatarLockerModalProps) {
   const m = MENU_TEXT[lang];
   const [tab, setTab] = useState<'hat' | 'cloak' | 'title'>('hat');
   const [hat, setHat] = useState(config.hat);
@@ -109,10 +108,7 @@ function Locker({ lang, config, playerName, onChange, onClose }: AgrouAvatarLock
               <RotateCw className="w-4 h-4" aria-label={m.drag} />
             </span>
           </div>
-          <p className="mt-1 text-center text-caption leading-5 truncate">
-            <b>{playerName}</b>
-            <span className="block text-accent truncate">{titleText}</span>
-          </p>
+          <p className="mt-1 text-center text-caption text-accent leading-5 truncate">{titleText}</p>
         </div>
 
         <div className="min-w-0 space-y-2">

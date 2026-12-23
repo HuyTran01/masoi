@@ -9,7 +9,6 @@ import {
   Compass,
   Eye,
   History,
-  LogIn,
   Megaphone,
   Menu,
   Minus,
@@ -25,7 +24,7 @@ import { getRoleBadge, ROLES } from '../game/roles';
 import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
-import { AGROU_BIOMES, AGROU_TITLES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
+import { AGROU_BIOMES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { UI_TEXT } from '../utils/i18n';
 import { MENU_TEXT } from '../utils/i18nMenu';
@@ -267,8 +266,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     onChangeVillageSize(size);
   };
   const paceName = { fast: t.presetFast, standard: t.presetStandard, relaxed: t.presetRelaxed };
-  const equippedTitle = AGROU_TITLES.find((ti) => ti.id === avatarConfig.titleId)?.label[lang];
-
   if (isTitleMenuMinimized) {
     return (
       <div className="fixed inset-x-0 bottom-0 z-[45] flex justify-center pointer-events-none pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -301,16 +298,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <span className="block truncate text-body">{currentUser.name}</span>
                 <span className="block truncate text-xs font-normal">
                   ELO {currentUser.elo}
-                  {equippedTitle && <span data-testid="title-player-title"> · {equippedTitle}</span>}
+                  {!isLoggedIn && <span data-testid="title-login-account-btn" className="font-bold text-accent"> · {t.signIn}</span>}
                 </span>
               </span>
             </Button>
-            {!isLoggedIn && (
-              <Button data-testid="title-login-account-btn" title={t.saveEloHint} onClick={openAccount} className="pointer-events-auto max-sm:!hidden">
-                <LogIn className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-                {t.signIn}
-              </Button>
-            )}
           </div>
           <div className="title-corner flex items-center gap-2">
             <IconButton label={isMuted ? m.soundOn : m.soundOff} aria-pressed={isMuted} onClick={onToggleMute} className="pointer-events-auto">
@@ -480,20 +471,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                     <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
                   </IconButton>
                 </div>
-                <div role="radiogroup" aria-label={m.playerCount} className="flex flex-1 min-w-[180px] [@media(max-height:500px)]:hidden">
-                  {[6, 8, 12, 16].map((n) => (
-                    <label key={n} className={`${CHOICE} flex-1`}>
-                      <input type="radio" name="solo-size" className="sr-only" checked={villageSize === n} onChange={() => setSize(n)} />
-                      {n}
-                    </label>
-                  ))}
-                </div>
               </div>
             </div>
 
             <div>
               <span className={LABEL}>{m.scene}</span>
-              <p data-testid="title-biome-desc" className="mb-1 text-caption text-fg-muted">{BIOME_DESCRIPTIONS[avatarConfig.mapBiome]?.[lang]}</p>
               <div data-testid="title-biome-strip" className="grid grid-cols-2 [@media(max-height:500px)]:grid-cols-3 gap-2 p-0.5">
                 {SOLO_BIOMES.map((id) => {
                   const active = avatarConfig.mapBiome === id;
@@ -638,10 +620,6 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <Button data-testid="menu-history-btn" onClick={fromMenu(onOpenHistory)} className={MENU_ITEM}>
               <History className="w-5 h-5 shrink-0" aria-hidden />
               {m.history}
-            </Button>
-            <Button data-testid="menu-account-btn" onClick={fromMenu(openAccount)} className={MENU_ITEM}>
-              <LogIn className="w-5 h-5 shrink-0" aria-hidden />
-              {isLoggedIn ? m.account : t.signIn}
             </Button>
             <Button data-testid="toggle-title-menu-btn" onClick={fromMenu(onToggleMinimize)} className={MENU_ITEM}>
               <Eye className="w-5 h-5 shrink-0" aria-hidden />

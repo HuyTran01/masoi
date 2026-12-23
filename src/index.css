@@ -328,7 +328,7 @@ html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-p
   }
 }
 /* Menu: sideways phones show the village beside the waiting room, so the title screen's own pieces step aside. */
-body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn'], [data-testid='title-login-account-btn']) {
+body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn']) {
   visibility: hidden;
 }
 

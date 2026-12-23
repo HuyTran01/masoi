@@ -177,7 +177,6 @@ export function ChatPanel({
   const isNightLocked = phase === 'night' && me.isAlive && chatTab === 'main';
   const isDeadLocked = !me.isAlive && phase !== 'game_over' && chatTab === 'main';
   const channel = CHANNEL[chatTab];
-  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
 
   return (
     <div className="h-[calc(60dvh-4.5rem)] [@media(max-height:500px)]:h-[calc(88dvh-4.5rem)] sm:!h-full flex flex-col gap-1.5">
@@ -260,9 +259,6 @@ export function ChatPanel({
                     {seat > 0 && <span className={`tabular-nums ${channel.text}`}>{seat}</span>}
                     <span className={`min-w-0 truncate ${channel.text}`}>{tagMe(msg.senderName.replace(/^(👻|🎙️|\s)+/u, ''), own ? me.name : undefined, lang)}</span>
                     {spoken && <Mic className="w-3.5 h-3.5 shrink-0 text-fg-muted" role="img" aria-label={tx.voiced} />}
-                    <time className={`${own ? 'mr-auto' : 'ml-auto'} shrink-0 text-[12px] font-normal text-fg-muted [@media(max-height:320px)]:hidden`}>
-                      {new Date(msg.timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
-                    </time>
                   </p>
                   <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
                   {msg.unsent &&
@@ -316,7 +312,7 @@ export function ChatPanel({
         <div className="shrink-0">
           <p
             data-testid={chatTab === 'ghost' ? 'ghost-channel-hint' : 'chat-send-to'}
-            className={`flex items-center gap-1.5 text-caption font-bold [@media(max-height:320px)]:sr-only ${channel.text}`}
+            className={chatTab === 'main' ? 'sr-only' : `flex items-center gap-1.5 text-caption font-bold [@media(max-height:320px)]:sr-only ${channel.text}`}
           >
             {channel.icon}
             {tx.to[chatTab]}
