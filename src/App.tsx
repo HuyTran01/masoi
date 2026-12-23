@@ -7173,6 +7173,7 @@ export default function App() {
               onMoveVector={setMoveVector}
               onJump={() => setJumpTriggerSeq((n) => n + 1)}
               onReturnToSeat={handleReturnToSeat}
+              isRoaming={isUserRoaming}
               onGhostVerticalRate={setGhostVerticalRate}
             />
           )}
