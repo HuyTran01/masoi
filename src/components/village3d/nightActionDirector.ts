@@ -17,6 +17,8 @@ export interface NightActionDirectorHandle {
     now: number;
     /** The night is over or the scene is hidden: drop the scene and its unplayed sound. */
     cancelled: boolean;
+    /** Lens azimuth from each victim of a wolf scene; the pack stands clear of it. */
+    cameraAzimuths?: number[] | null;
     onPlaySfx?: (kind: NightSkillCutsceneKind, pos: { x: number; y: number; z: number }) => void;
   }) => void;
   hardResetSeats: (seats: AgrouSeatVisual[]) => void;
@@ -90,19 +92,22 @@ export const PACK_STOP = 1.3;
 /**
  * Where each wolf stands: fanned around the victim on the fire side (the stools are not there), ranked by the side
  * they come from so no two cross. Result is in the order of `from`.
+ * With `camera` (azimuth from the victim to the lens) they stand beside and behind it instead: never in front of the face.
  */
-export function packStops(victim: { x: number; z: number }, from: ReadonlyArray<{ x: number; z: number }>): THREE.Vector3[] {
+export function packStops(victim: { x: number; z: number }, from: ReadonlyArray<{ x: number; z: number }>, camera?: number): THREE.Vector3[] {
   const inward = Math.atan2(-victim.x, -victim.z);
-  const side = (p: { x: number; z: number }) => {
-    const a = Math.atan2(p.x - victim.x, p.z - victim.z) - inward;
-    return Math.atan2(Math.sin(a), Math.cos(a));
-  };
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  const n = from.length;
+  let mid = camera === undefined ? inward : camera + Math.PI;
+  const step = camera === undefined ? PACK_FAN : n > 1 ? ((n > 3 ? 200 : 180) * Math.PI) / 180 / (n - 1) : 0;
+  if (camera !== undefined && n === 1) mid += Math.sign(wrap(inward - mid) || 1) * (Math.PI / 2); // one wolf: beside it, on the fire side
+  const side = (p: { x: number; z: number }) => wrap(Math.atan2(p.x - victim.x, p.z - victim.z) - mid);
   const stops = from.map(() => new THREE.Vector3());
   from
     .map((_, i) => i)
     .sort((a, b) => side(from[a]) - side(from[b]))
     .forEach((i, rank) => {
-      const a = inward + (rank - (from.length - 1) / 2) * PACK_FAN;
+      const a = mid + (rank - (n - 1) / 2) * step;
       stops[i].set(victim.x + Math.sin(a) * PACK_STOP, 0, victim.z + Math.cos(a) * PACK_STOP);
     });
   return stops;
@@ -335,6 +340,7 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
     now,
     cancelled,
     onPlaySfx,
+    cameraAzimuths,
   }) => {
     if (cancelled) pendingSfx = null;
     if (!sceneEvent || cancelled) {
@@ -434,8 +440,8 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
 
     if (kind === 'werewolf' && primarySeat) {
       const hasFrenzy = Boolean(secondarySeat);
-      const firstStops = packStops(primarySeat.homePos, actorSeats.map((w) => w.homePos));
-      const nextStops = secondarySeat ? packStops(secondarySeat.homePos, firstStops) : null;
+      const firstStops = packStops(primarySeat.homePos, actorSeats.map((w) => w.homePos), cameraAzimuths?.[0]);
+      const nextStops = secondarySeat ? packStops(secondarySeat.homePos, firstStops, cameraAzimuths?.[1]) : null;
       for (let a = 0; a < actorSeats.length; a++) {
         const wolf = actorSeats[a];
         wolf.nightCutsceneOverride = true;
@@ -491,10 +497,19 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
           }
           if (a === 0) {
             clawGroup.visible = true;
-            clawGroup.position.set(activeTarget.homePos.x, activeTarget.homePos.y + 1.15, activeTarget.homePos.z);
-            clawGroup.lookAt(wolf.currentPos.x, activeTarget.homePos.y + 1.15, wolf.currentPos.z);
             const cPulse = 0.6 + Math.sin(u2 * Math.PI * (hasFrenzy ? 2 : 1)) * 0.55;
-            clawGroup.scale.set(1.1, Math.max(0.2, cPulse), 1);
+            const lens = cameraAzimuths?.[activeTarget === primarySeat ? 0 : 1];
+            if (lens === undefined) {
+              clawGroup.position.set(activeTarget.homePos.x, activeTarget.homePos.y + 1.15, activeTarget.homePos.z);
+              clawGroup.lookAt(wolf.currentPos.x, activeTarget.homePos.y + 1.15, wolf.currentPos.z);
+              clawGroup.scale.set(1.1, Math.max(0.2, cPulse), 1);
+            } else {
+              // flat on to the lens (edge-on they were a red stick), across the body and under the face
+              const [x, z] = [activeTarget.homePos.x + Math.sin(lens) * 0.5, activeTarget.homePos.z + Math.cos(lens) * 0.5];
+              clawGroup.position.set(x, activeTarget.homePos.y + 0.85, z);
+              clawGroup.lookAt(x + Math.sin(lens), activeTarget.homePos.y + 0.85, z + Math.cos(lens));
+              clawGroup.scale.set(1.1, Math.max(0.2, cPulse) * 0.6, 1);
+            }
             clawMat.opacity = 0.9 * (1 - u2 * 0.45);
             fxLight.color.setHex(0xff2233);
             fxLight.position.set(activeTarget.homePos.x, activeTarget.homePos.y + 1.8, activeTarget.homePos.z);

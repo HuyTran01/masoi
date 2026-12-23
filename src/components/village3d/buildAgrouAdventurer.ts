@@ -358,7 +358,25 @@ export function buildAgrouAdventurerPool(
   const steleSlab = new THREE.ExtrudeGeometry(steleShape, { depth: 0.09, bevelEnabled: false, curveSegments: 8 }).translate(0, 0.08, -0.045);
   const steleBase = new THREE.BoxGeometry(0.44, 0.08, 0.22).translate(0, 0.04, 0).toNonIndexed();
   const steleGeo = keep(mergeParts([steleSlab, steleBase]));
-  const stoneMat = keep(new THREE.MeshStandardMaterial({ color: 0x8e8d84, map: keep(createStoneTexture()), roughness: 0.9 }));
+  const stoneMat = keep(new THREE.MeshStandardMaterial({ color: 0xaeaca0, map: keep(createStoneTexture()), roughness: 0.9 }));
+  // The dark yard swallowed the grave: a candle-lit edge along the arch and a warm wash from the incense below.
+  // In the stone's own shader (no light, no draw), the same for everyone who died.
+  stoneMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStele;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStele = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStele;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float arch = 0.58 - 0.14 * pow(vStele.x / 0.17, 2.0); // top of the slab
+        float edge = min(0.17 - abs(vStele.x), arch - vStele.y);
+        float rim = (1.0 - smoothstep(0.012, 0.035, edge)) * step(0.09, vStele.y);
+        float candle = 1.0 - smoothstep(0.0, 0.5, vStele.y);
+        totalEmissiveRadiance += vec3(1.0, 0.58, 0.22) * (rim * 0.95 + candle * 0.16 + 0.03);`
+      );
+  };
   const steleFaceGeo = keep(new THREE.PlaneGeometry(0.26, 0.39));
   const steleFaceMats = Array.from({ length: maxSeats }, (_, i) =>
     keep(new THREE.MeshBasicMaterial({ map: keep(createSteleTexture(firstSeat + i + 1)), transparent: true, opacity: 0.85 }))

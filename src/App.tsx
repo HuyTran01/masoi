@@ -26,6 +26,7 @@ import { BottomSeatDock } from './components/BottomSeatDock';
 import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
+import { useFarewell } from './hooks/useFarewell';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
@@ -397,6 +398,7 @@ export default function App() {
     if (readActiveGmHost()?.home === false) return 'gm_host';
     return 'title';
   });
+  const { farewell, held, startResult } = useFarewell(shellState === 'gameover');
 
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -3302,10 +3304,14 @@ export default function App() {
         } catch {
           // ignore
         }
-        if (view.gameResult.winner === 'draw') sound.playGavel();
-        else if (view.gameResult.myWon) sound.playVictory();
-        else sound.playDefeat();
-        if (view.gameResult.myWon) confetti(VICTORY_CONFETTI);
+        const { winner, myWon } = view.gameResult;
+        // a reloaded result screen neither replays the farewell nor the fanfare's wait
+        startResult(!alreadyApplied && syncedPlayers.some((p) => !p.isAlive), () => {
+          if (winner === 'draw') sound.playGavel();
+          else if (myWon) sound.playVictory();
+          else sound.playDefeat();
+          if (myWon) confetti(VICTORY_CONFETTI);
+        });
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
@@ -3766,11 +3772,13 @@ export default function App() {
     (winner: string, reason: string, finalPlayers: Player[], currentRound: number) => {
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
-      // No confetti over a defeat.
-      if (didUserWin) confetti(VICTORY_CONFETTI);
-      if (winner === 'draw') sound.playGavel();
-      else if (didUserWin) sound.playVictory();
-      else sound.playDefeat();
+      startResult(finalPlayers.some((p) => !p.isAlive), () => {
+        // No confetti over a defeat.
+        if (didUserWin) confetti(VICTORY_CONFETTI);
+        if (winner === 'draw') sound.playGavel();
+        else if (didUserWin) sound.playVictory();
+        else sound.playDefeat();
+      });
 
       // Signed-in accounts get their stats from the server (it overwrites the profile on login/refresh), so a local Solo
       // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
@@ -7083,7 +7091,8 @@ export default function App() {
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
-        gameWinner={shellState === 'gameover' ? gameResult?.winner : null}
+        gameWinner={shellState === 'gameover' && farewell !== 'sky' ? gameResult?.winner : null}
+        farewell={farewell}
         isUiOverlayOpen={isUiOverlayOpen}
         isPlayerAwakeAtNight={awakeOnScreen}
         freeLook360={freeLook360}
@@ -7527,6 +7536,7 @@ export default function App() {
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
       {shellState === 'gameover' && gameResult && (
         <GameOverModal
+          held={held}
           leaveMatch={leaveMatch}
           gameMode={gameMode}
           gameResult={gameResult}

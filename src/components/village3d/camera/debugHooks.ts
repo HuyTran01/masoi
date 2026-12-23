@@ -10,7 +10,8 @@ import type { SceneState } from '../scene/useSceneState';
 export function installVillageDebugHooks(
   stateRef: RefObject<SceneState>,
   camera: THREE.PerspectiveCamera,
-  seats: AgrouSeatVisual[]
+  seats: AgrouSeatVisual[],
+  lotuses: ReadonlyMap<string, number>
 ) {
   if (import.meta.env.DEV) {
     (window as unknown as Record<string, unknown>).__VILLAGE_DEBUG__ = {
@@ -89,6 +90,8 @@ export function installVillageDebugHooks(
           })),
       };
     },
+    /** Wall-clock moment each lotus opens (0: already open on arrival). */
+    getLanterns: () => [...lotuses].map(([id, at]) => ({ id, at: Number.isFinite(at) ? Math.round(performance.timeOrigin + at) : 0 })),
     setDebugScenario: (opts: {
       phase?: 'night' | 'day_discussion' | 'day_voting';
       deadIndices?: number[];

@@ -106,3 +106,26 @@ test('a wolf pack stands apart around its victim and off the other stools', () =
         }
   }
 });
+
+test('with a lens on the victim, no wolf stands in front of the face', () => {
+  // largest pack the dealer gives that table (rules.ts bitingWolfCount)
+  for (const [n, most] of [[4, 1], [8, 2], [12, 3], [20, 4]]) {
+    const r = computeCampfireCircleRadius(n);
+    const seats = Array.from({ length: n }, (_, i) => ({ x: Math.cos(seatAngle(i, n)) * r, z: Math.sin(seatAngle(i, n)) * r }));
+    for (let size = 1; size <= most; size++)
+      for (let victim = 0; victim < n; victim++)
+        for (const turn of [-80, -65, -50, 50, 65, 80]) {
+          const camera = Math.atan2(-seats[victim].x, -seats[victim].z) + (turn * Math.PI) / 180;
+          const pack = Array.from({ length: size }, (_, k) => seats[(victim + 1 + k) % n]).filter((s) => s !== seats[victim]);
+          const stops = packStops(seats[victim], pack, camera);
+          const at = `${n} seats, victim ${victim}, ${size} wolves, lens ${turn}`;
+          stops.forEach((p, a) => {
+            const off = Math.atan2(p.x - seats[victim].x, p.z - seats[victim].z) - camera;
+            assert.ok(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > (79 * Math.PI) / 180, `${at}: wolf in front`);
+            for (const q of stops.slice(a + 1)) assert.ok(p.distanceTo(q) >= 1.1, `${at}: wolves ${p.distanceTo(q).toFixed(2)} apart`);
+            // four wolves at a crowded table brush the neighbour (seats 2.2m apart at the sides)
+            seats.forEach((s, i) => assert.ok(i === victim || Math.hypot(p.x - s.x, p.z - s.z) >= (most > 3 ? 0.85 : 1), `${at}: on stool ${i}`));
+          });
+        }
+  }
+});
