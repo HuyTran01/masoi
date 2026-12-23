@@ -83,6 +83,39 @@ export function stepAroundCampfire(
   return out;
 }
 
+/** Angle between neighbouring wolves around their victim: 1.3m apart at `PACK_STOP`. */
+const PACK_FAN = (60 * Math.PI) / 180;
+export const PACK_STOP = 1.3;
+
+/**
+ * Where each wolf stands: fanned around the victim on the fire side (the stools are not there), ranked by the side
+ * they come from so no two cross. Result is in the order of `from`.
+ */
+export function packStops(victim: { x: number; z: number }, from: ReadonlyArray<{ x: number; z: number }>): THREE.Vector3[] {
+  const inward = Math.atan2(-victim.x, -victim.z);
+  const side = (p: { x: number; z: number }) => {
+    const a = Math.atan2(p.x - victim.x, p.z - victim.z) - inward;
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  };
+  const stops = from.map(() => new THREE.Vector3());
+  from
+    .map((_, i) => i)
+    .sort((a, b) => side(from[a]) - side(from[b]))
+    .forEach((i, rank) => {
+      const a = inward + (rank - (from.length - 1) / 2) * PACK_FAN;
+      stops[i].set(victim.x + Math.sin(a) * PACK_STOP, 0, victim.z + Math.cos(a) * PACK_STOP);
+    });
+  return stops;
+}
+
+/** A wolf's walk to its stop: round the fire to a point further out on its own ray, then straight in. */
+export function walkToStop(from: { x: number; z: number }, stop: THREE.Vector3, victim: { x: number; z: number }, u: number, out: THREE.Vector3) {
+  _entry.set(stop.x + (stop.x - victim.x) * 0.6, 0, stop.z + (stop.z - victim.z) * 0.6);
+  stepAroundCampfire(from, _entry, u / 0.7, out, 2.2);
+  return u > 0.7 ? out.lerp(stop, Math.min(1, (u - 0.7) / 0.3)) : out;
+}
+const _entry = new THREE.Vector3();
+
 function aimSeatAtWorld(seat: AgrouSeatVisual, tx: number, tz: number) {
   const worldYaw = Math.atan2(tx - seat.currentPos.x, tz - seat.currentPos.z);
   const rel = worldYaw - seat.group.rotation.y;
@@ -401,6 +434,8 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
 
     if (kind === 'werewolf' && primarySeat) {
       const hasFrenzy = Boolean(secondarySeat);
+      const firstStops = packStops(primarySeat.homePos, actorSeats.map((w) => w.homePos));
+      const nextStops = secondarySeat ? packStops(secondarySeat.homePos, firstStops) : null;
       for (let a = 0; a < actorSeats.length; a++) {
         const wolf = actorSeats[a];
         wolf.nightCutsceneOverride = true;
@@ -415,14 +450,12 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
           1 + 0.22 * morphT
         );
 
-        // Spread pack slightly around victim
-        const offsetDist = 1.3 + a * 0.28;
-        positionStopBeforeTarget(wolf.homePos, primarySeat.homePos, offsetDist, _vA);
+        _vA.copy(firstStops[a]);
         let activeTarget = primarySeat;
         let moveRatio = 0;
 
         if (sceneTime < 0.55) {
-          stepAroundCampfire(wolf.homePos, _vA, u1 * u1, _vCur, 2.2);
+          walkToStop(wolf.homePos, _vA, primarySeat.homePos, u1 * u1, _vCur);
           moveRatio = 1.45;
           setActorWorldPos(wolf, _vCur.x, _vCur.z, Math.min(1, u1 * 1.6), moveRatio);
           aimSeatAtWorld(wolf, primarySeat.homePos.x, primarySeat.homePos.z);
@@ -432,8 +465,8 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
           if (hasFrenzy && secondarySeat && u2 >= 0.5) {
             activeTarget = secondarySeat;
             const fT = (u2 - 0.5) * 2;
-            positionStopBeforeTarget(_vA, secondarySeat.homePos, offsetDist, _vB);
-            stepAroundCampfire(_vA, _vB, Math.min(1, fT * 1.65), _vCur, 2.2);
+            _vB.copy(nextStops![a]);
+            walkToStop(_vA, _vB, secondarySeat.homePos, Math.min(1, fT * 1.65), _vCur);
             moveRatio = fT < 0.6 ? 1.55 : 0;
             setActorWorldPos(wolf, _vCur.x, _vCur.z, 1, moveRatio);
             aimSeatAtWorld(wolf, secondarySeat.homePos.x, secondarySeat.homePos.z);
@@ -468,10 +501,9 @@ export function createNightActionDirector(scene: THREE.Scene): NightActionDirect
             fxLight.intensity = 10 * Math.sin(u2 * Math.PI);
           }
         } else {
-          const fromBack = hasFrenzy && secondarySeat
-            ? (positionStopBeforeTarget(_vA, secondarySeat.homePos, offsetDist, _vB), _vB)
-            : _vA;
-          stepAroundCampfire(fromBack, wolf.homePos, u3, _vCur, 2.2);
+          const fromBack = nextStops ? _vB.copy(nextStops[a]) : _vA;
+          // back the way it came
+          walkToStop(wolf.homePos, fromBack, (secondarySeat ?? primarySeat).homePos, 1 - u3, _vCur);
           setActorWorldPos(wolf, _vCur.x, _vCur.z, 1 - u3, u3 < 0.88 ? 1.25 : 0);
           if (u3 < 0.85) aimSeatAtWorld(wolf, wolf.homePos.x, wolf.homePos.z);
           else wolf.bodyGroup.rotation.y = THREE.MathUtils.lerp(wolf.bodyGroup.rotation.y, 0, u3);

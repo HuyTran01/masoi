@@ -1,4 +1,5 @@
 import { FLIGHT, STAGE_PUSH_MS } from '../deathTimeline';
+import { frameVerdict } from './verdictShot';
 import { frameWinners, freeArea, resultFocus } from './victory';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
@@ -77,7 +78,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
         const off = sideVec.clone().multiplyScalar(0.72).addScaledVector(inward, -0.62).normalize();
         _targetCamPos.copy(_targetLookAt).addScaledVector(off, dist);
         _targetCamPos.y += 0.35 + Math.sin(st.deathCinematicElapsed * 0.65) * 0.08;
-        verdictShift = (bottom - top) / 2;
+        verdictShift = { x: 0, y: (bottom - top) / 2 };
       } else {
         const orbitShift = Math.sin(st.deathCinematicElapsed * 0.65) * 0.85;
         _targetCamPos.set(
@@ -503,30 +504,26 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       st.onRoamingStateChange?.(st.isUserRoaming);
     }
 
+    boardUp = false;
     if (st.verdictIds?.length && !activeDeathCinematic && !st.gameWinner && !reducedMotion) {
-      // A public death: cut close to that seat and hold still, framed in what the dusk poster leaves free.
-      const spots = activePlayers.flatMap((p, i) => (st.verdictIds!.includes(p.id) ? [seats[i].homePos] : []));
-      if (spots.length) {
+      // A public death: cut to a three-quarter shot of that seat with the village behind, and hold still.
+      const victims = activePlayers.flatMap((p, i) => (st.verdictIds!.includes(p.id) ? [i] : []));
+      if (victims.length) {
         fpvRigGroup.visible = false;
         const { innerWidth: w, innerHeight: h } = window;
         const key = `${st.verdictIds.join()}|${w}x${h}`;
+        const poster = document.querySelector<HTMLElement>('[data-testid="gm-announcement-overlay"] > .ui-panel');
         if (staging?.key !== key) {
-          const poster = document.querySelector<HTMLElement>('[data-testid="gm-announcement-overlay"] > .ui-panel')?.offsetHeight ?? 0;
-          const freeH = Math.max(90, h - poster - 16);
-          const centre = spots.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(spots.length);
-          const spread = Math.max(...spots.map((p) => p.distanceTo(centre)));
-          const half = Math.tan(THREE.MathUtils.degToRad(framing.fov / 2));
-          // the puppet (about 1.6 tall) takes 35% of the screen, unless the free strip or the width says stand back
-          const need = Math.max(2.1 / (2 * half * 0.35), 2.9 / (2 * half * (freeH / h)), (2.6 + spread * 2) / (2 * half * (w / h) * 0.9));
-          const from = _targetCamPos.clone().sub(centre).normalize();
-          from.y = Math.max(from.y, 0.4);
-          // lifted puppet centre, nudged toward the side the body falls to
-          const look = centre.clone().add(new THREE.Vector3(centre.z, 0, -centre.x).setLength(0.3)).setY(centre.y + 1.4);
-          staging = { key, look, pos: look.clone().addScaledVector(from.normalize(), need), offY: (h - freeH) / 2 };
+          const shot = frameVerdict(seats.slice(0, activePlayers.length).map((s) => s.homePos), activePlayers.map((p) => p.isAlive), victims, { w, h, fov: framing.fov });
+          const freeH = Math.max(90, h - (poster?.offsetHeight ?? 0) - 16);
+          // once the poster is up, pan so the tombstone sits in what it leaves free
+          staging = { key, pos: shot.pos, look: shot.look, offX: shot.offX, victims, steleYaw: shot.steleYaw, boardY: Math.max(0, shot.groundY - freeH * 0.6) };
         }
+        staging.victims.forEach((i, k) => (seats[i].tombstoneGroup.children[0].rotation.y = staging!.steleYaw[k]));
         _targetLookAt.copy(staging.look);
         _targetCamPos.copy(staging.pos);
-        verdictShift = staging.offY;
+        boardUp = Boolean(poster && !poster.classList.contains('invisible'));
+        verdictShift = { x: staging.offX, y: boardUp ? staging.boardY : 0 };
       }
     } else {
       staging = null;
@@ -534,9 +531,10 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
 
     return fpvHeadRoll;
   };
-  let verdictShift: number | null = null; // view offset that lifts a staged death clear of the poster or film bands
+  let verdictShift: { x: number; y: number } | null = null; // view offset of a staged death: clear of the poster or film bands
+  let boardUp = false;
 
-  let staging: { key: string; pos: THREE.Vector3; look: THREE.Vector3; offY: number } | null = null; // computed once
+  let staging: { key: string; pos: THREE.Vector3; look: THREE.Vector3; offX: number; boardY: number; victims: number[]; steleYaw: number[] } | null = null; // computed once
 
   /** Heights of the two ink bands over the death film. */
   const filmBands = (): [number, number] => {
@@ -595,10 +593,10 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     panAboveSheet(st.isUiOverlayOpen, dt);
     panBesideLobby(st.isTitleScreen, reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
     if (verdictShift !== null) {
-      result = { pos: _targetCamPos, look: _targetLookAt, offX: 0, offY: verdictShift };
+      result = { pos: _targetCamPos, look: _targetLookAt, offX: verdictShift.x, offY: verdictShift.y };
       resultKey = '';
     }
-    panToResult(Boolean(st.gameWinner) || (st.isTitleScreen && sheet !== null) || verdictShift !== null, reducedMotion || verdictShift !== null ? 1 : 1 - Math.exp(-5 * dt));
+    panToResult(Boolean(st.gameWinner) || (st.isTitleScreen && sheet !== null) || verdictShift !== null, reducedMotion || (verdictShift !== null && !boardUp) ? 1 : 1 - Math.exp(-5 * dt));
   };
 
   // Wide screens: the waiting-room panel covers the left side, so slide the ring into what is left of the view.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { NightSkillCutsceneEvent, Player } from '../../types/game';
 import { AgrouSeatVisual } from './buildAgrouAdventurer';
-import { createNightActionDirector } from './nightActionDirector';
+import { computeCampfireCircleRadius, seatAngle } from '../../game/fpvCamera';
+import { createNightActionDirector, packStops, walkToStop } from './nightActionDirector';
 
 // A seat whose unknown body parts are plain groups: enough for the director to pose it.
 const seat = () =>
@@ -76,4 +77,32 @@ test('a cancelled scene (phase change, leaving, hidden) stays silent', () => {
   frame(scene('s2'));
   frame(null, true); // the queue was cleared by the phase change itself
   assert.equal(played.length, 0);
+});
+
+test('a wolf pack stands apart around its victim and off the other stools', () => {
+  for (const n of [4, 8, 12, 20]) {
+    const r = computeCampfireCircleRadius(n);
+    const seats = Array.from({ length: n }, (_, i) => ({ x: Math.cos(seatAngle(i, n)) * r, z: Math.sin(seatAngle(i, n)) * r }));
+    const apart = (stops: THREE.Vector3[], victim: number, at: string) =>
+      stops.forEach((p, a) => {
+        for (const q of stops.slice(a + 1)) assert.ok(p.distanceTo(q) >= 1.1, `${at}: wolves ${p.distanceTo(q).toFixed(2)} apart`);
+        seats.forEach((s, i) => assert.ok(i === victim || Math.hypot(p.x - s.x, p.z - s.z) >= 1, `${at}: on stool ${i}`));
+      });
+    for (const size of [1, 2, 3])
+      for (let victim = 0; victim < n; victim++)
+        for (let first = 0; first < n; first++) {
+          const pack = Array.from({ length: size }, (_, k) => seats[(first + k) % n]);
+          if (pack.includes(seats[victim])) continue;
+          const stops = packStops(seats[victim], pack);
+          apart(stops, victim, `${n} seats, victim ${victim}, pack from ${first}`);
+          // the second bite of the same night: from the first stops to the next seat
+          const next = (victim + 1) % n;
+          if (!pack.includes(seats[next])) apart(packStops(seats[next], stops), next, `${n} seats, second bite ${next}`);
+          // and they do not walk through each other on the last stretch
+          for (const u of [0.7, 0.8, 0.9]) {
+            const at = stops.map((to, k) => walkToStop(pack[k], to, seats[victim], u, new THREE.Vector3()));
+            at.forEach((p, a) => at.slice(a + 1).forEach((q) => assert.ok(p.distanceTo(q) > 1, `${n} seats ${victim}/${first}: ${p.distanceTo(q).toFixed(2)} at ${u}`)));
+          }
+        }
+  }
 });
