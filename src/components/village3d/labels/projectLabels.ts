@@ -67,6 +67,8 @@ export function projectLabels(
     const hide =
       !id ||
       (!onTomb && !seat.group.visible && !seat.ghostGroup.visible) ||
+      // a tombstone says it already; the plate stays for tonight's news and for a ghost that walks
+      (!onTomb && el.dataset.alive === 'false' && !seat.ghostGroup.visible && id !== st.selectedTargetId && !st.verdictIds?.includes(id)) ||
       st.isTitleScreen ||
       Boolean(st.farewell) || // nothing but the lanterns and their names
       (!onTomb && Boolean(st.gameWinner)) || // the result sheet names everyone
