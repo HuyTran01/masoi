@@ -85,7 +85,7 @@ export function createRingFramer() {
     const safe = {
       top: Math.max(profile.safe.top + extra.top, under),
       // 28px: your seat ring
-      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (!rows ? 28 : sideways ? 12 : 56), (!rows ? 0.22 : sideways ? 0.56 : 0.5) * p.height)),
+      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (!rows ? 28 : sideways ? 12 : 100) /* 100: the thumbstick and its gap */, (!rows ? 0.22 : sideways ? 0.56 : 0.5) * p.height)),
       left: Math.max(profile.safe.left, side) + extra.left,
       right: Math.max(profile.safe.right, side) + extra.right,
     };
