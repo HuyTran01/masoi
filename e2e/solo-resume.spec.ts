@@ -260,6 +260,13 @@ test('reload on the final board opens the result and records the match exactly o
   await expect(page.getByTestId('gameover-personal-result')).toBeVisible({ timeout: 15_000 });
   const after = { matches: before.matches + 1, played: before.played + 1 };
   expect(await record()).toEqual(after);
+  // The result screen and its story survive F5 as often as the player likes, without recording again...
+  await page.reload();
+  await expect(page.getByTestId('gameover-story-btn')).toBeVisible({ timeout: 15_000 });
+  expect(await record()).toEqual(after);
+  // ...and once left, the finished match is gone.
+  await page.getByTestId('game-over-modal').getByRole('button', { name: 'Trang chủ' }).click();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);

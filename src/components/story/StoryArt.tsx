@@ -289,7 +289,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       const s = Math.max(0.3, Math.min(1, (ch - tagH - 2) / tall, cw / 90));
       return (
         <>
-          <Raw m={backdrop(night ? 'night' : 'gold', { ground: false, moon: false, sun: false, clouds: false }) + (list.length ? '' : moonDisc(200, 120, 46) + roof(110, 170, 180))} />
+          <Raw m={backdrop(night ? 'night' : 'gold', { ground: night && list.length <= 4, moon: false, sun: false, clouds: false }) + (night && list.length <= 4 ? banyan(36, 254, 0.8) + bamboo(362, 254, 110) : '') + (list.length ? '' : moonDisc(200, 120, 46) + roof(110, 170, 180))} />
           {list.map((seat, i) => {
             const row = Math.floor(i / cols);
             const inRow = Math.min(cols, list.length - row * cols);

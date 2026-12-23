@@ -58,13 +58,14 @@ function Voters({ art, people, verdict, facing }: { art: StoryScene; people: Sto
           const x = 200 - (step * (inRow - 1)) / 2 + (i % cols) * step;
           const y = (rows === 2 ? 246 : 268) + row * 28;
           const sad = seat === mourner;
-          const slips = sad ? [] : seat === art.mayor ? [-size * 40, size * 40] : [size * 40];
+          const slips = seat === art.mayor ? [-size * 40, size * 40] : [size * 40];
           return (
             <g key={seat}>
               <g transform={`translate(${x} ${y + (sad ? 5 : 0)}) rotate(${sad ? 16 : 0}) scale(${size})`}>
                 <Bust p={people[seat]} seat={seat} mood={sad ? 'sad' : mood} />
               </g>
-              <Raw m={(sad ? [0] : slips).map((dx) => slipAt(x + dx, sad ? y + 22 : y - 6)).join('')} />
+              {/* A bowed head still raises its slip: the raised slips are the vote count. */}
+              <Raw m={slips.map((dx) => slipAt(x + dx, y - 6)).join('')} />
             </g>
           );
         })}
@@ -89,8 +90,8 @@ function Voters({ art, people, verdict, facing }: { art: StoryScene; people: Sto
             y={288 - (i % 2) * (facing === 'right' ? 10 : 14)}
             s={facing === 'right' ? 0.46 : 0.45}
             tilt={sad ? 14 : 0}
-            arms={sad ? ['down', 'down'] : both ? ['up', 'up'] : left ? ['down', 'up'] : ['up', 'down']}
-            holds={sad ? [undefined, slip] : both ? [slip, slip] : left ? [undefined, slip] : [slip, undefined]}
+            arms={both ? ['up', 'up'] : left ? ['down', 'up'] : ['up', 'down']}
+            holds={both ? [slip, slip] : left ? [undefined, slip] : [slip, undefined]}
             mood={sad ? 'sad' : mood}
             gaze={left ? 1 : -1}
             tag={false}

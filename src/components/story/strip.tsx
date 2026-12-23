@@ -76,7 +76,7 @@ function Box({ art, people, x, w }: { art: StoryScene; people: StoryPerson[]; x:
       <rect x={x} y={302} width={w - 4} height={94} fill={art.night ? '#b9c8c4' : IVORY} stroke={INK} strokeWidth={3} />
       {bust(c.left, mid - off - 2, c.leftMood, c.leftDead, false)}
       {c.wolves && <Raw m={`<g transform="translate(${mid - off - 2} 346) scale(.36)">${WOLF}</g>`} />}
-      <Raw m={`<g transform="translate(${mid - 2} 342)">${symbolOf(art)}</g>` + (c.arrow ? line(`M${mid - 22} 364h36l-8-6m8 6l-8 6`, 3) : '')} />
+      <Raw m={`<g transform="translate(${mid - 2} 342)">${symbolOf(art)}</g>` + (c.arrow ? line(`M${mid - 12} 377h18l-6-5m6 5l-6 5`, 3) : '')} />
       {bust(c.right, mid + off - 2, c.rightMood, c.rightDead, art.scene === 'turn')}
       {art.when && (
         <g>
