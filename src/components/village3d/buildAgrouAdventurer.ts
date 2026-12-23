@@ -118,6 +118,8 @@ export interface AgrouSeatVisual {
   headTop: number;
   /** Seconds since this seat's public death; -1 while alive. */
   deathT: number;
+  /** Died in public: strings, a hang and a swing before the fall. */
+  hung: boolean;
   wasAlive: boolean;
   dustPuffs: THREE.Object3D;
   /** Current vote target and seconds since it changed (drives the pointing gesture). */
@@ -809,6 +811,7 @@ export function buildAgrouAdventurerPool(
       setFade,
       headTop: 1.45,
       deathT: -1,
+      hung: false,
       wasAlive: false,
       dustPuffs,
       voteTargetId: null,

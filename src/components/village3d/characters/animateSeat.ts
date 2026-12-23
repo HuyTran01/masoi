@@ -1,4 +1,4 @@
-import { BITE, DEATH, biteWolf, deathPose } from '../deathTimeline';
+import { BITE, DEATH, biteWolf, deathPose, hangSwing, hungClock } from '../deathTimeline';
 import * as THREE from 'three';
 import { CAMPFIRE_ABSTAIN_ID } from '../../../game/agrouMechanics';
 import { applyAdventurerBodyPose, type AgrouSeatVisual } from '../buildAgrouAdventurer';
@@ -40,8 +40,10 @@ export function animateSeat(
   // Puppets move in 12 fps steps; reduced motion freezes every decorative oscillation at rest.
   const t12 = reduced ? 0 : Math.floor(elapsedTotal * 12) / 12;
   stepDeathClock(seat, p.isAlive, isDeathVictim ? st.deathCinematicElapsed : null, simDt);
-  const deathT = seat.deathT;
-  const showLivingOrDyingBody = p.isAlive || deathT < (reduced ? 0.15 : 1.5);
+  if (p.isAlive) seat.hung = false;
+  else if (st.verdictIds?.includes(p.id)) seat.hung = true;
+  const deathT = seat.hung ? hungClock(seat.deathT) : seat.deathT;
+  const showLivingOrDyingBody = p.isAlive || deathT < (reduced ? 0.15 : DEATH.gone);
   seat.bodyGroup.visible = showLivingOrDyingBody && !(isMe && isFirstPerson);
   seat.stoolGroup.visible = true;
   seat.shadowDisc.visible = showLivingOrDyingBody && !seat.isSwimming;
@@ -92,6 +94,7 @@ export function animateSeat(
   seat.rightHipPivot.rotation.x += pose.cross[1] * sitting;
   seat.rightHipPivot.rotation.z = pose.cross[0] * sitting;
 
+  if (p.isAlive || st.gameWinner) seat.tombstoneGroup.children[0].rotation.y = 0; // turned to the camera of its death
   // The stele rises out of the ground with five puffs of dust once the body has sunk.
   const rise = reduced ? (deathT >= 0.15 ? 1 : 0) : phase01(deathT, DEATH.steleFrom, DEATH.steleTo);
   seat.tombstoneGroup.visible = !p.isAlive && !activeDeathCinematic && !(isMe && isFirstPerson) && rise > 0;
@@ -443,19 +446,31 @@ export function animateSeat(
   const dying = deathPose(reduced ? 0 : deathT);
   const side = activeDeathCinematic ? -1 : 1; // in the bite film the body topples away from the camera
   if (deathT >= 0 && showLivingOrDyingBody) {
-    // yanked up by the strings (arms out, head back), then they snap and everything folds sideways
+    // yanked clear of the stool by the strings (arms out, head back, legs dangling), swinging until they snap
     const { jerk, slack, fall } = dying;
-    const taut = st.verdictIds?.includes(p.id) ? jerk * (1 - slack) : 0; // only the strings lift
+    const taut = seat.hung ? jerk * (1 - slack) : 0; // only the strings lift
+    const up = seat.hung ? jerk * (1 - fall) : 0; // drops like a weight
+    const swing = seat.hung && !reduced ? hangSwing(seat.deathT) : 0;
     const fade = reduced ? phase01(deathT, 0, 0.15) : dying.fade;
     const back = 0.3 * jerk * (1 - slack);
     seat.torsoGroup.rotation.set(-back + 0.4 * slack, 0, side * 0.45 * slack * (1 - 0.7 * fall));
     seat.headGroup.rotation.set(-1.8 * back + 0.8 * slack, 0, side * 0.5 * slack * (1 - 0.6 * fall));
     seat.leftArm.rotation.set(-0.36 * (1 - slack), 0, 0.12 * (1 - slack) - 2.0 * taut);
     seat.rightArm.rotation.set(-0.36 * (1 - slack), 0, -0.12 * (1 - slack) + 2.0 * taut);
-    if (!reduced) seat.bodyGroup.position.y += 0.6 * taut - 0.24 * fall - 0.3 * dying.fade;
+    // (no sinking in public: half under the floor the lying body read as a flat orange plate)
+    if (!reduced) seat.bodyGroup.position.y += 1.75 * up - 0.24 * fall - (activeDeathCinematic ? 0.3 * dying.fade : 0);
+    // pendulum: pivot far above, so the feet travel more than the head
+    seat.bodyGroup.position.x = 0.35 * swing; // diagonal, so it shows from any side
+    seat.bodyGroup.position.z = -0.5 * swing;
+    seat.bodyGroup.rotation.x = 0.22 * swing;
+    for (const [hip, knee, kick] of [[seat.leftHipPivot, seat.leftKneePivot, 0.18], [seat.rightHipPivot, seat.rightKneePivot, -0.18]] as const) {
+      hip.rotation.x = THREE.MathUtils.lerp(hip.rotation.x, -0.12 + kick * swing, taut);
+      knee.rotation.x = THREE.MathUtils.lerp(knee.rotation.x, 0.3 + kick * swing, taut);
+    }
     seat.bodyGroup.rotation.z = side * 1.45 * fall;
     seat.setFade(1 - fade);
   } else {
+    seat.bodyGroup.position.x = seat.bodyGroup.position.z = 0;
     seat.setFade(1);
   }
 
@@ -464,7 +479,8 @@ export function animateSeat(
   const tip = deathT >= 0 && !activeDeathCinematic ? dying.fall : 0;
   const drop = deathT < 0 ? 0 : activeDeathCinematic ? dying.fall : dying.fade;
   seat.stoolGroup.rotation.z = -side * 1.5 * tip;
-  seat.stoolGroup.position.set(side * 0.5 * tip, 0.3 * tip - 0.9 * drop, 0);
+  seat.stoolGroup.position.set(side * 0.5 * tip, 0.3 * tip - (activeDeathCinematic ? 0.9 * drop : 0), 0);
+  seat.stoolGroup.scale.setScalar(activeDeathCinematic ? 1 : 1 - drop); // goes as the body fades, not legs first
   seat.stoolGroup.visible = deathT < (reduced ? 0.15 : DEATH.gone);
 
   return { isAngryReacting, isHappyDancing };

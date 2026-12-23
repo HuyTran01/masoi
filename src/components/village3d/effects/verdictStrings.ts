@@ -1,8 +1,8 @@
-/** Public death: thin golden strings pull the puppet up, then snap. The same for every cause. */
+/** Public death: thin golden strings pull the puppet up, then snap; the village watches. The same for every cause. */
 import * as THREE from 'three';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
 import type { Player } from '../../../types/game';
-import { DEATH, strings } from '../deathTimeline';
+import { hungClock, strings } from '../deathTimeline';
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
@@ -25,11 +25,10 @@ export function createVerdictStrings(scene: THREE.Scene) {
       const i = players.findIndex((p) => p.id === id);
       const seat = seats[i];
       if (!seat || players[i].isAlive) continue;
-      // nothing over the body may hint at the cause (a lover's heart) or cover the fall (the new spirit)
+      // nothing over the body may hint at the cause (a lover's heart)
       seat.loverHeart.visible = false;
-      if (seat.deathT < DEATH.steleTo) seat.ghostGroup.visible = false;
       if (n >= lines.length) continue;
-      const s = strings(seat.deathT);
+      const s = strings(hungClock(seat.deathT));
       if (reducedMotion?.matches || s.opacity <= 0) continue; // reduced motion: only the 0.15s fade
       mat.opacity = s.opacity * 0.95;
       // head and both hands
@@ -42,6 +41,22 @@ export function createVerdictStrings(scene: THREE.Scene) {
       }
     }
     for (; n < lines.length; n++) lines[n].visible = false;
+
+    // no spirit drifts across the fall or the watchers
+    if (ids?.length && !reducedMotion?.matches) for (const seat of seats) seat.ghostGroup.visible = false;
+
+    // the living turn and look up at the (first) one on the strings
+    const hung = seats[players.findIndex((p) => !p.isAlive && ids?.includes(p.id))];
+    if (!hung || reducedMotion?.matches) return;
+    const k = THREE.MathUtils.clamp(hung.deathT / 0.35, 0, 1);
+    seats.forEach((seat, i) => {
+      if (!players[i]?.isAlive) return;
+      const to = Math.atan2(hung.homePos.x - seat.group.position.x, hung.homePos.z - seat.group.position.z) - seat.group.rotation.y - seat.bodyGroup.rotation.y;
+      const yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(to), Math.cos(to)), -1.6, 1.6);
+      seat.torsoGroup.rotation.y += (yaw * 0.45 - seat.torsoGroup.rotation.y) * k; // half the turn from the waist
+      seat.headGroup.rotation.y += (yaw * 0.55 - seat.headGroup.rotation.y) * k;
+      seat.headGroup.rotation.x += (-0.3 - seat.headGroup.rotation.x) * k;
+    });
   };
   const dispose = () => {
     geo.dispose();

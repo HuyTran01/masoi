@@ -12,8 +12,17 @@ export const deathPose = (t: number) => ({
   fade: phase01(t, DEATH.fade, DEATH.gone),
 });
 
-/** The dusk poster waits this long over a death, so the puppet is seen falling. */
-export const VERDICT_HOLD_MS = 1600;
+/** A public death also hangs and swings this long before the strings snap (a bite has no strings, no hang). */
+export const HANG = 0.3;
+
+/** Its clock: as `t`, but held at taut strings for `HANG`, so everything after the snap comes that much later. */
+export const hungClock = (t: number) => (t <= DEATH.jerk ? t : Math.max(DEATH.jerk, t - HANG));
+
+/** One pendulum swing while it hangs, -1..1; still before and after. */
+export const hangSwing = (t: number) => Math.sin(phase01(t, DEATH.jerk, DEATH.snap + HANG) * 2 * Math.PI);
+
+/** The dusk poster waits this long over a death, so the puppet is seen hanging and falling. */
+export const VERDICT_HOLD_MS = 2100;
 
 export const verdictHoldMs = (verdict: { kind: string; victims: readonly unknown[] } | null | undefined, reduced: boolean) =>
   !reduced && verdict?.kind === 'dusk' && verdict.victims.length > 0 ? VERDICT_HOLD_MS : 0;
