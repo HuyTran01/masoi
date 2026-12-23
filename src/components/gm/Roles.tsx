@@ -57,33 +57,35 @@ export function useShowCalled(step: string) {
 }
 
 /** "Roles in this game": counts only and no names, so it can be held up to the village. */
-export function RolesScreen({ lang, deck, seats, footer }: { lang: Language; deck: ReadonlyArray<RoleId | null>; seats: number; footer: ReactNode }) {
+export function RolesScreen({ lang, deck, problem, footer }: { lang: Language; deck: ReadonlyArray<RoleId>; problem?: string | null; footer: ReactNode }) {
   const vi = lang === 'vi';
   const line = roleSentence(lang, deck);
-  const missing = seats - deck.filter(Boolean).length;
+  const counts = roleCounts(deck);
+  // A rich deck would push the sentence under the fold on a laptop: only a short one gets the tall cards.
+  const tall = counts.length <= 8;
   return (
     <Screen footer={footer} middle>
       <div data-testid="gm-roles-screen" className="space-y-3">
         <ul className="flex flex-wrap justify-center gap-2 lg:gap-4">
-          {roleCounts(deck).map(([id, n]) => (
+          {counts.map(([id, n]) => (
             <li
               key={id}
               data-testid={`gm-roles-item-${id}`}
-              className="ui-panel !p-2 flex items-center gap-2 min-w-0 w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.375rem)] [@media(max-height:500px)]:w-[calc(25%-0.375rem)] lg:flex-col lg:!p-4 lg:text-center lg:w-48 [@media(min-width:1024px)_and_(max-height:500px)]:flex-row"
+              className={`ui-panel !p-2 max-sm:!px-1.5 flex items-center gap-1.5 sm:gap-2 min-w-0 w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.375rem)] [@media(max-height:500px)]:w-[calc(25%-0.375rem)] ${tall ? 'lg:flex-col lg:!p-4 lg:text-center lg:w-48 [@media(min-width:1024px)_and_(max-height:500px)]:flex-row' : 'lg:w-60'}`}
             >
-              <RoleEmblem roleId={id} size={40} className="shrink-0 lg:w-24 lg:h-24 [@media(max-height:500px)]:!w-10 [@media(max-height:500px)]:!h-10" />
-              <span className="min-w-0 flex-1 font-bold leading-tight break-words lg:text-lead">{shortRoleName(id, lang)}</span>
+              <RoleEmblem roleId={id} size={40} className={`shrink-0 max-sm:!w-8 max-sm:!h-8 ${tall ? 'lg:w-24 lg:h-24 [@media(max-height:500px)]:!w-10 [@media(max-height:500px)]:!h-10' : ''}`} />
+              <span className="min-w-0 flex-1 font-bold leading-tight break-words max-sm:text-sm lg:text-lead">{shortRoleName(id, lang)}</span>
               <span className="font-title text-name tabular-nums text-accent lg:text-title">×{n}</span>
             </li>
           ))}
         </ul>
-        {missing > 0 && (
+        {problem && (
           <p role="status" data-testid="gm-roles-missing" className="ui-panel p-3 text-center font-bold text-lead">
-            {vi ? `Còn ${missing} người chưa nhập vai.` : `${missing} player(s) still have no role.`}
+            {problem}
           </p>
         )}
-        {/* A half-entered deck read aloud would tell the village something false. */}
-        {line && missing === 0 && (
+        {/* A deck that does not match the table read aloud would tell the village something false. */}
+        {line && !problem && (
           <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 flex items-center gap-2 shadow-[0_6px_0_rgb(0_0_0/.45)]">
             <p data-testid="gm-roles-sentence" className={`${READ_TEXT} flex-1 min-w-0 text-center`}>
               “{line}”

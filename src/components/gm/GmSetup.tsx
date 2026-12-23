@@ -5,6 +5,8 @@ import { ROLES } from '../../game/roles';
 import { BALANCE_TOLERANCE, ROLE_BALANCE, rosterBalance } from '../../game/rules';
 import type { GMDeckMode, GMPlayerSeat } from '../../server/gmRooms';
 import type { TranslationSchema } from '../../utils/i18n';
+import { ROLE_ORDER } from '../../utils/gmRoles';
+import { RoleEmblem } from '../icons/RoleEmblems';
 import RolePoolPicker from '../RolePoolPicker';
 import { Button, IconButton } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, Qr, roleName } from './shared';
@@ -25,7 +27,12 @@ export interface GmSetupProps {
   rolePool: RoleId[] | undefined;
   onRolePool: (pool: RoleId[] | undefined) => void;
   onShuffle: () => void;
-  onFillVillagers: () => void;
+  /** The roles in this match, never by seat (real cards: what the moderator counted). */
+  deck: RoleId[];
+  onDeck: (deck: RoleId[]) => void;
+  onSuggest: () => void;
+  /** Real cards: why the match cannot start yet. */
+  problem: string | null;
   onAdd: (name: string) => void;
   onRemove: (index: number) => void;
   onRename: (index: number, name: string) => void;
@@ -63,11 +70,13 @@ export function GmSetup(props: GmSetupProps) {
           chosen: lit,
           dim: !lit,
           status: lit ? (vi ? 'đã vào bằng máy' : 'on their phone') : '',
-          note: duplicates.has(seat.name.trim().toLowerCase()) ? (vi ? 'Trùng tên' : 'Same name') : !virtual && !seat.roleId ? (vi ? 'Chưa vai' : 'No role') : null,
+          note: duplicates.has(seat.name.trim().toLowerCase()) ? (vi ? 'Trùng tên' : 'Same name') : null,
         };
       }}
       onPick={(p) => props.onSettings(seats.findIndex((s) => s.id === p.id))}
       center={
+        // Real cards play without phones: joining is folded away until somebody wants it.
+        <Joining folded={!virtual} label={vi ? 'Thêm máy người chơi' : 'Add a phone'}>
         <div data-phase="day" className="ui-panel !bg-none !bg-paper-2 w-fit max-w-full mx-auto flex flex-col items-center gap-1 !p-1.5 [@media(max-height:500px)]:gap-0 [@media(max-height:500px)]:!p-1 text-center shadow-[0_6px_0_rgb(0_0_0/.45)]">
           <p data-testid="gm-host-room-code" className="font-title text-title [@media(max-height:500px)]:text-name leading-tight [@media(max-height:500px)]:leading-tight tracking-[0.06em] text-accent">
             {roomId}
@@ -82,13 +91,17 @@ export function GmSetup(props: GmSetupProps) {
             <Qr url={props.joinUrl} label={`QR ${roomId}`} className={`block max-w-full aspect-square h-auto w-44 lg:w-60 [@media(max-height:500px)]:w-28 [@media(max-height:700px)_and_(min-height:501px)]:w-36 ${seats.length > 16 ? '[@media(min-height:701px)_and_(max-width:1023px)]:w-32' : ''}`} />
           </button>
         </div>
+        </Joining>
       }
       read={
         <div className="text-center space-y-1.5">
-          <p data-testid={virtual && joined < seats.length ? 'gm-phones-waiting' : undefined} role="status" className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`}>
-            <Smartphone className="w-5 h-5 inline -mt-1 mr-1.5" aria-hidden />
-            {joined}/{seats.length} {vi ? 'máy đã vào' : 'phones joined'}
-          </p>
+          {/* With real cards nobody is waited for: no count until a phone is in. */}
+          {(virtual || joined > 0) && (
+            <p data-testid={virtual && joined < seats.length ? 'gm-phones-waiting' : undefined} role="status" className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`}>
+              <Smartphone className="w-5 h-5 inline -mt-1 mr-1.5" aria-hidden />
+              {joined}/{seats.length} {vi ? 'máy đã vào' : 'phones joined'}
+            </p>
+          )}
           {duplicateNames.length > 0 && (
             <p role="alert" data-testid="gm-duplicate-names-warning" className="ui-panel p-2 font-bold text-sm">
               <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1.5 text-accent" aria-hidden />
@@ -104,7 +117,7 @@ export function GmSetup(props: GmSetupProps) {
         </div>
       }
       footer={
-        <PrimaryCta data-testid="gm-start-match-btn" onClick={props.onStart}>
+        <PrimaryCta data-testid="gm-start-match-btn" onClick={props.onStart} disabled={Boolean(props.problem)} lockedLabel={props.problem}>
           {virtual ? (vi ? 'Chia bài, bắt đầu' : 'Deal and start') : vi ? 'Bắt đầu Đêm 1' : 'Start Night 1'}
         </PrimaryCta>
       }
@@ -112,14 +125,28 @@ export function GmSetup(props: GmSetupProps) {
   );
 }
 
+/** The room code and QR: in the open when the app deals, behind one button otherwise. */
+function Joining({ folded, label, children }: { folded: boolean; label: string; children: React.ReactNode }) {
+  if (!folded) return <>{children}</>;
+  return (
+    <details className="w-fit max-w-full mx-auto space-y-2">
+      <summary data-testid="gm-add-phones-btn" className="ui-plaque min-h-touch mx-auto flex w-fit list-none items-center gap-2 px-4 py-2 font-bold cursor-pointer [&::-webkit-details-marker]:hidden">
+        <Smartphone className="w-5 h-5" aria-hidden />
+        {label}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 /** Everything that is set once, in the drawer. `focusSeat`: opened by tapping that seat. */
 export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: number | null }) {
-  const { lang, t, seats, deckMode, duplicateNames } = props;
+  const { lang, t, seats, deckMode, duplicateNames, deck } = props;
   const vi = lang === 'vi';
   const virtual = deckMode === 'virtual_deck';
   const [newName, setNewName] = useState('');
   const assigned = seats.filter((s) => s.roleId).map((s) => s.roleId as RoleId);
-  const score = rosterBalance(assigned);
+  const score = rosterBalance(virtual ? assigned : deck);
   const verdict =
     Math.abs(score) <= BALANCE_TOLERANCE
       ? vi ? 'Cân bằng' : 'Balanced'
@@ -185,29 +212,54 @@ export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: 
         </div>
       </div>
 
-      {/* Physical cards need a role per seat before the first night, so the list starts open there. */}
-      <details key={deckMode} open={!virtual || focusSeat !== null} className="group">
+      {/* Real cards: count them; who holds which is found out on the first night. */}
+      {!virtual && (
+        <details open className="group">
+          <summary data-testid="gm-deck-toggle" className={SUMMARY}>
+            <span className="flex-1">
+              {vi ? 'Bộ vai' : 'Deck'} <span className="tabular-nums" data-testid="gm-deck-total">{deck.length}/{seats.length}</span>
+            </span>
+            <span data-testid="gm-balance-score" aria-live="polite" className="text-sm text-fg-muted">
+              {verdict} ({score > 0 ? '+' : ''}
+              {score})
+            </span>
+            <ChevronDown className="w-5 h-5 group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="p-2 pt-0 space-y-2">
+            <ul className="space-y-1">
+              {ROLE_ORDER.map((id) => {
+                const n = deck.filter((r) => r === id).length;
+                const name = roleName(id, lang);
+                return (
+                  <li key={id} className={`flex items-center gap-2 ${n ? 'font-bold' : 'text-fg-muted'}`}>
+                    <RoleEmblem roleId={id} size={32} className={`shrink-0 ${n ? '' : 'opacity-50'}`} />
+                    <span className="flex-1 min-w-0">{name}</span>
+                    <IconButton label={vi ? `Bớt ${name}` : `One ${name} fewer`} data-testid={`gm-deck-dec-${id}`} disabled={!n} className="disabled:opacity-30" onClick={() => props.onDeck(deck.filter((r, i) => r !== id || i !== deck.indexOf(id)))}>
+                      <Minus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                    </IconButton>
+                    <span data-testid={`gm-deck-count-${id}`} className="w-6 text-center font-title text-name tabular-nums">{n}</span>
+                    <IconButton label={vi ? `Thêm ${name}` : `One more ${name}`} data-testid={`gm-deck-inc-${id}`} disabled={deck.length >= 20} className="disabled:opacity-30" onClick={() => props.onDeck([...deck, id])}>
+                      <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+                    </IconButton>
+                  </li>
+                );
+              })}
+            </ul>
+            <Button data-testid="gm-deck-suggest-btn" onClick={props.onSuggest} className="w-full">
+              <Shuffle className="w-5 h-5" aria-hidden />
+              {vi ? `Gợi ý cho ${seats.length} người` : `Suggest for ${seats.length}`}
+            </Button>
+          </div>
+        </details>
+      )}
+
+      {/* Optional with real cards: a role typed here, or on the player's phone, is not asked for again. */}
+      <details key={deckMode} open={focusSeat !== null} className="group">
         <summary data-testid="gm-player-list-toggle" className={SUMMARY}>
-          <span className="flex-1">
-            {virtual
-              ? vi ? 'Tên & vai' : 'Names & roles'
-              : vi ? `Tên & vai (${assigned.length}/${seats.length} đã có)` : `Names & roles (${assigned.length}/${seats.length} set)`}
-          </span>
+          <span className="flex-1">{vi ? 'Tên & vai' : 'Names & roles'}</span>
           <ChevronDown className="w-5 h-5 group-open:rotate-180" aria-hidden />
         </summary>
         <div className="p-3 pt-0 space-y-3">
-          {!virtual && (
-            <>
-              <p data-testid="gm-balance-score" aria-live="polite" className="text-sm text-fg-muted">
-                {vi ? 'Cân bằng bộ vai: ' : 'Deck balance: '}
-                {verdict} ({score > 0 ? '+' : ''}
-                {score})
-              </p>
-              <Button onClick={props.onFillVillagers} className="w-full">
-                {vi ? 'Ghế trống vai = Dân Làng' : 'Empty seats = Villager'}
-              </Button>
-            </>
-          )}
           <ul className="space-y-3">
             {seats.map((seat, i) => (
               <li key={seat.id} data-testid={`gm-seat-card-${i + 1}`} className="space-y-1">
