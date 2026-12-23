@@ -228,6 +228,10 @@ class WerewolfRealtimeClient {
   private hasConnectedOnce = false;
 
   private activeRoomJoin: RoomJoinParams | null = null;
+  /** Code whose room:state has shown us seated for `activeRoomJoin`. */
+  private seatedCode: string | null = null;
+  /** The seat we held while trying another code; taken back if that join comes to nothing. */
+  private previousSeat: RoomJoinParams | null = null;
   /** Join params of a room another tab of the same user took over; only takeOverRoom() (user click) reuses them. */
   private supersededJoin: RoomJoinParams | null = null;
   private activeGmSub: ActiveGmSub | null = null;
@@ -276,6 +280,15 @@ class WerewolfRealtimeClient {
       this.lastVotes = null;
     } else if (event.type === 'room:votes') {
       this.lastVotes = event;
+    } else if (event.type === 'room:state') {
+      const me = this.activeRoomJoin?.user.id;
+      if (this.isCurrentRoom(event.room.code) && event.room.participants?.some((p) => p.id === me)) {
+        this.seatedCode = normalizeClientCode(event.room.code);
+        this.previousSeat = null;
+      }
+    } else if (event.type === 'error' && event.code === 'JOIN_REJECTED' && this.activeRoomJoin) {
+      // Refused means no seat: nothing may send this join again (reconnect, wardrobe save, HTTP fallback).
+      this.dropJoin(this.activeRoomJoin.code);
     }
     this.listeners.forEach((fn) => {
       try {
@@ -1795,7 +1808,34 @@ class WerewolfRealtimeClient {
     this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
   }
 
+  /** Forget `activeRoomJoin` for `rawCode` and go back to the seat held before it, if any. */
+  private dropJoin(rawCode: string) {
+    if (!this.isCurrentRoom(rawCode)) return;
+    const back = this.previousSeat;
+    this.activeRoomJoin = null;
+    this.previousSeat = null;
+    this.seatedCode = null;
+    this.activeVoiceChannel = null;
+    this.stopRoomHttpPolling();
+    this.closeRoomSocket(); // also empties the queue a not-yet-sent join sits in
+    if (back) this.createOrJoinRoom({ ...back, createIfMissing: false, isReconnect: true });
+  }
+
+  /**
+   * The screen gave up on a join nobody answered. No leave is sent: a seat this user already had (a running
+   * match) stays the server's to keep, and one the join just took is pruned like any dropped connection.
+   */
+  withdrawJoin(code: string) {
+    if (this.seatedCode !== normalizeClientCode(code)) this.dropJoin(code);
+  }
+
   createOrJoinRoom(params: RoomJoinParams) {
+    const held = this.activeRoomJoin;
+    const code = normalizeClientCode(params.code);
+    if (!held || normalizeClientCode(held.code) !== code) {
+      if (held && this.seatedCode === normalizeClientCode(held.code)) this.previousSeat = held;
+      this.seatedCode = null;
+    }
     this.activeRoomJoin = params;
     this.httpRoomDown = false;
     this.seenChatIds.clear();
@@ -1825,6 +1865,9 @@ class WerewolfRealtimeClient {
   }
 
   leaveRoom(code: string, userId: string) {
+    if (this.previousSeat && normalizeClientCode(this.previousSeat.code) === normalizeClientCode(code)) {
+      this.previousSeat = null;
+    }
     if (
       this.activeRoomJoin &&
       normalizeClientCode(this.activeRoomJoin.code) === normalizeClientCode(code)
