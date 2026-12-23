@@ -8,6 +8,15 @@ export const hudKind = (w: number, h: number): HudKind => (h <= 500 ? 'S' : w / 
 /** Seats get their own row above the buttons: always on portrait phones, and on short screens beside an open drawer. */
 export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' || (kind === 'S' && freeWidth < 640);
 
+/** Human players who left the room or lost their connection. No room state, or a bot, is never "gone". */
+export const goneSeats = (
+  members: { id: string; connected?: boolean }[] | undefined,
+  players: { id: string; isBot?: boolean }[]
+): string[] =>
+  members
+    ? players.filter((p) => !p.isBot && (members.find((m) => m.id === p.id) ?? { connected: false }).connected === false).map((p) => p.id)
+    : [];
+
 /** How many voter seals to draw; `more` > 0 becomes a "+N" chip. */
 export function sealSlots(voters: number, kind: HudKind, width: number): { shown: number; more: number } {
   // Wide desktop prints hold two rows of four 24px seals; phones and 20-seat prints hold one short row.
@@ -76,8 +85,8 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
   if (kind === 'P') {
     // short phones (360x640): smaller faces so a third of the screen still shows the village
     if (n > 8) {
-      // Two rows up to 16, three beyond. The rows bleed into the frame's 8px padding (width + 16):
-      // 8 across on a 360px phone is 44px tiles with 1px gaps.
+      // Two rows up to 16, three beyond. Where 44px tiles do not fit (8 across on a 360px phone) the row
+      // bleeds into the frame's 8px padding.
       const cols = Math.ceil(n / (n <= 16 ? 2 : 3));
       const gap = cols >= 8 ? 1 : 4;
       const w = Math.min(60, Math.floor((width + 16 - gap * (cols - 1)) / cols));

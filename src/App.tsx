@@ -11,6 +11,7 @@ import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
 import { HUD } from './utils/i18nHud';
 import { Subtitle } from './components/hud/Subtitle';
+import { useAwaySeats } from './components/hud/useAwaySeats';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -6537,6 +6538,7 @@ export default function App() {
   const [lobbyRoom, setLobbyRoom] = useState<RealtimeRoomState | null>(null);
   const lobbySeatsRef = useRef<Array<string | null>>([]);
   useEffect(() => realtimeClient.subscribe((evt) => { if ('room' in evt && evt.room && 'participants' in evt.room) setLobbyRoom(evt.room); }), []);
+  const awayIds = useAwaySeats(gameMode === 'online' && lobbyRoom?.code === roomId ? lobbyRoom : null, players);
   const scenePlayers = useMemo(() => {
     const room = shellState === 'title' && lobbyModalState.isOpen && lobbyRoomCode === lobbyRoom?.code ? lobbyRoom : null;
     if (room) {
@@ -7205,7 +7207,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole

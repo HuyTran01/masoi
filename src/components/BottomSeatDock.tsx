@@ -30,6 +30,8 @@ export interface BottomSeatDockProps {
   drawer: 'chat' | 'wide' | null;
   activePropTool: PropType | null;
   activeSpeakers: string[];
+  /** Online humans gone for 10 s or more. */
+  awayIds: string[];
   activeToolPopover: "none" | "props" | "voice";
   cupidLovers: [string, string] | null;
   currentNightStep: AutoGMNightStep | null;
@@ -84,7 +86,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -143,6 +145,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       ? Boolean(cupidLovers?.includes(p.id))
       : selectedTargetId === p.id || (night && secondWolfTargetId === p.id);
     const speaking = activeSpeakers.includes(p.id);
+    const away = awayIds.includes(p.id) && p.isAlive;
     const mayor = mayorId === p.id && p.isAlive;
     const lover = me.loverId === p.id || (me.roleId === 'cupid' && Boolean(cupidLovers?.[0] && cupidLovers?.[1] && cupidLovers.includes(p.id)));
     const packmate = !isMe && isWolf(me) && isWolf(p);
@@ -193,6 +196,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       `#${idx + 1} ${p.name}`,
       isMe && h.isYou,
       !p.isAlive && h.rDead,
+      away && h.away,
       selected && h.selected,
       reason && reason !== h.rDead && reason,
       speaking && h.speaking,
@@ -252,6 +256,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       name,
       label,
       isMe,
+      away,
       selected,
       disabled,
       dimmed: Boolean(reason) && p.isAlive,
@@ -301,6 +306,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         selectable={v.selectable}
         disabled={v.disabled}
         dimmed={v.dimmed}
+        away={v.away}
         badge={v.badge}
         strip={v.strip}
         seal={v.seal}

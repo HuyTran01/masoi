@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionTargets, chipSpec, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
+import { actionTargets, chipSpec, goneSeats, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
 
 test('layout kind follows the three target screens', () => {
   assert.equal(hudKind(1280, 800), 'L');
@@ -62,4 +62,10 @@ test('9-20 seats on an upright phone: all on screen in 2 rows (3 past 16), 44px 
     }
   }
   assert.ok(!chipSpec('P', 8, 374, false).stacked);
+});
+
+test('gone seats: left or disconnected humans only, never bots, nothing without room state', () => {
+  const players = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'bot_1', isBot: true }];
+  assert.deepEqual(goneSeats([{ id: 'a', connected: true }, { id: 'b', connected: false }], players), ['b', 'c']);
+  assert.deepEqual(goneSeats(undefined, players), []);
 });

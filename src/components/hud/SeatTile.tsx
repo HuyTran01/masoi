@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { PickSeal } from './PickSeal';
-import { Check, Heart } from 'lucide-react';
+import { Check, Heart, WifiOff } from 'lucide-react';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import type { Player } from '../../types/game';
@@ -80,6 +80,8 @@ export interface SeatTileProps {
   selectable?: boolean;
   disabled?: boolean;
   dimmed?: boolean;
+  /** An Online human who has been gone for a while (the label says so for screen readers). */
+  away?: boolean;
   badge?: ReactNode;
   /** Strip under the picture: why it cannot be picked, known role, seat mark. */
   strip?: ReactNode;
@@ -103,7 +105,7 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
-  disabled, dimmed, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, away, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
@@ -175,9 +177,14 @@ export function SeatTile({
           {seat + 1}
         </span>
         {badge && <span className={`absolute -top-1 z-[1] leading-none ${print ? '-right-1' : 'right-0.5'}`}>{badge}</span>}
+        {away && player.isAlive && (
+          <span data-testid={`seat-away-${player.id}`} aria-hidden className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-[1] grid h-[18px] w-[18px] place-items-center rounded-full border border-ivory bg-ink text-ivory" style={{ top: face - 17 }}>
+            <WifiOff width={12} height={12} strokeWidth={3} />
+          </span>
+        )}
         {side && <span className="absolute left-0.5 leading-none" style={{ top: face - 16 }}>{side}</span>}
         <span className="relative mt-px block shrink-0 leading-[0] transition-transform duration-200" style={{ width: portrait, height: portrait, ...portraitStyle }}>
-          <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
+          <span className={`block ${dimmed || away ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
         </span>
