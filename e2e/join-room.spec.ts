@@ -122,13 +122,19 @@ test('Invite in mid-match: joining leaves the match cleanly, a room that refuses
     await toast.getByTestId('accept-room-invite-btn').click();
     await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible({ timeout: 20_000 });
     await expect(inMatch).toBeHidden();
+    // The old match says nothing more once left.
+    const spoken = () => guest.evaluate(() => (window as unknown as { __audio: { speech: unknown[] } }).__audio.speech.length);
+    const atLeaving = await spoken();
+    await guest.waitForTimeout(8000);
+    expect(await spoken()).toBe(atLeaving);
     await startWithBots(host);
     await guest.getByTestId('role-card').click({ timeout: 20_000 });
     await guest.getByTestId('role-card-enter-match-btn').click();
     await guest.getByTestId('hud-pause-btn').click();
     await guest.getByTestId('pause-leave-btn').click();
     await guest.getByRole('alert').getByRole('button').first().click();
-    await expect(guest.getByTestId('resume-match-btn')).toBeVisible();
+    await guest.getByTestId('resume-match-btn').click();
+    await expect(inMatch).toBeVisible();
   } finally {
     await host.context().close();
     await guest.context().close();
