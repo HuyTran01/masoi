@@ -114,7 +114,7 @@ export function GameOverModal({
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
         {/* Sized so up to 8 role cards are all in view on a desktop and an upright phone; more than that scrolls. */}
-        <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:!pt-0.5 flex flex-col gap-2 [@media(max-height:500px)]:gap-1">
+        <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:!py-0.5 flex flex-col gap-2 [@media(max-height:500px)]:gap-1">
           <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2 [@media(max-height:500px)]:pb-0">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
             <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-10">

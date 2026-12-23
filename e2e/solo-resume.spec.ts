@@ -410,7 +410,8 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
 // A sideways phone: one row of buttons under the result, so both rows of 8 role cards are whole without scrolling.
 for (const lang of ['vi', 'en']) {
   test(`result on a sideways phone shows all 8 role cards (${lang})`, async ({ page }) => {
-    const players = Array.from({ length: 8 }, (_, i) => ({ id: i ? `bot_${i}` : 'me', name: `Phương Linh ${i + 1}`, avatar: '🦊', roleId: i ? 'villager' : 'werewolf', isAlive: !i, isBot: i > 0, isHost: !i }));
+    const names = ['Khách 807', 'Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn Kiệt', 'Bảo Châu', 'Quỳnh Anh', 'Phương Linh'];
+    const players = names.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i ? 'villager' : 'werewolf', isAlive: !i, isBot: i > 0, isHost: !i }));
     const gameResult = { winner: 'werewolves', reason: 'x', rounds: 3, eloDelta: null, won: true, survivors: 1 };
     await page.addInitScript(
       ([l, done]) => {
@@ -423,9 +424,15 @@ for (const lang of ['vi', 'en']) {
     await page.goto('/');
     const cards = page.getByTestId('role-reveal-roster').locator('li');
     await expect(cards).toHaveCount(8);
+    // whole, and nothing below to scroll to (which would fade the last row)
     await expect
-      .poll(() => cards.last().evaluate((li) => Math.round(li.getBoundingClientRect().bottom - li.closest('.overflow-y-auto')!.getBoundingClientRect().bottom)))
-      .toBeLessThanOrEqual(1);
+      .poll(() =>
+        cards.last().evaluate((li) => {
+          const box = li.closest('.overflow-y-auto')!;
+          return li.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1 && !box.hasAttribute('data-more');
+        })
+      )
+      .toBe(true);
   });
 }
 
