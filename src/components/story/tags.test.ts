@@ -15,26 +15,35 @@ const NAMES = [(i: number) => `Nguyễn Hoàng Phương Uyên ${i}`, (i: number)
 const roles = (r: RoleId) => Array<RoleId>(20).fill(r);
 const upTo = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i);
 
-/** Name tags (and the "+N" of those left out) as printed. */
+/** Name tags (and the count of those left out) as printed. */
 function tags(svg: string): Box[] {
-  const out = [...svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="22" fill="[^"]+" stroke="[^"]+" stroke-width="2.4"/g)]
+  return [...svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="22" fill="[^"]+" stroke="[^"]+" stroke-width="2.4"/g)]
     .map(([, x, y, w]) => ({ x: +x, y: +y, w: +w, h: 22 }));
-  for (const [, x, y] of svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" text-anchor="end"[^>]*>\+\d+</g)) out.push({ x: +x - 28, y: +y - 18, w: 28, h: 22 });
-  return out;
 }
 
-function check(label: string, art: StoryScene, opts: { seats?: number[]; people?: ReturnType<typeof table>; extras?: StoryScene[] } = {}) {
+function check(label: string, art: StoryScene, opts: { seats?: number[]; people?: ReturnType<typeof table>; extras?: StoryScene[]; lang?: 'vi' | 'en' } = {}) {
   for (const people of opts.people ? [opts.people] : NAMES.map((n) => table(n))) {
-    const svg = renderToStaticMarkup(React.createElement(StoryArt, { art, extras: opts.extras, seats: opts.seats, people, title: 'THE VILLAGE WINS', label: '' }));
+    const title = opts.lang === 'en' ? 'THE VILLAGE WINS' : 'DÂN LÀNG THẮNG';
+    const svg = renderToStaticMarkup(React.createElement(StoryArt, { art, extras: opts.extras, seats: opts.seats, people, title, label: '', lang: opts.lang }));
     const all = tags(svg);
+    // What no tag may cover: the title banner and, on the wolves' print, the howling head.
+    const [, bx, by, bw, bh] = svg.match(/<rect data-banner="" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!;
+    const keepOut: Box[] = [{ x: +bx, y: +by, w: +bw, h: +bh }];
+    if (art.scene === 'end_werewolves') keepOut.push({ x: 224, y: 20, w: 98, h: 90 });
+    const hit = (a: Box, b: Box) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
     for (const [i, a] of all.entries()) {
       // The main picture's frame, or the strip of small pictures under it.
       const [top, bottom] = a.y >= 297 ? [302, 396] : [10, 289];
       assert.ok(a.x >= 10 && a.x + a.w <= 390.01 && a.y >= top && a.y + a.h <= bottom, `${label}: tag leaves the frame ${JSON.stringify(a)}`);
-      for (const b of all.slice(i + 1)) {
-        const over = a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
-        assert.ok(!over, `${label}: tags overlap ${JSON.stringify(a)} ${JSON.stringify(b)}`);
-      }
+      for (const b of keepOut) assert.ok(!hit(a, b), `${label}: tag on the banner or the wolf's head ${JSON.stringify(a)}`);
+      for (const b of all.slice(i + 1)) assert.ok(!hit(a, b), `${label}: tags overlap ${JSON.stringify(a)} ${JSON.stringify(b)}`);
+    }
+    // Winners there is no room for are counted in words: "+8" read as points won.
+    if (art.scene === 'end_werewolves' || art.scene === 'end_villagers') {
+      assert.ok(!/>\+\d+</.test(svg), `${label}: a bare +N`);
+      const drawn = new Set([...svg.matchAll(/data-seat="(\d+)"/g)].map((m) => m[1])).size;
+      const left = (opts.seats?.length ?? 0) - drawn;
+      if (left > 0) assert.ok(svg.includes(opts.lang === 'en' ? `>and ${left} more<` : `>và ${left} người nữa<`), `${label}: ${left} left out but not told`);
     }
   }
 }
@@ -54,7 +63,7 @@ test('winners: any number alive and fallen, wolves and village', () => {
       for (let dead = 0; alive + dead <= 19; dead++) {
         if (alive + dead === 0) continue;
         const fallen = upTo(dead, alive);
-        for (const n of NAMES) cases.push(() => check(`${scene} ${alive} alive ${dead} fallen`, { scene, roles: roles(role) }, { seats: upTo(alive + dead), people: table(n, fallen) }));
+        for (const n of NAMES) for (const lang of ['vi', 'en'] as const) cases.push(() => check(`${scene} ${alive} alive ${dead} fallen ${lang}`, { scene, roles: roles(role) }, { seats: upTo(alive + dead), people: table(n, fallen), lang }));
       }
     }
   }
