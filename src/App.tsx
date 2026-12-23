@@ -2,6 +2,7 @@ import React, { type SetStateAction, useState, useEffect, useRef, useCallback, u
 import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
+import { reserveSeat } from './utils/reserveSeat';
 import { GmShell } from './components/menu/GmShell';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
@@ -673,6 +674,8 @@ export default function App() {
   // Night step length: server phaseEndsAt includes reading grace, but players must never see more than the step itself.
   const onlineStepCapSecRef = useRef<number>(0);
   const activeOnlineRoomCodeRef = useRef<string | null>(null);
+  /** The room of the match just left: its late packets must not pull us back. */
+  const leftRoomCodeRef = useRef<string | null>(null);
   // Persisted per tab so an F5 mid-match can rejoin the same room/seat (server keeps playerSecret).
   const setActiveOnlineRoomCode = (code: string | null) => {
     activeOnlineRoomCodeRef.current = code;
@@ -3351,6 +3354,43 @@ export default function App() {
     setGhostVerticalRate(0);
   }, [clearScheduledBotChats, clearSkillCutscenes]);
 
+  /** Everything "Leave match" does. A Solo match keeps its snapshot, so Home still offers to resume it. */
+  const leaveMatch = () => {
+    if (gameMode === 'online' && roomId) {
+      leftRoomCodeRef.current = activeOnlineRoomCodeRef.current || roomId;
+      realtimeClient.leaveRoom(roomId, currentUser.id);
+      setActiveOnlineRoomCode(null);
+      setOnlineMatchView(null);
+    }
+    resetMatchUiState();
+    setLobbyResetKey((k) => k + 1);
+    setShellState('title');
+  };
+
+  /** From an invite or the friends list: get into that room, giving up the match on screen only once it takes us. */
+  const joinRoomByCode = async (code: string) => {
+    if (shellState !== 'title') {
+      if (gameMode === 'online' && code === (activeOnlineRoomCodeRef.current || roomId)) return;
+      const refused = await reserveSeat(
+        {
+          code,
+          user: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar, elo: currentUser.elo },
+          createIfMissing: false,
+          authToken: authToken || undefined,
+          avatarConfig: { hat: avatarConfig.hat, cloakColor: avatarConfig.cloakColor },
+          lang,
+        },
+        tr(lang, { vi: 'Không vào được phòng, bạn vẫn ở ván này.', en: 'Could not join the room, you are still in this match.' })
+      );
+      if (refused) return setRoomStatusNotice({ tone: 'closed', text: refused });
+      leaveMatch();
+      if (gameMode === 'ai_practice') setSavedMatchSnapshot(loadSavedAIMatchSnapshot());
+    }
+    setIsMicOn(false); // joining that room leaves this one before roomId changes
+    setLobbyJoinCode(code);
+    setLobbyModalState({ isOpen: true, mode: 'online' });
+  };
+
   // Ensure Cupid & pre-simulated human lovers get accurate Dawn private notices (BUG-07)
   const enrichDawnCupidNotices = useCallback(
     (
@@ -3446,6 +3486,7 @@ export default function App() {
       }
 
       if (nextMode === 'online') {
+        leftRoomCodeRef.current = null;
         setActiveOnlineRoomCode(effectiveRoomCode);
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
@@ -3553,8 +3594,11 @@ export default function App() {
       setAimedOwnSeat(false);
       setNotebook(createInitialNotebook());
       setLobbyModalState({ isOpen: false, mode: 'online' });
-      clearSavedAIMatchSnapshot();
-      setSavedMatchSnapshot(null);
+      // Going Online only sets a Solo match aside: Home offers to resume it afterwards.
+      if (nextMode !== 'online') {
+        clearSavedAIMatchSnapshot();
+        setSavedMatchSnapshot(null);
+      }
 
       if (nextMode === 'online') {
         aiBrainRef.current = null;
@@ -5793,7 +5837,8 @@ export default function App() {
 
   // A decided match has nothing to offer on the title screen: open its result at once.
   useEffect(() => {
-    if (savedMatchSnapshot?.finished) handleResumeSavedMatch();
+    // Not over an Online match that this reload is about to rejoin.
+    if (savedMatchSnapshot?.finished && !readActiveOnlineRoomCode()) handleResumeSavedMatch();
   }, []);
 
   const handleDismissSavedMatch = useCallback(() => {
@@ -6181,7 +6226,7 @@ export default function App() {
           view: evt.view,
           serverNow: evt.serverNow,
         };
-        if (targetCode && evt.code === targetCode) {
+        if (targetCode && evt.code === targetCode && evt.code !== leftRoomCodeRef.current) {
           applyOnlineMatchView(evt.view, evt.serverNow);
         }
       } else if (evt.type === 'room:match_started' && targetCode && evt.room.code === targetCode) {
@@ -7311,13 +7356,13 @@ export default function App() {
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} currentUser={currentUser} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} setActiveDrawer={setActiveDrawer} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
+        <PauseModal leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
       {shellState === 'gameover' && gameResult && (
         <GameOverModal
-          currentUser={currentUser}
+          leaveMatch={leaveMatch}
           gameMode={gameMode}
           gameResult={gameResult}
           handleStartMatch={handleStartMatch}
@@ -7328,13 +7373,7 @@ export default function App() {
           moments={notebook.timeline}
           players={players}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
-          remotePlayerPosesRef={remotePlayerPosesRef}
-          resetMatchUiState={resetMatchUiState}
           roomId={roomId}
-          setActiveOnlineRoomCode={setActiveOnlineRoomCode}
-          setLobbyResetKey={setLobbyResetKey}
-          setOnlineMatchView={setOnlineMatchView}
-          setShellState={setShellState}
           t={t}
         />
       )}
@@ -7652,8 +7691,7 @@ export default function App() {
         onRefreshOverview={refreshFriendsOverview}
         onJoinFriendRoom={(code) => {
           setShowFriendsModal(false);
-          setLobbyJoinCode(code);
-          setLobbyModalState({ isOpen: true, mode: 'online' });
+          void joinRoomByCode(code);
         }}
         onInviteFriendToRoom={(friendUserId, code) => {
           realtimeClient.sendFriendInvite(friendUserId, code, {
@@ -7679,9 +7717,8 @@ export default function App() {
           lang={lang}
           incomingRoomInvite={incomingRoomInvite}
           setIncomingRoomInvite={setIncomingRoomInvite}
-          setLobbyJoinCode={setLobbyJoinCode}
-          setLobbyModalState={setLobbyModalState}
-          setIsMicOn={setIsMicOn}
+          inMatch={shellState !== 'title'}
+          onJoin={(code) => void joinRoomByCode(code)}
         />
       )}
     </div>

@@ -1217,12 +1217,12 @@ class WerewolfRealtimeClient {
   // HTTP DUAL-TRANSPORT ENGINE (Netlify Serverless / Non-WS Environments)
   // =========================================================================
 
-  private getPlayerSecret(code: string, userId: string): string | null {
+  getPlayerSecret(code: string, userId: string): string | null {
     const k = `${normalizeClientCode(code)}:${userId}`;
     return this.playerSecrets.get(k) ?? loadCachedPlayerSecret(code, userId);
   }
 
-  private setPlayerSecret(code: string, userId: string, secret: string): void {
+  setPlayerSecret(code: string, userId: string, secret: string): void {
     const k = `${normalizeClientCode(code)}:${userId}`;
     this.playerSecrets.set(k, secret);
     saveCachedPlayerSecret(code, userId, secret);

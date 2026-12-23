@@ -1,14 +1,12 @@
 import React from 'react';
-import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
-import { UserProfileData } from './SocialLoginModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
-import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '../server/realtimeRooms';
+import { RealtimeChatMessage, RealtimeTimerConfig } from '../server/realtimeRooms';
 import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
@@ -49,7 +47,6 @@ const WINNER_ART: Record<string, RoleId | undefined> = {
 };
 
 export interface GameOverModalProps {
-  currentUser: UserProfileData;
   gameMode: GameMode;
   gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number; };
   handleStartMatch: (customCount?: number | undefined, forcedRole?: "random" | RoleId | undefined, modeOverride?: GameMode | undefined, customRoomId?: string | undefined, customParticipants?: LobbyParticipant[] | undefined, serverMatchRoles?: Record<string, RoleId> | undefined, serverTimerConfig?: RealtimeTimerConfig | undefined, autoOpenRoleCard?: boolean, initialMatchView?: OnlinePlayerMatchView | undefined, initialServerNow?: number | undefined, initialChatMessages?: RealtimeChatMessage[] | undefined) => void;
@@ -61,18 +58,12 @@ export interface GameOverModalProps {
   moments?: NotebookTimelineEvent[];
   players: Player[];
   turnedCursedIds?: string[];
-  remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
-  resetMatchUiState: () => void;
+  leaveMatch: () => void;
   roomId: string;
-  setActiveOnlineRoomCode: (code: string | null) => void;
-  setLobbyResetKey: Dispatch<SetStateAction<number>>;
-  setOnlineMatchView: Dispatch<SetStateAction<OnlinePlayerMatchView | null>>;
-  setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
   t: UITranslationSchema;
 }
 
 export function GameOverModal({
-  currentUser,
   gameMode,
   gameResult,
   handleStartMatch,
@@ -83,13 +74,8 @@ export function GameOverModal({
   moments = [],
   players,
   turnedCursedIds,
-  remotePlayerPosesRef,
-  resetMatchUiState,
+  leaveMatch,
   roomId,
-  setActiveOnlineRoomCode,
-  setLobbyResetKey,
-  setOnlineMatchView,
-  setShellState,
   t,
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
@@ -110,18 +96,6 @@ export function GameOverModal({
     .split(/(?<=[.!])\s/)[0];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const waitingHost = gameMode === 'online' && !me.isHost;
-
-  const goHome = () => {
-    if (gameMode === 'online' && roomId) {
-      realtimeClient.leaveRoom(roomId, currentUser.id);
-      setActiveOnlineRoomCode(null);
-      remotePlayerPosesRef.current = {};
-      setOnlineMatchView(null);
-    }
-    resetMatchUiState();
-    setLobbyResetKey((k) => k + 1);
-    setShellState('title');
-  };
 
   return (
     <div
@@ -208,7 +182,7 @@ export function GameOverModal({
             </Button>
           )}
           <div className="flex items-center justify-between gap-2 [@media(max-height:500px)]:flex-1">
-            <Button variant="ghost" onClick={goHome} className="whitespace-nowrap !px-1">
+            <Button variant="ghost" onClick={leaveMatch} className="whitespace-nowrap !px-1">
               {t.backToTitleBtn}
             </Button>
             <span className="flex gap-2">
