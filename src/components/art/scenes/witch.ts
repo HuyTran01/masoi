@@ -6,7 +6,7 @@ import {
 } from '../kit.ts';
 
 /** Bottle gourd, waist at (0, 0): the fist closes there. */
-const GOURD = 'M-9-60H9Q8-54 14-50C28-40 26-20 12-10Q9 0 14 8C34 16 42 34 40 52C38 76 20 86 0 86C-20 86-38 76-40 52C-42 34-34 16-14 8Q-9 0-12-10C-26-20-28-40-14-50Q-8-54-9-60Z';
+export const GOURD = 'M-9-60H9Q8-54 14-50C28-40 26-20 12-10Q9 0 14 8C34 16 42 34 40 52C38 76 20 86 0 86C-20 86-38 76-40 52C-42 34-34 16-14 8Q-9 0-12-10C-26-20-28-40-14-50Q-8-54-9-60Z';
 
 export const witch = () => {
   const robe = '#ecd9a8';

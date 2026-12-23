@@ -26,6 +26,8 @@ import { BottomSeatDock } from './components/BottomSeatDock';
 import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
+import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
+import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
 const GmShell = lazyPanel(() => import('./components/menu/GmShell').then((m) => m.GmShell));
@@ -239,6 +241,7 @@ interface SavedAIMatchSnapshot {
   verdict?: GMAnnouncementData;
   /** The match is decided and its last board is up: a reload records it and opens the result. */
   finished?: { winner: string; reason: string; players: Player[]; round: number };
+  story?: MatchStory | null;
   roomId?: string;
 }
 
@@ -383,9 +386,11 @@ function capOnlineCountdown(remaining: number, capSec: number): number {
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
+  const [finishedSolo] = useState(() => (readActiveGmHost() || readActiveOnlineRoomCode() ? null : readFinishedSolo()));
   const [shellState, setShellState] = useState<
     'title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player'
   >(() => {
+    if (finishedSolo) return 'gameover';
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm_player';
     if (params.get('autostart') === '1') return 'playing';
@@ -497,7 +502,7 @@ export default function App() {
   );
   const [showAvatarLocker, setShowAvatarLocker] = useState<boolean>(false);
   const [isNotebookOpen, setIsNotebookOpen] = useState<boolean>(false);
-  const [notebook, setNotebook] = useState<AgrouNotebookState>(() => createInitialNotebook());
+  const [notebook, setNotebook] = useState<AgrouNotebookState>(() => ({ ...createInitialNotebook(), ...(finishedSolo && { timeline: finishedSolo.timeline }) }));
   const [emoteEvents, setEmoteEvents] = useState<AgrouEmoteEvent[]>([]);
 
   // Non-Blocking Action Warning Toast
@@ -662,7 +667,7 @@ export default function App() {
       const p = params.get('phase');
       if (p === 'day_discussion' || p === 'day_voting' || p === 'night') return p;
     }
-    return 'night';
+    return finishedSolo ? 'game_over' : 'night';
   });
   const [round, setRound] = useState<number>(1);
   // Seconds left live outside React state: only the widgets that show them redraw each tick, not all of App.
@@ -803,7 +808,7 @@ export default function App() {
     return { readyPlayers, prepared, initialMayorId };
   });
 
-  const [players, setPlayers] = useState<Player[]>(() => initialBootState.readyPlayers);
+  const [players, setPlayers] = useState<Player[]>(() => finishedSolo?.players ?? initialBootState.readyPlayers);
   const [mayorId, setMayorId] = useState<string | null>(() => initialBootState.initialMayorId);
   const playersRef = useRef<Player[]>(players);
   if (!aiBrainRef.current) {
@@ -1220,7 +1225,16 @@ export default function App() {
     eloNote?: 'online' | 'solo';
     won: boolean;
     survivors: number;
-  } | null>(null);
+  } | null>(() => finishedSolo?.gameResult ?? null);
+  /** Solo match told as a scroll; null when the match began on a build without it. */
+  const storyRef = useRef<MatchStory | null>(finishedSolo ? finishedSolo.story : emptyStory());
+  useState(() => finishedSolo && restoreCursedWolfSince(finishedSolo.cursed));
+  useEffect(() => {
+    if (shellState === 'title' || shellState === 'playing') writeFinishedSolo(null);
+    else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
+      writeFinishedSolo({ players, gameResult, story: storyRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
+    }
+  }, [shellState, gameMode, gameResult, players, notebook.timeline]);
 
   // Change language handler (persists to localStorage & updates banner immediately)
   const handleChangeLanguage = useCallback(
@@ -3637,6 +3651,7 @@ export default function App() {
 
       resetMatchUiState();
       cursedWolfSince.clear();
+      storyRef.current = emptyStory();
       setSoloRoleDeck(freshPlayers.map((p) => p.roleId));
       setMayorId(initialMayorId);
       setKnownWolfIds([]);
@@ -4067,6 +4082,7 @@ export default function App() {
 
     setPlayers(effectivePlayers);
     setWolfPupFrenzy(nextFrenzy);
+    if (storyRef.current) storyRef.current = recordNight(storyRef.current, { round, before: beforeNightPlayers, after: effectivePlayers, actions, result, frenzy: wolfPupFrenzy });
 
     const updatedMe = effectivePlayers.find((p) => p.id === me.id);
     const humanDiedTonight = Boolean(me.isAlive && updatedMe && !updatedMe.isAlive);
@@ -4748,6 +4764,7 @@ export default function App() {
       const playerTargetVotes = activeVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
 
       if (tally.isTie || !tally.targetId) {
+        if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: beforeVotePlayers, votes: activeVotes, lynchedId: null, counts: tally.counts, isTie: tally.isTie, mayorId });
         if (aiBrainRef.current) {
           recordRoundPublicOutcome(aiBrainRef.current, {
             round,
@@ -4814,6 +4831,7 @@ export default function App() {
         wolfPupTriggeredNextNight,
         elderLynchedPenalty,
       } = applyDayLynch(beforeVotePlayers, victim.id, { elderSealActive, lang });
+      if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: updatedPlayers, votes: activeVotes, lynchedId: victim.id, counts: tally.counts, elderPenalty: elderLynchedPenalty, mayorId });
 
       if (elderLynchedPenalty) {
         setElderSealActive(true);
@@ -5719,6 +5737,7 @@ export default function App() {
         pendingNight: pendingNightTransition ?? undefined,
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
         finished: pendingSoloFinish ?? undefined,
+        story: storyRef.current,
         roomId,
       };
       sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify(snap));
@@ -5819,6 +5838,7 @@ export default function App() {
     restoreCursedWolfSince(savedMatchSnapshot.cursedWolfSince);
     // ponytail: tips already read can show once more; save the seen set if that grates.
     setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
+    storyRef.current = savedMatchSnapshot.story ?? null;
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);
@@ -7517,6 +7537,7 @@ export default function App() {
           onOpenNotebook={() => setIsNotebookOpen(true)}
           moments={notebook.timeline}
           players={players}
+          story={gameMode === 'online' ? onlineMatchView?.story : storyRef.current}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           roomId={roomId}
           t={t}

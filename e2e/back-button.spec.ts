@@ -318,3 +318,28 @@ test('Game Master table: Back over setup, QR, night, day, the drop question and 
   await back(page);
   await expect(page).toHaveURL('about:blank');
 });
+
+test('result screen: Back closes the story scroll, then stays on the result', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.addInitScript(() => localStorage.setItem('werewolf_pref_village_size', '4')); // decided by the second morning
+  await startSolo(page, 'villager');
+  await expect
+    .poll(async () => {
+      if (await page.getByTestId('game-over-modal').isVisible()) return true;
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-step-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
+        const b = page.getByTestId(id).first();
+        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      return false;
+    }, { timeout: 200_000, intervals: [500] })
+    .toBe(true);
+  for (let i = 0; i < 2; i++) {
+    await tap(page, 'gameover-story-btn');
+    await expect(page.getByTestId('story-scroll')).toBeVisible();
+    await back(page);
+    await expect(page.getByTestId('story-scroll')).toHaveCount(0);
+    await expect(page.getByTestId('game-over-modal')).toBeVisible();
+  }
+  await back(page);
+  await expect(page.getByTestId('game-over-modal')).toBeVisible();
+});
