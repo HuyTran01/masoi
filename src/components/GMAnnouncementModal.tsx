@@ -198,7 +198,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
             <ul data-testid="gm-announcement-vote-tally" aria-label={t.voteLabel} className="divide-y divide-edge">
               {announcement.voteBreakdown.map((entry) => {
                 const abstain = entry.playerId === CAMPFIRE_ABSTAIN_ID;
-                const crownedId = announcement.votingMayorId ?? mayorId;
+                const crownedId = announcement.votingMayorId === undefined ? mayorId : announcement.votingMayorId;
                 return (
                   <li key={entry.playerId} data-testid={`gm-vote-tally-row-${entry.playerId}`} className="flex items-center gap-2 py-1.5">
                     {abstain ? (

@@ -2,6 +2,7 @@
 // and the pages + sentences built from it. Pure: no UI, no server.
 // ANTI-LEAK: a MatchStory holds every secret of the match. It may only leave the server at phase game_over.
 import type { Language, NightActions, NightResult, Player, RoleId, VoteRecord } from '../types/game.ts';
+import { doubleVoterId } from './agrouMechanics.ts';
 import { ROLES } from './roles.ts';
 
 /** Seat = index in the players array, which never changes during a match. */
@@ -153,7 +154,8 @@ export function recordDay(
   const votes = d.votes
     .map((v): [Seat, Seat] => [seat(v.voterId), seat(v.targetId)])
     .filter(([voter]) => voter >= 0);
-  const mayor = seat(d.mayorId);
+  // An auto ballot is not the Mayor's own: the verdict board counts it once, so the scroll does too.
+  const mayor = seat(doubleVoterId(d.votes, d.mayorId));
   return put(story, { k: 'day', r: round, ev, roles: before.map((p) => p.roleId), votes, ...(mayor >= 0 ? { mayor } : {}) });
 }
 

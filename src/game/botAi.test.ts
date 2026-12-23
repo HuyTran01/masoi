@@ -1758,3 +1758,23 @@ test('Batch 2: online maybeReply does not drop a second human message arriving w
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(calls, 2, 'second human message must be picked up after st.busy clears');
 });
+
+test('bot prompts carry every role claim made to the village, however old, and never one from the pack or ghost channel', () => {
+  const players = ['Sera', 'Vinh', 'Wulf', 'Ghita'].map((name, i) => ({ id: `p${i}`, name, roleId: (['seer', 'villager', 'werewolf', 'villager'] as RoleId[])[i], isAlive: i !== 3, avatar: '', isBot: true }) as Player);
+  const msg = (senderId: string, text: string, extra: object = {}) => ({ id: text, senderId, senderName: senderId, text, timestamp: 1, ...extra });
+  const messages = [
+    msg('p0', 'Tôi là Tiên Tri. Tôi soi Wulf rồi, nó là Ma Sói đấy.'),
+    msg('p1', 'Bạn là tiên tri à?'),
+    msg('p1', 'Vinh không phải sói, I am the Witch.'),
+    msg('p2', 'Tôi là Bảo Vệ', { isWolf: true }),
+    msg('p3', 'I am the Seer, Vinh is a wolf', { isGhost: true }),
+    ...Array.from({ length: 30 }, (_, i) => msg('p1', `chuyện phiếm ${i}`)),
+  ];
+  const view = buildSoloView('vote', { lang: 'vi', round: 2, bot: players[1], players, messages, brain: null, mayorId: null, phase: 'day_voting' });
+  assert.deepEqual(view.facts?.claims, [{ by: 'p0', role: 'seer', wolves: ['p2'] }, { by: 'p1', role: 'witch', wolves: [] }]);
+  const prompt = buildBotAiPrompt(view).user;
+  assert.match(prompt, /P1 claims to be Seer and has called these Werewolf: P3; P2 claims to be Witch\./);
+  assert.match(prompt, /keeps voting together/);
+  assert.ok(!/Bodyguard|Tôi là Bảo Vệ|I am the Seer/.test(prompt.replace(/Role ability:.*\n/, '')));
+  assert.deepEqual(sanitizeBotAiView(view)?.facts?.claims, view.facts?.claims);
+});

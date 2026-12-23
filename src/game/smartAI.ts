@@ -10,6 +10,8 @@ import {
 } from '../types/game';
 import { ROLES } from './roles';
 import { dealtAtSize, getDyingWolfVictimsForWitch } from './rules';
+import { believedClaim, FOLLOW_CLAIM, pickPackPrey } from './seerTrust';
+import { tallyVotesWithMayor } from './agrouMechanics';
 
 // Pick the bot chat line for the current language (falls back to English).
 const tr = (lang: Language, m: Record<Language, string>) => m[lang] ?? m.en;
@@ -141,6 +143,8 @@ export interface WolfBluffPlan {
   targetVillagerId: string | null;
   vouchedAllyId: string | null;
   hasClaimed: boolean;
+  /** This wolf does not wait to be named: it claims Seer on the first morning, before anyone. */
+  early?: boolean;
 }
 
 export interface AIMatchBrain {
@@ -228,7 +232,18 @@ const ALL_PERSONAS: BotPersonaId[] = [
   'wildcard',
 ];
 
-const CAMPFIRE_ABSTAIN_TOKEN = '__CAMPFIRE_ABSTAIN__';
+/** A Seer claim puts the same weight on its target whoever makes it: from outside, true and false look alike. */
+const CLAIM_SUSPICION = 30;
+/** Share of matches whose bluffing wolf claims before anybody accused it. */
+/** Solo: share of its ballots a Wolf casts with the pack. Otherwise it votes on its own whim, which only leans a little
+ * on public suspicion: with these two the pack's ballots spread about as much as the Online pack's do. */
+const PACK_LOYALTY = 0.1;
+const LONE_WHIM = 200;
+const KNOT_STEP = 18;
+const KNOT_CAP = 30;
+/** Solo: how far each ballot already on a player pulls a villager's vote. */
+const WAGON_PULL = 14;
+const EARLY_BLUFF = 0.07; // on top of the mornings where the real Seer simply has nothing to say yet
 
 function isBitingWolf(roleId: RoleId): boolean {
   return roleId === 'werewolf' || roleId === 'wolf_pup';
@@ -466,6 +481,7 @@ export function createAIMatchBrain(
       targetVillagerId: null,
       vouchedAllyId: null,
       hasClaimed: false,
+      early: rng() < EARLY_BLUFF,
     },
     usedChatLinesByRound: {},
     recentChatHistory: [],
@@ -582,89 +598,17 @@ export function recordRoundPublicOutcome(
 // ROLE-LEGAL SMART NIGHT DECISIONS (ZERO CHEATING)
 // ============================================================================
 
-/**
- * Computes wolf pack target suggestions using ONLY wolf-legal knowledge
- * (packmate ids, lovers, and public board state). Works even when Human is a Wolf.
- */
+/** The pack's targets from wolf-legal knowledge (packmates, lovers, public claims). Works even when the human is a Wolf. */
 export function suggestWolfPackTargets(
   brain: AIMatchBrain,
   players: Player[],
   wolfPupFrenzy: boolean,
   rng: () => number = Math.random
 ): { primaryTargetId: string | null; secondaryTargetId: string | null } {
-  const alive = players.filter((p) => p.isAlive);
-  const livingWolves = alive.filter((p) => isBitingWolf(p.roleId));
-  const wolfLoverIds = new Set(
-    livingWolves.map((w) => w.loverId).filter(Boolean) as string[]
-  );
-  const nonWolves = alive.filter((p) => !isBitingWolf(p.roleId));
-  const preferredPrey = nonWolves.filter((p) => !wolfLoverIds.has(p.id));
-  const preyPool = preferredPrey.length > 0 ? preferredPrey : nonWolves;
-
-  if (preyPool.length === 0) {
-    return { primaryTargetId: null, secondaryTargetId: null };
-  }
-
-  const seerClaimers = getLivingSeerClaimers(brain, players);
-  const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
-  const guardDodgeActive =
-    rng() < (brain.activeStoryline === 'silent_night_paranoia' ? 0.45 : 0.28);
-
-  const publicPowerClaimMap = new Map<string, RoleId>();
-  for (const c of brain.publicClaims) {
-    if (c.claimedRole === 'witch' || c.claimedRole === 'bodyguard') {
-      publicPowerClaimMap.set(c.speakerId, c.claimedRole);
-    }
-  }
-
-  const scored = preyPool.map((p) => {
-    let score = 10;
-    const susp = brain.publicSuspicion[p.id] ?? 0;
-    const spoken = brain.spokenCounts[p.id] ?? 0;
-    const persona = brain.personas[p.id];
-
-    // +50 for uncontested revealed Seer (with smart Bodyguard-dodge chance)
-    if (uncontestedSeerId === p.id) {
-      score += guardDodgeActive ? 12 : 50;
-    } else if (seerClaimers.includes(p.id)) {
-      score += 20;
-    }
-
-    if (publicPowerClaimMap.has(p.id)) {
-      score += 26;
-    }
-
-    // +25 for living Mayor (especially in mayor_coup!)
-    if (p.isMayor) {
-      score += brain.activeStoryline === 'mayor_coup' ? 40 : 25;
-    }
-
-    // +20 for vocal detective / analytical town leaders
-    if (spoken >= 2 || (persona === 'detective' && spoken >= 1)) {
-      score += 20;
-    }
-
-    // -40 for suspected Tanner / high-suspicion daytime scapegoats
-    if (susp >= 30) {
-      score -= 40;
-    } else if (susp <= -15) {
-      score += 15; // Trusted townies are dangerous to leave alive
-    }
-
-    return { item: p, score };
-  });
-
-  const primary = pickWeightedTop(scored, rng, 10);
-  let secondary: Player | null = null;
-  if (wolfPupFrenzy && primary) {
-    const rest = scored.filter((s) => s.item.id !== primary.id);
-    secondary = pickWeightedTop(rest, rng, 10);
-  }
-
-  return {
-    primaryTargetId: primary?.id ?? null,
-    secondaryTargetId: secondary?.id ?? null,
-  };
+  const claimers = getLivingSeerClaimers(brain, players);
+  const primaryTargetId = pickPackPrey(players, claimers, null, rng);
+  const secondaryTargetId = wolfPupFrenzy && primaryTargetId ? pickPackPrey(players, claimers, primaryTargetId, rng) : null;
+  return { primaryTargetId, secondaryTargetId };
 }
 
 /**
@@ -992,18 +936,7 @@ function computeMayorWeightedCounts(
   votes: VoteRecord[],
   mayorId: string | null | undefined
 ): Record<string, number> {
-  const latest = new Map<string, string>();
-  for (const v of votes) {
-    if (v.voterId && v.targetId && v.targetId !== CAMPFIRE_ABSTAIN_TOKEN) {
-      latest.set(v.voterId, v.targetId);
-    }
-  }
-  const counts: Record<string, number> = {};
-  for (const [voterId, targetId] of latest.entries()) {
-    const w = mayorId && voterId === mayorId ? 2 : 1;
-    counts[targetId] = (counts[targetId] || 0) + w;
-  }
-  return counts;
+  return tallyVotesWithMayor(votes, mayorId ?? null).counts; // blanks are not in counts
 }
 
 /**
@@ -1036,7 +969,6 @@ export function computeSmartBotVotes(
   const seerClaimers = getLivingSeerClaimers(brain, players);
   const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
   const seerAccusedWolves = new Set<string>();
-  const seerClearedGood = new Set<string>();
   const accusedByAnySeer = new Set<string>();
 
   for (const c of brain.publicClaims) {
@@ -1044,8 +976,6 @@ export function computeSmartBotVotes(
     if (c.checkResult === 'wolf') {
       accusedByAnySeer.add(c.targetId);
       if (c.speakerId === uncontestedSeerId) seerAccusedWolves.add(c.targetId);
-    } else if (c.checkResult === 'good' && c.speakerId === uncontestedSeerId) {
-      seerClearedGood.add(c.targetId);
     }
   }
 
@@ -1088,6 +1018,24 @@ export function computeSmartBotVotes(
     return { item: p, score };
   });
   const coordinatedPackTarget = pickWeightedTop(packWagonScores, rng, 8);
+
+  // The same few players voting together day after day looks like a pack. Friends do it too, so it is capped; a vote
+  // shared with the crowd says nothing.
+  const knot: Record<string, number> = {};
+  for (const p of alive) {
+    const together: Record<string, number> = {};
+    for (const day of brain.voteHistory) {
+      const mine = day.votes.find((v) => v.voterId === p.id);
+      const group = mine ? day.votes.filter((v) => v.targetId === mine.targetId) : [];
+      if (group.length > Math.ceil(day.votes.length / 3)) continue;
+      for (const v of group) if (v.voterId !== p.id) together[v.voterId] = (together[v.voterId] ?? 0) + 1;
+    }
+    const days = Math.max(0, ...Object.values(together));
+    knot[p.id] = Math.min(KNOT_CAP, KNOT_STEP * Math.max(0, days - 1));
+  }
+  const said = brain.publicClaims.flatMap((c) =>
+    c.claimedRole === 'seer' && seerClaimers.includes(c.speakerId) ? [{ by: c.speakerId, wolves: c.checkResult === 'wolf' && c.targetId ? [c.targetId] : [] }] : []
+  );
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId);
@@ -1141,6 +1089,8 @@ export function computeSmartBotVotes(
     // 2. Biting Werewolves (werewolf / wolf_pup)
     if (isBitingWolf(bot.roleId)) {
       const persona = brain.personas[bot.id] || 'observer';
+      // A Wolf that always votes with the pack gives itself away.
+      const loyal = rng() < PACK_LOYALTY;
       const scored = pool.map((p) => {
         if (isBitingWolf(p.roleId)) {
           // Check whether packmate p is doomed (>=45% vote pressure or Wolf Pup civil war gambit)
@@ -1167,19 +1117,22 @@ export function computeSmartBotVotes(
             return { item: p, score: 95 };
           }
           // Otherwise strongly avoid voting packmates
-          return { item: p, score: -200 };
+          return { item: p, score: -1000 }; // out of reach of any whim
         }
 
         let score = 20 + (brain.publicSuspicion[p.id] ?? 0) * 0.9;
-        if (coordinatedPackTarget && p.id === coordinatedPackTarget.id) score += 32;
-        if (mySuspects.has(p.id)) score += 55;
+        // Alone it stands by whom it accused out loud, as the Online pack does.
+        if (mySuspects.has(p.id)) score += loyal ? 55 : LONE_WHIM + 55;
         if (myAllies.has(p.id)) score -= 30;
-        if (seerClaimers.includes(p.id)) score += 30;
-        if (p.isMayor) score += brain.activeStoryline === 'mayor_coup' ? 35 : 15;
-        score += (incomingVoteWeights[p.id] ?? 0) * 16;
+        if (loyal) {
+          score += (incomingVoteWeights[p.id] ?? 0) * 16;
+          if (coordinatedPackTarget && p.id === coordinatedPackTarget.id) score += 32;
+          if (seerClaimers.includes(p.id)) score += 30;
+          if (p.isMayor) score += brain.activeStoryline === 'mayor_coup' ? 35 : 15;
+        }
         return { item: p, score };
       });
-      const pick = pickWeightedTop(scored, rng, 10);
+      const pick = pickWeightedTop(scored, rng, loyal ? 10 : LONE_WHIM);
       return { voterId: bot.id, targetId: pick ? pick.id : pool[0].id };
     }
 
@@ -1256,6 +1209,10 @@ export function computeSmartBotVotes(
     const ownWitchHealed =
       bot.roleId === 'witch' ? new Set(brain.witchHealedByBot[bot.id] || []) : new Set<string>();
     const persona = brain.personas[bot.id] || 'observer';
+    // Which Seer claim this bot sides with today, and whether it goes along with it or argues.
+    const side = believedClaim(said, rng);
+    const convinced = !side || side.contested || rng() < FOLLOW_CLAIM;
+    const cleared = new Set(brain.publicClaims.flatMap((c) => (c.speakerId === side?.by && c.checkResult === 'good' && c.targetId ? [c.targetId] : [])));
 
     const scored = pool.map((p) => {
       let score = (brain.publicSuspicion[p.id] ?? 0) * 1.0;
@@ -1265,17 +1222,18 @@ export function computeSmartBotVotes(
       else if (ownSeerChecks[p.id] === 'good') score -= 95;
       if (ownWitchHealed.has(p.id)) score -= 45;
 
-      // Public Seer claims (uncontested vs contested Twin Seers)
-      if (uncontestedSeerId) {
-        if (p.id === uncontestedSeerId) score -= 55;
-        if (seerAccusedWolves.has(p.id)) score += 85;
-        if (seerClearedGood.has(p.id)) score -= 50;
-      } else if (seerClaimers.length >= 2) {
-        // Contested Twin Seers: detectives/prosecutors focus on resolving the two Seer claimers
-        if (seerClaimers.includes(p.id)) {
+      // Public Seer claims: follow the believed claimer, or take some of the table's suspicion off whom it named.
+      if (side) {
+        if (side.wolves.includes(p.id)) score += convinced ? 85 : -CLAIM_SUSPICION;
+        if (p.id === side.by && convinced) score -= 55;
+        if (cleared.has(p.id) && convinced) score -= 50;
+        // Contested claims: detectives/prosecutors go after the claimer they do not believe
+        if (side.contested && p.id !== side.by && seerClaimers.includes(p.id)) {
           score += persona === 'detective' || persona === 'prosecutor' ? 35 : 22;
         }
       }
+
+      score += persona === 'wildcard' ? knot[p.id] / 3 : knot[p.id];
 
       // Consistency with own Day Discussion statements (BUG-14)
       if (mySuspects.has(p.id)) score += 55;
@@ -1298,9 +1256,8 @@ export function computeSmartBotVotes(
         }
       }
 
-      if (mayorId && (incomingVoteWeights[p.id] ?? 0) >= 2 && persona !== 'wildcard') {
-        score += 10;
-      }
+      // People follow a wagon (the ballots already cast): even one who argued with a claim can be swayed by the table.
+      if (persona !== 'wildcard') score += (incomingVoteWeights[p.id] ?? 0) * WAGON_PULL;
 
       return { item: p, score };
     });
@@ -1548,7 +1505,8 @@ export function generateScheduledDiscussionBeats(
     null;
   const reserveIds = new Set<string>();
   if (botSeer) reserveIds.add(botSeer.id);
-  if (reservedBluffWolf && brain.activeStoryline === 'twin_seers') {
+  const earlyBluff = round === 1 && brain.wolfBluffPlan.early;
+  if (reservedBluffWolf && (brain.activeStoryline === 'twin_seers' || earlyBluff)) {
     reserveIds.add(reservedBluffWolf.id);
   }
 
@@ -1605,6 +1563,25 @@ export function generateScheduledDiscussionBeats(
     pushBeat(dawnSpeaker, dawnText);
   }
 
+  // An impatient Wolf does not wait to be named: it claims first, before the real Seer has a word.
+  if (earlyBluff && reservedBluffWolf && !usedSpeakers.has(reservedBluffWolf.id)) {
+    const prey = alive.filter((p) => !isBitingWolf(p.roleId) && p.id !== reservedBluffWolf.loverId);
+    const frameTarget = prey.find((p) => p.id === brain.humanId) || (prey.length > 0 ? pickFrom(prey, rng) : null);
+    if (frameTarget) {
+      brain.wolfBluffPlan.hasClaimed = true;
+      brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
+      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
+      pushBeat(
+        reservedBluffWolf,
+        tr(lang, {
+          vi: `Nói luôn cho nhanh, tôi là Tiên Tri. Đêm qua tôi soi ${frameTarget.name} ra Ma Sói, hôm nay treo ${frameTarget.name} đi!`,
+          en: `Let me be quick: I am the Seer. I checked ${frameTarget.name} last night and got Werewolf, so vote ${frameTarget.name} today!`,
+        }),
+        { claimedRole: 'seer', targetId: frameTarget.id, checkResult: 'wolf' }
+      );
+    }
+  }
+
   // --- BEAT 2 (+5.5s): Real Bot Seer Claim (or Witch/Guard soft-vouch / Detective lead) ---
   let realSeerClaimedId: string | null = null;
   let realSeerAccusedId: string | null = null;
@@ -1622,7 +1599,7 @@ export function generateScheduledDiscussionBeats(
       const target = alive.find((p) => p.id === livingWolfCheck[0])!;
       realSeerClaimedId = botSeer.id;
       realSeerAccusedId = target.id;
-      adjustPublicSuspicion(brain, target.id, 45);
+      adjustPublicSuspicion(brain, target.id, CLAIM_SUSPICION);
       const text = tr(lang, {
         vi: `Tôi lên vai luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
         en: `Stepping forward now: I am the real Seer! I inspected ${target.name} and saw WEREWOLF — we must vote ${target.name} out today!`,
@@ -1661,7 +1638,9 @@ export function generateScheduledDiscussionBeats(
 
   // --- BEAT 3 (+10.5s): Fake-Seer Wolf Counter-Claim (Twin Seers!) OR Traitor Defense OR Wolf Deflection ---
   const livingBotWolves = aliveBots.filter((b) => isBitingWolf(b.roleId));
+  // The Wolf that was just named is the one with a reason to claim back.
   const bluffWolf =
+    livingBotWolves.find((b) => b.id === realSeerAccusedId && !usedSpeakers.has(b.id)) ||
     livingBotWolves.find((b) => b.id === brain.wolfBluffPlan.bluffWolfId) ||
     livingBotWolves[0] ||
     null;
@@ -1690,7 +1669,7 @@ export function generateScheduledDiscussionBeats(
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
-      adjustPublicSuspicion(brain, frameTarget.id, 22);
+      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
       const text = realSeerClaimedId
         ? tr(lang, {
           vi: `Khoan đã! Đừng tin lời giả mạo — TÔI mới là Tiên Tri thật! Đêm qua tôi soi chính ${frameTarget.name} ra MA SÓI, họ đang cố đóng kịch để lừa cả làng!`,
@@ -1768,7 +1747,6 @@ export function generateScheduledDiscussionBeats(
       const votedForObj = prevVote
         ? players.find((p) => p.id === prevVote.targetId)
         : null;
-      adjustPublicSuspicion(brain, prevVoteTarget.id, 14);
       const votedName = votedForObj
         ? votedForObj.name
         : tr(lang, {

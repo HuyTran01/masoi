@@ -17,7 +17,8 @@ import {
   getDyingWolfVictimsForWitch,
   VoteTallyVoter,
 } from './rules';
-import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from './agrouMechanics';
+import { CAMPFIRE_ABSTAIN_ID, doubleVoterId, tallyVotesWithMayor } from './agrouMechanics';
+import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, type SeerClaim } from './seerTrust';
 import {
   AIMatchBrain,
   computeSmartBotNightAction,
@@ -554,6 +555,8 @@ export function computeAutoGMBotNightStepAction(
     knownWolfIdsByBotSeer?: string[];
     checkedIdsByBotSeer?: string[];
     suspectedIds?: string[];
+    /** Players who said out loud they are the Seer. */
+    seerClaimerIds?: string[];
     brain?: AIMatchBrain | null;
   }
 ): Partial<NightActions> {
@@ -613,34 +616,14 @@ export function computeAutoGMBotNightStepAction(
       return {};
     }
 
-    const livingWolves = alivePlayers.filter(
-      (p) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
-    );
-    // Avoid biting non-wolves who are Lovers with a living wolf
-    const wolfLoverIds = new Set(
-      livingWolves.map((w) => w.loverId).filter(Boolean) as string[]
-    );
-    const nonWolves = alivePlayers.filter(
-      (p) => p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup'
-    );
-    const preferredPrey = nonWolves.filter((p) => !wolfLoverIds.has(p.id));
-    const preyPool = preferredPrey.length > 0 ? preferredPrey : nonWolves;
-
     const updates: Partial<NightActions> = {};
     if (!currentActions.wolfTargetId) {
-      if (preyPool.length > 0) {
-        const primary = preyPool[Math.floor(Math.random() * preyPool.length)];
-        updates.wolfTargetId = primary.id;
-      }
+      const primary = pickPackPrey(players, options.seerClaimerIds ?? []);
+      if (primary) updates.wolfTargetId = primary;
     }
-
-    const chosenPrimary = updates.wolfTargetId || currentActions.wolfTargetId;
     if (options.wolfPupFrenzy && !currentActions.secondWolfTargetId) {
-      const secondPool = preyPool.filter((p) => p.id !== chosenPrimary);
-      if (secondPool.length > 0) {
-        const secondary = secondPool[Math.floor(Math.random() * secondPool.length)];
-        updates.secondWolfTargetId = secondary.id;
-      }
+      const secondary = pickPackPrey(players, options.seerClaimerIds ?? [], updates.wolfTargetId || currentActions.wolfTargetId);
+      if (secondary) updates.secondWolfTargetId = secondary;
     }
     return updates;
   }
@@ -749,8 +732,8 @@ export interface BotChatVoteSignals {
   alliesByVoter: Record<string, string[]>;
   suspectsSilentVoters: string[];
   silentPlayerIds: string[];
-  /** Players named by someone who claimed out loud to be the Seer (true or not). */
-  seerClaimSuspects?: string[];
+  /** What living players who claimed out loud to be the Seer (true or not) said, oldest first. */
+  seerClaims?: SeerClaim[];
 }
 
 /** A first-person Seer claim, matched on text with Vietnamese tones removed. */
@@ -847,12 +830,18 @@ export function extractChatVoteSignals(
 
   // The claim counts for the rest of the match; only accusations are scoped to today.
   const claimers = messages.filter((m) => m && !m.isSystem && !m.isGhost && !m.isWolf && SEER_CLAIM.test(plainText(m.text || '')));
-  const seerClaimSuspects = claimers.flatMap((m) =>
-    alivePlayers.some((p) => p.id === m.senderId) ? Array.from(suspectsByVoter[m.senderId!] ?? []) : []
-  );
+  const living = claimers.filter((m) => alivePlayers.some((p) => p.id === m.senderId));
+  const seerClaims: SeerClaim[] = [
+    // each claim as it was said (who it names, unless it only vouches), then what each claimer accuses today
+    ...living.map((m) => ({
+      by: m.senderId!,
+      wolves: defendPattern.test(m.text) && !accusePattern.test(m.text) ? [] : alivePlayers.filter((t) => t.id !== m.senderId && mentionsPlayer(m.text, t.name.replace(/\s*\(bot\)\s*$/i, ''))).map((t) => t.id),
+    })),
+    ...living.map((m) => ({ by: m.senderId!, wolves: Array.from(suspectsByVoter[m.senderId!] ?? []) })),
+  ];
 
   return {
-    seerClaimSuspects,
+    seerClaims,
     suspectsByVoter: toRecordArray(suspectsByVoter),
     alliesByVoter: toRecordArray(alliesByVoter),
     suspectsSilentVoters: Array.from(suspectsSilent),
@@ -890,7 +879,7 @@ export function computeSmartBotDayVotes(
   const knownSet = new Set(knownWolfIds);
   const silentSet = new Set(chatSignals?.silentPlayerIds || []);
   const silentVotersSet = new Set(chatSignals?.suspectsSilentVoters || []);
-  const claimSuspects = new Set(chatSignals?.seerClaimSuspects || []);
+  const seerClaims = chatSignals?.seerClaims ?? [];
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter(
@@ -946,10 +935,20 @@ export function computeSmartBotDayVotes(
       return { voterId: bot.id, targetId: pick.id };
     } else {
       // 1. The Seer acts on its own results; everyone else only on what was claimed out loud.
-      const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : claimSuspects.has(p.id)));
-      if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || Math.random() < 0.72)) {
-        return { voterId: bot.id, targetId: knownWolvesAlive[0].id };
+      const side = bot.roleId === 'seer' ? null : believedClaim(seerClaims);
+      const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : side?.wolves.includes(p.id)));
+      if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || side?.contested || Math.random() < FOLLOW_CLAIM)) {
+        return { voterId: bot.id, targetId: knownWolvesAlive[Math.floor(Math.random() * knownWolvesAlive.length)].id };
       }
+
+      // People follow a wagon (the ballots already cast): even one who argued with the claim can be swayed by the table.
+      const heat = new Map<string, number>();
+      for (const v of voteContext?.currentVotes ?? []) heat.set(v.targetId, (heat.get(v.targetId) ?? 0) + (v.voterId === voteContext?.mayorId ? 2 : 1));
+      // ties broken by chance, or the lowest seat would always be the one dragged to the gallows
+      const top = Math.max(0, ...preferredPool.map((p) => heat.get(p.id) ?? 0));
+      const leaders = top > 0 ? preferredPool.filter((p) => heat.get(p.id) === top) : [];
+      const wagon = leaders[Math.floor(Math.random() * leaders.length)];
+      if (wagon && Math.random() < FOLLOW_WAGON) return { voterId: bot.id, targetId: wagon.id };
 
       // 2. Consistent with the player this bot explicitly accused in Day Discussion
       const accusedAlive = preferredPool.filter((p) => mySuspects.has(p.id));
@@ -1032,7 +1031,9 @@ export function buildBotDayDiscussionLines(
   killedNames: string[],
   lang: Language,
   seerInspection?: { playerId: string; roleId: RoleId; isWerewolf: boolean } | null,
-  round = 1
+  round = 1,
+  /** Wolves the bot Seer has found so far (its own results only). */
+  seerWolfIds: string[] = []
 ): { senderId: string; senderName: string; text: string }[] {
   const aliveBots = players.filter((p) => p.isBot && p.isAlive);
   if (aliveBots.length === 0) return [];
@@ -1051,7 +1052,29 @@ export function buildBotDayDiscussionLines(
 
   // Living bot Seer shares clue without dead-giveaway emoji: strong callout on Wolf or Round 2+, subtle vouching on Day 1 safe
   const botSeer = aliveBots.find((p) => p.roleId === 'seer' && !p.hasUsedPower);
-  if (botSeer && seerInspection) {
+  // A Seer holding a living Wolf says who it is (worded so that SEER_CLAIM hears it), again each day while he stands.
+  const caught = botSeer && players.find((p) => p.isAlive && seerWolfIds.includes(p.id));
+  if (botSeer && caught) {
+    const n = caught.name;
+    lines.push({
+      senderId: botSeer.id,
+      senderName: botSeer.name,
+      text: pickOne(
+        tr(lang, {
+          vi: [
+            `Tôi nói thật nhé, tôi là Tiên Tri. Tôi soi ${n} rồi, nó là Ma Sói đấy. Hôm nay treo ${n} đi!`,
+            `Thôi khỏi giấu: tôi là Tiên Tri, ${n} là Ma Sói. Nghe tôi một lần, treo cổ ${n}.`,
+            `Mọi người nghe này, mình là Tiên Tri. ${n} soi ra Sói, đừng để nó thoát hôm nay.`,
+          ],
+          en: [
+            `Listen, I am the Seer. I checked ${n} and ${n} is a Werewolf. Vote ${n} today!`,
+            `No point hiding it: I'm the Seer and ${n} is a Werewolf. Hear me once and hang ${n}.`,
+            `Everyone, I am the Seer. ${n} came up Wolf, so don't let that one slip today.`,
+          ],
+        })
+      ),
+    });
+  } else if (botSeer && seerInspection) {
     const target = players.find((p) => p.id === seerInspection.playerId);
     if (target && target.isAlive) {
       const n = target.name;
@@ -1077,7 +1100,8 @@ export function buildBotDayDiscussionLines(
     }
   }
 
-  const otherBots = shuffled.filter((b) => b.id !== botSeer?.id).slice(0, 2);
+  // Whoever was just named answers for himself first.
+  const otherBots = [...shuffled.filter((b) => b.id === caught?.id), ...shuffled.filter((b) => b.id !== botSeer?.id && b.id !== caught?.id)].slice(0, 2);
   otherBots.forEach((bot, idx) => {
     const isBitingWolf = bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup';
     const rawOthers = players.filter((p) => p.isAlive && p.id !== bot.id);
@@ -1093,7 +1117,22 @@ export function buildBotDayDiscussionLines(
     let text = '';
     const S = randomSuspect;
     const killedList = killedNames.join(', ');
-    if (bot.roleId === 'tanner') {
+    if (bot.id === caught?.id) {
+      text = pickOne(
+        tr(lang, {
+          vi: [
+            'Ơ, tôi mà là Sói á? Mọi người đừng vội tin, bằng chứng đâu?',
+            'Oan quá! Tự dưng chỉ vào tôi, ai biết người kia có phải Tiên Tri thật không?',
+            'Không phải tôi nhé. Treo tôi hôm nay là mất một người của làng đấy.',
+          ],
+          en: [
+            'Me, a Werewolf? Don’t buy it so fast. Where is the proof?',
+            'That’s unfair! Out of nowhere it’s me? Who says that one is really the Seer?',
+            'It isn’t me. Hang me today and the village loses one of its own.',
+          ],
+        })
+      );
+    } else if (bot.roleId === 'tanner') {
       text = pickOne(
         tr(lang, {
           vi: [
@@ -1507,7 +1546,7 @@ export interface GMAnnouncementData {
   publicEvents: string[];
   privateNotice: string | null;
   voteBreakdown?: GMVoteTallyEntry[];
-  /** Mayor who held the x2 vote while ballots were cast (may be dead by the time Dusk is shown). */
+  /** Mayor whose ballot weighed x2 (may be dead by the time Dusk is shown); null when nobody's did. */
   votingMayorId?: string | null;
   aliveCount: number;
   totalCount: number;
@@ -1826,7 +1865,7 @@ export function enrichDuskAnnouncementVotes(
     });
   }
   weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
-  return { ...announcement, voteBreakdown: weightedEntries };
+  return { ...announcement, voteBreakdown: weightedEntries, votingMayorId: doubleVoterId(allVotes, announcement.votingMayorId ?? currentMayorId) };
 }
 
 /**

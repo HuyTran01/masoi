@@ -178,6 +178,7 @@ import {
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
+  suggestWolfPackTargets,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
@@ -3929,12 +3930,8 @@ export default function App() {
         secondTarget = act.secondWolfTargetId;
       }
       if (!wolfTarget) {
-        const fallbackPrey = players.filter(
-          (p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup'
-        );
-        if (fallbackPrey.length > 0) {
-          wolfTarget = fallbackPrey[Math.floor(Math.random() * fallbackPrey.length)].id;
-        }
+        const suggested = aiBrainRef.current && suggestWolfPackTargets(aiBrainRef.current, players, false).primaryTargetId;
+        if (suggested) wolfTarget = suggested;
       }
     }
     if (
@@ -4991,7 +4988,7 @@ export default function App() {
     if (gameMode === 'online' || phaseRef.current !== 'day_voting' || voteFastForwardingRef.current) return;
     // Ending the vote without having voted is a blank vote, the same as letting the timer run out.
     if (me.isAlive && !votesRef.current.some((v) => v.voterId === me.id && v.targetId)) {
-      votesRef.current = castSingleDayVote(votesRef.current, me.id, CAMPFIRE_ABSTAIN_ID);
+      votesRef.current = castSingleDayVote(votesRef.current, me.id, CAMPFIRE_ABSTAIN_ID, true);
       setVotes(votesRef.current);
       setHasVoted(true);
     }
@@ -5658,7 +5655,7 @@ export default function App() {
       handleStartDayVoting();
     } else if (phase === 'day_voting') {
       if (me.isAlive && !hasVoted) {
-        const autoVotes = castSingleDayVote(votes, me.id, CAMPFIRE_ABSTAIN_ID);
+        const autoVotes = castSingleDayVote(votes, me.id, CAMPFIRE_ABSTAIN_ID, true);
         setVotes(autoVotes);
         setHasVoted(true);
         handleResolveDayVoting(autoVotes);
@@ -6379,7 +6376,8 @@ export default function App() {
             voterId,
             targetId,
           }));
-          setVotes(synced);
+          // the room's ballot map has no marks: keep the one the match view gave for the same ballot
+          setVotes((prev) => synced.map((v) => (prev.some((p) => p.auto && p.voterId === v.voterId && p.targetId === v.targetId) ? { ...v, auto: true } : v)));
           const myV = synced.find((v) => v.voterId === currentUserRef.current.id);
           setHasVoted(Boolean(myV));
           if (phaseRef.current === 'day_voting') {

@@ -644,11 +644,16 @@ export interface MayorWeightedVoteResult {
   mayorVoteTargetId: string | null;
 }
 
+/** Whose ballot counts twice: the Mayor's, unless it is a blank the game cast for him. */
+export function doubleVoterId(votes: VoteRecord[], mayorId: string | null | undefined): string | null {
+  return mayorId && !votes.some((v) => v.voterId === mayorId && v.auto) ? mayorId : null;
+}
+
 /**
  * Agrou-style Day Voting Tally:
  * - Each voter's latest vote counts (deduplicated).
  * - Votes cast into the Central Campfire (CAMPFIRE_ABSTAIN_ID) are tracked as explicit Abstentions and NEVER execute anyone.
- * - The living Mayor's vote carries weight 2 (breaking 1-vote ties automatically, just like Agrou!).
+ * - The living Mayor's vote carries weight 2 (breaking 1-vote ties automatically, just like Agrou!), when he casts it.
  */
 export function tallyVotesWithMayor(
   votes: VoteRecord[],
@@ -665,8 +670,9 @@ export function tallyVotesWithMayor(
   let abstainCount = 0;
   let mayorVoteTargetId: string | null = null;
 
+  const doubled = doubleVoterId(votes, mayorId);
   for (const [voterId, targetId] of latestVoteByVoter.entries()) {
-    const weight = mayorId && voterId === mayorId ? 2 : 1;
+    const weight = voterId === doubled ? 2 : 1;
     if (voterId === mayorId) {
       mayorVoteTargetId = targetId;
     }

@@ -437,3 +437,24 @@ test('the worst-case socket attachment still fits the 2,048 byte limit', () => {
   };
   assert.ok(v8.serialize(att).length <= 2048, `${v8.serialize(att).length} bytes`);
 });
+
+// The Mayor's vote counts twice only when he casts it: a blank the engine casts for him counts once.
+for (const [how, chiefVotes, hanged] of [['left to the clock', false, true], ['cast by the chief himself', true, false]] as const) {
+  test(`table of 4, two real votes into one, the chief's blank ${how}: ${hanged ? 'hanged' : 'spared'}`, () => {
+    const { mgr, m } = table(['a', 'b', 'd', 'e']);
+    m.mayorId = 'e';
+    for (const p of m.players) Object.assign(p, { isMayor: p.id === 'e', isAlive: true }); // whoever the night took
+    const t = m.phaseEndsAt - 1000;
+    for (const [voter, target] of [['a', 'b'], ['d', 'b'], ['b', 'd'], ...(chiefVotes ? [['e', CAMPFIRE_ABSTAIN_ID]] : [])]) {
+      assert.ok(mgr.castVote('DROP', voter, target, t).ok);
+    }
+    mgr.tickRoom('DROP', m.phaseEndsAt + 1);
+    assert.equal(m.players.find((p) => p.id === 'b')!.isAlive, !hanged);
+    // every board is told: the rows, the crown's x2 and the ballots a reload or a rejoining client receives
+    const view = mgr.getMatchViewForUser('DROP', 'd')!;
+    assert.equal(view.announcement!.voteBreakdown!.find((r) => r.playerId === CAMPFIRE_ABSTAIN_ID)!.votes, chiefVotes ? 2 : 1);
+    assert.equal(view.announcement!.votingMayorId, chiefVotes ? 'e' : null);
+    assert.equal(m.publicLog!.rounds.at(-1)!.votes.find((v) => v.voterId === 'e')!.auto, chiefVotes ? undefined : true);
+    assert.equal(/👑 x2/.test(mgr.getRoom('DROP')!.chatMessages.map((c) => c.text).join('\n')), chiefVotes);
+  });
+}

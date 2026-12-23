@@ -75,6 +75,8 @@ export interface PublicFacts {
   said: Array<{ id: string; n: number }>;
   /** Who spoke last at the table. */
   last?: string;
+  /** Roles claimed out loud over the whole match (true or not), and whom a claimed Seer called a Werewolf. */
+  claims?: Array<{ by: string; role: RoleId; wolves: string[] }>;
 }
 
 export const BOT_EMOTES: readonly AgrouEmoteId[] = ['wave', 'accuse', 'clap', 'laugh', 'panic', 'dance'];
@@ -342,6 +344,10 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         .slice(0, MAX_PLAYERS)
         .map((x: any) => ({ id: String(x.id), n: Math.max(0, Math.min(99, Math.floor(Number(x.n) || 0))) })),
       last: okId(f.last) ? String(f.last) : undefined,
+      claims: (Array.isArray(f.claims) ? f.claims : [])
+        .filter((c: any) => okId(c?.by) && Object.hasOwn(ROLES, String(c.role)))
+        .slice(0, MAX_PLAYERS)
+        .map((c: any) => ({ by: String(c.by), role: c.role as RoleId, wolves: (Array.isArray(c.wolves) ? c.wolves : []).filter(okId).slice(0, MAX_PLAYERS).map(String) })),
     };
   }
   return view;
@@ -380,12 +386,51 @@ export function planBotVoteSlots(n: number, voteSec: number, aiOn: boolean, rng:
 }
 
 /** Counts public table talk (never ghost/wolf/system lines) since `since`, for the facts block. */
+/** A first-person role claim, matched with Vietnamese tones removed. */
+const CLAIM_RE = /(?:\b(?:toi|minh|tui|em|anh|chi)\s+(?:(?:moi|chinh|len|xin)\s+)*(?:la|nhan(?:\s+vai)?)|\b(?:i am|i'm|im|claiming|stepping up as))\s+(?:the\s+|a\s+)?(?:real\s+)?(tien tri|seer|phu thuy|witch|bao ve|bodyguard|tho san|hunter|gia lang|elder|than tinh yeu|cupid)\b/;
+const CLAIM_ROLE: Record<string, RoleId> = {
+  'tien tri': 'seer', seer: 'seer', 'phu thuy': 'witch', witch: 'witch', 'bao ve': 'bodyguard', bodyguard: 'bodyguard',
+  'tho san': 'hunter', hunter: 'hunter', 'gia lang': 'elder', elder: 'elder', 'than tinh yeu': 'cupid', cupid: 'cupid',
+};
+const WOLF_WORD = /(?<!\p{L})(sói|wolf|werewolf|ma soi|la soi)(?!\p{L})/u;
+const NOT_WOLF = /(không phải|chẳng phải|not a|isn't a|is not a)\s+(ma\s+)?(sói|wolf|werewolf)/g;
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/’/g, "'");
+
+/**
+ * Who has claimed which role, from everything ever said in the VILLAGE channel (pack and ghost chat are skipped here,
+ * whatever the caller passes). The prompt's chat window is short, so a claim from yesterday would otherwise be lost.
+ */
+export function roleClaims(
+  players: Array<{ id: string; name?: string }>,
+  chat: Array<{ senderId: string; text?: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>
+): NonNullable<PublicFacts['claims']> {
+  const claims = new Map<string, { role: RoleId; wolves: Set<string> }>();
+  for (const m of chat) {
+    if (m.isSystem || m.isGhost || m.isWolf || !m.text || !players.some((p) => p.id === m.senderId)) continue;
+    const said = (m.text.match(/[^.!?;\n]+[.!?;]*/g) ?? []).filter((s) => !s.trim().endsWith('?'));
+    // ponytail: keyword parsing; a claim phrased some other way is missed, the chat window still shows it for a while.
+    const word = said.map((s) => CLAIM_RE.exec(fold(s))?.[1]).find(Boolean);
+    if (word && claims.get(m.senderId)?.role !== CLAIM_ROLE[word]) claims.set(m.senderId, { role: CLAIM_ROLE[word], wolves: new Set() });
+    const mine = claims.get(m.senderId);
+    if (mine?.role !== 'seer') continue;
+    for (const s of said) {
+      const line = s.toLowerCase().replace(NOT_WOLF, '');
+      if (!WOLF_WORD.test(line)) continue;
+      for (const p of players) {
+        const name = plainName(p.name ?? '').toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (p.id !== m.senderId && name && new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, 'u').test(line)) mine.wolves.add(p.id);
+      }
+    }
+  }
+  return [...claims].map(([by, c]) => ({ by, role: c.role, wolves: [...c.wolves] }));
+}
+
 export function buildPublicFacts(i: {
-  players: Array<{ id: string; isAlive: boolean }>;
+  players: Array<{ id: string; isAlive: boolean; name?: string }>;
   phase?: PublicFacts['phase'];
   deaths?: PublicFacts['deaths'];
   rounds?: PublicFacts['rounds'];
-  chat: Array<{ senderId: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean; timestamp: number }>;
+  chat: Array<{ senderId: string; text?: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean; timestamp: number }>;
   since: number;
 }): PublicFacts {
   const alive = new Set(i.players.filter((p) => p.isAlive).map((p) => p.id));
@@ -404,6 +449,7 @@ export function buildPublicFacts(i: {
     rounds: (i.rounds ?? []).slice(-3),
     said: [...alive].map((id) => ({ id, n: count.get(id) ?? 0 })),
     last,
+    claims: roleClaims(i.players, i.chat),
   };
 }
 
@@ -575,6 +621,10 @@ function renderFacts(view: BotAiView, nm: (id: string) => string): string[] {
     const v = r.votes.map((x) => `${nm(x.voter)}->${x.target === ABSTAIN ? 'abstain' : nm(x.target)}`).join(', ');
     out.push(`Day ${r.round} vote: ${v || 'no votes'}; ${r.lynched ? `${nm(r.lynched)} was lynched` : 'nobody was lynched'}.`);
   }
+  if (f.claims?.length) {
+    const claims = f.claims.map((c) => `${nm(c.by)} claims to be ${ROLES[c.role].name.en}${c.wolves.length ? ` and has called these Werewolf: ${c.wolves.map(nm).join(', ')}` : ''}`);
+    out.push(`Role claims made out loud so far (anyone may be lying): ${claims.join('; ')}.`);
+  }
   if (view.myVote !== undefined) {
     out.push(
       view.myVote === null
@@ -720,7 +770,7 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
     const reply = view.revote
       ? `Reply {"target":"P#"|"abstain",${sayKey}} where the spoken text is ONE short first-person sentence ONLY if you change your vote: say who convinced you and who you now pick (or that you abstain) in your own words, without repeating who you voted before (shape only, do not copy: "Nghe Bình nói cũng có lý, mình chuyển sang An."); leave it out if you keep.`
       : 'Reply {"target":"P#"|"abstain"}';
-    task = `${again}Day vote: choose who to lynch among ${cands.map(lbl).join(', ')} or "abstain". Weigh what was said like a person would (arguments, pleas, gut feeling, who talked or stayed quiet), not only hard evidence. ${reply}`;
+    task = `${again}Day vote: choose who to lynch among ${cands.map(lbl).join(', ')} or "abstain". Weigh what was said like a person would (arguments, pleas, gut feeling, who talked or stayed quiet), not only hard evidence. Also notice who keeps voting together day after day in the vote history: it can be a pack, or just friends. ${reply}`;
   }
   return {
     system:

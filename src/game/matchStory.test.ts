@@ -43,6 +43,19 @@ function play(players: Player[]) {
   return game;
 }
 
+test('the scroll gives the Mayor two slips only when he cast the vote himself', () => {
+  const players = village('villager', 'villager', 'werewolf', 'villager');
+  const day = (auto: boolean) => {
+    const votes = [{ voterId: 'p0', targetId: 'p2', ...(auto && { auto: true as const }) }, { voterId: 'p1', targetId: 'p2' }];
+    const story = recordDay(emptyStory(), {
+      round: 1, before: players, after: players.map((p, i) => ({ ...p, isAlive: i !== 2 })), votes, lynchedId: 'p2', counts: { p2: auto ? 2 : 3 }, mayorId: 'p0',
+    });
+    return story.ch[0].mayor;
+  };
+  assert.equal(day(false), 0);
+  assert.equal(day(true), undefined); // the system voted for him: one vote, as the verdict board counts it
+});
+
 test('guard blocks, witch saves, witch poisons', () => {
   const g = play(village('werewolf', 'bodyguard', 'witch', 'villager', 'seer', 'villager'));
   g.night({ wolfTargetId: 'p3', guardTargetId: 'p3', seerTargetId: 'p0' });

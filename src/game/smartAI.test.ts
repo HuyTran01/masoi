@@ -583,19 +583,13 @@ test('[SmartAI #9] Round outcome tracking, Wolf Pup bussing, Gallows Defense, Wo
     'Smart Bot Hunter must shoot lynch instigator v1 instead of telepathically shooting hidden w1'
   );
 
-  // 4. Wolf prey scoring prefers uncontested revealed Seer over high-suspicion scapegoat
+  // 4. The pack usually bites a public Seer claimer
   const preyBrain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(5));
   preyBrain.publicClaims.push({ speakerId: 'se', claimedRole: 'seer', round: 1 });
-  adjustPublicSuspicion(preyBrain, 'v1', 50); // scapegoat / suspected Tanner
+  const biteRng = makeSeededRng(1000);
   let seerBites = 0;
-  let scapegoatBites = 0;
-  for (let i = 0; i < 40; i++) {
-    const pick = suggestWolfPackTargets(preyBrain, players, false, makeSeededRng(1000 + i));
-    if (pick.primaryTargetId === 'se') seerBites++;
-    if (pick.primaryTargetId === 'v1') scapegoatBites++;
-  }
-  assert.ok(seerBites > scapegoatBites, 'Wolves should prioritize revealed Seer over high-suspicion scapegoat');
-  assert.equal(scapegoatBites, 0, 'Wolves should avoid biting high-suspicion scapegoat (-40)');
+  for (let i = 0; i < 200; i++) if (suggestWolfPackTargets(preyBrain, players, false, biteRng).primaryTargetId === 'se') seerBites++;
+  assert.ok(seerBites > 130, `Wolves should usually bite the claimed Seer (${seerBites}/200)`);
 });
 
 test('[SmartAI #10] Cross-faction Lovers defend each other in voting & discussion beats never accuse a speaker who just spoke of being quiet', () => {
@@ -856,13 +850,13 @@ test('[AI Fixer] seer private knowledge: villagers need a public Seer claim, tra
   }
   let forced = 0;
   let traitorOnWolf = 0;
-  const pub = { suspectsByVoter: { se: ['w1'] }, seerClaimSuspects: ['w1'], alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
+  const pub = { suspectsByVoter: { se: ['w1'] }, seerClaims: [{ by: 'se', wolves: ['w1'] }], alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
   for (let i = 0; i < 300; i++) {
     const hit = (sig: never, id: string) => computeSmartBotDayVotes(players, ['w1'], null, sig).find((x) => x.voterId === id)!.targetId === 'w1';
     if (hit(pub, 'v1')) forced++;
     if (hit(null as never, 'tr')) traitorOnWolf++;
   }
-  assert.ok(forced > 150, `public accusation should steer villager (${forced})`);
+  assert.ok(forced > 130, `public accusation should steer villager (${forced})`); // blind pick: 75; the claim is followed 40% of the time
   assert.ok(traitorOnWolf > 0, 'traitor must not avoid knownSet');
   let priv = 0;
   for (let i = 0; i < 300; i++) {
@@ -922,4 +916,48 @@ test('Solo bot brain never learns the role of a lynched player (public info only
     return JSON.stringify(b.publicSuspicion);
   };
   assert.equal(mk('werewolf'), mk('villager'));
+});
+
+test('villagers notice the same two voting together over days (not after one), and follow a wagon with ties by chance', () => {
+  const players = makeRoster([
+    ['v1', 'Dan', 'villager'], ['a', 'An', 'villager'], ['b', 'Binh', 'villager'], ['c', 'Chi', 'villager'],
+    ['d', 'Dung', 'villager'], ['e', 'Em', 'villager'], ['f', 'Phu', 'villager'],
+  ]).map((p) => ({ ...p, isBot: true }));
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'none');
+  brain.personas.v1 = 'observer';
+  const day = (round: number) => ({ round, lynchedId: null, votes: [['a', 'c'], ['b', 'c'], ['c', 'd'], ['d', 'e'], ['e', 'f'], ['f', 'a'], ['v1', 'b']].map(([voterId, targetId]) => ({ voterId, targetId })) });
+  const onThePair = () => {
+    let hit = 0;
+    for (let i = 0; i < 600; i++) hit += ['a', 'b'].includes(computeSmartBotVotes(brain, players).find((v) => v.voterId === 'v1')!.targetId) ? 1 : 0;
+    return hit / 600;
+  };
+  brain.voteHistory = [day(1)];
+  const once = onThePair();
+  brain.voteHistory = [day(1), day(2)];
+  const twice = onThePair();
+  assert.ok(once < 0.45 && twice > 0.6, `${once} ${twice}`);
+
+  const seen: Record<string, number> = {};
+  const currentVotes = [{ voterId: 'e', targetId: 'b' }, { voterId: 'f', targetId: 'c' }];
+  for (let i = 0; i < 400; i++) {
+    const t = computeSmartBotDayVotes(players, [], null, null, null, { currentVotes }).find((v) => v.voterId === 'v1')!.targetId;
+    seen[t] = (seen[t] ?? 0) + 1;
+  }
+  assert.ok(seen.b > 60 && seen.c > 60, JSON.stringify(seen));
+});
+
+test('Solo wolves do not all pile onto the same player, and never onto a packmate who is safe', () => {
+  const players = makeRoster([
+    ['w1', 'Wolf1', 'werewolf'], ['w2', 'Wolf2', 'werewolf'], ['a', 'An', 'villager'], ['b', 'Binh', 'villager'],
+    ['c', 'Chi', 'villager'], ['d', 'Dung', 'villager'], ['e', 'Em', 'villager'], ['f', 'Phu', 'villager'],
+  ]).map((p) => ({ ...p, isBot: true }));
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'none');
+  const currentVotes = [{ voterId: 'w2', targetId: 'a' }, { voterId: 'c', targetId: 'a' }];
+  let onWagon = 0;
+  for (let i = 0; i < 600; i++) {
+    const pick = computeSmartBotVotes(brain, players, { currentVotes }).find((v) => v.voterId === 'w1')!.targetId;
+    assert.notEqual(pick, 'w2');
+    onWagon += pick === 'a' ? 1 : 0;
+  }
+  assert.ok(onWagon > 40 && onWagon < 240, String(onWagon));
 });

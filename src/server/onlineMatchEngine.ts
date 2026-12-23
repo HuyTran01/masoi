@@ -53,6 +53,7 @@ import {
   getBotCosmetics,
   resolveNextMayorIfNeeded,
   tallyVotesWithMayor,
+  doubleVoterId,
 } from '../game/agrouMechanics.ts';
 import type {
   RealtimeChatMessage,
@@ -586,6 +587,7 @@ function runBotActionsForCurrentNightStep(
     knownWolfIdsByBotSeer: match.knownWolfIdsByBotSeer,
     checkedIdsByBotSeer: match.checkedIdsByBotSeer,
     suspectedIds,
+    seerClaimerIds: chatSignals.seerClaims?.map((c) => c.by),
   });
 
   if (step.key === 'witch') {
@@ -983,10 +985,10 @@ function finalizeDawn(
   const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
   // Same seed => same speakers/order in both languages, so each line pairs with its English twin.
   const botLines = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round, match.knownWolfIdsByBotSeer)
   );
   const botLinesEn = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round, match.knownWolfIdsByBotSeer)
   );
   const dayLines = botLines.map((line, idx) => {
     const en = botLinesEn[idx];
@@ -1060,6 +1062,7 @@ function finalizeDusk(
   const playerTargetVotes = allDuskVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
   const votingMayorId = beforePlayers.find((p) => p.isMayor)?.id ?? null;
   const duskTally = tallyVotesWithMayor(allDuskVotes, votingMayorId);
+  const doubled = doubleVoterId(allDuskVotes, votingMayorId);
 
   updateMayorAfterDeaths(match, ctx, 'dusk', now);
   {
@@ -1114,6 +1117,7 @@ function finalizeDusk(
     }
     weightedBreakdown.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
     ann.voteBreakdown = weightedBreakdown;
+    ann.votingMayorId = doubled;
     const nextRound = match.round + 1;
     let chatMsg: string;
     if (!match.pendingDuskIsTie && !lynchedVictim) {
@@ -1139,7 +1143,7 @@ function finalizeDusk(
       const voterSummaryText = weightedBreakdown
         .map((entry) => {
           const voterNames = (entry.voters || [])
-            .map((v) => `#${v.seatNumber} ${v.name}${v.id === votingMayorId ? ' (👑 x2)' : ''}`)
+            .map((v) => `#${v.seatNumber} ${v.name}${v.id === doubled ? ' (👑 x2)' : ''}`)
             .join(', ');
           return voterNames
             ? `${entry.name} (${entry.votes}: ${voterNames})`
@@ -1314,7 +1318,7 @@ function resolveDayVotingToDusk(
   const votedIds = new Set(match.dayVotes.map((v) => v.voterId));
   for (const p of match.players) {
     if (p.isAlive && !votedIds.has(p.id)) {
-      match.dayVotes = castSingleDayVote(match.dayVotes, p.id, CAMPFIRE_ABSTAIN_ID);
+      match.dayVotes = castSingleDayVote(match.dayVotes, p.id, CAMPFIRE_ABSTAIN_ID, true);
     }
   }
   syncVotesMap(match, ctx);
@@ -1507,17 +1511,19 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
   if (!due.length) return false;
   match.botVotePlan = plan.filter((e) => e.at > now);
   const chatSignals = extractChatVoteSignals(ctx.chatMessages, match.players);
-  const scripted = computeSmartBotDayVotes(
-    hideNewWolves(match.players, match.cursedWolfSince, match.round),
-    match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
-    null,
-    chatSignals
-  );
   let changed = false;
   for (const e of due) {
     const bot = match.players.find((p) => p.id === e.botId);
     if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
-    const pick = scripted.find((v) => v.voterId === e.botId);
+    // asked per slot: two bots due on the same tick must see each other's ballot
+    const pick = computeSmartBotDayVotes(
+      hideNewWolves(match.players, match.cursedWolfSince, match.round),
+      match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
+      null,
+      chatSignals,
+      null,
+      { currentVotes: match.dayVotes, mayorId: match.mayorId }
+    ).find((v) => v.voterId === e.botId);
     if (!pick) continue;
     match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, pick.targetId);
     changed = true;

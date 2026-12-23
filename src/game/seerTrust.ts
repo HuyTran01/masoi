@@ -1,0 +1,52 @@
+// What scripted bots do about Seer claims, shared by Solo (smartAI) and Online (autoGM). Public information only.
+
+/** One thing a Seer claimer said out loud: who, and whom they called a Wolf. Lists are in the order they were said. */
+export interface SeerClaim {
+  by: string;
+  wolves: string[];
+}
+
+/** How often a villager goes along with a lone claim; the others argue. (Between two claims, picking a side is the opinion.) */
+export const FOLLOW_CLAIM = 0.4;
+/** Online: how often a villager with no claim to follow joins the leading vote. */
+export const FOLLOW_WAGON = 0.5;
+const NAMED_DOUBT = 0.8;
+
+/**
+ * The claimer one villager sides with, and everybody that claimer accuses. Public reasons only: speaking first counts a
+ * little, claiming after somebody had already named you a Wolf counts against you. Answering a claimer by naming him
+ * does not (that is what a real Seer does with a liar). A weighted draw: every bot has its own opinion.
+ */
+export function believedClaim(said: SeerClaim[], rng: () => number = Math.random): (SeerClaim & { contested: boolean }) | null {
+  const claimers = [...new Set(said.map((s) => s.by))];
+  const weights = claimers.map((by, i) => {
+    const named = said.slice(0, said.findIndex((s) => s.by === by)).some((s) => s.wolves.includes(by));
+    return 1 + (i === 0 ? 0.15 : 0) - (named ? NAMED_DOUBT : 0);
+  });
+  let roll = rng() * weights.reduce((a, b) => a + b, 0);
+  const by = claimers.find((_, i) => (roll -= weights[i]) < 0) ?? claimers[0];
+  if (!by) return null;
+  return { by, wolves: said.flatMap((s) => (s.by === by ? s.wolves : [])), contested: claimers.length > 1 };
+}
+
+/**
+ * The bite of a scripted pack, in both modes: usually somebody who claimed Seer (any of them, by chance; not always,
+ * the Bodyguard may be waiting there), else anybody. Wolf lovers are spared while there is another choice.
+ * `taken` is the first bite when this is the second one.
+ */
+export function pickPackPrey(
+  players: Array<{ id: string; roleId: string; isAlive: boolean; loverId?: string | null }>,
+  claimerIds: readonly string[],
+  taken?: string | null,
+  rng: () => number = Math.random
+): string | null {
+  const isWolf = (p: { roleId: string }) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
+  const alive = players.filter((p) => p.isAlive);
+  const lovers = new Set(alive.filter(isWolf).map((w) => w.loverId));
+  const prey = alive.filter((p) => !isWolf(p));
+  const spared = prey.filter((p) => !lovers.has(p.id));
+  const pool = (spared.length ? spared : prey).filter((p) => p.id !== taken);
+  const claimers = pool.filter((p) => claimerIds.includes(p.id));
+  const from = claimers.length && rng() < 0.75 ? claimers : pool;
+  return from[Math.floor(rng() * from.length)]?.id ?? null;
+}
