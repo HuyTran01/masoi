@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page } from '@playwright/test';
 
 // Moderator with physical cards: a reload keeps the discussion clock, and hanging the Elder is said out loud (QA1 #11, #12).
 const ROLES = ['elder', 'witch', 'werewolf', 'villager', 'villager']; // the default table of five
@@ -70,4 +70,97 @@ test('a room lost to a reload gets a new code that the next reload keeps', async
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('werewolf_active_gm_host'))).toContain(fresh);
   await page.reload();
   await expect(code).toContainText(fresh);
+});
+
+const waitingFor = (host: Page, n: number) =>
+  expect(host.getByTestId('gm-phones-waiting')).toHaveText(new RegExp(`Còn chờ ${n} máy|Waiting for ${n} phones`));
+
+// A GM table (phone cards, the default) with one player phone on seat 1.
+async function hostWithPhone(host: Page, browser: Browser) {
+  await host.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await host.goto('/');
+  await tap(host, 'title-play-gm-btn');
+  await tap(host, 'lobby-open-gm-panel-btn');
+  const code = (await host.getByTestId('gm-host-room-code').innerText()).match(/GM-\d+/)![0];
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await context.newPage();
+  await phone.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await phone.goto(`/?gm=${code}`);
+  const submit = phone.getByTestId('gm-player-join-btn');
+  const join = async (name: string) => {
+    await phone.getByTestId('gm-player-name-input').fill(name);
+    await submit.click();
+    await expect(phone.getByTestId('gm-card-face')).toBeVisible();
+  };
+  await join('Huy');
+  await waitingFor(host, 7);
+  return { code, phone, join, context };
+}
+
+async function openSeatList(host: Page) {
+  await tap(host, 'gm-menu-btn');
+  if (!(await host.getByTestId('gm-seat-card-1').isVisible())) await tap(host, 'gm-player-list-toggle');
+}
+
+const seatName = (host: Page, n: number) => host.getByTestId(`gm-seat-card-${n}`).locator('input');
+const closeMenu = (host: Page) => host.getByTestId('gm-menu').locator('header button').click();
+
+test('a phone taken off its seat is told, also when it was offline, and can join again', async ({ page: host, browser }) => {
+  const { phone, join, context } = await hostWithPhone(host, browser);
+  const free = async () => {
+    await openSeatList(host);
+    await host.getByTestId('gm-seat-card-1').getByRole('button', { name: /Gỡ máy|Free seat/ }).click();
+    await closeMenu(host);
+  };
+  const told = phone.getByText(/gỡ máy này khỏi ghế 1|removed this phone from seat 1/);
+
+  await free();
+  await expect(told).toBeVisible();
+  await expect(phone.getByTestId('gm-player-join-btn')).toBeVisible();
+  await join('Huy');
+  await waitingFor(host, 7);
+
+  await context.setOffline(true);
+  await phone.reload().catch(() => {}); // drops the live socket too
+  await free();
+  await waitingFor(host, 8);
+  await context.setOffline(false);
+  await phone.reload();
+  await expect(told).toBeVisible();
+  await expect(phone.getByTestId('gm-player-join-btn')).toBeVisible();
+  await context.close();
+});
+
+test('Home keeps the game, and the Game Master button goes straight back to it', async ({ page: host, browser }) => {
+  const { code, phone, context } = await hostWithPhone(host, browser);
+  await tap(host, 'gm-start-match-btn');
+  await expect(host.getByTestId('gm-start-match-btn')).toHaveCount(0);
+  await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-exit-to-title-btn');
+  await expect(host.getByTestId('title-gm-held')).toBeVisible();
+  await host.reload(); // still on Home, still marked
+  await expect(host.getByTestId('title-gm-held')).toBeVisible();
+  await tap(host, 'title-play-gm-btn');
+  await expect(host.getByTestId('gm-host-standalone-shell')).toBeVisible();
+  await expect(host.getByTestId('gm-start-match-btn')).toHaveCount(0);
+  await expect.poll(() => host.evaluate(() => sessionStorage.getItem('werewolf_active_gm_host'))).toContain(code);
+  await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+  await context.close();
+});
+
+test('a reload while seating keeps the typed names and the joined phone', async ({ page: host, browser }) => {
+  const { phone, context } = await hostWithPhone(host, browser);
+  await openSeatList(host);
+  await seatName(host, 2).fill('Mai Anh');
+  await closeMenu(host);
+  await host.waitForTimeout(500);
+  await host.reload();
+  await waitingFor(host, 7);
+  await openSeatList(host);
+  await expect(seatName(host, 1)).toHaveValue('Huy');
+  await expect(seatName(host, 2)).toHaveValue('Mai Anh');
+  await expect(phone.getByText(/Huy/).first()).toBeVisible();
+  await context.close();
 });
