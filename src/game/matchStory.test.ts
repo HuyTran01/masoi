@@ -1,4 +1,7 @@
 import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StoryArt } from '../components/story/StoryArt.tsx';
 import assert from 'node:assert/strict';
 import { applyDayLynch, checkWinCondition, resolveNightActions, tallyVotes } from './rules.ts';
 import { awardsOf, buildScroll, cleanName, emptyStory, MAX_PAGES, type MatchStory, MIN_PAGES, recordDay, recordNight, VERSES } from './matchStory.ts';
@@ -172,6 +175,29 @@ test('one night, several deeds: each gets a picture, and a hanging knows its wol
   const [first, second] = pages.filter((p) => p.art.scene === 'lynch').map((p) => p.art);
   assert.deepEqual([first.wolf, first.variant, first.climax, first.voters], [true, 0, undefined, [1, 2, 4]]);
   assert.deepEqual([second.variant, second.climax], [1, true]);
+});
+
+test('every print shows only the people of its own step', () => {
+  const table = ['werewolf', 'witch', 'bodyguard', 'seer', 'villager', 'werewolf', 'villager'] as RoleId[];
+  const g = play(village(...table));
+  g.night({ wolfTargetId: 'p1', witchHealTargetId: 'p1', guardTargetId: 'p2', seerTargetId: 'p0' });
+  g.day([[1, 0], [2, 0], [3, 0]]);
+  g.night({ wolfTargetId: 'p4' });
+  g.day([[1, 5], [2, 5], [3, 5]]);
+  // Nobody left: the wolf takes the hunter, whose pinned shot takes the wolf.
+  const d = play(village('werewolf', 'hunter'));
+  d.night({ wolfTargetId: 'p1', hunterTargetId: 'p0' });
+  for (const [game, winner] of [[g, 'villagers'], [g, 'werewolves'], [d, 'draw']] as const) {
+    const scroll = buildScroll(game.story, game.players, winner, 'vi');
+    const people = game.players.map((p) => ({ name: p.name, roleName: p.roleId }));
+    for (const page of scroll.pages) {
+      const listed = new Set<number | undefined>([...(page.seats ?? []), ...[page.art, ...(page.extras ?? [])].flatMap((a) => [a.to, a.by, ...(a.voters ?? [])])]);
+      if (page.art.scene === 'cast') game.players.forEach((_, i) => listed.add(i));
+      const svg = renderToStaticMarkup(React.createElement(StoryArt, { art: page.art, extras: page.extras, seats: page.seats, people, title: page.title, label: '' }));
+      for (const [, seat] of svg.matchAll(/data-seat="(\d+)"/g)) assert.ok(listed.has(Number(seat)), `${winner} ${page.key}: seat ${seat} is drawn but not part of this step`);
+    }
+    if (winner === 'draw') assert.deepEqual(scroll.pages.at(-1)!.seats, [1]);
+  }
 });
 
 test('a re-run resolution replaces its page instead of doubling it', () => {

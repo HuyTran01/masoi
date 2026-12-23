@@ -5,7 +5,7 @@ import React from 'react';
 import { emblemMarkup } from '../art/emblems.ts';
 import { band, circle, fill, HOE, INK, IVORY, lens, line, OUT, part, rays, shape, SKIN, SON, type Pt } from '../art/kit.ts';
 import type { StoryScene } from '../../game/matchStory';
-import { A, ART_H, ART_W, BODY_FONT, Bust, EARS, FINISH, FUR, Figure, LEAF, MIASMA, NameTag, Raw, TITLE_FONT, WOLF_SHADOW, WOOD, Wolf, at, backdrop, bamboo, banyan, burst, drum, gourdArt, handAt, heart, isBeast, lotus, moonDisc, roof, shieldArt, skull, smoke, spotTilt, stele, thread, well, type FigureProps, type StoryPerson } from './puppet';
+import { A, ART_H, ART_W, BODY_FONT, Bust, CLAWS, FINISH, FUR, Figure, LEAF, MIASMA, NameTag, Raw, TITLE_FONT, WOLF_SHADOW, WOOD, Wolf, at, backdrop, bamboo, banyan, burst, drum, gourdArt, handAt, heart, isBeast, lotus, moonDisc, robeColor, roof, shieldArt, skull, smoke, spotTilt, stele, thread, well, type FigureProps, type StoryPerson } from './puppet';
 import { TannerWins, Winners } from './endings';
 import { Hanging } from './lynch';
 import { Strip, STRIP_H } from './strip';
@@ -39,33 +39,47 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       );
     case 'guard': {
       const shield = ([x, y]: Pt) => `<g transform="translate(${x - 14} ${y - 2}) scale(.72)">${shieldArt}</g>`;
+      const self = by === to;
       return (
         <>
           <Raw m={backdrop('night', { moon: [280, 52] }) + banyan(350, 254, 0.9)} />
-          <F seat={to} x={340} y={252} s={0.8} mood="scared" gaze={-1} tag={false} />
+          {!self && <F seat={to} x={340} y={252} s={0.8} mood="scared" gaze={-1} tag={false} />}
           <F seat={by} x={236} y={262} s={1.14} pose="outL" holds={[shield, undefined]} mood="angry" gaze={-1} tag={false} />
           <Wolf x={76} y={170} s={0.68} rot={8} />
           <Raw m={burst(138, 160, 8)} />
-          {tagFor(by, 206, 266, 92)}
-          {tagFor(to, 340, 266, 66)}
+          {tagFor(by, self ? 240 : 206, 266, 92)}
+          {!self && tagFor(to, 340, 266, 66)}
         </>
       );
     }
     case 'heal': {
-      // She pours, he lies on the bamboo bed and opens his eyes.
+      const healing = fill([[222, 120, 80], [232, 132, 70], [176, 126, 110], [166, 140, 100]].map(([x, y, a]) => lens(x, y, 14, a, 6)).join(''), '#4f9a72');
       const gourd = ([x, y]: Pt) => `<g transform="translate(${x + 8} ${y - 2}) rotate(112) scale(.62) translate(0 30)">${gourdArt('#d8301f', '#ffb59a')}</g>`;
+      // She saved herself: one puppet, clawed, the gourd in her hand.
+      if (by === to) {
+        const held = ([x, y]: Pt) => `<g transform="translate(${x + 6} ${y + 6}) rotate(18) scale(.46)">${gourdArt('#d8301f', '#ffb59a')}</g>`;
+        return (
+          <>
+            <Raw m={backdrop('night', { moon: [318, 50] }) + bamboo(30, 252, 150) + roof(250, 164, 112, '#7a3f2a') + rays(200, 150, 70, 22, HOE, 14, 30, 5)} />
+            <F seat={to} x={200} y={260} s={1.3} arms={['down', 'hold']} holds={[undefined, held]} mood="scared" tag={false} />
+            <Raw m={`<g transform="translate(178 208)">${CLAWS}</g>` + healing} />
+            {tagFor(to, 200)}
+          </>
+        );
+      }
+      // She pours; the one she saves lies flat under the quilt, clawed and still frightened.
+      const quilt = to !== undefined && people[to] ? robeColor(people[to], to) : WOOD;
       return (
         <>
           <Raw m={backdrop('night', { moon: [318, 50] }) + bamboo(30, 252, 150) + roof(250, 164, 112, '#7a3f2a')} />
-          <Raw m={rays(236, 204, 38, 18, HOE, 14, 30, 5) + part('M126 224H378v14H126Z', '#c8975a', 3) + part('M140 238h12v20h-12ZM350 238h12v20h-12Z', WOOD, 3) + line('M134 231h236M180 224v14M240 224v14M300 224v14', 1.6)} />
-          <F seat={by} x={104} y={262} s={1.1} arms={['down', 'out']} holds={[undefined, gourd]} mood="kind" gaze={1} tag={false} />
-          <F seat={to} x={362} y={206} s={0.92} tilt={-90} mood="kind" gaze={-1} tag={false} />
-          <Raw
-            m={
-              fill([[222, 176, 80], [232, 188, 70], [240, 198, 62]].map(([x, y, a]) => lens(x, y, 12, a, 6)).join(''), '#4f9a72') +
-              fill([[284, 176, -70], [318, 160, -110], [352, 172, -60]].map(([x, y, a]) => lens(x, y, 24, a, 7)).join(''), LEAF)
-            }
-          />
+          <Raw m={part('M126 224H384v14H126Z', '#c8975a', 3) + part('M140 238h12v20h-12ZM356 238h12v20h-12Z', WOOD, 3) + line('M134 231h242M180 224v14M240 224v14M300 224v14', 1.6) + part('M352 224q-4-22 16-22t16 22Z', IVORY, 2.6)} />
+          <F seat={by} x={90} y={262} s={1.1} arms={['down', 'out']} holds={[undefined, gourd]} mood="kind" gaze={1} tag={false} />
+          {to !== undefined && people[to] && (
+            <g transform="translate(330 202) rotate(90) scale(.78)">
+              <Bust p={people[to]} seat={to} mood="scared" />
+            </g>
+          )}
+          <Raw m={shape('M166 224C168 190 200 180 240 182C272 184 294 178 306 196V224Z', quilt) + part('M166 224l-4-30q12-6 18 2l2 14Z', WOOD, 2.4) + line('M296 190q-10 14-6 34', 3) + `<g transform="translate(236 204) scale(.95)">${CLAWS}</g>` + healing} />
           {tagFor(by, 84)}
           {tagFor(to, 300)}
         </>
@@ -79,7 +93,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
           {/* The shadow behind is already a wolf, howling. */}
           <Raw m={`<g transform="${at(112, 180, 0.98, -36)}">${WOLF_SHADOW}</g>`} />
           <Raw m={shape('M248 232C298 236 318 196 304 164C340 186 342 250 296 260C274 266 256 258 248 250Z', FUR)} />
-          <F seat={to} x={212} y={262} s={1.12} pose="cheer" mood="angry" holds={[(h) => claw(h, -1), (h) => claw(h, 1)]} head={EARS} />
+          <F seat={to} x={212} y={262} s={1.12} pose="cheer" mood="angry" holds={[(h) => claw(h, -1), (h) => claw(h, 1)]} wolf />
         </>
       );
     }
@@ -177,8 +191,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
           {to !== undefined && people[to] && (
             <>
               <g transform="translate(286 146) scale(1.02)">
-                <Bust p={people[to]} seat={to} mood={art.wolf ? 'angry' : 'kind'} gaze={-1} />
-                {art.wolf && <Raw m={EARS} />}
+                <Bust p={people[to]} seat={to} mood={art.wolf ? 'angry' : 'kind'} gaze={-1} wolf={art.wolf} />
               </g>
               {/* Red wolf eyes in the glass, or a lotus. */}
               <Raw
@@ -365,10 +378,10 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
     case 'end_draw':
       return (
         <>
-          <Raw m={backdrop('night', { moon: [200, 92] }) + roof(112, 157, 176, '#4a3a44') + banyan(40, 254, 0.8) + well(362, 254, 0.7)} />
+          <Raw m={backdrop('night', { moon: [200, 92] }) + roof(112, 157, 176, '#4a3a44') + banyan(40, 254, 0.8) + well(344, 214, 0.55)} />
           {/* Both sides down, neither standing: the beast on its back, the puppet on the ground, the drum broken between. */}
           <Wolf x={100} y={244} s={0.56} rot={178} />
-          {people[0] && <Figure p={people[seats?.[0] ?? 0]} seat={seats?.[0] ?? 0} x={364} y={250} s={0.72} tilt={-90} dead tag={false} />}
+          {seats?.[0] !== undefined && people[seats[0]] && <Figure p={people[seats[0]]} seat={seats[0]} x={364} y={250} s={0.72} tilt={-90} dead tag={false} />}
           <Raw m={drum(200, 240, 0.5) + line('M188 218l14 18-10 8 14 20', 3.4) + fill([[150, 110, 30], [176, 196, 140], [238, 180, 60], [260, 216, 200]].map(([x, y, a]) => lens(x, y, 18, a, 7)).join(''), '#c47d24')} />
         </>
       );
@@ -379,12 +392,14 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
 
 export function StoryArt({ art, extras, seats, people, title, label }: { art: StoryScene; extras?: StoryScene[]; seats?: number[]; people: StoryPerson[]; title: string; label: string }) {
   const verdict = art.scene.startsWith('end_');
+  // The wolves' banner stands in the corner: the howling head needs the top of the print.
+  const corner = art.scene === 'end_werewolves';
   const size = verdict ? 32 : 19;
-  const max = verdict ? 360 : 230;
+  const max = corner ? 212 : verdict ? 360 : 230;
   const natural = [...title].length * size * 0.56 + (verdict ? 36 : 24);
   const w = Math.min(max, natural);
   const h = verdict ? 46 : 32;
-  const x = verdict ? 200 - w / 2 : 15;
+  const x = verdict && !corner ? 200 - w / 2 : 15;
   return (
     <svg viewBox={`0 0 ${ART_W} ${ART_H + (extras?.length ? STRIP_H : 0)}`} data-story-art={art.scene} role="img" aria-label={label} className="block w-full h-auto">
       <g stroke={INK} strokeWidth={0} strokeLinecap="round" strokeLinejoin="round">

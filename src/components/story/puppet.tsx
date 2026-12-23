@@ -234,6 +234,8 @@ export interface FigureProps {
   tagY?: number;
   /** Painted on the head (wolf ears...). */
   head?: string;
+  /** A werewolf showing itself. */
+  wolf?: boolean;
   /** Hanging in the air: the legs swing loose. */
   dangle?: boolean;
 }
@@ -246,19 +248,21 @@ export const mute = (hex: string) => {
 };
 
 /** Head and shoulders of one player, centred on the face: the same hat and beard wherever they appear. */
-export function Bust({ p, seat, mood, gaze = 0, dead = false }: { p: StoryPerson; seat: number; mood?: Mood; gaze?: number; dead?: boolean }) {
+export function Bust({ p, seat, mood, gaze = 0, dead = false, wolf }: { p: StoryPerson; seat: number; mood?: Mood; gaze?: number; dead?: boolean; wolf?: boolean }) {
   return (
-    <>
+    // data-seat: a test reads who is in a print straight from its markup.
+    <g data-seat={seat}>
+      {wolf && <Raw m={EARS} />}
       <g transform="translate(-50 -62)">
         <PlayerPortrait seat={seat} avatar={p} size={100} alive={!dead} bare tone={mute} face={<Raw m={faceArt(mood ?? (dead ? 'dead' : 'kind'), gaze)} />} />
       </g>
       {p.beard && <Raw m={BEARD} />}
-    </>
+    </g>
   );
 }
 
 /** A wooden puppet with the player's own face, hat and robe colour. Feet at (x, y); about 160 tall at s = 1. */
-export function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead = false, mood, gaze = 0, role, tag = true, tagY, head, dangle }: FigureProps) {
+export function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead = false, mood, gaze = 0, role, tag = true, tagY, head, dangle, wolf }: FigureProps) {
   const cloak = mixHex(mute(lacquer(puppetCosmetics(seat, p).cloakColor)), '#7a5a30', 0.18);
   const robe = dead ? mixHex(cloak, '#93c4ad', 0.45) : cloak;
   const [l, r] = arms ?? POSES[pose];
@@ -275,7 +279,7 @@ export function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, ho
             band('M-27 56Q0 63 27 56', HOE, 5)
           }
         />
-        <Bust p={p} seat={seat} mood={mood} gaze={gaze} dead={dead} />
+        <Bust p={p} seat={seat} mood={mood} gaze={gaze} dead={dead} wolf={wolf} />
         <Raw m={limb(-1, A[l], robe, holds?.[0]) + limb(1, A[r], robe, holds?.[1])} />
         {head && <Raw m={head} />}
       </g>
@@ -415,7 +419,22 @@ export const spotTilt = (x: number, y: number, s: number, tilt: number, [px, py]
 
 export const burst = (x: number, y: number, r: number, col: string = HOE) => rays(x, y, r, 10, col, r, r * 1.8, 4) + circle(x, y, r * 0.8, IVORY, 2.4);
 
-export const EARS = part('M-28-34L-36-64L-12-44ZM28-34L36-64L12-44Z', FUR, 3);
+/** A wolf's mane with the ears rising out of it, one silhouette. Drawn behind the head: it grows from the hair. */
+export const EARS =
+  part('M-30-26L-58-62L-34-40L-24-38L-30-26L-48-30L-42-16L-56-12L-44-2L-58 8L-43 14L-52 28L-32 24L-28 38L-16 24H16L28 38L32 24L52 28L43 14L58 8L44-2L56-12L42-16L48-30L30-26L24-38L34-40L58-62L30-26Z', FUR, 2.6) +
+  fill('M-52-55L-35-38L-31-31ZM52-55L35-38L31-31Z', PINK);
+export const CLAWS = line('M-18-18q14 16 20 36M-4-22q14 16 20 38M10-22q12 14 16 32', 5, '#c4331d');
+/** The robe colour a puppet wears, for cloth drawn outside `Figure` (a quilt). */
+export const robeColor = (p: StoryPerson, seat: number) => mixHex(mute(lacquer(puppetCosmetics(seat, p).cloakColor)), '#7a5a30', 0.18);
+/** A wolf sitting with its head thrown back, howling. Base at (0, 0), 210 tall. */
+export const HOWL =
+  shape('M-44-6C-92 2-122-28-108-72C-98-48-80-38-54-40Z', FUR) +
+  shape('M-62-30C-68-76-36-100-10-108C2-128 6-140 14-152L6-190L34-164C40-170 46-174 50-180L80-214L92-202L70-172L93-187L98-179L70-155C60-136 58-124 56-110C62-86 54-70 48-56L52-8L70 0H28L26-52C18-40 8-36-2-34C12-22 12-8 8 0H-40C-54-6-62-16-62-30Z', FUR) +
+  part('M70-172L93-187L98-179L70-155Q64-164 70-172Z', '#8d1c14', 2) +
+  part('M78-177l6 0-3 6ZM82-163l-1-7 7 3Z', IVORY, 1.2) +
+  part('M80-214q10-6 14 2t-2 10Z', INK, 2) +
+  line('M42-164q9-9 18-8', 4, '#e2331d') +
+  line('M-10-108q4 22-8 40M8-132q14 20 6 46M24-146q18 18 14 40M-40-84q2 22-8 36', 2.4, '#8d7f98');
 export const BEARD = shape('M-24 12Q-30 44 -8 58Q0 66 8 58Q30 44 24 12Q12 26 0 18Q-12 26-24 12Z', '#f4efe2') + line('M-10 34q-2 10 2 18M8 34q2 10-2 18M0 30v22', 1.6);
 
 

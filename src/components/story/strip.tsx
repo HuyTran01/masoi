@@ -3,11 +3,10 @@ import React from 'react';
 import { emblemMarkup } from '../art/emblems.ts';
 import { band, circle, fill, HOE, INK, IVORY, lens, line, part, PAPER, rays, shape, SON } from '../art/kit.ts';
 import type { StoryScene } from '../../game/matchStory';
-import { BODY_FONT, Bust, EARS, gourdArt, heart, lotus, NameTag, Raw, shieldArt, skull, thread, WOLF, WOOD, type Mood, type StoryPerson } from './puppet';
+import { BODY_FONT, Bust, CLAWS, gourdArt, heart, lotus, NameTag, Raw, shieldArt, skull, thread, WOLF, WOOD, type Mood, type StoryPerson } from './puppet';
 
 export const STRIP_H = 100;
 
-const claws = line('M-18-18q14 16 20 36M-4-22q14 16 20 38M10-22q12 14 16 32', 5, '#c4331d');
 const cross = band('M-20-18h40', WOOD, 5) + band('M0-26v16', WOOD, 4) + line('M-16-16v34l-4 6m4-6v8M0-10v24l-4 6m4-6v8M16-16v34l-4 6m4-6v8', 1.8);
 const gun = shape('M-24 2L-30 18Q-16 18-8 8L2 6V-2L-12-3Q-20-2-24 2Z', '#6a3f18') + part('M0-3H24V4H0Z', '#4a4450', 2) + rays(28, 0, 4, 8, SON, 4, 9, 2.6);
 const balance = band('M0-18V20', WOOD, 4) + band('M-24-12H24', WOOD, 4) + [-24, 24].map((x) => line(`M${x}-12l-9 18M${x}-12l9 18`, 1.6) + shape(`M${x - 11} 6h22q-2 9-11 9t-11-9Z`, HOE)).join('');
@@ -20,8 +19,8 @@ export const sight = (wolf: boolean, r: number) =>
 
 function symbolOf(art: StoryScene): string {
   switch (art.scene) {
-    case 'kill': return claws;
-    case 'turn': return claws + part('M-10-26l4-14 8 12 8-12 4 14Z', SON, 2);
+    case 'kill': return CLAWS;
+    case 'turn': return CLAWS + part('M-10-26l4-14 8 12 8-12 4 14Z', SON, 2);
     case 'elder': return band('M-12-26L10 26', WOOD, 7) + heart(14, -14, 0.6);
     case 'guard': return `<g transform="scale(.52)">${shieldArt}</g>`;
     case 'heal': return `<g transform="translate(0 -4) scale(.34)">${gourdArt('#d8301f', '#ffb59a')}</g>` + fill([[18, -8, -30], [20, 8, 10], [-18, -6, 210]].map(([x, y, a]) => lens(x, y, 12, a, 5)).join(''), '#4f9a72');
@@ -44,8 +43,8 @@ function cast(art: StoryScene): { left?: number; wolves?: boolean; right?: numbe
   switch (scene) {
     case 'kill': return { wolves: true, right: to, rightDead: true, arrow: true };
     case 'turn': case 'elder': return { wolves: true, right: to, rightMood: 'scared', arrow: true };
-    case 'guard': return { left: by, right: to, leftMood: 'angry', rightMood: 'scared', arrow: false };
-    case 'heal': return { left: by, right: to, arrow: true };
+    case 'guard': return { left: by === to ? undefined : by, right: to, leftMood: 'angry', rightMood: 'scared', arrow: false };
+    case 'heal': return { left: by === to ? undefined : by, right: to, rightMood: 'scared', arrow: by !== to };
     case 'poison': return { left: by, leftMood: 'angry', right: to, rightDead: true, arrow: true };
     case 'shot': return { left: by, leftDead: true, right: to, rightDead: true, arrow: true };
     case 'grief': return { left: by, leftDead: true, right: to, rightDead: true, arrow: false };
@@ -65,8 +64,7 @@ function Box({ art, people, x, w }: { art: StoryScene; people: StoryPerson[]; x:
     seat === undefined || seat < 0 || !people[seat] ? null : (
       <>
         <g transform={`translate(${cx} 344) scale(.6)`}>
-          <Bust p={people[seat]} seat={seat} mood={mood} dead={dead} />
-          {ears && <Raw m={EARS} />}
+          <Bust p={people[seat]} seat={seat} mood={mood} dead={dead} wolf={ears} />
         </g>
         <NameTag x={cx} y={370} name={people[seat].name} fit={w > 200 ? 100 : 68} max={w > 200 ? 16 : 10} />
       </>
@@ -78,6 +76,7 @@ function Box({ art, people, x, w }: { art: StoryScene; people: StoryPerson[]; x:
       {c.wolves && <Raw m={`<g transform="translate(${mid - off - 2} 346) scale(.36)">${WOLF}</g>`} />}
       <Raw m={`<g transform="translate(${mid - 2} 342)">${symbolOf(art)}</g>` + (c.arrow ? line(`M${mid - 12} 377h18l-6-5m6 5l-6 5`, 3) : '')} />
       {bust(c.right, mid + off - 2, c.rightMood, c.rightDead, art.scene === 'turn')}
+      {art.scene === 'heal' && <Raw m={`<g transform="translate(${mid + off + 8} 352) scale(.6)">${CLAWS}</g>`} />}
       {art.when && (
         <g>
           <rect x={mid - 32} y={302} width={60} height={17} fill={SON} stroke={INK} strokeWidth={2} />

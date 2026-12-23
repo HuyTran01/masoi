@@ -553,6 +553,12 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
     if (side === 'tanner') return p.roleId === 'tanner' && last?.t === 'lynch' && last.to === i;
     return false;
   });
+  // A draw has no winners: its print lays down the last one to die who was not a wolf.
+  const lastHuman = story.ch
+    .flatMap((c) => c.ev)
+    .flatMap((e) => (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : []))
+    .filter((i) => ROLES[players[i].roleId].faction !== 'werewolf')
+    .at(-1);
   const lastVotes = chapters.filter((c) => c.k === 'day').at(-1);
   const ending: StoryPage = {
     key: 'ending',
@@ -566,7 +572,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
     verse: verses.end,
     // The Tanner's curtain shows the very people who did his bidding.
     art: { scene: `end_${side}` as SceneKind, roles, voters: side === 'tanner' ? (lastVotes?.votes ?? []).filter(([, t]) => t === winners[0]).map(([v]) => v) : undefined },
-    seats: winners,
+    seats: side === 'draw' ? (lastHuman === undefined ? [] : [lastHuman]) : winners,
   };
 
   // Opening + cast + ending leave nine pages for the nights and days.

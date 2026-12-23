@@ -137,12 +137,14 @@ export function Hanging({ art, people }: { art: StoryScene; people: StoryPerson[
   const crowd = (art.voters?.length ?? 0) > 6;
 
   if (art.climax) {
+    // Two rows of voters reach higher, so the puppet is hoisted a little further.
+    const [y, s] = (art.voters?.length ?? 0) > 8 ? [188, 0.92] : [200, 1];
     return (
       <>
-        <Raw m={backdrop('gold', { sun: false, clouds: false }) + wall(46, 308) + wolfShadow(152, 168, 1.34)} />
-        <Puppet {...shared} x={214} y={214} s={1.08} tilt={7} cross={[214, 24]} />
+        <Raw m={backdrop('gold', { sun: false, clouds: false }) + wall(46, 308) + wolfShadow(152, 160, 1.34)} />
+        <Puppet {...shared} x={214} y={y} s={s} tilt={7} cross={[214, 22]} />
         <Voters {...shared} facing="bottom" />
-        {tag(332, 150)}
+        {tag(214, y + 18)}
       </>
     );
   }
@@ -160,7 +162,7 @@ export function Hanging({ art, people }: { art: StoryScene; people: StoryPerson[
           {flowers}
           <Puppet {...shared} x={200} y={212} s={1} tilt={-5} cross={[200, 26]} />
           <Voters {...shared} facing="bottom" />
-          {tag(322, 140)}
+          {tag(344, 140)}
         </>
       );
     case 2: // a low sun and a long shadow

@@ -4,7 +4,7 @@ import React from 'react';
 import { band, circle, fill, HOE, lens, line, shape, SON } from '../art/kit.ts';
 import { puppetCosmetics } from '../village3d/puppet/puppetSpec';
 import type { StoryScene } from '../../game/matchStory';
-import { backdrop, banyan, drum, EARS, Figure, handAt, A, moonDisc, NameTag, Raw, roof, slip, spot, TITLE_FONT, Wolf, type StoryPerson } from './puppet';
+import { backdrop, bamboo, banyan, drum, Figure, handAt, HOWL, A, NameTag, Raw, roof, slip, spot, TITLE_FONT, type StoryPerson } from './puppet';
 import { HAT_TOP } from './lynch';
 import { INK } from '../art/kit.ts';
 
@@ -21,23 +21,25 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
 
   const [x0, x1] = back.length ? [96, 304] : [20, 380];
   const slot = (x1 - x0) / Math.max(1, front.length);
-  // The wolves leave the sky to the leaping beast.
-  const s = Math.max(0.46, Math.min(wolves ? 0.74 : 1.06, slot / 96));
+  // The wolves leave the upper half to the howling beast.
+  const s = Math.max(0.46, Math.min(wolves ? 0.66 : 1.06, slot / 96));
   const x = (i: number) => x0 + slot * (i + 0.5);
-  const feet = 240;
+  const feet = wolves ? 252 : 240;
   const tight = front.length > 1 && slot < 116;
   const side = [[46, 150], [354, 150], [46, 240], [354, 240]];
+  // A small pack stands at the two sides of the roof, so the door and the beast stay clear.
+  const at = (i: number) => (wolves && front.length === 2 ? [72, 328][i] : x(i));
 
   return (
     <>
       <Raw
         m={
           wolves
-            ? backdrop('night', { moon: false }) + moonDisc(200, 96, 36, true) + roof(20, 190, 96) + roof(284, 190, 96)
+            ? backdrop('night', { moon: false }) + circle(274, 100, 92, '#c4331d', 3) + circle(268, 94, 70, '#e2552c') + roof(128, 184, 184) + bamboo(374, 252, 120) + bamboo(26, 252, 130)
             : backdrop('gold', { sun: false, clouds: false }) + banyan(30, 254, 0.8) + banyan(370, 254, 0.8) + (back.length ? '' : drum(40, 214, 0.55) + drum(360, 214, 0.55)) + petals(PETALS, SON)
         }
       />
-      {wolves && <Wolf x={200} y={94} s={0.38} rot={-20} />}
+      {wolves && <Raw m={`<g transform="translate(232 200) scale(.84)">${HOWL}</g>`} />}
       <g opacity={0.5}>
         {back.map((seat, i) => (
           <Figure key={seat} p={people[seat]} seat={seat} x={side[i][0]} y={side[i][1]} s={0.44} pose="up" dead mood="kind" tag={false} />
@@ -48,19 +50,19 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
           key={seat}
           p={people[seat]}
           seat={seat}
-          x={x(i)}
+          x={at(i)}
           y={feet}
           s={s}
           tilt={i % 2 ? 4 : -4}
           pose={wolves ? (i % 2 ? 'up' : 'down') : 'cheer'}
           mood={wolves ? 'smug' : 'kind'}
-          head={wolves ? EARS : undefined}
+          wolf={wolves}
           tag={false}
         />
       ))}
       {/* Every name after every figure, so no puppet covers a neighbour's name. */}
       {front.map((seat, i) => (
-        <NameTag key={seat} x={x(i)} y={tight && i % 2 ? 268 : 244} name={people[seat].name} fit={Math.max(48, Math.min(112, (tight ? 2 : 1) * slot - 18))} />
+        <NameTag key={seat} x={at(i)} y={feet + 4 + (tight && i % 2 ? 22 : 0)} name={people[seat].name} fit={Math.max(48, Math.min(112, (tight ? 2 : 1) * slot - 18))} />
       ))}
       {back.map((seat, i) => (
         <g key={seat} opacity={0.9}>
