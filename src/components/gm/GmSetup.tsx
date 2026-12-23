@@ -52,7 +52,8 @@ export function GmSetup(props: GmSetupProps) {
     <Stage
       testId="gm-setup-panel"
       keepBelow
-      sides={14}
+      // A long table needs wider side seats, or "10 · No role" wraps and the table outgrows the screen.
+      sides={seats.length > 16 ? 17 : 14}
       plain
       players={seats.map((s) => ({ id: s.id, name: s.name, avatar: s.avatar, roleId: 'villager' as RoleId, isAlive: true }))}
       lang={lang}
