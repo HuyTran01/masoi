@@ -24,7 +24,7 @@ export interface UITranslationSchema {
   propButtons: Record<PropType, string>;
 
   youSuffix: string;
-  votesUnit: string;
+  votesUnit: (n: number) => string;
   rolesInPlay: string;
   rolesFactionVillage: string;
   rolesFactionWolf: string;
@@ -191,7 +191,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
       water: '🪣 Tạt Nước',
     },
     youSuffix: '(Bạn)',
-    votesUnit: 'PHIẾU',
+    votesUnit: () => 'PHIẾU',
     rolesInPlay: 'Nhật ký và vai trong ván',
     rolesFactionVillage: 'Phe Dân',
     rolesFactionWolf: 'Phe Sói',
@@ -347,7 +347,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
       water: '🪣 Water',
     },
     youSuffix: '(You)',
-    votesUnit: 'VOTE(S)',
+    votesUnit: (n) => (n === 1 ? 'vote' : 'votes'),
     rolesInPlay: 'Match log and roles',
     rolesFactionVillage: 'Village',
     rolesFactionWolf: 'Wolves',

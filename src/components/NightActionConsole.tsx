@@ -12,6 +12,7 @@ import { PlayerPortrait } from './PlayerPortrait';
 import { FactionSeal } from './art/FactionSeal';
 import { Button, IconButton } from './ui/Button';
 import { useHud } from './hud/HudFrame';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
 import { dialLabel } from './hud/phaseName';
 import { actionTargets, nbsp } from './hud/seatLogic';
@@ -64,29 +65,27 @@ function ghostReadout(
   lang: Language
 ): string | null {
   if (!view) return null;
-  const nameOf = (id: string | null | undefined) => players.find((p) => p.id === id)?.name ?? null;
+  const nameOf = (id: string | null | undefined) => {
+    const p = players.find((x) => x.id === id);
+    return p ? nbsp(p.name) : null; // a name never breaks across lines
+  };
   const join = (ids: (string | null | undefined)[], sep = ', ') => ids.map(nameOf).filter(Boolean).join(sep);
   const a = view.liveActions || {};
   const arrow = (id: string | null | undefined) => (nameOf(id) ? `→ ${nameOf(id)}` : null);
   if (stepKey === 'doppelganger') return arrow(a.doppelgangerTargetId);
   if (stepKey === 'bodyguard') return arrow(a.guardTargetId);
   if (stepKey === 'hunter') return arrow(a.hunterTargetId);
-  if (stepKey === 'cupid') return nameOf(a.cupidLovers?.[0]) && nameOf(a.cupidLovers?.[1]) ? join(a.cupidLovers!, ' + ') : null;
+  if (stepKey === 'cupid') return nameOf(a.cupidLovers?.[0]) && nameOf(a.cupidLovers?.[1]) ? `→ ${join(a.cupidLovers!, ' + ')}` : null;
   if (stepKey === 'werewolf') {
     if (nameOf(a.wolfTargetId)) return `→ ${join([a.wolfTargetId, a.secondWolfTargetId])}`;
-    const picks = Object.entries(view.wolfPackPicks || {})
-      .map(([wolfId, pick]) => {
-        const targets = join([pick.targetId, pick.secondTargetId]);
-        return nameOf(wolfId) && targets ? `${nameOf(wolfId)} → ${targets}` : null;
-      })
-      .filter(Boolean);
-    return picks.length ? picks.join(' · ') : null;
+    const picks = [...new Set(Object.values(view.wolfPackPicks || {}).flatMap((pick) => [pick.targetId, pick.secondTargetId]))];
+    return join(picks) ? `→ ${join(picks)}` : null;
   }
   const h = HUD[lang];
   if (stepKey === 'witch') {
     const parts = [
-      nameOf(a.witchHealTargetId) && h.heal(nameOf(a.witchHealTargetId)!),
-      nameOf(a.witchPoisonTargetId) && h.poison(nameOf(a.witchPoisonTargetId)!),
+      nameOf(a.witchHealTargetId) && `${h.witchHeals} → ${nameOf(a.witchHealTargetId)}`,
+      nameOf(a.witchPoisonTargetId) && `${h.witchPoisons} → ${nameOf(a.witchPoisonTargetId)}`,
     ].filter(Boolean);
     if (parts.length) return parts.join(' · ');
     const dying = join(view.dyingWolfVictimIds || []);
@@ -98,7 +97,7 @@ function ghostReadout(
   const target = players.find((p) => p.id === targetId);
   if (!target) return null;
   const wolf = seen ? seen.isWerewolf : target.roleId === 'werewolf' || target.roleId === 'wolf_pup';
-  return `${target.name}: ${ROLES[wolf ? 'werewolf' : 'villager'].name[lang]}`;
+  return `→ ${target.name}: ${ROLES[wolf ? 'werewolf' : 'villager'].name[lang]}`;
 }
 
 interface Action {
@@ -165,21 +164,24 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
     );
     return (
       <>
-        <HudBoard phaseName={phaseName} data-testid="ghost-night-spectator-card">
-          {actors.length > 0 ? (
-            <>
-              {h.acting(shortRole(currentNightStep, lang))}
-              <span data-testid="ghost-waking-actors-list" className="text-fg-muted"> ({actors.map((p) => nbsp(p.name)).join(', ')})</span>
-            </>
-          ) : (
-            <span data-testid="ghost-no-living-actor" data-ghost-reason={hasLivingHolder ? 'power_spent' : 'all_dead'}>
-              {shortRole(currentNightStep, lang)}: {hasLivingHolder ? t.ghostActorPowerSpent : t.ghostActorAllDead}
-            </span>
-          )}
-          {readout && (
-            <span data-testid="ghost-live-action-readout" className="text-accent"> {readout}</span>
-          )}
-        </HudBoard>
+        {/* While a skill scene plays, its strip says the same thing: one box, not two. */}
+        {!scenePlaying && (
+          <HudBoard phaseName={phaseName} data-testid="ghost-night-spectator-card">
+            <RoleEmblem roleId={currentNightStep.roleId} size={20} className="inline-block align-text-bottom mr-1" />
+            {actors.length === 0 ? (
+              <span data-testid="ghost-no-living-actor" data-ghost-reason={hasLivingHolder ? 'power_spent' : 'all_dead'}>
+                {shortRole(currentNightStep, lang)}: {hasLivingHolder ? t.ghostActorPowerSpent : t.ghostActorAllDead}
+              </span>
+            ) : readout ? (
+              shortRole(currentNightStep, lang)
+            ) : (
+              h.acting(shortRole(currentNightStep, lang))
+            )}
+            {readout && (
+              <span data-testid="ghost-live-action-readout" className="text-accent"> {readout}</span>
+            )}
+          </HudBoard>
+        )}
         <HudTip key="ghost" id="ghost" lang={lang} />
         <div className={actionArea}>
           {canAdvanceBotStep ? (

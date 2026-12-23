@@ -167,7 +167,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
             </span>
           </div>
 
-          <ul className="space-y-1">
+          <ul className="@container space-y-1">
             {players.map((p, idx) => {
               const entry = notebook.playerNotes[p.id] || { guessedRole: 'unknown' as const, trust: 'unknown' as const, memo: '' };
               const isMe = p.id === meId;
@@ -175,9 +175,10 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
               const guess = entry.guessedRole === 'unknown' ? null : entry.guessedRole;
               return (
                 <li key={p.id} data-testid={`notebook-row-${p.id}`} className="border-b border-edge pb-1">
-                  <div className="flex items-center gap-1 min-h-14">
+                  <div className="flex flex-wrap items-center justify-end gap-1 min-h-14">
                     <PlayerPortrait seat={idx} avatar={p} alive={p.isAlive} size={40} className="shrink-0 rounded-cut border-2 border-ink" />
-                    <div className="flex-1 min-w-0 pl-1" title={p.name}>
+                    {/* the name takes the whole line when buttons would leave it a letter or two */}
+                    <div className={`flex-1 min-w-0 pl-1 ${isMe ? '' : phase === 'day_voting' && isAlive ? '@max-[22rem]:basis-[calc(100%-3rem)]' : '@max-[19rem]:basis-[calc(100%-3rem)]'}`} title={p.name}>
                       <p className={`text-[0.875rem] font-bold leading-tight line-clamp-2 break-words ${p.isAlive ? '' : 'line-through text-fg-muted'}`}>
                         {isMe ? tagMe(p.name, p.name, lang) : p.name}
                       </p>
