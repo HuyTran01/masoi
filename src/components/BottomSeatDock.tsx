@@ -163,6 +163,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   }, [speaker, chips.cols, seatStripRef]);
   useScrollFade(seatStripRef);
 
+  // A phone that is voting, picking at night or haunting: every card says who it is (the plates are numbers there).
+  const nameBand = kind !== 'L' && (voting || myNightPick || !me.isAlive);
   const seatView = (p: Player, idx: number) => {
     const isMe = p.id === me.id;
     const isCupidPick = night && me.roleId === 'cupid' && round === 1;
@@ -246,10 +248,13 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         : [];
 
     let strip: React.ReactNode = null;
+    let stripAt: 'left' | 'right' | 'full' = 'full';
     // On a named tile "Bạn" already says why you cannot pick yourself.
-    if (reason && reason !== h.rPack && !(voting && !throwing) && !(reason === h.rSelf && chips.named)) {
+    // where the card names the seat, "you" and a struck-through name already say why it cannot be picked
+    if (reason && reason !== h.rPack && !(voting && !throwing) && !(reason === h.rSelf && chips.named) && !(nameBand && (reason === h.rSelf || reason === h.rDead))) {
       strip = <span data-testid={reason === h.rLastNight ? `guard-repeat-badge-${p.id}` : undefined}>{reason}</span>;
     } else if (packPicks.length) {
+      stripAt = 'right';
       // Packmates' seals on their target, only in a wolf's DOM.
       strip = (
         <span className="flex justify-center gap-0.5">
@@ -259,7 +264,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </span>
       );
     } else if (!me.isAlive && phase !== 'day_voting') {
-      strip = <RoleEmblem roleId={p.roleId} className="mx-auto w-5 h-5" />;
+      strip = <RoleEmblem roleId={p.roleId} className="mx-auto w-4 h-4" />;
+      stripAt = 'left';
     }
 
     // My seal: the cross of a vote, or what my night action does. Only my own screen ever draws it.
@@ -289,6 +295,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       selectable: (picking || voting) && !disabled,
       badge: badgeKind ? <Badge kind={badgeKind} size={compact ? 18 : 24} title={badgeTitle[badgeKind]} /> : null,
       strip,
+      stripAt,
       count,
       voters,
       leading,
@@ -302,7 +309,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const chipVote = voting && !print;
-    const countSize = chipVote ? Math.min(22, Math.floor((spec.w - 4) / 2)) :
+    const countSize = chipVote ? Math.max(16, Math.min(20, Math.floor(spec.w * 0.34))) :
       baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
     // my own big seal takes the left of the seal row on the print I chose
     const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
@@ -338,7 +345,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         badge={v.badge}
         strip={v.strip}
         seal={v.seal}
-        marks={chipVote ? Boolean(v.seal) || v.count > 0 : undefined}
+        nameBand={!print && nameBand}
+        stripAt={v.stripAt}
+        cornerTaken={chipVote && v.count > 0}
         locked={v.locked}
         faded={v.locked && !v.seal}
         dropDelay={Math.min(idx * 30, 280)}
@@ -389,7 +398,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             data-testid={`vote-count-${p.id}`}
             // ends at the chin line: off the name, the vote seals and the neighbour's number
             className="pointer-events-none absolute right-0.5 z-10 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
-            style={{ top: spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
+            // phone: the bottom-right corner of the portrait; desktop print: the strip under it
+            style={{ top: chipVote ? spec.face - countSize - 1 : spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
           >
             {v.count}
           </span>

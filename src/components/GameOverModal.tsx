@@ -129,11 +129,11 @@ export function GameOverModal({
             </div>
             <div className="min-w-0 flex-1 space-y-0.5 [@media(max-height:500px)]:space-y-0">
               {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
-              <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
+              <h3 className={`flex flex-wrap items-baseline gap-x-2 font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
                 <span className="whitespace-nowrap">{tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
-                <span data-testid="gameover-nights" className="ml-2 whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
+                <span data-testid="gameover-nights" className="whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
                 {gameResult.eloDelta !== null && (
-                  <span className={`ml-2 whitespace-nowrap font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
+                  <span className={`whitespace-nowrap font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
                     {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
                   </span>
                 )}
@@ -181,7 +181,7 @@ export function GameOverModal({
                   : // true = reveal the new role card like a fresh start
                     handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)
               }
-              className="w-full [@media(max-height:500px)]:!min-h-11 [@media(max-height:500px)]:flex-1 [@media(min-width:640px)_and_(min-height:501px)]:flex-1 whitespace-nowrap"
+              className="w-full [@media(max-height:500px)]:!min-h-11 [@media(max-height:500px)]:flex-auto [@media(min-width:640px)_and_(min-height:501px)]:flex-1 whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current" aria-hidden />
               {t.playAgainBtn}

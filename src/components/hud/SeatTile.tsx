@@ -93,8 +93,12 @@ export interface SeatTileProps {
   faded?: boolean;
   /** Voting prints hang one after another. */
   dropDelay?: number;
-  /** Phone vote card: whether marks (my cross, the count) sit under the face. Undefined everywhere else. */
-  marks?: boolean;
+  /** Phone vote, night pick and ghost: the name always sits under the face; every mark stays on the portrait. */
+  nameBand?: boolean;
+  /** With `nameBand`, where `strip` sits on the foot of the portrait. */
+  stripAt?: 'left' | 'right' | 'full';
+  /** With `nameBand`, the bottom-right corner is taken (vote count): other marks give way. */
+  cornerTaken?: boolean;
   /** Online: a computer sits here. */
   bot?: boolean;
   /** Voting prints: the voter seals. */
@@ -109,11 +113,13 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
-  disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, marks, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, nameBand, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
-  // the band under the face of a phone vote card holds the marks, or the name when there are none
-  const band = marks === undefined ? 0 : named ? 22 : 28;
+  // A name never breaks inside a word: a long one gets smaller instead. ponytail: 0.62em per letter is an estimate;
+  // measure the text if a name is ever cut.
+  const longest = Math.max(1, ...name.split(/\s+/).map((w) => w.length));
+  const nameSize = Math.max(8, Math.min(width >= 100 ? 15 : 12, (width - 6) / (longest * 0.62)));
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
   const lift = !selected ? '' : tight ? 'z-[1]' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
@@ -121,18 +127,18 @@ export function SeatTile({
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   // Big seal on the lower left of the portrait, wholly inside this seat's tile (it must be clear whose it is),
   // never over the face, the seat number or the name.
-  const sealSize = band ? Math.min(22, Math.floor((width - 4) / 2)) : Math.max(30, Math.round(width * 0.42));
+  const sealSize = nameBand ? Math.max(16, Math.min(20, Math.floor(width * 0.34))) : Math.max(30, Math.round(width * 0.42));
   const portrait = face - 4;
   const edge = (width - portrait) / 2;
   // Vote prints (the count hangs beside the face) and narrow tiles have no room beside it: the seal goes
   // under the chin, in space kept free while picking.
-  const under = print || width < 56 || band > 0;
+  const under = print || width < 56 || Boolean(nameBand);
   // prints: a strip under the face for my cross and the count, so neither covers it
   const strip2 = print && (selectable || seal) ? sealSize + 2 : 0;
-  const sealTop = band || print ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
+  const sealTop = nameBand ? face - sealSize - 1 : print ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
   // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
   // so the name is never covered and nothing jumps when it lands.
-  const room = !band && !print && (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
+  const room = !nameBand && !print && (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
   // Beside the face: the portrait steps right, and gets a little smaller where that is not enough.
   let portraitStyle: CSSProperties | undefined;
   if (seal && !under) {
@@ -193,39 +199,36 @@ export function SeatTile({
           {/* On the foot of a face that keeps its colour: not taken for a dead seat, and still who it was. Bound
               to the picture, so it never hangs out of its card or over the name. Narrow cards: the right corner,
               clear of the eyes; wide ones have the friend button there, so under the chin. */}
-          {bot && player.isAlive && (
+          {bot && player.isAlive && !cornerTaken && !(nameBand && strip && stripAt === 'right') && (
             <span data-testid={`seat-bot-${player.id}`} aria-hidden className="pointer-events-none absolute bottom-0 z-[1] grid h-5 w-5 place-items-center rounded-cut border border-ivory bg-ink text-ivory" style={{ right: -Math.max(0, edge - 2) }}>
               <Bot width={14} height={14} strokeWidth={2.5} />
             </span>
           )}
           {away && player.isAlive && (
-            <span data-testid={`seat-away-${player.id}`} aria-hidden className={`pointer-events-none absolute bottom-0 z-[1] grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${width < 66 ? 'h-5 w-5' : 'h-6 w-6'}`} style={width < 66 ? { right: -Math.max(0, edge - 2) } : { left: (portrait - 24) / 2 }}>
+            <span data-testid={`seat-away-${player.id}`} aria-hidden className={`pointer-events-none absolute bottom-0 z-[1] grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${width < 66 ? 'h-5 w-5' : 'h-6 w-6'}`} style={width < 66 ? (cornerTaken ? { left: -Math.max(0, edge - 2) } : { right: -Math.max(0, edge - 2) }) : { left: (portrait - 24) / 2 }}>
               <WifiOff width={width < 66 ? 13 : 15} height={width < 66 ? 13 : 15} strokeWidth={3} />
             </span>
           )}
         </span>
         {strip2 > 0 && <span aria-hidden className="block w-full shrink-0" style={{ height: strip2 }} />}
         {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={print ? undefined : { ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
-        {(strip || (room > 0 && !print)) && (
+        {nameBand && strip && (
+          // a reason or the pack's picks sit on the foot of the portrait, the name keeps its place
+          <span className={`pointer-events-none absolute z-[1] rounded-cut text-center text-[12px] font-semibold leading-[12px] ${stripAt === 'full' ? 'inset-x-0 bg-ink/85 text-ivory' : `${stripAt === 'left' ? 'left-0' : 'right-0'} bg-surface/90 px-px`}`} style={{ bottom: 25 }}>
+            {strip}
+          </span>
+        )}
+        {!nameBand && (strip || (room > 0 && !print)) && (
           <span className={`block w-full ${strip ? 'pb-[3px]' : ''}`} style={print ? undefined : { minHeight: room, paddingTop: strip && under ? room : undefined }}>
             {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2" style={clearOfSeal}>{strip}</span>}
           </span>
         )}
-        {band > 0 && (
-          <span className="block w-full shrink-0 overflow-hidden" style={{ height: band }}>
-            {!named && !marks && (
-              <span data-seat-name className={`block w-full break-words line-clamp-2 text-center text-[12px] font-semibold leading-[14px] tracking-tight ${!player.isAlive ? 'line-through' : ''}`}>
-                {name}
-              </span>
-            )}
-          </span>
-        )}
-        {named && (
+        {(named || nameBand) && (
           <span
             data-seat-name
-            className={`block w-full break-words line-clamp-2 text-center font-semibold ${width >= 100 ? 'px-0.5 text-[15px] leading-[18px]' : width >= 80 ? 'px-0.5 text-[12px] leading-[14px]' : `${width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} text-[12px] leading-[14px]`} ${
-              !player.isAlive ? 'line-through' : ''
-            }`}
+            className={`block w-full overflow-hidden text-center font-semibold line-clamp-2 ${width >= 80 ? 'px-0.5' : width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
+            // under a phone card the name has a fixed two lines, so marks never move it
+            style={{ fontSize: nameSize, lineHeight: `${nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: nameBand ? 24 : undefined }}
           >
             {name}
           </span>
