@@ -511,8 +511,12 @@ const gm = () => scenario('gm', async (cs) => {
     idle = 0;
     if (ids.has('gm-cover')) await tap(host, 'gm-cover');
     else if (night) {
-      if (await seatBtns.count() && !(await host.page.locator('ul button[aria-pressed="true"]').count())) await pickOne();
-      if (await tid(host, night).isDisabled()) await pickOne(); // Cupid needs both lovers
+      // Cupid links two: one tap still lets the host move on, and only the last step then refuses to resolve.
+      const cupid = await host.page.locator('nav button[aria-current="step"][aria-label*="Cupid"]').count();
+      if (await seatBtns.count()) {
+        for (let i = await host.page.locator('ul button[aria-pressed="true"]').count(); i < (cupid ? 2 : 1); i++) await pickOne();
+      }
+      if (await tid(host, night).isDisabled()) await pickOne();
       else await tap(host, night);
     } else if (usable('gm-to-talk-btn')) await tap(host, 'gm-to-talk-btn');
     else if (usable('gm-to-vote-btn')) await tap(host, 'gm-to-vote-btn');
@@ -617,6 +621,14 @@ async function selftest() {
     assert((await page.evaluate(scanDomInPage, domLeakArgs('me', truth))).length > 0, 'planted title leak not caught');
     await page.setContent('<div data-player-id="b"><span aria-label="Seer">x</span></div>');
     assert((await page.evaluate(scanDomInPage, domLeakArgs('me', truth))).length > 0, 'planted aria-label leak not caught');
+    // The public "Calling the Seer" line under a row of seats names no one.
+    await page.setContent('<div><div><button data-testid="dock-player-b">Bình</button><button data-testid="dock-player-me">Me</button></div><p>Đang gọi Tiên Tri</p></div>');
+    assert.deepStrictEqual(await page.evaluate(scanDomInPage, domLeakArgs('me', truth)), []);
+    // Asleep the names are 3D plates beside the same public line; a plate that carries a role still counts.
+    await page.setContent('<div><div data-player-id="b"><span>Bình</span></div><div data-player-id="me"><span>Me</span></div><p>Đang gọi Tiên Tri</p></div>');
+    assert.deepStrictEqual(await page.evaluate(scanDomInPage, domLeakArgs('me', truth)), []);
+    await page.setContent('<div><div data-player-id="b"><span>Bình</span><span>Tiên Tri</span></div><div data-player-id="me"><span>Me</span></div></div>');
+    assert((await page.evaluate(scanDomInPage, domLeakArgs('me', truth))).length > 0, 'planted nameplate role not caught');
   });
 }
 
