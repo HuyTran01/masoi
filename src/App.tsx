@@ -9,7 +9,7 @@ import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
-import { setTutorialTips } from './components/hud/HudBoard';
+import { setTutorialTips, tutorialTipsOn } from './components/hud/HudBoard';
 import { replaceUrl, useBack } from './hooks/useBack';
 import { lazyPanel } from './components/lazyPanel';
 import { HUD } from './utils/i18nHud';
@@ -225,6 +225,8 @@ interface SavedAIMatchSnapshot {
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
   eventBanner: string;
+  /** A guided match: its tips come back after a reload. */
+  tutorial?: boolean;
   /** The vote is decided and its board is up: a reload shows the board again, never the vote. */
   pendingNight?: { nextPlayers: Player[]; nextRound: number; nextFrenzy: boolean };
   verdict?: GMAnnouncementData;
@@ -5677,6 +5679,7 @@ export default function App() {
         aiBrain: aiBrainRef.current,
         cursedWolfSince: serializeCursedWolfSince(),
         eventBanner,
+        tutorial: tutorialTipsOn(),
         pendingNight: pendingNightTransition ?? undefined,
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
         finished: pendingSoloFinish ?? undefined,
@@ -5778,6 +5781,8 @@ export default function App() {
       savedMatchSnapshot.aiBrain ??
       createAIMatchBrain(savedMatchSnapshot.players, restoredStoryline, currentUser.id);
     restoreCursedWolfSince(savedMatchSnapshot.cursedWolfSince);
+    // ponytail: tips already read can show once more; save the seen set if that grates.
+    setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);

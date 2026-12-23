@@ -124,6 +124,8 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await page.getByTestId('pause-leave-btn').click();
   await page.getByRole('alert').getByRole('button').first().click();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  // The Back guard entry is dropped with a history.back(): a reload in those few ms would be aborted by it.
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
   await page.reload();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
@@ -301,3 +303,17 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
     await expect(page.getByTestId('live-vote-breakdown')).toBeVisible();
   });
 }
+
+test('a tutorial match keeps its guidance after a reload and "resume"', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.addInitScript(() => localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 })));
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('guide-option-tutorial-btn').click();
+  await page.getByTestId('tour-skip-btn').click();
+  await expect(page.getByTestId('hud-tip')).toBeVisible();
+  const text = await page.getByTestId('hud-tip').innerText();
+  await expect.poll(() => saved(page).then(Boolean)).toBe(true);
+  await resume(page);
+  await expect(page.getByTestId('hud-tip')).toHaveText(text, { useInnerText: true });
+});
