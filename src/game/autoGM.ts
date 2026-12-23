@@ -18,7 +18,7 @@ import {
   VoteTallyVoter,
 } from './rules';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from './agrouMechanics';
-import { believedClaim, FOLLOW_CLAIM, type SeerClaim } from './seerTrust';
+import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, type SeerClaim } from './seerTrust';
 import {
   AIMatchBrain,
   computeSmartBotNightAction,
@@ -962,6 +962,15 @@ export function computeSmartBotDayVotes(
       if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || side?.contested || Math.random() < FOLLOW_CLAIM)) {
         return { voterId: bot.id, targetId: knownWolvesAlive[Math.floor(Math.random() * knownWolvesAlive.length)].id };
       }
+
+      // People follow a wagon (the ballots already cast): even one who argued with the claim can be swayed by the table.
+      const heat = new Map<string, number>();
+      for (const v of voteContext?.currentVotes ?? []) heat.set(v.targetId, (heat.get(v.targetId) ?? 0) + (v.voterId === voteContext?.mayorId ? 2 : 1));
+      // ties broken by chance, or the lowest seat would always be the one dragged to the gallows
+      const top = Math.max(0, ...preferredPool.map((p) => heat.get(p.id) ?? 0));
+      const leaders = top > 0 ? preferredPool.filter((p) => heat.get(p.id) === top) : [];
+      const wagon = leaders[Math.floor(Math.random() * leaders.length)];
+      if (wagon && Math.random() < FOLLOW_WAGON) return { voterId: bot.id, targetId: wagon.id };
 
       // 2. Consistent with the player this bot explicitly accused in Day Discussion
       const accusedAlive = preferredPool.filter((p) => mySuspects.has(p.id));

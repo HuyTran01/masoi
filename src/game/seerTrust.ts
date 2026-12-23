@@ -8,6 +8,8 @@ export interface SeerClaim {
 
 /** How often a villager goes along with a lone claim; the others argue. (Between two claims, picking a side is the opinion.) */
 export const FOLLOW_CLAIM = 0.4;
+/** Online: how often a villager with no claim to follow joins the leading vote. */
+export const FOLLOW_WAGON = 0.5;
 const NAMED_DOUBT = 0.8;
 
 /**

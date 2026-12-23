@@ -1485,17 +1485,19 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
   if (!due.length) return false;
   match.botVotePlan = plan.filter((e) => e.at > now);
   const chatSignals = extractChatVoteSignals(ctx.chatMessages, match.players);
-  const scripted = computeSmartBotDayVotes(
-    hideNewWolves(match.players, match.cursedWolfSince, match.round),
-    match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
-    null,
-    chatSignals
-  );
   let changed = false;
   for (const e of due) {
     const bot = match.players.find((p) => p.id === e.botId);
     if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
-    const pick = scripted.find((v) => v.voterId === e.botId);
+    // asked per slot: two bots due on the same tick must see each other's ballot
+    const pick = computeSmartBotDayVotes(
+      hideNewWolves(match.players, match.cursedWolfSince, match.round),
+      match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
+      null,
+      chatSignals,
+      null,
+      { currentVotes: match.dayVotes, mayorId: match.mayorId }
+    ).find((v) => v.voterId === e.botId);
     if (!pick) continue;
     match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, pick.targetId);
     changed = true;

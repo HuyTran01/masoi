@@ -923,3 +923,31 @@ test('Solo bot brain never learns the role of a lynched player (public info only
   };
   assert.equal(mk('werewolf'), mk('villager'));
 });
+
+test('villagers notice the same two voting together over days (not after one), and follow a wagon with ties by chance', () => {
+  const players = makeRoster([
+    ['v1', 'Dan', 'villager'], ['a', 'An', 'villager'], ['b', 'Binh', 'villager'], ['c', 'Chi', 'villager'],
+    ['d', 'Dung', 'villager'], ['e', 'Em', 'villager'], ['f', 'Phu', 'villager'],
+  ]).map((p) => ({ ...p, isBot: true }));
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'none');
+  brain.personas.v1 = 'observer';
+  const day = (round: number) => ({ round, lynchedId: null, votes: [['a', 'c'], ['b', 'c'], ['c', 'd'], ['d', 'e'], ['e', 'f'], ['f', 'a'], ['v1', 'b']].map(([voterId, targetId]) => ({ voterId, targetId })) });
+  const onThePair = () => {
+    let hit = 0;
+    for (let i = 0; i < 600; i++) hit += ['a', 'b'].includes(computeSmartBotVotes(brain, players).find((v) => v.voterId === 'v1')!.targetId) ? 1 : 0;
+    return hit / 600;
+  };
+  brain.voteHistory = [day(1)];
+  const once = onThePair();
+  brain.voteHistory = [day(1), day(2)];
+  const twice = onThePair();
+  assert.ok(once < 0.45 && twice > 0.6, `${once} ${twice}`);
+
+  const seen: Record<string, number> = {};
+  const currentVotes = [{ voterId: 'e', targetId: 'b' }, { voterId: 'f', targetId: 'c' }];
+  for (let i = 0; i < 400; i++) {
+    const t = computeSmartBotDayVotes(players, [], null, null, null, { currentVotes }).find((v) => v.voterId === 'v1')!.targetId;
+    seen[t] = (seen[t] ?? 0) + 1;
+  }
+  assert.ok(seen.b > 60 && seen.c > 60, JSON.stringify(seen));
+});

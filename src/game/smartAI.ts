@@ -235,6 +235,10 @@ const CAMPFIRE_ABSTAIN_TOKEN = '__CAMPFIRE_ABSTAIN__';
 /** A Seer claim puts the same weight on its target whoever makes it: from outside, true and false look alike. */
 const CLAIM_SUSPICION = 30;
 /** Share of matches whose bluffing wolf claims before anybody accused it. */
+const KNOT_STEP = 18;
+const KNOT_CAP = 30;
+/** Solo: how far each ballot already on a player pulls a villager's vote. */
+const WAGON_PULL = 14;
 const EARLY_BLUFF = 0.07; // on top of the mornings where the real Seer simply has nothing to say yet
 
 function isBitingWolf(roleId: RoleId): boolean {
@@ -1094,6 +1098,20 @@ export function computeSmartBotVotes(
   });
   const coordinatedPackTarget = pickWeightedTop(packWagonScores, rng, 8);
 
+  // The same few players voting together day after day looks like a pack. Friends do it too, so it is capped; a vote
+  // shared with the crowd says nothing.
+  const knot: Record<string, number> = {};
+  for (const p of alive) {
+    const together: Record<string, number> = {};
+    for (const day of brain.voteHistory) {
+      const mine = day.votes.find((v) => v.voterId === p.id);
+      const group = mine ? day.votes.filter((v) => v.targetId === mine.targetId) : [];
+      if (group.length > Math.ceil(day.votes.length / 3)) continue;
+      for (const v of group) if (v.voterId !== p.id) together[v.voterId] = (together[v.voterId] ?? 0) + 1;
+    }
+    const days = Math.max(0, ...Object.values(together));
+    knot[p.id] = Math.min(KNOT_CAP, KNOT_STEP * Math.max(0, days - 1));
+  }
   const said = brain.publicClaims.flatMap((c) =>
     c.claimedRole === 'seer' && seerClaimers.includes(c.speakerId) ? [{ by: c.speakerId, wolves: c.checkResult === 'wolf' && c.targetId ? [c.targetId] : [] }] : []
   );
@@ -1289,6 +1307,8 @@ export function computeSmartBotVotes(
         }
       }
 
+      score += persona === 'wildcard' ? knot[p.id] / 3 : knot[p.id];
+
       // Consistency with own Day Discussion statements (BUG-14)
       if (mySuspects.has(p.id)) score += 55;
       if (myAllies.has(p.id)) score -= 45;
@@ -1310,9 +1330,8 @@ export function computeSmartBotVotes(
         }
       }
 
-      if (mayorId && (incomingVoteWeights[p.id] ?? 0) >= 2 && persona !== 'wildcard') {
-        score += 10;
-      }
+      // People follow a wagon (the ballots already cast): even one who argued with a claim can be swayed by the table.
+      if (persona !== 'wildcard') score += (incomingVoteWeights[p.id] ?? 0) * WAGON_PULL;
 
       return { item: p, score };
     });
@@ -1802,7 +1821,6 @@ export function generateScheduledDiscussionBeats(
       const votedForObj = prevVote
         ? players.find((p) => p.id === prevVote.targetId)
         : null;
-      adjustPublicSuspicion(brain, prevVoteTarget.id, 14);
       const votedName = votedForObj
         ? votedForObj.name
         : tr(lang, {
