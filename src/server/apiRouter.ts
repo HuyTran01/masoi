@@ -1340,6 +1340,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             round: typeof body.round === 'number' ? body.round : undefined,
             phase: body.phase as 'setup' | 'night' | 'day' | undefined,
             seats: Array.isArray(body.seats) ? (body.seats as never) : undefined,
+            deck: Array.isArray(body.deck) ? (body.deck as never) : undefined,
             playerCount: typeof body.playerCount === 'number' ? body.playerCount : undefined,
             resetMatch: Boolean(body.resetMatch),
             resumed: Boolean(body.resumed),

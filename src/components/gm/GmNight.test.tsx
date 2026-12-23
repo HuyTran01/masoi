@@ -9,10 +9,10 @@ import { calledName, nameList } from './shared';
 import type { Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, extra: Partial<Player> = {}) => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra }) as Player;
-const step = { id: 'witch', roleId: 'witch' as const, say: 'Phù Thủy dậy đi', note: 'Chỉ tay vào người bị cắn' };
-const render = (witch: Partial<Player>, sealed = false, round = 2) =>
+const step = { id: 'witch', roleId: 'witch' as const, say: 'Phù Thủy dậy đi', note: '' };
+const render = (witch: Partial<Player>, sealed = false, round = 2, isFakeCallout = false) =>
   renderToStaticMarkup(
-    <GmNight lang="vi" steps={[step]} index={0} onStep={() => {}} players={[player('wit', 'witch', witch), player('w', 'werewolf'), player('v', 'villager')]}
+    <GmNight lang="vi" steps={[{ ...step, isFakeCallout }]} index={0} onStep={() => {}} players={[player('wit', 'witch', witch), player('w', 'werewolf'), player('v', 'villager')]}
       actions={{ wolfTargetId: 'v' }} round={round} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}} onToast={() => {}}
       onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
   );
@@ -21,7 +21,8 @@ describe('moderator night', () => {
   it('a witch with no bottle left gets her own note, without "point at the victim"', () => {
     const html = render({ hasUsedHeal: true, hasUsedPoison: true });
     assert.match(html, /Cả hai bình đã dùng/);
-    assert.doesNotMatch(html, /Chỉ tay vào người bị cắn/);
+    assert.doesNotMatch(html, /Chỉ người bị cắn/);
+    assert.match(render({}), /Chỉ người bị cắn, chạm họ để cứu. Chạm người khác để đầu độc./);
   });
 
   it('locks the poison on the first night of a small table', () => {
@@ -41,9 +42,10 @@ describe('moderator night', () => {
     assert.doesNotMatch(button({ seerTargetId: 'v' }), /Không soi/);
   });
 
-  it('says the village is sealed on every night step after the Elder was hanged', () => {
-    assert.match(render({}, true), /phe Dân mất hết quyền năng/);
-    assert.doesNotMatch(render({}), /gm-village-sealed/);
+  it('tells why a call is empty after the Elder was hanged, only on such calls', () => {
+    assert.match(render({ hasUsedPower: true }, true, 2, true), /phe Dân đã mất quyền/);
+    assert.doesNotMatch(render({}, true), /gm-village-sealed/);
+    assert.doesNotMatch(render({ hasUsedPower: true }, false, 2, true), /gm-village-sealed/);
   });
 });
 

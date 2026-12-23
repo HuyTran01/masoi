@@ -4,6 +4,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GMRoomManager } from './gmRooms';
+import type { RoleId } from '../types/game.ts';
 import { createRealtimeAppServer } from './realtimeServer.ts';
 
 test('GM room virtual_deck mode deals roles and strictly isolates player view (zero-leak)', () => {
@@ -44,7 +45,8 @@ test('GM room virtual_deck mode deals roles and strictly isolates player view (z
   assert.equal(liveView?.mySeat?.roleSource, 'auto_dealt');
 
   // STRICT PRIVACY INVARIANT: player view must NEVER contain other players' roles!
-  const serialized = JSON.stringify(liveView);
+  // The deck names every role in the match, sorted and tied to no seat: everything else must name none.
+  const serialized = JSON.stringify({ ...liveView, roleDeck: undefined });
   assert.equal(serialized.includes('werewolf'), false);
   assert.equal(serialized.includes('witch'), false);
   assert.equal(serialized.includes('villager'), false);
@@ -446,7 +448,7 @@ test('[Wave 3] Real HTTP multi-client GM Room flow: host sync, player join with 
     assert.equal(p1LiveRes.status, 200);
     const p1LiveJson = (await p1LiveRes.json()) as { view: { mySeat: { roleId: string } } };
     assert.equal(p1LiveJson.view.mySeat.roleId, 'seer');
-    assert.equal(JSON.stringify(p1LiveJson.view).includes('werewolf'), false);
+    assert.equal(JSON.stringify({ ...p1LiveJson.view, roleDeck: undefined }).includes('werewolf'), false);
 
     // 6. Rematch redeal via hostSecret updates matchId, resets to setup (masked), then in_match reveals 'witch'
     const redealRes = await fetch(`${srv.baseUrl}/api/gm-rooms/GMLIVE/sync`, {
@@ -675,4 +677,35 @@ test('GM room: a reloaded host that has not heard of a join cannot rename or uns
   // Once caught up, the moderator may still rename a seated player.
   mgr.syncFromHost('GM-F1', 'h', { seats: stale.map((s, i) => (i === 0 ? { ...s, name: 'Huy K', claimedByUserId: 'u1' } : s)) });
   assert.equal(mgr.getHostState('GM-F1')!.seats[0].name, 'Huy K');
+});
+
+test('a phone gets the deck as dealt: counts in role order, frozen at the start, nobody\'s seat', () => {
+  const mgr = new GMRoomManager();
+  const seats = (...roles: RoleId[]) => roles.map((roleId, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, roleId }));
+  const dealt: RoleId[] = ['seer', 'werewolf', 'cursed', 'villager', 'werewolf'];
+  mgr.syncFromHost('GM-7001', 'host', { deckMode: 'virtual_deck', status: 'setup', seats: seats(...dealt) });
+  const join = mgr.joinAsPlayer('GM-7001', { id: 'phone', name: 'Phone' });
+  assert.ok(join.ok);
+  assert.equal(join.ok && join.view.roleDeck, undefined, 'nothing to show before the deal');
+
+  const view = () => mgr.getPlayerView('GM-7001', 'phone')!;
+  const sorted = ['villager', 'werewolf', 'werewolf', 'seer', 'cursed'].sort();
+  mgr.syncFromHost('GM-7001', 'host', { status: 'in_match', seats: seats(...dealt), deck: dealt });
+  assert.deepEqual([...view().roleDeck!].sort(), sorted);
+  const first = view().roleDeck;
+
+  // The Cursed turns and somebody dies: the host's seats change, the list does not.
+  const later = seats('seer', 'werewolf', 'werewolf', 'villager', 'werewolf').map((s, i) => ({ ...s, isAlive: i !== 0 }));
+  mgr.syncFromHost('GM-7001', 'host', { status: 'in_match', seats: later, deck: dealt });
+  assert.deepEqual(view().roleDeck, first);
+  // Nothing in the view names another seat's role: only the deck lists roles besides my own.
+  const { roleDeck, mySeat, ...rest } = view();
+  assert.doesNotMatch(JSON.stringify(rest), /werewolf|seer|cursed|villager/);
+
+  mgr.syncFromHost('GM-7001', 'host', { status: 'setup', resetMatch: true, seats: seats(...dealt) });
+  assert.equal(view().roleDeck, undefined);
+
+  // A room the server lost mid-match comes back from the host: its `deck`, not the turned roles.
+  mgr.syncFromHost('GM-7002', 'host', { status: 'in_match', seats: later, deck: dealt });
+  assert.deepEqual([...mgr.getHostState('GM-7002')!.roleDeck!].sort(), sorted);
 });

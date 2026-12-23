@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ChevronLeft, Eye, EyeOff, Pause, Play, Skull, Undo2 } from 'lucide-react';
+import { ChevronLeft, Eye, EyeOff, Pause, Play, Undo2 } from 'lucide-react';
 import type { Language, NightResult, Player } from '../../types/game';
 import type { TranslationSchema } from '../../utils/i18n';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, calledName, nameList, roleName } from './shared';
-import { Stage, useCrowded, useShape } from './Table';
+import { Stage } from './Table';
 
 export type DayStage = 'dawn' | 'talk' | 'vote';
 
@@ -62,22 +62,12 @@ export function GmDay(props: GmDayProps) {
   const vi = lang === 'vi';
   const [showSecret, setShowSecret] = useState(false);
   const [started, setStarted] = useState(false);
-  const crowded = useCrowded(players.length);
-  // Upright phone: the middle of the ring has room to spare, the strip under it does not.
-  const toggleInMiddle = useShape() === 'tall' && !crowded;
-  const secretToggle = (
-    <Button variant="ghost" data-testid="gm-toggle-secret-log-btn" aria-expanded={showSecret} onClick={() => setShowSecret((v) => !v)} className="!px-2 !text-sm">
-      {showSecret ? <EyeOff className="w-4 h-4" aria-hidden /> : <Eye className="w-4 h-4" aria-hidden />}
-      {showSecret ? (vi ? 'Giấu chi tiết' : 'Hide details') : vi ? 'Chi tiết riêng cho Quản trò' : 'Moderator-only details'}
-    </Button>
-  );
   const victims = victimsInSeatOrder(result, players);
   const undo = props.undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={props.undoCount} onClick={props.onUndo} />;
   const back = (to: DayStage) => (
-    <Button onClick={() => props.onStage(to)} className="shrink-0 flex-col !gap-0.5 !px-3 !text-caption">
-      <ChevronLeft className="w-5 h-5" aria-hidden />
-      {vi ? 'Quay lại' : 'Back'}
-    </Button>
+    <IconButton label={vi ? 'Quay lại' : 'Back'} onClick={() => props.onStage(to)} className="self-center">
+      <ChevronLeft className="w-6 h-6" aria-hidden />
+    </IconButton>
   );
 
   if (stage === 'dawn') {
@@ -86,35 +76,17 @@ export function GmDay(props: GmDayProps) {
         testId="gm-morning-resolution-card"
         players={players}
         lang={lang}
+        // The sentence says who; the stamps show where they sit.
         state={(p) => (victims.some((v) => v.playerId === p.id) ? { marks: ['fallen'] } : {})}
-        center={
-          // On a long table the sentence takes the middle; the skull stamps already show who.
-          !crowded && <div className="text-center space-y-1">
-            <p className="font-title text-name text-balance">
-              {victims.length === 0 ? (
-                vi ? 'Đêm bình yên' : 'A quiet night'
-              ) : (
-                <>
-                  <Skull className="w-8 h-8 mx-auto mb-1 text-danger" aria-hidden />
-                  {vi ? `${victims.length} người đã mất` : `${victims.length} ${victims.length === 1 ? 'player' : 'players'} died`}
-                </>
-              )}
-            </p>
-            {toggleInMiddle && secretToggle}
-          </div>
-        }
         read={
           <>
             <Sheet data-testid="gm-public-deaths-announcement">
               <p className={READ_TEXT}>“{dawnLine(lang, result, players)}”</p>
-              <p className="border-t-2 border-dashed border-fg-muted/50 pt-1 text-sm font-semibold text-fg-muted">
-                {vi ? 'Chỉ đọc tên. Không nói vì sao chết, không nói vai.' : 'Names only. Never say why, never say the role.'}
-              </p>
             </Sheet>
-            <div data-testid="gm-night-logic-explanation" className="space-y-2 text-center">
-              {!toggleInMiddle && secretToggle}
+            <div data-testid="gm-night-logic-explanation" className="empty:hidden">
               {showSecret && (
                 <ul className="space-y-2 text-sm text-left">
+                  <li className="ui-panel p-3 font-bold">{vi ? 'Khi đọc: chỉ tên. Không nói vì sao chết, không nói vai.' : 'Read names only. Never say why, never say the role.'}</li>
                   {victims.map((v) => (
                     <li key={v.playerId} className="ui-panel p-3 first-letter:uppercase">
                       <strong>{calledName(lang, players, v.playerId)}</strong> · {roleName(v.roleId, lang)} · {v.causes.join(', ')}
@@ -143,6 +115,15 @@ export function GmDay(props: GmDayProps) {
         footer={
           <>
             {undo}
+            <IconButton
+              label={vi ? 'Chi tiết riêng cho Quản trò' : 'Moderator-only details'}
+              data-testid="gm-toggle-secret-log-btn"
+              aria-expanded={showSecret}
+              onClick={() => setShowSecret((v) => !v)}
+              className="self-center"
+            >
+              {showSecret ? <EyeOff className="w-6 h-6" aria-hidden /> : <Eye className="w-6 h-6" aria-hidden />}
+            </IconButton>
             <PrimaryCta data-testid="gm-to-talk-btn" onClick={() => props.onStage('talk')}>
               {vi ? 'Bàn luận' : 'Discuss'}
             </PrimaryCta>
@@ -156,48 +137,49 @@ export function GmDay(props: GmDayProps) {
     const done = seconds === 0;
     // One raised button: start the clock first, move on to the vote once it has run.
     const counted = started || props.running || done;
-    const toggleClock = () => {
-      setStarted(true);
-      props.onRunning(!props.running);
-    };
-    const half = 'flex-1 basis-0 !px-2 min-h-[74px] [@media(max-height:760px)]:min-h-14 [@media(max-height:500px)]:!min-h-12 [@media(max-height:500px)]:!text-base';
+    const clockLabel = props.running ? (vi ? 'Tạm dừng' : 'Pause') : counted ? (vi ? 'Đếm tiếp' : 'Resume') : vi ? 'Đếm giờ' : 'Start timer';
     return (
       <Stage
         players={players}
         lang={lang}
-        center={
-          <div className="ui-panel w-full max-w-60 mx-auto flex flex-col items-center gap-1 !p-2 text-center">
-            <h2 className="text-lead [@media(max-height:500px)]:sr-only">{vi ? 'Cả làng bàn luận' : 'The village talks'}</h2>
+        read={
+          <div className="ui-panel w-full max-w-md mx-auto flex items-center gap-1.5 !p-2">
+            <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15))} className="!px-2">
+              −15
+            </Button>
             <NumericDraftInput
               min={5}
               max={600}
               value={seconds}
               onCommit={props.onSeconds}
               aria-label={vi ? 'Số giây còn lại' : 'Seconds left'}
-              className="w-full text-center bg-transparent font-title text-[4rem] leading-[1.15] [@media(max-height:500px)]:text-[2.75rem] tabular-nums text-accent rounded-cut"
+              className="flex-1 min-w-0 text-center bg-transparent font-title text-[3rem] leading-[1.15] tabular-nums text-accent rounded-cut"
             />
-            <p className="text-sm font-bold -mt-1">{vi ? 'giây' : 'seconds'}</p>
-            <div className="flex gap-1.5 w-full">
-              <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15))} className="flex-1 !px-1">
-                −15
-              </Button>
-              <Button onClick={() => props.onSeconds(Math.min(600, seconds + 15))} className="flex-1 !px-1">
-                +15
-              </Button>
-            </div>
+            <Button onClick={() => props.onSeconds(Math.min(600, seconds + 15))} className="!px-2">
+              +15
+            </Button>
+            {/* Away from the vote button: a double tap on start must not open the vote. */}
+            <IconButton
+              label={clockLabel}
+              data-testid="gm-timer-btn"
+              variant={counted ? 'secondary' : 'primary'}
+              disabled={done}
+              onClick={() => {
+                setStarted(true);
+                props.onRunning(!props.running);
+              }}
+              className="!w-14 !h-14"
+            >
+              {props.running ? <Pause className="w-6 h-6" aria-hidden /> : <Play className="w-6 h-6" aria-hidden />}
+            </IconButton>
           </div>
         }
         footer={
           <>
             {back('dawn')}
-            {/* Each keeps its own slot, only the raised one swaps: a double tap on start must not open the vote. */}
-            <Button data-testid="gm-timer-btn" variant={counted ? 'secondary' : 'primary'} disabled={done} onClick={toggleClock} className={half}>
-              {props.running ? <Pause className="w-5 h-5" aria-hidden /> : <Play className="w-5 h-5" aria-hidden />}
-              {props.running ? (vi ? 'Tạm dừng' : 'Pause') : counted ? (vi ? 'Đếm tiếp' : 'Resume') : vi ? 'Đếm giờ' : 'Start timer'}
-            </Button>
-            <Button data-testid="gm-to-vote-btn" variant={counted ? 'primary' : 'secondary'} onClick={() => props.onStage('vote')} className={half}>
+            <PrimaryCta data-testid="gm-to-vote-btn" variant={counted ? 'primary' : 'secondary'} onClick={() => props.onStage('vote')}>
               {vi ? 'Bỏ phiếu' : 'Vote'}
-            </Button>
+            </PrimaryCta>
           </>
         }
       />
@@ -213,43 +195,28 @@ export function GmDay(props: GmDayProps) {
       lang={lang}
       state={(p) => ({ votes: lead.count[p.id] ?? 0, chosen: lead.id === p.id })}
       onPick={(p) => props.onVotes([...votes, p.id])}
-      center={
-        <div className="space-y-2 text-center">
-          <p role="status" className="font-title text-name leading-tight text-balance">
-            {target ? (
-              // The name keeps its own line; the count goes under it.
-              <>
-                <span className="block first-letter:uppercase">{targetName}</span>
-                {vi ? `dẫn đầu: ${lead.best} phiếu` : `leads: ${lead.best}`}
-              </>
-            ) : lead.tie ? (
-              vi ? `Hòa ${lead.best} phiếu` : `Tied at ${lead.best}`
-            ) : vi ? (
-              'Mỗi phiếu, chạm một lần'
-            ) : (
-              'Tap once per vote'
-            )}
-          </p>
-          {votes.length > 0 && (
-            <Button data-testid="gm-unvote-btn" onClick={() => props.onVotes(votes.slice(0, -1))} className="w-full !px-2 !text-sm">
-              <Undo2 className="w-4 h-4" aria-hidden />
-              {vi ? 'Gỡ 1 phiếu' : 'Take 1 back'}
-            </Button>
-          )}
-          <Button data-testid="gm-skip-lynch-btn" onClick={props.onSkipLynch} className="w-full !px-2 !text-sm">
-            {t.gmSkipLynchBtn}
-          </Button>
-        </div>
-      }
       read={
         <Sheet>
           <p className={READ_TEXT}>{vi ? '“Đếm đến ba, cả làng chỉ tay vào người muốn treo cổ.”' : '“On three, everyone points at who should hang.”'}</p>
+          {votes.length === 0 && <p className="border-t-2 border-dashed border-fg-muted/50 pt-1 font-bold text-accent">{vi ? 'Mỗi phiếu chạm một lần.' : 'Tap once per vote.'}</p>}
+          {/* The seals and the button already show it; a screen reader still hears the count. */}
+          <p role="status" className="sr-only">
+            {target ? (vi ? `${targetName} dẫn đầu: ${lead.best} phiếu` : `${targetName} leads: ${lead.best}`) : lead.tie ? (vi ? `Hòa ${lead.best} phiếu` : `Tied at ${lead.best}`) : ''}
+          </p>
         </Sheet>
       }
       footer={
         <>
           {back('talk')}
-          <PrimaryCta data-testid="gm-execute-lynch-btn" onClick={props.onLynch} disabled={!target} lockedLabel={lead.tie ? (vi ? 'Hòa phiếu' : 'Tied vote') : vi ? 'Chọn người bị treo' : 'Pick who hangs'}>
+          {votes.length > 0 && (
+            <IconButton label={vi ? 'Gỡ 1 phiếu' : 'Take 1 back'} data-testid="gm-unvote-btn" onClick={() => props.onVotes(votes.slice(0, -1))} className="self-center">
+              <Undo2 className="w-6 h-6" aria-hidden />
+            </IconButton>
+          )}
+          <Button data-testid="gm-skip-lynch-btn" aria-label={t.gmSkipLynchBtn} onClick={props.onSkipLynch} className="shrink-0 !px-2 !text-sm">
+            {vi ? 'Không treo' : 'No one'}
+          </Button>
+          <PrimaryCta data-testid="gm-execute-lynch-btn" onClick={props.onLynch} disabled={!target} lockedLabel={lead.tie ? (vi ? 'Hòa phiếu' : 'Tied vote') : vi ? 'Treo cổ' : 'Execute'}>
             {vi ? `Treo cổ ${targetName}` : `Execute ${targetName}`}
           </PrimaryCta>
         </>

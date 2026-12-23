@@ -51,7 +51,6 @@ export function GmSetup(props: GmSetupProps) {
   return (
     <Stage
       testId="gm-setup-panel"
-      keepBelow
       // A long table needs wider side seats, or "10 · No role" wraps and the table outgrows the screen.
       sides={seats.length > 16 ? 17 : 14}
       plain
@@ -86,15 +85,10 @@ export function GmSetup(props: GmSetupProps) {
       }
       read={
         <div className="text-center space-y-1.5">
-          <p className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`} aria-live="polite">
+          <p data-testid={virtual && joined < seats.length ? 'gm-phones-waiting' : undefined} role="status" className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`}>
             <Smartphone className="w-5 h-5 inline -mt-1 mr-1.5" aria-hidden />
             {joined}/{seats.length} {vi ? 'máy đã vào' : 'phones joined'}
           </p>
-          {virtual && joined < seats.length && (
-            <p data-testid="gm-phones-waiting" role="status" className="text-sm font-bold text-fg-muted">
-              {vi ? `Còn chờ ${seats.length - joined} máy` : `Waiting for ${seats.length - joined} phones`}
-            </p>
-          )}
           {duplicateNames.length > 0 && (
             <p role="alert" data-testid="gm-duplicate-names-warning" className="ui-panel p-2 font-bold text-sm">
               <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1.5 text-accent" aria-hidden />
@@ -203,9 +197,16 @@ export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: 
         </summary>
         <div className="p-3 pt-0 space-y-3">
           {!virtual && (
-            <Button onClick={props.onFillVillagers} className="w-full">
-              {vi ? 'Ghế trống vai = Dân Làng' : 'Empty seats = Villager'}
-            </Button>
+            <>
+              <p data-testid="gm-balance-score" aria-live="polite" className="text-sm text-fg-muted">
+                {vi ? 'Cân bằng bộ vai: ' : 'Deck balance: '}
+                {verdict} ({score > 0 ? '+' : ''}
+                {score})
+              </p>
+              <Button onClick={props.onFillVillagers} className="w-full">
+                {vi ? 'Ghế trống vai = Dân Làng' : 'Empty seats = Villager'}
+              </Button>
+            </>
           )}
           <ul className="space-y-3">
             {seats.map((seat, i) => (
@@ -244,16 +245,8 @@ export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: 
                     </Button>
                   )}
                 </div>
-                {(seat.claimedByUserId || seat.roleSource === 'self_input') && (
-                  <p className="pl-[2.125rem] text-xs text-calm font-bold">
-                    {[
-                      seat.claimedByUserId ? (vi ? 'Đã vào bằng máy' : 'On their phone') : '',
-                      seat.roleSource === 'self_input' ? (vi ? 'tự nhập bài' : 'picked own card') : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                )}
+                {/* "Free seat" already says a phone holds it. */}
+                {seat.roleSource === 'self_input' && <p className="pl-[2.125rem] text-xs text-calm font-bold">{vi ? 'tự nhập bài' : 'picked own card'}</p>}
               </li>
             ))}
           </ul>

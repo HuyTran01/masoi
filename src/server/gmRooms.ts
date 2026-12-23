@@ -39,6 +39,8 @@ export interface GMRoomHostState {
   phase: 'setup' | 'night' | 'day';
   result: GMResult;
   seats: GMPlayerSeat[];
+  /** Roles of the match as dealt, in role order. Frozen at the start: seat roles change mid-match. */
+  roleDeck?: RoleId[];
   createdAt: number;
   updatedAt: number;
 }
@@ -57,6 +59,8 @@ export interface GMRoomPlayerView {
   result: GMResult;
   totalPlayers: number;
   claimedCount: number;
+  /** Which roles are in the match and how many, never who holds them. Only once the match has started. */
+  roleDeck?: RoleId[];
   canSelfInputRole: boolean;
   mySeat: {
     id: string;
@@ -121,6 +125,12 @@ const DEFAULT_SEAT_NAMES = [
   'Anh Tuấn',
   'Bích Ngọc',
 ];
+
+/** Sorted by role, so the list says nothing about seats. */
+function deckOf(roles: unknown[]): RoleId[] {
+  const valid = roles.slice(0, 20).filter(isValidRoleId);
+  return (Object.keys(ROLES) as RoleId[]).flatMap((id) => valid.filter((r) => r === id));
+}
 
 export function isValidRoleId(roleId: unknown): roleId is RoleId {
   return typeof roleId === 'string' && VALID_ROLE_IDS.has(roleId);
@@ -325,6 +335,8 @@ export class GMRoomManager {
       /** A reloaded host's first sync: it may not have seen who joined meanwhile. */
       resumed?: boolean;
       result?: GMResult;
+      /** Roles as dealt, from a host whose seats have since changed role. */
+      deck?: Array<RoleId | null>;
       seats?: Array<{
         id?: string;
         name: string;
@@ -533,6 +545,10 @@ export class GMRoomManager {
       phase: isReset ? 'setup' : phase,
       result: nextResult,
       seats: nextSeats,
+      roleDeck:
+        status === 'in_match' && !isReset
+          ? (existing?.roleDeck ?? deckOf(payload.deck?.length ? payload.deck : nextSeats.map((s) => s.roleId)))
+          : undefined,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
@@ -799,6 +815,7 @@ export class GMRoomManager {
       result: room.result ?? null,
       totalPlayers: room.seats.length,
       claimedCount: room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
+      roleDeck: room.status === 'in_match' ? room.roleDeck : undefined,
       canSelfInputRole: room.status === 'setup' && room.deckMode === 'physical_cards',
       mySeat: mySeat
         ? {

@@ -67,6 +67,7 @@ export interface GMStoredGame {
   votes?: string[];
   /** History row of the running game. */
   gameId?: string;
+  rolesView?: 'intro' | 'lookup' | null;
 }
 
 export function loadStoredGMGame(code: string): GMStoredGame | null {

@@ -25,6 +25,7 @@ test('the clock survives a reload and the sealed village is announced and stays 
   await page.getByTestId('gm-menu').locator('header button').click(); // close the drawer
   await tap(page, 'gm-start-match-btn');
   await expect(page.getByTestId('gm-start-match-btn')).toHaveCount(0);
+  await tap(page, 'gm-enter-night-btn');
 
   await expect(async () => {
     const next = page.getByTestId('gm-next-step-btn');
@@ -49,6 +50,7 @@ test('the clock survives a reload and the sealed village is announced and stays 
   await tap(page, 'gm-execute-lynch-btn');
   await expect(page.getByTestId('gm-lynch-cascade-banner')).toContainText('phe Dân mất hết quyền năng');
   await tap(page, 'gm-dismiss-lynch-banner-btn');
+  await tap(page, 'gm-next-step-btn'); // the Witch is Village: her call is empty now, and says why
   await expect(page.getByTestId('gm-village-sealed')).toBeVisible();
 });
 
@@ -72,8 +74,8 @@ test('a room lost to a reload gets a new code that the next reload keeps', async
   await expect(code).toContainText(fresh);
 });
 
-const waitingFor = (host: Page, n: number) =>
-  expect(host.getByTestId('gm-phones-waiting')).toHaveText(new RegExp(`Còn chờ ${n} máy|Waiting for ${n} phones`));
+// Of the default eight seats, `n` still have no phone.
+const waitingFor = (host: Page, n: number) => expect(host.getByTestId('gm-phones-waiting')).toContainText(`${8 - n}/8`);
 
 // A GM table (phone cards, the default) with one player phone on seat 1.
 async function hostWithPhone(host: Page, browser: Browser) {
@@ -135,6 +137,7 @@ test('Home keeps the game, and the Game Master button goes straight back to it',
   const { code, phone, context } = await hostWithPhone(host, browser);
   await tap(host, 'gm-start-match-btn');
   await expect(host.getByTestId('gm-start-match-btn')).toHaveCount(0);
+  await tap(host, 'gm-enter-night-btn');
   await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
 
   await tap(host, 'gm-menu-btn');
@@ -162,5 +165,40 @@ test('a reload while seating keeps the typed names and the joined phone', async 
   await expect(seatName(host, 1)).toHaveValue('Huy');
   await expect(seatName(host, 2)).toHaveValue('Mai Anh');
   await expect(phone.getByText(/Huy/).first()).toBeVisible();
+  await context.close();
+});
+
+test('from the deal through Night 1: the deck to announce, roles on the seats by night, hidden by day', async ({ page: host, browser }) => {
+  const { phone, context } = await hostWithPhone(host, browser);
+  await expect(phone.getByTestId('gm-player-roles-btn')).toHaveCount(0); // nothing before the deal
+  await tap(host, 'gm-start-match-btn');
+  await expect(host.getByTestId('gm-roles-screen')).toContainText(/Ván này có|This game has/);
+  await expect(host.locator('[data-seat]')).toHaveCount(0); // no table, no names: it can be shown round
+  await host.reload();
+  await expect(host.getByTestId('gm-roles-screen')).toBeVisible();
+  await tap(host, 'gm-enter-night-btn');
+
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(8);
+  await expect(async () => {
+    expect(await host.locator('[data-seat][data-called]').count()).toBeGreaterThan(0);
+    const next = host.getByTestId('gm-next-step-btn');
+    if (await next.isVisible()) await next.click();
+    else await host.getByTestId('gm-resolve-night-btn').click({ timeout: 1000 });
+    await expect(host.getByTestId('gm-to-talk-btn')).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 40_000 });
+
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(0); // day: hidden
+  await tap(host, 'gm-peek-roles-btn');
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(8);
+  await tap(host, 'gm-peek-roles-btn');
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(0);
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-roles-btn');
+  await expect(host.getByTestId('gm-roles-screen')).toBeVisible();
+  await tap(host, 'gm-roles-close-btn');
+  await expect(host.getByTestId('gm-to-talk-btn')).toBeVisible();
+
+  await tap(phone, 'gm-player-roles-btn');
+  await expect(phone.getByTestId('role-list-modal')).toContainText(/Ma Sói|Werewol/);
   await context.close();
 });

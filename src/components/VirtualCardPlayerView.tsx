@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ChevronDown, RefreshCw, LogOut, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, LogOut, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { CardBack } from './art/CardBack';
 import { CARD_FRAME, RoleCardFace } from './RoleCardModal';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
+import { RoleListModal } from './RoleListModal';
 import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
@@ -16,13 +17,13 @@ interface VirtualCardPlayerViewProps {
   lang: Language;
 }
 
-const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(16rem,100dvh-9rem)]`;
+const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(13rem,100dvh-10rem)]`;
 // Short landscape: the face lies down (art left, words right). The face-down back keeps 3:5 inside a slot
 // of the same width, so the buttons beside it never move.
 // ponytail: styles RoleCardFace's children from outside; give it a `lying` prop if that markup changes.
 const CARD_SLOT = 'flex justify-center shrink-0 [@media(max-height:500px)_and_(min-width:560px)]:w-[25rem]';
 const CARD_LYING = [
-  '[@media(max-height:500px)_and_(min-width:560px)]:!aspect-auto [@media(max-height:500px)_and_(min-width:560px)]:w-full [@media(max-height:500px)_and_(min-width:560px)]:!h-[clamp(13rem,100dvh-8.5rem,20rem)]',
+  '[@media(max-height:500px)_and_(min-width:560px)]:!aspect-auto [@media(max-height:500px)_and_(min-width:560px)]:w-full [@media(max-height:500px)_and_(min-width:560px)]:!h-[clamp(12rem,100dvh-9.5rem,20rem)]',
   '[@media(max-height:500px)_and_(min-width:560px)]:[&>span]:flex-row',
   '[@media(max-height:500px)_and_(min-width:560px)]:[&>span>svg]:h-full [@media(max-height:500px)_and_(min-width:560px)]:[&>span>svg]:w-auto',
   '[@media(max-height:500px)_and_(min-width:560px)]:[&>span>span]:border-t-0 [@media(max-height:500px)_and_(min-width:560px)]:[&>span>span]:border-l-4',
@@ -101,6 +102,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const [statusNotice, setStatusNotice] = useState<string>('');
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
   const [turning, setTurning] = useState(false);
+  const [showDeck, setShowDeck] = useState(false);
   const flipTimer = useRef<number>(0);
   // Cover the card whenever the phone is put away or the app is switched.
   useEffect(() => {
@@ -444,29 +446,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     }
   };
 
-  const handleRefreshMyCard = async () => {
-    if (!playerView?.code) return;
-    try {
-      const token =
-        playerTokenRef.current ||
-        playerToken ||
-        loadStoredGMPlayerToken(playerView.code, playerUid);
-      const headers: Record<string, string> = {};
-      if (token) headers['x-gm-player-token'] = token;
-      const res = await fetch(
-        `/api/gm-rooms/${encodeURIComponent(playerView.code)}/player/${encodeURIComponent(playerUid)}`,
-        { headers }
-      );
-      const data = await res.json();
-      if (data?.ok && data.view) {
-        applyIncomingPlayerView(data.view);
-        sound.playCardFlip();
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   const handleLeaveRoom = async () => {
     const leavingCode = playerView?.code;
     realtimeClient.unsubscribeGM();
@@ -575,8 +554,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           </div>
           {alert}
 
-          {/* Open rooms: codes and head counts only, never roles. */}
-          {openGMRooms.length > 0 && (
+          {/* Open rooms: codes and head counts only, never roles. A link or QR already names the room. */}
+          {!initialRoomId && openGMRooms.length > 0 && (
             <section className="space-y-2 pt-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-lead">{isVi ? 'Phòng đang mở' : 'Open rooms'}</h2>
@@ -595,7 +574,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 >
                   <span className="tabular-nums">{room.code}</span>
                   <span className="text-sm font-normal">
-                    {room.claimedCount}/{room.playerCount} · {room.deckMode === 'physical_cards' ? (isVi ? 'bài thật' : 'real cards') : isVi ? 'bài trên máy' : 'phone cards'}
+                    {room.claimedCount}/{room.playerCount}
+                    {room.deckMode === 'physical_cards' && (isVi ? ' · bài thật' : ' · real cards')}
                   </span>
                 </Button>
               ))}
@@ -609,19 +589,21 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               <p data-testid="gm-player-seat-name" className="text-name font-title leading-tight break-words text-balance">
                 {mySeat ? `#${mySeat.seatNumber} ${mySeat.name}` : playerNameInput}
               </p>
-              <p className="text-xs text-fg-muted">
-                {playerView.code} ·{' '}
-                {playerView.status === 'setup'
-                  ? isVi ? 'chưa bắt đầu' : 'not started'
-                  : playerView.result
-                    ? isVi ? 'đã kết thúc' : 'finished'
-                    : isVi ? `vòng ${playerView.round}` : `round ${playerView.round}`}
-                {mySeat && !mySeat.isAlive && <strong className="text-danger whitespace-nowrap"> · {isVi ? 'Đã bị loại' : 'Eliminated'}</strong>}
+              {mySeat && !mySeat.isAlive && <p className="text-sm font-bold text-danger">{isVi ? 'Đã bị loại' : 'Eliminated'}</p>}
+            {playerView.result && (
+              <p data-testid="gm-player-result-banner" role="status" className="font-title text-name leading-tight text-accent">
+                {
+                  {
+                    villagers: isVi ? 'Dân Làng thắng' : 'Villagers win',
+                    werewolves: isVi ? 'Ma Sói thắng' : 'Werewolves win',
+                    lovers: isVi ? 'Tình Nhân thắng' : 'Lovers win',
+                    tanner: isVi ? 'Chán Đời thắng' : 'Tanner wins',
+                    draw: isVi ? 'Hòa' : 'Draw',
+                  }[playerView.result]
+                }
               </p>
+            )}
             </div>
-            <IconButton label={isVi ? 'Đồng bộ lại thẻ bài' : 'Refresh my card'} onClick={handleRefreshMyCard}>
-              <RefreshCw className="w-5 h-5" aria-hidden />
-            </IconButton>
             {/* Seats stay locked while a match runs, so there is nothing to offer then. */}
             {!locked && (
               <Button onClick={handleLeaveRoom} className="shrink-0 !px-3 !text-sm">
@@ -631,19 +613,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             )}
           </div>
 
-          {playerView.result && (
-            <p data-testid="gm-player-result-banner" role="status" className="ui-panel p-3 text-center font-title text-name text-accent">
-              {
-                {
-                  villagers: isVi ? 'Dân Làng thắng' : 'Villagers win',
-                  werewolves: isVi ? 'Ma Sói thắng' : 'Werewolves win',
-                  lovers: isVi ? 'Tình Nhân thắng' : 'Lovers win',
-                  tanner: isVi ? 'Chán Đời thắng' : 'Tanner wins',
-                  draw: isVi ? 'Hòa' : 'Draw',
-                }[playerView.result]
-              }
-            </p>
-          )}
           {statusNotice && (
             <p role="status" className="ui-panel p-3 flex items-center gap-2 text-sm font-bold">
               <CheckCircle2 className="w-5 h-5 text-calm shrink-0" aria-hidden />
@@ -655,7 +624,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           {showRoleInputUI ? (
             <div data-testid="gm-self-role-input-panel" className="space-y-3">
               <h2 className="text-name">{isVi ? 'Bạn bốc được lá nào?' : 'Which card did you draw?'}</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 [@media(max-height:500px)_and_(min-width:560px)]:grid-cols-4 gap-2">
                 {Object.values(ROLES).map((role) => (
                   <Button
                     key={role.id}
@@ -724,7 +693,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   </p>
                 ) : !isRevealed ? (
                   <>
-                    <p className="text-center text-sm text-fg-muted">{isVi ? 'Che màn hình rồi hãy lật.' : 'Shield your screen, then flip.'}</p>
                     <Button variant="primary" data-testid="gm-reveal-my-card-btn" onClick={flip} className="w-full">
                       {isVi ? 'Xem vai của tôi' : 'Show my role'}
                     </Button>
@@ -734,18 +702,13 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                     <Button data-testid="gm-hide-my-card-btn" onClick={flip} className="w-full min-h-14">
                       {isVi ? 'Úp thẻ' : 'Hide card'}
                     </Button>
-                    {/* Tips sit outside the card so the card never changes size. */}
-                    <details className="w-full group">
-                      <summary className="flex items-center justify-center gap-1.5 min-h-11 text-sm font-bold text-accent cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                        {isVi ? 'Mẹo chơi' : 'Tips'}
-                        <ChevronDown className="w-4 h-4 group-open:rotate-180" aria-hidden />
-                      </summary>
-                      <div className="space-y-2 text-sm leading-snug">
-                        <p>{myRoleDef.description[lang] || myRoleDef.description.vi}</p>
-                        <p className="text-fg-muted">{myRoleDef.guideForNewbie[lang] || myRoleDef.guideForNewbie.vi}</p>
-                      </div>
-                    </details>
                   </>
+                )}
+                {/* The same for every player: which roles are in the match, never who holds them. */}
+                {playerView.roleDeck && (
+                  <Button variant="ghost" data-testid="gm-player-roles-btn" onClick={() => setShowDeck(true)}>
+                    {isVi ? 'Vai trong ván' : 'Roles in this game'}
+                  </Button>
                 )}
                 {myRoleDef && playerView.canSelfInputRole && (
                   <Button variant="ghost" data-testid="gm-edit-self-role-btn" onClick={editSelf}>
@@ -757,6 +720,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           )}
         </>
       )}
+      {showDeck && playerView?.roleDeck && <RoleListModal lang={lang} roleIds={playerView.roleDeck} onClose={() => setShowDeck(false)} />}
     </div>
   );
 };

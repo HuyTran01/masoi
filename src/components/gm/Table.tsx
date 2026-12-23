@@ -1,9 +1,10 @@
-import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { Crosshair, Drama, Eye, FlaskConical, Heart, Shield, Skull } from 'lucide-react';
 import type { Language, Player } from '../../types/game';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { Seal } from '../ui/Seal';
 import { ScrollCue } from '../ui/ScrollCue';
+import { CALLED_SEAT, SeatRole, SeatRoles } from './Roles';
 
 /** tall: upright phone. short: phone on its side. wide: desktop and tablet. */
 export type TableShape = 'tall' | 'short' | 'wide';
@@ -17,23 +18,16 @@ const onShape = (cb: () => void) => {
   return () => lists.forEach((l) => l.removeEventListener('change', cb));
 };
 export const useShape = () => useSyncExternalStore(onShape, shapeNow, (): TableShape => 'tall');
-/** A small phone: the sentence is read before the table. */
+/** Under 700px tall: no faces on a wide screen. */
 const useLow = () => useSyncExternalStore(onShape, lowNow, () => false);
 /** A phone too short for faces and airy rows. */
 const useTight = () => useSyncExternalStore(onShape, tightNow, () => false);
-/** Rows are pulled together and the moon walks flat: a long table, or a short phone. */
+/** Rows are pulled together: a long table, or a short phone. */
 export function useDense(n: number) {
   const shape = useShape();
   const tight = useTight();
   return shape === 'tall' && (tight || n >= 16);
 }
-/** Even dense it would not fit: the card gives up the middle to the sentence. */
-export function useCrowded(n: number) {
-  const shape = useShape();
-  const tight = useTight();
-  return shape === 'tall' && (n > 16 || (tight && n > 12));
-}
-
 /** How many seats sit along the top and bottom edges; the rest go down the two sides. */
 export const rowFor = (n: number, shape: TableShape, tight = false) =>
   shape === 'tall' ? (n <= 10 ? 2 : n <= 14 && !tight ? 3 : 4) : n <= 6 ? 2 : n <= 8 ? 3 : n <= 12 ? 4 : n <= 16 && shape === 'short' ? 5 : 6;
@@ -78,7 +72,7 @@ const MARKS: Record<MarkKind, [ReactNode, string, string]> = {
   aim: [<Crosshair />, 'bị ghim', 'marked'],
   love: [<Heart />, 'được ghép đôi', 'linked'],
   copy: [<Drama />, 'được làm hình mẫu', 'role model'],
-  fallen: [<Skull />, 'vừa chết đêm qua', 'died last night'],
+  fallen: [<Skull />, 'vừa chết', 'just died'],
 };
 
 /** A stamp pressed in a light colour is drawn in ink. */
@@ -124,11 +118,9 @@ export interface SeatsProps {
 }
 
 interface TableProps extends SeatsProps {
-  /** Lies in the middle of the mat, between the side seats. */
-  center: ReactNode;
-  /** A full-width strip under the middle, still inside the ring. */
-  below?: ReactNode;
-  /** Upright phone: how many of 60 columns each side takes (narrower leaves more middle). */
+  /** Lies in the middle of the mat. Only the lobby's QR: the middle is otherwise left empty. */
+  center?: ReactNode;
+  /** With a center on an upright phone: how many of 60 columns each side takes. */
   sides?: number;
 }
 
@@ -136,15 +128,19 @@ const COLS = 60;
 
 function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsProps & { p: Player; i: number; n: number; shape: TableShape; edge: SeatPlace['edge'] }) {
   const s = state?.(p, i) ?? {};
+  const tag = useContext(SeatRoles)(p);
   const vi = lang === 'vi';
   const dead = !p.isAlive;
   const locked = dead || s.locked;
   const low = useLow();
   const tight = useTight();
   const snug = useDense(n);
-  // A dense table has no height for the word: the skull and the dashed stool say it, a screen reader still hears it.
+  const slim = snug || (shape === 'short' && n > 16);
+  // A dense table has no height for the word, and a fresh stamp would cover it: the skull by the number says it,
+  // a screen reader still hears it.
   const deadWord = vi ? 'Đã chết' : 'Dead';
-  const note = dead ? (snug ? null : deadWord) : s.note;
+  const quiet = dead && (snug || Boolean(s.marks?.includes('fallen')));
+  const note = dead ? (quiet ? null : deadWord) : s.note;
   const face = shape === 'tall' ? !tight && n <= 10 : shape === 'wide' && !low && n <= 16;
   const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
@@ -168,14 +164,17 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   // Stamps overhang the top corners, the first one towards the middle of the table. They only reach into the
   // top row (the face, or the number where there is no face), never onto the name.
   const size = snug ? 34 : marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
+  const inner = edge === 'right' ? 'left' : 'right';
+  // With a face the role is pinned to its lower outer corner: clear of the stamps, and no line moves for it.
+  const emblem = tag && <SeatRole role={tag.role} lang={lang} size={face ? 20 : 18} />;
   const number = (
     <span data-num className="font-title tabular-nums">
+      {!face && emblem}
       {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
       {i + 1}
       {face ? '.' : ''}
     </span>
   );
-  const inner = edge === 'right' ? 'left' : 'right';
   return (
     <Tile
       data-seat={i + 1}
@@ -184,18 +183,16 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         : {})}
       className={`relative ${big ? 'w-52' : shape === 'wide' ? 'w-40' : 'w-[6.75rem]'} max-w-full ${
         shape === 'short' ? 'min-h-12' : face ? (big ? 'min-h-[6.5rem]' : 'min-h-20') : 'min-h-14'
-      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} ${snug ? 'px-0.5' : 'px-1'} flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
+      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} ${slim ? 'px-0.5' : 'px-1'} flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
         face ? 'rounded-t-[26px] rounded-b-[6px]' : 'rounded-[10px]'
-      } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone}`}
+      } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone} ${tag?.called ? CALLED_SEAT[tag.called] : ''}`}
+      data-called={tag?.called}
     >
       {face && (
-        <PlayerPortrait
-          seat={i}
-          avatar={p}
-          alive={p.isAlive}
-          size={big ? 56 : shape === 'wide' ? 40 : 34}
-          className={`shrink-0 ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}
-        />
+        <span className={`relative shrink-0 ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}>
+          <PlayerPortrait seat={i} avatar={p} alive={p.isAlive} size={big ? 56 : shape === 'wide' ? 40 : 34} />
+          {emblem && <span className={`absolute bottom-0 flex ${inner === 'right' ? '-left-4' : '-right-4'}`}>{emblem}</span>}
+        </span>
       )}
       {/* Without a face the note shares the number's line: a long table has no height to spare. */}
       {!face && (
@@ -210,8 +207,9 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         <span data-name>{p.name}</span>
       </span>
       {face && note && <span className="text-caption font-bold leading-tight">{note}</span>}
-      {dead && snug && <span className="sr-only">{deadWord}</span>}
+      {quiet && <span className="sr-only">{deadWord}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
+      {tag?.called && <span className="sr-only">{vi ? 'đang được gọi' : 'being called'}</span>}
       {marks.map((m, k) => (
         <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: snug ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
           <Mark kind={m} size={size} />
@@ -240,15 +238,17 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
 }
 
 /** The mat with everyone sitting around it. */
-export function Table({ center, below, sides, ...seats }: TableProps) {
+export function Table({ center, sides, ...seats }: TableProps) {
   const shape = useShape();
   const n = seats.players.length;
   const tight = useTight();
   const snug = useDense(n);
+  const slim = snug || (shape === 'short' && n > 16);
   const { top, right, bottom, places } = ring(n, rowFor(n, shape, tight));
   const rows = Math.max(right, 1);
-  const wing = shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
-  const last = rows + (below ? 3 : 2);
+  // With nothing in the middle the side seats take the room, and long names stay on one line.
+  const wing = !center ? (shape === 'wide' ? 16 : 20) : shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
+  const last = rows + 2;
   const at = ({ edge, k }: SeatPlace): CSSProperties =>
     edge === 'top'
       ? { gridRow: 1, gridColumn: `${1 + k * (COLS / top)} / span ${COLS / top}` }
@@ -262,7 +262,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       className="relative grow grid w-full mx-auto max-w-[72rem] pt-2 lg:pt-5"
       style={{
         gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`,
-        gridTemplateRows: `auto repeat(${rows}, minmax(auto, 1fr)) ${below ? 'auto ' : ''}auto`,
+        gridTemplateRows: `auto repeat(${rows}, minmax(auto, 1fr)) auto`,
       }}
     >
       {/* chiếu hoa: the woven mat they sit around */}
@@ -277,14 +277,9 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       >
         {center}
       </div>
-      {below && (
-        <div className="relative min-w-0 space-y-1.5 px-1 py-1" style={{ gridRow: rows + 2, gridColumn: `1 / span ${COLS}` }}>
-          {below}
-        </div>
-      )}
       <ul className="contents">
         {seats.players.map((p, i) => (
-          <li key={p.id} className={`relative min-w-0 flex items-center justify-center ${snug ? 'px-0.5 py-0.5' : 'px-1 py-1.5'}`} style={at(places[i])}>
+          <li key={p.id} className={`relative min-w-0 flex items-center justify-center ${snug ? 'px-0.5 py-0.5' : slim ? 'px-px py-1.5' : 'px-1 py-1.5'}`} style={at(places[i])}>
             <Seat {...seats} p={p} i={i} n={n} shape={shape} edge={places[i].edge} />
           </li>
         ))}
@@ -294,47 +289,37 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
 }
 
 interface StageProps extends SeatsProps {
-  /** Above the table (the moon). */
-  sky?: ReactNode;
-  /** The card or control lying in the middle. */
-  center: ReactNode;
+  /** Lies in the middle of the mat (the lobby's QR). */
+  center?: ReactNode;
   /** What is read aloud and what the moderator must do. */
   read?: ReactNode;
   footer: ReactNode;
   testId?: string;
   sides?: number;
-  /** Keep the middle as it is on a long table (the lobby's QR leaves no room). */
-  keepBelow?: boolean;
 }
 
-/** One moderator screen: the table, with the next move under the thumb. */
-export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }: StageProps) {
+/** One moderator screen: what to read, the table, and the next move under the thumb. */
+export function Stage({ read, footer, testId, ...seats }: StageProps) {
   const shape = useShape();
-  const low = useLow();
-  const n = seats.players.length;
-  const long = useCrowded(n) && !keepBelow;
-  // A small phone: the sentence would fall below the fold, so it goes first.
-  const readFirst = shape === 'tall' && !long && low;
   const actions = (
     <div className="shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:px-0 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto w-full max-w-xl flex items-stretch gap-2">{footer}</div>
     </div>
   );
-  if (shape === 'short')
+  if (shape !== 'tall')
     return (
-      // Sideways phone: the table takes the left, what to read and the button take the right.
-      <div data-testid={testId} className="flex-1 min-h-0 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 px-2">
+      // Sideways phone and desktop: the table takes the left, what to read and the button take the right.
+      <div data-testid={testId} className="flex-1 min-h-0 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 px-2 lg:gap-6 lg:px-6 lg:pb-3 w-full max-w-7xl mx-auto">
         <div className="min-h-0 flex flex-col">
           <ScrollCue>
             <div className="min-h-full flex flex-col">
-              <Table {...seats} center={center} />
+              <Table {...seats} />
             </div>
           </ScrollCue>
         </div>
         <div className="min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5">
-            {sky}
-            {read}
+          <div className="flex-1 min-h-0 overflow-y-auto pt-2">
+            <div className="min-h-full flex flex-col justify-center gap-1.5">{read}</div>
           </div>
           {actions}
         </div>
@@ -342,39 +327,20 @@ export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }
     );
   return (
     <>
-      <div data-testid={testId} className="flex-1 min-h-0 overflow-y-auto">
+      <ScrollCue data-testid={testId}>
         <div className="min-h-full flex flex-col px-2 pb-1">
-          {/* Without the moon the top stamps still need room under the header. */}
-          {sky ?? <div aria-hidden className="h-3 shrink-0" />}
-          {shape === 'wide' ? (
-            <Table
-              {...seats}
-              center={
-                <div className="flex items-center justify-center gap-5">
-                  <div className="w-60 shrink-0 self-stretch flex flex-col justify-center gap-2">{center}</div>
-                  {read && <div className="flex-1 min-w-0 max-w-md space-y-2">{read}</div>}
-                </div>
-              }
-            />
-          ) : long ? (
-            <Table
-              {...seats}
-              sides={14}
-              center={
-                <>
-                  {center}
-                  {read}
-                </>
-              }
-            />
-          ) : (
-            <>
-              {readFirst && read && <div className="space-y-1.5 pb-1">{read}</div>}
-              <Table {...seats} center={center} below={readFirst ? undefined : read} />
-            </>
+          {/* By night the sentence stays put while a long table scrolls to the called seat. */}
+          {read && (
+            <div
+              data-read
+              className="shrink-0 space-y-1.5 pt-1 pb-2 z-20 has-[[data-testid=gm-play-callout-btn]]:sticky has-[[data-testid=gm-play-callout-btn]]:top-0"
+            >
+              {read}
+            </div>
           )}
+          <Table {...seats} />
         </div>
-      </div>
+      </ScrollCue>
       {actions}
     </>
   );
