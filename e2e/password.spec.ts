@@ -106,6 +106,10 @@ test('A new password on one device signs the other out; ELO, history and friends
   const other = await device(browser, a, { width: 390, height: 844 });
   try {
     await expect(other.getByTestId('title-profile-btn')).toContainText(a.name);
+    // the other device sits in a waiting room of its own
+    await other.getByTestId('title-play-online-btn').click();
+    await expect(other.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    const held = (await other.getByText(/ONL-\d{4}/).first().innerText()).match(/ONL-\d{4}/)![0];
     await changing.getByTestId('title-profile-btn').click();
     await changing.getByTestId('password-section').locator('summary').click();
     await changing.getByTestId('password-current-input').fill(NEW);
@@ -118,6 +122,8 @@ test('A new password on one device signs the other out; ELO, history and friends
 
     await expect(other.getByTestId('room-status-notice')).toContainText('đã hết hạn');
     expect(await other.evaluate(() => localStorage.getItem('werewolf_auth_token'))).toBeNull();
+    await expect(other.getByText(held), 'out of the room it held').toHaveCount(0);
+    await other.screenshot({ path: 'test-results/password-other-device.png' });
 
     // the device that changed it is still signed in, also after a reload
     await changing.reload();
