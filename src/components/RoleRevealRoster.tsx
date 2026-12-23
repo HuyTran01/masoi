@@ -92,13 +92,13 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 </Seal>
                 {!player.isAlive && (
                   // Stele: the dead are marked by shape, not only by the grey.
-                  <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className={`absolute right-0.5 w-5 h-6 ${renderAction && player.id && !isMe && !player.isBot ? 'bottom-9' : 'bottom-0.5'}`}>
+                  <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className="absolute right-0.5 bottom-0.5 w-5 h-6">
                     <path d="M4 25V10a8 8 0 0 1 16 0v15ZM1 25h22v2H1Z" className="fill-paper stroke-ink" strokeWidth="1.6" />
                     <path d="M12 8v10M8 12h8" className="stroke-ink" strokeWidth="2" />
                   </svg>
                 )}
                 {renderAction && player.id && !isMe && !player.isBot && (
-                  <span className="absolute inset-x-0 bottom-0 flex @container">{renderAction(player.id)}</span>
+                  <span className="absolute left-0 bottom-0 flex">{renderAction(player.id)}</span>
                 )}
                 {won && (
                   <span className="absolute right-0.5 top-0.5 grid place-items-center w-6 h-6 rounded-full bg-calm text-bg" role="img" aria-label={vi ? 'Phe thắng' : 'Winning side'}>
