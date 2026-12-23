@@ -256,6 +256,34 @@ test('back too late to a dawn: no film and no poster over the running day', asyn
   }
 });
 
+// Leaving an Online match is for good (the room refuses a started match), and a rated match still counts a loss.
+test('the leave question of an Online match says there is no way back', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await page.getByTestId('title-play-online-btn').click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+    await expect(async () => {
+      await page.getByTestId('lobby-fill-bots-btn').click({ timeout: 2000 });
+      await expect(page.getByTestId('lobby-start-online-btn')).toBeEnabled({ timeout: 3000 });
+    }).toPass();
+    await page.getByTestId('lobby-start-online-btn').click();
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+    await page.getByTestId('hud-pause-btn').click();
+    await page.getByTestId('pause-leave-btn').click();
+    const ask = page.getByTestId('pause-modal').getByRole('alert');
+    await expect(ask).toContainText('không vào lại được');
+    await expect(ask).toContainText('thua vẫn bị trừ');
+    await expect(ask.getByRole('button', { name: 'Ở lại' })).toBeInViewport();
+    await expect(ask.getByRole('button', { name: 'Rời ván' })).toBeInViewport();
+  } finally {
+    await ctx.close();
+  }
+});
+
 // Seats sit 2px apart on a phone: nothing on one card (friend button and its hit area, corner badge) may take a
 // tap meant for the next one, or the wrong person gets a friend request.
 const tapsStolenByNeighbour = (page: Page) =>
