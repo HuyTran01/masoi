@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Player, RoleId } from '../types/game.ts';
-import { calledSeats, deckProblem, fitDeck, pointOut, roleCounts, roleSentence } from './gmRoles.ts';
+import { calledSeats, claimClash, deckProblem, fitDeck, pointOut, roleCounts, roleSentence, withoutSelfTarget } from './gmRoles.ts';
 import { GM_GAME_KEY, loadStoredGMGame } from './gmTable.ts';
 
 const table = (...roles: RoleId[]): Player[] => roles.map((roleId, i) => ({ id: `p${i + 1}`, name: `P${i + 1}`, avatar: '', roleId, isAlive: true }));
@@ -112,4 +112,25 @@ test('a reload keeps the seats already pointed out and which seats are still ope
   assert.deepEqual(back.blind, ['p1', 'p2']);
   assert.deepEqual(back.deck, ['werewolf', 'villager']);
   assert.deepEqual(ids(back.players), ['villager', 'werewolf']);
+});
+
+test('two phones claiming a card held once are named at the start button, never who they are', () => {
+  const suggested: RoleId[] = ['werewolf', 'werewolf', 'seer', 'villager'];
+  const phone = (roleId: RoleId) => ({ roleId, roleSource: 'self_input' });
+  const typed = (roleId: RoleId) => ({ roleId, roleSource: 'gm_assigned' });
+  const none = { roleId: null, roleSource: 'unassigned' };
+  assert.equal(claimClash('vi', suggested, [phone('seer'), phone('seer'), none, none]), '2 người cùng nhận Tiên Tri');
+  assert.equal(claimClash('en', suggested, [typed('seer'), phone('seer'), none, none]), '2 players claim Seer');
+  // As many claims as cards, one claim of a card the suggestion lacks, and seats the moderator typed: all fine.
+  assert.equal(claimClash('vi', suggested, [phone('werewolf'), phone('werewolf'), phone('witch'), none]), null);
+  assert.equal(claimClash('vi', suggested, [typed('seer'), typed('seer'), none, none]), null);
+});
+
+test('a night target that turns out to be the role itself is dropped', () => {
+  const actions = { witchPoisonTargetId: 'p2', witchHealTargetId: 'p2', hunterTargetId: 'p3', seerTargetId: 'p3', guardTargetId: 'p2' };
+  assert.deepEqual(withoutSelfTarget(actions, 'witch', 'p2'), { ...actions, witchPoisonTargetId: null }, 'she may still heal herself');
+  assert.equal(withoutSelfTarget(actions, 'hunter', 'p3').hunterTargetId, null);
+  assert.equal(withoutSelfTarget(actions, 'seer', 'p3').seerTargetId, null);
+  assert.equal(withoutSelfTarget(actions, 'bodyguard', 'p2'), actions, 'the Bodyguard may guard themself');
+  assert.equal(withoutSelfTarget(actions, 'witch', 'p1'), actions);
 });

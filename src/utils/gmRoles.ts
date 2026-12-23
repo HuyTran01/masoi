@@ -1,6 +1,6 @@
 // Who holds what, for the moderator: which seats a night call lights, and the deck as counted roles.
 import { ROLES } from '../game/roles';
-import type { Language, Player, RoleId } from '../types/game';
+import type { Language, NightActions, Player, RoleId } from '../types/game';
 
 export const shortRoleName = (id: RoleId, lang: Language) => (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
 
@@ -36,6 +36,28 @@ export function fitDeck(cards: readonly RoleId[], known: readonly RoleId[]): Rol
   }
   rest.sort((a, b) => rank(a) - rank(b));
   return [...known, ...rest].slice(0, cards.length);
+}
+
+/**
+ * Two phones naming a card the suggested deck holds only once would quietly reshape the deck (see `fitDeck`):
+ * say so instead. Seats typed by the moderator alone are deliberate and pass.
+ */
+export function claimClash(lang: Language, suggested: readonly RoleId[], seats: ReadonlyArray<{ roleId?: RoleId | null; roleSource?: string | null }>): string | null {
+  for (const { roleId, roleSource } of seats) {
+    if (roleSource !== 'self_input' || !roleId) continue;
+    const n = seats.filter((s) => s.roleId === roleId).length;
+    if (n > 1 && n > suggested.filter((id) => id === roleId).length)
+      return lang === 'vi' ? `${n} người cùng nhận ${shortRoleName(roleId, lang)}` : `${n} players claim ${shortRoleName(roleId, lang)}`;
+  }
+  return null;
+}
+
+/** The night target a role may never aim at itself: dropped when that seat turns out to be the role's own. */
+export function withoutSelfTarget(actions: NightActions, role: RoleId, id: string): NightActions {
+  const key = ({ hunter: 'hunterTargetId', doppelganger: 'doppelgangerTargetId', witch: 'witchPoisonTargetId', seer: 'seerTargetId' } as const)[
+    role as 'hunter' | 'doppelganger' | 'witch' | 'seer'
+  ];
+  return key && actions[key] === id ? { ...actions, [key]: null } : actions;
 }
 
 /** What stops the match, short enough for the start button, or null. */
