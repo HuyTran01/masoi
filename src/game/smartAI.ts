@@ -235,6 +235,10 @@ const CAMPFIRE_ABSTAIN_TOKEN = '__CAMPFIRE_ABSTAIN__';
 /** A Seer claim puts the same weight on its target whoever makes it: from outside, true and false look alike. */
 const CLAIM_SUSPICION = 30;
 /** Share of matches whose bluffing wolf claims before anybody accused it. */
+/** Solo: share of its ballots a Wolf casts with the pack. Otherwise it votes on its own whim, which only leans a little
+ * on public suspicion: with these two the pack's ballots spread about as much as the Online pack's do. */
+const PACK_LOYALTY = 0.1;
+const LONE_WHIM = 200;
 const KNOT_STEP = 18;
 const KNOT_CAP = 30;
 /** Solo: how far each ballot already on a player pulls a villager's vote. */
@@ -1168,6 +1172,8 @@ export function computeSmartBotVotes(
     // 2. Biting Werewolves (werewolf / wolf_pup)
     if (isBitingWolf(bot.roleId)) {
       const persona = brain.personas[bot.id] || 'observer';
+      // A Wolf that always votes with the pack gives itself away.
+      const loyal = rng() < PACK_LOYALTY;
       const scored = pool.map((p) => {
         if (isBitingWolf(p.roleId)) {
           // Check whether packmate p is doomed (>=45% vote pressure or Wolf Pup civil war gambit)
@@ -1194,19 +1200,22 @@ export function computeSmartBotVotes(
             return { item: p, score: 95 };
           }
           // Otherwise strongly avoid voting packmates
-          return { item: p, score: -200 };
+          return { item: p, score: -1000 }; // out of reach of any whim
         }
 
         let score = 20 + (brain.publicSuspicion[p.id] ?? 0) * 0.9;
-        if (coordinatedPackTarget && p.id === coordinatedPackTarget.id) score += 32;
-        if (mySuspects.has(p.id)) score += 55;
+        // Alone it stands by whom it accused out loud, as the Online pack does.
+        if (mySuspects.has(p.id)) score += loyal ? 55 : LONE_WHIM + 55;
         if (myAllies.has(p.id)) score -= 30;
-        if (seerClaimers.includes(p.id)) score += 30;
-        if (p.isMayor) score += brain.activeStoryline === 'mayor_coup' ? 35 : 15;
-        score += (incomingVoteWeights[p.id] ?? 0) * 16;
+        if (loyal) {
+          score += (incomingVoteWeights[p.id] ?? 0) * 16;
+          if (coordinatedPackTarget && p.id === coordinatedPackTarget.id) score += 32;
+          if (seerClaimers.includes(p.id)) score += 30;
+          if (p.isMayor) score += brain.activeStoryline === 'mayor_coup' ? 35 : 15;
+        }
         return { item: p, score };
       });
-      const pick = pickWeightedTop(scored, rng, 10);
+      const pick = pickWeightedTop(scored, rng, loyal ? 10 : LONE_WHIM);
       return { voterId: bot.id, targetId: pick ? pick.id : pool[0].id };
     }
 

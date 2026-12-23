@@ -951,3 +951,19 @@ test('villagers notice the same two voting together over days (not after one), a
   }
   assert.ok(seen.b > 60 && seen.c > 60, JSON.stringify(seen));
 });
+
+test('Solo wolves do not all pile onto the same player, and never onto a packmate who is safe', () => {
+  const players = makeRoster([
+    ['w1', 'Wolf1', 'werewolf'], ['w2', 'Wolf2', 'werewolf'], ['a', 'An', 'villager'], ['b', 'Binh', 'villager'],
+    ['c', 'Chi', 'villager'], ['d', 'Dung', 'villager'], ['e', 'Em', 'villager'], ['f', 'Phu', 'villager'],
+  ]).map((p) => ({ ...p, isBot: true }));
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'none');
+  const currentVotes = [{ voterId: 'w2', targetId: 'a' }, { voterId: 'c', targetId: 'a' }];
+  let onWagon = 0;
+  for (let i = 0; i < 600; i++) {
+    const pick = computeSmartBotVotes(brain, players, { currentVotes }).find((v) => v.voterId === 'w1')!.targetId;
+    assert.notEqual(pick, 'w2');
+    onWagon += pick === 'a' ? 1 : 0;
+  }
+  assert.ok(onWagon > 40 && onWagon < 240, String(onWagon));
+});
