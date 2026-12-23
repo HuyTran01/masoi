@@ -494,7 +494,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             // stacked rows keep 6px between them for the number pill and badge that overhang a card's top
             style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, columnGap: chips.gap, rowGap: chips.stacked ? 6 : chips.gap } : { gap: chips.gap }}
           >
-            {players.map((p, idx) => <div key={p.id} className={`flex shrink-0 ${chips.stacked ? '' : 'items-end'}`}>{tile(p, idx, false)}</div>)}
+            {players.map((p, idx) => <div key={p.id} className="flex shrink-0">{tile(p, idx, false)}</div>)}
           </div>
         </div>
       )}

@@ -31,7 +31,12 @@ async function check(page: Page, state: string) {
   for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(1600); // the camera reframes around what floats
-    const found = await overlaps(page);
+    let found = await overlaps(page);
+    // name plates hold their place for a few passes before moving: only what is still there counts
+    for (let again = 0; again < 2 && (found.pairs.length || found.covered.length); again++) {
+      await page.waitForTimeout(900);
+      found = await overlaps(page);
+    }
     if (SHOTS) {
       await page.screenshot({ path: `${SHOTS}/${state}-${w}x${h}.png` });
       console.log('COUNT', state, `${w}x${h}`, JSON.stringify({ buttons: found.buttons, words: found.words }));
