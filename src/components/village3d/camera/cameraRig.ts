@@ -117,7 +117,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       _targetCamPos.copy(result!.pos);
       _targetLookAt.copy(result!.look);
     } else if (st.isTitleScreen && (sheet = lobbySheet())) {
-      // Phone waiting room: the whole ring, empty stools included, in the strip above the bottom sheet.
+      // Phone waiting room: the whole ring, empty stools included, in the strip the panel leaves free.
       fpvRigGroup.visible = false;
       st.aimedPlayerId = null;
       st.aimedCampfire = false;
@@ -605,7 +605,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     const rect = title ? document.querySelector('[data-testid="room-lobby-modal"] > *')?.getBoundingClientRect() : undefined;
     const { innerWidth: w, innerHeight: h } = window;
     // no panel: on landscape the title still leans right, clear of the logo column
-    const target = rect && rect.width < w * 0.6 && rect.left < w * 0.1 ? rect.right / 2 : title && w >= h * 1.2 ? w * 0.082 : 0;
+    const target = sheet ? 0 : rect && rect.width < w * 0.6 && rect.left < w * 0.1 ? rect.right / 2 : title && w >= h * 1.2 ? w * 0.082 : 0;
     if (target === 0 && side === 0) return;
     side += (target - side) * ease;
     if (target === 0 && side < 0.5) {
@@ -630,17 +630,18 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
   const frameLobby = (count: number, seats: SeatRig['seats'], fov: number, sheet: DOMRect) => {
     const { innerWidth: w, innerHeight: h } = window;
     const free = freeArea(w, h, sheet);
-    const key = `lobby|${w}x${h}|${fov}|${Math.round(free.h)}|${count}`;
+    const key = `lobby|${w}x${h}|${fov}|${Math.round(free.w)}x${Math.round(free.h)}|${count}`;
     if (key === resultKey) return;
     resultKey = key;
     // The anchor is placed for empty stools too. Higher than the result shot so the far seats clear the near ones.
     const spots = Array.from({ length: count }, (_, i) => seats[i].seatAnchorGroup.position);
     result = frameWinners(spots, free, { w, h, fov }, false, 0.55);
   };
-  /** The waiting-room panel when it sits at the bottom of a narrow screen. */
+  /** The waiting-room panel when it leaves the camera a strip: a bottom sheet (upright phone) or a side panel. */
   const lobbySheet = () => {
-    const rect = document.querySelector('[data-testid="room-lobby-modal"] > *')?.getBoundingClientRect();
-    return rect && rect.width >= window.innerWidth * 0.75 && rect.top > window.innerHeight * 0.15 ? rect : null;
+    const panel = document.querySelector<HTMLElement>('[data-testid="room-lobby-modal"] > *');
+    const rect = panel?.getBoundingClientRect();
+    return rect && (panel!.dataset.side !== undefined || (rect.width >= window.innerWidth * 0.75 && rect.top > window.innerHeight * 0.15)) ? rect : null;
   };
   let shift = { x: 0, y: 0 };
   const panToResult = (on: boolean, ease: number) => {
