@@ -7,10 +7,10 @@ import type { Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, extra: Partial<Player> = {}) => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra }) as Player;
 const step = { id: 'witch', roleId: 'witch' as const, say: 'Phù Thủy dậy đi', note: 'Chỉ tay vào người bị cắn' };
-const render = (witch: Partial<Player>, sealed = false) =>
+const render = (witch: Partial<Player>, sealed = false, round = 2) =>
   renderToStaticMarkup(
     <GmNight lang="vi" steps={[step]} index={0} onStep={() => {}} players={[player('wit', 'witch', witch), player('w', 'werewolf'), player('v', 'villager')]}
-      actions={{ wolfTargetId: 'v' }} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}} onToast={() => {}}
+      actions={{ wolfTargetId: 'v' }} round={round} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}} onToast={() => {}}
       onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
   );
 
@@ -21,10 +21,15 @@ describe('moderator night', () => {
     assert.doesNotMatch(html, /Chỉ tay vào người bị cắn/);
   });
 
+  it('locks the poison on the first night of a small table', () => {
+    assert.match(render({}, false, 1), /Đêm đầu chưa dùng được/);
+    assert.doesNotMatch(render({}, false, 2), /Đêm đầu chưa dùng được/);
+  });
+
   it('the move-on button is quiet until a choice is recorded, and a fake call looks the same', () => {
     const button = (actions: object, isFakeCallout = false) =>
       renderToStaticMarkup(
-        <GmNight lang="vi" steps={[{ id: 'seer', roleId: 'seer' as const, say: 's', note: 'n', isFakeCallout }]} index={0} onStep={() => {}} players={[player('v', 'villager')]}
+        <GmNight lang="vi" round={1} steps={[{ id: 'seer', roleId: 'seer' as const, say: 's', note: 'n', isFakeCallout }]} index={0} onStep={() => {}} players={[player('v', 'villager')]}
           actions={actions} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
       ).match(/<button[^>]*gm-resolve-night-btn.*?<\/button>/)![0];
     assert.match(button({}), /Không soi ai, trời sáng/);

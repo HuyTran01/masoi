@@ -3,6 +3,7 @@
 // INVARIANT: a view never carries another player's role. The only roles in it are the bot's own and what
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
 import { ROLES } from './roles.ts';
+import { witchCanPoison } from './rules.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
 import type { Language, NightActions, Player, RoleId } from '../types/game.ts';
@@ -661,10 +662,12 @@ function nightCandidates(view: BotAiView): string[] | null {
 }
 
 /** False when a night step has nobody to choose (e.g. a Seer who already checked every living player): no AI call is worth making. */
+const poisonAllowed = (view: BotAiView) => witchCanPoison(view.round, view.players.length);
+
 export function hasNightChoice(view: BotAiView): boolean {
   if (view.kind !== 'night') return true;
   if (view.step === 'witch') {
-    return Boolean(view.witch && (view.witch.poisonLeft || (view.witch.healLeft && view.witch.victims.length > 0)));
+    return Boolean(view.witch && ((view.witch.poisonLeft && poisonAllowed(view)) || (view.witch.healLeft && view.witch.victims.length > 0)));
   }
   const c = nightCandidates(view);
   return c === null || c.length >= (view.step === 'cupid' ? 2 : 1);
@@ -730,7 +733,7 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
         break;
       case 'witch': {
         const w = view.witch;
-        task = `Night: wolves are killing ${w?.victims.length ? ids(w.victims) : 'nobody'}. Heal potion ${w?.healLeft ? 'available' : 'used'}, poison ${w?.poisonLeft ? 'available' : 'used'}. Reply {"heal":"P#"|null,"poison":"P#"|null} (poison only a player you suspect).`;
+        task = `Night: wolves are killing ${w?.victims.length ? ids(w.victims) : 'nobody'}. Heal potion ${w?.healLeft ? 'available' : 'used'}, poison ${!poisonAllowed(view) ? 'not usable on the first night' : w?.poisonLeft ? 'available' : 'used'}. Reply {"heal":"P#"|null,"poison":${poisonAllowed(view) ? '"P#"|null} (poison only a player you suspect)' : 'null}'}.`;
         break;
       }
     }
@@ -1140,7 +1143,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
       const w = view.witch;
       if (!w) return null;
       const heal = o.heal === undefined ? null : id(o.heal);
-      const poison = o.poison === undefined ? null : id(o.poison);
+      // A model that poisons anyway is not refused (the step would fall to the script): the poison is just dropped.
+      const poison = o.poison === undefined || !poisonAllowed(view) ? null : id(o.poison);
       if (heal === undefined || poison === undefined) return null;
       if (heal !== null && !(w.healLeft && w.victims.includes(heal))) return null;
       if (poison !== null && !(w.poisonLeft && alive.has(poison) && poison !== me && !w.victims.includes(poison))) return null;

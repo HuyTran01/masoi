@@ -45,7 +45,8 @@ export function HudBottom({ voting, drawer, children }: { voting: boolean; drawe
     stackedDock(kind, w - taken)
       ? { gridTemplateColumns: 'auto minmax(0,1fr)', gridTemplateAreas: voting ? '"extra extra" "tools action"' : '"extra extra" "seats seats" "tools action"' }
       : voting
-      ? { gridTemplateColumns: `auto minmax(0, ${kind === 'S' ? 300 : 340}px)`, justifyContent: 'center', gridTemplateAreas: '"extra extra" "tools action"' }
+      // short screens: wide enough for "x/y voted" beside the buttons, so the bar does not grow up into the prints
+      ? { gridTemplateColumns: `auto minmax(0, ${kind === 'S' ? 420 : 340}px)`, justifyContent: 'center', gridTemplateAreas: '"extra extra" "tools action"' }
       : kind === 'S'
       ? { gridTemplateColumns: 'minmax(0,1fr) auto minmax(0, 250px)', gridTemplateAreas: '"extra extra extra" "seats tools action"' }
       : { gridTemplateColumns: 'minmax(0,1fr) 276px', gridTemplateAreas: '"seats extra" "seats tools" "seats action"' };

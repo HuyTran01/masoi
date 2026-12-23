@@ -315,7 +315,29 @@ const friendButtonsOnFaces = (page: Page) =>
     })
   );
 
-for (const size of [6, 8]) {
+// Short landscape: every seat takes its own taps, none of it under the buttons or off the screen.
+const unreachableSeats = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="dock-player-"]')].flatMap((seat, k) => {
+      const r = seat.getBoundingClientRect();
+      const reached = [0.15, 0.5, 0.85].every((x) =>
+        [0.15, 0.5, 0.85].every((y) => seat.parentElement!.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))
+      );
+      return reached && r.width >= 43.5 && r.height >= 43.5 ? [] : [`seat ${k + 1}`];
+    })
+  );
+
+// A tap in the middle of a card picks that seat: nothing else on the card may sit there.
+const centresMissed = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="dock-player-"]')].flatMap((seat, k) => {
+      seat.scrollIntoView({ inline: 'nearest', block: 'nearest' }); // the narrow row scrolls sideways
+      const r = seat.getBoundingClientRect();
+      return seat.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) ? [] : [`seat ${k + 1}`];
+    })
+  );
+
+for (const size of [6, 8, 20]) {
   test(`Online discussion on phones: every seat card keeps its own taps (${size} seats)`, async ({ browser }) => {
     test.setTimeout(900_000); // up to 4 rooms, each with a whole Online night in real time
     const contexts: BrowserContext[] = [];
@@ -376,13 +398,24 @@ for (const size of [6, 8]) {
           (await host.locator('[data-ghost]').count()) + (await guest.locator('[data-ghost]').count()) === 0;
       }
       expect(ready, 'both humans alive on day 1 in one of 4 rooms').toBe(true);
-      await expect(host.locator('[data-tour-id="seats"] [data-testid^="quick-friend-"]')).toBeVisible();
+      const friendButton = host.locator('[data-tour-id="seats"] [data-testid^="quick-friend-"]');
       for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
         await host.setViewportSize({ width, height });
         await host.waitForTimeout(900); // the row re-measures itself
         if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/after-final-${size}-${width}.png` });
         expect(await tapsStolenByNeighbour(host), `${width}x${height}`).toEqual([]);
-        expect(await friendButtonsOnFaces(host), `${width}x${height}`).toEqual([]);
+        // soft: one run names every screen that is wrong
+        expect.soft(await centresMissed(host), `${width}x${height}`).toEqual([]);
+        await expect.soft(friendButton, `${width}x${height}: narrow cards carry no friend button`).toHaveCount(0);
+        if (width > height) expect.soft(await unreachableSeats(host), `${width}x${height}`).toEqual([]);
+      }
+      // Wide cards keep the button, clear of the face (a full village is narrow even on a desktop).
+      if (size <= 8) {
+        await host.setViewportSize({ width: 1280, height: 800 });
+        await expect(friendButton).toBeVisible();
+        expect(await friendButtonsOnFaces(host)).toEqual([]);
+        expect(await centresMissed(host)).toEqual([]);
+        await host.setViewportSize({ width: 390, height: 844 });
       }
       // Still seated: no "return to seat" button on the touch pad.
       await expect(host.getByTestId('dpad-jump-btn')).toBeVisible();

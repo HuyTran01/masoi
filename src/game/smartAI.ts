@@ -9,7 +9,7 @@ import {
   VoteRecord,
 } from '../types/game';
 import { ROLES } from './roles';
-import { getDyingWolfVictimsForWitch } from './rules';
+import { dealtAtSize, getDyingWolfVictimsForWitch } from './rules';
 import { believedClaim, FOLLOW_CLAIM } from './seerTrust';
 
 // Pick the bot chat line for the current language (falls back to English).
@@ -362,7 +362,7 @@ export function applyStorylineRoleSetup(
   while (deck.length < targetLen) deck.push('villager');
 
   const meta = STORYLINE_CATALOG[storylineId];
-  const required = meta?.requiredRoles;
+  const required = meta?.requiredRoles?.filter((r) => dealtAtSize(targetLen, r));
   if (!required || required.length === 0) {
     return deck;
   }

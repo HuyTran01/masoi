@@ -17,6 +17,8 @@ const saved = (page: Page) =>
     round: number;
     votes: { voterId: string; targetId: string }[];
     players: { id: string; isAlive: boolean }[];
+    pendingNight?: unknown;
+    finished?: unknown;
   } | null);
 const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
 
@@ -88,13 +90,25 @@ test('reload during the vote keeps my vote selected', async ({ page }) => {
   await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('reload on the dusk board never holds the decided vote again', async ({ page }) => {
-  await startSolo(page);
-  await toVote(page);
-  await print(page).click();
-  await page.getByTestId('voting-console-confirm-btn').click();
-  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
-  await expect.poll(async () => (await saved(page))?.phase).toBe('day_voting');
+test('reload on the dusk board never holds the decided vote again', async ({ page: first }) => {
+  test.setTimeout(600_000);
+  // About one Solo day in ten ends the match (a lynched Tanner): deal again until a night 2 is left to go to.
+  let page = first;
+  for (let game = 1; ; game++) {
+    await startSolo(page);
+    await toVote(page);
+    await print(page).click();
+    await page.getByTestId('voting-console-confirm-btn').click();
+    await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
+    // The verdict is saved either as a night to come or as a finished match.
+    await expect.poll(async () => Boolean((await saved(page))?.pendingNight || (await saved(page))?.finished)).toBe(true);
+    if (!(await saved(page))!.finished) break;
+    expect(game, 'five matches in a row ended on day 1: no night 2 to check').toBeLessThan(5);
+    const next = await page.context().newPage(); // a new tab has no saved match
+    await page.close();
+    page = next;
+  }
+  expect((await saved(page))!.phase).toBe('day_voting');
   const before = await dead(page);
   await resume(page);
   // The verdict stands: same dusk board, and continuing goes to night 2 without another vote.

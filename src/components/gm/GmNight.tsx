@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
-import { getDyingWolfVictimsForWitch } from '../../game/rules';
+import { getDyingWolfVictimsForWitch, witchCanPoison } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { PRESSED, PrimaryCta, READ_TEXT, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
@@ -23,6 +23,7 @@ interface GmNightProps {
   index: number;
   onStep: (index: number) => void;
   players: Player[];
+  round: number;
   actions: NightActions;
   setActions: Dispatch<SetStateAction<NightActions>>;
   frenzy: boolean;
@@ -35,7 +36,7 @@ interface GmNightProps {
   onUndo: () => void;
 }
 
-export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, undoCount, onUndo }: GmNightProps) {
+export function GmNight({ lang, steps, index, onStep, players, round, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, undoCount, onUndo }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
@@ -122,6 +123,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const witch = players.find((p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower);
       const healUsed = fake || !witch || Boolean(witch.hasUsedHeal || witch.hasUsedPower);
       const poisonUsed = fake || !witch || Boolean(witch.hasUsedPoison || witch.hasUsedPower);
+      const poisonBarred = !poisonUsed && !witchCanPoison(round, players.length);
       // Same rule as Online: only someone who would really die can be healed (not shielded, not an Elder with a life left).
       const dying = getDyingWolfVictimsForWitch(players, actions, frenzy);
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
@@ -167,13 +169,13 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               ))}
           </div>
           <h3 className="text-lead text-fg">
-            {poisonUsed ? (vi ? 'Đã hết bình độc' : 'Poison used') : vi ? 'Đầu độc ai? (bỏ trống nếu không)' : 'Poison who? (leave empty for none)'}
+            {poisonUsed ? (vi ? 'Đã hết bình độc' : 'Poison used') : poisonBarred ? (vi ? 'Bình độc: Đêm đầu chưa dùng được' : 'Poison: Not on the first night') : vi ? 'Đầu độc ai? (bỏ trống nếu không)' : 'Poison who? (leave empty for none)'}
           </h3>
           <SeatGrid
             players={players}
             lang={lang}
             compact
-            disabled={poisonUsed}
+            disabled={poisonUsed || poisonBarred}
             isSelected={(p) => actions.witchPoisonTargetId === p.id}
             onPick={(p) => {
               const id = actions.witchPoisonTargetId === p.id ? null : p.id;

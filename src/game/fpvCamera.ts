@@ -801,6 +801,8 @@ export function getContextualInteractionPrompt(params: {
   currentNightStep: RoleId | null;
   isPlayerAwakeAtNight: boolean;
   lang: Language;
+  /** Small table, first night: the Witch's poison stays in the bottle. */
+  poisonBarred?: boolean;
 }): ContextualInteractionPrompt | null {
   const {
     phase,
@@ -956,6 +958,16 @@ export function getContextualInteractionPrompt(params: {
           actionLabel: isVi ? 'Đã hết Bình Độc' : 'Poison Potion Depleted',
           targetName: target.name,
           detail: isVi ? 'Bạn đã sử dụng bình độc ở đêm trước' : 'Poison potion was already used',
+          canInteract: false,
+          tone: 'blocked',
+        };
+      }
+      if (params.poisonBarred) {
+        return {
+          icon: '🧪',
+          actionLabel: isVi ? 'Bình Độc đang khóa' : 'Poison is locked',
+          targetName: target.name,
+          detail: isVi ? 'Đêm đầu chưa dùng được' : 'Not on the first night',
           canInteract: false,
           tone: 'blocked',
         };

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Check, Dices, Scale } from 'lucide-react';
 import { poolBalance } from '../game/poolBalance';
 import { ROLES } from '../game/roles';
-import { ALWAYS_ON_ROLES, ROLE_BALANCE, sanitizeRolePool } from '../game/rules';
+import { ALWAYS_ON_ROLES, ROLE_BALANCE, dealtAtSize, sanitizeRolePool } from '../game/rules';
 import type { Language, RoleId } from '../types/game';
 
 interface RolePoolPickerProps {
@@ -26,6 +26,8 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
   const FACTION_ORDER: Record<string, number> = { villager: 0, werewolf: 1, neutral: 2 };
   const roles = Object.values(ROLES).sort((a, b) => (FACTION_ORDER[a.faction] ?? 3) - (FACTION_ORDER[b.faction] ?? 3));
   const onRoles = roles.filter((r) => isOn(r.id));
+  // Enabled, but never dealt at this table size.
+  const skipped = onRoles.filter((r) => !dealtAtSize(playerCount, r.id));
   // The dealer always picks a roster within +-3, so the raw sum of all enabled weights means nothing; ask the dealer instead.
   const poolKey = value ? [...value].sort().join(',') : 'all';
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,7 +99,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
               type="button"
               aria-pressed={on}
               disabled={disabled || locked}
-              title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}`}
+              title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}${skipped.includes(r) ? (vi ? ` · Không chia ở bàn ${playerCount} người` : ` · Not dealt at ${playerCount} players`) : ''}`}
               onClick={() => toggle(r.id)}
               className={`min-h-touch px-3 rounded-cut border-2 text-caption font-bold inline-flex items-center gap-1 cursor-pointer disabled:cursor-default ${
                 on ? `bg-surface-2 ${tn.on}` : 'border-edge text-fg-muted'
@@ -108,11 +110,17 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
               ) : (
                 <span className={`w-2 h-2 rounded-full ${tn.dot} opacity-50`} aria-hidden />
               )}
-              {label}
+              <span className={skipped.includes(r) ? 'line-through' : undefined}>{label}</span>
             </button>
           );
         })}
       </div>
+      {skipped.length > 0 && (
+        <p data-testid="role-pool-skipped" className="text-caption text-fg-muted">
+          {vi ? `Bàn ${playerCount} người không chia ` : `Not dealt at ${playerCount} players: `}
+          {skipped.map((r) => r.name[lang].replace(/\s*\(.*\)\s*$/, '')).join(', ')}.
+        </p>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { useScrollFade } from './hud/useScrollFade';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { AgrouEmoteWheel } from './AgrouEmoteWheel';
@@ -6,7 +6,7 @@ import { VoiceChatBar } from './VoiceChatBar';
 import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
-import { buildVoteTallyEntries } from '../game/rules';
+import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
@@ -19,7 +19,7 @@ import { Seal } from './ui/Seal';
 import { Sheet } from './ui/Sheet';
 import { drawerWidth, useHud } from './hud/HudFrame';
 import { Badge, SeatTile, type SeatBadge } from './hud/SeatTile';
-import { chipSpec, printSpec, sealSlots, stackedDock, voteLeaders } from './hud/seatLogic';
+import { chipSpec, printSpec, sealSlots, seatsNeedOwnRow, stackedDock, voteLeaders } from './hud/seatLogic';
 
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
@@ -119,7 +119,21 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
   const toolCount = 2 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
-  const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) ? screenW - 16 : screenW - 16 - 250 - toolCount * 48 - 16;
+  // The bar's real width: on a notched phone held sideways it is narrower than the window.
+  const [barW, setBarW] = useState(0);
+  useLayoutEffect(() => {
+    const bar = document.querySelector('[data-tour-id="bottom-dock"]');
+    if (!bar) return;
+    // content box: an open drawer's padding is already left out
+    const watch = new ResizeObserver(([entry]) => setBarW(entry.contentRect.width));
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, []);
+  const inner = barW || screenW - 16;
+  const beside = inner - 250 - toolCount * 48 - 16;
+  // landscape phones: two rows do not fit beside the buttons from about 15 seats, so the buttons go below
+  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && seatsNeedOwnRow(players.length, beside);
+  const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) || ownRow ? inner : beside;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));
@@ -172,7 +186,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       offline ||
       Boolean(reason) ||
       // No poison left: seats cannot be tapped, and no label that would read as being about that player.
-      (myNightPick && stepKey === 'witch' && Boolean(me.hasUsedPoison)) ||
+      (myNightPick && stepKey === 'witch' && (Boolean(me.hasUsedPoison) || !witchCanPoison(round, players.length))) ||
       (throwing && !me.isAlive) ||
       (night && (!me.isAlive || nightLocked)) ||
       (voting && !throwing && (!me.isAlive || !p.isAlive || isMe || voteLocked)) ||
@@ -358,15 +372,10 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             {v.count}
           </span>
         )}
-        {!print && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
-          // Bottom-right corner, wholly inside this card (seats sit 2px apart) and clear of the face; smaller on
-          // the narrow cards without a name. The hit area grows only inward: about 24px, never onto a neighbour.
-          <span
-            className={`absolute right-0 z-10 leading-[0] ${
-              spec.named ? '*:before:!-top-1 *:before:!-left-1' : '*:!w-3.5 *:!h-3.5 [&_svg]:!w-2.5 [&_svg]:!h-2.5 *:before:!-top-3 *:before:!-left-3'
-            }`}
-            style={spec.named ? { top: spec.face - 20 } : { bottom: 0 }}
-          >
+        {!print && spec.named && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
+          // Wide cards only: on a narrow one any tap near the middle sent a friend request. Bottom-right corner,
+          // wholly inside the card and clear of the face; the hit area grows only inward, about 24px.
+          <span className="absolute right-0 z-10 leading-[0] *:before:!-top-1 *:before:!-left-1" style={{ top: spec.face - 20 }}>
             {renderQuickFriend(p.id)}
           </span>
         )}
@@ -450,7 +459,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
       {showSeats && !voting && (
-        <div className="[grid-area:seats] min-w-0">
+        <div className="[grid-area:seats] min-w-0" data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}>
           <div
             ref={seatStripRef}
             data-tour-id="seats"
