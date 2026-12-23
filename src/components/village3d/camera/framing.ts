@@ -40,7 +40,8 @@ export function createCoverReader() {
         // What stays up over the lower village: the seats, the Witch's gourds, the walking stick. Not the dock:
         // an emote panel opening above must not move the camera.
         const tops = phone
-          ? Array.from(document.querySelectorAll('[data-tour-id="seats"], [data-testid^="role-console-witch-"], [data-testid="virtual-dpad"]'), (el) => el.getBoundingClientRect())
+          // sideways the stick sits in a corner, clear of the ring: counting it would shrink everyone
+          ? Array.from(document.querySelectorAll(`[data-tour-id="seats"], [data-testid^="role-console-witch-"]${window.innerHeight > window.innerWidth ? ', [data-testid="virtual-dpad"]' : ''}`), (el) => el.getBoundingClientRect())
               .filter((r) => r.height > 0)
               .map((r) => r.top)
           : [];
