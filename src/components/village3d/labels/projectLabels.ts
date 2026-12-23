@@ -120,8 +120,9 @@ export function projectLabels(
     const name = el.querySelector<HTMLElement>('[data-name]');
     if (mode !== 'pill' && !selected && name && name.scrollWidth > name.clientWidth) el.dataset.mode = mode = 'pill';
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
+    // the result sheet and the top edge leave the winner's plate little room: it comes down to fit, role and all
     items.push({
-      id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
+      id, x, y: el.dataset.winner === 'true' ? Math.max(y, el.offsetHeight + 8) : y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
       depth: camera.position.distanceTo(seat.worldPos),
       w: el.offsetWidth,
       h: el.offsetHeight,
