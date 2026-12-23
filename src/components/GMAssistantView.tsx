@@ -962,9 +962,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         ? `${vi ? 'Ngày' : 'Day'} ${roundNumber - 1} · ${stepName}`
         : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
   const aliveCount = players.filter((p) => p.isAlive).length;
-  const subtitle = !isGameStarted
-    ? vi ? `Phòng ${roomId}` : `Room ${roomId}`
-    : vi ? `Còn ${aliveCount}/${players.length} người` : `${aliveCount}/${players.length} alive`;
   // What may be shown to anyone leaning in while the screen is covered.
   const publicLine = !isGameStarted
     ? vi ? `Mã phòng ${roomId}` : `Room code ${roomId}`
@@ -1049,11 +1046,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             {vi ? 'Cài đặt' : 'Setup'}
           </Button>
         )}
-        <div className="min-w-0 text-center">
-          <h1 className="text-lead leading-tight sm:text-name sm:leading-tight [@media(max-height:500px)]:!text-lead text-balance">{title}</h1>
-          <p className="text-sm font-bold text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
-        </div>
-        <Button
+        {/* Before the match the room code lies in the middle of the table: the header needs no words. */}
+        <h1 className={isGameStarted ? 'min-w-0 text-center self-center text-lead leading-tight sm:text-name sm:leading-tight [@media(max-height:500px)]:!text-lead text-balance' : 'sr-only'}>{title}</h1>
+        {/* Nothing is secret while phones are joining or once the match is over. */}
+        {isGameStarted && !over && <Button
           data-testid="gm-privacy-shield-btn"
           aria-pressed={hideRolesForPrivacy}
           aria-label={hideRolesForPrivacy ? (vi ? 'Mở lại màn hình' : 'Uncover screen') : vi ? 'Che màn hình' : 'Cover screen'}
@@ -1067,7 +1063,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         >
           {hideRolesForPrivacy ? <Eye className="w-5 h-5" aria-hidden /> : <EyeOff className="w-5 h-5" aria-hidden />}
           {hideRolesForPrivacy ? (vi ? 'Mở' : 'Show') : vi ? 'Che' : 'Hide'}
-        </Button>
+        </Button>}
       </header>
 
       {syncError && (
@@ -1192,6 +1188,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <Sheet title={isGameStarted ? 'Menu' : vi ? 'Bày bàn' : 'Set the table'} closeLabel={ut.closeEsc} onClose={() => setMenuOpen(false)} data-testid="gm-menu">
           <div className="space-y-4">
             {!isGameStarted && <GmSettings {...setupProps} focusSeat={drawerSeat} />}
+            {isGameStarted && (
+              <p className="font-bold tabular-nums">
+                {vi ? `Còn ${aliveCount}/${players.length} người · Phòng ${roomId}` : `${aliveCount}/${players.length} alive · Room ${roomId}`}
+                {elderSealActive && <span className="block text-sm text-fg-muted">{vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}</span>}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <Button onClick={closeMenuThen(() => window.setTimeout(() => setShowQrModal(true), 50))} data-testid="gm-zoom-qr-btn">
                 <QrCode className="w-5 h-5" aria-hidden />
@@ -1206,16 +1208,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
                 {vi ? 'Mở thẻ người chơi' : 'Open player card'}
               </a>
             </div>
-            <section className="space-y-2">
-              <h3 className="text-lead">{vi ? 'Âm hiệu' : 'Sounds'}</h3>
-              <div className="grid grid-cols-2 gap-2">
-                {(['werewolf', 'witch', 'hunter', 'seer', 'bodyguard', 'cupid'] as RoleId[]).map((id) => (
-                  <Button key={id} onClick={() => triggerRoleVoice(id)}>
-                    {roleName(id, lang)}
-                  </Button>
-                ))}
-              </div>
-            </section>
             {shellTools}
             <div className="border-t-2 border-edge pt-3 space-y-2">
               {undoSnapshot && (

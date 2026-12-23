@@ -86,15 +86,10 @@ export function GmSetup(props: GmSetupProps) {
       }
       read={
         <div className="text-center space-y-1.5">
-          <p className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`} aria-live="polite">
+          <p data-testid={virtual && joined < seats.length ? 'gm-phones-waiting' : undefined} role="status" className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`}>
             <Smartphone className="w-5 h-5 inline -mt-1 mr-1.5" aria-hidden />
             {joined}/{seats.length} {vi ? 'máy đã vào' : 'phones joined'}
           </p>
-          {virtual && joined < seats.length && (
-            <p data-testid="gm-phones-waiting" role="status" className="text-sm font-bold text-fg-muted">
-              {vi ? `Còn chờ ${seats.length - joined} máy` : `Waiting for ${seats.length - joined} phones`}
-            </p>
-          )}
           {duplicateNames.length > 0 && (
             <p role="alert" data-testid="gm-duplicate-names-warning" className="ui-panel p-2 font-bold text-sm">
               <AlertTriangle className="w-4 h-4 inline -mt-0.5 mr-1.5 text-accent" aria-hidden />

@@ -49,6 +49,7 @@ test('the clock survives a reload and the sealed village is announced and stays 
   await tap(page, 'gm-execute-lynch-btn');
   await expect(page.getByTestId('gm-lynch-cascade-banner')).toContainText('phe Dân mất hết quyền năng');
   await tap(page, 'gm-dismiss-lynch-banner-btn');
+  await tap(page, 'gm-next-step-btn'); // the Witch is Village: her call is empty now, and says why
   await expect(page.getByTestId('gm-village-sealed')).toBeVisible();
 });
 
@@ -72,8 +73,8 @@ test('a room lost to a reload gets a new code that the next reload keeps', async
   await expect(code).toContainText(fresh);
 });
 
-const waitingFor = (host: Page, n: number) =>
-  expect(host.getByTestId('gm-phones-waiting')).toHaveText(new RegExp(`Còn chờ ${n} máy|Waiting for ${n} phones`));
+// Of the default eight seats, `n` still have no phone.
+const waitingFor = (host: Page, n: number) => expect(host.getByTestId('gm-phones-waiting')).toContainText(`${8 - n}/8`);
 
 // A GM table (phone cards, the default) with one player phone on seat 1.
 async function hostWithPhone(host: Page, browser: Browser) {
