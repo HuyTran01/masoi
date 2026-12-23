@@ -822,9 +822,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       const m = socketMeta.get(sock);
       if (!m || !m.userId || !m.voiceChannel) continue;
       const desiredChannel = allowedVoiceChannel(code, m.userId);
-      if (desiredChannel === 'living' && matchPhase === 'night') {
+      // A sleeper has no channel. Neither has a wolf leaving the pack's: it asks to join the village like everybody.
+      if (desiredChannel === 'living' && (matchPhase === 'night' || m.voiceChannel === 'wolf')) {
         const prevChannel = m.voiceChannel;
         m.voiceChannel = null;
+        syncSocketAttachment(sock);
         dropSfuSession(code, m.userId, true);
         if (prevChannel !== 'living') {
           dirtyChannels.add(prevChannel);

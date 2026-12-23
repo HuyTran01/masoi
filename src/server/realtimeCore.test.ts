@@ -784,6 +784,50 @@ test('C-1 Dusk->Night zero living voice_peers leak & night voice_join blocked; C
   core.closeAll();
 });
 
+test('at dawn the wolves leave the pack channel to no channel: the first village list names nobody by itself', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const clients = ['w1', 'w2', 'v1', 'v2'].map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'DAWNV', user: { id: c.id, name: c.id }, villageSize: 8 }));
+    await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+  }
+  clients[0].h.onMessage(JSON.stringify({ type: 'room:fill_bots', code: 'DAWNV' }));
+  await new Promise((r) => setTimeout(r, 20));
+  const customRoles = Object.fromEntries(
+    core.roomManager.getRoom('DAWNV')!.participants.map((p) => [p.id, p.id.startsWith('w') ? 'werewolf' : 'villager'])
+  ) as Record<string, 'werewolf' | 'villager'>;
+  assert.equal(core.roomManager.startMatch('DAWNV', 'w1', { customRoles }).ok, true);
+  for (const c of clients) c.h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
+  await new Promise((r) => setTimeout(r, 20));
+  for (const c of clients) c.sent.length = 0;
+
+  const match = core.roomManager.getMatchState('DAWNV')!;
+  for (let i = 0; i < 40 && match.phase === 'night'; i++) {
+    match.phaseEndsAt = Date.now() - 1;
+    await core.tick(Date.now());
+  }
+  assert.equal(match.phase, 'day_discussion');
+  assert.equal(
+    clients.some((c) => c.sent.some((m) => m.type === 'room:voice_peers')),
+    false,
+    'dawn itself puts nobody in the village channel'
+  );
+  const peersFor = async (i: number) => {
+    clients[i].sent.length = 0;
+    clients[i].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
+    const msg = (await waitForMessage(clients[i].sent, (m) => m.type === 'room:voice_peers')) as { peers: Array<{ userId: string }> };
+    return msg.peers.map((p) => p.userId).sort();
+  };
+  assert.deepEqual(await peersFor(2), ['v1']);
+  // The wolves come back the way everybody does: by asking.
+  assert.deepEqual(await peersFor(0), ['v1', 'w1']);
+  core.closeAll();
+});
+
 test('C-5 SFU async TOCTOU guard aborts and closes track if phase flips to night or player dies mid-flight', async () => {
   const origFetch = globalThis.fetch;
   let sessionSeq = 0;
