@@ -1145,6 +1145,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             index={safeNightStepIndex}
             onStep={setNightStep}
             players={players}
+            round={roundNumber}
             actions={nightActions}
             setActions={setNightActions}
             frenzy={wolfPupFrenzy}

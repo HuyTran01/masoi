@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { Language, RoleId, StorylineId } from '../types/game';
 import { getRoleBadge, ROLES } from '../game/roles';
-import { canPreferRole } from '../game/rules';
+import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
 import { AGROU_BIOMES, AGROU_TITLES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
@@ -549,9 +549,15 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         }}
                         className={FIELD}
                       >
-                        {STORYLINE_LIST.map((st) => (
-                          <option key={st.id} value={st.id}>{st.label[lang] || st.label.vi}</option>
-                        ))}
+                        {STORYLINE_LIST.map((st) => {
+                          const off = st.requiredRoles?.some((r) => !dealtAtSize(villageSize, r));
+                          return (
+                            <option key={st.id} value={st.id} disabled={off}>
+                              {st.label[lang] || st.label.vi}
+                              {off && m.notAtTable(villageSize)}
+                            </option>
+                          );
+                        })}
                       </select>
                       <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-accent" />
                     </span>

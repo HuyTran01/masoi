@@ -101,6 +101,7 @@ import { ROLES } from './game/roles';
 import {
   generateBalancedRoster,
   assignPreferredRoleToDeck,
+  witchCanPoison,
   sanitizeRolePool,
   ALL_ROLE_IDS,
   getDyingWolfVictimsForWitch,
@@ -5200,7 +5201,9 @@ export default function App() {
             );
             return;
           }
-          if (!me.hasUsedPoison) {
+          if (!witchCanPoison(round, players.length)) {
+            showActionWarning(lang === 'vi' ? '🧪 Đêm đầu chưa dùng được' : '🧪 Not on the first night');
+          } else if (!me.hasUsedPoison) {
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
             setWitchPoisonTargetId(nextPoison);
             setSelectedTargetId(nextPoison);
@@ -6879,6 +6882,7 @@ export default function App() {
           currentNightStep: currentNightStep?.roleId ?? null,
           isPlayerAwakeAtNight,
           lang,
+          poisonBarred: !witchCanPoison(round, players.length),
         })
       : null;
 
