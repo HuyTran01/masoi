@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch, witchCanPoison } from '../../game/rules';
+import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
 import { Stage, type MarkKind, type SeatState } from './Table';
@@ -209,6 +210,24 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       state={seat}
       onPick={onPick}
       mute={fake}
+      center={
+        // The card being called. The call is public, and a fake call draws the same card.
+        <div
+          data-phase="day"
+          data-testid="gm-call-card"
+          aria-hidden
+          className="ui-panel !bg-none !bg-paper-2 !p-1 w-fit mx-auto shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
+        >
+          <div
+            key={step.id}
+            className={`relative aspect-[300/380] transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${
+              players.length >= 16 ? 'h-24' : 'h-44 max-lg:[@media(max-height:760px)]:h-24'
+            } lg:h-[clamp(9rem,30dvh,17rem)]`}
+          >
+            <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
+          </div>
+        </div>
+      }
       read={
         <>
           {/* The sheet the moderator reads from. */}
