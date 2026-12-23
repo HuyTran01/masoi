@@ -142,7 +142,9 @@ export function projectLabels(
     }
   }
 
-  const blocked = keepClear ? [...hudRects(cW, cH, st.phase), keepClear] : hudRects(cW, cH, st.phase);
+  // A lantern's name shows for two seconds as it opens: living plates step aside instead of crossing it.
+  const lanterns = Array.from(document.querySelectorAll('[data-lantern-name]'), (el) => el.getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+  const blocked = [...hudRects(cW, cH, st.phase), ...(keepClear ? [keepClear] : []), ...lanterns];
   const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces);
   memory = res.memory;
   const placed = new Map(res.placed.map((p) => [p.id, p]));

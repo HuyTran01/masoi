@@ -494,6 +494,7 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
       if (shown > 0 && buds.visible) {
         const span = (names[named] ??= labelHost!.appendChild(document.createElement('span')));
         p0.copy(at).setY(at.y + scale * (above ? 0.6 : -0.55)).project(p.camera);
+        span.dataset.lanternName = ''; // the seat plates keep off it
         span.textContent = players.find((pl) => pl.id === id)?.name ?? '';
         span.style.cssText = `position:absolute;left:clamp(58px,${((p0.x + 1) / 2) * 100}%,calc(100% - 58px));top:${((1 - p0.y) / 2) * 100}%;transform:translate(-50%,${above ? -100 : farewell === null ? (named % 2) * 105 : 0}%);white-space:nowrap;padding:0 6px;border-radius:8px;background:rgba(24,16,12,.78);font-size:13px;font-weight:700;color:#fff3d6;opacity:${shown}`;
         named++;
