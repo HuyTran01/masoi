@@ -208,6 +208,17 @@ test('reload right after locking the vote keeps the ballots open', async ({ page
   await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
 });
 
+test('pausing while the camera flies into the ring keeps the role card reachable', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await page.keyboard.press('KeyP'); // the flight lasts about a second
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+  await page.keyboard.press('KeyP');
+  await page.getByTestId('hud-my-role-btn').click();
+  await expect(page.getByTestId('role-card-modal')).toBeVisible();
+});
+
 test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
   await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
   const over = async () =>

@@ -6563,6 +6563,7 @@ export default function App() {
       window.removeEventListener('village:arrived', land);
       window.clearTimeout(cap);
       window.clearTimeout(rest);
+      setFlyingIn(false); // paused mid-flight: nothing else would ever let the role card open again
     };
   }, [shellState]);
 
