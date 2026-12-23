@@ -92,3 +92,71 @@ test("Cupid's own call cannot be left before two are linked", async ({ page }) =
   await next.click();
   await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Cupid');
 });
+
+// A wrong seat, then the reflex tap on the right one, is read as the role's choice (a bite, a poison). "Fix" takes it
+// all back, and the table does not move under the finger.
+for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
+  test(`"Fix" after a wrong seat leaves nobody bitten or poisoned, ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openTable(page);
+    await tap(page, 'gm-mode-physical-cards-btn');
+    await page.waitForTimeout(1500); // the room settles its table size after opening
+    const deck: Record<string, number> = { werewolf: 2, witch: 1, seer: 0, bodyguard: 0, hunter: 0, cupid: 0, elder: 0, cursed: 0, tanner: 0, doppelganger: 0, traitor: 0, wolf_pup: 0, villager: 5 };
+    for (const step of ['dec', 'inc']) {
+      for (const [role, want] of Object.entries(deck)) {
+        const count = page.getByTestId(`gm-deck-count-${role}`);
+        for (let n = Number(await count.innerText()); step === 'dec' ? n > want : n < want; n = Number(await count.innerText()))
+          await tap(page, `gm-deck-${step}-${role}`);
+      }
+    }
+    await page.getByTestId('gm-menu').locator('header button').click();
+    await tap(page, 'gm-start-match-btn');
+    await tap(page, 'gm-enter-night-btn');
+
+    const seat = (n: number) => page.locator(`[data-seat="${n}"]`);
+    const fix = page.getByTestId('gm-redo-find-btn');
+    const next = page.getByTestId('gm-next-step-btn');
+    // Where seat 1 sits in its scroller, so scrolling does not count as moving.
+    const top = () => seat(1).evaluate((el) => Math.round(el.getBoundingClientRect().top + (el.closest('.overflow-y-auto')?.scrollTop ?? 0)));
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}-${width}.png`) });
+
+    // Two Wolves: seat 2 is a slip, seat 5 is the second Wolf, so the reflex tap on it bites it.
+    const before = await top();
+    await seat(1).click();
+    await seat(2).click();
+    expect(await top()).toBe(before);
+    await expect(fix).toBeVisible();
+    const hit = (await fix.boundingBox())!;
+    expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(43.5); // small to look at, not to tap
+    await seat(5).click();
+    await expect(page.locator('[data-mark="bite"]')).toHaveCount(1);
+    await shot('wolf-slip');
+    await fix.click();
+    await expect(page.locator('[data-mark="bite"]')).toHaveCount(0);
+    await expect(page.locator('[data-seat] [data-role]')).toHaveCount(0);
+    expect(await top()).toBe(before);
+    await seat(1).click();
+    await seat(5).click();
+    await expect(fix.locator('..')).toContainText('1. ');
+    await next.click();
+
+    // Witch: seat 3 is the slip, the reflex tap on seat 6 poisons the Witch-to-be.
+    const atWitch = await top();
+    await seat(3).click();
+    expect(await top()).toBe(atWitch);
+    await seat(6).click();
+    await expect(page.locator('[data-mark="poison"]')).toHaveCount(1);
+    expect(await top()).toBe(atWitch);
+    await shot('witch-slip');
+    await fix.click();
+    await expect(page.locator('[data-mark="poison"]')).toHaveCount(0);
+    await seat(6).click();
+    await expect(seat(6).locator('[data-role="witch"]')).toHaveCount(1);
+    await expect(seat(3).locator('[data-role]')).toHaveCount(0);
+    await shot('witch-fixed');
+
+    await page.getByTestId('gm-resolve-night-btn').click();
+    await expect(page.getByTestId('gm-to-talk-btn')).toBeVisible();
+    await expect(page.locator('[data-mark="fallen"]')).toHaveCount(0);
+  });
+}

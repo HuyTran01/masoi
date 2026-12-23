@@ -17,10 +17,13 @@ export interface SeatRole {
 /** What a seat shows of its role. Returns null everywhere unless the match screen provides it. */
 export const SeatRoles = createContext<(p: Player) => SeatRole | null>(() => null);
 
-/** The lit ring of the seat being called. Dashed for a fake call: the same glow from across the table. */
+/**
+ * The lit ring of the seat being called. Ivory, not gold: gold fills the seat that was chosen as a target.
+ * Dashed for a fake call: the same glow from across the table.
+ */
 export const CALLED_SEAT = {
-  live: '!outline-[5px] !outline-solid !outline-offset-0 !outline-accent !shadow-[0_0_14px_5px_var(--accent)]',
-  hollow: '!outline-[5px] !outline-dashed !outline-offset-0 !outline-accent !shadow-[0_0_14px_5px_var(--accent)]',
+  live: '!outline-[5px] !outline-solid !outline-offset-0 !outline-ivory !shadow-[0_0_14px_5px_var(--color-ivory)]',
+  hollow: '!outline-[5px] !outline-dashed !outline-offset-0 !outline-ivory !shadow-[0_0_14px_5px_var(--color-ivory)]',
 };
 
 export const SeatRole = ({ role, lang, size }: { role: RoleId; lang: Language; size: number }) => (

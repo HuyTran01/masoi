@@ -21,8 +21,8 @@ describe('moderator night', () => {
   it('a witch with no bottle left gets her own note, without "point at the victim"', () => {
     const html = render({ hasUsedHeal: true, hasUsedPoison: true });
     assert.match(html, /Cả hai bình đã dùng/);
-    assert.doesNotMatch(html, /Chỉ người bị cắn/);
-    assert.match(render({}), /Chỉ người bị cắn, chạm họ để cứu. Chạm người khác để đầu độc./);
+    assert.doesNotMatch(html, /Chỉ tay vào người bị cắn/);
+    assert.match(render({}), /Chỉ tay vào người bị cắn, chạm họ để cứu. Chạm người khác để đầu độc./);
   });
 
   it('locks the poison on the first night of a small table', () => {
@@ -146,5 +146,20 @@ describe("Cupid's call waits for the pair", () => {
   it('never locks for a dead or spent Cupid', () => {
     for (const cupid of [{ ...table[0], isAlive: false }, { ...table[0], hasUsedPower: true }])
       assert.doesNotMatch(move(call([cupid, table[1], table[2]])), /disabled=""/);
+  });
+});
+
+describe('"Fix" after the seats of a call are pointed out', () => {
+  const night = (players: Player[], find: number) =>
+    renderToStaticMarkup(
+      <GmNight lang="vi" round={1} steps={[{ id: 'werewolves', roleId: 'werewolf', say: 's', note: '', find }]} index={0} onStep={() => {}} players={players}
+        blind={players.map((p) => p.id)} actions={{}} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+    );
+
+  it('names who was taken, by seat, and offers the way back only once all are in', () => {
+    const all = night([player('An', 'werewolf'), player('Binh', 'villager'), player('Chi', 'werewolf')], 2);
+    assert.match(all, /Ma Sói: 1\. An, 3\. Chi/);
+    assert.match(all, /gm-redo-find-btn/);
+    assert.doesNotMatch(night([player('An', 'werewolf'), player('Binh', 'villager'), player('Chi', 'villager')], 2), /gm-redo-find-btn/);
   });
 });
