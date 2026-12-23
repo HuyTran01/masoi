@@ -2,6 +2,9 @@
 const UID_KEY = 'werewolf_client_uid'; // sessionStorage: this tab
 const NAME_KEY = 'werewolf_guest_name'; // sessionStorage: this tab
 const LAST_KEY = 'werewolf_last_guest'; // localStorage: { id, name } for the next tab
+const STALE_KEY = 'werewolf_guest_stale'; // sessionStorage: this tab's id lost its cookie while in a room
+/** sessionStorage: the room this tab is seated in. */
+export const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 
 const lockName = (id: string) => `masoi-guest-${id}`;
 export const newGuestId = () => `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -59,6 +62,11 @@ export async function claimGuestIdentity(): Promise<void> {
   try {
     const locks = navigator.locks;
     if (!locks) return;
+    // The seat of a room still open goes by the old id, so it is only dropped once the tab is out of it.
+    if (sessionStorage.getItem(STALE_KEY) && !sessionStorage.getItem(ACTIVE_ONLINE_ROOM_KEY)) {
+      sessionStorage.removeItem(STALE_KEY);
+      forgetGuestIdentity();
+    }
     const last = readLast();
     let id = sessionStorage.getItem(UID_KEY);
     let name = sessionStorage.getItem(NAME_KEY);
@@ -85,9 +93,15 @@ export async function claimGuestIdentity(): Promise<void> {
     if (!adopted) return;
     void keepGuestCookie(id).then((ok) => {
       if (ok) return;
-      // The cookie that proved this id is gone. Forgotten now, the next load is a new guest, so this cannot loop.
-      forgetGuestIdentity();
-      if (nothingToLose()) location.reload(); // in a room or a match: next time
+      // The cookie that proved this id is gone. Forgotten, the next load is a new guest, so this cannot loop.
+      if (nothingToLose()) {
+        forgetGuestIdentity();
+        location.reload();
+      } else {
+        // In a room or a match: new tabs start over now, this one once it has left (a reload there keeps the seat).
+        sessionStorage.setItem(STALE_KEY, '1');
+        if (readLast()?.id === id) localStorage.removeItem(LAST_KEY);
+      }
     });
   } catch {
     // storage blocked: the app makes a throwaway id as before

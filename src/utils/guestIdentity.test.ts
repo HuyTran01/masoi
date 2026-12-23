@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimGuestIdentity, forgetGuestIdentity, keepsGuestCookie, rememberGuestName } from './guestIdentity.ts';
+import { ACTIVE_ONLINE_ROOM_KEY, claimGuestIdentity, forgetGuestIdentity, keepsGuestCookie, rememberGuestName } from './guestIdentity.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -113,7 +113,7 @@ test('a new or reloaded tab sends nothing of its own; an adopted one renders bef
 for (const [name, where, expected] of [
   ['on the title screen: start over at once', 'title', 1],
   ['before anything is drawn: start over at once', 'blank', 1],
-  ['in a room: no reload, the next load is a new guest', 'room', 0],
+  ['in a room: no reload', 'room', 0],
 ] as const) {
   test(`a lost cookie ${name}`, async () => {
     const first = await openTab();
@@ -128,8 +128,15 @@ for (const [name, where, expected] of [
     assert.equal(keepsGuestCookie(first.id!), false);
     adopted.close();
 
+    if (where === 'room') {
+      adopted.session.setItem(ACTIVE_ONLINE_ROOM_KEY, 'ONL-1234');
+      const seated = await openTab(adopted.session); // a reload in the room
+      assert.equal(seated.id, first.id, 'the seat goes by this id');
+      seated.close();
+      adopted.session.removeItem(ACTIVE_ONLINE_ROOM_KEY); // left the room
+    }
     calls.length = 0;
-    const next = await openTab(adopted.session); // the reload
+    const next = await openTab(adopted.session); // the next load
     assert.notEqual(next.id, first.id);
     assert.equal(keepsGuestCookie(next.id!), true);
     assert.equal(calls.length, 0, 'a new id asks nothing, so it cannot loop');

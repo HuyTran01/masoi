@@ -181,7 +181,7 @@ import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
 import { countOnlineResult, saveOutfitToAccount, syncOutfit } from './utils/account';
-import { keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
+import { ACTIVE_ONLINE_ROOM_KEY, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
@@ -266,7 +266,6 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
   }
 }
 
-const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 // A GM host who reloads mid-game must land back in the SAME room (GMAssistantView restores its state by room code).
 const ACTIVE_GM_HOST_KEY = 'werewolf_active_gm_host';
 function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number } | null {
