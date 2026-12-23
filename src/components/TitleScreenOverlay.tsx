@@ -503,9 +503,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
             <div>
               <span className={LABEL}>{m.pace}</span>
-              <div role="radiogroup" aria-label={m.pace} className="grid grid-cols-3">
+              <div role="radiogroup" aria-label={m.pace} className="flex">
                 {PACES.map((pace) => (
-                  <label key={pace.id} data-testid={`title-timer-preset-${pace.id}`} className={CHOICE}>
+                  <label key={pace.id} data-testid={`title-timer-preset-${pace.id}`} className={`${CHOICE} flex-auto whitespace-nowrap !px-0.5`}>
                     <input type="radio" name="solo-pace" className="sr-only" checked={timerConfig.nightActionSec === pace.night} onChange={() => onUpdateTimerConfig(pace.timers)} />
                     {paceName[pace.id]} {pace.night}s
                   </label>

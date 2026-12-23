@@ -5,7 +5,8 @@ const vi = {
   playBots: 'Chơi với máy',
   playFriends: 'Chơi với bạn',
   gm: 'Quản trò',
-  soloSummary: (n: number, map: string) => `Số người: ${n} · Bản đồ: ${map}`,
+  // non-breaking spaces: the line may only wrap at the dot, never inside "Bản đồ"
+  soloSummary: (n: number, map: string) => `Số\u00a0người:\u00a0${n} · Bản\u00a0đồ:\u00a0${map.replace(/ /g, '\u00a0')}`,
   soloSettings: 'Bày ván chơi',
   close: 'Đóng',
   menu: 'Menu',
@@ -150,7 +151,7 @@ const en: typeof vi = {
   playBots: 'Play vs bots',
   playFriends: 'Play with friends',
   gm: 'Game Master',
-  soloSummary: (n, map) => `Players: ${n} · Map: ${map}`,
+  soloSummary: (n, map) => `Players:\u00a0${n} · Map:\u00a0${map.replace(/ /g, '\u00a0')}`,
   soloSettings: 'Set up a match',
   close: 'Close',
   menu: 'Menu',
