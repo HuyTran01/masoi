@@ -357,6 +357,12 @@ function chapterDraft(ch: StoryChapter, names: string[], lang: Language): Draft 
   const main = scenes[0] ?? { rank: 0, art: { scene: 'quiet' as const, roles: ch.roles } };
   // The second picture shows a different person's fate, never the same moment twice.
   const second = scenes.slice(1).find((s) => s.art.to !== main.art.to);
+  if (main.art.scene === 'spared') {
+    // A tie weighs the two most voted, whoever they are.
+    const count = new Map<Seat, number>();
+    for (const [, t] of ch.votes ?? []) if (t >= 0) count.set(t, (count.get(t) ?? 0) + 1);
+    [main.art.to, main.art.by] = [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+  }
   if (main.art.scene === 'lynch') main.art.voters = (ch.votes ?? []).filter(([, t]) => t === main.art.to).map(([v]) => v);
   const lines = ch.ev.map((e) => sentence(e, ch, names, lang));
   if (night && !ch.ev.some((e) => e.t === 'bite' || e.t === 'poison' || e.t === 'shot')) {
@@ -478,7 +484,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   const cast: StoryPage = {
     key: 'cast',
     title: tr('Người trong làng', 'The villagers'),
-    lines: all.map((i) => `${names[i]}: ${ROLES[players[i].roleId].name[lang]}`),
+    lines: [all.map((i) => `${names[i]}: ${ROLES[players[i].roleId].name[lang]}`).join(' · ')],
     art: { scene: 'cast', roles },
     seats: all,
   };

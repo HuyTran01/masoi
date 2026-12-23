@@ -17,6 +17,8 @@ export interface PlayerPortraitProps {
   className?: string;
   /** Accessible name; leave empty when the player's name is printed next to the portrait. */
   title?: string;
+  /** No paper tile behind: the head and shoulders alone, for a figure drawn into a larger picture. */
+  bare?: boolean;
 }
 
 /** Dead portraits are printed in one jade ink. */
@@ -30,7 +32,7 @@ const silhouette = (p: Profile, dy: number) =>
     .join('L')}Z`;
 
 export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
-  seat, avatar, alive = true, size = 48, className, title,
+  seat, avatar, alive = true, size = 48, className, title, bare,
 }) => {
   const look = puppetLook(seat);
   const { hat, cloakColor } = puppetCosmetics(seat, avatar);
@@ -79,7 +81,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
       aria-hidden={title ? undefined : true}
     >
       {/* the head fills ~70% of the tile; hats and hair may break out of it */}
-      <rect x="-39" y="-40" width="78" height="77" rx="17" fill={c(PAPER)} stroke={ink} strokeWidth="3.4" />
+      {!bare && <rect x="-39" y="-40" width="78" height="77" rx="17" fill={c(PAPER)} stroke={ink} strokeWidth="3.4" />}
       {!small && <path d={headPath} fill={cloak} opacity="0.2" transform="translate(3 -2)" />}
       {shape(`M${-shoulder} 36Q${-shoulder} 22 -12 20H12Q${shoulder} 22 ${shoulder} 36Z`, cloak)}
       <path d="M-13 26Q0 36 13 26" fill="none" stroke={c(BRASS)} strokeWidth="3" />
@@ -156,7 +158,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
         </>
       )}
 
-      {!alive && <rect x="-39" y="-40" width="78" height="77" rx="17" fill={JADE} opacity="0.16" />}
+      {!alive && !bare && <rect x="-39" y="-40" width="78" height="77" rx="17" fill={JADE} opacity="0.16" />}
     </svg>
   );
 };

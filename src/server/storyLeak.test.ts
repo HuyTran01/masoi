@@ -1,10 +1,16 @@
 // ANTI-LEAK: the story scroll holds every secret. It must reach no one before game_over, dead players included.
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import type { RoleId } from '../types/game.ts';
 
 const HUMANS = ['u_a', 'u_b'];
+
+/** Bot picks and votes are random: pin them, so every run plays the same match. */
+function seeded(t: TestContext) {
+  let s = 7;
+  t.mock.method(Math, 'random', () => (s = (s * 16807) % 2147483647) / 2147483647);
+}
 
 function setup() {
   const mgr = new RealtimeRoomManager();
@@ -43,7 +49,8 @@ function playToEnd(mgr: RealtimeRoomManager, ids: string[]) {
   throw new Error('match did not end');
 }
 
-test('online: no story in any phase for any viewer; at game_over it arrives and matches the deaths', () => {
+test('online: no story in any phase for any viewer; at game_over it arrives and matches the deaths', (t) => {
+  seeded(t);
   const { mgr, ids } = setup();
   const { phases, ghostSeen } = playToEnd(mgr, ids);
   assert.ok(phases.has('night') && phases.has('day_discussion') && phases.has('day_voting'), [...phases].join());
@@ -70,7 +77,8 @@ test('online: no story in any phase for any viewer; at game_over it arrives and 
   assertNoStory(mgr, ids, 'rematch');
 });
 
-test('a room saved before stories existed plays on and ends with no story', () => {
+test('a room saved before stories existed plays on and ends with no story', (t) => {
+  seeded(t);
   const { mgr, ids } = setup();
   delete mgr.getMatchState('STORY-1')!.story;
   playToEnd(mgr, ids);

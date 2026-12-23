@@ -15,9 +15,12 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { tagMe } from '../utils/tagMe';
-import { BookOpen, MessageSquare, Play } from 'lucide-react';
+import { BookOpen, MessageSquare, Play, ScrollText } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
+
+// Loaded only when asked for: the pictures and the picture maker stay out of the first load.
+const MatchScroll = React.lazy(() => import('./story/MatchScroll'));
 
 const TEXT = {
   vi: {
@@ -25,6 +28,7 @@ const TEXT = {
     seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     moments: 'Khoảnh khắc chính',
+    story: 'Xem truyện ván này',
     chat: 'Chat',
     notes: 'Sổ tay',
   },
@@ -33,6 +37,7 @@ const TEXT = {
     seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     moments: 'Key moments',
+    story: 'See the tale',
     chat: 'Chat',
     notes: 'Notes',
   },
@@ -85,6 +90,7 @@ export function GameOverModal({
   onOpenNotebook,
   moments = [],
   players,
+  story,
   turnedCursedIds,
   remotePlayerPosesRef,
   resetMatchUiState,
@@ -97,6 +103,13 @@ export function GameOverModal({
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
+  const [storyOpen, setStoryOpen] = React.useState(false);
+  const storyBtnRef = React.useRef<HTMLButtonElement | null>(null);
+  const hasStory = Boolean(story?.ch.length);
+  const closeStory = () => {
+    setStoryOpen(false);
+    requestAnimationFrame(() => storyBtnRef.current?.focus());
+  };
   // Only deaths: a quiet night or a seer check never decides a match.
   const keyMoments = moments.filter((m) => m.tone === 'death').slice(-3).reverse();
   const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
@@ -127,6 +140,7 @@ export function GameOverModal({
   };
 
   return (
+    <>
     <div
       ref={dialogRef}
       role="dialog"
@@ -172,20 +186,37 @@ export function GameOverModal({
             <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
           </div>
 
-          {keyMoments.length > 0 && (
-            // Above the cards, newest first: the death that ended the match is the first line.
-            <section data-testid="gameover-moments" className="shrink-0 space-y-1 order-2">
-              <h4 className="sr-only">{tx.moments}</h4>
-              <ul className="space-y-1 text-[0.875rem] leading-snug">
-                {keyMoments.map((ev) => (
-                  // Phone, either way up: only the deciding line, so the roles stay in view.
-                  <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
-                    <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
-                    {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang, players.map((p) => p.name))}
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {(keyMoments.length > 0 || hasStory) && (
+            <div className="shrink-0 flex items-center gap-2 order-2">
+              {keyMoments.length > 0 && (
+                // Above the cards, newest first: the death that ended the match is the first line.
+                <section data-testid="gameover-moments" className="min-w-0 flex-1 space-y-1">
+                  <h4 className="sr-only">{tx.moments}</h4>
+                  <ul className="space-y-1 text-[0.875rem] leading-snug">
+                    {keyMoments.map((ev) => (
+                      // Phone, either way up: only the deciding line, so the roles stay in view.
+                      <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
+                        <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
+                        {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang, players.map((p) => p.name))}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {hasStory && (
+                <Button
+                  data-testid="gameover-story-btn"
+                  onClick={(e) => {
+                    storyBtnRef.current = e.currentTarget;
+                    setStoryOpen(true);
+                  }}
+                  className={`shrink-0 !min-h-11 !px-3 ${keyMoments.length ? 'max-w-[9.5rem] !leading-tight' : 'w-full'}`}
+                >
+                  <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
+                  {tx.story}
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
@@ -232,5 +263,11 @@ export function GameOverModal({
         </div>
       </div>
     </div>
+    {storyOpen && story && (
+      <React.Suspense fallback={null}>
+        <MatchScroll story={story} players={players} winner={gameResult.winner} lang={lang} onClose={closeStory} />
+      </React.Suspense>
+    )}
+    </>
   );
 }
