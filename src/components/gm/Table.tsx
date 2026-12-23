@@ -78,7 +78,7 @@ const MARKS: Record<MarkKind, [ReactNode, string, string]> = {
   aim: [<Crosshair />, 'bị ghim', 'marked'],
   love: [<Heart />, 'được ghép đôi', 'linked'],
   copy: [<Drama />, 'được làm hình mẫu', 'role model'],
-  fallen: [<Skull />, 'vừa chết đêm qua', 'died last night'],
+  fallen: [<Skull />, 'vừa chết', 'just died'],
 };
 
 /** A stamp pressed in a light colour is drawn in ink. */

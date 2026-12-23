@@ -20,6 +20,7 @@ import { GmSettings, GmSetup, type GmSetupProps } from './gm/GmSetup';
 import { GmEaves, GmScene } from './gm/scene';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
+import { Stage } from './gm/Table';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
@@ -948,7 +949,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const phaseSkin = !isGameStarted ? 'night' : over ? 'gameover' : currentPhase === 'night' ? 'night' : dayStage === 'vote' ? 'voting' : dayStage === 'dawn' ? 'dawn' : 'day';
   // The step the table is on, beside the night or day: public, the same for a live and a fake call.
   const stepName = lynchCascadeBanner
-    ? ''
+    ? vi ? 'Treo cổ' : 'Execution'
     : currentPhase === 'night'
       ? activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
@@ -956,7 +957,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     ? t.gmAssistant
     : over
       ? vi ? 'Hết ván' : 'Game over'
-      : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
+      // The hanging is read out after the round has already turned: it still belongs to the day before.
+      : lynchCascadeBanner
+        ? `${vi ? 'Ngày' : 'Day'} ${roundNumber - 1} · ${stepName}`
+        : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
   const aliveCount = players.filter((p) => p.isAlive).length;
   const subtitle = !isGameStarted
     ? vi ? `Phòng ${roomId}` : `Room ${roomId}`
@@ -1115,7 +1119,17 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </div>
         </Screen>
       ) : lynchCascadeBanner ? (
-        <Screen
+        <Stage
+          players={players}
+          lang={lang}
+          // Who fell just now: alive in the snapshot taken before the hanging.
+          state={(p) => (!p.isAlive && undoSnapshot?.players.find((b) => b.id === p.id)?.isAlive ? { marks: ['fallen'] } : {})}
+          center={null}
+          read={
+            <div role="alert" data-testid="gm-lynch-cascade-banner" data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 text-center shadow-[0_6px_0_rgb(0_0_0/.45)]">
+              <p className={`${READ_TEXT} first-letter:uppercase`}>“{lynchCascadeBanner}”</p>
+            </div>
+          }
           footer={
             <>
               {undoButton}
@@ -1124,11 +1138,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </PrimaryCta>
             </>
           }
-        >
-          <div role="alert" data-testid="gm-lynch-cascade-banner" data-phase="day" className="ui-panel !p-5">
-            <p className={`${READ_TEXT} first-letter:uppercase`}>“{lynchCascadeBanner}”</p>
-          </div>
-        </Screen>
+        />
       ) : currentPhase === 'night' ? (
         activeNightStep && (
           <GmNight
