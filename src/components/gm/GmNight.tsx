@@ -146,10 +146,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           onToast(vi ? 'Phù Thủy không thể tự đầu độc.' : 'The Witch cannot poison themselves.');
         } else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
       };
-      // The button names who was bitten, so nothing else has to.
-      potions = healUsed || victims.length === 0 ? null : (
-        <div data-testid="gm-witch-bitten" className="space-y-1.5 lg:space-y-3 text-center">
-          {victims.map((v) => (
+      // The button names who was bitten, so nothing else has to. Its slot stays when there is none:
+      // an empty or fake call must lay out like a live one.
+      potions = (
+        <div data-testid="gm-witch-bitten" className="min-h-12 lg:min-h-14 space-y-1.5 lg:space-y-3 text-center">
+          {!healUsed && victims.map((v) => (
               <Button
                 key={v.id}
                 aria-pressed={actions.witchHealTargetId === v.id}
