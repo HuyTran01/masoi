@@ -2207,7 +2207,10 @@ export default function App() {
       return;
     }
     if (code === 'SESSION_REVOKED' || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
-    else giveUpLobbySeat();
+    else if (lobbyRoomCode) {
+      giveUpLobbySeat();
+      setLobbyModalState((s) => ({ ...s, isOpen: false })); // left open, it would seat the guest as a new host
+    }
     setAuthToken(null);
     // Without a token the server rejects the account id, so fall back to this tab's guest identity.
     const guest = getOrCreateTabGuestIdentity(true);
@@ -2225,18 +2228,22 @@ export default function App() {
     showSessionNotice(code === 'SESSION_REVOKED');
   };
 
-  /** A 401, or the server putting this device out: ask why before acting on it (our own change also sends one). */
-  const checkSessionRef = useRef((_token?: string) => {});
-  checkSessionRef.current = (token?: string) => {
-    const held = token ?? authToken;
+  /**
+   * `refused`: the token a request got 401 for, which ends the session whatever else is true. Without it the server
+   * only hinted (our own password change hints too), so nothing ends unless `/api/accounts/me` agrees.
+   */
+  const checkSessionRef = useRef((_refused?: string) => {});
+  checkSessionRef.current = (refused?: string) => {
+    const held = refused ?? authToken;
     if (!held || passwordChange.busy) return;
     const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
     if (stored && stored !== held) return setAuthToken(stored);
     fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
       .then(async (res) => {
-        if (res.status === 401 || res.status === 404) expireSessionRef.current(held, (await res.json().catch(() => null))?.code);
+        const gone = res.status === 401 || res.status === 404;
+        if (gone || refused) expireSessionRef.current(held, gone ? (await res.json().catch(() => null))?.code : undefined);
       })
-      .catch(() => {}); // offline: the next request will tell
+      .catch(() => refused && expireSessionRef.current(held));
   };
 
   useEffect(() => {
