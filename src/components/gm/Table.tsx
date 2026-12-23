@@ -204,7 +204,8 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         </span>
       )}
       <span className={`font-bold leading-tight max-w-full break-words text-balance ${shape === 'wide' ? 'text-[1.125rem]' : 'text-sm'}`}>
-        {face && <>{number} </>}
+        {/* No-break space: "4." must not be left alone on its line. */}
+        {face && <>{number}{'\u00a0'}</>}
         <span data-name>{p.name}</span>
       </span>
       {face && note && <span className="text-caption font-bold leading-tight">{note}</span>}

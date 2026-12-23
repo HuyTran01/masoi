@@ -15,7 +15,13 @@ export function calledName(lang: Language, players: Pick<Player, 'id' | 'name'>[
   const key = (name: string) => name.trim().normalize('NFC').toLowerCase();
   const { name } = players[seat];
   if (players.filter((p) => key(p.name) === key(name)).length < 2) return name;
-  return `${lang === 'vi' ? 'số' : 'seat'} ${seat + 1}, ${name}`;
+  return `${lang === 'vi' ? 'số' : 'seat'} ${seat + 1} ${name}`;
+}
+
+/** Names read aloud as a list: "A, B và C". */
+export function nameList(lang: Language, names: string[]) {
+  const and = lang === 'vi' ? ' và ' : ' and ';
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')}${and}${names[names.length - 1]}`;
 }
 
 /** A plain screen (announcement, game over): scrolling body, actions pinned in the thumb zone. */

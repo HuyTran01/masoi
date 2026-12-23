@@ -5,7 +5,7 @@ import { getDyingWolfVictimsForWitch } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { MoonTrack } from './scene';
-import { PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
+import { PrimaryCta, READ_TEXT, UndoButton, calledName, nameList, roleName } from './shared';
 import { Stage, useCrowded, useDense, type MarkKind, type SeatState } from './Table';
 
 export interface NightStepDef {
@@ -128,7 +128,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
         .map((id) => players.find((p) => p.id === id && dying.includes(p.id)))
         .filter((p): p is Player => Boolean(p));
-      const bitten = victims.map((v) => calledName(lang, players, v.id)).join(vi ? ' và ' : ' and ');
+      const bitten = nameList(lang, victims.map((v) => calledName(lang, players, v.id)));
       if (witch && healUsed && poisonUsed) {
         task = vi ? 'Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi gọi tiếp.' : 'Both potions are used: read the line, wait a moment, then move on.';
       } else if (!healUsed || !poisonUsed) {

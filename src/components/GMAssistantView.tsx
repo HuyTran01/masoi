@@ -20,7 +20,7 @@ import { GmEaves, GmScene } from './gm/scene';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName } from './gm/shared';
+import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
 import confetti from 'canvas-confetti';
 
 interface GMAssistantViewProps {
@@ -913,8 +913,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       [
         alsoFallen.length > 0
           ? lang === 'vi'
-            ? `${target.name} bị treo cổ. Cùng chết theo: ${alsoFallen.join(', ')}.`
-            : `${target.name} was executed. Also gone: ${alsoFallen.join(', ')}.`
+            ? `${target.name} bị treo cổ. Cùng chết theo: ${nameList(lang, alsoFallen)}.`
+            : `${target.name} was executed. Also gone: ${nameList(lang, alsoFallen)}.`
           : '',
         elderLynchedPenalty
           ? lang === 'vi'

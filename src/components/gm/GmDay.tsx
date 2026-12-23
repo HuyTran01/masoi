@@ -3,7 +3,7 @@ import { ChevronLeft, Eye, EyeOff, Pause, Play, Skull, Undo2 } from 'lucide-reac
 import type { Language, NightResult, Player } from '../../types/game';
 import type { TranslationSchema } from '../../utils/i18n';
 import { Button } from '../ui/Button';
-import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
+import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, calledName, nameList, roleName } from './shared';
 import { Stage, useCrowded, useShape } from './Table';
 
 export type DayStage = 'dawn' | 'talk' | 'vote';
@@ -15,7 +15,7 @@ const victimsInSeatOrder = (result: NightResult | null, players: Player[]) =>
   );
 
 export function dawnLine(lang: Language, result: NightResult | null, players: Player[]) {
-  const names = victimsInSeatOrder(result, players).map((d) => calledName(lang, players, d.playerId)).join(', ');
+  const names = nameList(lang, victimsInSeatOrder(result, players).map((d) => calledName(lang, players, d.playerId)));
   if (lang === 'vi') return names ? `Trời sáng rồi! Đêm qua ${names} đã chết.` : 'Trời sáng rồi! Đêm qua bình yên, không ai chết.';
   // In English the names open a sentence, so "seat 2" takes a capital.
   return names ? `Morning! ${names[0].toUpperCase()}${names.slice(1)} died last night.` : 'Morning! A quiet night, nobody died.';
