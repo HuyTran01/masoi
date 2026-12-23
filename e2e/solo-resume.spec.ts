@@ -247,6 +247,14 @@ test('the focus ring of the chat box does not cover the "send to" line on a phon
   expect(gap).toBeGreaterThanOrEqual(0);
 });
 
+test('a player who never opens the Game Master screens does not download them', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(r.url()));
+  await startSolo(page);
+  await expect(page.getByTestId('active-night-role-console')).toBeVisible({ timeout: 40_000 });
+  expect(asked.filter((u) => /\/components\/(gm\/|GMAssistantView|VirtualCardPlayerView|menu\/GmShell)/.test(u))).toEqual([]);
+});
+
 test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
   await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
   const over = async () =>

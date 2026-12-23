@@ -3,7 +3,6 @@ import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { reserveSeat } from './utils/reserveSeat';
-import { GmShell } from './components/menu/GmShell';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
@@ -23,6 +22,9 @@ import { BottomSeatDock } from './components/BottomSeatDock';
 import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
+
+// Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
+const GmShell = React.lazy(() => import('./components/menu/GmShell').then((m) => ({ default: m.GmShell })));
 
 // Landing/lobby/GM screens must not download Three.js (~640 kB) before a match scene is needed.
 const WerewolfVillage3D = React.lazy(() =>
@@ -6913,35 +6915,37 @@ export default function App() {
   // =========================================================================
   if (shellState === 'gm_host' || shellState === 'gm_player') {
     return (
-      <GmShell
-        isHostShell={shellState === 'gm_host'}
-        lang={lang}
-        t={t}
-        activeDrawer={activeDrawer}
-        setActiveDrawer={setActiveDrawer}
-        isMuted={isMuted}
-        setIsMuted={setIsMuted}
-        handleChangeLanguage={handleChangeLanguage}
-        gmHostStorageKey={ACTIVE_GM_HOST_KEY}
-        onRoomCodeChange={(code) => {
-          try {
-            const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
-            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
-          } catch {
-            // storage unavailable: a reload simply lands on the title screen
-          }
-          setRoomId(code);
-          setVirtualCardRoomId(code);
-        }}
-        setGameMode={setGameMode}
-        setLobbyResetKey={setLobbyResetKey}
-        setShellState={setShellState}
-        currentUser={currentUser}
-        virtualCardRoomId={virtualCardRoomId}
-        roomId={roomId}
-        villageSize={villageSize}
-        gmDeckMode={gmDeckMode}
-      />
+      <React.Suspense fallback={<div className="fixed inset-0 bg-bg" />}>
+        <GmShell
+          isHostShell={shellState === 'gm_host'}
+          lang={lang}
+          t={t}
+          activeDrawer={activeDrawer}
+          setActiveDrawer={setActiveDrawer}
+          isMuted={isMuted}
+          setIsMuted={setIsMuted}
+          handleChangeLanguage={handleChangeLanguage}
+          gmHostStorageKey={ACTIVE_GM_HOST_KEY}
+          onRoomCodeChange={(code) => {
+            try {
+              const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
+              sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
+            } catch {
+              // storage unavailable: a reload simply lands on the title screen
+            }
+            setRoomId(code);
+            setVirtualCardRoomId(code);
+          }}
+          setGameMode={setGameMode}
+          setLobbyResetKey={setLobbyResetKey}
+          setShellState={setShellState}
+          currentUser={currentUser}
+          virtualCardRoomId={virtualCardRoomId}
+          roomId={roomId}
+          villageSize={villageSize}
+          gmDeckMode={gmDeckMode}
+        />
+      </React.Suspense>
     );
   }
 
