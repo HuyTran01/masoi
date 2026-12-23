@@ -4,9 +4,8 @@ import React from 'react';
 import { band, circle, fill, HOE, lens, line, shape, SON } from '../art/kit.ts';
 import { puppetCosmetics } from '../village3d/puppet/puppetSpec';
 import type { StoryScene } from '../../game/matchStory';
-import { backdrop, bamboo, banyan, drum, Figure, handAt, HOWL, A, NameTag, Raw, roof, slip, spot, TITLE_FONT, type StoryPerson } from './puppet';
+import { backdrop, bamboo, banyan, drum, Figure, handAt, HOWL, A, NameTag, Raw, roof, slip, spot, type StoryPerson } from './puppet';
 import { HAT_TOP } from './lynch';
-import { INK } from '../art/kit.ts';
 
 const petals = (spots: number[][], col: string) => fill(spots.map(([x, y, a]) => lens(x, y, 14, a, 5)).join(''), col);
 const PETALS = [[24, 84, 30], [62, 118, 150], [104, 74, 100], [136, 100, 40], [262, 96, 130], [298, 72, 60], [338, 120, 20], [376, 88, 110], [44, 160, 80], [356, 168, 140], [190, 76, 10], [222, 104, 160]];
@@ -16,21 +15,35 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
   const winners = seats.filter((s) => people[s]);
   const lived = winners.filter((s) => people[s].alive !== false);
   const front = (lived.length ? lived : winners).slice(0, 6);
-  // With the wolves, only three spirits fit: the beast has the right half of the sky.
-  const back = lived.length ? winners.filter((s) => people[s].alive === false).slice(0, wolves ? 3 : 4) : [];
-  const more = winners.length - front.length - back.length;
+  const n = front.length;
+  // From three winners up, their name rows take the whole width: only the two upper spirits stay. With the wolves,
+  // three spirits at most: the beast has the right half of the sky.
+  const fallen = lived.length ? winners.filter((s) => people[s].alive === false) : [];
+  const back = fallen.slice(0, n > 2 ? 2 : wolves ? 3 : 4);
+  const more = winners.length - n - back.length;
 
   const [x0, x1] = back.length ? [96, 304] : [20, 380];
-  const slot = (x1 - x0) / Math.max(1, front.length);
+  let slot = (x1 - x0) / Math.max(1, n);
   // The wolves leave the upper half to the howling beast.
   const s = Math.max(0.46, Math.min(wolves ? 0.66 : 1.06, slot / 96));
-  const x = (i: number) => x0 + slot * (i + 0.5);
-  const feet = wolves ? 252 : 240;
-  const tight = front.length > 1 && slot < 116;
-  const side = [[46, 150], [354, 150], wolves ? [104, 150] : [46, 240], [354, 240]];
   // A small pack stands at the two sides of the roof, so the door and the beast stay clear.
-  const spread = wolves && front.length === 2;
-  const at = (i: number) => (spread ? [72, 328][i] : x(i));
+  const spread = wolves && n === 2;
+  // Crowded names alternate between two rows, both inside the frame.
+  const tight = !spread && n > 1 && slot < 116;
+  let left = x0;
+  if (tight && n > 2) {
+    // Neighbours in a row are two places apart and the outer tags must not be pushed inwards onto them.
+    slot = 380 / (n + 1);
+    left = 10 + slot / 2;
+  }
+  const at = (i: number) => (spread ? [72, 328][i] : left + slot * (i + 0.5));
+  const feet = tight ? 236 : wolves ? 252 : 240;
+  const room = Math.min(124, (tight ? 2 : 1) * slot - 4) - 12;
+  // From three winners up the spirits hang higher and the winners stand a little smaller, so that the spirits'
+  // names do not cover a winner's hat.
+  const high = n > 2 && back.length > 0;
+  const size = high ? Math.min(s, 0.52) : s;
+  const side = high ? [[46, 124], [354, 124]] : wolves ? [[46, 150], [354, 150], [116, 150]] : [[46, 150], [354, 150], [46, 240], [354, 240]];
 
   return (
     <>
@@ -44,7 +57,7 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
       {wolves && <Raw m={`<g transform="translate(232 200) scale(.84)">${HOWL}</g>`} />}
       <g opacity={0.5}>
         {back.map((seat, i) => (
-          <Figure key={seat} p={people[seat]} seat={seat} x={side[i][0]} y={side[i][1]} s={0.44} pose="up" dead mood="kind" tag={false} />
+          <Figure key={seat} p={people[seat]} seat={seat} x={side[i][0]} y={side[i][1]} s={high ? 0.38 : 0.44} pose="up" dead mood="kind" tag={false} />
         ))}
       </g>
       {front.map((seat, i) => (
@@ -54,7 +67,7 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
           seat={seat}
           x={at(i)}
           y={feet}
-          s={s}
+          s={size}
           tilt={i % 2 ? 4 : -4}
           pose={wolves ? (i % 2 ? 'up' : 'down') : 'cheer'}
           mood={wolves ? 'smug' : 'kind'}
@@ -64,16 +77,15 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
       ))}
       {/* Every name after every figure, so no puppet covers a neighbour's name. */}
       {front.map((seat, i) => (
-        <NameTag key={seat} x={at(i)} y={feet + 4 + (tight && !spread && i % 2 ? 22 : 0)} name={people[seat].name} fit={Math.max(48, Math.min(112, (tight ? 2 : 1) * slot - 18))} />
+        <NameTag key={seat} x={at(i)} y={feet + 4 + (tight && i % 2 ? 25 : 0)} name={people[seat].name} max={Math.min(18, Math.max(8, Math.floor(room / 6.4)))} fit={room} />
       ))}
       {back.map((seat, i) => (
         <g key={seat} opacity={0.9}>
           <NameTag x={side[i][0]} y={side[i][1] + 2} name={people[seat].name} fit={56} max={10} />
         </g>
       ))}
-      {more > 0 && (
-        <text x={376} y={284} textAnchor="end" fontFamily={TITLE_FONT} fontSize={22} fill={INK} stroke="none">{`+${more}`}</text>
-      )}
+      {/* Those there is no room to draw: in the empty sky, top corner beside the wolves' banner, else under the banner. */}
+      {more > 0 && <NameTag x={wolves ? 368 : 200} y={wolves ? 16 : 66} name={`+${more}`} />}
     </>
   );
 }
