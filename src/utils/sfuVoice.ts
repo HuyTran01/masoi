@@ -19,6 +19,8 @@ const ICE_RELAY_GRACE_MS = 350;
 const PULL_RETRY_DELAYS_MS = [400, 1000, 2000, 4000, 4000, 4000, 4000, 4000];
 const RECOVERY_DELAYS_MS = [0, 800, 2000, 4000, 8000, 8000];
 const CONNECT_WATCHDOG_MS = 10_000;
+// Cloudflare's documented reuse window: an older session that never carried anything may have been reclaimed.
+const SESSION_REUSE_MS = 30_000;
 const DISCONNECTED_GRACE_MS = 4000;
 const RECONCILE_MS = 3000;
 
@@ -56,6 +58,9 @@ export class SfuVoice {
   private resolvedIceServers: RTCIceServer[] = [];
   private recoveryAttempts = 0;
   private recoveryTimer: number | null = null;
+  /** The pending rebuild only waits for the link: it is moot once the link is up. */
+  private recoveryMootIfConnected = false;
+  private sessionAt = 0;
   private watchdogTimer: number | null = null;
   private disconnectTimer: number | null = null;
   private reconcileTimer: number | null = null; // setInterval id
@@ -272,13 +277,14 @@ export class SfuVoice {
         this.recoveryAttempts = 0;
         this.clearTimer('disconnectTimer');
         this.clearTimer('watchdogTimer');
+        if (this.recoveryMootIfConnected) this.clearTimer('recoveryTimer');
       } else if (st === 'failed' || st === 'closed') {
         this.requestRecovery();
       } else if (st === 'disconnected' && this.disconnectTimer === null) {
         // Brief 'disconnected' often self-heals (wifi<->4G); only rebuild if it sticks.
         this.disconnectTimer = window.setTimeout(() => {
           this.disconnectTimer = null;
-          if (!this.closed && this.pc === pc && pc.connectionState !== 'connected') this.requestRecovery();
+          if (!this.closed && this.pc === pc && pc.connectionState !== 'connected') this.requestRecovery(true);
         }, DISCONNECTED_GRACE_MS);
       }
     };
@@ -314,14 +320,10 @@ export class SfuVoice {
         }
         if (this.closed || this.pc !== pc) return;
         this.sessionReady = true;
+        this.sessionAt = Date.now();
         realtimeClient.joinVoiceChannel(this.roomCode, this.channel);
-        // ICE/DTLS that never reaches 'connected' (blocked UDP, bad NAT) is invisible to users: rebuild instead of staying silent.
-        this.clearTimer('watchdogTimer');
-        this.watchdogTimer = window.setTimeout(() => {
-          this.watchdogTimer = null;
-          const st = pc.connectionState;
-          if (!this.closed && this.pc === pc && st && st !== 'connected') this.requestRecovery();
-        }, CONNECT_WATCHDOG_MS);
+        // A listen-only session has negotiated nothing yet: its pc stays 'new' until the first pull, which is not a failure.
+        if (audioTrack) this.armWatchdog(pc);
       });
     } catch {
       // Session init failed (timeout / SFU hiccup): never stay silently deaf, retry with backoff.
@@ -337,13 +339,40 @@ export class SfuVoice {
     }
   }
 
+  /** ICE/DTLS that never reaches 'connected' (blocked UDP, bad NAT) is invisible to users: rebuild instead of staying silent. */
+  private armWatchdog(pc: RTCPeerConnection) {
+    if (this.watchdogTimer !== null || pc.connectionState === 'connected') return;
+    this.watchdogTimer = window.setTimeout(() => {
+      this.watchdogTimer = null;
+      const st = pc.connectionState;
+      if (!this.closed && this.pc === pc && st && st !== 'connected') this.requestRecovery(true);
+    }, CONNECT_WATCHDOG_MS);
+  }
+
+  /** True when the session may be gone on the server without anything having told us. */
+  private isStaleSession(): boolean {
+    return this.pc?.connectionState === 'new' && Date.now() - this.sessionAt >= SESSION_REUSE_MS;
+  }
+
   /** Rebuild the peer connection with backoff; counter resets once the new connection reaches 'connected'. */
-  private requestRecovery() {
-    if (this.closed || this.recoveryTimer !== null) return;
+  private requestRecovery(mootIfConnected = false) {
+    if (this.closed) return;
+    if (this.recoveryTimer !== null) {
+      // a half-done SDP exchange must be rebuilt even if the link comes up
+      this.recoveryMootIfConnected &&= mootIfConnected;
+      return;
+    }
+    this.recoveryMootIfConnected = mootIfConnected;
     const delay = RECOVERY_DELAYS_MS[Math.min(this.recoveryAttempts, RECOVERY_DELAYS_MS.length - 1)];
     const run = () => {
       this.recoveryTimer = null;
-      void this.enqueueOp(() => this.recoverSession());
+      const pc = this.pc;
+      const moot = this.recoveryMootIfConnected;
+      void this.enqueueOp(async () => {
+        // the link may have come up while this waited behind another operation
+        if (moot && (this.pc !== pc || pc?.connectionState === 'connected')) return;
+        await this.recoverSession();
+      });
     };
     if (delay === 0) run();
     else this.recoveryTimer = window.setTimeout(run, delay);
@@ -384,6 +413,7 @@ export class SfuVoice {
     if (this.closed) return;
     this.recoveryAttempts += 1;
     this.clearPullRetryTimers();
+    this.clearTimer('recoveryTimer');
     this.clearTimer('watchdogTimer');
     this.clearTimer('disconnectTimer');
     const old = this.pc;
@@ -426,14 +456,17 @@ export class SfuVoice {
       if (this.closed || this.pc !== pc) return;
       if (res.sdp) {
         await pc.setRemoteDescription(res.sdp);
+        this.armWatchdog(pc);
       }
-    } catch {
+    } catch (err) {
       // A half-finished publish leaves the pc in have-local-offer: never retry on top of it, rebuild
       // (the fresh session publishes the held local track itself). Previously this failed silently = mic "on" but mute.
       if (this.sendTransceiver === tr) this.sendTransceiver = null;
       if (!this.closed && this.pc === pc) {
         await this.rollbackPending(pc);
-        this.requestRecovery();
+        // An expired session is not a network fault: replace it now, without backoff (we already hold the op queue).
+        if (SfuVoice.isMissingSession(err) || this.isStaleSession()) await this.recoverSession();
+        else this.requestRecovery();
       }
     }
   }
@@ -486,6 +519,11 @@ export class SfuVoice {
     const pc = this.pc;
     for (const e of entries) this.pullingUsers.add(e.userId);
     let needsRecovery = false;
+    let negotiating = false;
+    const recover = () => {
+      needsRecovery = true;
+      void this.enqueueOp(() => this.recoverSession());
+    };
     try {
       if (this.closed || !pc || !this.sessionReady) return;
       const activeBatch = entries.filter((e) => this.activePeers.has(e.userId));
@@ -517,7 +555,11 @@ export class SfuVoice {
         }
       }
 
+      // Nothing came back for a session nobody has used in a while: it was probably reclaimed.
+      if (pulledNow.length === 0 && this.isStaleSession()) return recover();
+
       if (res.requiresImmediateRenegotiation && res.sdp) {
+        negotiating = true;
         try {
           await pc.setRemoteDescription(res.sdp);
           if (this.closed || this.pc !== pc) return;
@@ -527,6 +569,7 @@ export class SfuVoice {
           await this.waitForIceGathering(pc, ICE_GATHERING_TIMEOUT_MS);
           if (this.closed || this.pc !== pc) return;
           const localAns = pc.localDescription ?? { type: ans.type, sdp: dtxSdp };
+          this.armWatchdog(pc);
           await this.sendSfuRequest({ op: 'renegotiate', sdp: localAns });
         } catch (err) {
           // SDP exchange is half-done: SFU and client disagree, so rebuild rather than leave a broken pc.
@@ -538,10 +581,8 @@ export class SfuVoice {
       // Only mark as pulled once negotiation really succeeded, otherwise a failed renegotiate would block every retry.
       for (const [uid, pk] of pulledNow) this.pulledPublishKeys.set(uid, pk);
     } catch (err) {
-      if (SfuVoice.isMissingSession(err)) {
-        needsRecovery = true;
-        void this.enqueueOp(() => this.recoverSession());
-      }
+      // (a failed renegotiation has already asked for its rebuild above)
+      if (SfuVoice.isMissingSession(err) || (!negotiating && this.pc === pc && this.isStaleSession())) recover();
     } finally {
       for (const e of entries) {
         this.pullingUsers.delete(e.userId);
