@@ -133,6 +133,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         task = point + (vi ? 'Không dùng bình nào cũng được.' : 'Using no potion is fine.');
       }
       seat = (p) => {
+        // A fake call leaves every seat looking like a real one; taps are already muted.
         if (fake) return {};
         const marks: MarkKind[] = [];
         // The bite stamp follows the name above the heal button: a Witch who cannot heal shows neither.
