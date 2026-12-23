@@ -200,6 +200,16 @@ test('every print shows only the people of its own step', () => {
   }
 });
 
+test('saving oneself is told once, not as two people', () => {
+  const g = play(village('werewolf', 'witch', 'bodyguard', 'villager', 'seer'));
+  g.night({ wolfTargetId: 'p1', witchHealTargetId: 'p1', guardTargetId: 'p2' });
+  g.day([]);
+  g.night({ wolfTargetId: 'p2', guardTargetId: 'p2' });
+  assert.match(g.text('villagers'), /Sói cắn Phù Thủy N1, nhưng tự cứu được mình\. Bảo Vệ N2 tự canh cho mình\./);
+  assert.match(g.text('villagers'), /Sói vồ Bảo Vệ N2, nhưng tự che được cho mình\./);
+  assert.match(g.text('villagers', 'en'), /N1 the Witch, who healed themself\..*N2 the Bodyguard, who held them off\./s);
+});
+
 test('a re-run resolution replaces its page instead of doubling it', () => {
   const g = play(village('werewolf', 'villager', 'villager', 'villager'));
   g.night({ wolfTargetId: 'p1' });

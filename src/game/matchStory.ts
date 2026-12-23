@@ -321,11 +321,16 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
   switch (e.t) {
     case 'bite':
       if (e.out === 'dead') return tr(`Sói vồ ${who(e.to)}.`, `The wolves took ${who(e.to)}.`);
+      // Saving oneself must not name the same person twice.
+      if (e.out === 'guard' && e.by === e.to) return tr(`Sói vồ ${who(e.to)}, nhưng tự che được cho mình.`, `The wolves leapt at ${who(e.to)}, who held them off.`);
       if (e.out === 'guard') return tr(`Sói vồ ${who(e.to)}, ${who(e.by)} đứng che.`, `The wolves leapt at ${who(e.to)}; ${who(e.by)} stood in the way.`);
+      if (e.out === 'heal' && e.by === e.to) return tr(`Sói cắn ${who(e.to)}, nhưng tự cứu được mình.`, `The wolves bit ${who(e.to)}, who healed themself.`);
       if (e.out === 'heal') return tr(`Sói cắn ${who(e.to)}, ${who(e.by)} cứu sống.`, `The wolves bit ${who(e.to)}; ${who(e.by)} saved them.`);
       if (e.out === 'turn') return tr(`Sói cắn ${n(e.to)}: Bán Sói không chết mà hóa Sói.`, `The wolves bit ${n(e.to)}: the Cursed did not die but turned Wolf.`);
       return tr(`Sói cắn ${who(e.to)}, cụ còn trụ được.`, `The wolves bit ${who(e.to)}, who held on.`);
-    case 'guard': return tr(`${who(e.by)} canh cho ${n(e.to)}.`, `${who(e.by)} kept watch over ${n(e.to)}.`);
+    case 'guard':
+      if (e.by === e.to) return tr(`${who(e.by)} tự canh cho mình.`, `${who(e.by)} stood guard over themself.`);
+      return tr(`${who(e.by)} canh cho ${n(e.to)}.`, `${who(e.by)} kept watch over ${n(e.to)}.`);
     case 'poison': return tr(`${who(e.by)} đầu độc ${who(e.to)}.`, `${who(e.by)} poisoned ${who(e.to)}.`);
     case 'seer':
       return e.wolf
@@ -499,15 +504,15 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
     out.push({
       title: tr('Oan nhất', 'Most wronged'),
       text: wronged
-        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: hanged with ${w.votes} votes, only the ${ROLES[w.role].name.en}`))
+        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: only the ${ROLES[w.role].name.en}, yet hanged with ${w.votes} votes`))
         .join('. '),
     });
   }
-  praise(shields, 1, tr('Lá chắn vàng', 'Golden shield'), (n) => tr(`đỡ cho làng ${n} lần`, `blocked the wolves ${n} ${n === 1 ? 'time' : 'times'}`));
+  praise(shields, 1, tr('Lá chắn vàng', 'Golden shield'), (n) => tr(`đỡ cho làng ${n} lần`, `blocked the wolves ${n === 1 ? 'once' : `${n} times`}`));
   praise(heals, 1, tr('Mát tay', 'Healing hands'), () => tr('cứu một mạng khỏi nanh Sói', 'pulled someone out of the wolves’ jaws'));
   praise(wolfPoison, 1, tr('Thuốc đúng người', 'Right dose'), () => tr('đầu độc trúng Sói', 'poisoned a wolf'));
   praise(wolfShot, 1, tr('Phát súng để đời', 'Shot of a lifetime'), () => tr('ngã xuống vẫn hạ được Sói', 'took a wolf down while falling'));
-  praise(found, 1, tr('Con mắt thứ ba', 'Third eye'), (n) => tr(`soi ra Sói ${n} lần`, `unmasked a wolf ${n} ${n === 1 ? 'time' : 'times'}`));
+  praise(found, 1, tr('Con mắt thứ ba', 'Third eye'), (n) => tr(`soi ra Sói ${n} lần`, `unmasked a wolf ${n === 1 ? 'once' : `${n} times`}`));
   return out.slice(0, 3);
 }
 

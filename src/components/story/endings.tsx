@@ -16,7 +16,8 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
   const winners = seats.filter((s) => people[s]);
   const lived = winners.filter((s) => people[s].alive !== false);
   const front = (lived.length ? lived : winners).slice(0, 6);
-  const back = lived.length ? winners.filter((s) => people[s].alive === false).slice(0, 4) : [];
+  // With the wolves, only three spirits fit: the beast has the right half of the sky.
+  const back = lived.length ? winners.filter((s) => people[s].alive === false).slice(0, wolves ? 3 : 4) : [];
   const more = winners.length - front.length - back.length;
 
   const [x0, x1] = back.length ? [96, 304] : [20, 380];
@@ -26,9 +27,10 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
   const x = (i: number) => x0 + slot * (i + 0.5);
   const feet = wolves ? 252 : 240;
   const tight = front.length > 1 && slot < 116;
-  const side = [[46, 150], [354, 150], [46, 240], [354, 240]];
+  const side = [[46, 150], [354, 150], wolves ? [104, 150] : [46, 240], [354, 240]];
   // A small pack stands at the two sides of the roof, so the door and the beast stay clear.
-  const at = (i: number) => (wolves && front.length === 2 ? [72, 328][i] : x(i));
+  const spread = wolves && front.length === 2;
+  const at = (i: number) => (spread ? [72, 328][i] : x(i));
 
   return (
     <>
@@ -62,7 +64,7 @@ export function Winners({ art, seats, people }: { art: StoryScene; seats: number
       ))}
       {/* Every name after every figure, so no puppet covers a neighbour's name. */}
       {front.map((seat, i) => (
-        <NameTag key={seat} x={at(i)} y={feet + 4 + (tight && i % 2 ? 22 : 0)} name={people[seat].name} fit={Math.max(48, Math.min(112, (tight ? 2 : 1) * slot - 18))} />
+        <NameTag key={seat} x={at(i)} y={feet + 4 + (tight && !spread && i % 2 ? 22 : 0)} name={people[seat].name} fit={Math.max(48, Math.min(112, (tight ? 2 : 1) * slot - 18))} />
       ))}
       {back.map((seat, i) => (
         <g key={seat} opacity={0.9}>
