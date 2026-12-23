@@ -1,9 +1,10 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch, witchCanPoison } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
+import { FIND_ONLY } from '../../utils/gmRoles';
 import { PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
 import { Stage, type MarkKind, type SeatState } from './Table';
 
@@ -16,6 +17,8 @@ export interface NightStepDef {
   note: string;
   /** The role is dead or spent: still call it, record nothing. */
   isFakeCallout?: boolean;
+  /** Real cards, first night: the moderator points out this many holders before anything else. */
+  find?: number;
 }
 
 interface GmNightProps {
@@ -30,6 +33,9 @@ interface GmNightProps {
   /** The Elder was hanged: the village's powers are gone for the rest of the match. */
   sealed?: boolean;
   onPlayCallout: (roleId: RoleId) => void;
+  /** Seats that had no role at the start; only these can be pointed out or cleared. */
+  blind?: string[];
+  onPointOut?: (id: string) => void;
   onToast: (msg: string) => void;
   onResolve: () => void;
   round?: number;
@@ -37,7 +43,7 @@ interface GmNightProps {
   onUndo: () => void;
 }
 
-export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, round = 1, undoCount, onUndo }: GmNightProps) {
+export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, round = 1, undoCount, onUndo, blind = [], onPointOut = () => {} }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
@@ -62,8 +68,23 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       seer: [Boolean(actions.seerTargetId), ['Không soi ai', 'Inspect nobody']],
     } as Partial<Record<RoleId, [boolean, [string, string]]>>
   )[step.roleId] ?? [true, ['', '']];
-  const done = !fake && chosen;
-  const nextLabel = done
+  // First night with real cards: the eyes that just opened are tapped before the role acts.
+  const stepKey = `${round}-${step.id}`;
+  const [againAt, setAgainAt] = useState('');
+  const need = step.find ?? 0;
+  const holders = players.filter((p) => p.roleId === step.roleId);
+  const missing = Math.max(0, need - holders.length);
+  const passive = FIND_ONLY.includes(step.roleId);
+  const finding = need > 0 && (missing > 0 || passive || againAt === stepKey);
+  const mine = (p: Player) => blind.includes(p.id) && p.roleId === step.roleId;
+  const canRedo = need > 0 && !finding && holders.some(mine);
+  const pointAt = (p: Player) => {
+    setAgainAt('');
+    onPointOut(p.id);
+  };
+  const done = !fake && !finding && chosen;
+  const lacking = vi ? `Chạm ${missing} ghế` : `Tap ${missing} seat${missing > 1 ? 's' : ''}`;
+  const nextLabel = done || passive
     ? next ? (vi ? 'Tiếp' : 'Next') : vi ? 'Trời sáng' : 'Morning'
     : next ? skip[vi ? 0 : 1] : `${skip[vi ? 0 : 1]}, ${vi ? 'trời sáng' : 'morning'}`;
 
@@ -201,7 +222,22 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       break;
   }
 
-
+  if (finding) {
+    task = !missing ? (vi ? 'Chạm ghế sai để bỏ.' : 'Tap a wrong seat to clear it.') : need === 1 ? (vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.') : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
+    onPick = pointAt;
+    seat = (p) => ({
+      pressed: p.roleId === step.roleId,
+      locked: p.roleId !== step.roleId && (!blind.includes(p.id) || p.roleId !== 'villager' || (!missing && need > 1)),
+    });
+  } else if (need) {
+    // The line under the sentence stays, so the table does not jump as the taps change meaning.
+    task ||= vi ? 'Giờ chạm người được chọn.' : 'Now tap who they choose.';
+    // These never pick themselves, so tapping their own seat again takes it back.
+    if (step.roleId === 'seer' || step.roleId === 'hunter' || step.roleId === 'doppelganger') {
+      const act = onPick;
+      onPick = (p) => (mine(p) ? pointAt(p) : act(p));
+    }
+  }
 
   return (
     <Stage
@@ -256,19 +292,27 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       }
       footer={
         <>
-          {index > 0 ? (
-            <IconButton label={vi ? 'Quay lại' : 'Back'} onClick={() => onStep(index - 1)} className="self-center">
+          {canRedo || index > 0 ? (
+            // Back first reopens the seats of this call, then goes to the call before.
+            <IconButton label={vi ? 'Quay lại' : 'Back'} data-testid="gm-back-step-btn" onClick={() => {
+              setAgainAt(canRedo ? stepKey : '');
+              if (!canRedo) onStep(index - 1);
+            }} className="self-center">
               <ChevronLeft className="w-6 h-6" aria-hidden />
             </IconButton>
           ) : (
             undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={undoCount} onClick={onUndo} />
           )}
-          {next ? (
-            <PrimaryCta data-testid="gm-next-step-btn" variant={done ? 'primary' : 'secondary'} onClick={() => onStep(index + 1)}>
+          {finding && !passive && !missing ? (
+            <PrimaryCta data-testid="gm-found-btn" onClick={() => setAgainAt('')}>
+              {vi ? 'Xong' : 'Done'}
+            </PrimaryCta>
+          ) : next ? (
+            <PrimaryCta data-testid="gm-next-step-btn" variant={done || (passive && !missing) ? 'primary' : 'secondary'} onClick={() => onStep(index + 1)} disabled={missing > 0} lockedLabel={lacking}>
               {nextLabel}
             </PrimaryCta>
           ) : (
-            <PrimaryCta data-testid="gm-resolve-night-btn" variant={done || cupidMissing ? 'primary' : 'secondary'} onClick={onResolve} disabled={cupidMissing} lockedLabel={vi ? 'Chọn đủ 2 người' : 'Link 2 players'}>
+            <PrimaryCta data-testid="gm-resolve-night-btn" variant={done || cupidMissing ? 'primary' : 'secondary'} onClick={onResolve} disabled={cupidMissing || missing > 0} lockedLabel={missing > 0 ? lacking : vi ? 'Chọn đủ 2 người' : 'Link 2 players'}>
               {nextLabel}
             </PrimaryCta>
           )}

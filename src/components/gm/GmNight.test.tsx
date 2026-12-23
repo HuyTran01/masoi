@@ -86,3 +86,33 @@ describe('moderator table', () => {
     assert.deepEqual([leadingVote(['a', 'b', 'b']).id, leadingVote(['a', 'b', 'b']).best], ['b', 2]);
   });
 });
+
+describe('first night with real cards', () => {
+  const call = (find: number | undefined, players: Player[], roleId: RoleId = 'werewolf') =>
+    renderToStaticMarkup(
+      <GmNight lang="vi" round={1} steps={[{ id: roleId, roleId, say: 's', note: '', find }, { id: 'seer', roleId: 'seer' as const, say: 's', note: '' }]} index={0}
+        onStep={() => {}} players={players} blind={players.map((p) => p.id)} actions={{}} setActions={() => {}} frenzy={false} onPlayCallout={() => {}}
+        onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+    );
+
+  it('will not move on until every holder has been pointed out', () => {
+    const html = call(2, [player('a', 'werewolf'), player('b', 'villager'), player('c', 'villager')]);
+    assert.match(html, /Chạm 2 ghế vừa mở mắt/);
+    assert.match(html, /gm-next-step-btn"[^>]*disabled|disabled=""[^>]*gm-next-step-btn/);
+    assert.match(html, />Chạm 1 ghế</);
+  });
+
+  it('goes on to the role\'s own action once they are known, and never asks on later nights', () => {
+    for (const find of [2, undefined]) {
+      const html = call(find, [player('a', 'werewolf'), player('b', 'werewolf'), player('c', 'villager')]);
+      assert.doesNotMatch(html, /vừa mở mắt/);
+      assert.match(html, /Không cắn ai/);
+    }
+  });
+
+  it('a role with nothing to do is pointed out and passed on', () => {
+    const html = call(1, [player('a', 'elder'), player('b', 'villager')], 'elder');
+    assert.match(html, /Chạm lại|Tiếp/);
+    assert.doesNotMatch(html, /gm-next-step-btn"[^>]*disabled/);
+  });
+});

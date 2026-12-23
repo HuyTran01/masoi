@@ -2,7 +2,7 @@
 // the Game Master screens themselves stay in their lazy chunk.
 import type { DayStage } from '../components/gm/GmDay';
 import type { GMDeckMode, GMPlayerSeat } from '../server/gmRooms';
-import type { Language, NightActions, NightResult, Player } from '../types/game';
+import type { Language, NightActions, NightResult, Player, RoleId } from '../types/game';
 
 const DEFAULT_PLAYERS: string[] = [
   'Bảo An',
@@ -68,6 +68,12 @@ export interface GMStoredGame {
   /** History row of the running game. */
   gameId?: string;
   rolesView?: 'intro' | 'lookup' | null;
+  /** Real cards: the roles in the box, never by seat. */
+  deck?: RoleId[];
+  /** The moderator changed the suggested deck. */
+  deckEdited?: boolean;
+  /** Seats that had no role when the match started: Night 1 finds them out. */
+  blind?: string[];
 }
 
 export function loadStoredGMGame(code: string): GMStoredGame | null {

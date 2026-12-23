@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Player, RoleId } from '../types/game.ts';
-import { calledSeats, roleCounts, roleSentence } from './gmRoles.ts';
+import { calledSeats, deckProblem, fitDeck, pointOut, roleCounts, roleSentence } from './gmRoles.ts';
+import { GM_GAME_KEY, loadStoredGMGame } from './gmTable.ts';
 
 const table = (...roles: RoleId[]): Player[] => roles.map((roleId, i) => ({ id: `p${i + 1}`, name: `P${i + 1}`, avatar: '', roleId, isAlive: true }));
 const lit = (role: RoleId, players: Player[]) => [...calledSeats(role, players)];
@@ -46,4 +47,69 @@ test('the deck reads as counts, wolves first and villagers last, whatever the se
   assert.match(read('en'), /^This game has 2 Werewolves, 1 Seer, 2 Villagers\.$/);
   assert.deepEqual(roleCounts(['seer', null, undefined]), [['seer', 1]]);
   assert.equal(roleSentence('vi', [null]), '');
+});
+
+// ---- Real cards, first night ----
+
+const ids = (players: Player[]) => players.map((p) => p.roleId);
+
+test('pointing at a seat gives it the role, pointing again takes it back, the rest stay villagers', () => {
+  const start = table('villager', 'villager', 'villager', 'villager');
+  const blind = start.map((p) => p.id);
+  const one = pointOut(start, blind, 'p2', 'werewolf', 2);
+  const two = pointOut(one, blind, 'p4', 'werewolf', 2);
+  assert.deepEqual(ids(two), ['villager', 'werewolf', 'villager', 'werewolf']);
+  // Both wolf cards are out: a third seat is not taken.
+  assert.equal(pointOut(two, blind, 'p1', 'werewolf', 2), two);
+  assert.deepEqual(ids(pointOut(two, blind, 'p2', 'werewolf', 2)), ['villager', 'villager', 'villager', 'werewolf']);
+  assert.deepEqual(ids(start), ['villager', 'villager', 'villager', 'villager'], 'the old list is what undo returns to');
+});
+
+test('with a single card the role moves to the seat tapped next, and an Elder brings two lives', () => {
+  const blind = ['p1', 'p2'];
+  const elder = pointOut(table('villager', 'villager'), blind, 'p1', 'elder', 1);
+  assert.equal(elder[0].elderLives, 2);
+  const moved = pointOut(elder, blind, 'p2', 'elder', 1);
+  assert.deepEqual(ids(moved), ['villager', 'elder']);
+  assert.deepEqual([moved[0].elderLives, moved[1].elderLives], [undefined, 2]);
+});
+
+test('a seat known before the match (typed or picked on a phone) is neither asked for nor cleared', () => {
+  const players = table('seer', 'villager', 'villager');
+  const blind = ['p3']; // p1 picked the Seer on a phone, p2 was typed as a villager
+  assert.equal(pointOut(players, blind, 'p1', 'seer', 1), players);
+  assert.equal(pointOut(players, blind, 'p2', 'witch', 1), players);
+  assert.equal(pointOut(players, blind, 'p1', 'witch', 1), players);
+  assert.equal(pointOut(players, blind, 'p3', 'seer', 1), players, 'the only Seer card is already at p1');
+  assert.deepEqual(ids(pointOut(players, blind, 'p3', 'witch', 1)), ['seer', 'villager', 'witch']);
+});
+
+test('the suggested deck makes room for cards already at a seat, giving up villagers first', () => {
+  const suggested: RoleId[] = ['werewolf', 'seer', 'villager', 'villager', 'witch'];
+  assert.deepEqual(roleCounts(fitDeck(suggested, [])), roleCounts(suggested));
+  const fitted = fitDeck(suggested, ['hunter', 'seer']);
+  assert.deepEqual(roleCounts(fitted), [['werewolf', 1], ['seer', 1], ['witch', 1], ['hunter', 1], ['villager', 1]]);
+  // Every seat typed by hand: the deck is exactly what was typed.
+  const typed: RoleId[] = ['elder', 'witch', 'werewolf', 'villager', 'villager'];
+  assert.deepEqual(roleCounts(fitDeck(suggested, typed)), roleCounts(typed));
+});
+
+test('the start button says how the deck misses the table', () => {
+  const deck: RoleId[] = ['werewolf', 'seer', 'villager', 'villager'];
+  assert.equal(deckProblem('vi', deck, [], 4), null);
+  assert.equal(deckProblem('vi', deck, [], 6), 'Thiếu 2 lá');
+  assert.equal(deckProblem('vi', deck, [], 3), 'Thừa 1 lá');
+  assert.equal(deckProblem('en', deck, [], 6), '2 cards short');
+  assert.equal(deckProblem('vi', deck, ['seer', 'seer'], 4), 'Thiếu lá Tiên Tri');
+  assert.equal(deckProblem('vi', ['seer', 'villager'], [], 2), 'Chưa có lá Sói');
+});
+
+test('a reload keeps the seats already pointed out and which seats are still open', () => {
+  const stored = { seats: [], players: table('villager', 'werewolf'), blind: ['p1', 'p2'], deck: ['werewolf', 'villager'] };
+  const raw = new Map([[GM_GAME_KEY('GM-1'), JSON.stringify(stored)]]);
+  Object.assign(globalThis, { sessionStorage: { getItem: (k: string) => raw.get(k) ?? null } });
+  const back = loadStoredGMGame('GM-1')!;
+  assert.deepEqual(back.blind, ['p1', 'p2']);
+  assert.deepEqual(back.deck, ['werewolf', 'villager']);
+  assert.deepEqual(ids(back.players), ['villager', 'werewolf']);
 });

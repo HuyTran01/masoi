@@ -205,3 +205,108 @@ test('from the deal through Night 1: the deck to announce, roles on the seats by
   await expect(phone.getByTestId('role-list-modal')).toContainText(/Ma Sói|Werewol/);
   await context.close();
 });
+
+// Real cards: the moderator counts nothing by hand and types no role; Night 1 finds the seats, the game ends.
+test('a real-card game of eight runs from setup to the end without picking a role per seat', async ({ page: host, browser }) => {
+  test.setTimeout(150_000);
+  await host.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await host.goto('/');
+  await tap(host, 'title-play-gm-btn');
+  await tap(host, 'lobby-open-gm-panel-btn');
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-mode-physical-cards-btn');
+  await expect(host.getByTestId('gm-deck-total')).toHaveText('8/8');
+  // One card too few: the start button says so. Escape still closes the drawer from a stepper that locked itself.
+  await tap(host, 'gm-deck-dec-werewolf');
+  await expect(host.getByTestId('gm-deck-total')).toHaveText('7/8');
+  await expect(host.getByTestId('gm-start-match-btn')).toHaveText(/Thiếu 1 lá|1 card short/);
+  await expect(host.getByTestId('gm-start-match-btn')).toBeDisabled();
+  await tap(host, 'gm-deck-suggest-btn');
+  await closeMenu(host);
+  const code = (await host.getByTestId('gm-host-room-code').innerText()).match(/GM-\d+/)![0];
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await context.newPage();
+  await phone.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await phone.goto(`/?gm=${code}`);
+  await phone.getByTestId('gm-player-name-input').fill('Huy');
+  await phone.getByTestId('gm-player-join-btn').click();
+  await expect(phone.getByTestId('gm-self-role-input-panel')).toBeVisible(); // offered, not needed
+  await expect(host.locator('[data-seat="1"]')).toContainText('Huy');
+
+  await tap(host, 'gm-start-match-btn');
+  await tap(host, 'gm-enter-night-btn');
+  const unknown = host.locator('button[data-seat]:not(:has([data-role])):enabled');
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(0); // nobody is known yet
+
+  const move = host.locator('[data-testid="gm-next-step-btn"], [data-testid="gm-resolve-night-btn"]');
+  let found = 0;
+  for (let step = 0; step < 14; step++) {
+    // Point out who opened their eyes, however many cards this call has.
+    while (/(Chạm|Tap) \d+ (ghế|seat)/.test(await move.innerText())) {
+      await unknown.first().click();
+      found += 1;
+      if (found === 1) {
+        // Tap the same seat again to take it back; then a reload in the middle keeps what was found.
+        const back = host.getByTestId('gm-back-step-btn');
+        const first = host.locator('[data-seat="1"] [data-role]');
+        if (await first.count()) {
+          if (await back.isVisible()) await back.click();
+          await host.locator('[data-seat="1"]').click();
+          await expect(first).toHaveCount(0);
+          await host.locator('[data-seat="1"]').click();
+          await host.reload();
+          await expect(host.locator('[data-seat="1"] [data-role]')).toHaveCount(1);
+          // The phone hears nothing while the night is finding seats out.
+          await expect(phone.getByTestId('gm-reveal-my-card-btn')).toHaveCount(0);
+        }
+      }
+    }
+    if (/(Chọn đủ|Link) 2/.test(await move.innerText())) {
+      const village = host.locator('button[data-seat]:enabled:not(:has([data-role="werewolf"], [data-role="wolf_pup"]))');
+      await village.nth(0).click();
+      await village.nth(1).click();
+    }
+    const last = (await move.getAttribute('data-testid')) === 'gm-resolve-night-btn';
+    await move.click();
+    if (last) break;
+  }
+  await expect(host.getByTestId('gm-to-talk-btn')).toBeVisible();
+  // Undo goes back into Night 1 with exactly the seats that were found.
+  await tap(host, 'gm-undo-btn');
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(found);
+  await tap(host, 'gm-resolve-night-btn');
+  // Dawn: every seat has a role, the ones never called are villagers, and the phone gets its card.
+  await tap(host, 'gm-peek-roles-btn');
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(8);
+  await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+  await tap(host, 'gm-peek-roles-btn');
+
+  // Hang the wolves one day at a time until the village has won.
+  const over = host.getByTestId('gm-victory-modal');
+  for (let day = 0; day < 6 && !(await over.isVisible()); day++) {
+    await tap(host, 'gm-peek-roles-btn');
+    const wolf = await host.locator('[data-seat]:has([data-role="werewolf"], [data-role="wolf_pup"])').evaluateAll(
+      (seats) => seats.map((s) => s.getAttribute('data-seat')),
+    );
+    await tap(host, 'gm-peek-roles-btn');
+    await tap(host, 'gm-to-talk-btn');
+    await tap(host, 'gm-to-vote-btn');
+    let hanged = false;
+    for (const n of wolf) {
+      const seat = host.locator(`button[data-seat="${n}"]`);
+      if (!(await seat.isEnabled())) continue;
+      await seat.click();
+      hanged = true;
+      break;
+    }
+    expect(hanged).toBe(true);
+    await tap(host, 'gm-execute-lynch-btn');
+    const read = host.getByTestId('gm-dismiss-lynch-banner-btn');
+    if (await read.isVisible()) await read.click();
+    if (await over.isVisible()) break;
+    for (let step = 0; step < 14 && !(await host.getByTestId('gm-to-talk-btn').isVisible()); step++) await move.click();
+  }
+  await expect(over).toBeVisible();
+  await context.close();
+});

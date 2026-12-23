@@ -22,7 +22,7 @@ import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { Stage } from './gm/Table';
 import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles';
-import { calledSeats, roleSentence } from '../utils/gmRoles';
+import { FIND_ONLY, calledSeats, deckProblem, fitDeck, pointOut, roleSentence } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
@@ -105,6 +105,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     stored?.seats ?? buildInitialSeats(initialPlayerCount, initialDeckMode, lang)
   );
   const [setupWarning, setSetupWarning] = useState<string>('');
+  // Real cards: the deck is counted, not seated. Seats with no role at the start are found out on Night 1.
+  const [cards, setCards] = useState<RoleId[]>(
+    () => stored?.deck ?? (stored ? stored.seats.flatMap((s) => (s.roleId ? [s.roleId] : [])) : generateBalancedRoster(seats.length))
+  );
+  const [cardsEdited, setCardsEdited] = useState<boolean>(stored?.deckEdited ?? false);
+  const [blind, setBlind] = useState<string[]>(stored?.blind ?? []);
   
   const duplicateNames = React.useMemo(() => {
     const counts = new Map<string, { display: string; count: number }>();
@@ -203,6 +209,23 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [confirmReset]);
 
+  const virtual = deckMode === 'virtual_deck';
+  const known = seats.flatMap((s) => (s.roleId ? [s.roleId] : []));
+  /** The roles in this match: by seat when the app deals, by count with a real deck. */
+  const dealt = virtual ? known : isGameStarted || cardsEdited ? cards : fitDeck(cards, known);
+  const problem = !virtual && !isGameStarted ? deckProblem(lang, dealt, known, seats.length) : null;
+  const discovering = !virtual && blind.length > 0 && isGameStarted && roundNumber === 1 && currentPhase === 'night';
+  /** Cards of this role still to be pointed out tonight (0: every holder is already known). */
+  const toFind = (role: RoleId) => {
+    if (!discovering) return 0;
+    const need = cards.filter((id) => id === role).length;
+    return players.filter((p) => !blind.includes(p.id) && p.roleId === role).length < need ? need : 0;
+  };
+  // The suggestion follows the head count until the moderator changes a card.
+  useEffect(() => {
+    if (!isGameStarted && !cardsEdited && cards.length !== seats.length) setCards(generateBalancedRoster(seats.length));
+  }, [isGameStarted, cardsEdited, cards.length, seats.length]);
+
   /** Takes over what phones did while this host was away, without touching anything else it typed. */
   const adoptServerClaims = React.useCallback((serverSeats: GMPlayerSeat[]) => {
     setSeats((prev) => {
@@ -294,7 +317,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             seatNumber: idx + 1,
             name: p.name,
             avatar: p.avatar,
-            roleId: p.roleId,
+            // While Night 1 finds the seats out, phones keep what they had: no update to notice with eyes shut.
+            roleId: discovering ? prevSeat?.roleId ?? null : p.roleId,
             roleSource: (prevSeat?.roleSource || 'gm_assigned') as GMRoleSource,
             isAlive: p.isAlive,
             claimedByUserId: prevSeat?.claimedByUserId ?? null,
@@ -325,8 +349,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             round: roundNumber,
             phase: isGameStarted ? currentPhase : 'setup',
             seats: syncSeats,
-            // The deck as dealt: `seats` keeps it while `players` changes role mid-match.
-            deck: isGameStarted ? seats.map((s) => s.roleId) : undefined,
+            // The deck as dealt, never by seat, while `players` changes role mid-match.
+            deck: isGameStarted ? dealt : undefined,
             resetMatch: shouldResetMatch,
             result: syncResult,
             resumed: resumedRef.current,
@@ -369,7 +393,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [roomId, hostId, deckMode, seats, players, isGameStarted, currentPhase, roundNumber, gameResult, syncRetry]);
+  }, [roomId, hostId, deckMode, seats, discovering ? null : players, isGameStarted, currentPhase, roundNumber, gameResult, syncRetry]);
 
   const [nightActions, setNightActions] = useState<NightActions>(
     () =>
@@ -399,12 +423,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -554,18 +578,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     );
   };
 
-  const handleFillEmptyAsVillager = () => {
-    sound.playCardFlip();
-    setSetupWarning('');
-    setSeats((prev) =>
-      prev.map((s) =>
-        s.roleId === null
-          ? { ...s, roleId: 'villager', roleSource: 'gm_assigned' }
-          : s
-      )
-    );
-  };
-
   const handleAddPlayer = (newName: string) => {
     if (!newName.trim() || seats.length >= 20) return;
     sound.playCardFlip();
@@ -628,7 +640,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   };
 
   const handleStartGame = () => {
-    const missingSeats = seats.filter((s) => !s.roleId);
+    if (problem) return; // the button already says why
+    const missingSeats = deckMode === 'virtual_deck' ? seats.filter((s) => !s.roleId) : [];
     if (missingSeats.length > 0) {
       const sampleNames = `${missingSeats
         .map((s) => s.name)
@@ -642,7 +655,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       return;
     }
 
-    const hasWolf = seats.some((s) => s.roleId === 'werewolf' || s.roleId === 'wolf_pup');
+    const hasWolf = dealt.some((id) => id === 'werewolf' || id === 'wolf_pup');
     if (!hasWolf) {
       setSetupWarning(
         lang === 'vi'
@@ -666,6 +679,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     }));
 
     setPlayers(initialPlayers);
+    setCards(dealt);
+    setBlind(deckMode === 'virtual_deck' ? [] : seats.filter((s) => !s.roleId).map((s) => s.id));
     setIsGameStarted(true);
     setGameId(`match_${Date.now()}`);
     setRoundNumber(1);
@@ -704,21 +719,22 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => clearInterval(interval);
   }, [isTimerRunning, timerSeconds]);
 
-  const hasCupid = roundNumber === 1 && players.some((p) => p.roleId === 'cupid');
-  const hasDoppel = roundNumber === 1 && players.some((p) => p.roleId === 'doppelganger');
-
   const vi = lang === 'vi';
   const call = (id: RoleId, say: [string, string], note: [string, string]): NightStepDef => ({
     id: id === 'werewolf' ? 'werewolves' : id,
     roleId: id,
     say: say[vi ? 0 : 1],
     note: note[vi ? 0 : 1],
+    find: toFind(id) || undefined,
     // Dead or spent roles are still called, so nobody learns who is gone.
     isFakeCallout:
+      !toFind(id) &&
       (id === 'bodyguard' || id === 'hunter' || id === 'witch' || id === 'seer') &&
       !players.some((p) => p.roleId === id && p.isAlive && !p.hasUsedPower),
   });
-  const has = (id: RoleId) => players.some((p) => p.roleId === id);
+  const has = (id: RoleId) => toFind(id) > 0 || players.some((p) => p.roleId === id);
+  const hasCupid = roundNumber === 1 && has('cupid');
+  const hasDoppel = roundNumber === 1 && has('doppelganger');
 
   // BUG-12: Canonical wake order: #5 Nhân Bản → #10 Cupid → #15 Bảo Vệ → #18 Thợ Săn → #20 Ma Sói & Sói Con → #30 Phù Thủy → #40 Tiên Tri
   const nightSteps = [
@@ -730,6 +746,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       call('bodyguard', ['Bảo Vệ thức dậy, chọn một người để che chở đêm nay.', 'Bodyguard, wake up and pick someone to protect.'], ['', '']),
     has('hunter') &&
       call('hunter', ['Thợ Săn thức dậy, chỉ một người để ghim đạn, hoặc lắc đầu.', 'Hunter, wake up and mark a target, or shake your head.'], ['', '']),
+    // Real cards, first night: a role with nothing to do still opens its eyes so the moderator knows the seat.
+    ...FIND_ONLY.filter((id) => toFind(id)).map((id) =>
+      call(id, [`${roleName(id, 'vi')} thức dậy.`, `${roleName(id, 'en')}, wake up.`], ['', ''])
+    ),
     call(
       'werewolf',
       ['Ma Sói thức dậy, cùng chọn một người để cắn.', 'Werewolves, wake up and agree on a victim.'],
@@ -833,6 +853,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const handleResolveNight = () => {
     pushUndoSnapshot(lang === 'vi' ? `Kết thúc Đêm ${roundNumber}` : `End of Night ${roundNumber}`);
     sound.playDayGong();
+    if (discovering)
+      setSeats((prev) =>
+        prev.map((s) => {
+          const found = players.find((p) => p.id === s.id);
+          return found
+            ? { ...s, roleId: found.roleId, roleSource: s.roleSource === 'self_input' ? s.roleSource : 'gm_assigned', elderLives: found.roleId === 'elder' ? 2 : undefined }
+            : s;
+        })
+      );
     const { updatedPlayers, result } = resolveNightActions(asCalled(players), nightActions, {
       wolfPupTriggered: wolfPupFrenzy,
       roundNumber,
@@ -972,7 +1001,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     : currentPhase === 'night'
       ? activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
-  const dealt = seats.map((s) => s.roleId);
   const title = rolesView
     ? vi ? 'Vai trong ván này' : 'Roles in this game'
     : !isGameStarted
@@ -986,7 +1014,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const aliveCount = players.filter((p) => p.isAlive).length;
   // What may be shown to anyone leaning in while the screen is covered.
   const publicLine = rolesView
-    ? (dealt.every(Boolean) && roleSentence(lang, dealt)) || title
+    ? (!problem && roleSentence(lang, dealt)) || title
     : !isGameStarted
     ? vi ? `Mã phòng ${roomId}` : `Room code ${roomId}`
     : over
@@ -1008,7 +1036,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const nightNow = currentPhase === 'night' && !lynchCascadeBanner;
   const called = nightNow && activeNightStep ? calledSeats(activeNightStep.roleId, players) : null;
   const seatRole = (p: Player): SeatRole | null =>
-    isGameStarted && !over && (nightNow || peekRoles)
+    isGameStarted && !over && (nightNow || peekRoles) && !(discovering && blind.includes(p.id) && p.roleId === 'villager')
       ? { role: p.roleId, called: called?.has(p.id) ? (activeNightStep.isFakeCallout ? 'hollow' : 'live') : undefined }
       : null;
   useShowCalled(`${rolesView} ${hideRolesForPrivacy} ${currentPhase} ${roundNumber} ${safeNightStepIndex} ${lynchCascadeBanner}`);
@@ -1046,7 +1074,17 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       handleRegenerateRoles(pool);
     },
     onShuffle: () => handleRegenerateRoles(),
-    onFillVillagers: handleFillEmptyAsVillager,
+    deck: dealt,
+    onDeck: (next) => {
+      setSetupWarning('');
+      setCards(next);
+      setCardsEdited(true);
+    },
+    onSuggest: () => {
+      setCards(generateBalancedRoster(seats.length));
+      setCardsEdited(false);
+    },
+    problem,
     onAdd: handleAddPlayer,
     onRemove: handleRemovePlayer,
     onRename: handleUpdatePlayerName,
@@ -1147,7 +1185,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         <RolesScreen
           lang={lang}
           deck={dealt}
-          seats={seats.length}
+          problem={problem}
           footer={
             rolesView === 'intro' ? (
               <PrimaryCta
@@ -1221,7 +1259,16 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setActions={setNightActions}
             frenzy={wolfPupFrenzy}
             sealed={elderSealActive}
-            onPlayCallout={triggerRoleVoice}
+            blind={blind}
+            onPointOut={(id) => {
+              const role = activeNightStep.roleId;
+              setPlayers((prev) => pointOut(prev, blind, id, role, activeNightStep.find ?? 0));
+              // Nobody may mark or copy themselves.
+              const self = role === 'hunter' ? 'hunterTargetId' : role === 'doppelganger' ? 'doppelgangerTargetId' : null;
+              if (self) setNightActions((prev) => (prev[self] === id ? { ...prev, [self]: null } : prev));
+            }}
+            // The role lines of the night powers; a seat-finding call just reads its own sentence.
+            onPlayCallout={(id) => (FIND_ONLY.includes(id) ? void sound.speakLocalized(activeNightStep.say, lang) : triggerRoleVoice(id))}
             onToast={showToast}
             onResolve={handleResolveNight}
             undoCount={undoStack.length}
