@@ -940,6 +940,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const title = isJoinTab ? m.joinTitle : isOnline ? m.roomOf(hostName) : m.gmTitle;
   const showTabs = !isGuestInOnlineRoom && !(isInJoinedOnlineRoom && (!isHost || participants.length >= 2));
   const compact = sideways && isOnline && !isJoinTab; // code, seats and start: nothing to scroll for
+  const stretchSeats = compact && effectiveSize > 8; // crowded rooms share the free height instead of fixed rows
   const canStart = isHost && !isHostSyncing && !isStarting && participants.length >= 4;
   const timerName =
     effectiveTimer.nightActionSec <= 15 ? t.lbTimerFast : effectiveTimer.nightActionSec >= 45 ? t.lbTimerRelaxed : t.lbTimerStandard;
@@ -1086,7 +1087,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       ) : null;
 
   const seatsBlock = (
-    <div className="space-y-2">
+    <div className={`space-y-2 ${stretchSeats ? 'flex-1 flex flex-col' : ''}`}>
       <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-1.5 text-body font-bold">
         <span>{m.seated(participants.length, effectiveSize)}</span>
         <span aria-hidden>·</span>
@@ -1124,7 +1125,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       </div>
 
       {/* Small rooms get three wide seats a row on phones, so the seats fill the sheet */}
-      <ul data-testid="lobby-seats-grid" className={compact ? `grid gap-x-1 ${effectiveSize <= 12 ? 'grid-cols-4 gap-y-1' : 'grid-cols-5 gap-y-0.5'}` : `grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} max-sm:portrait:!grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
+      <ul data-testid="lobby-seats-grid" className={compact ? `grid gap-x-1 ${effectiveSize <= 12 ? 'grid-cols-4 gap-y-1' : 'grid-cols-5 gap-y-0.5'} ${stretchSeats ? 'flex-1 auto-rows-[minmax(46px,1fr)]' : ''}` : `grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} max-sm:portrait:!grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
         {Array.from({ length: effectiveSize }).map((_, i) => {
           const peer = participants[i];
           const isSelf = peer?.id === currentUser.id;
@@ -1136,7 +1137,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
               className={`relative min-w-0 rounded-cut flex flex-col items-center justify-center ${
                 compact
-                  ? `px-0.5 ${effectiveSize <= 8 ? 'h-[88px] gap-0.5' : effectiveSize <= 12 ? 'h-[62px]' : 'h-12'}`
+                  ? stretchSeats ? '' : 'px-0.5 h-[88px] gap-0.5'
                   : 'min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 [@media(max-height:500px)]:!min-h-[78px] gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0'
               } ${
                 peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
@@ -1148,9 +1149,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {canKick && (
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
-                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={compact ? (effectiveSize <= 8 ? 56 : effectiveSize <= 12 ? 34 : 20) : 64} className={`pointer-events-none shrink-0 ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
-                  <span className={`pointer-events-none relative w-full text-center break-words text-xs font-bold ${compact ? `line-clamp-2 leading-[13px] ${effectiveSize > 8 ? '-mt-0.5' : ''}` : 'line-clamp-2 leading-4'}`} title={peer.name}>
-                    {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '')}
+                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
+                  <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
+                    {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
+                    {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
                   </span>
                   {peer.isHost ? (
                     <span className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-hoe text-ink" title={t.hostRoleLabel}>
@@ -1382,7 +1384,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
         )}
 
-        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${compact ? 'px-2 py-1 space-y-1' : 'px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2'}`}>
+        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${compact ? `px-2 py-1 space-y-1 ${stretchSeats ? 'flex flex-col' : ''}` : 'px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2'}`}>
           {isOnline && wsStatus !== 'connected' && (
             <p data-testid="ws-connection-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
               <WifiOff className="w-4 h-4" aria-hidden />
