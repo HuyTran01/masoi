@@ -14,7 +14,7 @@ const open = async (browser: Browser, width: number, height: number) => {
   await context.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   await context.addInitScript(() => {
     localStorage.setItem('werewolf_3d_tour_done', '1');
-    localStorage.setItem('werewolf_pref_role', 'villager');
+    localStorage.setItem('werewolf_pref_role', 'werewolf'); // never bitten, so still alive by day
     localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 180, dayVoteSec: 30 }));
   });
   return context.newPage();
@@ -30,9 +30,12 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   await expect
     .poll(async () => {
       if (await page.getByTestId('day-discussion-console').isVisible()) return true;
-      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn']) {
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
         const b = page.getByTestId(id).first();
         if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      if (await page.getByTestId('active-night-role-console').isVisible()) {
+        await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
       }
       return false;
     }, { timeout: 90_000, intervals: [500] })
@@ -66,15 +69,15 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
       await page.waitForTimeout(600);
       const chat = await overlaps(page);
       expect(chat.pairs.filter((p) => p.includes('moon-dial') && p.includes('chat-drawer')), size).toEqual([]);
-      await page.getByRole('button', { name: 'Đóng (Esc)' }).click().catch(async () => page.keyboard.press('Escape'));
+      await page.getByTestId('chat-drawer').getByRole('button', { name: 'Đóng', exact: true }).click();
     }
   }
   await page.context().close();
 });
 
 test('menus on a phone: hold to change the table size, tap the code to copy, friends update by themselves', async ({ browser }) => {
-  test.setTimeout(120_000);
-  const page = await open(browser, 390, 844);
+  test.setTimeout(150_000);
+  let page = await open(browser, 390, 844);
   await page.goto('/');
 
   await page.getByTestId('toggle-match-settings-btn').click();
@@ -97,6 +100,9 @@ test('menus on a phone: hold to change the table size, tap the code to copy, fri
   await expect(page.getByTestId('room-lobby-modal').getByRole('status').first()).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
 
+  // a fresh browser: a reload would bring the waiting room back
+  await page.context().close();
+  page = await open(browser, 390, 844);
   const me = await account(page, 'xem');
   await page.addInitScript(({ token, user }) => {
     localStorage.setItem('werewolf_auth_token', token);
