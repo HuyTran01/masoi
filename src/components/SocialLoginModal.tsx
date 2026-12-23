@@ -9,6 +9,7 @@ import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
+import { passwordChange } from '../utils/account';
 import { forgetGuestIdentity, markGuestsClaimed, rememberedGuestId } from '../utils/guestIdentity';
 
 interface GoogleIdApi {
@@ -108,6 +109,13 @@ const ACCOUNT_I18N: Record<
     errInvalidDisplayName: string;
     errNetwork: string;
     errSessionExpired: string;
+    forgot: string;
+    currentPasswordLabel: string;
+    newPasswordLabel: string;
+    changePassword: string;
+    passwordChanged: string;
+    mustChange: string;
+    setPasswordBtn: string;
   }
 > = {
   vi: {
@@ -139,6 +147,13 @@ const ACCOUNT_I18N: Record<
     errInvalidDisplayName: 'Tên hiển thị phải từ 2–40 ký tự.',
     errNetwork: 'Không thể kết nối máy chủ. Vui lòng thử lại sau.',
     errSessionExpired: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để lưu thay đổi.',
+    forgot: 'Quên mật khẩu? Nhắn chủ trò chơi.',
+    currentPasswordLabel: 'Mật khẩu hiện tại',
+    newPasswordLabel: 'Mật khẩu mới',
+    changePassword: 'Đổi mật khẩu',
+    passwordChanged: 'Đã đổi. Máy khác đã đăng xuất.',
+    mustChange: 'Đặt mật khẩu mới để vào.',
+    setPasswordBtn: 'Lưu & Vào',
   },
   en: {
     modalTitle: 'Account',
@@ -169,6 +184,13 @@ const ACCOUNT_I18N: Record<
     errInvalidDisplayName: 'Display name must be 2–40 characters.',
     errNetwork: 'Unable to reach server. Please try again.',
     errSessionExpired: 'Your session expired. Please sign in again to save changes.',
+    forgot: 'Forgot it? Message the game owner.',
+    currentPasswordLabel: 'Current password',
+    newPasswordLabel: 'New password',
+    changePassword: 'Change password',
+    passwordChanged: 'Changed. Other devices are signed out.',
+    mustChange: 'Set a new password to get in.',
+    setPasswordBtn: 'Save & sign in',
   },
 };
 
@@ -207,6 +229,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     (currentUser.region as 'VN' | 'SEA' | 'GLOBAL') || 'VN'
   );
   const [validationError, setValidationError] = useState<string>('');
+  // Signing in with the owner's one-time code asks for a new password first.
+  const [mustChange, setMustChange] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [passwordNote, setPasswordNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [changing, setChanging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const handleSwitchTab = (next: AccountModalTab) => {
@@ -214,6 +242,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     setPassword('');
     setConfirmPassword('');
     setValidationError('');
+    setMustChange(false);
+    setNewPassword('');
   };
 
   useEffect(() => {
@@ -248,6 +278,11 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       return;
     }
 
+    if (mustChange && newPassword.length < 6) {
+      setValidationError(st.errInvalidPassword);
+      return;
+    }
+
     sound.playCardFlip();
     setIsSubmitting(true);
     setValidationError('');
@@ -256,9 +291,14 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       const res = await fetch('/api/accounts/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: cleanUser, password }),
+        body: JSON.stringify({ username: cleanUser, password, ...(mustChange ? { newPassword } : {}) }),
       });
       const data = await res.json();
+      if (data?.code === 'PASSWORD_CHANGE_REQUIRED') {
+        setMustChange(true);
+        setIsSubmitting(false);
+        return;
+      }
       if (!res.ok || !data?.ok || !data?.token) {
         setValidationError((lang === 'vi' && data?.error) || st.errInvalidPassword);
         setIsSubmitting(false);
@@ -286,6 +326,41 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     } catch {
       setValidationError(st.errNetwork);
       setIsSubmitting(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (changing) return;
+    if (newPassword.length < 6) {
+      setPasswordNote({ ok: false, text: st.errInvalidPassword });
+      return;
+    }
+    setChanging(true);
+    setPasswordNote(null);
+    // The old token dies as the server saves: a request still carrying it must not sign this device out.
+    passwordChange.busy = true;
+    try {
+      const res = await fetch('/api/accounts/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data?.token) {
+        setPasswordNote({ ok: false, text: (lang === 'vi' && data?.error) || (data?.code === 'WRONG_PASSWORD' ? 'Current password is wrong.' : st.errNetwork) });
+        return;
+      }
+      const { id, name, avatar, provider = 'account', handle = '', region, elo, matchesPlayed, wins } = currentUser;
+      onSaveProfile({ id, name, avatar, provider, handle, region, elo, matchesPlayed, wins }, String(data.token));
+      setCurrentPassword('');
+      setNewPassword('');
+      setPasswordNote({ ok: true, text: st.passwordChanged });
+    } catch {
+      setPasswordNote({ ok: false, text: st.errNetwork });
+    } finally {
+      passwordChange.busy = false;
+      setChanging(false);
     }
   };
 
@@ -590,7 +665,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     </details>
   );
 
-  const submitLabel = { login: st.loginSubmitBtn, register: st.registerSubmitBtn, profile: st.saveProfileBtn }[activeTab];
+  const submitLabel = { login: mustChange ? st.setPasswordBtn : st.loginSubmitBtn, register: st.registerSubmitBtn, profile: st.saveProfileBtn }[activeTab];
   const submitTestId = { login: 'login-submit-btn', register: 'register-submit-btn', profile: 'profile-save-btn' }[activeTab];
 
   return (
@@ -642,7 +717,14 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           <form id="account-form" onSubmit={handleLoginSubmit} className="space-y-3">
             {field(st.usernameLabel, 'login-username-input', username, setUsername, { autoComplete: 'username', placeholder: st.usernamePlaceholder })}
             {field(st.passwordLabel, 'login-password-input', password, setPassword, { type: passwordType, autoComplete: 'current-password', placeholder: st.passwordPlaceholder })}
-            <div className={googleReady ? 'space-y-2' : 'hidden'}>
+            {mustChange && (
+              <>
+                <p role="status" data-testid="login-must-change" className="text-body font-bold text-accent">{st.mustChange}</p>
+                {field(st.newPasswordLabel, 'login-newpassword-input', newPassword, setNewPassword, { type: passwordType, autoComplete: 'new-password', placeholder: st.passwordPlaceholder, autoFocus: true })}
+              </>
+            )}
+            {!mustChange && <p className="text-caption text-fg-muted">{st.forgot}</p>}
+            <div className={googleReady && !mustChange ? 'space-y-2' : 'hidden'}>
               <div className="text-center text-caption text-fg-muted">{lang === 'vi' ? 'hoặc' : 'or'}</div>
               <div ref={googleBtnRef} data-testid="google-signin-btn" className="flex justify-center min-h-[44px]" />
             </div>
@@ -688,6 +770,28 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
             </div>
             {avatarPicker}
           </form>
+        )}
+
+        {/* Google sign-in has no password here (their usernames are g_…). Its own form: Enter must not save the profile. */}
+        {activeTab === 'profile' && isLoggedInAccount && !currentUser.handle?.startsWith('g_') && (
+          <details data-testid="password-section">
+            <summary className="min-h-[44px] flex items-center gap-1 text-body font-bold cursor-pointer">
+              <ChevronRight className="w-5 h-5 [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
+              {st.changePassword}
+            </summary>
+            <form onSubmit={handleChangePassword} className="space-y-3 p-0.5">
+              {field(st.currentPasswordLabel, 'password-current-input', currentPassword, setCurrentPassword, { type: passwordType, autoComplete: 'current-password' })}
+              {field(st.newPasswordLabel, 'password-new-input', newPassword, setNewPassword, { type: passwordType, autoComplete: 'new-password', placeholder: st.passwordPlaceholder })}
+              {passwordNote && (
+                <p role={passwordNote.ok ? 'status' : 'alert'} data-testid="password-note" className={`text-body font-bold ${passwordNote.ok ? 'text-calm' : 'text-danger'}`}>
+                  {passwordNote.text}
+                </p>
+              )}
+              <Button type="submit" busy={changing} data-testid="password-change-btn" className="w-full">
+                {st.changePassword}
+              </Button>
+            </form>
+          </details>
         )}
 
         <p className="text-caption text-fg-muted">{st.syncNotice}</p>

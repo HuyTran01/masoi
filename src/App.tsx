@@ -188,8 +188,8 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT } from './utils/account';
-import { ACTIVE_ONLINE_ROOM_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
+import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
@@ -708,6 +708,7 @@ export default function App() {
     } catch {
       // storage unavailable (private mode): reload simply lands on title
     }
+    if (!code) window.setTimeout(() => swapClaimedGuestRef.current(), 0); // after the room has heard us leave
   };
   const lastReceivedMatchStateRef = useRef<{
     code: string;
@@ -2113,13 +2114,35 @@ export default function App() {
 
   // The waiting room survives a reload the same way a match does (same key, same rejoin). Only a code this effect
   // stored is ever removed, so the empty first render after a reload cannot wipe the saved one.
+  // Another tab moved this tab's guest into an account: a game played on under that id would be written there.
+  // Become a new guest at once, or when the seat in hand is given up.
+  const swapClaimedGuestRef = useRef(() => {});
+  swapClaimedGuestRef.current = () => {
+    try {
+      if (!currentUser.id.startsWith('usr_') || sessionStorage.getItem(ACTIVE_ONLINE_ROOM_KEY) || !dropClaimedTabGuest()) return;
+    } catch {
+      return; // storage unavailable: the id was never shared
+    }
+    const guest = getOrCreateTabGuestIdentity();
+    setCurrentUser((prev) => ({ ...prev, id: guest.id, name: guest.defaultName, elo: 1620, matchesPlayed: 0, wins: 0 }));
+  };
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CLAIMED_KEY) swapClaimedGuestRef.current();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const storedLobbyCodeRef = useRef(false);
   useEffect(() => {
     if (activeOnlineRoomCodeRef.current) return; // a match owns the key
     const code = lobbyModalState.mode === 'online' ? lobbyRoomCode : null; // folded counts: the seat is ours
     try {
       if (code) sessionStorage.setItem(ACTIVE_ONLINE_ROOM_KEY, code);
-      else if (storedLobbyCodeRef.current) sessionStorage.removeItem(ACTIVE_ONLINE_ROOM_KEY);
+      else if (storedLobbyCodeRef.current) {
+        sessionStorage.removeItem(ACTIVE_ONLINE_ROOM_KEY);
+        window.setTimeout(() => swapClaimedGuestRef.current(), 0);
+      }
     } catch {
       return; // storage unavailable: a reload simply lands on the title
     }
@@ -2129,6 +2152,7 @@ export default function App() {
   /** The 7-day sign-in ran out (or the account is gone): say so, and carry on as this tab's guest, from zero. */
   const expireSessionRef = useRef((_token: string) => {});
   expireSessionRef.current = (token: string) => {
+    if (passwordChange.busy) return;
     try {
       const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
       if (stored !== token) {
@@ -2182,6 +2206,7 @@ export default function App() {
   // Signed in again, by whichever button: the expiry line has done its job.
   useEffect(() => {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
+    if (authToken) realtimeClient.refreshAuthToken(authToken);
   }, [authToken]);
 
   // A screen that gets 401 for the stored token (see useApi) ends the session the same way the friends list does.
@@ -7541,7 +7566,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}

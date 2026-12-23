@@ -21,6 +21,8 @@ import {
   updateAccountById,
   verifyPasswordAsync,
   verifySessionToken,
+  tokenOutlived,
+  validPassword,
 } from './auth.ts';
 import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { claimBrowserGuests, claimedUserId, recordOnlineResults } from './guestClaim.ts';
@@ -85,6 +87,8 @@ export interface ApiRouterHooks {
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
   onGMRoomMutated?: (code: string) => void;
   onSocialEvent?: (targetUserIds: string[], payload: Record<string, unknown>) => void;
+  /** The account's older tokens just died: tell its connected devices, and put them out of its rooms. */
+  onSessionsRevoked?: (userId: string, changedAt: number) => void;
 }
 
 export interface ApiRouterOptions {
@@ -106,7 +110,8 @@ export interface ApiRouterOptions {
   /** Overrides session secret lookup (e.g., GameRoom RPC to GlobalHub). */
   resolveSessionSecret?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
-  verifyAccountExists?: (userId: string) => Promise<boolean>;
+  /** Is this account still there, and was the token (signed at `issuedAt`) signed after its last password change? */
+  verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
   /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
   holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
@@ -231,7 +236,11 @@ export function createApiRouter(options: ApiRouterOptions) {
   const getSessionSecret = () =>
     options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
   const checkAccountExists =
-    options.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(store, userId)));
+    options.verifyAccountExists ??
+    (async (userId: string, issuedAt: number) => {
+      const account = await findAccountById(store, userId);
+      return Boolean(account) && !tokenOutlived(account!, issuedAt);
+    });
   const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
   const aiSource = options.aiSource ?? createLocalAiSource(store);
   const admin = createAdminApi({
@@ -243,6 +252,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     verifyGoogleToken: options.verifyGoogleToken ?? verifyGoogleIdToken,
     env: options.adminEnv ?? (() => ({ password: readEnv('ADMIN_PASSWORD'), recoveryEmail: readEnv('ADMIN_RECOVERY_EMAIL') })),
     presenceTracker,
+    onSessionsRevoked: (userId, changedAt) => revokeSessions(userId, changedAt),
+    withAccountsLock: (fn) => withAccountsLock(fn), // declared below
   });
 
   async function verifyActorUserId(
@@ -263,8 +274,12 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (!session || session.userId !== cleanId) {
         return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
       }
-      if (!(await findAccountById(store, cleanId))) {
+      const account = await findAccountById(store, cleanId);
+      if (!account) {
         return { ok: false, status: 401, error: 'Tài khoản không tồn tại hoặc đã bị xóa.' };
+      }
+      if (tokenOutlived(account, session.iat)) {
+        return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
       }
     }
     return { ok: true, userId: cleanId };
@@ -310,6 +325,30 @@ export function createApiRouter(options: ApiRouterOptions) {
   // Accounts live in one array: serialise read-modify-write across Netlify lambdas too.
   const withAccountsLock = <T>(fn: () => Promise<T>): Promise<T> =>
     isNetlify && persistRooms ? runWithRoomLock('__accounts__', fn) : fn();
+
+  /**
+   * A live process (Express, Worker) puts the sessions out itself. Where rooms only exist in the store (Netlify) their
+   * seat secrets are replaced here. A room that cannot be written must not undo the password change.
+   */
+  async function revokeSessions(userId: string, changedAt: number): Promise<void> {
+    hooks?.onSessionsRevoked?.(userId, changedAt);
+    if (!persistRooms) return;
+    try {
+      const codes = (await store.listKeys('rooms/')).filter((k) => k.endsWith('/state')).map((k) => k.split('/')[1]);
+      for (const code of codes) {
+        const rotate = () =>
+          runWithRoomLock(code, async () => {
+            const { mgr } = await loadOnlineRoomManager(code);
+            if (mgr.rotatePlayerSecret(code, userId)) await saveOnlineRoomManager(mgr, code);
+          });
+        await rotate()
+          .catch(rotate)
+          .catch((err) => console.error('revoke failed for room', code, err));
+      }
+    } catch (err) {
+      console.error('revoke failed', err);
+    }
+  }
 
   const runLockedRoute = async (lockKey: string, fn: () => Promise<Response>): Promise<Response> => {
     try {
@@ -652,6 +691,25 @@ export function createApiRouter(options: ApiRouterOptions) {
       : jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
   }
 
+  /** Writes a new password unless it changed since `found` was read; every older session dies with the old one. */
+  function replacePassword(found: DatabaseAccountRecord, passwordHash: string, now: number) {
+    return withAccountsLock(async () => {
+      let done = false;
+      const account = await updateAccountById(store, found.id, (current) => {
+        if (current.passwordHash !== found.passwordHash || current.passwordResetHash !== found.passwordResetHash) return current;
+        done = true;
+        current.passwordHash = passwordHash;
+        current.passwordChangedAt = Date.now(); // the clock tokens are signed with
+        delete current.passwordResetHash;
+        delete current.passwordResetExpiresAt;
+        current.lastSeenAt = now;
+        current.updatedAt = now;
+        return current;
+      });
+      return done ? account : null;
+    });
+  }
+
   /** First sign-in of a new account: bring this browser's guest along (see guestClaim.ts). */
   async function claimGuest(req: Request, body: Record<string, unknown>, account: DatabaseAccountRecord, now: number) {
     const claimed = await withAccountsLock(() =>
@@ -727,7 +785,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       // Public board: an allow list. The id is built from the login handle, so it stays private too,
       // as do last-seen time and preferences. A signed-in caller only learns which row is theirs.
       const bearer = extractBearerToken(readHeader(req, 'authorization'));
-      const viewer = bearer ? verifySessionToken(bearer, await getSessionSecret()) : null;
+      const session = bearer ? verifySessionToken(bearer, await getSessionSecret()) : null;
+      const viewer = session && (await checkAccountExists(session.userId, session.iat)) ? session : null;
       return jsonResponse({
         ok: true,
         ...result,
@@ -758,6 +817,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
       // By id, not username: a deleted account's token must not reach a new account that reused the name.
+      const asOf = Date.now();
       const found = await findAccountById(store, session.userId);
       if (!found) {
         return jsonResponse(
@@ -765,9 +825,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           404
         );
       }
+      if (tokenOutlived(found, session.iat)) {
+        return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
+      }
       // The session slides: whoever opens the game once a week is never thrown out. The old token keeps its own expiry.
       const renewed = Date.now() - session.iat > SESSION_RENEW_AFTER_MS
-        ? signSessionToken({ userId: found.id, username: found.username }, secret)
+        ? signSessionToken({ userId: found.id, username: found.username }, secret, undefined, asOf)
         : undefined;
       return jsonResponse({ ok: true, account: toPublicAccount(found), ...(renewed ? { token: renewed } : {}) });
     }
@@ -797,7 +860,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           400
         );
       }
-      if (password.length < 6 || password.length > 128) {
+      if (!validPassword(password)) {
         return jsonResponse(
           {
             ok: false,
@@ -884,23 +947,48 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      const asOf = Date.now();
+      let setByCode = 0; // when signing in with a one-time code set the password
       const loginResult = await (async () => {
         // Verify (slow scrypt) outside the accounts lock; lock only for the small write.
         const found = await findAccountByUsername(store, rawUsername);
-        if (!found || !(await verifyPasswordAsync(password, found.passwordHash))) return null;
+        if (!found || !(await verifyPasswordAsync(password, found.passwordResetHash ?? found.passwordHash))) return null;
+        if (found.passwordResetHash) {
+          // Signed in with the owner's one-time code: no session until the player has set their own.
+          if (now > (found.passwordResetExpiresAt ?? 0)) return 'CODE_EXPIRED' as const;
+          if (!newPassword) return 'PASSWORD_CHANGE_REQUIRED' as const;
+          if (!validPassword(newPassword) || newPassword === password) return 'INVALID_PASSWORD' as const;
+          const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
+          setByCode = account?.passwordChangedAt ?? 0;
+          return account;
+        }
         const newHash = needsPasswordRehash(found.passwordHash)
           ? await hashPasswordAsync(password)
           : undefined;
-        return withAccountsLock(() =>
+        let changedMeanwhile = false;
+        const updated = await withAccountsLock(() =>
           updateAccountById(store, found.id, (account) => {
+            changedMeanwhile = account.passwordHash !== found.passwordHash;
+            if (changedMeanwhile) return account;
             if (newHash) account.passwordHash = newHash;
             account.lastSeenAt = now;
             account.updatedAt = now;
             return account;
           })
         );
+        return changedMeanwhile ? null : updated;
       })();
 
+      if (loginResult === 'CODE_EXPIRED') {
+        return jsonResponse({ ok: false, code: loginResult, error: 'Mã tạm đã hết hạn. Nhắn chủ trò chơi để lấy mã mới.' }, 401);
+      }
+      if (loginResult === 'PASSWORD_CHANGE_REQUIRED') {
+        return jsonResponse({ ok: false, code: loginResult, error: 'Đặt mật khẩu mới để vào.' }, 403);
+      }
+      if (loginResult === 'INVALID_PASSWORD') {
+        return jsonResponse({ ok: false, code: loginResult, error: 'Mật khẩu mới cần ít nhất 6 ký tự và khác mã tạm.' }, 400);
+      }
       if (!loginResult) {
         return jsonResponse(
           {
@@ -915,9 +1003,41 @@ export function createApiRouter(options: ApiRouterOptions) {
       const secret = await getSessionSecret();
       const token = signSessionToken(
         { userId: loginResult.id, username: loginResult.username },
-        secret
+        secret,
+        undefined,
+        setByCode || asOf
       );
       return jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) });
+    }
+
+    if (method === 'POST' && pathname === '/api/accounts/password') {
+      const limited = checkAuthRateLimit(clientIp);
+      if (limited) return limited;
+      const secret = await getSessionSecret();
+      const token = extractBearerToken(readHeader(req, 'authorization'));
+      const session = token ? verifySessionToken(token, secret) : null;
+      const found = session ? await findAccountById(store, session.userId) : null;
+      if (!session || !found || tokenOutlived(found, session.iat)) {
+        return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
+      }
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const currentPassword = String(parsed.body.currentPassword || '');
+      const newPassword = String(parsed.body.newPassword || '');
+      if (!found.passwordHash) {
+        return jsonResponse({ ok: false, code: 'NO_PASSWORD', error: 'Tài khoản này đăng nhập bằng Google.' }, 400);
+      }
+      // 403, not 401: a mistyped password must not sign the player out.
+      if (currentPassword.length > 128 || !(await verifyPasswordAsync(currentPassword, found.passwordHash))) {
+        return jsonResponse({ ok: false, code: 'WRONG_PASSWORD', error: 'Mật khẩu hiện tại không đúng.' }, 403);
+      }
+      if (!validPassword(newPassword)) {
+        return jsonResponse({ ok: false, code: 'INVALID_PASSWORD', error: 'Mật khẩu mới cần ít nhất 6 ký tự.' }, 400);
+      }
+      const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
+      if (!account) return jsonResponse({ ok: false, code: 'CONFLICT', error: 'Mật khẩu vừa được đổi ở nơi khác.' }, 409);
+      await revokeSessions(account.id, account.passwordChangedAt!);
+      return jsonResponse({ ok: true, token: signSessionToken({ userId: account.id, username: account.username }, secret, undefined, account.passwordChangedAt) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/google') {
@@ -1004,6 +1124,11 @@ export function createApiRouter(options: ApiRouterOptions) {
           { ok: false, code: 'UNAUTHORIZED', error: 'Bạn cần đăng nhập để cập nhật hồ sơ.' },
           401
         );
+      }
+
+      const owner = await findAccountById(store, session.userId);
+      if (owner && tokenOutlived(owner, session.iat)) {
+        return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Bạn cần đăng nhập để cập nhật hồ sơ.' }, 401);
       }
 
       const parsed = await parseJsonBody(req);
@@ -1488,8 +1613,8 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (!session || session.userId !== cleanUserId) {
             return jsonResponse({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' }, 401);
           }
-          if (!(await checkAccountExists(session.userId))) {
-            return jsonResponse({ ok: false, error: 'Tài khoản không còn tồn tại. Vui lòng đăng nhập lại.' }, 401);
+          if (!(await checkAccountExists(session.userId, session.iat))) {
+            return jsonResponse({ ok: false, error: 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.' }, 401);
           }
           verifiedAccountUserId = session.userId;
         }

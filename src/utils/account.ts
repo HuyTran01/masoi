@@ -10,6 +10,9 @@ export const authHeaders = (): Record<string, string> => {
   }
 };
 
+/** While this device is changing its password the old token is already dead: a 401 for it means nothing. */
+export const passwordChange = { busy: false };
+
 export const UNAUTHORIZED_EVENT = 'masoi:unauthorized';
 
 /** GET with loading / failed / retry, so a screen never passes off "no answer" as "nothing there". */

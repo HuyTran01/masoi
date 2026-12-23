@@ -3,7 +3,8 @@ const UID_KEY = 'werewolf_client_uid'; // sessionStorage: this tab
 const NAME_KEY = 'werewolf_guest_name'; // sessionStorage: this tab
 const LAST_KEY = 'werewolf_last_guest'; // localStorage: { id, name } for the next tab
 const STALE_KEY = 'werewolf_guest_stale'; // sessionStorage: this tab's id lost its cookie while in a room
-const CLAIMED_KEY = 'werewolf_claimed_guests'; // localStorage: ids that now belong to an account, newest last
+/** localStorage: ids that now belong to an account, newest last. Other tabs watch it. */
+export const CLAIMED_KEY = 'werewolf_claimed_guests';
 /** sessionStorage: the room this tab is seated in. */
 export const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 
@@ -154,9 +155,11 @@ export function markGuestsClaimed(...ids: Array<string | null | undefined>): voi
 }
 
 /** Forgets this tab's guest id if an account took it, in this tab or in another one. */
-export function dropClaimedTabGuest(): void {
+export function dropClaimedTabGuest(): boolean {
   const id = tabGuestId();
-  if (id && readClaimed().includes(id)) forgetGuestIdentity();
+  if (!id || !readClaimed().includes(id)) return false;
+  forgetGuestIdentity();
+  return true;
 }
 
 /** That guest now belongs to an account: neither this tab nor a later one may use the id again. */

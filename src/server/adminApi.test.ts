@@ -281,6 +281,7 @@ test('/api/ai/solo enforces per-IP daily ceiling (400/day) so one IP cannot drai
     workersAiAvailable: false,
     verifyGoogleToken: async () => null,
     now: () => t,
+    withAccountsLock: (fn) => fn(),
   });
   let got429 = false;
   for (let i = 0; i < 405; i++) {

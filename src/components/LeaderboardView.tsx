@@ -16,7 +16,7 @@ interface Row {
 // The sheet body pads 0.5rem above and 0.75rem (or the safe area) below: pin past that, or other rows peek through.
 const PINNED = 'sticky -top-2 bottom-[calc(-1*max(0.75rem,env(safe-area-inset-bottom)))] z-10 bg-surface-2 rounded-cut';
 
-export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfileData }> = ({ lang, currentUser }) => {
+export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfileData; onSignIn: () => void }> = ({ lang, currentUser, onSignIn }) => {
   const tx = MENU_TEXT[lang];
   const isAccount = currentUser.id.startsWith('acc_');
   // `me` in the dependency of the URL: signing in or out while open refetches.
@@ -39,9 +39,9 @@ export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfil
   return (
     <div className="space-y-2">
       {!isAccount && (
-        <p data-testid="leaderboard-signin-hint" className="border-2 border-accent rounded-cut px-3 py-2 text-caption font-bold">
+        <Button onClick={onSignIn} data-testid="leaderboard-signin-hint" className="w-full">
           {tx.boardSignIn}
-        </p>
+        </Button>
       )}
       {loading && <p role="status" className="py-3 text-body text-fg-muted">{tx.loading}</p>}
       {failed && (

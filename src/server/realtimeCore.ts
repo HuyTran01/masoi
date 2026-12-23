@@ -2,6 +2,7 @@ import {
   findAccountById,
   resolveClusterSessionSecret,
   verifySessionToken,
+  tokenOutlived,
 } from './auth.ts';
 import {
   type HostChangeInfo,
@@ -148,7 +149,7 @@ export interface RealtimeCoreOptions {
   /** Step 4 per-room DO integration hooks. */
   sessionSecretProvider?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
-  verifyAccountExists?: (userId: string) => Promise<boolean>;
+  verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
   /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
   holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   applyElo?: (
@@ -161,6 +162,8 @@ export interface RealtimeCoreOptions {
   onForwardUserEvent?: (targetUserId: string, payload: Record<string, unknown>) => void;
   extraOpenRoomsProvider?: () => OpenRoomSummary[];
   pinnedRoomCode?: () => string | null;
+  /** Sessions were revoked: rooms held elsewhere (per-room DOs) have to hear it too. */
+  onAccountRevoked?: (userId: string, changedAt: number) => void;
   rejectDirectRoomJoin?: boolean;
   /** Bot AI: budget source (defaults to the store; per-room DOs claim from the Hub), Workers AI binding, admin secrets. */
   ai?: { source?: AiBudgetSource; runWorkersAi?: WorkersAiRun; adminEnv?: () => AdminEnv };
@@ -188,6 +191,8 @@ export interface RealtimeCoreHandle {
   flushSnapshotsNow(onlyIfDirty?: boolean, urgentOnly?: boolean): Promise<boolean>;
   broadcastOpenRooms(changedCode?: string): void;
   deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): void;
+  /** Puts the account's older sessions out of every room this core holds. */
+  revokeAccount(userId: string, changedAt: number): Promise<void>;
   closeAll(): void;
   ready: Promise<void>;
 }
@@ -1257,11 +1262,53 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return p;
   }
 
-  const checkAccountExists =
-    opts.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(opts.store, userId)));
+  const readAccount =
+    opts.verifyAccountExists ??
+    (async (userId: string, issuedAt: number) => {
+      const account = await findAccountById(opts.store, userId);
+      return Boolean(account) && !tokenOutlived(account!, issuedAt);
+    });
+  // Accounts whose sessions were revoked while this process is up: a join that read the account a moment before the
+  // change, and seats afterwards, is still refused.
+  const revokedAt = new Map<string, number>();
+  const checkAccountExists = async (userId: string, issuedAt: number) =>
+    (await readAccount(userId, issuedAt)) && !(issuedAt < (revokedAt.get(userId) ?? 0));
 
   const holdsGuest =
     opts.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(opts.store, userId, cookie));
+
+  /**
+   * The account's password changed (or it was deleted): whoever sits in a room with an older session is put out of it.
+   * Their room secret dies and their sockets close; the seat waits like after a dropped link, so the owner's device,
+   * holding a new token, takes it back.
+   */
+  async function revokeAccount(userId: string, changedAt: number): Promise<void> {
+    revokedAt.set(userId, Math.max(changedAt, revokedAt.get(userId) ?? 0));
+    const codes = new Set(roomManager.seatedRooms(userId));
+    for (const [code, set] of roomSockets) if ([...set].some((s) => socketMeta.get(s)?.userId === userId)) codes.add(code);
+    // A room of its own (per-room DO) takes its lock even before it has a seat: a join may be on its way.
+    const pinned = opts.pinnedRoomCode?.();
+    if (pinned) codes.add(pinned);
+    let changed = false;
+    await Promise.all(
+      [...codes].map((code) =>
+        withRoomLock(code, () => {
+          if (roomManager.rotatePlayerSecret(code, userId)) changed = true;
+          for (const sock of [...(roomSockets.get(code) ?? [])]) {
+            if (socketMeta.get(sock)?.userId !== userId) continue;
+            changed = true;
+            void detachSocketFromRoom(sock, { isDisconnect: true }); // not awaited: it queues on the lock we hold
+            sock.close();
+          }
+        })
+      )
+    );
+    // At once: a room that sleeps and wakes from an older snapshot would hand the old secret back.
+    if (changed) {
+      scheduleSnapshotSave();
+      await flushSnapshotsNow();
+    }
+  }
 
   const apiRouter = createApiRouter({
     store: opts.store,
@@ -1341,6 +1388,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         scheduleSnapshotSave();
         broadcastGMRoomUpdates(code);
         broadcastOpenGMRooms();
+      },
+      onSessionsRevoked(userId, changedAt) {
+        // The refresh this asks for answers 401 to a device still on an old token, which then signs itself out.
+        sendToUser(userId, { type: 'friend:updated', reason: 'session' });
+        for (const sock of [...(userSockets.get(userId) ?? [])]) unbindSocketPresence(sock);
+        // Rooms afterwards: the answer that carries the new token goes out first, so the device that asked for this
+        // comes back to its seat with it.
+        setTimeout(() => void revokeAccount(userId, changedAt).catch((err) => console.error('revoke failed', err)), 0);
+        opts.onAccountRevoked?.(userId, changedAt);
       },
       onSocialEvent(targetUserIds, payload) {
         for (const uid of targetUserIds) {
@@ -2090,7 +2146,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             const session = verifySessionToken(rawToken, secret);
             if (!session || session.userId !== uid) return;
-            if (!(await checkAccountExists(session.userId))) return;
+            if (!(await checkAccountExists(session.userId, session.iat))) return;
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             bindSocketPresence(ws, presencePayload);
           };
@@ -2198,11 +2254,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sendJson(ws, { type: 'error', message: 'Phiên đăng nhập không hợp lệ.' });
                 return;
               }
-              if (!(await checkAccountExists(session.userId))) {
+              if (!(await checkAccountExists(session.userId, session.iat))) {
                 sendJson(ws, {
                   type: 'error',
                   code: 'ACCOUNT_NOT_FOUND',
-                  message: 'Tài khoản không còn tồn tại. Vui lòng đăng nhập lại.',
+                  message: 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.',
                 });
                 return;
               }
@@ -2930,6 +2986,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   return {
+    revokeAccount,
     apiRouter,
     aiSource,
     roomManager,

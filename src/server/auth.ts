@@ -41,6 +41,14 @@ export interface DatabaseAccountRecord {
   id: string;
   username: string;
   passwordHash: string;
+  /** Session tokens signed before this are dead: the password was changed or reset. */
+  passwordChangedAt?: number;
+  /**
+   * The owner's one-time code, while unused: signing in with it must set a new password. Kept apart from
+   * `passwordHash` (locked meanwhile) so that a build which ignores these fields never takes the code for good.
+   */
+  passwordResetHash?: string;
+  passwordResetExpiresAt?: number;
   displayName: string;
   avatar: string;
   region: 'VN' | 'SEA' | 'GLOBAL';
@@ -331,6 +339,20 @@ function scryptAsync(password: string, salt: string, keylen: number): Promise<Bu
 /**
  * Hashes a plaintext password using scrypt with a unique 16-byte random salt.
  */
+/** A `passwordHash` no password matches, on any build. */
+export const LOCKED_PASSWORD = 'reset-pending';
+
+export const validPassword = (p: string) => p.length >= 6 && p.length <= 128;
+
+/** A token signed before the account's last password change or reset is refused everywhere. */
+export const tokenOutlived = (account: Pick<DatabaseAccountRecord, 'passwordChangedAt'>, issuedAt: number) =>
+  issuedAt < (account.passwordChangedAt ?? 0);
+
+const RESET_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // nothing that reads like something else
+/** The owner's one-time code: typed once on a phone, about 59 bits. */
+export const createResetCode = () =>
+  Array.from({ length: 12 }, () => RESET_ALPHABET[crypto.randomInt(RESET_ALPHABET.length)]).join('');
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, SCRYPT_KEYLEN).toString('hex');
@@ -422,9 +444,10 @@ export async function verifyPasswordAsync(password: string, storedHash: string):
 export function signSessionToken(
   input: { userId: string; username: string },
   secret?: string,
-  ttlMs: number = DEFAULT_SESSION_TTL_MS
+  ttlMs: number = DEFAULT_SESSION_TTL_MS,
+  /** When the account was read: a password change made after that must kill this token. */
+  now: number = Date.now()
 ): string {
-  const now = Date.now();
   const payload: SessionTokenPayload = {
     userId: input.userId,
     username: input.username.toLowerCase(),
