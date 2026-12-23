@@ -211,7 +211,7 @@ export function GameOverModal({
                     setStoryOpen(true);
                   }}
                   // Beside the moments it borrows the gaps around the row, so the result sheet does not grow.
-                  className={`shrink-0 !h-11 !min-h-11 !px-2 !py-0 !gap-1 !text-caption !leading-4 ${keyMoments.length ? 'w-[8.25rem] -my-3 [@media(max-height:500px)]:!-mt-5 [@media(max-height:500px)]:!mb-0' : 'w-full'}`}
+                  className={`shrink-0 !h-11 !min-h-11 !px-2 !py-0 !gap-1 !text-caption !leading-4 ${keyMoments.length ? 'w-[8.25rem] -mt-3 -mb-1.5' : 'w-full'}`}
                 >
                   <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
                   {tx.story}

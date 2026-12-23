@@ -344,6 +344,15 @@ const WIN_LINE: Record<string, [string, string]> = {
   draw: ['Hòa: cả làng không còn ai.', 'A draw: nobody survived.'],
 };
 
+/** Carved across the last picture: the one that gets sent to friends. */
+const WIN_BANNER: Record<keyof typeof WIN_LINE, [string, string]> = {
+  villagers: ['DÂN LÀNG THẮNG', 'THE VILLAGE WINS'],
+  werewolves: ['SÓI THẮNG', 'THE WOLVES WIN'],
+  lovers: ['CẶP ĐÔI THẮNG', 'THE LOVERS WIN'],
+  tanner: ['CHÁN ĐỜI THẮNG', 'THE TANNER WINS'],
+  draw: ['HÒA: KHÔNG CÒN AI', 'A DRAW: NO ONE LEFT'],
+};
+
 interface Draft {
   page: StoryPage;
   rank: number;
@@ -405,7 +414,8 @@ function fold(drafts: Draft[], max: number): Draft[] {
       page: {
         ...top.page,
         key: `${a.page.key}+${b.page.key}`,
-        title: `${a.page.title.split(' – ')[0]} – ${b.page.title.split(' – ').pop()}`,
+        // The title names the moment in the picture; the caption heads every night and day it tells.
+        title: top.page.title,
         lines: [...head(a), ...head(b)],
         inset: top.page.inset ?? (low.page.art.scene === 'quiet' ? undefined : low.page.art),
       },
@@ -512,7 +522,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   const lastVotes = chapters.filter((c) => c.k === 'day').at(-1);
   const ending: StoryPage = {
     key: 'ending',
-    title: tr('Hạ màn', 'Curtain'),
+    title: tr(...WIN_BANNER[side]),
     lines: [
       tr(...WIN_LINE[side]),
       survivors.length

@@ -19,6 +19,8 @@ export interface PlayerPortraitProps {
   title?: string;
   /** No paper tile behind: the head and shoulders alone, for a figure drawn into a larger picture. */
   bare?: boolean;
+  /** Replaces the painted face (same coordinates as the head), e.g. to show what a scene feels like. */
+  face?: React.ReactNode;
 }
 
 /** Dead portraits are printed in one jade ink. */
@@ -32,7 +34,7 @@ const silhouette = (p: Profile, dy: number) =>
     .join('L')}Z`;
 
 export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
-  seat, avatar, alive = true, size = 48, className, title, bare,
+  seat, avatar, alive = true, size = 48, className, title, bare, face: mood,
 }) => {
   const look = puppetLook(seat);
   const { hat, cloakColor } = puppetCosmetics(seat, avatar);
@@ -92,7 +94,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
       {shape(headPath, skin)}
 
       {/* face: the same paths the 3D atlas paints, pixel space -> centimetres */}
-      <g transform="translate(0 -4) scale(0.37 0.45) translate(0 -128)" strokeLinecap="round" strokeLinejoin="round">
+      {mood ?? <g transform="translate(0 -4) scale(0.37 0.45) translate(0 -128)" strokeLinecap="round" strokeLinejoin="round">
         {face.map((m, i) => (
           <path
             key={i}
@@ -103,7 +105,7 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
             opacity={m.alpha}
           />
         ))}
-      </g>
+      </g>}
 
       {hat === 'none' && (
         <>
