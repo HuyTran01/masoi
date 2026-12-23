@@ -6033,7 +6033,7 @@ export default function App() {
         } else if (showProfileModal) {
           setShowProfileModal(false);
           setInitialAccountTab(null);
-        } else if (showMyRoleModal) {
+        } else if (showMyRoleModal && shellState !== 'paused') {
           setShowMyRoleModal(false);
         } else if (lobbyModalState.isOpen) {
           // RoomLobbyModal closes itself on Escape, and refuses while a match is starting.
@@ -6123,7 +6123,8 @@ export default function App() {
         }
         e.preventDefault();
         if (shellState === 'playing') {
-          setShowMyRoleModal(false);
+          // The first card, not yet acknowledged, only steps aside: it is back after the pause.
+          if (!isRoleCardInitialOpen) setShowMyRoleModal(false);
           setActiveDrawer('none');
           openPauseModal();
         } else if (shellState === 'paused') {
@@ -6208,6 +6209,7 @@ export default function App() {
     isNotebookOpen,
     showProfileModal,
     showMyRoleModal,
+    isRoleCardInitialOpen,
     showRoleList,
     freeLook360,
     nightDeathCinematic,
@@ -7577,7 +7579,7 @@ export default function App() {
           onClose={() => setShowRoleList(false)}
         />
       )}
-      {showMyRoleModal && !flyingIn && (
+      {showMyRoleModal && !flyingIn && shellState !== 'paused' && (
         <RoleCardModal
           roleId={me.roleId}
           playerName={me.name}

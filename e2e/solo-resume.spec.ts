@@ -215,6 +215,13 @@ test('pausing while the camera flies into the ring keeps the role card reachable
   await page.keyboard.press('KeyP'); // the flight lasts about a second
   await expect(page.getByTestId('pause-modal')).toBeVisible();
   await page.keyboard.press('KeyP');
+  await expect(page.getByTestId('role-card-modal')).toBeVisible(); // never seen: it comes back by itself
+  await page.keyboard.press('KeyP'); // and again with the card face down on screen
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+  await expect(page.getByTestId('role-card-modal')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
   await page.getByTestId('hud-my-role-btn').click();
   await expect(page.getByTestId('role-card-modal')).toBeVisible();
 });
