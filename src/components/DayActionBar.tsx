@@ -131,8 +131,8 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const blanks = tallyVotesWithMayor(votes, mayorId).abstainCount;
   const voted = hasVoted && (abstaining || Boolean(chosen));
   // Before a pick the board says what to do; after it the button does. Never both, and never "choose one" twice.
-  // on a phone, once votes are in, this line is "who voted whom" (BottomSeatDock)
-  const tallyLine = kind !== 'L' && votes.length > 0;
+  // once votes are in, this line is "who voted whom" (BottomSeatDock)
+  const tallyLine = votes.length > 0;
   const boardText = offline ? h.offlineBoard : !tallyLine && me.isAlive && !voted && !voteLocked && !chosen && !abstaining ? h.voteNone : null;
 
   return (

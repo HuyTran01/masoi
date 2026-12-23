@@ -162,11 +162,6 @@ export interface UITranslationSchema {
   aliveSuffix: string;
   decreasePlayersAria: string;
   increasePlayersAria: string;
-  winReasonVillagers: string;
-  winReasonWerewolves: string;
-  winReasonLovers: string;
-  winReasonTanner: string;
-  winReasonDraw: string;
   waitingHostRematch: string;
   storylineLabel: string;
   skipCutsceneBtn: string;
@@ -327,11 +322,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     aliveSuffix: 'sống sót',
     decreasePlayersAria: 'Decrease player count',
     increasePlayersAria: 'Increase player count',
-    winReasonVillagers: 'Toàn bộ Ma Sói đã bị tiêu diệt! Bình minh thực sự đã trở lại với Phe Dân Làng!',
-    winReasonWerewolves: 'Bầy Ma Sói đã làm chủ hoàn toàn ngôi làng. Phe Ma Sói thắng!',
-    winReasonLovers: 'Cặp đôi Tình Nhân khác phe đã vượt qua định kiến và chiến thắng!',
-    winReasonTanner: 'Kẻ Chán Đời đã lừa cả làng treo cổ mình thành công và giành chiến thắng tuyệt đối!',
-    winReasonDraw: 'Không còn ai sống sót trong ngôi làng. Trận đấu khép lại với kết quả Hòa!',
     waitingHostRematch: '⏳ Đang chờ Chủ phòng bắt đầu ván mới...',
     storylineLabel: 'Kịch bản AI',
     skipCutsceneBtn: 'Bỏ qua ⏭',
@@ -490,11 +480,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     aliveSuffix: 'alive',
     decreasePlayersAria: 'Decrease player count',
     increasePlayersAria: 'Increase player count',
-    winReasonVillagers: 'Every werewolf has been eliminated! Dawn has truly returned to the Villagers!',
-    winReasonWerewolves: 'The Werewolf pack has taken over the village completely. Werewolves win!',
-    winReasonLovers: 'The Lovers from opposing sides overcame their differences and won!',
-    winReasonTanner: 'The Tanner tricked the whole village into lynching them and wins outright!',
-    winReasonDraw: 'No one is left alive in the village. The game ends in a Draw!',
     waitingHostRematch: '⏳ Waiting for Room Host to start a new match...',
     storylineLabel: 'AI Storyline',
     skipCutsceneBtn: 'Skip ⏭',

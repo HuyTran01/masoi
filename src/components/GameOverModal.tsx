@@ -21,7 +21,7 @@ import { StoryButton } from './story/StoryButton';
 
 const TEXT = {
   vi: {
-    title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
+    title: { werewolves: 'Phe Sói thắng: Sói đã chiếm nửa làng', villagers: 'Phe Dân thắng: hết Sói', lovers: 'Cặp đôi thắng: chỉ còn hai người', tanner: 'Kẻ Chán Đời thắng: đã bị cả làng treo cổ', draw: 'Hòa: không còn ai sống' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
@@ -29,7 +29,7 @@ const TEXT = {
     notes: 'Sổ tay',
   },
   en: {
-    title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
+    title: { werewolves: 'The wolves win: they are half the village', villagers: 'The village wins: no wolves left', lovers: 'The lovers win: only the two remain', tanner: 'The Tanner wins: hanged by the village', draw: 'Draw: nobody survived' },
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
@@ -95,14 +95,6 @@ export function GameOverModal({
   const tx = TEXT[lang] || TEXT.en;
   const winner = (gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
   const art = WINNER_ART[winner];
-  // One sentence: drop the bracketed names and counts (the cards show them) and any second sentence.
-  const reason = (
-    lang === 'vi'
-      ? gameResult.reason
-      : { werewolves: t.winReasonWerewolves, villagers: t.winReasonVillagers, lovers: t.winReasonLovers, tanner: t.winReasonTanner, draw: t.winReasonDraw }[winner]
-  )
-    .replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, '') // names may carry brackets of their own: "(Minh (Bot))"
-    .split(/(?<=[.!])\s/)[0];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const waitingHost = gameMode === 'online' && !me.isHost;
 
@@ -122,7 +114,7 @@ export function GameOverModal({
         <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 flex flex-col gap-2 [@media(max-height:500px)]:gap-1.5">
           <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2 [@media(max-height:500px)]:pb-0">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
-            <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-12">
+            <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-10">
               <div className="rounded-cut border-4 border-ink overflow-hidden">
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
@@ -137,16 +129,14 @@ export function GameOverModal({
               <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
                 {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
                 <span data-testid="gameover-nights" className="ml-2 whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
+                {gameResult.eloDelta !== null && (
+                  <span className={`ml-2 whitespace-nowrap font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
+                    {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
+                  </span>
+                )}
               </h3>
-              <p className={`text-body font-bold leading-snug ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
-              <p data-testid="gameover-reason" className="sr-only">{reason}</p>
-              {gameResult.eloDelta !== null ? (
-                <p className={`font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
-                  {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
-                </p>
-              ) : (
-                <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted">{eloNote}</p>
-              )}
+              <p data-testid="gameover-reason" className={`text-body font-bold leading-snug text-balance ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
+              {gameResult.eloDelta === null && <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted">{eloNote}</p>}
             </div>
           </div>
 

@@ -15,7 +15,7 @@ import { dialLabel } from './hud/phaseName';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
-import { Button, IconButton } from './ui/Button';
+import { IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { Sheet } from './ui/Sheet';
 import { drawerWidth, useHud } from './hud/HudFrame';
@@ -467,16 +467,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
-          {/* steps aside while the voice bar or the emotes are open */}
-          {activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
-            <Button
-              data-testid="vote-tally-btn"
-              onClick={() => setTallyOpen(true)}
-              className="pointer-events-auto !min-h-11 !px-3 !py-0 mt-2"
-            >
-              {h.whoVoted}
-            </Button>
-          )}
         </div>
       )}
       {showSeats && !hung && (
@@ -573,7 +563,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         )}
       </div>
 
-      {voting && !hung && !offline && activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
+      {voting && !offline && activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
         <HudBoard phaseName={dialLabel(phase, round, lang)} clickTestId="vote-tally-btn" clickLabel={h.whoVoted} onClick={() => setTallyOpen(true)}>
           {h.whoVoted} ›
         </HudBoard>
