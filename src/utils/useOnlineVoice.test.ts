@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { startMicMeter } from './useOnlineVoice.ts';
+import { startMicMeter, useOnlineVoice } from './useOnlineVoice.ts';
+import { SfuVoice } from './sfuVoice.ts';
 import { fetchVoiceIceConfig, watchRoomRebind } from './ghostVoiceMesh.ts';
 import { realtimeClient, type ServerWsEvent } from './realtimeClient.ts';
 
@@ -118,3 +119,69 @@ test('a room socket that came back rebuilds voice once the server has seated us 
   assert.equal(rebuilds, 1);
   stop();
 });
+
+/** The hook itself, run by React with no DOM: it renders nothing, so a container that takes listeners will do. */
+async function mountVoice(t: TestContext) {
+  const listeners = { addEventListener() {}, removeEventListener() {} };
+  Object.assign(globalThis, { window: globalThis, HTMLIFrameElement: class {}, document: { ...listeners, nodeType: 9 }, IS_REACT_ACT_ENVIRONMENT: true });
+  const track = { kind: 'audio', readyState: 'live', muted: false, enabled: true, stop() {} };
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream } });
+  const server = { ice: (() => {}) as (evt: ServerWsEvent) => void, transport: (() => {}) as (mode: 'ws' | 'http') => void };
+  t.mock.method(realtimeClient, 'getStatus', () => 'connected' as const);
+  t.mock.method(realtimeClient, 'getTransportMode', () => 'ws' as const);
+  t.mock.method(realtimeClient, 'subscribeStatus', () => () => {});
+  t.mock.method(realtimeClient, 'subscribeTransport', (fn: typeof server.transport) => ((server.transport = fn), () => {}));
+  t.mock.method(realtimeClient, 'subscribeRoomDown', () => () => {});
+  t.mock.method(realtimeClient, 'subscribe', (fn: typeof server.ice) => ((server.ice = fn), () => {}));
+  t.mock.method(realtimeClient, 'requestVoiceIce', () => true);
+  /** What each new transport was started with, and every stream handed to it later. */
+  const sent: unknown[] = [];
+  t.mock.method(SfuVoice.prototype, 'start', async (s: unknown) => void sent.push(s));
+  t.mock.method(SfuVoice.prototype, 'setStream', async (s: unknown) => void sent.push(s));
+  t.mock.method(SfuVoice.prototype, 'stop', () => {});
+
+  const { createElement, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot({ ...listeners, nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: globalThis.document } as unknown as Element);
+  const hook = { connecting: false };
+  const Probe = ({ isMicOn }: { isMicOn: boolean }) => {
+    hook.connecting = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn, isNightMuted: false }).isMicConnecting;
+    return null;
+  };
+  const mic = async (isMicOn: boolean) => {
+    await act(async () => root.render(createElement(Probe, { isMicOn })));
+  };
+  await mic(false);
+  return {
+    hook,
+    sent,
+    track,
+    mic,
+    answer: () => act(async () => server.ice({ type: 'room:voice_ice', code: 'RM01', mode: 'sfu', iceServers: [] } as unknown as ServerWsEvent)),
+    http: () => act(async () => server.transport('http')),
+    unmount: () => act(async () => root.unmount()),
+  };
+}
+
+test('a mic turned off while voice is still connecting stays off: nothing is handed to the new session', async (t) => {
+  const v = await mountVoice(t);
+  for (const on of [true, false, true]) await v.mic(on);
+  assert.equal(v.hook.connecting, true, 'no server answer yet');
+  await v.mic(false);
+  assert.equal(v.hook.connecting, false, 'off is off, no spinner');
+  await v.answer();
+  assert.deepEqual(v.sent, [null], 'the session is built without the muted track');
+  assert.equal(v.track.enabled, false);
+  await v.unmount();
+});
+
+test('falling back to HTTP while asking lowers the connecting flag', async (t) => {
+  const v = await mountVoice(t);
+  for (const on of [true, false, true]) await v.mic(on);
+  assert.equal(v.hook.connecting, true);
+  await v.http();
+  assert.equal(v.hook.connecting, false);
+  await v.unmount();
+});
+

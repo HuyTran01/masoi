@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
-import { ArrowDown, Ghost, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
+import { ArrowDown, Ghost, Loader2, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
 import { canSeeWolfChat, canWriteTo, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
@@ -185,12 +185,19 @@ export function ChatPanel({
         <IconButton
           label={isMicOn ? tx.micOff : tx.micOn}
           data-testid="chat-compact-mic-btn"
-          aria-pressed={isMicOn}
-          busy={onlineVoice.isMicConnecting}
+          aria-pressed={isMicOn && !onlineVoice.isMicConnecting}
+          aria-busy={onlineVoice.isMicConnecting || undefined}
+          busy={onlineVoice.isMicConnecting && !isMicOn}
           onClick={handleToggleMicSafe}
           className="hidden [@media(max-height:450px)]:inline-grid self-end !min-h-11 !min-w-11 w-11"
         >
-          {isMicOn ? <Mic className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <MicOff className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
+          {onlineVoice.isMicConnecting && isMicOn ? (
+            <Loader2 className="w-5 h-5 animate-spin" aria-hidden />
+          ) : isMicOn ? (
+            <Mic className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+          ) : (
+            <MicOff className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+          )}
         </IconButton>
       )}
       {/* Keyboard open on a short screen: messages and the input matter more than the mic. */}

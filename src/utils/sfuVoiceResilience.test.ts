@@ -610,27 +610,41 @@ test('expired session: the first speaker and the listener both rebuild at once, 
   }
 });
 
-test('a session left unused for minutes is replaced at once however the SFU words its refusal', async (t) => {
-  const refusals = [
-    ['publish', (h: Awaited<ReturnType<typeof harness>>) => h.fail(h.lastOp('publish').reqId, 'SFU từ chối track local.')],
-    ['pull', (h: Awaited<ReturnType<typeof harness>>) => h.fail(h.lastOp('pull').reqId, 'Không thể kéo luồng SFU.')],
-    ['pull', (h: Awaited<ReturnType<typeof harness>>) => h.reply(h.lastOp('pull').reqId, { tracks: [] })],
-  ] as const;
-  for (const [op, refuse] of refusals) {
+test('a session left unused is replaced before it is tried: no publish and no pull on it', async (t) => {
+  for (const op of ['publish', 'pull']) {
     const h = await harness();
     const sfu = await h.startListener(null);
-    (sfu as unknown as { recoveryAttempts: number }).recoveryAttempts = 4;
-    const later = Date.now() + 5 * 60_000;
+    const later = Date.now() + 30_000;
     const clock = t.mock.method(Date, 'now', () => later);
-    if (op === 'publish') sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    const speak = () => sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    if (op === 'publish') speak();
     else h.peers(bob);
     await flush();
-    refuse(h);
-    await flush();
-    assert.equal(h.pcs.length, 2, `${op}: rebuilt with no timer fired`);
+    assert.equal(h.sentOps().filter((m) => m.op === op).length, 0, `no ${op} on the idle session`);
+    assert.equal(sessions(h), 2, `${op}: a new session at once, no timer fired`);
+    if (op === 'publish') assert.ok(h.lastOp('session').sdp, 'the new session carries the held mic');
+    else {
+      h.reply(h.lastOp('session').reqId);
+      await flush();
+      h.peers(bob); // the server answers voice_join with them
+      await flush();
+      assert.ok(h.lastOp('pull'), 'and the new one pulls');
+    }
     clock.mock.restore();
     sfu.stop();
   }
+});
+
+test('a session younger than the reuse window is kept for the first publish', async (t) => {
+  const h = await harness();
+  const sfu = await h.startListener(null);
+  const soon = Date.now() + 29_000;
+  t.mock.method(Date, 'now', () => soon);
+  sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+  await flush();
+  assert.ok(h.lastOp('publish'));
+  assert.equal(sessions(h), 1);
+  sfu.stop();
 });
 
 test('computeQuotaBackoffDelayMs enforces 429/503 backoff floor until quotaBackoffUntil expires', async () => {

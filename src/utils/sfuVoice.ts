@@ -435,6 +435,9 @@ export class SfuVoice {
   private async publishLocalTrack(audioTrack: MediaStreamTrack): Promise<void> {
     const pc = this.pc;
     if (this.closed || !pc || !this.sessionReady || this.sendTransceiver) return;
+    // Ask before trying: an idle session still accepts a publish and then ICE never connects (heard 10s late).
+    // The fresh session publishes the held track itself; we already hold the op queue.
+    if (this.isStaleSession()) return this.recoverSession();
     let tr: RTCRtpTransceiver | null = null;
     try {
       tr = pc.addTransceiver(audioTrack, { direction: 'sendonly' });
@@ -466,7 +469,7 @@ export class SfuVoice {
       if (!this.closed && this.pc === pc) {
         await this.rollbackPending(pc);
         // An expired session is not a network fault: replace it now, without backoff (we already hold the op queue).
-        if (SfuVoice.isMissingSession(err) || this.isStaleSession()) await this.recoverSession();
+        if (SfuVoice.isMissingSession(err)) await this.recoverSession();
         else this.requestRecovery();
       }
     }
@@ -520,7 +523,6 @@ export class SfuVoice {
     const pc = this.pc;
     for (const e of entries) this.pullingUsers.add(e.userId);
     let needsRecovery = false;
-    let negotiating = false;
     const recover = () => {
       needsRecovery = true;
       void this.enqueueOp(() => this.recoverSession());
@@ -529,6 +531,11 @@ export class SfuVoice {
       if (this.closed || !pc || !this.sessionReady) return;
       const activeBatch = entries.filter((e) => this.activePeers.has(e.userId));
       if (activeBatch.length === 0) return;
+      // Same as publishing: replace an idle session first, its voice_join re-sends the peers to pull.
+      if (this.isStaleSession()) {
+        needsRecovery = true;
+        return this.recoverSession();
+      }
       // Peer republished (new publishId): drop its stale playback element before the fresh track arrives.
       for (const e of activeBatch) {
         if (this.pulledPublishKeys.has(e.userId) && this.pulledPublishKeys.get(e.userId) !== e.pubKey) {
@@ -556,11 +563,7 @@ export class SfuVoice {
         }
       }
 
-      // Nothing came back for a session nobody has used in a while: it was probably reclaimed.
-      if (pulledNow.length === 0 && this.isStaleSession()) return recover();
-
       if (res.requiresImmediateRenegotiation && res.sdp) {
-        negotiating = true;
         try {
           await pc.setRemoteDescription(res.sdp);
           if (this.closed || this.pc !== pc) return;
@@ -583,7 +586,7 @@ export class SfuVoice {
       for (const [uid, pk] of pulledNow) this.pulledPublishKeys.set(uid, pk);
     } catch (err) {
       // (a failed renegotiation has already asked for its rebuild above)
-      if (SfuVoice.isMissingSession(err) || (!negotiating && this.pc === pc && this.isStaleSession())) recover();
+      if (SfuVoice.isMissingSession(err)) recover();
     } finally {
       for (const e of entries) {
         this.pullingUsers.delete(e.userId);

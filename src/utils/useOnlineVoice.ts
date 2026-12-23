@@ -116,6 +116,7 @@ export function useOnlineVoice({
       }
       setVoicePeers([]);
       setAudioBlocked(false);
+      setIsMicConnecting(false);
       return;
     }
 
@@ -168,6 +169,7 @@ export function useOnlineVoice({
       }
       setVoicePeers([]);
       setAudioBlocked(false);
+      setIsMicConnecting(false);
     };
   }, [enabled, onlineRoomCode, userPlayerId, channel, isNightMuted, wsStatus, transportMode, roomEpoch]);
 
@@ -316,8 +318,8 @@ export function useOnlineVoice({
         } finally {
           if (!isCancelled) setIsMicConnecting(false);
         }
-      } else if (!isOnlineWsVoiceRef.current) {
-        setIsMicConnecting(false);
+      } else {
+        setIsMicConnecting(isOnlineWsVoiceRef.current);
       }
     })();
 
