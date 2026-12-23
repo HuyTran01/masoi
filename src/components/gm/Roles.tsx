@@ -78,11 +78,12 @@ export function RolesScreen({ lang, deck, seats, footer }: { lang: Language; dec
           ))}
         </ul>
         {missing > 0 && (
-          <p role="status" data-testid="gm-roles-missing" className="ui-panel p-2 font-bold text-sm">
+          <p role="status" data-testid="gm-roles-missing" className="ui-panel p-3 text-center font-bold text-lead">
             {vi ? `Còn ${missing} người chưa nhập vai.` : `${missing} player(s) still have no role.`}
           </p>
         )}
-        {line && (
+        {/* A half-entered deck read aloud would tell the village something false. */}
+        {line && missing === 0 && (
           <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 flex items-center gap-2 shadow-[0_6px_0_rgb(0_0_0/.45)]">
             <p data-testid="gm-roles-sentence" className={`${READ_TEXT} flex-1 min-w-0 text-center`}>
               “{line}”

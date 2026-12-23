@@ -25,7 +25,7 @@ import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles
 import { calledSeats, roleSentence } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
-import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, calledName, nameList } from './gm/shared';
+import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
 import confetti from 'canvas-confetti';
 import { GM_GAME_KEY, defaultSeatName, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
 
@@ -958,9 +958,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             : ut.winVillagers;
   const over = isGameStarted && Boolean(gameResult?.isOver);
   const phaseSkin = !isGameStarted ? 'night' : over ? 'gameover' : currentPhase === 'night' ? 'night' : dayStage === 'vote' ? 'voting' : dayStage === 'dawn' ? 'dawn' : 'day';
-  // Night or day and which one: the sentence under it says the step.
-  const night = vi ? 'Đêm' : 'Night';
-  const day = vi ? 'Ngày' : 'Day';
+  // The step the table is on, beside the night or day: public, the same for a live and a fake call.
+  const stepName = lynchCascadeBanner
+    ? vi ? 'Treo cổ' : 'Execution'
+    : currentPhase === 'night'
+      ? activeNightStep && roleName(activeNightStep.roleId, lang)
+      : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
   const dealt = seats.map((s) => s.roleId);
   const title = rolesView
     ? vi ? 'Vai trong ván này' : 'Roles in this game'
@@ -970,12 +973,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       ? vi ? 'Hết ván' : 'Game over'
       // The hanging is read out after the round has already turned: it still belongs to the day before.
       : lynchCascadeBanner
-        ? `${day} ${roundNumber - 1}`
-        : `${currentPhase === 'night' ? night : day} ${roundNumber}`;
+        ? `${vi ? 'Ngày' : 'Day'} ${roundNumber - 1} · ${stepName}`
+        : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
   const aliveCount = players.filter((p) => p.isAlive).length;
   // What may be shown to anyone leaning in while the screen is covered.
   const publicLine = rolesView
-    ? roleSentence(lang, dealt) || title
+    ? (dealt.every(Boolean) && roleSentence(lang, dealt)) || title
     : !isGameStarted
     ? vi ? `Mã phòng ${roomId}` : `Room code ${roomId}`
     : over
