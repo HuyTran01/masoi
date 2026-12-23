@@ -1,5 +1,4 @@
 import {
-  applyOnlineMatchEloUpdates,
   findAccountById,
   resolveClusterSessionSecret,
   verifySessionToken,
@@ -31,7 +30,8 @@ import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAi
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
-import { recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
+import { type MatchHistoryRecord } from './socialStore.ts';
+import { recordOnlineResults } from './guestClaim.ts';
 
 export const WS_OPEN = 1;
 
@@ -967,10 +967,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     try {
       p = opts.applyElo
         ? opts.applyElo(code, matchKey, entries, records)
-        : Promise.all([
-            applyOnlineMatchEloUpdates(opts.store, entries),
-            ...records.map((r) => recordMatchHistory(opts.store, r)),
-          ]);
+        : recordOnlineResults(opts.store, entries, records);
     } catch (err) {
       p = Promise.reject(err);
     }
@@ -2176,6 +2173,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             }
 
             const meta = socketMeta.get(ws);
+            if (
+              verifiedAccountUserId &&
+              typeof msg.guestSeatId === 'string' &&
+              roomManager.claimSeat(code, msg.guestSeatId, String(msg.guestSeatSecret || ''), verifiedAccountUserId) &&
+              meta?.userId === msg.guestSeatId
+            ) {
+              meta.userId = verifiedAccountUserId; // same chair, not a second identity on this socket
+            }
             const existingRoom = roomManager.getRoom(code);
             if (
               !existingRoom &&

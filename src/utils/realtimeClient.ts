@@ -103,6 +103,9 @@ interface RoomJoinParams {
   lang?: Language;
   /** Taking back a seat we already had (page reload): a closed room or a kick is reported, never a new seat after a kick. */
   isReconnect?: boolean;
+  /** A guest seat of ours that this signed-in join takes over (see RealtimeRoomManager.claimSeat). */
+  guestSeatId?: string;
+  guestSeatSecret?: string;
 }
 
 type ActiveGmSub =
@@ -1796,6 +1799,12 @@ class WerewolfRealtimeClient {
   }
 
   createOrJoinRoom(params: RoomJoinParams) {
+    // Signed in while holding a guest seat in this room: ask for that seat instead of a second one.
+    const held = this.activeRoomJoin;
+    if (held && held.code === params.code && held.user.id.startsWith('usr_') && params.user.id.startsWith('acc_')) {
+      const guestSeatSecret = this.getPlayerSecret(held.code, held.user.id);
+      if (guestSeatSecret) params = { ...params, guestSeatId: held.user.id, guestSeatSecret };
+    }
     this.activeRoomJoin = params;
     this.httpRoomDown = false;
     this.seenChatIds.clear();

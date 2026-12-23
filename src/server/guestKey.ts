@@ -20,6 +20,21 @@ export const guestCookies = (header: string | undefined): string | undefined => 
   return mine.join('; ') || undefined;
 };
 
+const claimKeyOf = (userId: string) => `meta/guest-keys/${hash(userId)}`;
+
+const sentToken = (cookieHeader: string | undefined, userId: string) => {
+  const prefix = cookieName(userId) + '=';
+  return cookieHeader?.split(';').map((c) => c.trim()).find((c) => c.startsWith(prefix))?.slice(prefix.length);
+};
+
+/** Strict proof, for moving a guest's data: the id already has a cookie and this caller sends it. No first claim, no grace. */
+export async function holdsGuestKey(store: StateStore, userId: string, cookieHeader: string | undefined): Promise<boolean> {
+  const sent = sentToken(cookieHeader, userId);
+  if (!sent) return false;
+  const claim = await store.getJSON<{ h: string }>(claimKeyOf(userId));
+  return Boolean(claim) && hash(sent) === claim!.h;
+}
+
 export async function checkGuestKey(
   store: StateStore,
   userId: string,
@@ -30,12 +45,8 @@ export async function checkGuestKey(
 ): Promise<{ ok: boolean; setCookie?: string }> {
   if (userId.startsWith('acc_')) return { ok: true }; // accounts are proven by their token
   const name = cookieName(userId);
-  const sent = cookieHeader
-    ?.split(';')
-    .map((c) => c.trim())
-    .find((c) => c.startsWith(name + '='))
-    ?.slice(name.length + 1);
-  const key = `meta/guest-keys/${hash(userId)}`;
+  const sent = sentToken(cookieHeader, userId);
+  const key = claimKeyOf(userId);
   let claim = await store.getJSON<{ h: string; at: number }>(key);
   if (!claim && !mayClaim) return { ok: true };
   if (!claim) {

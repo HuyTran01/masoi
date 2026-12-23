@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import type { StateStore } from './stateStore.ts';
 import {
   ACCOUNT_SCHEMA_VERSION,
-  applyOnlineMatchEloUpdates,
   createAccountInStore,
   createDefaultAccountStats,
+  type DatabaseAccountRecord,
   extractBearerToken,
   findAccountById,
   findAccountByUsername,
@@ -23,6 +23,7 @@ import {
   verifySessionToken,
 } from './auth.ts';
 import { checkGuestKey } from './guestKey.ts';
+import { claimedUserId, claimGuestData, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
@@ -531,12 +532,8 @@ export function createApiRouter(options: ApiRouterOptions) {
             match ? buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome) : undefined
           );
         } else {
-          await withAccountsLock(() => applyOnlineMatchEloUpdates(store, pendingElo));
-          if (match) {
-            for (const rec of buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome)) {
-              await recordMatchHistory(store, rec);
-            }
-          }
+          const records = match ? buildOnlineMatchRecords(match, code, pendingElo, undefined, mgr.getRoom(code)?.mapBiome) : [];
+          await withAccountsLock(() => recordOnlineResults(store, pendingElo, records));
         }
       } catch (err) {
         // The action itself is already saved; reopen ELO so a later call (or the WS core) retries it.
@@ -644,6 +641,17 @@ export function createApiRouter(options: ApiRouterOptions) {
     return res.ok
       ? null
       : jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
+  }
+
+  /** First sign-in of a new account: bring this browser's guest along (see guestClaim.ts). */
+  async function claimGuest(req: Request, guestId: unknown, account: DatabaseAccountRecord, now: number) {
+    const claimed = await withAccountsLock(() =>
+      claimGuestData(store, String(guestId || ''), account, readHeader(req, 'cookie'), now)
+    );
+    if (claimed?.otherIds.length) {
+      hooks?.onSocialEvent?.(claimed.otherIds, { type: 'friend:updated', reason: 'accepted' });
+    }
+    return claimed;
   }
 
   async function handleRequest(req: Request, meta?: { clientIp?: string; now?: number }): Promise<Response> {
@@ -837,9 +845,10 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      const claimed = await claimGuest(req, body.guestId, created, now);
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: created.id, username: created.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(created) });
+      return jsonResponse({ ok: true, token, account: toPublicAccount(claimed?.account ?? created), claimedGuest: Boolean(claimed) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/login') {
@@ -919,6 +928,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       // so password login can never match it). The email is intentionally not stored.
       const username = `g_${g.sub}`.slice(0, 32);
       let account = await findAccountByUsername(store, username);
+      let claimedGuest = false;
       if (account) {
         account = await withAccountsLock(() =>
           updateAccountById(store, account!.id, (acc) => {
@@ -949,7 +959,15 @@ export function createApiRouter(options: ApiRouterOptions) {
             updatedAt: now,
           })
         );
-        if (!account) account = await findAccountByUsername(store, username); // lost a create race
+        if (account) {
+          const claimed = await claimGuest(req, parsed.body.guestId, account, now);
+          if (claimed) {
+            account = claimed.account;
+            claimedGuest = true;
+          }
+        } else {
+          account = await findAccountByUsername(store, username); // lost a create race
+        }
       }
       if (!account) {
         return jsonResponse({ ok: false, code: 'GOOGLE_ACCOUNT_FAILED', error: 'Không thể tạo tài khoản. Vui lòng thử lại.' }, 500);
@@ -957,7 +975,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: account.id, username: account.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(account) });
+      return jsonResponse({ ok: true, token, account: toPublicAccount(account), claimedGuest });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/update') {
@@ -1098,7 +1116,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             username: typeof senderObj.username === 'string' ? senderObj.username.slice(0, 32) : undefined,
             elo: typeof senderObj.elo === 'number' ? senderObj.elo : undefined,
           },
-          targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : undefined,
+          targetUserId: typeof body.targetUserId === 'string' ? await claimedUserId(store, body.targetUserId.trim()) : undefined,
           targetUsername: typeof body.targetUsername === 'string' ? body.targetUsername : undefined,
         },
         now
@@ -1517,6 +1535,10 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr } = await loadOnlineRoomManager(code);
+        if (cleanUserId.startsWith('acc_') && typeof body.guestSeatId === 'string') {
+          // verifiedAccountUserId: the token was checked above for every acc_ id.
+          mgr.claimSeat(code, body.guestSeatId, String(body.guestSeatSecret || ''), cleanUserId);
+        }
         const existingRoom = mgr.getRoom(code);
         if (
           !existingRoom &&

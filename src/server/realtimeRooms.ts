@@ -558,6 +558,25 @@ export class RealtimeRoomManager {
     return secret;
   }
 
+  /**
+   * A waiting-room seat taken as a guest follows the player who then signed in on the same browser (proved by the
+   * seat's secret), so registering does not cost them the chair or the host crown. Not for running matches: their
+   * result is redirected instead (guestClaim.ts).
+   */
+  claimSeat(rawCode: string, guestId: string, secret: string | undefined, accountId: string): boolean {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room || room.status !== 'waiting' || !guestId.startsWith('usr_') || !this.verifyPlayerSecret(code, guestId, secret)) return false;
+    const seat = room.participants.find((p) => p.id === guestId);
+    if (!seat || room.participants.some((p) => p.id === accountId)) return false;
+    seat.id = accountId;
+    if (room.hostId === guestId) room.hostId = accountId;
+    if (this.pendingHostTransfers.get(code)?.disconnectedHostId === guestId) this.pendingHostTransfers.delete(code);
+    this.playerSecrets.get(code)?.delete(guestId);
+    this.playerPoses.get(code)?.delete(guestId);
+    return true;
+  }
+
   hasPlayerSecret(rawCode: string, userId: string): boolean {
     const code = normalizeRoomCode(rawCode);
     return Boolean(this.playerSecrets.get(code)?.has(userId));
