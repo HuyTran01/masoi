@@ -146,10 +146,11 @@ export function layoutNameplates(
     const roomy = (r: Rect) => free(r) && !heads.some((h) => overlaps(r, h, 3));
     // A focused plate may move anywhere that still reads as its own puppet's; an ordinary one only sits on its
     // head or torso, and a seat number only on the head.
-    const sits = item.footY === undefined || item.mode === 'pill' ? [0] : [0, onBack];
+    const noBack = item.footY === undefined || item.mode === 'role';
+    const sits = noBack || item.mode === 'pill' ? [0] : [0, onBack];
     const tries = !isFocus(item)
       ? sits.filter((k) => Math.abs(box(k, item.w, item.h).x + item.w / 2 - item.x) <= 16)
-      : [...(item.footY === undefined ? [0] : [0, onBack]), ...[...FOCUS_OFFSETS.keys()].slice(1)].filter(
+      : [...(noBack ? [0] : [0, onBack]), ...[...FOCUS_OFFSETS.keys()].slice(1)].filter(
           (k) => k === 0 || own(box(k, item.w, item.h))
         );
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));

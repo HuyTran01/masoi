@@ -87,7 +87,6 @@ export const overlaps = (page: Page): Promise<Overlaps> =>
         for (const t of seen) {
           // a name plate belongs right above its own head and over a body now and then; it may not sit on a face
           const plate = t.el.closest('[data-testid="player-nameplate"]');
-          if (plate?.getAttribute('data-player-id') === p.id) continue; // its own name on its own head
           for (const part of plate ? (['head'] as const) : (['head', 'body'] as const)) {
             const c = cross(t, p[part]);
             if (c.w > 3 && c.h > 3 && c.w * c.h > p[part].w * p[part].h * 0.12) covered.push(`${t.name} over ${part} of seat ${p.seat}`);

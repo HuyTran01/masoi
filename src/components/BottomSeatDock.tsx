@@ -10,8 +10,10 @@ import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
+import { HudBoard } from './hud/HudBoard';
+import { dialLabel } from './hud/phaseName';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { Crosshair, Eye, Footprints, Heart, ListChecks, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
+import { Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -122,7 +124,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const showMic = !micLocked && !tightVote;
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
-  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0) + (voting && !hung ? 1 : 0);
+  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
@@ -136,7 +138,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const inner = barW || screenW - 16;
   const beside = inner - 250 - toolCount * 48 - 16;
   // landscape phones: two rows do not fit beside the buttons from about 15 seats, so the buttons go below
-  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && seatsNeedOwnRow(players.length, beside);
+  const oneRow = players.length * 48 - 4;
+  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || seatsNeedOwnRow(players.length, beside));
   const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) || ownRow ? inner : beside;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
@@ -237,7 +240,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
 
     let strip: React.ReactNode = null;
     // On a named tile "Bạn" already says why you cannot pick yourself.
-    if (reason && !(voting && !throwing) && !(reason === h.rSelf && chips.named)) {
+    if (reason && reason !== h.rPack && !(voting && !throwing) && !(reason === h.rSelf && chips.named)) {
       strip = <span data-testid={reason === h.rLastNight ? `guard-repeat-badge-${p.id}` : undefined}>{reason}</span>;
     } else if (packPicks.length) {
       // Packmates' seals on their target, only in a wolf's DOM.
@@ -291,7 +294,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const smallCount = compact || spec.w < 100; // 20-seat prints are narrow on desktop too
     // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
-    const countSize =
+    const chipVote = voting && !print;
+    const countSize = chipVote ? Math.min(22, Math.floor((spec.w - 4) / 2)) :
       baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
     // my own big seal takes the left of the seal row on the print I chose
     const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
@@ -326,6 +330,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         badge={v.badge}
         strip={v.strip}
         seal={v.seal}
+        marks={chipVote ? Boolean(v.seal) || v.count > 0 : undefined}
         locked={v.locked}
         faded={v.locked && !v.seal}
         dropDelay={Math.min(idx * 30, 280)}
@@ -376,7 +381,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             data-testid={`vote-count-${p.id}`}
             // ends at the chin line: off the name, the vote seals and the neighbour's number
             className="pointer-events-none absolute right-0.5 z-10 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
-            style={{ top: spec.face - countSize, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
+            style={{ top: chipVote ? spec.face : spec.face - countSize, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
           >
             {v.count}
           </span>
@@ -497,11 +502,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       <div
         className={`[grid-area:tools] flex items-center gap-1 pointer-events-auto ${kind === 'L' && !voting ? 'justify-end' : ''}`}
       >
-        {voting && !hung && (entries.length > 0 || tally.abstainCount > 0) && (
-          <IconButton label={h.whoVoted} data-testid="vote-tally-btn" onClick={() => setTallyOpen(true)} className={tool}>
-            <ListChecks className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-          </IconButton>
-        )}
         <IconButton label={t.drawerChatTitle} data-testid="hud-chat-btn" aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>
           <MessageSquare className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           {unread > 0 && (
@@ -570,6 +570,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </>
         )}
       </div>
+
+      {voting && !hung && !offline && activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
+        <HudBoard phaseName={dialLabel(phase, round, lang)} clickTestId="vote-tally-btn" clickLabel={h.whoVoted} onClick={() => setTallyOpen(true)}>
+          {h.whoVoted} ›
+        </HudBoard>
+      )}
 
       {tallyOpen && voting && (
         <Sheet title={h.whoVoted} closeLabel={h.close} onClose={() => setTallyOpen(false)} data-testid="live-vote-details">

@@ -21,9 +21,11 @@ export function PickSeal({ icon, locked, size, style }: { icon: ReactNode; locke
   if (!last.current) return null;
   return (
     <span
+      // locking in stamps it down once more (the global reduced-motion rule stills it)
+      key={locked ? 'locked' : 'picked'}
       aria-hidden
       data-pick-seal={on ? '' : undefined}
-      className={`pointer-events-none absolute z-[2] leading-[0] ${on ? 'animate-seal-press' : 'animate-seal-lift'}`}
+      className={`pointer-events-none absolute z-[2] leading-[0] ${on ? (locked ? 'animate-stamp' : 'animate-seal-press') : 'animate-seal-lift'}`}
       style={{ width: size, height: size, ...style }}
     >
       {/* pressed lightly until the choice is locked in */}
