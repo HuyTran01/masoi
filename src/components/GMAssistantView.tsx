@@ -1221,7 +1221,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }
         >
           {/* A sideways phone: the twelfth card must not drop under the bar. */}
-          <div data-testid="gm-victory-modal" className={`space-y-3 text-center ${players.length > 8 ? '[@media(max-height:500px)]:[&_ul]:!grid-cols-[repeat(auto-fill,minmax(3.9rem,1fr))]' : ''}`}>
+          <div data-testid="gm-victory-modal" className={`space-y-3 text-center ${players.length > 8 ? '[@media(max-height:500px)]:[&_ul]:!grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] [@media(max-height:500px)]:[&_ul]:!gap-x-0.5' : ''}`}>
             <h2 className="text-title">{winTitle}</h2>
             <p className="text-fg-muted">{gameResult?.reason}</p>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}

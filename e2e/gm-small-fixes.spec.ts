@@ -207,5 +207,8 @@ test('twelve cards are all above the bar at game over on a sideways phone', asyn
     const box = (await card.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(bar);
   }
+  // Narrower cards must not cost a name its last letters.
+  const cut = await cards.evaluateAll((list) => list.flatMap((li) => [...li.querySelectorAll('*')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis').map((el) => el.textContent)));
+  expect(cut).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('victory-844.png') });
 });
