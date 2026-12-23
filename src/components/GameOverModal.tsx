@@ -23,6 +23,7 @@ const TEXT = {
     title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
     seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
+    nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
     notes: 'Sổ tay',
@@ -31,6 +32,7 @@ const TEXT = {
     title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
     seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
+    nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
     chat: 'Chat',
     notes: 'Notes',
@@ -152,6 +154,7 @@ export function GameOverModal({
               {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
               <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
                 {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
+                <span data-testid="gameover-nights" className="ml-2 whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
               </h3>
               <p className={`text-body font-bold leading-snug ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
               <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
