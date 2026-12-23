@@ -35,11 +35,10 @@ const startWithBots = async (page: Page) => {
   await page.getByTestId('role-card-enter-match-btn').click();
 };
 
-for (const gaveUp of [false, true]) {
-  const name = gaveUp ? 'a join given up by closing the lobby is never sent' : 'a join that gets through late puts the screen in the room';
-  test(`Offline join: ${name}`, async ({ browser }) => {
+for (const closes of [false, true]) {
+  const name = closes ? 'closing the lobby' : 'running out of patience';
+  test(`Offline join: a join given up by ${name} is never sent`, async ({ browser }) => {
     test.setTimeout(90_000);
-    test.fixme(gaveUp, 'red until the ghost-seat fix from the server review is merged');
     const host = await open(browser);
     const guest = await open(browser);
     try {
@@ -47,16 +46,12 @@ for (const gaveUp of [false, true]) {
       await typeCode(guest, code);
       await guest.context().setOffline(true);
       await guest.getByTestId('lobby-join-submit-btn').click();
+      if (closes) await guest.keyboard.press('Escape');
       await guest.waitForTimeout(12_000); // past the lobby's 10 s of patience
-      if (gaveUp) await guest.keyboard.press('Escape');
       await guest.context().setOffline(false);
-      if (gaveUp) {
-        await guest.waitForTimeout(12_000);
-        await expect(host.getByTestId('lobby-human-count')).toContainText('1');
-      } else {
-        await expect(host.getByTestId('lobby-human-count')).toContainText('2', { timeout: 20_000 });
-        await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
-      }
+      await guest.waitForTimeout(12_000);
+      await expect(host.getByTestId('lobby-human-count')).toContainText('1');
+      await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeHidden();
     } finally {
       await host.context().close();
       await guest.context().close();
