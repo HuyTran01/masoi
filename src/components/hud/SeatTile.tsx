@@ -95,6 +95,8 @@ export interface SeatTileProps {
   dropDelay?: number;
   /** Phone vote, night pick and ghost: the name always sits under the face; every mark stays on the portrait. */
   nameBand?: boolean;
+  /** With `nameBand`: the card is wide, the name takes one line. */
+  oneLine?: boolean;
   /** With `nameBand`, where `strip` sits on the foot of the portrait. */
   stripAt?: 'left' | 'right' | 'full';
   /** With `nameBand`, the bottom-right corner is taken (vote count): other marks give way. */
@@ -113,13 +115,14 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
-  disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, nameBand, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, nameBand, oneLine, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   // A name never breaks inside a word: a long one gets smaller instead. ponytail: 0.62em per letter is an estimate;
   // measure the text if a name is ever cut.
   const longest = Math.max(1, ...name.split(/\s+/).map((w) => w.length));
-  const nameSize = Math.max(8, Math.min(width >= 100 ? 15 : 12, (width - 6) / (longest * 0.62)));
+  const single = Boolean(nameBand && oneLine);
+  const nameSize = single ? Math.max(10, Math.min(12, (width - 6) / (name.length * 0.6))) : Math.max(8, Math.min(width >= 100 ? 15 : 12, (width - 6) / (longest * 0.62)));
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
   const lift = !selected ? '' : tight ? 'z-[1]' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
@@ -226,9 +229,9 @@ export function SeatTile({
         {(named || nameBand) && (
           <span
             data-seat-name
-            className={`block w-full overflow-hidden text-center font-semibold line-clamp-2 ${width >= 80 ? 'px-0.5' : width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
+            className={`block w-full overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${width >= 80 ? 'px-0.5' : width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
             // under a phone card the name has a fixed two lines, so marks never move it
-            style={{ fontSize: nameSize, lineHeight: `${nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: nameBand ? 24 : undefined }}
+            style={{ fontSize: nameSize, lineHeight: `${nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 14 : nameBand ? 24 : undefined }}
           >
             {name}
           </span>

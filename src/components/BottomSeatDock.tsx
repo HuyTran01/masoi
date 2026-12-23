@@ -144,9 +144,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   }, []);
   const inner = barW || screenW - 16;
   const beside = inner - 250 - toolCount * 48 - 16;
-  // landscape phones: two rows do not fit beside the buttons from about 15 seats, so the buttons go below
+  // landscape phones: from 15 seats the two rows take the whole width (wide one-line cards) and the buttons go below
   const oneRow = players.length * 48 - 4;
-  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || seatsNeedOwnRow(players.length, beside));
+  const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || players.length >= 15 || seatsNeedOwnRow(players.length, beside));
   const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) || ownRow ? inner : beside;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
@@ -349,6 +349,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         seal={v.seal}
         nameBand={!print && nameBand}
         stripAt={v.stripAt}
+        oneLine={!print && chips.oneLine}
         cornerTaken={chipVote && v.count > 0}
         locked={v.locked}
         faded={v.locked && !v.seal}

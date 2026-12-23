@@ -81,4 +81,10 @@ test('landscape phones: the seat grid never outgrows its frame, and takes its ow
   assert.ok(seatsNeedOwnRow(20, 370) && seatsNeedOwnRow(15, 370));
   assert.ok(!seatsNeedOwnRow(14, 370) && !seatsNeedOwnRow(8, 370));
   assert.equal(chipSpec('S', 20, 828, false).cols, 10); // its own row: two rows again
+  // 16 in their own row on a 667-750px phone: wide one-line cards, two rows low enough to leave the village in view
+  for (const width of [651, 734]) {
+    const c = chipSpec('S', 16, width, true);
+    assert.ok(c.oneLine && c.cols === 8 && c.w >= 70 && 2 * (c.face + 18) + c.gap < 342 * 0.35, `${width}: ${c.w}x${c.face}`);
+  }
+  assert.ok(!chipSpec('S', 8, 420, true).oneLine);
 });

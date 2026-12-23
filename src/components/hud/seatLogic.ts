@@ -80,6 +80,8 @@ export interface ChipSpec {
   cols: number;
   /** 9+ on an upright phone: everyone on screen in rows, nothing to swipe; the 3D camera makes room. */
   stacked?: boolean;
+  /** Cards wide enough that the name under them takes one line, so two rows stay low. */
+  oneLine?: boolean;
 }
 
 /** Dock seats. `picking` = the viewer has to choose someone right now. */
@@ -103,9 +105,12 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
   const gap = kind === 'S' ? 4 : n <= 12 ? 7 : 3;
   // one row, else two, else as many rows as it takes: never a grid wider than its frame
   const cols = fit(n, gap) >= 44 ? n : Math.min(Math.ceil(n / 2), Math.floor((width + gap) / (44 + gap)));
-  const w = Math.max(44, Math.min(kind === 'S' ? 46 : 80, fit(cols, gap)));
-  const face = Math.min(w, kind === 'S' ? 46 : cols === n ? 72 : 56);
-  return { w, face, named: kind === 'L' && w >= 66, gap, cols };
+  // two rows on a sideways phone: wide cards and smaller faces, so they cover little of the village
+  const wrapped = kind === 'S' && cols < n;
+  const w = Math.max(44, Math.min(wrapped ? 84 : kind === 'S' ? 46 : 80, fit(cols, gap)));
+  const oneLine = wrapped && w >= 70;
+  const face = Math.min(w, oneLine ? 36 : kind === 'S' ? 46 : cols === n ? 72 : 56);
+  return { w, face, named: kind === 'L' && w >= 66, gap, cols, oneLine };
 }
 
 /** A name never breaks in the middle of a sentence. */
