@@ -329,7 +329,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
             <PotionGourd kind="poison" spent={poisonSpent || poisonBarred} />
             <span className="min-w-0">
               <b className="block">{h.poisonBottle}{witchPoisonTargetId ? ' ✓' : ''}</b>
-              <span className="line-clamp-2">
+              <span className={poisonBarred ? undefined : 'line-clamp-2'}>
                 {me.hasUsedPower ? h.sealed : me.hasUsedPoison ? h.used : poisonBarred ? h.firstNight : witchPoisonTargetId ? nameOf(witchPoisonTargetId) : h.tapSeat}
               </span>
             </span>
