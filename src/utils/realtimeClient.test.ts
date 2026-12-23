@@ -296,3 +296,19 @@ test('over HTTP a refused chat carries its id, and a refused restore is told apa
   assert.ok(events.some((e) => e.type === 'error' && e.code === 'JOIN_REJECTED'), JSON.stringify(events));
   realtimeClient.leaveRoom('HHHH', user.id);
 });
+
+// "Match started" makes the app replace the chat with the server's, dropping the bubbles that were never sent.
+test('the first HTTP answer about a match already played over the socket does not start it again', () => {
+  const client = realtimeClient as any;
+  client.activeRoomJoin = { code: 'WWWW', user };
+  client.lastRoomVersion = 0;
+  client.handleInboundWsRaw(JSON.stringify({ type: 'room:match_state', code: 'WWWW', view: { matchId: 5 } }), {});
+  const started = () => events.filter((e) => e.type === 'room:match_started').length;
+  events.length = 0;
+  const room = { code: 'WWWW', version: 1, status: 'in_match' };
+  client.applyHttpRoomPayload({ room, matchView: { matchId: 5 } });
+  assert.equal(started(), 0);
+  client.applyHttpRoomPayload({ room: { ...room, version: 2 }, matchView: { matchId: 6 } });
+  assert.equal(started(), 1, 'a rematch missed by the socket is still announced');
+  client.activeRoomJoin = null;
+});

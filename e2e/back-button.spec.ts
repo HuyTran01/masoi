@@ -240,23 +240,80 @@ test('a reload in an Online match reuses the guard entry', async ({ page }) => {
   await expect(page.getByTestId('pause-modal')).toBeVisible();
 });
 
-test('Game Master: Back opens the menu, Back closes it, the room stays', async ({ page }) => {
+/** Back with nothing open brings the menu up, the next one puts it away, and the table is still there. */
+const menuByBack = async (page: Page, still: string) => {
+  await back(page);
+  await expect(page.getByTestId('gm-menu')).toBeVisible();
+  await back(page);
+  await expect(page.getByTestId('gm-menu')).toHaveCount(0);
+  await expect(page.getByTestId(still).first()).toBeVisible();
+};
+
+test('Game Master table: Back over setup, QR, night, day, the drop question and Home never loses the match', async ({ page }) => {
+  test.setTimeout(180_000);
+  const ROLES = ['elder', 'witch', 'werewolf', 'villager', 'villager'];
   await open(page);
   await tap(page, 'title-play-gm-btn');
   await tap(page, 'lobby-open-gm-panel-btn');
+  await expect(page.getByTestId('gm-menu-btn')).toBeVisible(); // the table is its own chunk
+  await menuByBack(page, 'gm-menu-btn');
+
+  await tap(page, 'gm-menu-btn');
+  await tap(page, 'gm-zoom-qr-btn');
+  await expect(page.getByTestId('gm-qr-modal')).toBeVisible();
+  await back(page);
+  await expect(page.getByTestId('gm-qr-modal')).toHaveCount(0);
   await expect(page.getByTestId('gm-menu-btn')).toBeVisible();
-  for (let i = 0; i < 2; i++) {
-    await back(page);
-    await expect(page.getByTestId('gm-menu')).toBeVisible();
-    await back(page);
-    await expect(page.getByTestId('gm-menu')).toHaveCount(0);
+
+  await tap(page, 'gm-menu-btn');
+  await tap(page, 'gm-mode-physical-cards-btn');
+  if (!(await page.getByTestId('gm-seat-card-1').isVisible())) await tap(page, 'gm-player-list-toggle');
+  const count = page.getByTestId('gm-custom-count-input');
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 20 && Number(await count.inputValue()) !== ROLES.length; i++) {
+    await tap(page, Number(await count.inputValue()) > ROLES.length ? 'gm-custom-count-dec' : 'gm-custom-count-inc');
+    await page.waitForTimeout(250);
   }
-  await expect(page.getByTestId('gm-menu-btn')).toBeVisible();
+  for (const [i, role] of ROLES.entries()) await page.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
+  await page.waitForTimeout(1500);
+  await back(page); // the settings drawer
+  await expect(page.getByTestId('gm-menu')).toHaveCount(0);
+  await tap(page, 'gm-start-match-btn');
+  await expect(page.getByTestId('gm-start-match-btn')).toHaveCount(0);
+
+  await menuByBack(page, 'gm-menu-btn'); // night
+  await expect(async () => {
+    const next = page.getByTestId('gm-next-step-btn');
+    if (await next.isVisible()) await next.click();
+    else await page.getByTestId('gm-resolve-night-btn').click({ timeout: 1000 });
+    await expect(page.getByTestId('gm-to-talk-btn')).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 60_000 });
+  await menuByBack(page, 'gm-to-talk-btn'); // dawn
+  await tap(page, 'gm-to-talk-btn');
+  await menuByBack(page, 'gm-to-vote-btn'); // talk
+  await tap(page, 'gm-to-vote-btn');
+  await menuByBack(page, 'gm-execute-lynch-btn'); // vote
+
+  await tap(page, 'gm-menu-btn');
+  await tap(page, 'gm-reset-match-btn');
+  await expect(page.getByTestId('gm-confirm-reset-btn')).toBeVisible();
+  await back(page);
+  await expect(page.getByTestId('gm-confirm-reset-btn')).toHaveCount(0);
+  await expect(page.getByTestId('gm-menu')).toBeVisible();
+  await back(page);
+  await expect(page.getByTestId('gm-execute-lynch-btn')).toBeVisible();
+
   await page.reload();
-  await expect(page.getByTestId('gm-menu-btn')).toBeVisible();
+  await expect(page.getByTestId('gm-execute-lynch-btn')).toBeVisible();
   await tap(page, 'gm-menu-btn');
   await tap(page, 'gm-exit-to-title-btn');
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  await page.waitForTimeout(500);
+  await tap(page, 'title-play-gm-btn');
+  await expect(page.getByTestId('gm-execute-lynch-btn')).toBeVisible();
+  await menuByBack(page, 'gm-execute-lynch-btn');
+  await tap(page, 'gm-menu-btn');
+  await tap(page, 'gm-exit-to-title-btn');
   await page.waitForTimeout(500);
   await back(page);
   await expect(page).toHaveURL('about:blank');

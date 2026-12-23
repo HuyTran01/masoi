@@ -262,3 +262,43 @@ for (const dropped of [true, false]) {
     }
   });
 }
+
+test('Folded waiting room: going back to a held GM table gives the chair back first', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const host = await open(browser);
+  const guest = await open(browser);
+  try {
+    // A moderator table worth keeping: one typed name, then Home.
+    await guest.getByTestId('title-play-gm-btn').click();
+    await guest.getByTestId('lobby-open-gm-panel-btn').click();
+    await guest.getByTestId('gm-menu-btn').click();
+    const seat = guest.getByTestId('gm-seat-card-2');
+    if (!(await seat.isVisible())) await guest.getByTestId('gm-player-list-toggle').click();
+    await seat.locator('input').fill('Mai Anh');
+    await guest.getByTestId('gm-exit-to-title-btn').click();
+
+    await typeCode(guest, await roomCode(host));
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await guest.keyboard.press('Escape');
+    await expect(host.getByTestId('lobby-human-count')).toContainText('2');
+
+    // Both Home marks at once, side by side.
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await guest.setViewportSize({ width, height });
+      const [a, b] = [(await guest.getByTestId('title-room-seat').boundingBox())!, (await guest.getByTestId('title-gm-held').boundingBox())!];
+      expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+    }
+
+    await guest.getByTestId('title-play-gm-btn').click();
+    await expect(guest.getByTestId('gm-host-standalone-shell')).toBeVisible();
+    await expect(host.getByTestId('lobby-human-count')).toContainText('1');
+    await startWithBots(host);
+    await guest.waitForTimeout(5000); // a start packet must not pull the moderator off the table
+    await expect(guest.getByTestId('gm-host-standalone-shell')).toBeVisible();
+    await expect(guest.getByTestId('role-card')).toBeHidden();
+  } finally {
+    await host.context().close();
+    await guest.context().close();
+  }
+});

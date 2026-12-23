@@ -3,7 +3,7 @@ import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { reserveSeat } from './utils/reserveSeat';
-import { GmShell } from './components/menu/GmShell';
+import { heldGMTable } from './utils/gmTable';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
@@ -25,6 +25,9 @@ import { BottomSeatDock } from './components/BottomSeatDock';
 import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
+
+// Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
+const GmShell = lazyPanel(() => import('./components/menu/GmShell').then((m) => m.GmShell));
 
 // Landing/lobby/GM screens must not download Three.js (~640 kB) before a match scene is needed.
 const WerewolfVillage3D = lazyPanel(() => import('./components/WerewolfVillage3D').then((m) => m.WerewolfVillage3D));
@@ -111,6 +114,7 @@ import {
 } from './game/rules';
 import {
   ANNOUNCEMENT_GRACE_MS,
+  dawnGraceMs,
   AgrouAvatarConfig,
   AgrouEmoteEvent,
   AgrouEmoteId,
@@ -267,14 +271,15 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
 const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 // A GM host who reloads mid-game must land back in the SAME room (GMAssistantView restores its state by room code).
 const ACTIVE_GM_HOST_KEY = 'werewolf_active_gm_host';
-function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number } | null {
+// `home` marks a table left through the Home button: a reload then stays on the title screen.
+function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number; home: boolean } | null {
   try {
     if (new URLSearchParams(window.location.search).get('gm')) return null;
     const raw = sessionStorage.getItem(ACTIVE_GM_HOST_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number };
+    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number; home?: boolean };
     if (!v.code || !/^GM-\d{3,}$/.test(v.code)) return null;
-    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8 };
+    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8, home: v.home === true };
   } catch {
     return null;
   }
@@ -381,14 +386,14 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm_player';
     if (params.get('autostart') === '1') return 'playing';
-    if (readActiveGmHost()) return 'gm_host';
+    if (readActiveGmHost()?.home === false) return 'gm_host';
     return 'title';
   });
 
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm';
-    if (readActiveGmHost()) return 'gm';
+    if (readActiveGmHost()?.home === false) return 'gm';
     return 'ai_practice';
   });
   const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>(() => readActiveGmHost()?.deckMode ?? 'virtual_deck');
@@ -701,6 +706,8 @@ export default function App() {
   const lastOnlineStepKeyRef = useRef<string>('');
   const lastSeenAnnouncementKeyRef = useRef<string>('');
   const lastSeenCinematicKeyRef = useRef<string>('');
+  /** Online: server time by which the dawn's film and poster should be over (0: no dawn on screen). */
+  const dawnReadUntilRef = useRef(0);
   const lastSeenGameOverMatchIdRef = useRef<number>(0);
   /** Match whose last dawn/dusk film + announcement already played, so its result screen may open. */
   const gameOverFilmDoneRef = useRef<number>(0);
@@ -3167,6 +3174,13 @@ export default function App() {
         }
       }
 
+      // Back too late for the dawn (background tab, reload): the day is running, so no film and no poster. Judged by the
+      // server's clock and the same on every machine, whatever its role. The news stays in the notebook and chat.
+      const dawn = view.announcement?.kind === 'dawn' ? view.announcement : null;
+      const readUntil = dawn && view.phase !== 'day_voting' ? view.phaseStartedAt + dawnGraceMs(dawn.victims.length) : 0;
+      const lateDawn = Boolean(dawn) && (view.phase === 'day_voting' || Date.now() + onlineClockOffsetRef.current > readUntil);
+      dawnReadUntilRef.current = readUntil;
+
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
       let gameOverAlreadyShown = false;
       try {
@@ -3178,6 +3192,7 @@ export default function App() {
       const keepEndFilm =
         view.phase === 'game_over' &&
         Boolean(view.announcement || view.deathCinematic) &&
+        !lateDawn &&
         !gameOverAlreadyShown &&
         gameOverFilmDoneRef.current !== view.matchId;
       if (view.phase !== 'day_discussion' && !keepEndFilm) {
@@ -3212,8 +3227,8 @@ export default function App() {
 
       const appendAnnouncementToNotebook = (ann: NonNullable<typeof view.announcement>) => {
         setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(ann, curLang)));
-        // The dusk poster closes by itself: what it told only me stays readable.
-        const note = ann.kind === 'dusk' ? ann.privateNotice : null;
+        // A poster can close by itself or be skipped: what it told only me stays readable.
+        const note = ann.privateNotice;
         if (note) {
           setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info' }));
         }
@@ -3221,22 +3236,24 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        setNightDeathCinematic(view.deathCinematic);
+        if (!lateDawn) setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
-          setPendingDawnAfterDeath(view.announcement);
           // Same moment as machines without a film; the cause of death is never audible.
           const ann = view.announcement;
-          onBeat(() =>
-            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
-          );
-          if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
-          appendAnnouncementToNotebook(view.announcement);
+          if (!lateDawn) {
+            setPendingDawnAfterDeath(ann);
+            onBeat(() =>
+              sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
+            );
+            if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
+          }
+          appendAnnouncementToNotebook(ann);
         }
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
         const ann = view.announcement;
-        if (!oldVerdict) {
+        if (!oldVerdict && !lateDawn) {
           setGmAnnouncement(ann);
           onBeat(() =>
             sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
@@ -3334,6 +3351,18 @@ export default function App() {
     applyOnlineMatchView(view, serverNow);
   }, [deferredGameOver, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, applyOnlineMatchView]);
 
+  // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
+  useEffect(() => {
+    const onBack = () => {
+      if (document.hidden || !dawnReadUntilRef.current || Date.now() + onlineClockOffsetRef.current <= dawnReadUntilRef.current) return;
+      setNightDeathCinematic(null);
+      setPendingDawnAfterDeath(null);
+      setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+    };
+    document.addEventListener('visibilitychange', onBack);
+    return () => document.removeEventListener('visibilitychange', onBack);
+  }, []);
+
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback(() => {
     setShowRoleList(false);
@@ -3356,6 +3385,7 @@ export default function App() {
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
+    dawnReadUntilRef.current = 0;
     setDeferredGameOver(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
@@ -6030,7 +6060,7 @@ export default function App() {
         } else if (showProfileModal) {
           setShowProfileModal(false);
           setInitialAccountTab(null);
-        } else if (showMyRoleModal) {
+        } else if (showMyRoleModal && shellState !== 'paused') {
           setShowMyRoleModal(false);
         } else if (lobbyModalState.isOpen) {
           // RoomLobbyModal closes itself on Escape, and refuses while a match is starting.
@@ -6120,7 +6150,8 @@ export default function App() {
         }
         e.preventDefault();
         if (shellState === 'playing') {
-          setShowMyRoleModal(false);
+          // The first card, not yet acknowledged, only steps aside: it is back after the pause.
+          if (!isRoleCardInitialOpen) setShowMyRoleModal(false);
           setActiveDrawer('none');
           openPauseModal();
         } else if (shellState === 'paused') {
@@ -6205,6 +6236,7 @@ export default function App() {
     isNotebookOpen,
     showProfileModal,
     showMyRoleModal,
+    isRoleCardInitialOpen,
     showRoleList,
     freeLook360,
     nightDeathCinematic,
@@ -6911,40 +6943,73 @@ export default function App() {
         })
       : null;
 
+  const launchGmHost = (code: string, size: number, deckMode: GMDeckMode) => {
+    try {
+      sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
+    } catch {
+      // storage unavailable: a reload simply lands on the title screen
+    }
+    sound.stopBGM();
+    setActiveOnlineRoomCode(null);
+    setOnlineMatchView(null);
+    setLobbyModalState({ isOpen: false, mode: 'gm' });
+    setGameMode('gm');
+    setGmDeckMode(deckMode);
+    setRoomId(code);
+    setVirtualCardRoomId(code);
+    setVillageSize(size);
+    setActiveDrawer('none');
+    setGmAnnouncement(null);
+    setGameResult(null);
+    setShellState('gm_host');
+  };
+  const heldGmMark = () => {
+    const held = readActiveGmHost();
+    return held ? heldGMTable(held.code, lang) : null;
+  };
+  const openHeldGmTable = () => {
+    const held = readActiveGmHost();
+    if (!held || !heldGMTable(held.code, lang)) return false;
+    launchGmHost(held.code, held.size, held.deckMode);
+    return true;
+  };
+
   // =========================================================================
   // STANDALONE REAL-LIFE GM COMPANION SHELL (COMPLETELY ISOLATED FROM 3D/BOT GAME)
   // =========================================================================
   if (shellState === 'gm_host' || shellState === 'gm_player') {
     return (
-      <GmShell
-        isHostShell={shellState === 'gm_host'}
-        lang={lang}
-        t={t}
-        activeDrawer={activeDrawer}
-        setActiveDrawer={setActiveDrawer}
-        isMuted={isMuted}
-        setIsMuted={setIsMuted}
-        handleChangeLanguage={handleChangeLanguage}
-        gmHostStorageKey={ACTIVE_GM_HOST_KEY}
-        onRoomCodeChange={(code) => {
-          try {
-            const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
-            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
-          } catch {
-            // storage unavailable: a reload simply lands on the title screen
-          }
-          setRoomId(code);
-          setVirtualCardRoomId(code);
-        }}
-        setGameMode={setGameMode}
-        setLobbyResetKey={setLobbyResetKey}
-        setShellState={setShellState}
-        currentUser={currentUser}
-        virtualCardRoomId={virtualCardRoomId}
-        roomId={roomId}
-        villageSize={villageSize}
-        gmDeckMode={gmDeckMode}
-      />
+      <React.Suspense fallback={<div className="fixed inset-0 bg-bg" />}>
+        <GmShell
+          isHostShell={shellState === 'gm_host'}
+          lang={lang}
+          t={t}
+          activeDrawer={activeDrawer}
+          setActiveDrawer={setActiveDrawer}
+          isMuted={isMuted}
+          setIsMuted={setIsMuted}
+          handleChangeLanguage={handleChangeLanguage}
+          gmHostStorageKey={ACTIVE_GM_HOST_KEY}
+          onRoomCodeChange={(code) => {
+            try {
+              const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
+              sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
+            } catch {
+              // storage unavailable: a reload simply lands on the title screen
+            }
+            setRoomId(code);
+            setVirtualCardRoomId(code);
+          }}
+          setGameMode={setGameMode}
+          setLobbyResetKey={setLobbyResetKey}
+          setShellState={setShellState}
+          currentUser={currentUser}
+          virtualCardRoomId={virtualCardRoomId}
+          roomId={roomId}
+          villageSize={villageSize}
+          gmDeckMode={gmDeckMode}
+        />
+      </React.Suspense>
     );
   }
 
@@ -6963,6 +7028,18 @@ export default function App() {
       : phase === 'game_over'
       ? 'gameover'
       : 'day';
+
+  const inviteToast = incomingRoomInvite && (
+    <IncomingInviteToast
+      lang={lang}
+      incomingRoomInvite={incomingRoomInvite}
+      setIncomingRoomInvite={setIncomingRoomInvite}
+      // a finished match is nothing to "leave", and its buttons must stay free
+      inMatch={shellState !== 'title' && shellState !== 'gameover'}
+      stacked={shellState === 'gameover'}
+      onJoin={(code) => void joinRoomByCode(code)}
+    />
+  );
 
   return (
     <div data-phase={uiPhase} data-ghost={(shellState !== 'title' && !me.isAlive) || undefined} className="relative w-screen h-dvh overflow-hidden select-none bg-indigo-950 text-ivory">
@@ -7149,9 +7226,12 @@ export default function App() {
             void refreshFriendsOverview();
             setShowFriendsModal(true);
           }}
+          gmHeld={heldGmMark()}
           roomSeat={lobbyRoomCode && lobbySeats ? { code: lobbyRoomCode, seats: lobbySeats } : null}
           onOpenLobbyModal={(mode) => {
             if (mode === 'gm') giveUpLobbySeat();
+            // After the waiting room is left, or its match would pull the moderator off the table.
+            if (mode === 'gm' && openHeldGmTable()) return;
             setLobbyJoinCode(null);
             setLobbyModalState({ isOpen: true, mode });
           }}
@@ -7509,24 +7589,8 @@ export default function App() {
           );
         }}
         onLaunchGMHost={(code, size, deckMode) => {
-          try {
-            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
-          } catch {
-            // storage unavailable: a reload simply lands on the title screen
-          }
-          sound.stopBGM();
-          setActiveOnlineRoomCode(null);
-          setOnlineMatchView(null);
-          setLobbyModalState({ isOpen: false, mode: 'gm' });
-          setGameMode('gm');
-          setGmDeckMode(deckMode);
-          setRoomId(code);
-          setVirtualCardRoomId(code);
-          setVillageSize(size);
-          setActiveDrawer('none');
-          setGmAnnouncement(null);
-          setGameResult(null);
-          setShellState('gm_host');
+          // A table left through Home is still the current one: go back to it instead.
+          if (!openHeldGmTable()) launchGmHost(code, size, deckMode);
         }}
         onLaunchGMPlayerCard={(code) => {
           sound.stopBGM();
@@ -7575,7 +7639,7 @@ export default function App() {
           onClose={() => setShowRoleList(false)}
         />
       )}
-      {showMyRoleModal && !flyingIn && (
+      {showMyRoleModal && !flyingIn && shellState !== 'paused' && (
         <RoleCardModal
           roleId={me.roleId}
           playerName={me.name}
@@ -7769,24 +7833,19 @@ export default function App() {
       />
 
       <RoomNotices
+        overResult={shellState === 'gameover'}
         lang={lang}
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={roomStatusNotice}
         setRoomStatusNotice={setRoomStatusNotice}
-      />
+      >
+        {shellState === 'gameover' && inviteToast}
+      </RoomNotices>
 
-      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST */}
-      {incomingRoomInvite && (
-        <IncomingInviteToast
-          lang={lang}
-          incomingRoomInvite={incomingRoomInvite}
-          setIncomingRoomInvite={setIncomingRoomInvite}
-          inMatch={shellState !== 'title'}
-          onJoin={(code) => void joinRoomByCode(code)}
-        />
-      )}
+      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST (on the result screen it stacks with the notices above) */}
+      {shellState !== 'gameover' && inviteToast}
     </div>
   );
 }

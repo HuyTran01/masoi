@@ -4,7 +4,9 @@ import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
-import { PRESSED, PrimaryCta, READ_TEXT, Screen, SeatGrid, Split, UndoButton, roleName } from './shared';
+import { MoonTrack } from './scene';
+import { PrimaryCta, READ_TEXT, UndoButton, calledName, nameList, roleName } from './shared';
+import { Stage, useCrowded, useDense, type MarkKind, type SeatState } from './Table';
 
 export interface NightStepDef {
   id: string;
@@ -31,11 +33,12 @@ interface GmNightProps {
   onPlayCallout: (roleId: RoleId) => void;
   onToast: (msg: string) => void;
   onResolve: () => void;
+  round?: number;
   undoCount: number;
   onUndo: () => void;
 }
 
-export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, undoCount, onUndo }: GmNightProps) {
+export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, round = 1, undoCount, onUndo }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
@@ -44,10 +47,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   const nameOf = (id: string | null | undefined) => players.find((p) => p.id === id)?.name;
   const toggle = (key: 'doppelgangerTargetId' | 'seerTargetId' | 'guardTargetId' | 'hunterTargetId', id: string) =>
     setActions((prev) => ({ ...prev, [key]: prev[key] === id ? null : id }));
-
-  const grid = (props: Omit<React.ComponentProps<typeof SeatGrid>, 'players' | 'lang' | 'disabled'>) => (
-    <SeatGrid players={players} lang={lang} disabled={fake} {...props} />
-  );
 
   // Until this step has a choice on record the button is quiet and says what moving on will skip.
   // A fake call never has one, so it looks exactly like a real call nobody has answered yet.
@@ -69,54 +68,56 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   const then = !next ? (vi ? 'trời sáng' : 'morning') : vi ? `gọi ${roleName(next.roleId, lang)}` : `call ${roleName(next.roleId, lang)}`;
   const nextLabel = done ? then[0].toUpperCase() + then.slice(1) : `${skip[vi ? 0 : 1]}, ${then}`;
 
-  // What the moderator has to do, above the seats.
+  // What the moderator has to do, under the sentence.
   let task = step.note;
   let answer: string | null = null;
-  let controls: React.ReactNode = null;
+  let potions: React.ReactNode = null;
+  /** The Witch's second move, on its own line. */
+  let hint: string | null = null;
+  const crowded = useCrowded(players.length);
+  const dense = useDense(players.length);
+  let onPick: (p: Player) => void = () => {};
+  let seat: (p: Player) => SeatState = () => ({});
+  // A tapped seat takes this role's stamp. A fake call records nothing, so it never shows one.
+  const stamp = (kind: MarkKind, is: (p: Player) => boolean, p: Player): SeatState => (!fake && is(p) ? { marks: [kind] } : {});
 
   switch (step.roleId) {
     case 'cupid':
       answer = actions.cupidLovers?.[0]
         ? `${nameOf(actions.cupidLovers[0])} + ${nameOf(actions.cupidLovers[1]) ?? '…'}`
         : null;
-      controls = grid({
-        isSelected: (p) => Boolean(actions.cupidLovers?.includes(p.id)),
-        onPick: (p) =>
-          setActions((prev) => {
-            const [a, b] = prev.cupidLovers ?? [];
-            if (p.id === a || p.id === b) return { ...prev, cupidLovers: null };
-            return { ...prev, cupidLovers: (a && !b ? [a, p.id] : [p.id, '']) as [string, string] };
-          }),
-      });
+      seat = (p) => stamp('love', () => Boolean(actions.cupidLovers?.includes(p.id)), p);
+      onPick = (p) =>
+        setActions((prev) => {
+          const [a, b] = prev.cupidLovers ?? [];
+          if (p.id === a || p.id === b) return { ...prev, cupidLovers: null };
+          return { ...prev, cupidLovers: (a && !b ? [a, p.id] : [p.id, '']) as [string, string] };
+        });
       break;
     case 'doppelganger':
-      controls = grid({
-        isSelected: (p) => actions.doppelgangerTargetId === p.id,
-        onPick: (p) =>
-          p.roleId === 'doppelganger'
-            ? onToast(vi ? 'Nhân Bản không thể chọn chính mình.' : 'The Doppelganger cannot pick themselves.')
-            : toggle('doppelgangerTargetId', p.id),
-      });
+      seat = (p) => stamp('copy', () => actions.doppelgangerTargetId === p.id, p);
+      onPick = (p) =>
+        p.roleId === 'doppelganger'
+          ? onToast(vi ? 'Nhân Bản không thể chọn chính mình.' : 'The Doppelganger cannot pick themselves.')
+          : toggle('doppelgangerTargetId', p.id);
       break;
     case 'werewolf':
-      controls = grid({
-        isSelected: (p) => actions.wolfTargetId === p.id || actions.secondWolfTargetId === p.id,
-        onPick: (p) =>
-          setActions((prev) => {
-            let wolf = prev.wolfTargetId;
-            let second = prev.secondWolfTargetId;
-            if (wolf === p.id) wolf = null;
-            else if (second === p.id) second = null;
-            else if (!wolf) wolf = p.id;
-            else if (frenzy && !second) second = p.id;
-            else wolf = p.id;
-            const keepHeal =
-              prev.witchHealTargetId && (prev.witchHealTargetId === wolf || (frenzy && prev.witchHealTargetId === second))
-                ? prev.witchHealTargetId
-                : null;
-            return { ...prev, wolfTargetId: wolf, secondWolfTargetId: second, witchHealTargetId: keepHeal };
-          }),
-      });
+      seat = (p) => stamp('bite', () => actions.wolfTargetId === p.id || actions.secondWolfTargetId === p.id, p);
+      onPick = (p) =>
+        setActions((prev) => {
+          let wolf = prev.wolfTargetId;
+          let second = prev.secondWolfTargetId;
+          if (wolf === p.id) wolf = null;
+          else if (second === p.id) second = null;
+          else if (!wolf) wolf = p.id;
+          else if (frenzy && !second) second = p.id;
+          else wolf = p.id;
+          const keepHeal =
+            prev.witchHealTargetId && (prev.witchHealTargetId === wolf || (frenzy && prev.witchHealTargetId === second))
+              ? prev.witchHealTargetId
+              : null;
+          return { ...prev, wolfTargetId: wolf, secondWolfTargetId: second, witchHealTargetId: keepHeal };
+        });
       break;
     case 'witch': {
       const witch = players.find((p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower);
@@ -127,7 +128,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
         .map((id) => players.find((p) => p.id === id && dying.includes(p.id)))
         .filter((p): p is Player => Boolean(p));
-      const bitten = victims.map((v) => v.name).join(vi ? ' và ' : ' and ');
+      const bitten = nameList(lang, victims.map((v) => calledName(lang, players, v.id)));
       if (witch && healUsed && poisonUsed) {
         task = vi ? 'Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi gọi tiếp.' : 'Both potions are used: read the line, wait a moment, then move on.';
       } else if (!healUsed || !poisonUsed) {
@@ -135,98 +136,170 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         const point = !healUsed && victims.length ? (vi ? 'Chỉ tay vào người bị cắn. ' : 'Point at the victim. ') : '';
         task = point + (vi ? 'Không dùng bình nào cũng được.' : 'Using no potion is fine.');
       }
-      controls = (
-        <div className="space-y-3">
-          <div className="space-y-2">
-            {healUsed ? (
-              <p className="font-bold text-fg-muted">{vi ? 'Đã hết bình cứu' : 'Heal potion used'}</p>
-            ) : victims.length === 0 ? (
-              <p className="font-bold text-fg-muted">{vi ? 'Đêm nay không ai cần cứu' : 'Nobody to heal tonight'}</p>
-            ) : (
-              <p data-testid="gm-witch-bitten" className="font-title text-name">
-                {vi ? `${bitten} bị cắn` : `${bitten} was bitten`}
-              </p>
-            )}
-            {!healUsed &&
-              victims.map((v) => (
-                <Button
-                  key={v.id}
-                  aria-pressed={actions.witchHealTargetId === v.id}
-                  onClick={() => {
-                    const heal = actions.witchHealTargetId === v.id ? null : v.id;
-                    if (heal && heal === actions.witchPoisonTargetId) {
-                      onToast(vi ? 'Không thể vừa cứu vừa đầu độc một người.' : 'Cannot heal and poison the same player.');
-                      return;
-                    }
-                    setActions((prev) => ({ ...prev, witchHealTargetId: heal }));
-                  }}
-                  className={`w-full min-h-14 ${PRESSED}`}
-                >
-                  {vi ? `Cứu ${v.name}` : `Heal ${v.name}`}
-                </Button>
-              ))}
-          </div>
-          <h3 className="text-lead text-fg">
-            {poisonUsed ? (vi ? 'Đã hết bình độc' : 'Poison used') : vi ? 'Đầu độc ai? (bỏ trống nếu không)' : 'Poison who? (leave empty for none)'}
-          </h3>
-          <SeatGrid
-            players={players}
-            lang={lang}
-            compact
-            disabled={poisonUsed}
-            isSelected={(p) => actions.witchPoisonTargetId === p.id}
-            onPick={(p) => {
-              const id = actions.witchPoisonTargetId === p.id ? null : p.id;
-              if (id && id === actions.witchHealTargetId) {
-                onToast(vi ? 'Không thể vừa cứu vừa đầu độc một người.' : 'Cannot heal and poison the same player.');
-              } else if (id && p.roleId === 'witch') {
-                onToast(vi ? 'Phù Thủy không thể tự đầu độc.' : 'The Witch cannot poison themselves.');
-              } else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
-            }}
-          />
+      seat = (p) => {
+        // A fake call leaves every seat looking like a real one; taps are already muted.
+        if (fake) return {};
+        const marks: MarkKind[] = [];
+        // The bite stamp follows the name above the heal button: a Witch who cannot heal shows neither.
+        if (!healUsed && dying.includes(p.id)) marks.push('bite');
+        if (actions.witchHealTargetId === p.id) marks.push('heal');
+        if (actions.witchPoisonTargetId === p.id) marks.push('poison');
+        // The button poisons, so that is all "pressed" means here; a bitten seat is not yet chosen.
+        return { marks, locked: poisonUsed, pressed: actions.witchPoisonTargetId === p.id };
+      };
+      onPick = (p) => {
+        if (poisonUsed) return;
+        const id = actions.witchPoisonTargetId === p.id ? null : p.id;
+        if (id && id === actions.witchHealTargetId) {
+          onToast(vi ? 'Không thể vừa cứu vừa đầu độc một người.' : 'Cannot heal and poison the same player.');
+        } else if (id && p.roleId === 'witch') {
+          onToast(vi ? 'Phù Thủy không thể tự đầu độc.' : 'The Witch cannot poison themselves.');
+        } else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
+      };
+      // A long table has no height for a note that only says both potions are out; the hint below the line says it.
+      potions = crowded && healUsed && poisonUsed ? null : (
+        <div className="space-y-1 lg:space-y-3 text-center">
+          {healUsed ? (
+            <p className="text-sm font-bold text-fg-muted">{vi ? 'Đã hết bình cứu' : 'Heal potion used'}</p>
+          ) : victims.length === 0 ? (
+            <p className="text-sm font-bold text-fg-muted">{vi ? 'Không ai cần cứu' : 'Nobody to heal'}</p>
+          ) : (
+            <p data-testid="gm-witch-bitten" className="font-title text-lead lg:text-name leading-tight lg:leading-tight first-letter:uppercase">
+              {vi ? `${bitten} bị cắn` : `${bitten} was bitten`}
+            </p>
+          )}
+          {!healUsed &&
+            victims.map((v) => (
+              <Button
+                key={v.id}
+                aria-pressed={actions.witchHealTargetId === v.id}
+                onClick={() => {
+                  const heal = actions.witchHealTargetId === v.id ? null : v.id;
+                  if (heal && heal === actions.witchPoisonTargetId) {
+                    onToast(vi ? 'Không thể vừa cứu vừa đầu độc một người.' : 'Cannot heal and poison the same player.');
+                    return;
+                  }
+                  setActions((prev) => ({ ...prev, witchHealTargetId: heal }));
+                }}
+                // The words change instead of growing a tick: "✓ Cứu" reads as done and as to-do at once.
+                className="w-full min-h-12 lg:min-h-14 !px-2 aria-pressed:!bg-celadon aria-pressed:!text-ink aria-pressed:before:!content-none"
+              >
+                {/* The name is right above; only a second victim needs telling apart. */}
+                <span>
+                  {actions.witchHealTargetId === v.id ? (vi ? 'Đã cứu' : 'Healed') : vi ? 'Cứu' : 'Heal'}
+                  <span className={victims.length > 1 ? '' : 'sr-only'}> {calledName(lang, players, v.id)}</span>
+                </span>
+              </Button>
+            ))}
         </div>
       );
+      // Once a seat is poisoned the line names it, as the heal side does above.
+      const poisoned = fake ? undefined : players.find((p) => p.id === actions.witchPoisonTargetId);
+      if (witch && !(healUsed && poisonUsed))
+        hint = poisonUsed
+          ? vi ? 'Đã hết bình độc' : 'Poison is used'
+          : poisoned
+            ? `${vi ? 'Đầu độc' : 'Poisoning'} ${calledName(lang, players, poisoned.id)}`
+            : vi ? 'Chạm ghế để đầu độc' : 'Tap a seat to poison';
       break;
     }
     case 'seer': {
       const seen = fake ? undefined : players.find((p) => p.id === actions.seerTargetId);
       if (seen) {
+        const name = calledName(lang, players, seen.id);
         const wolf = seen.roleId === 'werewolf' || seen.roleId === 'wolf_pup';
         answer = wolf
-          ? vi ? `Chỉ ngón cái xuống: ${seen.name} là Sói` : `Thumbs down: ${seen.name} is a Wolf`
-          : vi ? `Giơ ngón cái lên: ${seen.name} không phải Sói` : `Thumbs up: ${seen.name} is not a Wolf`;
+          ? vi ? `Chỉ ngón cái xuống: ${name} là Sói` : `Thumbs down: ${name} is a Wolf`
+          : vi ? `Giơ ngón cái lên: ${name} không phải Sói` : `Thumbs up: ${name} is not a Wolf`;
       }
-      controls = grid({ isSelected: (p) => actions.seerTargetId === p.id, onPick: (p) => toggle('seerTargetId', p.id) });
+      seat = (p) => stamp('see', () => actions.seerTargetId === p.id, p);
+      onPick = (p) => toggle('seerTargetId', p.id);
       break;
     }
     case 'bodyguard':
-      controls = grid({
-        isSelected: (p) => actions.guardTargetId === p.id,
-        lockReason: (p) => (p.protectedLastNight ? (vi ? 'Đêm trước' : 'Last night') : null),
-        onPick: (p) => toggle('guardTargetId', p.id),
+      seat = (p) => ({
+        ...stamp('guard', () => actions.guardTargetId === p.id, p),
+        ...(p.protectedLastNight ? { locked: true, note: vi ? 'Đêm trước' : 'Last night' } : {}),
       });
+      onPick = (p) => toggle('guardTargetId', p.id);
       break;
     case 'hunter':
-      controls = grid({
-        isSelected: (p) => actions.hunterTargetId === p.id,
-        onPick: (p) =>
-          p.roleId === 'hunter'
-            ? onToast(vi ? 'Thợ Săn không thể ghim chính mình.' : 'The Hunter cannot mark themselves.')
-            : toggle('hunterTargetId', p.id),
-      });
+      seat = (p) => stamp('aim', () => actions.hunterTargetId === p.id, p);
+      onPick = (p) =>
+        p.roleId === 'hunter'
+          ? onToast(vi ? 'Thợ Săn không thể ghim chính mình.' : 'The Hunter cannot mark themselves.')
+          : toggle('hunterTargetId', p.id);
       break;
   }
 
   if (fake) {
-    task = vi
-      ? 'Gọi giả: vai này đã mất hoặc hết phép. Vẫn đọc to, chờ 5 đến 10 giây rồi gọi tiếp.'
-      : 'Fake call: this role is gone or spent. Still read it, wait 5 to 10 seconds, then move on.';
+    task = crowded
+      ? vi ? 'Gọi giả: đọc to, chờ 5 đến 10 giây.' : 'Fake call: read it, wait 5 to 10 seconds.'
+      : vi
+        ? 'Gọi giả: vai này đã mất hoặc hết phép. Vẫn đọc to, chờ 5 đến 10 giây rồi gọi tiếp.'
+        : 'Fake call: this role is gone or spent. Still read it, wait 5 to 10 seconds, then move on.';
   }
 
   return (
-    <Screen
-      wide
-      fill
+    <Stage
+      players={players}
+      lang={lang}
+      state={seat}
+      onPick={onPick}
+      mute={fake}
+      sky={<MoonTrack steps={steps} index={index} round={round} lang={lang} onStep={onStep} flat={dense} />}
+      center={
+        // A long table has no room for the card; the role's name is in the header.
+        crowded ? (
+          potions
+        ) : (
+        <>
+          {/* The card being called. The call is public, and a fake call draws the same card. */}
+          <div
+            data-phase="day"
+            data-testid="gm-call-card"
+            className="ui-panel !bg-none !bg-paper-2 !p-1 flex flex-col text-center w-full max-w-44 lg:max-w-60 mx-auto grow lg:grow-0 shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
+          >
+            <div
+              key={step.id}
+              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-[clamp(8rem,18dvh,14rem)] min-h-14 [@media(max-height:760px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:760px)]:min-h-14'}`}
+            >
+              <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
+            </div>
+            <h2 className="text-name leading-tight whitespace-nowrap [@media(max-height:500px)]:text-lead">{roleName(step.roleId, lang)}</h2>
+          </div>
+          {potions}
+        </>
+        )
+      }
+      read={
+        <>
+          {/* The sheet the moderator reads from: the line big, the hand signals under the cut. */}
+          <div data-phase="day" className={`ui-panel !bg-none !bg-paper py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)] ${crowded ? 'px-1.5' : 'px-3'}`}>
+            <p className={READ_TEXT}>“{step.say}”</p>
+            {hint && <p className="text-lead lg:text-name leading-snug lg:leading-snug font-bold text-accent">{hint}</p>}
+            <div className="flex flex-wrap items-center justify-center gap-x-2 border-t-2 border-dashed border-fg-muted/50 pt-1.5">
+              {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
+              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`flex-1 ${crowded ? 'min-w-24' : 'min-w-36'} text-sm font-bold text-fg`}>
+                {task}
+              </p>
+              <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
+                <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+              </IconButton>
+            </div>
+          </div>
+          {answer && (
+            <p role="status" className="ui-panel p-2 text-center font-title text-name text-accent">
+              {answer}
+            </p>
+          )}
+          {sealed && (
+            <p data-testid="gm-village-sealed" className="px-2 text-center text-sm font-bold text-accent">
+              {vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}
+            </p>
+          )}
+        </>
+      }
       footer={
         <>
           {index > 0 ? (
@@ -248,67 +321,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           )}
         </>
       }
-    >
-      <nav aria-label={vi ? 'Các bước đêm' : 'Night steps'} className="flex justify-center gap-1">
-        {steps.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            aria-label={`${i + 1}. ${roleName(s.roleId, lang)}`}
-            aria-current={i === index ? 'step' : undefined}
-            onClick={() => onStep(i)}
-            className="flex-1 min-w-0 max-w-14 min-h-11 flex items-center cursor-pointer"
-          >
-            <span aria-hidden className={`block w-full h-2 rounded-full ${i === index ? 'bg-accent' : i < index ? 'bg-fg-muted' : 'bg-fg-muted/50'}`} />
-          </button>
-        ))}
-      </nav>
-      <Split
-        grow={step.roleId !== 'witch'}
-        read={
-          <>
-            {/* The card being called. The call is public, and a fake call draws the same card.
-                Its art takes the height the seats leave; the Witch has the most controls, so hers lies down. */}
-            <div
-              data-phase="day"
-              data-testid="gm-call-card"
-              className={`relative ui-panel !p-0 !bg-none overflow-hidden flex flex-col justify-center text-center [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:text-left ${step.roleId === 'witch' ? 'max-lg:flex-row max-lg:text-left' : 'grow lg:grow-0'}`}
-            >
-              <div
-                key={step.id}
-                className={`relative bg-surface-2 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none lg:flex-none lg:h-[clamp(13rem,42dvh,25rem)] [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:w-32 [@media(max-height:500px)]:h-auto [@media(max-height:500px)]:min-h-36 ${
-                  step.roleId === 'witch' ? 'shrink-0 max-lg:w-24 max-lg:min-h-28' : 'flex-1 basis-0 min-h-24 max-h-72 lg:max-h-none'
-                }`}
-              >
-                <RoleArt role={step.roleId} className="absolute inset-1.5 block w-[calc(100%-0.75rem)] h-[calc(100%-0.75rem)]" />
-              </div>
-              {/* flex-1 only where the card lies down: in a column it would take half the art's spare height. */}
-              <div className={`min-w-0 p-3 space-y-1 [@media(max-height:500px)]:flex-1 ${step.roleId === 'witch' ? 'max-lg:flex-1' : ''}`}>
-                <h2 className={`text-name ${step.roleId === 'witch' ? 'pr-12' : ''}`}>{roleName(step.roleId, lang)}</h2>
-                <p className={READ_TEXT}>“{step.say}”</p>
-              </div>
-              <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)} className="!absolute right-2 top-2">
-                <Volume2 className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-              </IconButton>
-            </div>
-            <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`text-base font-bold ${fake ? 'ui-panel px-4 py-3' : 'text-fg'}`}>
-              {task}
-            </p>
-            {sealed && (
-              <p data-testid="gm-village-sealed" className="text-sm font-bold text-accent">
-                {vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}
-              </p>
-            )}
-            {answer && (
-              <p role="status" className="ui-panel p-3 font-title text-[1.625rem] leading-9 text-accent">
-                {answer}
-              </p>
-            )}
-          </>
-        }
-      >
-        {controls}
-      </Split>
-    </Screen>
+    />
   );
 }

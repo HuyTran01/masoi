@@ -84,6 +84,7 @@ export type ServerWsEvent =
     }
   | { type: 'gm:host_state'; room: GMRoomHostState }
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
+  | { type: 'gm:player_removed'; code: string; seat: number }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
   | { type: 'error'; message: string; code?: string; chatId?: string };
 
@@ -835,6 +836,9 @@ class WerewolfRealtimeClient {
           this.requestRoomList();
         }
         this.launchedMatchIds.delete(normalizeClientCode(data.code));
+      } else if (data.type === 'room:match_state') {
+        // Played over the socket: the HTTP fallback must not announce this match as new (that replaces the chat).
+        this.launchedMatchIds.set(normalizeClientCode(data.code), data.view.matchId);
       } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
         flags.serverFullNotified = true;
       }
@@ -1655,6 +1659,8 @@ class WerewolfRealtimeClient {
         const data = await res.json();
         if (data?.ok && data.view) {
           this.emit({ type: 'gm:player_state', view: data.view });
+        } else if (data?.code === 'SEAT_REMOVED') {
+          this.emit({ type: 'gm:player_removed', code: sub.code, seat: data.seat });
         }
       }
     } catch {

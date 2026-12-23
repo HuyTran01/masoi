@@ -1867,3 +1867,36 @@ test('WS: a refused chat names its message, and a kicked player cannot rejoin by
   assert.ok(gone.sent.some((m) => m.type === 'room:closed'));
   core.closeAll();
 });
+
+test('a phone the moderator takes off is told at once, or on reconnect, with its own seat number only', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
+    const res = await core.apiRouter.handleRequest(
+      new Request(`http://localhost/api/gm-rooms/GMOFF/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      })
+    );
+    return (await res.json()) as { hostSecret: string; playerToken: string };
+  };
+  const seats = ['a', 'b', 'c', 'd'].map((n, i) => ({ id: `p_${i + 1}`, name: n, roleId: 'villager', roleSource: 'auto_dealt' }));
+  const { hostSecret } = await post('sync', { hostId: 'h', status: 'setup', seats });
+  const { playerToken } = await post('join', { user: { id: 'u1', name: 'a' }, seatId: 'p_1' });
+  const subscribe = JSON.stringify({ type: 'gm:subscribe_player', code: 'GMOFF', userId: 'u1', playerToken });
+  const connect = () => {
+    const s = makeMockSocket();
+    core.onConnection(s.sock, '127.0.0.1').onMessage(subscribe);
+    return s;
+  };
+  const live = connect();
+  await waitForMessage(live.sent, (m) => m.type === 'gm:player_state');
+
+  await post('sync', { hostId: 'h', seats: seats.map((s) => (s.id === 'p_1' ? { ...s, releaseClaim: true } : s)) }, { 'x-gm-host-secret': hostSecret });
+
+  const told = { type: 'gm:player_removed', code: 'GMOFF', seat: 1 };
+  assert.deepEqual(await waitForMessage(live.sent, (m) => m.type === 'gm:player_removed'), told);
+  assert.deepEqual(await waitForMessage(connect().sent, (m) => m.type === 'gm:player_removed'), told);
+  core.closeAll();
+});

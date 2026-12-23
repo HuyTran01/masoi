@@ -61,6 +61,9 @@ export const CAMPFIRE_ABSTAIN_ID = '__CAMPFIRE_ABSTAIN__';
 /** Online: how long the dusk poster has, counted by the server before the first night role's time and by the client before it closes. */
 export const ANNOUNCEMENT_GRACE_MS = 8000;
 
+/** Reading time the day is given for the dawn poster (and, with a death, the film before it). */
+export const dawnGraceMs = (deaths: number) => ANNOUNCEMENT_GRACE_MS + (deaths > 0 ? 5000 : 0);
+
 export interface AgrouBiomePalette {
   id: AgrouMapBiome;
   icon: string;

@@ -46,6 +46,7 @@ import {
 import {
   ANNOUNCEMENT_GRACE_MS,
   CAMPFIRE_ABSTAIN_ID,
+  dawnGraceMs,
   electMayorForVillage,
   getBotCosmetics,
   resolveNextMayorIfNeeded,
@@ -209,6 +210,8 @@ export interface OnlinePlayerMatchView {
   round: number;
   serverNow: number;
   phaseEndsAt: number;
+  /** When this phase began (server time): a client that arrives late skips the dawn's film and poster. */
+  phaseStartedAt: number;
   mayorId: string | null;
   elderSealActive: boolean;
   wolfPupFrenzy: boolean;
@@ -996,11 +999,11 @@ function finalizeDawn(
   }
 
   const timers = toCustomTimerConfig(ctx.timerConfig);
-  const dawnGraceMs = ANNOUNCEMENT_GRACE_MS + (dawnAnn.victims.length > 0 ? 5000 : 0);
+  const graceMs = dawnGraceMs(dawnAnn.victims.length);
   match.phase = 'day_discussion';
   match.phaseStartedAt = now;
   match.dayStartedAt = now;
-  match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + dawnGraceMs;
+  match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + graceMs;
   match.dayReadyByPlayer = {};
   match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
@@ -2222,6 +2225,7 @@ export function buildPlayerMatchView(
     round: match.round,
     serverNow,
     phaseEndsAt: match.phaseEndsAt,
+    phaseStartedAt: match.phaseStartedAt,
     mayorId: match.mayorId,
     elderSealActive: match.elderSealActive,
     wolfPupFrenzy: canSeeAll || viewerIsWolf ? match.wolfPupFrenzy : false,

@@ -89,7 +89,12 @@ export interface StoredGMRoomSnapshot {
   room: GMRoomHostState;
   hostSecret: string;
   playerTokens: Record<string, string>;
+  /** Phones the moderator took off their seat, until they join again. */
+  removed?: Record<string, RemovedPhone>;
 }
+
+/** Only the phone that still holds the old token may learn which seat it lost. */
+type RemovedPhone = { token: string; seat: number };
 
 const VALID_ROLE_IDS = new Set<string>(Object.keys(ROLES));
 const SEAT_AVATARS = ['🙂', '😎', '🧑', '👩', '🧔', '👧', '👦', '🧓', '👱', '🧑‍🦰'];
@@ -141,11 +146,28 @@ export class GMRoomManager {
   private rooms = new Map<string, GMRoomHostState>();
   private hostSecrets = new Map<string, string>();
   private playerTokens = new Map<string, Map<string, string>>();
+  private removed = new Map<string, Map<string, RemovedPhone>>();
 
   private deleteRoom(code: string) {
     this.rooms.delete(code);
     this.hostSecrets.delete(code);
     this.playerTokens.delete(code);
+    this.removed.delete(code);
+  }
+
+  private removePhone(code: string, userId: string, seat: number) {
+    const token = this.playerTokens.get(code)?.get(userId);
+    if (!token) return;
+    this.playerTokens.get(code)?.delete(userId);
+    let map = this.removed.get(code);
+    if (!map) this.removed.set(code, (map = new Map()));
+    map.set(userId, { token, seat });
+  }
+
+  /** The seat number this phone was taken off, or null when the moderator did not remove it. */
+  removedSeat(rawCode: string, userId: string, token?: string): number | null {
+    const entry = this.removed.get(normalizeRoomCode(rawCode))?.get(String(userId || '').trim().slice(0, 64));
+    return entry && safeTokenEqual(entry.token, token) ? entry.seat : null;
   }
 
   private pruneRooms(now = Date.now()) {
@@ -186,6 +208,7 @@ export class GMRoomManager {
   }
 
   private getOrIssuePlayerToken(code: string, userId: string): string {
+    this.removed.get(code)?.delete(userId);
     let map = this.playerTokens.get(code);
     if (!map) {
       map = new Map<string, string>();
@@ -232,6 +255,7 @@ export class GMRoomManager {
       room: this.cloneHostState(room),
       hostSecret,
       playerTokens: tokens ? Object.fromEntries(tokens.entries()) : {},
+      removed: Object.fromEntries(this.removed.get(code) ?? []),
     };
   }
 
@@ -241,6 +265,7 @@ export class GMRoomManager {
     this.rooms.set(code, this.cloneHostState(snapshot.room));
     this.hostSecrets.set(code, snapshot.hostSecret);
     this.playerTokens.set(code, new Map(Object.entries(snapshot.playerTokens || {})));
+    this.removed.set(code, new Map(Object.entries(snapshot.removed || {})));
   }
 
   exportAllSnapshots(): StoredGMRoomSnapshot[] {
@@ -277,9 +302,7 @@ export class GMRoomManager {
     const deleted: string[] = [];
     for (const [code, room] of this.rooms.entries()) {
       if (now - room.updatedAt > IDLE_ROOM_TTL_MS) {
-        this.rooms.delete(code);
-        this.hostSecrets.delete(code);
-        this.playerTokens.delete(code);
+        this.deleteRoom(code);
         deleted.push(code);
       }
     }
@@ -299,6 +322,8 @@ export class GMRoomManager {
       round?: number;
       phase?: 'setup' | 'night' | 'day';
       resetMatch?: boolean;
+      /** A reloaded host's first sync: it may not have seen who joined meanwhile. */
+      resumed?: boolean;
       result?: GMResult;
       seats?: Array<{
         id?: string;
@@ -433,7 +458,7 @@ export class GMRoomManager {
         const incomingName = String(incoming.name || '').trim();
         const isDefaultPlaceholder = /^Người Chơi #\d+$/i.test(incomingName);
         const resolvedName =
-          prev?.claimedByUserId && prev.name && isDefaultPlaceholder
+          prev?.claimedByUserId && prev.name && (payload.resumed || isDefaultPlaceholder)
             ? prev.name
             : incomingName || DEFAULT_SEAT_NAMES[idx] || `Người Chơi #${idx + 1}`;
 
@@ -455,10 +480,7 @@ export class GMRoomManager {
                 : prev?.elderLives ?? 2
               : undefined,
         };
-        if (incoming.releaseClaim) {
-          if (prev?.claimedByUserId) this.playerTokens.get(code)?.delete(prev.claimedByUserId);
-          wipeSelfInput(seat);
-        }
+        if (incoming.releaseClaim) wipeSelfInput(seat);
         return seat;
       });
     } else if (existing) {
@@ -490,6 +512,15 @@ export class GMRoomManager {
           elderLives: roleId === 'elder' ? 2 : undefined,
         };
       });
+    }
+
+    // Any phone that held a seat and holds none now was taken off by the moderator ("free seat",
+    // or the seat itself is gone): revoke its token and remember where it sat, so it can be told.
+    if (existing) {
+      const held = new Set(nextSeats.map((s) => s.claimedByUserId));
+      for (const s of existing.seats) {
+        if (s.claimedByUserId && !held.has(s.claimedByUserId)) this.removePhone(code, s.claimedByUserId, s.seatNumber);
+      }
     }
 
     const updated: GMRoomHostState = {
@@ -530,7 +561,7 @@ export class GMRoomManager {
     options?: { seatId?: string; playerToken?: string }
   ):
     | { ok: true; view: GMRoomPlayerView; room: GMRoomHostState; playerToken: string }
-    | { ok: false; error: string; code?: string } {
+    | { ok: false; error: string; code?: string; seat?: number } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) {
@@ -547,6 +578,12 @@ export class GMRoomManager {
 
     if (!cleanUserId || !cleanName) {
       return { ok: false, error: 'Vui lòng nhập tên của bạn trước khi vào phòng.' };
+    }
+
+    // A phone that was taken off while away must hear it before it takes a seat again.
+    const removedFrom = this.removedSeat(code, cleanUserId, options?.playerToken);
+    if (removedFrom !== null) {
+      return { ok: false, code: 'SEAT_REMOVED', seat: removedFrom, error: `Quản trò đã gỡ máy này khỏi ghế ${removedFrom}.` };
     }
 
     const now = Date.now();
