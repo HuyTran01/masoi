@@ -319,15 +319,17 @@ export function ChatPanel({
         </div>
       ) : (
         <div className="shrink-0">
-          <p
-            data-testid={chatTab === 'ghost' ? 'ghost-channel-hint' : 'chat-send-to'}
-            className={chatTab === 'main' ? 'sr-only' : `flex items-center gap-1.5 text-caption font-bold [@media(max-height:320px)]:sr-only ${channel.text}`}
-          >
-            {channel.icon}
+          {/* The tab names the channel. Off the village, its icon sits in the box itself, so nothing is sent blind. */}
+          <p data-testid={chatTab === 'ghost' ? 'ghost-channel-hint' : 'chat-send-to'} className="sr-only">
             {tx.to[chatTab]}
           </p>
-          {/* room above the box for its focus ring (3px, 2px out): it must not cover the "send to" line */}
-          <div className="flex gap-1.5 pt-[5px]">
+          {/* room above the box for its focus ring (3px, 2px out) */}
+          <div className="relative flex gap-1.5 pt-[5px]">
+            {chatTab !== 'main' && (
+              <span data-testid="chat-channel-mark" title={tx.to[chatTab]} aria-hidden className={`pointer-events-none absolute left-2.5 bottom-0 h-11 grid place-items-center ${channel.text}`}>
+                {channel.icon}
+              </span>
+            )}
             <input
               // A box per channel: no half-composed word or undo history crosses over.
               key={chatTab}
@@ -343,7 +345,7 @@ export function ChatPanel({
                 }
               }}
               placeholder={chatTab === 'main' ? t.chatPlaceholder : tx.write[chatTab]}
-              className={`flex-1 min-w-0 h-11 rounded-cut border-2 bg-bg text-fg text-base px-3 ${channel.edge}`}
+              className={`flex-1 min-w-0 h-11 rounded-cut border-2 bg-bg text-fg text-base pr-3 ${chatTab === 'main' ? 'pl-3' : 'pl-9'} ${channel.edge}`}
             />
             <button
               type="button"

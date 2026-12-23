@@ -13,8 +13,8 @@ export interface QuickFriendCtx {
 }
 
 /**
- * Friend a real player met in an Online room. Tiny "+" on a seat (hidden once friends); `big` is the labelled
- * strip across a result card, which also says when the two already are friends.
+ * Friend a real player met in an Online room. Tiny "+" on a seat (hidden once friends); `big` sits in a corner of a
+ * result card, and also shows when the two already are friends.
  */
 export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFriendCtx; targetId: string; big?: boolean }) {
   const { overview, currentUser, authToken, lang, onChanged, onNotice } = ctx;
@@ -35,12 +35,6 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
     ? vi ? 'Đã gửi lời mời kết bạn' : 'Friend request sent'
     : vi ? 'Kết bạn' : 'Add friend';
   const Icon = isFriend ? Users : incoming ? UserCheck : outgoing ? Send : UserPlus;
-  const short = {
-    none: vi ? 'Kết bạn' : 'Add',
-    incoming: vi ? 'Đồng ý' : 'Accept',
-    sent: vi ? 'Đã mời' : 'Sent',
-    friends: vi ? 'Bạn bè' : 'Friends',
-  }[state];
   const done = state === 'sent' || state === 'friends';
 
   const act = async (e: React.SyntheticEvent) => {
@@ -83,6 +77,17 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
     }
   };
 
+  const tone = 
+    state === 'friends'
+      ? 'bg-calm text-bg'
+      : state === 'sent'
+      ? 'bg-fg-muted text-surface' // darker than the name box right under it
+      : state === 'incoming'
+      ? 'bg-celadon text-ink motion-safe:animate-pulse'
+      : big
+      ? 'bg-hoe text-ink'
+      : 'bg-ink text-ivory';
+
   // span[role=button]: may sit inside a seat <button>, where a nested <button> is invalid HTML.
   return (
     <span
@@ -99,28 +104,18 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`relative flex items-center justify-center shrink-0 pointer-events-auto border-ink before:absolute before:content-[''] ${
-        big
-          ? // Something to press is a raised button (touch area 46px, reaching up into the picture); a state is a flat strip.
-            `w-full h-7 gap-1 text-xs font-bold leading-none whitespace-nowrap ${
-              done ? 'border-t-2' : 'mx-0.5 mb-0.5 border-2 rounded-cut before:-inset-x-0.5 before:-bottom-1 before:-top-[18px]'
-            }`
-          : 'w-5 h-5 aspect-square rounded-full border-2 before:inset-0'
-      } ${
-        state === 'friends'
-          ? 'bg-calm text-bg cursor-default'
-          : state === 'sent'
-          ? 'bg-fg-muted text-surface cursor-default' // darker than the name box right under it
-          : state === 'incoming'
-          ? 'bg-celadon text-ink cursor-pointer motion-safe:animate-pulse'
-          : big
-          ? 'bg-hoe text-ink cursor-pointer'
-          : 'bg-ink text-ivory cursor-pointer'
+      className={`relative flex shrink-0 pointer-events-auto ${done ? 'cursor-default' : 'cursor-pointer'} ${
+        // result card: a 44px touch square in the bottom-left corner, only the small disc drawn in it
+        big ? 'w-11 h-11 items-end justify-start p-0.5' : `items-center justify-center w-5 h-5 aspect-square rounded-full border-2 border-ink before:absolute before:content-[''] before:inset-0 ${tone}`
       }`}
     >
-      {/* The narrowest cards (20 seats) keep the word and drop the icon. */}
-      <Icon className={big ? 'w-3.5 h-3.5 shrink-0 @max-[4.25rem]:hidden' : 'w-3.5 h-3.5'} aria-hidden />
-      {big && short}
+      {big ? (
+        <span className={`grid w-[22px] h-[22px] place-items-center rounded-full border-2 border-ink ${tone}`}>
+          <Icon className="w-3.5 h-3.5" strokeWidth={3} aria-hidden />
+        </span>
+      ) : (
+        <Icon className="w-3.5 h-3.5" aria-hidden />
+      )}
     </span>
   );
 }

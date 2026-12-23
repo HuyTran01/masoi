@@ -1085,6 +1085,7 @@ function finalizeDusk(
       voteCounts: match.pendingDuskVoteCounts || {},
       votes: playerTargetVotes,
       isTie: Boolean(match.pendingDuskIsTie),
+      blankWins: duskTally.abstainCount > 0 && !duskTally.targetId && !duskTally.isTie,
       elderLynchedPenalty: Boolean(match.pendingDuskElderPenalty),
       humanPlayerId: '__PUBLIC__',
       lang,
@@ -1124,10 +1125,7 @@ function finalizeDusk(
     const nextRound = match.round + 1;
     let chatMsg: string;
     if (!match.pendingDuskIsTie && !lynchedVictim) {
-      chatMsg =
-        lang === 'vi'
-          ? `⚖️ [Hoàng Hôn Ngày ${match.round}] Không đủ phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`
-          : `⚖️ [Day ${match.round} Dusk] No verdict! Nobody was executed today. Preparing for Night ${nextRound}.`;
+      chatMsg = ann.chatMessageText;
     } else if (Boolean(match.pendingDuskIsTie) || !lynchedVictim) {
       chatMsg =
         lang === 'vi'

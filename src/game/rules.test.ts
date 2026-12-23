@@ -1863,6 +1863,9 @@ test('dusk with no lynch and no tie says nobody was chosen, not "tied"', () => {
   const players: Player[] = [{ id: 'a', name: 'A', avatar: '', roleId: 'villager', isAlive: true }];
   const ann = buildDuskGMAnnouncement({ round: 1, beforePlayers: players, afterPlayers: players, lynchedVictim: null, voteCounts: {}, isTie: false, humanPlayerId: 'a', lang: 'en' });
   assert.match(ann.headline, /No verdict/);
+  const blank = buildDuskGMAnnouncement({ round: 1, beforePlayers: players, afterPlayers: players, lynchedVictim: null, voteCounts: {}, isTie: false, blankWins: true, humanPlayerId: 'a', lang: 'vi' });
+  assert.equal(blank.headline, 'Không ai hơn phiếu trắng, không treo ai');
+  assert.match(blank.chatMessageText, /Không ai hơn phiếu trắng/);
 });
 
 test('Solo: with two Tanners only the hanged one counts as a winner (vi + en)', () => {
