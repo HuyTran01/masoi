@@ -7851,6 +7851,7 @@ export default function App() {
             isOpen={showAvatarLocker}
             lang={lang}
             config={avatarConfig}
+            signedIn={currentUser.id.startsWith('acc_')}
             onChange={(next) => {
               handleUpdateAvatarConfig(next);
               saveOutfitToAccount(next);

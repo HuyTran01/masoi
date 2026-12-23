@@ -102,7 +102,6 @@ const ACCOUNT_I18N: Record<
     saveProfileBtn: string;
     signOutBtn: string;
     submittingText: string;
-    syncNotice: string;
     errInvalidUsername: string;
     errInvalidPassword: string;
     errPasswordMismatch: string;
@@ -120,7 +119,7 @@ const ACCOUNT_I18N: Record<
 > = {
   vi: {
     modalTitle: 'Tài khoản',
-    loggedInBadge: (u) => `Đã đăng nhập · @${u}`,
+    loggedInBadge: (u) => `@${u}`,
     guestBadge: 'Đang chơi chế độ Khách',
     tabLogin: 'Đăng nhập',
     tabRegister: 'Đăng ký',
@@ -140,7 +139,6 @@ const ACCOUNT_I18N: Record<
     saveProfileBtn: 'Lưu Hồ Sơ',
     signOutBtn: 'Đăng Xuất',
     submittingText: 'Đang xác thực...',
-    syncNotice: 'Điểm ELO, lịch sử chiến thắng và biểu tượng 3D được lưu an toàn theo tài khoản của bạn.',
     errInvalidUsername: 'Tên tài khoản phải từ 3–32 ký tự (chữ cái, số, _, ., - hoặc @).',
     errInvalidPassword: 'Mật khẩu phải có tối thiểu 6 ký tự.',
     errPasswordMismatch: 'Mật khẩu xác nhận không khớp.',
@@ -157,7 +155,7 @@ const ACCOUNT_I18N: Record<
   },
   en: {
     modalTitle: 'Account',
-    loggedInBadge: (u) => `Signed in · @${u}`,
+    loggedInBadge: (u) => `@${u}`,
     guestBadge: 'Playing as Guest',
     tabLogin: 'Sign In',
     tabRegister: 'Register',
@@ -177,7 +175,6 @@ const ACCOUNT_I18N: Record<
     saveProfileBtn: 'Save Profile',
     signOutBtn: 'Sign Out',
     submittingText: 'Verifying...',
-    syncNotice: 'Your ELO rating, match wins, and 3D emblem stay safely linked to your account.',
     errInvalidUsername: 'Username must be 3–32 characters (letters, numbers, _, ., - or @).',
     errInvalidPassword: 'Password must be at least 6 characters.',
     errPasswordMismatch: 'Confirmation password does not match.',
@@ -715,8 +712,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
 
         {activeTab === 'login' && (
           <form id="account-form" onSubmit={handleLoginSubmit} className="space-y-3">
-            {field(st.usernameLabel, 'login-username-input', username, setUsername, { autoComplete: 'username', placeholder: st.usernamePlaceholder })}
-            {field(st.passwordLabel, 'login-password-input', password, setPassword, { type: passwordType, autoComplete: 'current-password', placeholder: st.passwordPlaceholder })}
+            {field(st.usernameLabel, 'login-username-input', username, setUsername, { autoComplete: 'username' })}
+            {field(st.passwordLabel, 'login-password-input', password, setPassword, { type: passwordType, autoComplete: 'current-password' })}
             {mustChange && (
               <>
                 <p role="status" data-testid="login-must-change" className="text-body font-bold text-accent">{st.mustChange}</p>
@@ -794,7 +791,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           </details>
         )}
 
-        <p className="text-caption text-fg-muted">{st.syncNotice}</p>
       </div>
     </Sheet>
   );

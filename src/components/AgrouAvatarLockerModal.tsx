@@ -15,6 +15,8 @@ interface AgrouAvatarLockerModalProps {
   isOpen: boolean;
   lang: Language;
   config: AgrouAvatarConfig;
+  /** A guest's title shows nowhere: the wardrobe says when it will. */
+  signedIn: boolean;
   onChange: (next: AgrouAvatarConfig) => void;
   onClose: () => void;
 }
@@ -34,7 +36,7 @@ export const AgrouAvatarLockerModal: React.FC<AgrouAvatarLockerModalProps> = (pr
   props.isOpen ? <Locker {...props} /> : null;
 
 // Mounted only while open, so the draft starts from the saved look every time.
-function Locker({ lang, config, onChange, onClose }: AgrouAvatarLockerModalProps) {
+function Locker({ lang, config, signedIn, onChange, onClose }: AgrouAvatarLockerModalProps) {
   const m = MENU_TEXT[lang];
   const [tab, setTab] = useState<'hat' | 'cloak' | 'title'>('hat');
   const [hat, setHat] = useState(config.hat);
@@ -124,6 +126,7 @@ function Locker({ lang, config, onChange, onClose }: AgrouAvatarLockerModalProps
               onSelect={setTab}
             />
           </div>
+          {tab === 'title' && !signedIn && <p data-testid="locker-title-signin" className="text-caption font-bold text-accent">{m.titleNeedsSignIn}</p>}
           <div role="tabpanel" className={`grid gap-2 p-0.5 ${tab === 'title' ? 'grid-cols-2 [@media(max-height:500px)]:grid-cols-1' : 'grid-cols-4 [@media(max-height:500px)]:grid-cols-2'}`}>
             {tab === 'hat' &&
               AGROU_HATS.map((h) => (
