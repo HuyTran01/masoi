@@ -99,6 +99,7 @@ interface GMStoredGame {
   roundNumber: number;
   currentPhase: 'night' | 'day';
   isGameStarted: boolean;
+  deckMode?: GMDeckMode;
   nightActions: NightActions;
   undoStack: GMUndoSnapshot[];
   gameResult: { isOver: boolean; winner: string | null; reason: string; mvp?: string } | null;
@@ -120,7 +121,7 @@ function loadStoredGMGame(code: string): GMStoredGame | null {
   try {
     const raw = sessionStorage.getItem(GM_GAME_KEY(code));
     const g = raw ? (JSON.parse(raw) as GMStoredGame) : null;
-    return g?.isGameStarted && Array.isArray(g.players) ? g : null;
+    return Array.isArray(g?.seats) && Array.isArray(g.players) ? g : null;
   } catch {
     return null;
   }
@@ -161,10 +162,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [roomId, setRoomId] = useState<string>(
     () => (initialRoomId || 'GM-' + Math.floor(1000 + Math.random() * 9000)).trim().toUpperCase()
   );
-  const [deckMode, setDeckMode] = useState<GMDeckMode>(initialDeckMode);
-  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(undefined);
-  // Restore an ongoing game (host reload) BEFORE the first sync so it cannot overwrite the live room.
+  // Restore the table (host reload), seating or in play, BEFORE the first sync.
   const [stored] = useState<GMStoredGame | null>(() => loadStoredGMGame(roomId));
+  const [deckMode, setDeckMode] = useState<GMDeckMode>(stored?.deckMode ?? initialDeckMode);
+  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(undefined);
+  // Until one sync succeeds, a restored host may be behind: the server's names and claims win.
+  const resumedRef = React.useRef<boolean>(stored !== null);
   const [seats, setSeats] = useState<GMPlayerSeat[]>(() =>
     stored?.seats ?? buildInitialSeats(initialPlayerCount, initialDeckMode, lang)
   );
@@ -253,6 +256,22 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     const timer = window.setTimeout(() => setConfirmReset(false), 6000);
     return () => window.clearTimeout(timer);
   }, [confirmReset]);
+
+  /** Takes over what phones did while this host was away, without touching anything else it typed. */
+  const adoptServerClaims = React.useCallback((serverSeats: GMPlayerSeat[]) => {
+    setSeats((prev) => {
+      let changed = false;
+      const next = prev.map((s) => {
+        const inc = serverSeats.find((x) => x.id === s.id);
+        if (!inc?.claimedByUserId || releaseSeatIdsRef.current.has(s.id)) return s;
+        const own = inc.roleSource === 'self_input' && !s.roleId;
+        if (inc.claimedByUserId === s.claimedByUserId && inc.name === s.name && !own) return s;
+        changed = true;
+        return { ...s, claimedByUserId: inc.claimedByUserId, name: inc.name, ...(own ? { roleId: inc.roleId, roleSource: inc.roleSource, elderLives: inc.elderLives } : {}) };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
 
   const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[]) => {
     if (!isGameStartedRef.current) {
@@ -362,12 +381,17 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             seats: syncSeats,
             resetMatch: shouldResetMatch,
             result: syncResult,
+            resumed: resumedRef.current,
           }),
         });
         const data = await res.json().catch(() => null);
         if (data?.ok) {
           if (shouldResetMatch) pendingResetMatchRef.current = false;
           releasedIds.forEach((id) => releaseSeatIdsRef.current.delete(id));
+          if (resumedRef.current) {
+            resumedRef.current = false;
+            if (!isGameStartedRef.current && data.room?.seats) adoptServerClaims(data.room.seats);
+          }
           if (!cancelled) setSyncError('');
         } else if (!cancelled) {
           if (res.status === 403 && !secret && !isGameStarted) {
@@ -424,20 +448,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [lastNightSummary, setLastNightSummary] = useState<string[]>(stored?.lastNightSummary ?? []);
   const [lastNightResult, setLastNightResult] = useState<NightResult | null>(stored?.lastNightResult ?? null);
   useEffect(() => {
-    const key = GM_GAME_KEY(roomId.trim().toUpperCase());
     try {
-      if (isGameStarted) {
-        sessionStorage.setItem(
-          key,
-          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes })
-        );
-      } else {
-        sessionStorage.removeItem(key);
-      }
+      sessionStorage.setItem(
+        GM_GAME_KEY(roomId.trim().toUpperCase()),
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes })
+      );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {

@@ -322,6 +322,8 @@ export class GMRoomManager {
       round?: number;
       phase?: 'setup' | 'night' | 'day';
       resetMatch?: boolean;
+      /** A reloaded host's first sync: it may not have seen who joined meanwhile. */
+      resumed?: boolean;
       result?: GMResult;
       seats?: Array<{
         id?: string;
@@ -456,7 +458,7 @@ export class GMRoomManager {
         const incomingName = String(incoming.name || '').trim();
         const isDefaultPlaceholder = /^Người Chơi #\d+$/i.test(incomingName);
         const resolvedName =
-          prev?.claimedByUserId && prev.name && isDefaultPlaceholder
+          prev?.claimedByUserId && prev.name && (payload.resumed || isDefaultPlaceholder)
             ? prev.name
             : incomingName || DEFAULT_SEAT_NAMES[idx] || `Người Chơi #${idx + 1}`;
 

@@ -659,3 +659,20 @@ test('GM room: a phone taken off its seat learns that seat, and nothing else, un
   assert.equal(join('u1', 'p_2').ok, true);
   assert.equal(mgr.removedSeat('GM-R1', 'u1', one), null);
 });
+
+test('GM room: a reloaded host that has not heard of a join cannot rename or unseat that phone', () => {
+  const mgr = new GMRoomManager();
+  const seats = ['a', 'b', 'c', 'd'].map((n, i) => ({ id: `p_${i + 1}`, name: n, roleId: null, roleSource: 'unassigned' as const }));
+  mgr.syncFromHost('GM-F1', 'h', { deckMode: 'physical_cards', status: 'setup', seats });
+  mgr.joinAsPlayer('GM-F1', { id: 'u1', name: 'Huy' }, { seatId: 'p_1' });
+
+  // What the host stored before the join: the old name, no claim; seat 2 was renamed by hand.
+  const stale = seats.map((s, i) => ({ ...s, name: i === 1 ? 'Mai' : s.name, claimedByUserId: null }));
+  const first = mgr.syncFromHost('GM-F1', 'h', { seats: stale, resumed: true });
+  assert.ok(first.ok);
+  assert.deepEqual(first.ok && first.room.seats.slice(0, 2).map((s) => [s.name, s.claimedByUserId]), [['Huy', 'u1'], ['Mai', null]]);
+
+  // Once caught up, the moderator may still rename a seated player.
+  mgr.syncFromHost('GM-F1', 'h', { seats: stale.map((s, i) => (i === 0 ? { ...s, name: 'Huy K', claimedByUserId: 'u1' } : s)) });
+  assert.equal(mgr.getHostState('GM-F1')!.seats[0].name, 'Huy K');
+});

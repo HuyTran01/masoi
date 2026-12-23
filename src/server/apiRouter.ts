@@ -1350,6 +1350,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             seats: Array.isArray(body.seats) ? (body.seats as never) : undefined,
             playerCount: typeof body.playerCount === 'number' ? body.playerCount : undefined,
             resetMatch: Boolean(body.resetMatch),
+            resumed: Boolean(body.resumed),
             // gmRooms validates the value against VALID_RESULTS; undefined keeps the previous result.
             result: body.result as never,
           },
