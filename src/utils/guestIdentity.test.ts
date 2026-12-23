@@ -69,19 +69,6 @@ test('closing the tab keeps the guest; two tabs at once are two guests; a reload
   reloaded.close();
 });
 
-test('an adopted id whose cookie is gone is replaced; a playing tab keeps its id', async () => {
-  const tab = await openTab();
-  cookieLost = new Set([tab.id!]);
-  tab.close();
-  const reloaded = await openTab(tab.session);
-  assert.equal(reloaded.id, tab.id, 'a reload never changes the guest');
-  reloaded.close();
-  const fresh = await openTab();
-  assert.notEqual(fresh.id, tab.id);
-  fresh.close();
-  cookieLost = new Set();
-});
-
 test('a claimed guest is not reused, and without Web Locks nothing changes', async () => {
   const tab = await openTab();
   forgetGuestIdentity();
@@ -92,25 +79,61 @@ test('a claimed guest is not reused, and without Web Locks nothing changes', asy
   assert.equal((await openTab(memory(), false)).id, null, 'the app makes its own id, as before');
 });
 
-test('only an adopted id asks the server before the first render, and waits for it at most briefly', async () => {
+/** What is on screen when the late answer arrives: nothing yet, the title, or the title with a room open. */
+let screen: 'blank' | 'title' | 'room' = 'title';
+let reloads = 0;
+set('document', {
+  getElementById: () => ({ firstChild: screen === 'blank' ? null : {} }),
+  querySelector: (q: string) => (q.includes('title-command-dock') || (q.includes('dialog') && screen === 'room') ? {} : null),
+});
+set('location', { reload: () => void reloads++ });
+const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+test('a new or reloaded tab sends nothing of its own; an adopted one renders before the answer', async () => {
   const fresh = await openTab();
   const id = fresh.id!;
   assert.equal(keepsGuestCookie(id), true);
   fresh.close();
   calls.length = 0;
   (await openTab(fresh.session)).close(); // reload
-  assert.equal(calls.length, 0, 'a new or playing tab renders without a request of its own');
+  assert.equal(calls.length, 0);
 
   serverDelay = 1500;
-  cookieLost = new Set([id]);
   const started = Date.now();
-  const slow = await openTab();
-  assert.ok(Date.now() - started < 1000, 'did not wait for the slow server');
-  assert.equal(slow.id, id);
-  assert.deepEqual(calls.map((c) => c.init?.signal), [undefined], 'the request is left to finish');
-  await new Promise((r) => setTimeout(r, 1400));
-  assert.equal(keepsGuestCookie(id), false, 'the late 403 is not forgotten: the next load starts fresh');
-  slow.close();
+  const adopted = await openTab();
+  assert.ok(Date.now() - started < 500, 'did not wait for the slow server');
+  assert.equal(adopted.id, id);
+  assert.deepEqual(calls.map((c) => c.init?.signal), [undefined], 'the request is left to finish: it carries the cookie');
+  await settle(1600);
+  assert.equal(reloads, 0);
+  adopted.close();
   serverDelay = 0;
-  cookieLost = new Set();
 });
+
+for (const [name, where, expected] of [
+  ['on the title screen: start over at once', 'title', 1],
+  ['before anything is drawn: start over at once', 'blank', 1],
+  ['in a room: no reload, the next load is a new guest', 'room', 0],
+] as const) {
+  test(`a lost cookie ${name}`, async () => {
+    const first = await openTab();
+    first.close();
+    screen = where;
+    reloads = 0;
+    cookieLost = new Set([first.id!]);
+    const adopted = await openTab();
+    assert.equal(adopted.id, first.id, 'rendered with the remembered id');
+    await settle();
+    assert.equal(reloads, expected);
+    assert.equal(keepsGuestCookie(first.id!), false);
+    adopted.close();
+
+    calls.length = 0;
+    const next = await openTab(adopted.session); // the reload
+    assert.notEqual(next.id, first.id);
+    assert.equal(keepsGuestCookie(next.id!), true);
+    assert.equal(calls.length, 0, 'a new id asks nothing, so it cannot loop');
+    next.close();
+    cookieLost = new Set();
+  });
+}

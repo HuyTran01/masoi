@@ -46,8 +46,10 @@ async function keepGuestCookie(id: string): Promise<boolean> {
 /** The app's own requests for this guest add `keep=1` too, so whichever claims the id first sets the long cookie. */
 export const keepsGuestCookie = (id: string) => readLast()?.id === id;
 
-/** The longest the first paint waits to learn that an adopted id is still ours. */
-const ADOPT_WAIT_MS = 400;
+/** A reload costs nothing before the first paint, or on the title screen with no room (or other dialog) open. */
+const nothingToLose = () =>
+  !document.getElementById('root')?.firstChild ||
+  Boolean(document.querySelector('[data-testid="title-command-dock"]') && !document.querySelector('[role="dialog"]'));
 
 /**
  * Run once before the app renders: puts this tab's guest id in sessionStorage.
@@ -78,17 +80,15 @@ export async function claimGuestIdentity(): Promise<void> {
     if (name) sessionStorage.setItem(NAME_KEY, name);
     if (remember) localStorage.setItem(LAST_KEY, JSON.stringify({ id, name: name ?? undefined }));
 
-    // Only an adopted id needs an answer before the first render. A new or already playing one gets its cookie
-    // from the app's own first request, so nothing waits for the network.
+    // A new or already playing id gets its cookie from the app's own first request. An adopted one is checked
+    // here, in the background: the returning player never waits for the network.
     if (!adopted) return;
-    const answer = keepGuestCookie(id);
-    const timeout = new Promise<boolean>((resolve) => setTimeout(resolve, ADOPT_WAIT_MS, true));
-    if (!(await Promise.race([answer, timeout]))) {
+    void keepGuestCookie(id).then((ok) => {
+      if (ok) return;
+      // The cookie that proved this id is gone. Forgotten now, the next load is a new guest, so this cannot loop.
       forgetGuestIdentity();
-      return claimGuestIdentity(); // nothing remembered now: a new id
-    }
-    // Too late to swap the id under the running app: the next load starts fresh.
-    void answer.then((ok) => ok || forgetGuestIdentity());
+      if (nothingToLose()) location.reload(); // in a room or a match: next time
+    });
   } catch {
     // storage blocked: the app makes a throwaway id as before
   }
