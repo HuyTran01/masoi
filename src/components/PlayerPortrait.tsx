@@ -21,6 +21,8 @@ export interface PlayerPortraitProps {
   bare?: boolean;
   /** Replaces the painted face (same coordinates as the head), e.g. to show what a scene feels like. */
   face?: React.ReactNode;
+  /** Re-tints every colour, for a picture with its own palette. */
+  tone?: (hex: string) => string;
 }
 
 /** Dead portraits are printed in one jade ink. */
@@ -34,13 +36,16 @@ const silhouette = (p: Profile, dy: number) =>
     .join('L')}Z`;
 
 export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
-  seat, avatar, alive = true, size = 48, className, title, bare, face: mood,
+  seat, avatar, alive = true, size = 48, className, title, bare, face: mood, tone,
 }) => {
   const look = puppetLook(seat);
   const { hat, cloakColor } = puppetCosmetics(seat, avatar);
   const build = BUILDS[look.build];
   const headPath = silhouette(HEADS[look.head], 0);
-  const c = (hex: string) => (alive ? hex : ghostInk(hex));
+  const c = (hex: string) => {
+    const tinted = tone ? tone(hex) : hex;
+    return alive ? tinted : ghostInk(tinted);
+  };
   const ink = c(INK);
   const cloak = c(lacquer(cloakColor));
   const skin = c(mixHex(SKINS[look.skin], WHITE, 0.18)); // lifted so ink features survive on dark wood

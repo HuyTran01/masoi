@@ -86,7 +86,8 @@ export function composeSheet(input: SheetInput): { svg: string; height: number }
 
   pages.forEach((page, i) => {
     parts.push(`<g transform="translate(${PAD} ${y})">${pictures[i] ?? ''}</g>`);
-    y += PIC_H + 14;
+    // The picture's own height: the first one in its markup is the root's.
+    y += (Number(pictures[i]?.match(/ height="([\d.]+)"/)?.[1]) || PIC_H) + 14;
     for (const line of page.lines) block(line, 30, 700, '#1b1512', 44);
     if (page.verse) {
       y += 8;

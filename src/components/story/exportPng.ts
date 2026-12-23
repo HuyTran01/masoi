@@ -51,7 +51,8 @@ export async function renderStoryPng(root: HTMLElement, data: { pages: StoryPage
     const copy = node.cloneNode(true) as SVGSVGElement;
     copy.removeAttribute('class');
     copy.setAttribute('width', '1000');
-    copy.setAttribute('height', '750');
+    // A print with a strip of small pictures underneath is taller than 4:3.
+    copy.setAttribute('height', String((1000 * copy.viewBox.baseVal.height) / copy.viewBox.baseVal.width));
     return serializer.serializeToString(copy);
   });
 

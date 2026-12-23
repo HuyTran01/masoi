@@ -25,12 +25,15 @@ const CSS = `
   .story-track{overflow-x:auto;overflow-y:hidden;cursor:grab;user-select:none;animation-name:story-unroll-x;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 3rem),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 3rem),transparent)}
   .story-paper{flex-direction:row;width:max-content;height:100%;padding:.75rem 3.5rem .75rem 1.25rem}
   .story-panel{flex:none;width:clamp(17rem,calc((100dvh - 15rem) * 4 / 3),72vw);max-width:none;margin:0;min-height:0}
+  .story-panel[data-tall]{width:clamp(17rem,calc(100dvh - 14rem),72vw)}
   .story-caption{flex:1;min-height:0;overflow-y:auto}
 }
 /* A phone on its side: the print takes the height, its words stand beside it. */
 @media (orientation:landscape) and (max-height:500px){
   .story-panel{flex-direction:row;gap:.75rem;width:auto}
   .story-art{width:calc((100dvh - 6rem) * 4 / 3);flex:none}
+  .story-panel[data-tall]{width:auto}
+  .story-panel[data-tall] .story-art{width:calc(100dvh - 6rem)}
   .story-caption{width:17rem;flex:none;padding-top:0}
   .story-verse{font-size:.875rem}
   .story-panel[data-testid="story-awards"]{flex-direction:column;width:16rem;overflow-y:auto}
@@ -49,7 +52,7 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
 
   const scroll = useMemo(() => buildScroll(story, players, winner, lang), [story, players, winner, lang]);
   const dealt = useMemo(() => dealtRoles(story, players), [story, players]);
-  const people = useMemo(() => players.map((p, i) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor, alive: p.isAlive, roleName: ROLES[dealt[i]].name[lang] })), [players, lang, dealt]);
+  const people = useMemo(() => players.map((p, i) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor, alive: p.isAlive, roleName: ROLES[dealt[i]].name[lang], beard: dealt[i] === 'elder' })), [players, lang, dealt]);
 
   const save = async () => {
     if (status === 'drawing') return;
@@ -137,9 +140,9 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
           >
             <ol className="story-paper">
               {scroll.pages.map((page) => (
-                <li key={page.key} className="story-panel" data-testid="story-panel">
+                <li key={page.key} className="story-panel" data-testid="story-panel" data-tall={page.extras ? '' : undefined}>
                   <div className="story-art">
-                    <StoryArt art={page.art} inset={page.inset} seats={page.seats} people={people} title={page.title} label={`${page.title}. ${page.alt ?? page.lines.join(' ')}`} />
+                    <StoryArt art={page.art} extras={page.extras} seats={page.seats} people={people} title={page.title} label={`${page.title}. ${page.alt ?? page.lines.join(' ')}`} />
                   </div>
                   <div className="story-caption pt-2 space-y-1">
                     {page.lines.map((line, i) => (

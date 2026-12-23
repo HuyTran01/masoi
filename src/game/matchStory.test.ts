@@ -158,6 +158,22 @@ test('20 seats, 10 nights: at most twelve pictures, no sentence lost, small on t
   assert.ok(bytes < 16_000, `story too big: ${bytes}`);
 });
 
+test('one night, several deeds: each gets a picture, and a hanging knows its wolf, its mayor and its block', () => {
+  const g = play(village('werewolf', 'witch', 'seer', 'villager', 'villager', 'werewolf', 'villager'));
+  g.night({ wolfTargetId: 'p3', witchPoisonTargetId: 'p3', seerTargetId: 'p0' });
+  g.day([[1, 0], [2, 0], [4, 0]]);
+  g.night({ wolfTargetId: null });
+  g.day([[1, 5], [2, 5], [4, 5]]);
+  const pages = buildScroll(g.story, g.players, 'villagers', 'vi').pages;
+  const night = pages.find((p) => p.key === 'night-1')!;
+  assert.equal(night.art.scene, 'kill');
+  assert.deepEqual(night.extras!.map((x) => x.scene), ['poison', 'seer']);
+  assert.equal(night.extras![1].wolf, true);
+  const [first, second] = pages.filter((p) => p.art.scene === 'lynch').map((p) => p.art);
+  assert.deepEqual([first.wolf, first.variant, first.climax, first.voters], [true, 0, undefined, [1, 2, 4]]);
+  assert.deepEqual([second.variant, second.climax], [1, true]);
+});
+
 test('a re-run resolution replaces its page instead of doubling it', () => {
   const g = play(village('werewolf', 'villager', 'villager', 'villager'));
   g.night({ wolfTargetId: 'p1' });

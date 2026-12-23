@@ -30,6 +30,8 @@ export interface StoryChapter {
   roles: RoleId[];
   /** Day only: [voter, target], target -1 = blank vote. */
   votes?: Array<[Seat, Seat]>;
+  /** Day only: whose vote counted twice. */
+  mayor?: Seat;
 }
 
 export interface MatchStory {
@@ -131,6 +133,7 @@ export function recordDay(
     counts: Record<string, number>;
     isTie?: boolean;
     elderPenalty?: boolean;
+    mayorId?: string | null;
   }
 ): MatchStory {
   const { round, before, after, lynchedId } = d;
@@ -150,7 +153,8 @@ export function recordDay(
   const votes = d.votes
     .map((v): [Seat, Seat] => [seat(v.voterId), seat(v.targetId)])
     .filter(([voter]) => voter >= 0);
-  return put(story, { k: 'day', r: round, ev, roles: before.map((p) => p.roleId), votes });
+  const mayor = seat(d.mayorId);
+  return put(story, { k: 'day', r: round, ev, roles: before.map((p) => p.roleId), votes, ...(mayor >= 0 ? { mayor } : {}) });
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +163,7 @@ export function recordDay(
 
 export type SceneKind =
   | 'opening' | 'cast' | 'memorial' | 'quiet' | 'spared'
-  | 'kill' | 'guard' | 'heal' | 'turn' | 'elder' | 'poison' | 'shot' | 'grief' | 'cupid' | 'seer' | 'heir' | 'lynch'
+  | 'kill' | 'guard' | 'heal' | 'turn' | 'elder' | 'poison' | 'shot' | 'grief' | 'cupid' | 'copy' | 'seer' | 'heir' | 'lynch'
   | 'end_villagers' | 'end_werewolves' | 'end_lovers' | 'end_tanner' | 'end_draw';
 
 /** What one picture shows: the scene, the player it happens to and the one who does it. */
@@ -173,6 +177,17 @@ export interface StoryScene {
   roles: RoleId[];
   /** Lynch only: who voted for the hanged one. */
   voters?: Seat[];
+  /** Lynch only: the voter whose slip counts twice. */
+  mayor?: Seat;
+  /** Lynch: a wolf was hanged. Seer: a wolf was seen. */
+  wolf?: boolean;
+  /** Happens at night. */
+  night?: boolean;
+  /** Lynch only: which of the three compositions, and the one that ends the wolves. */
+  variant?: number;
+  climax?: boolean;
+  /** "Ngày 2" on a small picture that belongs to another night or day than the print's title. */
+  when?: string;
 }
 
 export interface StoryPage {
@@ -183,7 +198,8 @@ export interface StoryPage {
   /** What the picture itself shows in print, for screen readers. */
   alt?: string;
   art: StoryScene;
-  inset?: StoryScene;
+  /** Up to two more events of the same print, each with its own small picture. */
+  extras?: StoryScene[];
   /** Cast / memorial / ending: the seats in the picture. */
   seats?: Seat[];
 }
@@ -269,7 +285,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
 };
 
 const RANK: Record<string, number> = {
-  shot: 12, turn: 11, guard_bite: 10, dead: 9, heal: 8, poison: 7, elder: 6, lynch: 6, grief: 5.5, cupid: 5, heir: 4, seer: 2, watch: 1, spared: 1,
+  shot: 12, turn: 11, guard_bite: 10, dead: 9, heal: 8, poison: 7, elder: 6, lynch: 6, grief: 5.5, cupid: 5, heir: 4, seer: 2, copy: 1.5, watch: 1, spared: 1,
 };
 
 /** The pictures an event can become, most dramatic first. */
@@ -286,6 +302,7 @@ function sceneOf(e: StoryEvent, roles: RoleId[]): { rank: number; art: StoryScen
     case 'lynch': return s('lynch', RANK.lynch, e.to);
     case 'grief': return s('grief', RANK.grief, e.to, e.with);
     case 'cupid': return s('cupid', RANK.cupid, e.a, e.b);
+    case 'copy': return s('copy', RANK.copy, e.to, e.by);
     case 'heir': return s('heir', RANK.heir, e.from, e.by);
     case 'seer': return s('seer', RANK.seer, e.to, e.by);
     case 'guard': return s('guard', RANK.watch, e.to, e.by);
@@ -365,19 +382,29 @@ interface Draft {
 function chapterDraft(ch: StoryChapter, names: string[], lang: Language): Draft {
   const night = ch.k === 'night';
   const scenes = ch.ev
-    .map((e) => sceneOf(e, ch.roles))
-    .filter((x): x is { rank: number; art: StoryScene } => Boolean(x))
+    .flatMap((e) => {
+      const made = sceneOf(e, ch.roles);
+      if (!made) return [];
+      made.art.night = night;
+      if (e.t === 'seer') made.art.wolf = e.wolf;
+      if (e.t === 'lynch') {
+        made.art.wolf = ROLES[ch.roles[e.to]]?.faction === 'werewolf';
+        made.art.voters = (ch.votes ?? []).filter(([, t]) => t === e.to).map(([v]) => v);
+        if (ch.mayor !== undefined && made.art.voters.includes(ch.mayor)) made.art.mayor = ch.mayor;
+      }
+      if (e.t === 'spared') {
+        // A tie weighs the two most voted, whoever they are.
+        const count = new Map<Seat, number>();
+        for (const [, t] of ch.votes ?? []) if (t >= 0) count.set(t, (count.get(t) ?? 0) + 1);
+        [made.art.to, made.art.by] = [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+      }
+      return [made];
+    })
     .sort((a, b) => b.rank - a.rank);
-  const main = scenes[0] ?? { rank: 0, art: { scene: 'quiet' as const, roles: ch.roles } };
-  // The second picture shows a different person's fate, never the same moment twice.
-  const second = scenes.slice(1).find((s) => s.art.to !== main.art.to);
-  if (main.art.scene === 'spared') {
-    // A tie weighs the two most voted, whoever they are.
-    const count = new Map<Seat, number>();
-    for (const [, t] of ch.votes ?? []) if (t >= 0) count.set(t, (count.get(t) ?? 0) + 1);
-    [main.art.to, main.art.by] = [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
-  }
-  if (main.art.scene === 'lynch') main.art.voters = (ch.votes ?? []).filter(([, t]) => t === main.art.to).map(([v]) => v);
+  // Choosing a model is never the big moment: it only ever takes a small picture.
+  const lead = scenes.find((s) => s.art.scene !== 'copy');
+  const main = lead ?? { rank: 0, art: { scene: 'quiet' as const, roles: ch.roles, night } };
+  const extras = scenes.filter((s) => s !== lead).slice(0, 2).map((s) => s.art);
   const lines = ch.ev.map((e) => sentence(e, ch, names, lang));
   if (night && !ch.ev.some((e) => e.t === 'bite' || e.t === 'poison' || e.t === 'shot')) {
     lines.unshift(lang === 'en' ? 'A quiet night.' : 'Một đêm không ai ra đi.');
@@ -388,7 +415,7 @@ function chapterDraft(ch: StoryChapter, names: string[], lang: Language): Draft 
       title: night ? (lang === 'en' ? `Night ${ch.r}` : `Đêm ${ch.r}`) : lang === 'en' ? `Day ${ch.r}` : `Ngày ${ch.r}`,
       lines,
       art: main.art,
-      inset: second?.art,
+      extras: extras.length ? extras : undefined,
     },
     rank: main.rank,
     chapters: [ch],
@@ -411,16 +438,18 @@ function fold(drafts: Draft[], max: number): Draft[] {
     const [a, b] = i < j ? [list[i], list[j]] : [list[j], list[i]];
     const [top, low] = b.rank > a.rank ? [b, a] : [a, b];
     const head = (d: Draft) => (d.chapters.length === 1 ? d.page.lines.map((l, n) => (n ? l : `${d.page.title}: ${l}`)) : d.page.lines);
+    // The quieter one's moments become small pictures, each saying when it happened.
+    const moved = [low.page.art, ...(low.page.extras ?? [])].filter((x) => x.scene !== 'quiet').map((x) => ({ ...x, when: x.when ?? low.page.title }));
+    const extras = [...moved.slice(0, 1), ...(top.page.extras ?? []), ...moved.slice(1)].slice(0, 2);
     list.splice(Math.min(i, j), 2, {
       rank: top.rank,
       chapters: [...a.chapters, ...b.chapters],
       page: {
         ...top.page,
         key: `${a.page.key}+${b.page.key}`,
-        // The title names the moment in the picture; the caption heads every night and day it tells.
-        title: top.page.title,
+        title: `${a.page.title.split(' – ')[0]} – ${b.page.title.split(' – ').pop()}`,
         lines: [...head(a), ...head(b)],
-        inset: top.page.inset ?? (low.page.art.scene === 'quiet' ? undefined : low.page.art),
+        extras: extras.length ? extras : undefined,
       },
     });
   }
@@ -542,6 +571,11 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
 
   // Opening + cast + ending leave nine pages for the nights and days.
   const body = fold(chapters.map((ch) => chapterDraft(ch, names, lang)), MAX_PAGES - 3).map((d) => d.page);
+  // No two hangings in a row are printed from the same block; the one that ends the wolves is the climax.
+  const hangings = body.filter((p) => p.art.scene === 'lynch');
+  hangings.forEach((p, i) => (p.art.variant = i % 3));
+  const last = hangings.at(-1);
+  if (side === 'villagers' && last?.art.wolf && body.at(-1) === last) last.art.climax = true;
   const pages = [opening, cast, ...body];
   if (pages.length + 1 < MIN_PAGES) {
     pages.push({

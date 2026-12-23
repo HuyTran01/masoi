@@ -1349,6 +1349,7 @@ function resolveDayVotingToDusk(
       counts: tally.counts,
       isTie: tally.isTie,
       elderPenalty: match.pendingDuskElderPenalty,
+      mayorId: match.mayorId,
     });
   }
 

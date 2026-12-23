@@ -4692,7 +4692,7 @@ export default function App() {
       const playerTargetVotes = activeVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
 
       if (tally.isTie || !tally.targetId) {
-        if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: beforeVotePlayers, votes: activeVotes, lynchedId: null, counts: tally.counts, isTie: tally.isTie });
+        if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: beforeVotePlayers, votes: activeVotes, lynchedId: null, counts: tally.counts, isTie: tally.isTie, mayorId });
         if (aiBrainRef.current) {
           recordRoundPublicOutcome(aiBrainRef.current, {
             round,
@@ -4759,7 +4759,7 @@ export default function App() {
         wolfPupTriggeredNextNight,
         elderLynchedPenalty,
       } = applyDayLynch(beforeVotePlayers, victim.id, { elderSealActive, lang });
-      if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: updatedPlayers, votes: activeVotes, lynchedId: victim.id, counts: tally.counts, elderPenalty: elderLynchedPenalty });
+      if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: updatedPlayers, votes: activeVotes, lynchedId: victim.id, counts: tally.counts, elderPenalty: elderLynchedPenalty, mayorId });
 
       if (elderLynchedPenalty) {
         setElderSealActive(true);
