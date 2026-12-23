@@ -691,6 +691,14 @@ export function createApiRouter(options: ApiRouterOptions) {
       : jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
   }
 
+  /**
+   * The issue time of a token built from a read that began at `asOf`. A change being written while we read is stamped
+   * before its write ends, so the token is dated a little before the read; never before the change the read did see,
+   * or the token would be born dead.
+   */
+  const tokenDate = (asOf: number, account: Pick<DatabaseAccountRecord, 'passwordChangedAt'>) =>
+    Math.max(asOf - 10_000, account.passwordChangedAt ?? 0);
+
   /** Writes a new password unless it changed since `found` was read; every older session dies with the old one. */
   function replacePassword(found: DatabaseAccountRecord, passwordHash: string, now: number) {
     return withAccountsLock(async () => {
@@ -830,7 +838,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
       // The session slides: whoever opens the game once a week is never thrown out. The old token keeps its own expiry.
       const renewed = Date.now() - session.iat > SESSION_RENEW_AFTER_MS
-        ? signSessionToken({ userId: found.id, username: found.username }, secret, undefined, asOf)
+        ? signSessionToken({ userId: found.id, username: found.username }, secret, undefined, tokenDate(asOf, found))
         : undefined;
       return jsonResponse({ ok: true, account: toPublicAccount(found), ...(renewed ? { token: renewed } : {}) });
     }
@@ -949,7 +957,6 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
       const asOf = Date.now();
-      let setByCode = 0; // when signing in with a one-time code set the password
       const loginResult = await (async () => {
         // Verify (slow scrypt) outside the accounts lock; lock only for the small write.
         const found = await findAccountByUsername(store, rawUsername);
@@ -959,9 +966,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (now > (found.passwordResetExpiresAt ?? 0)) return 'CODE_EXPIRED' as const;
           if (!newPassword) return 'PASSWORD_CHANGE_REQUIRED' as const;
           if (!validPassword(newPassword) || newPassword === password) return 'INVALID_PASSWORD' as const;
-          const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
-          setByCode = account?.passwordChangedAt ?? 0;
-          return account;
+          return replacePassword(found, await hashPasswordAsync(newPassword), now);
         }
         const newHash = needsPasswordRehash(found.passwordHash)
           ? await hashPasswordAsync(password)
@@ -1005,7 +1010,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         { userId: loginResult.id, username: loginResult.username },
         secret,
         undefined,
-        setByCode || asOf
+        tokenDate(asOf, loginResult)
       );
       return jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) });
     }

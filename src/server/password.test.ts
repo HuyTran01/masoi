@@ -302,3 +302,33 @@ test('Netlify: a reset from /admin is not lost under another account write', asy
   assert.equal((await call(one, '/api/accounts/login', { username: 'ghi_de', password: OLD })).status, 401);
   assert.equal((await call(one, '/api/accounts/login', { username: 'ghi_de', password: reset.data.code })).data.code, 'PASSWORD_CHANGE_REQUIRED');
 });
+
+test('Netlify: a token renewed while the new password is being written dies with it', async () => {
+  const w = await world();
+  const a = await w.make('ghi_cham');
+  const secret = await resolveClusterSessionSecret(w.store);
+  const clock = mock.method(Date, 'now', () => new Date().getTime() - 2 * 24 * 60 * 60 * 1000);
+  const old = signSessionToken({ userId: a.id, username: a.username }, secret);
+  clock.mock.restore();
+  const write = w.store.setJSON.bind(w.store);
+  let release!: () => void;
+  let hold: Promise<void> | null = new Promise<void>((r) => (release = r));
+  w.store.setJSON = (async (key: string, value: unknown) => {
+    const wait = key === 'accounts/list' ? hold : null;
+    if (wait) {
+      hold = null;
+      await wait;
+    }
+    return write(key, value);
+  }) as typeof w.store.setJSON;
+  const changing = w.call('/api/accounts/password', { currentPassword: OLD, newPassword: NEW }, bearer(a.token));
+  while (hold) await settle(); // the change is stamped and its write has begun
+  await settle();
+  const me = await w.call('/api/accounts/me', undefined, bearer(old));
+  release();
+  const done = await changing;
+  assert.ok(me.data.token, 'it was renewed from the record not yet written');
+  assert.equal((await w.call('/api/accounts/me', undefined, bearer(me.data.token))).status, 401);
+  assert.equal((await w.call('/api/accounts/me', undefined, bearer(done.data.token))).status, 200);
+  w.core.closeAll();
+});

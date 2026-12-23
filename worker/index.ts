@@ -5,6 +5,7 @@ import {
   tokenOutlived,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
+import { noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog } from '../src/server/aiService.ts';
 import {
@@ -64,9 +65,6 @@ export interface Env {
 }
 
 const MAX_API_BODY_BYTES = 100_000;
-const ACCOUNT_ROOM_TTL_MS = 7 * 24 * 60 * 60 * 1000; // as long as a session token lives
-const ACCOUNT_ROOM_REFRESH_MS = 24 * 60 * 60 * 1000; // one write a day per seat, not one per join
-const ACCOUNT_ROOM_MAX = 100;
 const ROOM_CODE_META_KEY = 'meta:room_code';
 /** A bad % escape from a client must end in a 400 (empty code), not an uncaught URIError. */
 const safeDecode = (s: string): string => {
@@ -495,32 +493,46 @@ export class GameHub extends RealtimeDurableObject {
     // Noted before the account is read: a change right after the read still finds the room.
     if (roomCode) {
       const key = `acc_rooms:${userId}`;
-      const now = Date.now();
-      const rooms = (await this.ctx.storage.get<Record<string, number>>(key)) ?? {};
-      if ((rooms[roomCode] ?? 0) < now + ACCOUNT_ROOM_TTL_MS - ACCOUNT_ROOM_REFRESH_MS) {
-        const kept = Object.entries(rooms).filter(([, until]) => until > now).slice(-ACCOUNT_ROOM_MAX);
-        await this.ctx.storage.put(key, { ...Object.fromEntries(kept), [roomCode]: now + ACCOUNT_ROOM_TTL_MS });
-      }
+      const { rows, evict } = noteAccountRoom((await this.ctx.storage.get<AccountRooms>(key)) ?? {}, roomCode, Date.now());
+      if (rows) await this.ctx.storage.put(key, rows);
+      // Not awaited: the room asking holds its lock, and the one being told may be asking the hub too.
+      for (const code of evict) this.ctx.waitUntil(this.dropAccountRoom(userId, code, rows![code]));
     }
     const account = await findAccountById(this.doStore, userId);
     return Boolean(account) && !tokenOutlived(account!, issuedAt);
   }
 
-  /** Tells every room this account sat in lately. One that does not answer gets a second try, then a log line. */
-  private async revokeInRooms(userId: string, changedAt: number): Promise<void> {
+  /** One room that does not answer gets a second try, then a log line. */
+  private async revokeInRoom(userId: string, code: string, changedAt: number): Promise<boolean> {
     const room = this.env.ROOM;
-    if (!room || this.env.ROOM_DO === '0') return;
-    const rooms = (await this.ctx.storage.get<Record<string, number>>(`acc_rooms:${userId}`)) ?? {};
+    if (!room || this.env.ROOM_DO === '0') return true;
+    const tell = () => room.get(room.idFromName(code), { locationHint: 'apac' }).revokeAccount(userId, changedAt);
+    return tell()
+      .catch(tell)
+      .then(
+        () => true,
+        (err) => (console.error('revoke failed for room', code, err), false)
+      );
+  }
+
+  /** Tells every room this account sat in lately. */
+  private async revokeInRooms(userId: string, changedAt: number): Promise<void> {
+    const rooms = (await this.ctx.storage.get<AccountRooms>(`acc_rooms:${userId}`)) ?? {};
     await Promise.all(
       Object.entries(rooms)
         .filter(([, until]) => until > Date.now())
-        .map(async ([code]) => {
-          const tell = () => room.get(room.idFromName(code), { locationHint: 'apac' }).revokeAccount(userId, changedAt);
-          await tell()
-            .catch(tell)
-            .catch((err) => console.error('revoke failed for room', code, err));
-        })
+        .map(([code]) => this.revokeInRoom(userId, code, changedAt))
     );
+  }
+
+  /** A room pushed off the list puts the account out first; only then is its row forgotten. */
+  private async dropAccountRoom(userId: string, code: string, until: number): Promise<void> {
+    if (!(await this.revokeInRoom(userId, code, 0))) return;
+    const key = `acc_rooms:${userId}`;
+    const rooms = (await this.ctx.storage.get<AccountRooms>(key)) ?? {};
+    if (rooms[code] !== until) return; // joined again meanwhile
+    delete rooms[code];
+    await this.ctx.storage.put(key, rooms);
   }
 
   /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
