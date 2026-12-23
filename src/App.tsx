@@ -10,6 +10,8 @@ import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
+import { HUD } from './utils/i18nHud';
+import { Subtitle } from './components/hud/Subtitle';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -828,6 +830,8 @@ export default function App() {
   const [seerInspectResult, setSeerInspectResult] = useState<string | null>(null);
   const [showMyRoleModal, setShowMyRoleModal] = useState<boolean>(false);
   const [showRoleList, setShowRoleList] = useState<boolean>(false);
+  /** The night turn (match, round, step) the player has hidden from whoever sits beside them. */
+  const [shutEyesKey, setShutEyesKey] = useState<string | null>(null);
   // Solo/AI deck captured at match start (Online uses the server's roleDeck instead).
   const [soloRoleDeck, setSoloRoleDeck] = useState<RoleId[]>([]);
   // The role-card modal must not cover the game_over result screen (Solo and Online).
@@ -6646,11 +6650,24 @@ export default function App() {
   // Dawn/dusk announcement, death film, role card and result screen own the screen: everything behind them is hidden.
   const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic || showMyRoleModal));
 
+  // "Eyes shut": on my own turn, draw exactly what a sleeper sees. Display only, the turn and its clock run on.
+  const nightTurnKey = `${matchInstanceId}:${round}:${currentNightStep?.key}`;
+  const eyesShut = isPlayerAwakeAtNight && shutEyesKey === nightTurnKey;
+  const awakeOnScreen = isPlayerAwakeAtNight && !eyesShut;
+  const shutEyes = () => {
+    // a sleeper has no open mic, open drawer or list
+    if (isMicOn) handleToggleMicSafe();
+    setActiveDrawer('none');
+    setIsNotebookOpen(false);
+    setShowRoleList(false);
+    setShutEyesKey(nightTurnKey);
+  };
+
   const isNightBlindfolded =
-    shellState === 'playing' &&
+    (shellState === 'playing' || eyesShut) &&
     phase === 'night' &&
     me.isAlive &&
-    !isPlayerAwakeAtNight &&
+    !awakeOnScreen &&
     !nightDeathCinematic &&
     !verdict;
   usePhaseFocus(`${phase}:${nightStepIndex}:${hudHidden}:${isNightBlindfolded}`);
@@ -6757,7 +6774,7 @@ export default function App() {
         .filter((p) => isPlayerAwakeForNightStep(p, currentNightStep.key, round))
         .map((p) => p.id);
     }
-    if (isPlayerAwakeAtNight) {
+    if (awakeOnScreen) {
       if (currentNightStep.key === 'werewolf') {
         return players
           .filter((p) => isPlayerAwakeForNightStep(p, 'werewolf', round))
@@ -6938,20 +6955,20 @@ export default function App() {
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
         gameWinner={shellState === 'gameover' ? gameResult?.winner : null}
         isUiOverlayOpen={isUiOverlayOpen}
-        isPlayerAwakeAtNight={isPlayerAwakeAtNight}
+        isPlayerAwakeAtNight={awakeOnScreen}
         freeLook360={freeLook360}
         moveVector={moveVector}
         thrownProps={thrownProps}
-        selectedTargetId={selectedTargetId}
+        selectedTargetId={eyesShut ? null : selectedTargetId}
         secondaryTargetId={
-          phase === 'day_voting'
+          phase === 'day_voting' || eyesShut
             ? null
             : phase === 'night' && me.roleId === 'cupid' && round === 1
             ? cupidLovers?.[1] || null
             : visibleSecondWolfTargetId
         }
         cupidLovers={
-          shellState !== 'title' &&
+          shellState !== 'title' && !eyesShut &&
           (me.roleId === 'cupid' ||
           Boolean(me.loverId) ||
           !me.isAlive ||
@@ -6974,7 +6991,7 @@ export default function App() {
         emoteEvents={emoteEvents}
         deathCinematic={nightDeathCinematic}
         verdictIds={verdictIds}
-        activeNightScene={activeNightScene}
+        activeNightScene={eyesShut ? null : activeNightScene}
         wakingActorIds={wakingActorIds}
         returnToSeatTrigger={returnToSeatTrigger}
         remotePlayerPosesRef={remotePlayerPosesRef}
@@ -7032,6 +7049,13 @@ export default function App() {
           covered={showMyRoleModal}
         />
       )}
+
+      {/* Invisible, over everything: any tap opens the eyes again and nothing underneath can be pressed. */}
+      {eyesShut && (
+        <button type="button" data-testid="open-eyes-btn" aria-label={HUD[lang].openEyes} autoFocus onClick={() => setShutEyesKey(null)} className="fixed inset-0 z-[60] cursor-pointer !outline-none" />
+      )}
+
+      {shellState !== 'title' && <Subtitle />}
 
       {/* 2. TITLE SCREEN OVERLAY (Agrou Wood & Campfire Styling + Biome & Avatar Locker) */}
       {shellState === 'title' && (
@@ -7174,7 +7198,7 @@ export default function App() {
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
           <ActionColumn>
             {/* Compact Non-Blocking Floating Pill During Active 3D Skill Cutscene */}
-            {activeNightScene && !nightDeathCinematic && !gmAnnouncement && (!isNightBlindfolded || activeNightScene.actorIds.includes(me.id)) && (
+            {activeNightScene && !nightDeathCinematic && !gmAnnouncement && (!isNightBlindfolded || (!eyesShut && activeNightScene.actorIds.includes(me.id))) && (
               <SkillCutscenePill
                 lang={lang}
                 t={t}
@@ -7257,6 +7281,7 @@ export default function App() {
                 ghostNightState={effectiveGhostNightState}
                 wolfPupFrenzy={wolfPupFrenzy}
                 wakingActors={wakingActors}
+                onShutEyes={isPlayerAwakeAtNight ? shutEyes : undefined}
                 onSkipStepFast={() => {
                   clearSkillCutscenes();
                   handleAdvanceNightStep();
@@ -7522,6 +7547,11 @@ export default function App() {
           isMidMatch={!isRoleCardInitialOpen}
           privateSound={gameMode === 'ai_practice'}
           elderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
+          nightTurn={
+            phase === 'night' && me.isAlive && !isRoleCardInitialOpen && currentNightStep
+              ? myNightStepIdx >= 0 ? HUD[lang].turnTonight(myNightStepIdx + 1, currentNightStep.totalSteps) : HUD[lang].noTurnTonight
+              : null
+          }
           lang={lang}
           onClose={() => {
             setShowMyRoleModal(false);

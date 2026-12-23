@@ -17,6 +17,8 @@ interface RoleCardModalProps {
   isMidMatch?: boolean;
   /** Elder only: bites left to survive. */
   elderLives?: number | null;
+  /** At night, on a card the player opened: when their own turn comes. Never on the sleeping screen. */
+  nightTurn?: string | null;
   lang: Language;
   onClose: () => void;
   onStartTour?: () => void;
@@ -143,6 +145,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
   isAlive,
   isMidMatch = false,
   elderLives = null,
+  nightTurn = null,
   lang,
   onClose,
   onStartTour,
@@ -255,6 +258,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
           <h2 id="role-card-modal-title" className="sr-only">{playerName}</h2>
           {!isAlive && <p className="text-caption font-bold text-danger">{t.dead}</p>}
           <p className={isUp ? 'text-body text-fg' : 'text-lead font-bold text-fg'}>{isUp ? t.tapToHide : t.tapToSee}</p>
+          {isUp && nightTurn && <p data-testid="role-card-night-turn" className="text-caption font-bold text-accent">{nightTurn}</p>}
           {/* only on a face-up card: the HUD button must not give the Elder away */}
           {isUp && elderLives !== null && (
             <p data-testid="role-card-elder-lives" className="text-caption font-bold text-accent first-letter:uppercase">{HUD[lang].elderLives(elderLives)}</p>
