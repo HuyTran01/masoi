@@ -185,3 +185,13 @@ test('falling back to HTTP while asking lowers the connecting flag', async (t) =
   await v.unmount();
 });
 
+
+test('a room reconnect while the mic permission box is open does not show the mic as open', async (t) => {
+  const v = await mountVoice(t);
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => new Promise(() => {}) } });
+  await v.mic(true);
+  assert.equal(v.hook.connecting, true);
+  await v.http(); // the voice session is torn down and rebuilt; we still have no mic
+  assert.equal(v.hook.connecting, true);
+  await v.unmount();
+});
