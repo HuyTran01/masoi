@@ -282,6 +282,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
                 {notebook.timeline.map((ev) => (
                   <li key={ev.id} className="border-l-4 border-edge pl-2">
                     <b>{ev.phaseLabel}</b> · {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, ''), players.find((p) => p.id === meId)?.name, lang, players.map((p) => p.name))}
+                    {ev.detail && <p data-testid="notebook-log-detail" className="text-caption text-fg-muted whitespace-pre-line">{ev.detail}</p>}
                   </li>
                 ))}
               </ul>

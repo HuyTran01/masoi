@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { ChatPanel, ChatTabs } from './ChatPanel';
 import { UI_TEXT } from '../../utils/i18n';
+import { toViewChat } from '../../game/botAi';
+import { chatPeriods } from '../../game/chatChannels';
 import type { ChatMessage, Phase, Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, isAlive = true) => ({ id, name: id, avatar: '🙂', roleId, isAlive }) as Player;
@@ -60,5 +62,44 @@ describe('chat channels', () => {
     assert.ok(render(dead, 'ghost', 'day_discussion').includes('GRAVE'));
     assert.ok(render(dead, 'main', 'day_discussion').includes('dead-chat-locked-banner'));
     assert.ok(!render(dead, 'main', 'game_over').includes('dead-chat-locked-banner'));
+  });
+});
+
+describe('GM lines: kept in the log for the bots, not shown in the chat', () => {
+  const line = (id: string, text: string, isSystem = true) => ({ id, senderId: isSystem ? 'sys' : 'x', senderName: isSystem ? 'Quản Trò' : 'x', text, timestamp: 0, isSystem });
+  const log = [
+    line('gm_start_1', 'INTRO'),
+    line('sys_dawn_7_1', 'DAWN-ONE'),
+    line('a', 'first words', false),
+    line('sys_vote_open_7_1', 'VOTE-OPEN'),
+    line('sys_dusk_7_1', 'DUSK-ONE'),
+    line('sys_dawn_7_2', 'DAWN-TWO'),
+    line('b', 'second words', false),
+    line('c', 'third words', false),
+    line('sys_gameover_7', 'OVER'),
+  ];
+
+  it('shows only what players said, under a thin mark of when', () => {
+    const html = render(player('v', 'villager'), 'main', 'day_discussion', log);
+    for (const gm of ['INTRO', 'DAWN-ONE', 'VOTE-OPEN', 'DUSK-ONE', 'DAWN-TWO', 'OVER']) assert.ok(!html.includes(gm), gm);
+    for (const said of ['first words', 'second words', 'third words']) assert.ok(html.includes(said), said);
+    assert.deepEqual([...html.matchAll(/data-testid="chat-period"[^>]*>([^<]+)</g)].map((m) => m[1]), ['Ngày 1', 'Ngày 2']);
+  });
+
+  it('leaves the log untouched, so bots still read the last announcements', () => {
+    render(player('v', 'villager'), 'main', 'day_discussion', log);
+    const gm = toViewChat(log).filter((m) => m.sys).map((m) => m.text);
+    assert.deepEqual(gm, ['VOTE-OPEN', 'DUSK-ONE', 'DAWN-TWO', 'OVER']);
+  });
+
+  it('dates a line from the GM line around it, even after the log was trimmed', () => {
+    const at = (list: { id: string }[], id: string) => { const p = chatPeriods(list).get(id)!; return `${p.kind} ${p.n}`; };
+    assert.equal(at([{ id: 'a' }], 'a'), 'night 1'); // a wolf talking on the first night
+    assert.equal(at([{ id: 'a' }, { id: 'sys_dawn_7_3' }], 'a'), 'night 3'); // trimmed: the next line tells
+    assert.equal(at([{ id: 'sys_dusk_7_2' }, { id: 'a' }], 'a'), 'night 3');
+    assert.equal(at([{ id: 'lynch_1797000000000_1' }, { id: 'a' }], 'a'), 'night 2');
+    assert.equal(at([{ id: 'sys_gameover_7' }, { id: 'a' }], 'a'), 'over 0');
+    assert.equal(at([{ id: 'sys_gameover_7' }, { id: 'sys_rematch_8' }, { id: 'a' }], 'a'), 'night 1');
+    assert.equal(at([{ id: 'sys_dawn_1797000000000' }, { id: 'a' }], 'a'), 'night 1'); // an old save without the round
   });
 });

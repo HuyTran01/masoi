@@ -2,8 +2,7 @@ import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { ArrowDown, Ghost, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
-import { stripMarkdownAsterisks } from '../../game/autoGM';
-import { canSeeWolfChat, canWriteTo, channelOfMessage } from '../../game/chatChannels';
+import { canSeeWolfChat, canWriteTo, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
@@ -29,6 +28,7 @@ const TEXT = {
     unsentClosed: 'Chưa gửi',
     empty: 'Chưa có tin nào.',
     voiced: 'nói',
+    period: (p: ChatPeriod) => (p.kind === 'over' ? 'Tàn ván' : p.kind === 'night' ? `Đêm ${p.n}` : `Ngày ${p.n}`),
     micOn: 'Bật mic',
     micOff: 'Tắt mic',
   },
@@ -45,6 +45,7 @@ const TEXT = {
     unsentClosed: 'Not sent',
     empty: 'No messages yet.',
     voiced: 'spoke',
+    period: (p: ChatPeriod) => (p.kind === 'over' ? 'After the match' : p.kind === 'night' ? `Night ${p.n}` : `Day ${p.n}`),
     micOn: 'Turn mic on',
     micOff: 'Turn mic off',
   },
@@ -133,7 +134,8 @@ export function ChatPanel({
   t,
 }: ChatPanelProps) {
   const tx = TEXT[lang] || TEXT.en;
-  const visible = messages.filter((m) =>
+  const periods = chatPeriods(messages);
+  const visible = messages.filter(isTalk).filter((m) =>
     chatTab === 'wolf'
       ? Boolean(m.isWolf) && canSeeWolfChat(me)
       : !me.isAlive && chatTab === 'ghost'
@@ -227,21 +229,22 @@ export function ChatPanel({
           className="h-full overflow-y-auto bg-surface space-y-2 [@media(max-height:320px)]:space-y-0.5 pr-1 pt-3 [@media(max-height:320px)]:pt-1 [mask-image:linear-gradient(to_bottom,transparent,#000_0.75rem)]"
         >
           {visible.length === 0 && <p className="text-center text-caption text-fg-muted">{tx.empty}</p>}
-          {visible.map((msg) => {
-            if (msg.isSystem || msg.senderId === 'sys') {
-              return (
-                <p key={msg.id} className="text-center text-[0.875rem] leading-snug font-bold text-fg whitespace-pre-line px-2">
-                  {stripMarkdownAsterisks(msg.text).replace(/^🤖\s*Quản Trò Máy:\s*/, '')}
-                </p>
-              );
-            }
+          {visible.map((msg, i) => {
+            const period = tx.period(periods.get(msg.id)!);
+            const newPeriod = i === 0 || period !== tx.period(periods.get(visible[i - 1].id)!);
             const own = msg.senderId === me.id;
             const seat = players.findIndex((p) => p.id === msg.senderId) + 1;
             const speaker = seat > 0 ? players[seat - 1] : undefined;
             const spoken = msg.senderName.includes('🎙️');
             return (
-              // Who is talking, then what they said: portrait at the speaker's side, mine mirrored.
-              <div key={msg.id} data-own={own || undefined} className={`flex items-start gap-2 ${own ? 'flex-row-reverse text-right' : ''}`}>
+              <React.Fragment key={msg.id}>
+              {newPeriod && (
+                <p data-testid="chat-period" className="flex items-center gap-2 text-[12px] font-bold text-fg-muted before:flex-1 before:border-t before:border-edge after:flex-1 after:border-t after:border-edge">
+                  {period}
+                </p>
+              )}
+              {/* Who is talking, then what they said: portrait at the speaker's side, mine mirrored. */}
+              <div data-own={own || undefined} className={`flex items-start gap-2 ${own ? 'flex-row-reverse text-right' : ''}`}>
                 {speaker && (
                   <PlayerPortrait
                     seat={seat - 1}
@@ -272,6 +275,7 @@ export function ChatPanel({
                     ))}
                 </div>
               </div>
+              </React.Fragment>
             );
           })}
           <div ref={chatBottomRef} />

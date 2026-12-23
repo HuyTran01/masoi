@@ -3257,7 +3257,7 @@ export default function App() {
         // A poster can close by itself or be skipped: what it told only me stays readable.
         const note = ann.privateNotice;
         if (note) {
-          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info' }));
+          setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info', detail: undefined }));
         }
       };
 
@@ -3730,8 +3730,8 @@ export default function App() {
         senderId: 'sys',
         senderName: tr(lang, { vi: '🤖 Quản Trò Máy', en: '🤖 Auto-GM' }),
         text: tr(lang, {
-          vi: `🤖 Quản Trò Máy: Ván đấu ${count} người bắt đầu! Vai trò bí mật của bạn là ${assignedDef.name.vi}.`,
-          en: `🤖 Auto-GM: ${count}-player match started! Your secret role is ${assignedDef.name.en}.`,
+          vi: `🤖 Quản Trò Máy: Ván đấu ${count} người bắt đầu!`,
+          en: `🤖 Auto-GM: ${count}-player match started!`,
         }),
         timestamp: Date.now(),
         isSystem: true,
@@ -4158,7 +4158,7 @@ export default function App() {
     });
 
     const gmChatMessage: ChatMessage = {
-      id: `sys_dawn_${Date.now()}`,
+      id: `sys_dawn_${Date.now()}_${round}`,
       senderId: 'sys',
       senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
       text: mayorCheck.transferredToName
@@ -4812,10 +4812,11 @@ export default function App() {
                 ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
                 : `⚖️ No execution (${tally.abstainCount > 0 ? `${tally.abstainCount} abstain` : 'tied vote'}).`,
             tone: 'info',
+            detail: announcementTimelineEvent(tieAnnouncement, lang).detail,
           })
         );
         const tieMsg: ChatMessage = {
-          id: `tie_${Date.now()}`,
+          id: `tie_${Date.now()}_${round}`,
           senderId: 'sys',
           senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
           text: tieAnnouncement.chatMessageText,
@@ -4902,12 +4903,7 @@ export default function App() {
       );
 
       setNotebook((prevNb) => {
-        let nextNb = appendNotebookTimelineEvent(prevNb, {
-          round,
-          phaseLabel: lang === 'vi' ? `Ngày ${round}` : `Day ${round}`,
-          text: duskAnnouncement.dayBarSummary,
-          tone: 'death',
-        });
+        let nextNb = appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(duskAnnouncement, lang));
         if (mayorCheck.transferredToName) {
           nextNb = appendNotebookTimelineEvent(nextNb, {
             round,
@@ -4923,7 +4919,7 @@ export default function App() {
       });
 
       const duskMsg: ChatMessage = {
-        id: `lynch_${Date.now()}`,
+        id: `lynch_${Date.now()}_${round}`,
         senderId: 'sys',
         senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
         text: mayorCheck.transferredToName

@@ -17,7 +17,7 @@ import {
   getDyingWolfVictimsForWitch,
   VoteTallyVoter,
 } from './rules';
-import { CAMPFIRE_ABSTAIN_ID, doubleVoterId, tallyVotesWithMayor } from './agrouMechanics';
+import { CAMPFIRE_ABSTAIN_ID, doubleVoterId, tallyVotesWithMayor, voteSummary } from './agrouMechanics';
 import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, type SeerClaim } from './seerTrust';
 import {
   AIMatchBrain,
@@ -2030,20 +2030,8 @@ export function buildDuskGMAnnouncement(params: {
     });
   }
 
-  if (voteBreakdown.some((entry) => entry.voters && entry.voters.length > 0)) {
-    const mayorVoterId = beforePlayers.find((p) => p.isMayor)?.id;
-    const voterSummaryText = voteBreakdown
-      .map((entry) => {
-        const voterNames = (entry.voters || [])
-          .map((v) => `#${v.seatNumber} ${v.name}${v.id === mayorVoterId ? ' (👑 x2)' : ''}`)
-          .join(', ');
-        // The mayor's extra vote counts in the shown total (matches the announcement modal).
-        const shown = entry.votes + ((entry.voters || []).some((v) => v.id === mayorVoterId) ? 1 : 0);
-        return voterNames
-          ? `${entry.name} (${shown}: ${voterNames})`
-          : `${entry.name} (${shown})`;
-      })
-      .join(' | ');
+  const voterSummaryText = voteSummary(voteBreakdown, beforePlayers.find((p) => p.isMayor)?.id);
+  if (voterSummaryText) {
     chatMessageText = `${chatMessageText} ${
       tr(lang, {
         vi: '🗳️ Chi tiết phiếu:',
