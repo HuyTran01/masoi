@@ -78,7 +78,7 @@ function Voters({ art, people, verdict, facing }: { art: StoryScene; people: Sto
     <>
       {voters.map((seat, i) => {
         const left = facing === 'right' || i < half;
-        const x = facing === 'right' ? 370 - (voters.length - 1 - i) * 36 : left ? 32 + i * 40 : 368 - (i - half) * 40;
+        const x = facing === 'right' ? 370 - (voters.length - 1 - i) * 36 : left ? 42 + i * 37 : 358 - (i - half) * 37;
         const sad = seat === mourner;
         const both = seat === art.mayor;
         return (
