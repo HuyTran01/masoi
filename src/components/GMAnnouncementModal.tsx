@@ -107,7 +107,8 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   const [more, setMore] = useState(false);
   const checkMore = () => {
     const el = scrollRef.current;
-    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+    // only the bottom padding left (20 px) is not "more"
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 24);
   };
   useEffect(() => {
     checkMore();
