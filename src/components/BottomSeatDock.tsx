@@ -145,7 +145,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));
   const leaders = voting ? voteLeaders(votesMap, CAMPFIRE_ABSTAIN_ID) : [];
-  const chips = chipSpec(kind, players.length, dockW, picking, window.innerHeight < 700);
+  const chips = chipSpec(kind, players.length, dockW, picking || voting, window.innerHeight < 700);
   const prints = printSpec(kind, players.length, screenW);
   const showSeats = !isDockCollapsed || showOnboardingTour;
 

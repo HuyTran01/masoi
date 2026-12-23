@@ -190,9 +190,12 @@ export function layoutNameplates(
       const r = box(0, item.w, item.h);
       r.x = Math.min(viewport.w - MARGIN - r.w, Math.max(MARGIN, r.x));
       r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
-      placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
-      memory.set(item.id, { offset: 0, bad: 0 });
-      continue;
+      // ...except onto another name: then only the one you picked stays whole, the rest become seat numbers.
+      if (item.selected || !placed.some((p) => overlaps(r, p))) {
+        placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
+        memory.set(item.id, { offset: 0, bad: 0 });
+        continue;
+      }
     }
     if (item.mode === 'role') {
       const k = fit(item.w, NAME_H); // drop the role line before the name
