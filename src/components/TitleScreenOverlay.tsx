@@ -24,7 +24,8 @@ import { getRoleBadge, ROLES } from '../game/roles';
 import { canPreferRole } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
-import { AGROU_BIOMES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
+import { AGROU_BIOMES, AGROU_TITLES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
+import { RoleEmblem } from './icons/RoleEmblems';
 import { UI_TEXT } from '../utils/i18n';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { sound } from '../utils/sound';
@@ -258,6 +259,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     onChangeVillageSize(size);
   };
   const paceName = { fast: t.presetFast, standard: t.presetStandard, relaxed: t.presetRelaxed };
+  const equippedTitle = AGROU_TITLES.find((ti) => ti.id === avatarConfig.titleId)?.label[lang];
 
   if (isTitleMenuMinimized) {
     return (
@@ -284,12 +286,15 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               data-testid="title-profile-btn"
               aria-label={`${t.changeProfile} ${currentUser.name}`}
               onClick={openAccount}
-              className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[220px]"
+              className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[260px]"
             >
               <PlayerPortrait seat={0} avatar={avatarConfig} size={36} className="shrink-0" />
               <span className="min-w-0 text-left leading-tight">
                 <span className="block truncate text-body">{currentUser.name}</span>
-                <span className="block text-xs font-normal">ELO {currentUser.elo}</span>
+                <span className="block truncate text-xs font-normal">
+                  ELO {currentUser.elo}
+                  {equippedTitle && <span data-testid="title-player-title"> · {equippedTitle}</span>}
+                </span>
               </span>
             </Button>
             {!isLoggedIn && (
@@ -348,7 +353,16 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             className="pointer-events-auto ui-panel min-h-touch flex items-center justify-between gap-2 px-3 text-body cursor-pointer"
           >
             <span className="min-w-0 py-1 text-left leading-tight text-balance">{m.soloSummary(villageSize, AGROU_BIOMES[avatarConfig.mapBiome].name[lang])}</span>
-            <ChevronRight className="w-5 h-5 shrink-0 text-accent" strokeWidth={2.5} aria-hidden />
+            <span className="flex shrink-0 items-center gap-1">
+              {/* The viewer's own forced pick, so it gives nothing away */}
+              {preferredRole !== 'random' && (
+                <span title={ROLES[preferredRole]?.name[lang]}>
+                  <RoleEmblem role={preferredRole} size={28} />
+                  <span className="sr-only">{ROLES[preferredRole]?.name[lang]}</span>
+                </span>
+              )}
+              <ChevronRight className="w-5 h-5 text-accent" strokeWidth={2.5} aria-hidden />
+            </span>
           </button>
           {askNewMatch && resumeBanner ? (
             <div role="alertdialog" aria-label={m.newMatchAsk} data-testid="new-match-confirm" className="pointer-events-auto ui-panel flex flex-wrap items-center gap-2 p-2">
@@ -457,6 +471,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
             <div>
               <span className={LABEL}>{m.scene}</span>
+              <p data-testid="title-biome-desc" className="mb-1 text-caption text-fg-muted">{BIOME_DESCRIPTIONS[avatarConfig.mapBiome]?.[lang]}</p>
               <div data-testid="title-biome-strip" className="grid grid-cols-2 [@media(max-height:500px)]:grid-cols-3 gap-2 p-0.5">
                 {SOLO_BIOMES.map((id) => {
                   const active = avatarConfig.mapBiome === id;
@@ -492,7 +507,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 {PACES.map((pace) => (
                   <label key={pace.id} data-testid={`title-timer-preset-${pace.id}`} className={CHOICE}>
                     <input type="radio" name="solo-pace" className="sr-only" checked={timerConfig.nightActionSec === pace.night} onChange={() => onUpdateTimerConfig(pace.timers)} />
-                    {paceName[pace.id]}
+                    {paceName[pace.id]} {pace.night}s
                   </label>
                 ))}
               </div>

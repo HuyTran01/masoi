@@ -8,7 +8,7 @@ export interface QuickFriendCtx {
   currentUser: { id: string; handle?: string; name: string; avatar: string; elo: number };
   authToken?: string | null;
   lang: Language;
-  onChanged: () => void | Promise<void>;
+  onChanged: () => void | Promise<unknown>;
   onNotice: (text: string) => void;
 }
 
