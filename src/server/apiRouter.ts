@@ -526,6 +526,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
     }
 
+    if (pendingElo) pendingElo = mgr.writableResults(code, pendingElo);
     if (pendingElo && pendingElo.length > 0) {
       try {
         if (applyEloHook) {
@@ -1276,6 +1277,10 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.ownerId || body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
+      // A guest's history is capped: rows written by a stranger would push out the games a registration is built from.
+      if (actor.userId.startsWith('usr_') && !(await holdsGuest(actor.userId, readHeader(req, 'cookie')))) {
+        return jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
+      }
       // Online results are written by the server when the match ends; a client must not self-report them.
       if (body.mode === 'online') {
         return jsonResponse({ ok: false, error: 'Lịch sử ván Online do máy chủ tự ghi khi kết thúc ván.' }, 403);
@@ -1563,12 +1568,13 @@ export function createApiRouter(options: ApiRouterOptions) {
           );
         }
         const alreadyInRoom = Boolean(existingRoom?.participants.some((p) => p.id === cleanUserId));
+        const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, readHeader(req, 'cookie')));
         if (
           alreadyInRoom &&
           mgr.hasPlayerSecret(code, cleanUserId) &&
           !mgr.verifyPlayerSecret(code, cleanUserId, providedSecret) &&
           verifiedAccountUserId !== cleanUserId &&
-          !(await holdsGuest(cleanUserId, readHeader(req, 'cookie')))
+          !holdsCookie
         ) {
           return jsonResponse(
             { ok: false, error: 'Người chơi này đang hoạt động trong phòng với phiên khác.' },
@@ -1608,6 +1614,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           return jsonResponse(joinRes, 400);
         }
 
+        mgr.noteSeating(joinRes.room.code, cleanUserId, providedSecret, holdsCookie);
         const playerSecret = mgr.getOrIssuePlayerSecret(joinRes.room.code, cleanUserId);
         mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
@@ -1805,6 +1812,16 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
         if (!mgr.verifyPlayerSecret(code, userId, playerSecret)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
+        }
+
+        if (action === 'prove') {
+          const proven = await holdsGuest(userId, readHeader(req, 'cookie'));
+          if (proven) {
+            mgr.proveGuest(code, userId);
+            await saveOnlineRoomManager(mgr, code);
+            hooks?.onRoomMutated?.(code, 'state');
+          }
+          return jsonResponse({ ok: true, proven });
         }
 
         const beforeMatch = mgr.getMatchState(code);

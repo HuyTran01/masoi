@@ -972,7 +972,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const st = eloRetry.get(matchKey) ?? { code, attempts: 0, nextAt: 0, inFlight: false };
     if (st.inFlight || now < st.nextAt) return;
     // Legacy snapshots (no eloEntries) fall back to the stored deltas.
-    const entries =
+    const played =
       eloUpdates ??
       match.eloEntries ??
       match.players
@@ -982,6 +982,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           delta: match.eloDeltasByPlayer?.[p.id] ?? 0,
           won: (match.eloDeltasByPlayer?.[p.id] ?? 0) > 0,
         }));
+    const entries = roomManager.writableResults(code, played);
     if (entries.length === 0) {
       match.eloApplied = true;
       return;
@@ -2236,9 +2237,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             );
             const providedSecret =
               typeof msg.playerSecret === 'string' ? msg.playerSecret.trim() : undefined;
-            // A closed and reopened tab keeps the guest id but not the room secret: its cookie proves the same thing.
-            const cookieProof =
-              alreadyParticipant && !verifiedAccountUserId && (await holdsGuest(cleanUserId, meta?.cookie));
+            // Only the cookie says a public guest id is this browser's: it decides whether results are written, and
+            // lets a closed and reopened tab, which lost the room secret, take its seat back.
+            const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, meta?.cookie));
+            const cookieProof = alreadyParticipant && !verifiedAccountUserId && holdsCookie;
             if (
               alreadyParticipant &&
               roomManager.hasPlayerSecret(code, cleanUserId) &&
@@ -2346,6 +2348,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               detachSocketFromRoom(ws);
             }
 
+            roomManager.noteSeating(result.room.code, cleanUserId, providedSecret, holdsCookie);
             const playerSecret = roomManager.getOrIssuePlayerSecret(result.room.code, cleanUserId);
 
             if (meta) {

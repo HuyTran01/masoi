@@ -149,6 +149,8 @@ export interface StoredOnlineRoomSnapshot {
   playerSecrets: Record<string, string>;
   kickedSecrets: Record<string, string>;
   recentProps: RealtimePropEvent[];
+  /** Guest seats whose holder showed that id's cookie. Server only: never sent to a client. */
+  provenGuests?: string[];
 }
 
 const DEFAULT_TIMER: RealtimeTimerConfig = {
@@ -238,6 +240,7 @@ export class RealtimeRoomManager {
   private rooms = new Map<string, RealtimeRoomState>();
   private matchStates = new Map<string, OnlineMatchState>();
   private playerSecrets = new Map<string, Map<string, string>>();
+  private provenGuests = new Map<string, Set<string>>();
   private kickedSecrets = new Map<string, Map<string, string>>();
   private recentProps = new Map<string, RealtimePropEvent[]>();
   // Emotes are 3.6s visual-only effects like poses: RAM only, never touch the room (no version bump, no snapshot write).
@@ -368,6 +371,7 @@ export class RealtimeRoomManager {
     this.rooms.delete(code);
     this.matchStates.delete(code);
     this.playerSecrets.delete(code);
+    this.provenGuests.delete(code);
     this.kickedSecrets.delete(code);
     this.recentProps.delete(code);
     this.recentEmotes.delete(code);
@@ -580,6 +584,34 @@ export class RealtimeRoomManager {
     return true;
   }
 
+  private setGuestProof(rawCode: string, userId: string, proven: boolean): void {
+    const code = normalizeRoomCode(rawCode);
+    const set = this.provenGuests.get(code) ?? new Set<string>();
+    if (proven) set.add(userId);
+    else set.delete(userId);
+    this.provenGuests.set(code, set);
+  }
+
+  /**
+   * Guest ids are public, so sitting down under one proves nothing. Called at every seating: a seat taken back with
+   * its secret stays proven; anybody else starts from the cookie they showed.
+   */
+  noteSeating(rawCode: string, userId: string, providedSecret: string | undefined, holdsCookie: boolean): void {
+    const kept = this.verifyPlayerSecret(rawCode, userId, providedSecret) && this.provenGuests.get(normalizeRoomCode(rawCode))?.has(userId);
+    this.setGuestProof(rawCode, userId, holdsCookie || Boolean(kept));
+  }
+
+  /** A seat holder showed the cookie after sitting down (the room socket can open before the first cookie arrives). */
+  proveGuest(rawCode: string, userId: string): void {
+    this.setGuestProof(rawCode, userId, true);
+  }
+
+  /** The results that may be written down: all but guest seats nobody proved (only `usr_` ids can be claimed). */
+  writableResults<E extends { userId: string }>(rawCode: string, entries: E[]): E[] {
+    const proven = this.provenGuests.get(normalizeRoomCode(rawCode));
+    return entries.filter((e) => !e.userId.startsWith('usr_') || proven?.has(e.userId));
+  }
+
   hasPlayerSecret(rawCode: string, userId: string): boolean {
     const code = normalizeRoomCode(rawCode);
     return Boolean(this.playerSecrets.get(code)?.has(userId));
@@ -614,6 +646,7 @@ export class RealtimeRoomManager {
       playerSecrets: secrets ? Object.fromEntries(secrets.entries()) : {},
       kickedSecrets: kicked ? Object.fromEntries(kicked.entries()) : {},
       recentProps: props.map((p) => ({ ...p })),
+      provenGuests: Array.from(this.provenGuests.get(code) ?? []),
     };
   }
 
@@ -630,6 +663,7 @@ export class RealtimeRoomManager {
       this.matchStates.delete(code);
     }
     this.playerSecrets.set(code, new Map(Object.entries(snapshot.playerSecrets || {})));
+    this.provenGuests.set(code, new Set(snapshot.provenGuests || []));
     this.kickedSecrets.set(code, new Map(Object.entries(snapshot.kickedSecrets || {})));
     this.recentProps.set(
       code,
