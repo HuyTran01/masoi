@@ -231,8 +231,11 @@ interface SavedAIMatchSnapshot {
   /** The vote is decided and its board is up: a reload shows the board again, never the vote. */
   pendingNight?: { nextPlayers: Player[]; nextRound: number; nextFrenzy: boolean };
   verdict?: GMAnnouncementData;
-  /** The match is decided and its last board is up: a reload records it and opens the result. */
-  finished?: { winner: string; reason: string; players: Player[]; round: number };
+  /**
+   * The match is decided and its last board is up: a reload records it and opens the result. `recorded`: the farewell
+   * was playing, so a reload only opens the result.
+   */
+  finished?: { winner: string; reason: string; players: Player[]; round: number; recorded?: boolean };
   roomId?: string;
 }
 
@@ -286,6 +289,16 @@ function readActiveOnlineRoomCode(): string | null {
     return sessionStorage.getItem(ACTIVE_ONLINE_ROOM_KEY);
   } catch {
     return null;
+  }
+}
+
+/** Recorded but not yet on screen (the farewell): keep just enough for a reload to open the result. */
+function markSoloMatchRecorded(): void {
+  try {
+    const snap = loadSavedAIMatchSnapshot();
+    if (snap?.finished) sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify({ ...snap, finished: { ...snap.finished, recorded: true } }));
+  } catch {
+    // storage full or blocked: a reload goes to the title, as after the result
   }
 }
 
@@ -898,6 +911,7 @@ export default function App() {
   } | null>(null);
   // Solo: a game-ending night/lynch first plays its death film + announcement, then the result screen (same as Online).
   const [pendingSoloFinish, setPendingSoloFinish] = useState<{
+    recorded?: boolean;
     winner: string;
     reason: string;
     players: Player[];
@@ -3720,10 +3734,10 @@ export default function App() {
 
   // Finish Game & Freeze Snapshot
   const finishGame = useCallback(
-    (winner: string, reason: string, finalPlayers: Player[], currentRound: number) => {
+    (winner: string, reason: string, finalPlayers: Player[], currentRound: number, recorded = false) => {
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
-      startResult(finalPlayers.some((p) => !p.isAlive), () => {
+      const farewellPlays = startResult(!recorded && finalPlayers.some((p) => !p.isAlive), () => {
         // No confetti over a defeat.
         if (didUserWin) confetti(VICTORY_CONFETTI);
         if (winner === 'draw') sound.playGavel();
@@ -3735,7 +3749,7 @@ export default function App() {
       // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
       const isAccount = currentUser.id.startsWith('acc_');
       const eloDelta: number | null = isAccount ? null : winner === 'draw' ? 0 : didUserWin ? 28 : -14;
-      if (!isAccount) {
+      if (!isAccount && !recorded) {
         const updatedUser: UserProfileData = {
           ...currentUser,
           elo: Math.max(0, Math.min(10000, currentUser.elo + (eloDelta ?? 0))),
@@ -3751,7 +3765,8 @@ export default function App() {
       }
 
       // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
-      clearSavedAIMatchSnapshot();
+      if (farewellPlays) markSoloMatchRecorded();
+      else clearSavedAIMatchSnapshot();
       setSavedMatchSnapshot(null);
       setPhase('game_over');
       setShellState('gameover');
@@ -3765,6 +3780,7 @@ export default function App() {
         survivors: finalPlayers.filter((p) => p.isAlive).length,
       });
       setEventBanner(reason);
+      if (recorded) return;
 
       addMatchHistory({
         id: 'match_' + Date.now(),
@@ -3788,7 +3804,7 @@ export default function App() {
     if (!pendingSoloFinish || gmAnnouncement || nightDeathCinematic || pendingDawnAfterDeath) return;
     const f = pendingSoloFinish;
     setPendingSoloFinish(null);
-    finishGame(f.winner, f.reason, f.players, f.round);
+    finishGame(f.winner, f.reason, f.players, f.round, f.recorded);
   }, [pendingSoloFinish, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, finishGame]);
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
@@ -5641,8 +5657,8 @@ export default function App() {
   // Persist active AI Practice match snapshot to sessionStorage so F5 reload can offer instant resume (BUG-09)
   const lastSnapshotPhaseKeyRef = useRef('');
   useEffect(() => {
-    // Recorded: drop the snapshot. This effect runs in the same commit as finishGame and may have just rewritten it.
-    if (gameMode === 'ai_practice' && phase === 'game_over') return clearSavedAIMatchSnapshot();
+    // Recorded: drop the snapshot once the result is on screen. This effect runs in the same commit as finishGame.
+    if (gameMode === 'ai_practice' && phase === 'game_over') return held ? undefined : clearSavedAIMatchSnapshot();
     if (
       shellState !== 'playing' ||
       gameMode !== 'ai_practice' ||
@@ -5740,6 +5756,7 @@ export default function App() {
     preferredRole,
     preferredStoryline,
     eventBanner,
+    held,
   ]);
 
   const resumeVoteRef = useRef<{ mayorId: string | null; wolfIds: string[] } | null>(null);
@@ -6976,7 +6993,7 @@ export default function App() {
         lang={lang}
         isTitleScreen={shellState === 'title'}
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
-        gameWinner={shellState === 'gameover' && !farewell ? gameResult?.winner : null}
+        gameWinner={shellState === 'gameover' && farewell !== 'sky' ? gameResult?.winner : null}
         farewell={farewell}
         isUiOverlayOpen={isUiOverlayOpen}
         isPlayerAwakeAtNight={awakeOnScreen}

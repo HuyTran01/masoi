@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import type { Player } from '../../../types/game';
 import { computeCampfireCircleRadius, fitCameraToRing, ringCameraProfile } from '../../../game/fpvCamera';
-import { FAREWELL, LOTUS, cordLayout, createLotusString, farewellShot, type LotusInput } from './lotusString';
+import { DESCENT, FAREWELL, LOTUS, cordLayout, createLotusString, farewellShot, type LotusInput } from './lotusString';
 
 const SCREENS = [[1280, 800], [390, 844], [844, 390]] as const;
 
@@ -52,7 +52,7 @@ function rig() {
   const { layout, camera } = view(1280, 800, 8);
   const base: Omit<LotusInput, 'now'> = {
     inMatch: true, hidden: false, clear: true, reduced: false, farewell: null, daylight: 0, camera, layout,
-    grave: (i, out) => out.set(i - 4, 0.5, 4), moon: new THREE.Vector3(0.17, 0.1, -0.98).normalize(),
+    grave: (i, out) => out.set(i - 4, 0.5, 4), moonSize: 0.096, moon: new THREE.Vector3(0.17, 0.1, -0.98).normalize(),
   };
   const at = (now: number, players: Player[], more: Partial<LotusInput> = {}) => {
     lotus.update(players, { ...base, ...more, now });
@@ -125,32 +125,49 @@ test('reduced motion: open after the stele without a flight or a sway', () => {
   assert.deepEqual(at(20_000, people([4]), still), at(30_000, people([4]), still));
 });
 
-test('farewell: the open ones leave for the moon and stay gone, the closed buds stay', () => {
-  const { at, layout } = rig();
+for (const [w, h] of [[1280, 800], [390, 844], [844, 390]]) {
+  test(`farewell ${w}x${h}: the open ones ring the moon, off its face, and burn down to stars on the way down`, () => {
+    const { at, layout } = rig();
+    const dead = people([0, 2, 6]);
+    at(0, dead);
+    const moon = new THREE.Vector3(0.17, 0.1, -0.98).normalize();
+    const shot = farewellShot(layout, 46, w / h, Math.atan2(moon.x, -moon.z));
+    const camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 500);
+    camera.position.copy(shot.pos);
+    camera.lookAt(shot.look);
+    camera.updateMatrixWorld();
+    const ndc = (p: THREE.Vector3) => p.clone().project(camera);
+    const face = ndc(camera.position.clone().addScaledVector(moon, 100));
+    assert.ok(Math.abs(face.x) < 0.02, 'the moon is in the middle');
+    const view = { camera, moon, moonSize: 0.096 };
+    const up = at(2000, dead, { ...view, farewell: FAREWELL * 0.8 });
+    const radius = 0.096 / Math.tan((23 * Math.PI) / 180); // of the disc, in half screen heights
+    const open = up.slice(0, 3).map((b) => ndc(b.pos));
+    for (const p of open) {
+      assert.ok(Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.9, 'in the picture');
+      assert.ok(Math.hypot((p.x - face.x) * (w / h), p.y - face.y) > radius, 'off the face of the moon');
+    }
+    const xs = open.map((p) => p.x - face.x).sort((a, b) => a - b);
+    assert.ok(xs[0] < -0.1 && xs[2] > 0.1 && Math.abs(xs[0] + xs[2]) < 0.05, 'on both sides of it');
+    assert.deepEqual(up.slice(3).map((b) => b.open), [0, 0, 0, 0, 0]);
+    assert.ok(up.slice(3).every((b) => b.scale > 0));
+  });
+}
+
+test('farewell: a star is left in the sky for the whole way down, then nothing', () => {
+  const { at, lotus } = rig();
   const dead = people([0, 2, 6]);
-  const home = at(0, dead);
-  const shot = farewellShot(layout, 46, 1280 / 800);
-  const camera = new THREE.PerspectiveCamera(46, 1280 / 800, 0.1, 500);
-  camera.position.copy(shot.pos);
-  camera.lookAt(shot.look);
-  camera.updateMatrixWorld();
-  const moon = new THREE.Vector3(0.17, 0.1, -0.98).normalize();
-  const ndc = (p: THREE.Vector3) => p.clone().project(camera);
-  for (const p of [...layout.slots.map((s) => s.pos), shot.pos.clone().addScaledVector(moon, 300)]) {
-    assert.ok(Math.abs(ndc(p).x) < 1 && Math.abs(ndc(p).y) < 1, 'the string and the moon are both in the shot');
-  }
-  const mid = at(1000, dead, { farewell: FAREWELL / 2, camera });
-  const far = at(2000, dead, { farewell: FAREWELL * 0.85, camera });
-  for (let k = 0; k < 3; k++) {
-    assert.ok(mid[k].pos.y > home[k].pos.y && far[k].pos.y > mid[k].pos.y - 0.2, `lotus ${k} rises`);
-    assert.ok(Math.abs(ndc(far[k].pos).x) < 0.95 && ndc(far[k].pos).y < 0.9, `lotus ${k} stays in the picture`);
-    for (let j = k + 1; j < 3; j++) assert.ok(Math.abs(ndc(far[k].pos).x - ndc(far[j].pos).x) > 0.2, `lotus ${k} and ${j} fan out`);
-  }
-  const end = at(3000, dead, { farewell: FAREWELL, camera });
-  for (let k = 0; k < 3; k++) assert.ok(end[k].scale < far[k].scale * 0.3, `lotus ${k} shrinks away`);
-  assert.deepEqual(far.slice(3).map((b) => b.open), [0, 0, 0, 0, 0]);
-  assert.ok(far.slice(3).every((b) => b.scale > 0));
+  at(0, dead);
+  const halfway = at(1000, dead, { farewell: FAREWELL + DESCENT * 0.5, daylight: 1 });
+  assert.ok(halfway.slice(0, 3).every((b) => b.scale < 0.5), 'the flowers are burning down');
+  assert.ok(lotus.glow.count >= 3, 'and their stars are lit');
+  const landed = at(2000, dead, { farewell: FAREWELL + DESCENT });
+  assert.ok(landed.slice(0, 3).every((b) => b.scale === 0));
   assert.deepEqual(at(9000, dead).slice(0, 3).map((b) => b.scale), [0, 0, 0]);
+  // a rematch straight from the result, with no lobby in between
+  at(10_000, people());
+  assert.equal(opened(at(30_000, people([4]), { clear: false })), 0);
+  assert.ok(at(40_000, people([4]))[0].scale > 0, 'the next death has its lotus again');
 });
 
 test('the title screen takes it down and a new match starts with closed buds', () => {

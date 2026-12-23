@@ -288,7 +288,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       }
       const light = blendLight(
         resolveLightState({
-          phase: st.farewell ? 'night' : st.phase, // they leave into a night sky
+          phase: st.farewell === 'sky' ? 'night' : st.phase, // they leave into a night sky
           round: st.round ?? 1,
           isTitleScreen: st.isTitleScreen,
           isBlindfolded: isNightBlindfolded,
@@ -402,7 +402,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         );
       }
       farewellAt = st.farewell ? farewellAt ?? performance.now() : null;
-      const farewell = st.farewell && cord.slots.length ? farewellShot(cord, framing.fov, view.w / view.h) : null;
+      const toMoon = moonAt.subVectors(moon.disc.position, camera.position); // wherever this map hangs it
+      const farewell = st.farewell === 'sky' && cord.slots.length
+        ? farewellShot(cord, framing.fov, view.w / view.h, Math.atan2(toMoon.x, -toMoon.z))
+        : null;
 
       const isStaged = Boolean(st.verdictIds?.length); // a public death is on stage: watch it from outside
       const isFirstPerson =
@@ -514,11 +517,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // nothing left from play may sit between the camera and the lanterns as they leave
       if (st.farewell) seats.forEach((s) => (s.ghostGroup.visible = s.haloRing.visible = s.sealMesh.visible = false));
       if (st.gameWinner) stageWinners(seats, activePlayers, st.gameWinner, camera, lights.fxLight);
+      camera.updateMatrixWorld(); // the lanterns are laid out on this frame's screen, not the last one's
       const covered = readCover(isVoteView, performance.now(), view.h).top > cord.bottom;
       const hung = lotus.update(activePlayers, {
         inMatch: !st.isTitleScreen && st.phase !== 'lobby',
         // a staged camera or the result shot can stand right behind the string
-        hidden: covered || Boolean(bite || activeDeathCinematic || st.verdictIds?.length || (st.gameWinner && !st.farewell)),
+        hidden: covered || Boolean(bite || activeDeathCinematic || st.verdictIds?.length
+          || (st.gameWinner && !st.farewell && camera.position.z < (cord.cords[0]?.[0].z ?? 0) + 4)),
         clear: !activeDeathCinematic && !isNightBlindfolded && !st.verdictIds?.length
           && !document.querySelector('[data-testid="gm-announcement-overlay"]'),
         now: performance.now(),
@@ -528,7 +533,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         camera,
         layout: cord,
         grave: graveOf,
-        moon: moonAt.subVectors(moon.disc.position, camera.position).normalize(), // wherever this map hangs it
+        moon: toMoon.subVectors(moon.disc.position, camera.position).normalize(),
+        moonSize: ((moon.disc.geometry as THREE.CircleGeometry).parameters.radius * moon.disc.scale.x) / camera.position.distanceTo(moon.disc.position),
       });
 
       renderer.render(scene, camera);

@@ -595,7 +595,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
   };
 
   const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion, activeDeathCinematic, farewell }: Frame, fpvHeadRoll: number) => {
-    if (Boolean(farewell) !== wasFarewell) fly(farewell ? 900 : 1100); // up to the string, back down to the winners
+    if (Boolean(farewell) !== wasFarewell) fly(900); // up to the string, back down to the winners
     wasFarewell = Boolean(farewell);
     if (wasTitle && !st.isTitleScreen && !reducedMotion) fly(FLIGHT.ms, true);
     wasTitle = st.isTitleScreen;

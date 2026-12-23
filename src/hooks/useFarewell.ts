@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FAREWELL } from '../components/village3d/effects/lotusString';
+import { DESCENT, FAREWELL } from '../components/village3d/effects/lotusString';
 import { sound } from '../utils/sound';
-
-/** The camera's way back down and a short look at the winners, before the sheet, the fanfare and the confetti. */
-const DESCENT_MS = 1500;
 
 /**
  * The beat between the last death and the result sheet: the lotuses leave for the moon, the camera comes down, then
@@ -19,10 +16,14 @@ export function useFarewell(onScreen: boolean) {
     const show = anyoneDead
       && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
       && document.querySelector('[data-testid="village-3d-canvas"]');
-    if (!show) return then();
+    if (!show) {
+      then();
+      return false;
+    }
     fanfare.current = then;
     setBeat('sky');
     sound.playFarewellBells();
+    return true;
   }, []);
 
   useEffect(() => {
@@ -36,7 +37,7 @@ export function useFarewell(onScreen: boolean) {
       fanfare.current = null;
       return;
     }
-    const timer = window.setTimeout(() => setBeat(beat === 'sky' ? 'down' : 'off'), beat === 'sky' ? FAREWELL * 1000 : DESCENT_MS);
+    const timer = window.setTimeout(() => setBeat(beat === 'sky' ? 'down' : 'off'), (beat === 'sky' ? FAREWELL : DESCENT) * 1000);
     // The tap or key that skips must not also press whatever appears under it: swallow it, then end.
     const swallow = (e: Event) => {
       // the browser's own keys (reload, find, devtools) are not a skip
@@ -53,5 +54,5 @@ export function useFarewell(onScreen: boolean) {
     };
   }, [beat, onScreen]);
 
-  return { farewell: beat === 'sky', held: beat !== 'off', startResult };
+  return { farewell: beat === 'off' ? false : beat, held: beat !== 'off', startResult } as const;
 }

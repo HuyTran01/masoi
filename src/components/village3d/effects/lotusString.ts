@@ -13,8 +13,9 @@ import type { Player } from '../../../types/game';
  * for `fly`, and the bud starts to open as it touches; `name` is how long it then says whose it is.
  */
 export const LOTUS = { delay: 2100, settle: 500, fly: 1700, touch: 1550, bloom: 600, name: 2200 } as const;
-/** Seconds of the farewell beat at the end of a match. */
-export const FAREWELL = 3;
+/** Seconds of the farewell at the end of a match: in the sky with the moon, then the camera's way back down. */
+export const FAREWELL = 3.2;
+export const DESCENT = 0.9;
 const TRAIL = 14;
 const MAX = 20;
 
@@ -91,15 +92,19 @@ export function cordLayout(count: number, view: CordView, radius: number): CordL
   };
 }
 
-/** The camera of the farewell: inside the ring, a little above the string, looking over it at the moon. */
-export function farewellShot(layout: CordLayout, fov: number, aspect: number) {
+/**
+ * The camera of the farewell: inside the ring, a little above the string, looking over its middle along the moon's
+ * azimuth, so the moon sits in the middle of the screen.
+ */
+export function farewellShot(layout: CordLayout, fov: number, aspect: number, azimuth: number) {
   const box = new THREE.Box3().setFromPoints(layout.cords.flat());
   const mid = box.getCenter(new THREE.Vector3());
   const half = (box.max.x - box.min.x) / 2;
   const tan = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
   const dist = Math.max(10, half / (tan * 0.95));
-  const pos = new THREE.Vector3(0, mid.y + dist * 0.12, mid.z + dist);
-  const look = new THREE.Vector3(Math.min(1, aspect) * 0.6, pos.y + dist * 0.035, mid.z);
+  const [x, z] = [Math.sin(azimuth) * dist, -Math.cos(azimuth) * dist];
+  const pos = new THREE.Vector3(-x, mid.y + dist * 0.12, mid.z - z);
+  const look = new THREE.Vector3(0, pos.y + dist * 0.035, mid.z);
   return { pos, look };
 }
 
@@ -216,7 +221,7 @@ export interface LotusInput {
   clear: boolean;
   now: number;
   reduced: boolean;
-  /** Seconds into the farewell, else null. */
+  /** Seconds into the farewell (through the way down), else null. */
   farewell: number | null;
   /** How bright the sky is, 0 night to 1 day: a halo that glows at night smears into a stripe by day. */
   daylight: number;
@@ -225,6 +230,8 @@ export interface LotusInput {
   /** Where the grave of seat `i` stands. */
   grave: (i: number, out: THREE.Vector3) => THREE.Vector3;
   moon: THREE.Vector3;
+  /** Tangent of the moon disc's angular radius: what the lotuses have to stay off. */
+  moonSize: number;
 }
 
 export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: number) => number, labelHost: HTMLElement | null = null) {
@@ -238,28 +245,28 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        transformed = mix(aBud, position, aOpen);
+        transformed = mix(aBud * vec3(0.8, 1.0, 0.8), position, aOpen);
         if (aFlame > 0.5) transformed = position * vec3(aOpen);
         vOpen = aOpen;
         vSide = aSide;`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vOpen;\nvarying float vSide;')
-      // a closed bud is a pale rose with a dark rim: plain to count, far quieter than a lit one
+      // a closed bud is a small dark plum with a darker rim: plain to count, unmistakably unlit
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         float rim = smoothstep(0.55, 0.85, abs(vSide));
-        vec3 bud = diffuseColor.g > diffuseColor.r ? vec3(0.07, 0.2, 0.08) : mix(vec3(0.62, 0.2, 0.3), vec3(0.86, 0.45, 0.5), diffuseColor.g);
+        vec3 bud = diffuseColor.g > diffuseColor.r ? vec3(0.07, 0.2, 0.08) : mix(vec3(0.3, 0.08, 0.16), vec3(0.52, 0.22, 0.3), diffuseColor.g);
         diffuseColor.rgb = mix(bud * (1.0 - rim * 0.6), diffuseColor.rgb * (1.0 - rim * 0.45), vOpen);`
       );
   };
   const buds = new THREE.InstancedMesh(geo, petal, MAX);
 
   const quad = new THREE.PlaneGeometry(1, 1);
-  const shine = new THREE.InstancedBufferAttribute(new Float32Array(MAX * (TRAIL + 2)), 1).setUsage(THREE.DynamicDrawUsage);
+  const shine = new THREE.InstancedBufferAttribute(new Float32Array(MAX * (TRAIL + 3)), 1).setUsage(THREE.DynamicDrawUsage);
   quad.setAttribute('aShine', shine);
-  const core = new THREE.InstancedBufferAttribute(new Float32Array(MAX * (TRAIL + 2)), 1).setUsage(THREE.DynamicDrawUsage);
+  const core = new THREE.InstancedBufferAttribute(new Float32Array(MAX * (TRAIL + 3)), 1).setUsage(THREE.DynamicDrawUsage);
   quad.setAttribute('aCore', core);
   const glowMat = new THREE.ShaderMaterial({
     vertexShader: `
@@ -274,7 +281,7 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
         vCore = aCore;
         vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         mv.xy += position.xy * length(instanceMatrix[0].xyz);
-        mv.z += 0.25; // in front of its own petals
+        mv.z += aCore < 0.0 ? -0.35 : 0.25; // a warm backing behind its petals, everything else in front
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -285,6 +292,13 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
       void main() {
         float a = max(1.0 - length(vP), 0.0);
         vec3 warm = vec3(1.0, 0.42, 0.1) * a * a + vec3(1.0, 0.8, 0.4) * pow(a, 8.0) * 0.5;
+        if (vCore < 0.0) {
+          // by day light cannot be added to a bright sky: paint a warm aureole instead
+          float back = -vCore * a * a * (3.0 - 2.0 * a);
+          gl_FragColor = vec4(mix(vec3(1.0, 0.42, 0.04), vec3(1.0, 0.78, 0.2), a) * back, back);
+          #include <colorspace_fragment>
+          return;
+        }
         // premultiplied: pure light, except the flame's core, which covers what is behind it
         float solid = vCore * smoothstep(0.45, 0.7, a);
         vec3 hot = mix(vec3(1.0, 0.25, 0.02), vec3(1.0, 0.92, 0.55), smoothstep(0.66, 0.92, a));
@@ -298,7 +312,7 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
   });
-  const glow = new THREE.InstancedMesh(quad, glowMat, MAX * (TRAIL + 2));
+  const glow = new THREE.InstancedMesh(quad, glowMat, MAX * (TRAIL + 3));
 
   const frameMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
   const frame = new THREE.Mesh(new THREE.BufferGeometry(), frameMat);
@@ -327,6 +341,7 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
   const p2 = new THREE.Vector3();
   const at = new THREE.Vector3();
   const names: HTMLSpanElement[] = [];
+  const reach: number[] = []; // by place: how far the lens was from it, before the way down
 
   const bezier = (out: THREE.Vector3, t: number) =>
     out.set(0, 0, 0).addScaledVector(p0, (1 - t) * (1 - t)).addScaledVector(p1, 2 * t * (1 - t)).addScaledVector(p2, t * t);
@@ -375,7 +390,9 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
       frame.geometry.dispose();
       frame.geometry = count ? frameGeometry(layout, groundAt) : new THREE.BufferGeometry();
     }
-    if (farewell !== null) gone = true;
+    // a rematch can go straight back to a living table: the string starts over
+    if (!deadAt.size) gone = false;
+    else if (farewell !== null) gone = true;
     frame.visible = buds.visible = glow.visible = p.inMatch && !p.hidden && count > 0;
     buds.count = frame.visible ? count : 0;
     let shines = 0;
@@ -396,32 +413,57 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
       const slot = layout.slots[k];
       const id = order[k];
       let bloom = 0;
-      let scale = slot.size;
+      let scale = slot.size * (id ? 1 : 0.84);
       at.copy(slot.pos);
+      let above = false; // its name goes over it, not down across the moon
+      let dusk = 0; // 0..1 through the camera's way down
       if (id) {
         const since = now - born.get(id)!;
         bloom = reduced || since === Infinity ? 1 : smooth(since / LOTUS.bloom);
-        scale *= 1 + 0.12 * bloom + (since > 0 && since < LOTUS.bloom * 2 ? Math.sin((since / (LOTUS.bloom * 2)) * Math.PI) * 0.35 : 0);
+        scale *= 0.84 + 0.16 * bloom;
+        scale *= 1 + 0.22 * bloom + (since > 0 && since < LOTUS.bloom * 2 ? Math.sin((since / (LOTUS.bloom * 2)) * Math.PI) * 0.35 : 0);
       }
       if (!reduced) at.x += Math.sin(now / 900 + k * 1.7) * slot.size * 0.035;
       let away = 0;
+      let u = 0;
+      let spark = 0;
       if (id && farewell !== null) {
-        // Off the string and up, fanning out around the moon; a last shrink into a spark before the camera leaves.
-        away = THREE.MathUtils.clamp((farewell - 0.35 - k * 0.05) / (FAREWELL - 0.95), 0, 1);
-        const u = smooth(away);
-        const dist = p.camera.position.distanceTo(at);
+        // Off the string and into a ring round the moon; on the way down they burn down to stars.
+        away = THREE.MathUtils.clamp((farewell - 0.2 - k * 0.04) / 1.6, 0, 1);
+        u = smooth(away);
+        dusk = THREE.MathUtils.clamp((farewell - FAREWELL) / DESCENT, 0, 1);
         const n = Math.min(order.length, buds.count);
         const place = order.slice(0, n).map((_, j) => j).sort((a, b) => layout.slots[a].pos.x - layout.slots[b].pos.x).indexOf(k);
+        const tan = Math.tan(THREE.MathUtils.degToRad(p.camera.fov / 2));
+        const aspect = p.camera.aspect;
+        // apparent size is taken from the farewell shot and held: the camera's way down would shrink them in a blink
+        if (dusk === 0 || !(reach[k] > 0)) reach[k] = p.camera.position.distanceTo(at);
+        const from = reach[k];
+        const grown = 1 + 0.9 * Math.sin(Math.PI * 0.75 * u);
+        // the ring clears the disc by a lantern's half height; taller than wide on an upright phone
+        const clear = p.moonSize / tan + (slot.size * 1.3) / from / tan + 0.04;
+        const ry = Math.min(0.55, clear * (aspect < 1 ? 1.3 : 1) * (n > 10 && place % 2 ? 1.4 : 1));
+        const rx = Math.min(0.66, (clear * (n > 10 && place % 2 ? 1.4 : 1)) / aspect);
+        // a few hug its upper half, from left to right; a crowd goes all the way round
+        const turn = n === 1 ? 90 : n <= 6 ? 200 - (place * 220) / (n - 1) : 270 - ((place + 0.5) * 360) / n;
+        const rad = THREE.MathUtils.degToRad(turn);
+        above = Math.sin(rad) > 0.5;
         p2.copy(p.camera.position).addScaledVector(p.moon, 100).project(p.camera);
-        const step = Math.min(0.4, 1.5 / Math.max(1, n - 1));
-        const centre = THREE.MathUtils.clamp(p2.x, -0.85 + (step * (n - 1)) / 2, 0.85 - (step * (n - 1)) / 2);
-        p2.set(centre + (place - (n - 1) / 2) * step, THREE.MathUtils.clamp(p2.y + 0.16 + (place % 2) * 0.16, -0.2, 0.72), 0);
+        const cx = THREE.MathUtils.clamp(p2.x, -0.92 + rx, 0.92 - rx);
+        const cy = THREE.MathUtils.clamp(p2.y, -0.85 + ry, 0.78 - ry);
+        p2.set(cx + rx * Math.cos(rad), cy + ry * Math.sin(rad), 0);
+        // on the way down the stars drift up to the top of the screen, out of the village's way
+        p2.y = THREE.MathUtils.lerp(p2.y, Math.max(p2.y, 0.74 + 0.1 * Math.sin(rad)), smooth(dusk));
         p0.copy(at).project(p.camera).setZ(0);
-        p1.set(p0.x, p2.y, 0);
+        // out to the side first, then up: round the moon, not across its face
+        p1.set(cx + (Math.cos(rad) < -0.1 ? -1.3 : 1.3) * rx, p0.y, 0);
         bezier(at, u);
-        at.set(at.x, at.y, 0.5).unproject(p.camera).sub(p.camera.position).normalize().multiplyScalar(dist * (1 + 0.35 * u)).add(p.camera.position);
-        // bigger while the eye is on them, then gone
-        scale *= (1 + 0.9 * Math.sin(Math.PI * 0.75 * u)) * (1 - 0.95 * smooth((farewell - 2.55) / (FAREWELL - 2.55)));
+        // pulled close to the lens as they go, so no roof or tree comes between
+        const dist = THREE.MathUtils.lerp(from, 6, u);
+        at.set(at.x, at.y, 0.5).unproject(p.camera).sub(p.camera.position).normalize().multiplyScalar(dist).add(p.camera.position);
+        scale *= (dist / from) * grown;
+        spark = slot.size * (dist / from) * THREE.MathUtils.lerp(1.5, 0.6, smooth(dusk));
+        scale *= 1 - smooth(dusk / 0.7);
       } else if (id && gone) scale = 0;
       dummy.position.copy(at);
       dummy.rotation.set(0, k * 2.4 + (reduced ? 0 : Math.sin(now / 1400 + k) * 0.25), 0);
@@ -432,20 +474,29 @@ export function createLotusString(scene: THREE.Scene, groundAt: (x: number, z: n
       p0.copy(at).project(p.camera);
       if (p0.z < 1) [x0, y0, x1, y1] = [Math.min(x0, p0.x), Math.min(y0, -p0.y), Math.max(x1, p0.x), Math.max(y1, -p0.y)];
       // two strings hang closer together: smaller halos, or they run into one band
-      if (bloom > 0 && scale > 0) halo(at, Math.max(scale, away * slot.size * 0.6) * (2.05 - 0.95 * p.daylight + 0.5 * away) * (layout.cords.length > 1 ? 0.75 : 1), (0.7 - 0.6 * p.daylight) * bloom * flicker(k));
+      // on the way out the sky is turning to night whatever hour the match ended
+      const daylight = farewell === null ? p.daylight : p.daylight * (1 - u);
+      if (bloom > 0 && scale > 0) {
+        const near = layout.cords.length > 1 ? 0.75 : 1;
+        halo(at, scale * (2.05 - 0.95 * daylight + 0.5 * u) * near, (0.7 - 0.6 * daylight) * bloom * flicker(k));
+        if (daylight > 0) halo(at, scale * 1.55 * near, 0, -0.85 * daylight * bloom);
+      }
+      // the star it leaves behind: still there as the camera comes down, gone as it lands
+      if (dusk > 0) halo(at, spark, smooth(dusk / 0.5) * (1 - 0.4 * smooth((dusk - 0.7) / 0.3)) * flicker(k), 0.9 * smooth(dusk / 0.6));
 
       // whose it is: as it opens, and again as it leaves
       let shown = 0;
       if (id && labelHost) {
         const since = now - born.get(id)!;
-        if (farewell !== null) shown = smooth((farewell - 0.5) / 0.6) * (1 - smooth((farewell - 2.7) / 0.3));
+        // only once they have spread out, or the names pile up on the next lantern and the roof
+        if (farewell !== null) shown = smooth((u - 0.85) / 0.15) * (1 - smooth(dusk / 0.2));
         else if (since >= 0 && since < LOTUS.name) shown = smooth(since / 250) * (1 - smooth((since - LOTUS.name + 500) / 500));
       }
       if (shown > 0 && buds.visible) {
         const span = (names[named] ??= labelHost!.appendChild(document.createElement('span')));
-        p0.copy(at).setY(at.y - scale * 0.55).project(p.camera);
+        p0.copy(at).setY(at.y + scale * (above ? 0.6 : -0.55)).project(p.camera);
         span.textContent = players.find((pl) => pl.id === id)?.name ?? '';
-        span.style.cssText = `position:absolute;left:clamp(58px,${((p0.x + 1) / 2) * 100}%,calc(100% - 58px));top:${((1 - p0.y) / 2) * 100}%;transform:translate(-50%,${(named % 2) * 105}%);white-space:nowrap;padding:0 6px;border-radius:8px;background:rgba(24,16,12,.78);font-size:13px;font-weight:700;color:#fff3d6;opacity:${shown}`;
+        span.style.cssText = `position:absolute;left:clamp(58px,${((p0.x + 1) / 2) * 100}%,calc(100% - 58px));top:${((1 - p0.y) / 2) * 100}%;transform:translate(-50%,${above ? -100 : farewell === null ? (named % 2) * 105 : 0}%);white-space:nowrap;padding:0 6px;border-radius:8px;background:rgba(24,16,12,.78);font-size:13px;font-weight:700;color:#fff3d6;opacity:${shown}`;
         named++;
       }
     }

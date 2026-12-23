@@ -48,7 +48,8 @@ export interface WerewolfVillage3DProps {
   /** Set on the result screen only: who won, so the camera can find them. */
   gameWinner?: string | null;
   /** The beat before the result: the open lotuses leave for the moon. */
-  farewell?: boolean;
+  /** The beat after the last death: up with the lanterns, then the way down. */
+  farewell?: 'sky' | 'down' | false;
   isUiOverlayOpen?: boolean;
   remotePlayerPosesRef?: React.MutableRefObject<Record<string, RealtimePlayerPose>>;
   onLocalPlayerPose?: (pose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'>) => void;
