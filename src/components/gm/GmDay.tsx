@@ -151,7 +151,7 @@ export function GmDay(props: GmDayProps) {
       setStarted(true);
       props.onRunning(!props.running);
     };
-    const half = 'flex-1 basis-0 !px-2 min-h-[74px] [@media(max-height:500px)]:min-h-12 [@media(max-height:500px)]:!text-base';
+    const half = 'flex-1 basis-0 !px-2 min-h-[74px] [@media(max-height:760px)]:min-h-14 [@media(max-height:500px)]:!min-h-12 [@media(max-height:500px)]:!text-base';
     return (
       <Stage
         players={players}

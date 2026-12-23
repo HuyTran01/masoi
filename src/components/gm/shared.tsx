@@ -31,7 +31,7 @@ export const READ_TEXT = 'text-[1.375rem] leading-8 lg:text-[1.625rem] lg:leadin
 export const PRESSED = 'aria-pressed:bg-accent aria-pressed:text-bg';
 
 export const PrimaryCta = (props: React.ComponentProps<typeof Button>) => (
-  <Button variant="primary" {...props} className="flex-1 min-h-[74px] [@media(max-height:700px)]:min-h-14 [@media(max-height:500px)]:!min-h-12" />
+  <Button variant="primary" {...props} className="flex-1 min-h-[74px] [@media(max-height:760px)]:min-h-14 [@media(max-height:500px)]:!min-h-12" />
 );
 
 export const UndoButton = ({ label, count, onClick }: { label: string; count: number; onClick: () => void }) => (

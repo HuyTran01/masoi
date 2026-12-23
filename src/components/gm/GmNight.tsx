@@ -6,7 +6,7 @@ import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { MoonTrack } from './scene';
 import { PrimaryCta, READ_TEXT, UndoButton, roleName } from './shared';
-import { Stage, useCrowded, type MarkKind, type SeatState } from './Table';
+import { Stage, useCrowded, useDense, type MarkKind, type SeatState } from './Table';
 
 export interface NightStepDef {
   id: string;
@@ -75,6 +75,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   /** The Witch's second move, on its own line. */
   let hint: string | null = null;
   const crowded = useCrowded(players.length);
+  const dense = useDense(players.length);
   let onPick: (p: Player) => void = () => {};
   let seat: (p: Player) => SeatState = () => ({});
   // A tapped seat takes this role's stamp. A fake call records nothing, so it never shows one.
@@ -242,7 +243,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       state={seat}
       onPick={onPick}
       mute={fake}
-      sky={<MoonTrack steps={steps} index={index} round={round} lang={lang} onStep={onStep} flat={crowded} />}
+      sky={<MoonTrack steps={steps} index={index} round={round} lang={lang} onStep={onStep} flat={dense} />}
       center={
         // A long table has no room for the card; the role's name is in the header.
         crowded ? (
@@ -257,7 +258,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           >
             <div
               key={step.id}
-              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-[clamp(8rem,20dvh,14rem)] min-h-14 [@media(max-height:700px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:700px)]:min-h-16'}`}
+              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-[clamp(8rem,20dvh,14rem)] min-h-14 [@media(max-height:760px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:760px)]:min-h-14'}`}
             >
               <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
             </div>

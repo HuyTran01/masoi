@@ -16,18 +16,26 @@ const onShape = (cb: () => void) => {
   return () => lists.forEach((l) => l.removeEventListener('change', cb));
 };
 export const useShape = () => useSyncExternalStore(onShape, shapeNow, (): TableShape => 'tall');
-/** A small phone: seats go without faces. */
+/** A small phone: the sentence is read before the table. */
 const useLow = () => useSyncExternalStore(onShape, lowNow, () => false);
-/** A long table on an upright phone: the card gives up the middle to the sentence, so every seat fits. */
+/** A phone too short for faces and airy rows. */
+const useTight = () => useSyncExternalStore(onShape, tightNow, () => false);
+/** Rows are pulled together and the moon walks flat: a long table, or a short phone. */
+export function useDense(n: number) {
+  const shape = useShape();
+  const tight = useTight();
+  return shape === 'tall' && (tight || n >= 16);
+}
+/** Even dense it would not fit: the card gives up the middle to the sentence. */
 export function useCrowded(n: number) {
   const shape = useShape();
-  const tight = useSyncExternalStore(onShape, tightNow, () => false);
+  const tight = useTight();
   return shape === 'tall' && (n > 16 || (tight && n > 12));
 }
 
 /** How many seats sit along the top and bottom edges; the rest go down the two sides. */
-export const rowFor = (n: number, shape: TableShape) =>
-  shape === 'tall' ? (n <= 10 ? 2 : n <= 14 ? 3 : 4) : n <= 6 ? 2 : n <= 8 ? 3 : n <= 12 ? 4 : n <= 16 && shape === 'short' ? 5 : 6;
+export const rowFor = (n: number, shape: TableShape, tight = false) =>
+  shape === 'tall' ? (n <= 10 ? 2 : n <= 14 && !tight ? 3 : 4) : n <= 6 ? 2 : n <= 8 ? 3 : n <= 12 ? 4 : n <= 16 && shape === 'short' ? 5 : 6;
 
 export interface SeatPlace {
   edge: 'top' | 'right' | 'bottom' | 'left';
@@ -132,8 +140,9 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const locked = dead || s.locked;
   const note = dead ? (vi ? 'Đã chết' : 'Dead') : s.note;
   const low = useLow();
-  const crowded = useCrowded(n);
-  const face = !low && (shape === 'tall' ? n <= 10 : shape === 'wide' && n <= 16);
+  const tight = useTight();
+  const snug = useDense(n);
+  const face = shape === 'tall' ? !tight && n <= 10 : shape === 'wide' && !low && n <= 16;
   const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
   const votes = s.votes ?? 0;
@@ -155,7 +164,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
           : `bg-wood text-ivory outline outline-2 -outline-offset-[5px] outline-[#dba65a]/45 ${marks.length ? 'border-son outline-son !outline-4 !outline-offset-0' : 'border-ink'}`;
   // Stamps overhang the top corners, the first one towards the middle of the table. They only reach into the
   // top row (the face, or the number where there is no face), never onto the name.
-  const size = crowded ? 34 : marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
+  const size = snug ? 34 : marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
   const number = (
     <span data-num className="font-title tabular-nums">
       {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
@@ -172,7 +181,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         : {})}
       className={`relative ${big ? 'w-52' : shape === 'wide' ? 'w-40' : 'w-[6.75rem]'} max-w-full ${
         shape === 'short' ? 'min-h-12' : face ? (big ? 'min-h-[6.5rem]' : 'min-h-20') : 'min-h-14'
-      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} ${crowded ? 'px-0.5' : 'px-1'} flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
+      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} ${snug ? 'px-0.5' : 'px-1'} flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
         face ? 'rounded-t-[26px] rounded-b-[6px]' : 'rounded-[10px]'
       } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone}`}
     >
@@ -185,15 +194,21 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
           className={`shrink-0 ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}
         />
       )}
-      {!face && <span className={crowded ? 'text-base leading-5' : 'text-lead leading-[1.35rem]'}>{number}</span>}
+      {/* Without a face the note shares the number's line: a long table has no height to spare. */}
+      {!face && (
+        <span className="flex flex-wrap items-baseline justify-center gap-x-1">
+          <span className={snug ? 'text-base leading-5' : 'text-lead leading-[1.35rem]'}>{number}</span>
+          {note && <span className="text-caption font-bold leading-tight">{note}</span>}
+        </span>
+      )}
       <span className={`font-bold leading-tight max-w-full break-words text-balance ${shape === 'wide' ? 'text-[1.125rem]' : 'text-sm'}`}>
         {face && <>{number} </>}
         <span data-name>{p.name}</span>
       </span>
-      {note && <span className="text-caption font-bold leading-tight">{note}</span>}
+      {face && note && <span className="text-caption font-bold leading-tight">{note}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
       {marks.map((m, k) => (
-        <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: crowded ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
+        <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: snug ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
           <Mark kind={m} size={size} />
           <span className="sr-only">{MARKS[m][vi ? 1 : 2]}</span>
         </span>
@@ -223,8 +238,9 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
 export function Table({ center, below, sides, ...seats }: TableProps) {
   const shape = useShape();
   const n = seats.players.length;
-  const crowded = useCrowded(n);
-  const { top, right, bottom, places } = ring(n, rowFor(n, shape));
+  const tight = useTight();
+  const snug = useDense(n);
+  const { top, right, bottom, places } = ring(n, rowFor(n, shape, tight));
   const rows = Math.max(right, 1);
   const wing = shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
   const last = rows + (below ? 3 : 2);
@@ -238,7 +254,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
           : { gridRow: 1 + rows - k, gridColumn: `1 / span ${wing}` };
   return (
     <div
-      className="relative grow grid w-full mx-auto max-w-[72rem] pt-2"
+      className="relative grow grid w-full mx-auto max-w-[72rem] pt-2 lg:pt-5"
       style={{
         gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`,
         gridTemplateRows: `auto repeat(${rows}, minmax(auto, 1fr)) ${below ? 'auto ' : ''}auto`,
@@ -263,7 +279,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       )}
       <ul className="contents">
         {seats.players.map((p, i) => (
-          <li key={p.id} className={`relative min-w-0 flex items-center justify-center ${crowded ? 'px-0.5 py-0.5' : 'px-1 py-1.5'}`} style={at(places[i])}>
+          <li key={p.id} className={`relative min-w-0 flex items-center justify-center ${snug ? 'px-0.5 py-0.5' : 'px-1 py-1.5'}`} style={at(places[i])}>
             <Seat {...seats} p={p} i={i} n={n} shape={shape} edge={places[i].edge} />
           </li>
         ))}
