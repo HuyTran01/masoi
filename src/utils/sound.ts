@@ -421,6 +421,19 @@ class SoundEngine {
     }
   }
 
+  private mutedLine: ((line: string) => void) | null = null;
+
+  /**
+   * Every narrator line passes through `speakLocalized`; with sound off it is handed here instead, for a
+   * subtitle. Those lines are the public ones every machine hears. Returns the unsubscribe.
+   */
+  public onMutedLine(listener: (line: string) => void): () => void {
+    this.mutedLine = listener;
+    return () => {
+      if (this.mutedLine === listener) this.mutedLine = null;
+    };
+  }
+
   private canPlaySfx(): boolean {
     return !this.isMuted && !this.isSfxMuted;
   }
@@ -927,7 +940,11 @@ class SoundEngine {
     lang: Language = 'vi',
     options?: { pitch?: number; rate?: number; volume?: number; delayMs?: number }
   ): boolean {
-    if (!this.canPlaySfx() || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (!this.canPlaySfx()) {
+      this.mutedLine?.(text);
+      return false;
+    }
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return false;
     }
 
@@ -1982,6 +1999,8 @@ class SoundEngine {
         elder: { pitch: 0.72, rate: 0.9 },
       };
       this.speakLocalized(localizedQuote, lang, { ...pitchMap[roleId], delayMs: 1200 });
+    } else {
+      this.speakLocalized(localizedQuote, lang);
     }
 
     return {
@@ -3509,7 +3528,10 @@ class SoundEngine {
     spokenText: string,
     lang: Language = 'vi'
   ) {
-    if (!this.canPlaySfx()) return;
+    if (!this.canPlaySfx()) {
+      if (spokenText) this.speakLocalized(spokenText, lang);
+      return;
+    }
 
     if (kind === 'dawn') {
       this.playDayGong();

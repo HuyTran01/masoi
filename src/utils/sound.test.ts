@@ -505,3 +505,18 @@ test('3D spatial audio graph routes campfire PannerNode, autumn stream filter sw
     }
   }
 });
+
+test('with sound off the narrator line is handed to the subtitle listener, with sound on it is not', () => {
+  const heard: string[] = [];
+  const stop = sound.onMutedLine((line) => heard.push(line));
+  const wasMuted = sound.getMuted();
+  if (!wasMuted) sound.toggleMute();
+  sound.playGMAnnouncement('dawn', false, 'Trời sáng rồi', 'vi');
+  const callout = sound.playRoleCallout('seer', 'vi');
+  assert.deepEqual(heard, ['Trời sáng rồi', callout.quote]);
+  sound.toggleMute();
+  sound.speakLocalized('Xin chào', 'vi');
+  assert.equal(heard.length, 2);
+  if (sound.getMuted() !== wasMuted) sound.toggleMute();
+  stop();
+});

@@ -10,6 +10,7 @@ import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
 import { HUD } from './utils/i18nHud';
+import { Subtitle } from './components/hud/Subtitle';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -7003,6 +7004,8 @@ export default function App() {
       {eyesShut && (
         <button type="button" data-testid="open-eyes-btn" aria-label={HUD[lang].openEyes} autoFocus onClick={() => setShutEyesKey(null)} className="fixed inset-0 z-[60] cursor-pointer !outline-none" />
       )}
+
+      {shellState !== 'title' && <Subtitle />}
 
       {/* 2. TITLE SCREEN OVERLAY (Agrou Wood & Campfire Styling + Biome & Avatar Locker) */}
       {shellState === 'title' && (
