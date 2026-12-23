@@ -1439,6 +1439,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         const playerToken = readHeader(req, 'x-gm-player-token');
         const { mgr } = await loadGMRoomManager(code);
         if (!mgr.verifyPlayerToken(code, userId, playerToken)) {
+          const seat = mgr.removedSeat(code, userId, playerToken);
+          if (seat !== null) return jsonResponse({ ok: false, code: 'SEAT_REMOVED', seat, error: `Quản trò đã gỡ máy này khỏi ghế ${seat}.` }, 403);
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
         const view = mgr.getPlayerView(code, userId);

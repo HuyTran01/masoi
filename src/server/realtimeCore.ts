@@ -1217,6 +1217,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (playersMap) {
       for (const [sock, sub] of playersMap.entries()) {
         if (!gmRoomManager.verifyPlayerToken(code, sub.userId, sub.playerToken)) {
+          const seat = gmRoomManager.removedSeat(code, sub.userId, sub.playerToken);
+          if (seat !== null && sock.readyState === WS_OPEN) sock.send(JSON.stringify({ type: 'gm:player_removed', code, seat }));
           playersMap.delete(sock);
           continue;
         }
@@ -2764,7 +2766,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               typeof msg.playerToken === 'string' ? msg.playerToken.trim() : undefined;
             if (code.length < 3 || !userId) return;
             if (!gmRoomManager.verifyPlayerToken(code, userId, playerToken)) {
-              sendJson(ws, { type: 'error', message: 'Mã xác thực người chơi không hợp lệ.' });
+              // Taken off while offline: the reconnect is where the phone finds out.
+              const seat = gmRoomManager.removedSeat(code, userId, playerToken);
+              sendJson(ws, seat !== null ? { type: 'gm:player_removed', code, seat } : { type: 'error', message: 'Mã xác thực người chơi không hợp lệ.' });
               return;
             }
             detachSocketFromGMRoom(ws);

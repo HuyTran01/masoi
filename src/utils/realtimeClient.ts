@@ -84,6 +84,7 @@ export type ServerWsEvent =
     }
   | { type: 'gm:host_state'; room: GMRoomHostState }
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
+  | { type: 'gm:player_removed'; code: string; seat: number }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
   | { type: 'error'; message: string; code?: string; chatId?: string };
 
@@ -1655,6 +1656,8 @@ class WerewolfRealtimeClient {
         const data = await res.json();
         if (data?.ok && data.view) {
           this.emit({ type: 'gm:player_state', view: data.view });
+        } else if (data?.code === 'SEAT_REMOVED') {
+          this.emit({ type: 'gm:player_removed', code: sub.code, seat: data.seat });
         }
       }
     } catch {
