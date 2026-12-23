@@ -98,6 +98,7 @@ export function projectLabels(
         _head.project(camera);
         const size = Math.abs(top - _head.y) * cH;
         const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
+        faces.push({ id, x: hx - size / 2, y: hy - size / 2, w: size, h: size });
         bodies.push({ id, x: hx - size * 0.55, y: hy - size, w: size * 1.1, h: size * 2.8 });
       }
       continue;

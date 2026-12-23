@@ -37,9 +37,14 @@ export function createCoverReader() {
         const dock = document.querySelector('[data-tour-id="bottom-dock"]')?.getBoundingClientRect();
         cover = board ? { top: Math.round(board.bottom), bottom: dock ? Math.round(height - dock.top) : 0 } : NO_COVER;
       } else {
-        // the seats only, not the dock: a potion or emote panel opening above must not move the camera
-        const rows = phone ? document.querySelector('[data-tour-id="seats"]')?.getBoundingClientRect() : undefined;
-        cover = rows ? { top: 0, bottom: Math.round(height - rows.top) } : NO_COVER;
+        // What stays up over the lower village: the seats, the Witch's gourds, the walking stick. Not the dock:
+        // an emote panel opening above must not move the camera.
+        const tops = phone
+          ? Array.from(document.querySelectorAll('[data-tour-id="seats"], [data-testid^="role-console-witch-"], [data-testid="virtual-dpad"]'), (el) => el.getBoundingClientRect())
+              .filter((r) => r.height > 0)
+              .map((r) => r.top)
+          : [];
+        cover = tops.length ? { top: 0, bottom: Math.round(height - Math.min(...tops)) } : NO_COVER;
       }
     }
     return cover;

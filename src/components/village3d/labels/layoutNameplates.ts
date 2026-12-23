@@ -180,7 +180,7 @@ export function layoutNameplates(
     // A focused plate may sit over a face rather than over another plate, and over a HUD panel only when even
     // that fails: the panel can be a button ("who voted whom").
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, open);
-    if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
+    if (full < 0 && item.selected) full = fit(item.w, item.h, clear);
     if (full >= 0) {
       take(full, item.mode, item.w, item.h);
       continue;
@@ -191,7 +191,7 @@ export function layoutNameplates(
       r.x = Math.min(viewport.w - MARGIN - r.w, Math.max(MARGIN, r.x));
       r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
       // ...except onto another name: then only the one you picked stays whole, the rest become seat numbers.
-      if (item.selected || !placed.some((p) => overlaps(r, p))) {
+      if (item.selected || (!placed.some((p) => overlaps(r, p)) && !onOther(r))) {
         placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
         memory.set(item.id, { offset: 0, bad: 0 });
         continue;

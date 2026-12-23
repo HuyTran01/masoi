@@ -125,7 +125,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const showMic = !micLocked && !tightVote;
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
-  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
+  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0) + (voting && !hung ? 1 : 0);
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
