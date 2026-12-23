@@ -15,9 +15,10 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: `http://127.0.0.1:${e2ePort}`,
-    trace: 'retain-on-failure',
+    // Local runs keep only screenshots: a failed 3D test left over 1 GB of trace and video, and recording slows it.
+    trace: process.env.CI ? 'retain-on-failure' : 'off',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: process.env.CI ? 'retain-on-failure' : 'off',
   },
   webServer: {
     command: `PORT=${e2ePort} npm run dev`,

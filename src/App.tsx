@@ -2077,8 +2077,9 @@ export default function App() {
           totalOnlineCount: Number(data.totalOnlineCount || 0),
         });
       }
+      return Boolean(data?.ok);
     } catch {
-      // ignore transient network errors
+      return false; // background refreshes stay quiet; only the Refresh button reports it
     }
   }, [currentUser.id, authToken]);
 
@@ -7180,6 +7181,7 @@ export default function App() {
               onMoveVector={setMoveVector}
               onJump={() => setJumpTriggerSeq((n) => n + 1)}
               onReturnToSeat={handleReturnToSeat}
+              isRoaming={isUserRoaming}
               onGhostVerticalRate={setGhostVerticalRate}
             />
           )}

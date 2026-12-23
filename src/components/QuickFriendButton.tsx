@@ -8,7 +8,7 @@ export interface QuickFriendCtx {
   currentUser: { id: string; handle?: string; name: string; avatar: string; elo: number };
   authToken?: string | null;
   lang: Language;
-  onChanged: () => void | Promise<void>;
+  onChanged: () => void | Promise<unknown>;
   onNotice: (text: string) => void;
 }
 
@@ -85,7 +85,7 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
         if (e.key === 'Enter' || e.key === ' ') void act(e);
         else e.stopPropagation();
       }}
-      className={`relative ${big ? 'w-8 h-8 before:-inset-2' : 'w-5 h-5 before:-inset-3'} aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] ${
+      className={`relative ${big ? 'w-8 h-8 before:-inset-2' : 'w-5 h-5 before:inset-0'} aspect-square rounded-full border-2 border-ink flex items-center justify-center shrink-0 pointer-events-auto before:absolute before:content-[''] ${
         outgoing
           ? 'bg-surface-2 text-fg-muted cursor-default'
           : incoming

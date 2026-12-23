@@ -1117,7 +1117,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     </span>
                   ) : null}
                   {!peer.isBot && !isSelf && renderQuickFriend && (
-                    <span className="absolute top-1 left-1 z-10">{renderQuickFriend(peer.id)}</span>
+                    <span className="absolute top-1 left-1 z-10 *:before:!-top-1 *:before:!-left-1 *:before:!-right-5 *:before:!-bottom-5">{renderQuickFriend(peer.id)}</span>
                   )}
                   {armed && (
                     <button

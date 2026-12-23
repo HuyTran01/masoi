@@ -29,7 +29,8 @@ interface FriendsModalProps {
   authToken?: string | null;
   activeOnlineRoomCode?: string | null;
   overview: SocialOverviewResponse | null;
-  onRefreshOverview: () => Promise<void> | void;
+  /** Resolves false when the server could not be reached. */
+  onRefreshOverview: () => Promise<boolean | void> | void;
   onJoinFriendRoom: (roomCode: string) => void;
   onInviteFriendToRoom: (friendUserId: string, roomCode: string) => void;
   onClose: () => void;
@@ -115,6 +116,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         if (seq !== searchSeqRef.current) return; // a newer keyword is on its way
         if (data?.ok && Array.isArray(data.players)) {
           setSearchResults(data.players);
+          setNotice((n) => (n?.text === m.serverDown ? null : n)); // reached the server again
         }
       } catch {
         // ignore transient errors
@@ -320,22 +322,22 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             )}
             <IconButton
               label={m.refresh}
-              onClick={() => {
+              onClick={async () => {
                 sound.playCardFlip();
-                void onRefreshOverview();
                 if (activeTab === 'search') void runSearch(searchQuery);
+                const reached = await onRefreshOverview();
+                setNotice(reached === false ? { tone: 'err', text: m.serverDown } : null);
               }}
             >
               <RefreshCw className="w-5 h-5" strokeWidth={2.5} aria-hidden />
             </IconButton>
           </div>
+          {notice && (
+            <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 mb-1 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
+              {notice.text}
+            </p>
+          )}
         </div>
-
-        {notice && (
-          <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
-            {notice.text}
-          </p>
-        )}
 
         {activeTab === 'friends' &&
           (friends.length === 0 ? (
