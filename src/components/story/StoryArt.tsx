@@ -14,8 +14,10 @@ import type { RoleId } from '../../types/game';
 
 export interface StoryPerson extends PuppetCosmetics {
   name: string;
-  /** Final role, in the viewer's language (cast page). */
+  /** Role as dealt, in the viewer's language (cast page). */
   roleName: string;
+  /** False: a winner drawn as a spirit. */
+  alive?: boolean;
 }
 
 export const ART_W = 400;
@@ -228,7 +230,7 @@ interface FigureProps {
 }
 
 /** A wooden puppet with the player's own face, hat and robe colour. Feet at (x, y); about 160 tall at s = 1. */
-function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead, mood, gaze = 0, role, tag = true, tagY, tagFit, head }: FigureProps) {
+function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead = false, mood, gaze = 0, role, tag = true, tagY, tagFit, head }: FigureProps) {
   const cloak = mixHex(lacquer(puppetCosmetics(seat, p).cloakColor), '#7a5a30', 0.18);
   const robe = dead ? mixHex(cloak, '#93c4ad', 0.45) : cloak;
   const [l, r] = arms ?? POSES[pose];
@@ -265,9 +267,10 @@ const clip = (name: string, n: number) => {
 export const TAG_H = 22;
 
 function NameTag({ x, y, name, role, max = 18, fit = 118 }: { x: number; y: number; name: string; role?: RoleId; max?: number; fit?: number }) {
-  const text = clip(name, max);
+  // The captions keep "(Bot)"; a tag has no room for it.
+  const text = clip(name.replace(/\s*\(Bot\)$/, ''), max);
   const icon = role ? 22 : 0;
-  const natural = [...text].length * 8.3;
+  const natural = [...text].length * 8.6;
   const room = Math.min(natural, fit);
   const w = Math.max(40, room + 12) + icon;
   const left = Math.max(12, Math.min(388 - w, x - w / 2));
@@ -460,7 +463,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
           {/* The shadow behind is already a wolf, howling. */}
           <Raw m={`<g transform="${at(112, 180, 0.98, -36)}">${WOLF_SHADOW}</g>`} />
           <Raw m={shape('M248 232C298 236 318 196 304 164C340 186 342 250 296 260C274 266 256 258 248 250Z', FUR)} />
-          <F seat={to} x={226} y={262} s={1.14} pose="cheer" mood="angry" holds={[(h) => claw(h, -1), (h) => claw(h, 1)]} head={EARS} />
+          <F seat={to} x={212} y={262} s={1.12} pose="cheer" mood="angry" holds={[(h) => claw(h, -1), (h) => claw(h, 1)]} head={EARS} />
         </>
       );
     }
@@ -511,7 +514,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       const k = (aim * Math.PI) / 180;
       return (
         <>
-          <Raw m={backdrop('night', { moon: [206, 50], redMoon: true }) + roof(240, 184, 130, '#7a3f2a')} />
+          <Raw m={backdrop('night', { moon: [348, 50], redMoon: true }) + roof(240, 184, 130, '#7a3f2a')} />
           <F seat={to} x={300} y={200} s={0.78} tilt={28} pose="fall" dead mood="scared" gaze={-1} tag={false} />
           <F seat={by} x={92} y={264} s={1} arms={['brace', 'aim']} holds={[undefined, gun]} dead mood="angry" gaze={1} tag={false} />
           <Raw
@@ -604,19 +607,30 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       const [px, py, ps, tilt] = [190, 250, 0.9, 30];
       const held = spotTilt(px, py, ps, tilt, handAt(1, A.up));
       const voters = art.voters ?? [];
-      const shown = voters.slice(0, 4);
+      const shown = voters.slice(0, 6);
+      const cross: Pt = [Math.round(held[0]) - 26, 44];
       const half = Math.ceil(shown.length / 2);
       return (
         <>
-          <Raw m={backdrop('day', { sun: false }) + banyan(52, 250, 0.95) + roof(276, 198, 100) + part('M112 222H288L302 250H98Z', '#c8975a', 3) + bar(Math.round(held[0]) - 20, 40)} />
-          <Raw m={line(`M${held[0]} 44L${held[0]} ${held[1] - 6}`, 2.6)} />
+          <Raw m={backdrop('day', { sun: false }) + banyan(52, 250, 0.95) + roof(276, 198, 100) + part('M112 222H288L302 250H98Z', '#c8975a', 3)} />
+          <Raw m={line(`M${cross[0] + 34} ${cross[1] - 8}L${held[0]} ${held[1] - 6}`, 1.8)} />
           <F seat={to} x={px} y={py} s={ps} tilt={tilt} arms={['down', 'up']} dead tag={false} />
-          {/* The other strings are cut short: frayed ends under the bar. */}
-          <Raw m={[[-72, 34], [-42, 22]].map(([dx, len]) => line(`M${held[0] + dx} 44v${len}m0 0l-5 9m5-9v11m0-11l5 8`, 2.6)).join('')} />
+          {/* The puppeteer's cross, let go: one string still holds the wrist, the others end in frayed tails. */}
+          <Raw
+            m={
+              `<g transform="translate(${cross[0]} ${cross[1]}) rotate(-14)">${band('M-38 0H38', WOOD, 7)}${band('M0-14V16', WOOD, 6)}${[-34, -12, 4].map((dx, i) => line(`M${dx} ${i === 2 ? 16 : 4}q${i % 2 ? 5 : -5} ${[18, 12, 14][i]} 0 ${[34, 22, 26][i]}q-3 8-9 6q-4-3 0-7`, 1.8)).join('')}</g>` +
+              // the snipped ends still tied to the body: head and free hand
+              [spotTilt(px, py, ps, tilt, [0, -42]), spotTilt(px, py, ps, tilt, handAt(-1, A.down))].map(([x, y]) => line(`M${x} ${y}q-12-6-8-18q4-9 11-4q4 5-3 8`, 1.8)).join('') +
+              `<circle cx="${held[0]}" cy="${held[1]}" r="11" fill="none" stroke="${SON}" stroke-width="3"/>`
+            }
+          />
           {shown.map((seat, i) => {
             const left = i < half;
-            return <Figure key={seat} p={people[seat]} seat={seat} x={left ? 42 + i * 40 : 358 - (i - half) * 40} y={286 - (i % 2) * 10} s={0.58} arms={left ? ['down', 'hold'] : ['hold', 'down']} holds={left ? [undefined, slip] : [slip, undefined]} mood="angry" gaze={left ? 1 : -1} tag={false} />;
+            return <Figure key={seat} p={people[seat]} seat={seat} x={left ? 36 + i * 34 : 364 - (i - half) * 34} y={286 - (i % 2) * 12} s={shown.length > 4 ? 0.52 : 0.58} arms={left ? ['down', 'hold'] : ['hold', 'down']} holds={left ? [undefined, slip] : [slip, undefined]} mood="angry" gaze={left ? 1 : -1} tag={false} />;
           })}
+          {voters.length > shown.length && (
+            <text x={200} y={214} textAnchor="middle" fontFamily={TITLE_FONT} fontSize={22} fill={INK} stroke="none">{`+${voters.length - shown.length}`}</text>
+          )}
           {tagFor(to, 200)}
         </>
       );
@@ -652,8 +666,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
               well(146, 258, 0.8) +
               bamboo(366, 256, 120) +
               // the village cat asleep on the big roof
-              part('M246 150q-2-26 26-26t30 26ZM252 132l-4-18 14 10ZM272 126l12-12 2 18Z', HOE, 3) +
-              line('M256 138q5 4 10 0M276 138q5 4 10 0M302 148q22-2 14-22', 2.4) +
+              `<g transform="translate(0 11)">${part('M246 150q-2-26 26-26t30 26ZM252 132l-4-18 14 10ZM272 126l12-12 2 18Z', HOE, 3)}${line('M256 138q5 4 10 0M276 138q5 4 10 0M302 148q22-2 14-22', 2.4)}${part('M254 146h14v6h-14ZM280 146h14v6h-14Z', HOE, 2.4)}</g>` +
               line('M300 104h12l-12 14h12M322 76h16l-16 18h16', 3)
             }
           />
@@ -677,7 +690,10 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       // Room under each face for the name, and on the roll call for the role as well.
       const crowd = list.length > 12;
       const tagH = crowd ? 6 : night ? 22 : 38;
-      const s = Math.max(0.3, Math.min(1, (ch - tagH - 2) / 88, cw / 90));
+      // Face height in portrait units, hats included (a stele is taller).
+      const tall = night ? 114 : 102;
+      const lift = night ? 62 : 66;
+      const s = Math.max(0.3, Math.min(1, (ch - tagH - 2) / tall, cw / 90));
       return (
         <>
           <Raw m={backdrop(night ? 'night' : 'gold', { ground: false, moon: false, sun: false, clouds: false }) + (list.length ? '' : moonDisc(200, 120, 46) + roof(110, 170, 180))} />
@@ -689,7 +705,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
             const p = people[seat];
             return (
               <g key={seat}>
-                <g transform={`translate(${x} ${y + 50 * s}) scale(${s})`}>
+                <g transform={`translate(${x} ${y + lift * s}) scale(${s})`}>
                   {night && <Raw m={stele} />}
                   <g transform="translate(-50 -62)">
                     <PlayerPortrait seat={seat} avatar={p} size={100} alive={!night} face={<Raw m={faceArt(night ? 'dead' : isBeast(roles[seat]) ? 'angry' : 'kind', 0)} />} />
@@ -698,7 +714,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
                 </g>
                 {crowd ? (
                   // The seat number: the caption lists who sat there.
-                  <g transform={`translate(${x - 22} ${y + 44 * s + 8})`}>
+                  <g transform={`translate(${x - 22} ${y + (lift - 6) * s + 8})`}>
                     <circle r={11} fill={IVORY} stroke={INK} strokeWidth={2} />
                     <text y={5} textAnchor="middle" fontFamily={BODY_FONT} fontWeight={700} fontSize={14} fill={INK} stroke="none">{seat + 1}</text>
                   </g>
@@ -715,10 +731,10 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
                     fontSize={13}
                     fill={INK}
                     stroke="none"
-                    textLength={p.roleName.length * 7.4 > cw - 4 ? cw - 4 : undefined}
+                    textLength={p.roleName.replace(/\s*\(.*\)$/, '').length * 7.4 > cw - 4 ? cw - 4 : undefined}
                     lengthAdjust="spacingAndGlyphs"
                   >
-                    {p.roleName}
+                    {p.roleName.replace(/\s*\(.*\)$/, '')}
                   </text>
                 )}
               </g>
@@ -734,7 +750,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
         <>
           <Raw m={backdrop('gold', { sun: false }) + banyan(36, 254, 0.85) + banyan(364, 254, 0.85) + fill([[104, 82, 30], [128, 122, 150], [278, 78, 130], [300, 128, 30], [150, 72, 80], [252, 134, 60]].map(([x, y, a]) => lens(x, y, 14, a, 5)).join(''), SON)} />
           {list.map((seat, i) => (
-            <F key={seat} seat={seat} tagY={i % 2 ? 242 : 266} tagFit={list.length > 4 ? 70 : 118} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.7 : 0.84} pose={i % 2 ? 'up' : 'cheer'} tilt={i % 2 ? 4 : -4} />
+            <F key={seat} seat={seat} dead={people[seat]?.alive === false} mood={people[seat]?.alive === false ? 'kind' : undefined} tagY={i % 2 ? 242 : 266} tagFit={list.length > 4 ? 70 : 118} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.7 : 0.84} pose={i % 2 ? 'up' : 'cheer'} tilt={i % 2 ? 4 : -4} />
           ))}
         </>
       );
@@ -747,7 +763,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
           <Raw m={backdrop('night', { moon: false }) + moonDisc(90, 100, 36, true) + roof(226, 179, 136) + bamboo(28, 252, 110)} />
           <Wolf x={290} y={110} s={0.52} rot={-32} />
           {list.map((seat, i) => (
-            <F key={seat} seat={seat} tagY={i % 2 ? 242 : 266} tagFit={list.length > 4 ? 70 : 118} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.68 : 0.82} mood="angry" head={EARS} />
+            <F key={seat} seat={seat} dead={people[seat]?.alive === false} tagY={i % 2 ? 242 : 266} tagFit={list.length > 4 ? 70 : 118} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.68 : 0.82} mood={people[seat]?.alive === false ? 'kind' : 'angry'} head={EARS} />
           ))}
         </>
       );
@@ -813,7 +829,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
 }
 
 /** The second event of the night, as a small round print in the corner. */
-function Inset({ art, people, left }: { art: StoryScene; people: StoryPerson[]; left?: boolean }) {
+function Inset({ art, people, mid }: { art: StoryScene; people: StoryPerson[]; mid?: boolean }) {
   const { scene, to, roles } = art;
   if (to === undefined || to < 0 || !people[to]) return null;
   const dead = ['kill', 'poison', 'shot', 'grief', 'lynch'].includes(scene);
@@ -833,18 +849,18 @@ function Inset({ art, people, left }: { art: StoryScene; people: StoryPerson[]; 
   };
   return (
     <>
-    <g transform={`translate(${left ? 50 : 354} ${left ? 90 : 54}) scale(.82)`}>
+    <g transform={`translate(${mid ? 188 : 354} ${mid ? 60 : 50}) scale(.82)`}>
       <circle r={42} fill={dead ? '#cfe2da' : '#f0d089'} stroke={INK} strokeWidth={4} />
       <circle r={36} fill="none" stroke={INK} strokeWidth={1.6} />
       <g transform="translate(-6 -2) scale(.72) translate(-50 -56)">
         <PlayerPortrait seat={to} avatar={people[to]} size={100} alive={!dead} bare face={<Raw m={faceArt(dead ? 'dead' : scene === 'guard' || scene === 'elder' || scene === 'turn' ? 'scared' : 'kind', 0)} />} />
       </g>
-      <g transform="translate(24 24)">
+      <g transform="translate(-46 -4)">
         <circle r={17} fill={scene === 'guard' || scene === 'heal' ? '#2e4a7d' : SON} stroke={INK} strokeWidth={2.6} />
         <Raw m={badge[scene] ?? ''} />
       </g>
     </g>
-    <NameTag x={left ? 52 : 348} y={left ? 128 : 90} name={people[to].name} role={roles[to]} max={10} />
+    <NameTag x={mid ? 188 : 348} y={mid ? 82 : 72} name={people[to].name} role={roles[to]} max={10} />
     </>
   );
 }
@@ -862,7 +878,7 @@ export function StoryArt({ art, inset, seats, people, title, label }: { art: Sto
     <svg viewBox={`0 0 ${ART_W} ${ART_H}`} data-story-art={art.scene} role="img" aria-label={label} className="block w-full h-auto">
       <g stroke={INK} strokeWidth={0} strokeLinecap="round" strokeLinejoin="round">
         <Composition art={art} people={people} seats={seats} />
-        {inset && <Inset art={inset} people={people} left={art.scene === 'shot'} />}
+        {inset && <Inset art={inset} people={people} mid={art.scene === 'shot'} />}
         <Raw m={FINISH} />
         <rect x={x} y={14} width={w} height={h} fill={SON} stroke={INK} strokeWidth={3} />
         <rect x={x + 4} y={18} width={w - 8} height={h - 8} fill="none" stroke={verdict ? HOE : IVORY} strokeWidth={verdict ? 2 : 1.2} />

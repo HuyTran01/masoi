@@ -1,7 +1,7 @@
 // The story scroll: opened from the result screen, loaded on demand.
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
-import { buildScroll, type MatchStory } from '../../game/matchStory';
+import { buildScroll, dealtRoles, type MatchStory } from '../../game/matchStory';
 import { ROLES } from '../../game/roles';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { Language, Player } from '../../types/game';
@@ -48,7 +48,8 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
   useFocusTrap(true, dialogRef);
 
   const scroll = useMemo(() => buildScroll(story, players, winner, lang), [story, players, winner, lang]);
-  const people = useMemo(() => players.map((p) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor, roleName: ROLES[p.roleId].name[lang] })), [players, lang]);
+  const dealt = useMemo(() => dealtRoles(story, players), [story, players]);
+  const people = useMemo(() => players.map((p, i) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor, alive: p.isAlive, roleName: ROLES[dealt[i]].name[lang] })), [players, lang, dealt]);
 
   const save = async () => {
     if (status === 'drawing') return;

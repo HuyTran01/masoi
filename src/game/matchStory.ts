@@ -207,6 +207,8 @@ export interface Scroll {
 export const MIN_PAGES = 5;
 export const MAX_PAGES = 12;
 
+export const dealtRoles = (story: MatchStory, players: StoryPlayer[]): RoleId[] => story.ch[0]?.roles ?? players.map((p) => p.roleId);
+
 /** Player names are foreign data: drop what XML forbids (it would break the saved picture) and cap the length. */
 export function cleanName(name: string): string {
   const ok = String(name ?? '')
@@ -500,14 +502,16 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   };
   // Past twelve faces the names no longer fit inside the picture: they move to the caption.
   const crowd = players.length > 12;
+  // Roles as dealt: a Cursed who turned or a Doppelganger who inherited is still what the night captions first call them.
+  const dealt = dealtRoles(story, players);
   const cast: StoryPage = {
     key: 'cast',
     title: tr('Người trong làng', 'The villagers'),
     lines: crowd
-      ? [all.map((i) => `${i + 1}. ${names[i]}: ${ROLES[players[i].roleId].name[lang]}`).join(' · ')]
+      ? [all.map((i) => `${i + 1}. ${names[i]}: ${ROLES[dealt[i]].name[lang]}`).join(' · ')]
       : [tr('Ai là ai trong làng.', 'Who was who.')],
-    alt: crowd ? undefined : all.map((i) => `${names[i]}: ${ROLES[players[i].roleId].name[lang]}`).join(', '),
-    art: { scene: 'cast', roles },
+    alt: crowd ? undefined : all.map((i) => `${names[i]}: ${ROLES[dealt[i]].name[lang]}`).join(', '),
+    art: { scene: 'cast', roles: dealt },
     seats: all,
   };
   const winners = all.filter((i) => {
