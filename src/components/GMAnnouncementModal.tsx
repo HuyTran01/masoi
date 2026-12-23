@@ -74,7 +74,8 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   const { victims } = announcement;
   const mine = (text: string) => tagMe(text, myName, lang, players.map((p) => p.name));
   const headline = !isDawn
-    ? mine(announcement.headline)
+    // the tally under it counts the votes: the title does not say the number again
+    ? mine(announcement.headline).replace(announcement.voteBreakdown?.length ? / (với|with) \d+ (phiếu|votes?)/i : '', '')
     : victims.length === 0
       ? tx.quiet
       : victims.length === 1
@@ -195,22 +196,12 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           )}
 
           {!isDawn && announcement.voteBreakdown && announcement.voteBreakdown.length > 0 && (
-            <ul data-testid="gm-announcement-vote-tally" aria-label={t.voteLabel} className="divide-y divide-edge">
+            <ul data-testid="gm-announcement-vote-tally" aria-label={t.voteLabel} className="divide-y divide-edge [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-x-4">
               {announcement.voteBreakdown.map((entry) => {
                 const abstain = entry.playerId === CAMPFIRE_ABSTAIN_ID;
                 const crownedId = announcement.votingMayorId === undefined ? mayorId : announcement.votingMayorId;
                 return (
                   <li key={entry.playerId} data-testid={`gm-vote-tally-row-${entry.playerId}`} className="flex items-center gap-2 py-1.5">
-                    {abstain ? (
-                      <Moon className="w-8 h-8 shrink-0 text-fg-muted" aria-hidden />
-                    ) : (
-                      <PlayerPortrait
-                        seat={entry.seatNumber - 1}
-                        avatar={players.find((p) => p.id === entry.playerId)}
-                        size={32}
-                        className="shrink-0 rounded-cut border-2 border-ink"
-                      />
-                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-[0.875rem] font-bold leading-tight break-words">{abstain ? t.campfireAbstain : mine(entry.name)}</p>
                       {entry.voters && entry.voters.length > 0 && (

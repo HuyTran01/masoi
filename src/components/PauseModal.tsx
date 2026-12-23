@@ -9,7 +9,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
 import { MENU_TEXT } from '../utils/i18nMenu';
-import { Check, ChevronDown, ChevronRight, BookOpen, HelpCircle } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, BookOpen, Copy, HelpCircle } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
@@ -41,6 +41,8 @@ export interface PauseModalProps {
   /** Solo, random role that sleeps tonight: restart with a role that wakes. */
   onSwitchNightRole?: () => void;
   t: UITranslationSchema;
+  /** Online: the code a dropped friend needs to come back. */
+  roomCode?: string | null;
 }
 
 export function PauseModal({
@@ -69,7 +71,9 @@ export function PauseModal({
   setTimerSeconds,
   onSwitchNightRole,
   t,
+  roomCode,
 }: PauseModalProps) {
+  const [copied, setCopied] = React.useState(false);
   const m = MENU_TEXT[lang];
   const [confirm, setConfirm] = React.useState<'restart' | 'leave' | null>(null);
   const resume = () => setShellState('playing');
@@ -152,6 +156,12 @@ export function PauseModal({
         )
       }
     >
+      {roomCode && (
+        <Button data-testid="pause-room-code" onClick={() => void navigator.clipboard?.writeText(roomCode).then(() => setCopied(true), () => {})} className="w-full mb-2">
+          {lang === 'vi' ? 'Mã phòng' : 'Room code'} <b className="tabular-nums tracking-widest select-all">{roomCode}</b>
+          {copied ? <Check className="w-5 h-5" aria-label={lang === 'vi' ? 'Đã chép' : 'Copied'} /> : <Copy className="w-5 h-5" aria-hidden />}
+        </Button>
+      )}
       <div className="space-y-3">
         {gameMode === 'online' && <p className="text-body text-danger font-bold">{m.stillRunning}</p>}
 

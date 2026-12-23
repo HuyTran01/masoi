@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { PickSeal } from './PickSeal';
-import { Check, Heart, WifiOff } from 'lucide-react';
+import { Bot, Check, Heart, WifiOff } from 'lucide-react';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import type { Player } from '../../types/game';
@@ -95,6 +95,8 @@ export interface SeatTileProps {
   dropDelay?: number;
   /** Phone vote card: whether marks (my cross, the count) sit under the face. Undefined everywhere else. */
   marks?: boolean;
+  /** Online: a computer sits here. */
+  bot?: boolean;
   /** Voting prints: the voter seals. */
   seals?: ReactNode;
   /** Small mark in the margin right of the portrait, under the vote count. */
@@ -107,7 +109,7 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
-  disabled, dimmed, away, badge, strip, seal, locked, faded, dropDelay, marks, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, marks, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   // the band under the face of a phone vote card holds the marks, or the name when there are none
@@ -125,10 +127,12 @@ export function SeatTile({
   // Vote prints (the count hangs beside the face) and narrow tiles have no room beside it: the seal goes
   // under the chin, in space kept free while picking.
   const under = print || width < 56 || band > 0;
-  const sealTop = band ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
+  // prints: a strip under the face for my cross and the count, so neither covers it
+  const strip2 = print && (selectable || seal) ? sealSize + 2 : 0;
+  const sealTop = band || print ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
   // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
   // so the name is never covered and nothing jumps when it lands.
-  const room = !band && (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
+  const room = !band && !print && (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
   // Beside the face: the portrait steps right, and gets a little smaller where that is not enough.
   let portraitStyle: CSSProperties | undefined;
   if (seal && !under) {
@@ -189,13 +193,19 @@ export function SeatTile({
           {/* On the foot of a face that keeps its colour: not taken for a dead seat, and still who it was. Bound
               to the picture, so it never hangs out of its card or over the name. Narrow cards: the right corner,
               clear of the eyes; wide ones have the friend button there, so under the chin. */}
+          {bot && player.isAlive && (
+            <span data-testid={`seat-bot-${player.id}`} aria-hidden className="pointer-events-none absolute bottom-0 left-0 z-[1] grid h-4 w-4 place-items-center rounded-cut border border-ivory bg-ink text-ivory">
+              <Bot width={11} height={11} strokeWidth={2.5} />
+            </span>
+          )}
           {away && player.isAlive && (
             <span data-testid={`seat-away-${player.id}`} aria-hidden className={`pointer-events-none absolute bottom-0 z-[1] grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${width < 66 ? 'h-5 w-5' : 'h-6 w-6'}`} style={width < 66 ? { right: -Math.max(0, edge - 2) } : { left: (portrait - 24) / 2 }}>
               <WifiOff width={width < 66 ? 13 : 15} height={width < 66 ? 13 : 15} strokeWidth={3} />
             </span>
           )}
         </span>
-        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={{ ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
+        {strip2 > 0 && <span aria-hidden className="block w-full shrink-0" style={{ height: strip2 }} />}
+        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={print ? undefined : { ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
         {(strip || (room > 0 && !print)) && (
           <span className={`block w-full ${strip ? 'pb-[3px]' : ''}`} style={print ? undefined : { minHeight: room, paddingTop: strip && under ? room : undefined }}>
             {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2" style={clearOfSeal}>{strip}</span>}

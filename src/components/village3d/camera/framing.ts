@@ -41,7 +41,7 @@ export function createCoverReader() {
         // an emote panel opening above must not move the camera.
         const tops = phone
           // sideways the stick sits in a corner, clear of the ring: counting it would shrink everyone
-          ? Array.from(document.querySelectorAll(`[data-tour-id="seats"], [data-testid^="role-console-witch-"]${window.innerHeight > window.innerWidth ? ', [data-testid="virtual-dpad"]' : ''}`), (el) => el.getBoundingClientRect())
+          ? Array.from(document.querySelectorAll(`[data-tour-id="seats"], [data-testid^="role-console-witch-"], [data-testid="role-console-seer-result"]${window.innerHeight > window.innerWidth ? ', [data-testid="virtual-dpad"]' : ''}`), (el) => el.getBoundingClientRect())
               .filter((r) => r.height > 0)
               .map((r) => r.top)
           : [];

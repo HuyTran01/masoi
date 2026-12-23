@@ -151,6 +151,12 @@ for (const role of ['seer', 'witch', 'bodyguard']) {
     await startSolo(page, role, 8);
     await myNightTurn(page);
     await check(page, `night-${role}`);
+    if (role === 'seer') {
+      await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click();
+      await page.getByTestId('role-console-seer-confirm-btn').click();
+      await expect(page.getByTestId('role-console-seer-result')).toBeVisible({ timeout: 15_000 });
+      await check(page, 'seer-result');
+    }
   });
 }
 

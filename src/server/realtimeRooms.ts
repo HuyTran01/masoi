@@ -160,18 +160,18 @@ const DEFAULT_TIMER: RealtimeTimerConfig = {
 };
 
 const BOT_POOL: Array<{ name: string; avatar: string; elo: number }> = [
-  { name: 'Minh Khôi (Bot)', avatar: '🦊', elo: 1560 },
-  { name: 'Thảo Vy (Bot)', avatar: '🦉', elo: 1590 },
-  { name: 'Gia Bảo (Bot)', avatar: '🐻', elo: 1520 },
-  { name: 'Lan Anh (Bot)', avatar: '🐱', elo: 1610 },
-  { name: 'Tuấn Kiệt (Bot)', avatar: '🐰', elo: 1545 },
-  { name: 'Bảo Trâm (Bot)', avatar: '🐼', elo: 1575 },
-  { name: 'Đức Anh (Bot)', avatar: '🦁', elo: 1530 },
-  { name: 'Khánh Linh (Bot)', avatar: '🐸', elo: 1605 },
-  { name: 'Hoàng Nam (Bot)', avatar: '🐯', elo: 1550 },
-  { name: 'Ngọc Hân (Bot)', avatar: '🐨', elo: 1585 },
-  { name: 'Quốc Huy (Bot)', avatar: '🦄', elo: 1540 },
-  { name: 'Phương Thảo (Bot)', avatar: '🐧', elo: 1595 },
+  { name: 'Minh Khôi', avatar: '🦊', elo: 1560 },
+  { name: 'Thảo Vy', avatar: '🦉', elo: 1590 },
+  { name: 'Gia Bảo', avatar: '🐻', elo: 1520 },
+  { name: 'Lan Anh', avatar: '🐱', elo: 1610 },
+  { name: 'Tuấn Kiệt', avatar: '🐰', elo: 1545 },
+  { name: 'Bảo Trâm', avatar: '🐼', elo: 1575 },
+  { name: 'Đức Anh', avatar: '🦁', elo: 1530 },
+  { name: 'Khánh Linh', avatar: '🐸', elo: 1605 },
+  { name: 'Hoàng Nam', avatar: '🐯', elo: 1550 },
+  { name: 'Ngọc Hân', avatar: '🐨', elo: 1585 },
+  { name: 'Quốc Huy', avatar: '🦄', elo: 1540 },
+  { name: 'Phương Thảo', avatar: '🐧', elo: 1595 },
 ];
 
 export function normalizeRoomCode(raw: string): string {
