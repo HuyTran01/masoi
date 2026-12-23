@@ -142,6 +142,10 @@ const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
 const WS_INITIAL_RETRY_MS = 1500;
 const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;
 
+/** Commands that only mean something in the phase they were clicked in (chat does not: it is always sent). */
+const PHASE_CLICKS = new Set(['room:vote', 'room:day_ready', 'room:night_action']);
+const phaseOf = (v: OnlinePlayerMatchView) => `${v.matchId}:${v.round}:${v.phase}:${v.nightStepIndex}`;
+
 export function normalizeClientCode(raw: string): string {
   return String(raw || '')
     .toUpperCase()
@@ -207,6 +211,8 @@ class WerewolfRealtimeClient {
   private roomDownListeners = new Set<(down: boolean) => void>();
   /** HTTP transport: the last room request failed (network or 5xx). */
   private httpRoomDown = false;
+  /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
+  private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Last server truth, re-emitted when a game action does not get through. */
   private lastView: { event: Extract<ServerWsEvent, { type: 'room:match_state' }>; at: number } | null = null;
   private lastVotes: ServerWsEvent | null = null;
@@ -836,6 +842,7 @@ class WerewolfRealtimeClient {
       console.error('[realtimeClient] message handler error', err);
     }
     this.emit(data);
+    if (data.type === 'room:match_state') this.releaseHeldClicks(data.code, data.view);
   }
 
   private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
@@ -1348,6 +1355,7 @@ class WerewolfRealtimeClient {
         view: data.matchView,
         serverNow,
       });
+      this.releaseHeldClicks(room.code, data.matchView);
     }
 
     // Emit unseen chat messages & props for listeners subscribing to granular events
@@ -1758,6 +1766,15 @@ class WerewolfRealtimeClient {
     }
   }
 
+  /** A view fresh from the server: send the held clicks still belonging to its phase, drop the rest. */
+  private releaseHeldClicks(code: string, view: OnlinePlayerMatchView) {
+    const held = this.heldClicks;
+    this.heldClicks = [];
+    for (const click of held) {
+      if (click.code === normalizeClientCode(code) && click.phase === phaseOf(view)) this.send(click.payload);
+    }
+  }
+
   private send(payload: Record<string, unknown>) {
     this.connect();
     if (this.transportMode === 'http') {
@@ -1775,8 +1792,12 @@ class WerewolfRealtimeClient {
       } else if (!this.roomWs && this.activeRoomJoin && normalizeClientCode(this.activeRoomJoin.code) === targetCode) {
         this.ensureRoomSocket(targetCode, true);
       }
+      const seen = this.lastView?.event;
       if (this.roomWs && this.roomWsCode === targetCode && this.roomWs.readyState === WebSocket.OPEN) {
         this.roomWs.send(JSON.stringify(payload));
+      } else if (PHASE_CLICKS.has(type) && seen && normalizeClientCode(seen.code) === targetCode) {
+        if (this.heldClicks.length > 30) this.heldClicks.shift();
+        this.heldClicks.push({ code: targetCode, phase: phaseOf(seen.view), payload });
       } else {
         if (this.roomPendingQueue.length > 30) this.roomPendingQueue.shift();
         this.roomPendingQueue.push(payload);
