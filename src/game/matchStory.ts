@@ -297,7 +297,8 @@ function sceneOf(e: StoryEvent, roles: RoleId[]): { rank: number; art: StoryScen
 function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Language): string {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const n = (s?: Seat) => (s === undefined || s < 0 ? '?' : names[s]);
-  const role = (s: Seat) => ROLES[ch.roles[s]]?.name[lang] ?? '';
+  // "Cupid (Thần Tình Yêu)" -> "Cupid": the gloss is for the role card, not a sentence.
+  const role = (s: Seat) => (ROLES[ch.roles[s]]?.name[lang] ?? '').replace(/\s*\(.*\)$/, '');
   /** "Tiên Tri Gia Bảo" / "Gia Bảo the Seer" */
   const who = (s?: Seat) => (s === undefined || s < 0 ? '?' : lang === 'en' ? `${n(s)} the ${role(s)}` : `${role(s)} ${n(s)}`);
   switch (e.t) {

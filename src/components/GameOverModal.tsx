@@ -183,41 +183,47 @@ export function GameOverModal({
           </div>
 
           <div className="shrink-0 min-w-0 order-3">
-            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
+            <RoleRevealRoster
+              players={players}
+              turnedCursedIds={turnedCursedIds}
+              meId={me.id}
+              lang={lang}
+              winner={gameResult.winner}
+              scroll={false}
+              headerAction={
+                hasStory && (
+                  // Right under the key moments, in the free middle of the roster's title line: the sheet grows no taller.
+                  // 32px plaque, 44px touch area (::after).
+                  <Button
+                    data-testid="gameover-story-btn"
+                    onClick={(e) => {
+                      storyBtnRef.current = e.currentTarget;
+                      setStoryOpen(true);
+                    }}
+                    className="!h-8 !min-h-8 -my-2 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
+                  >
+                    <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
+                    {tx.story}
+                  </Button>
+                )
+              }
+            />
           </div>
 
-          {(keyMoments.length > 0 || hasStory) && (
-            <div className="shrink-0 flex items-center gap-2 order-2">
-              {keyMoments.length > 0 && (
-                // Above the cards, newest first: the death that ended the match is the first line.
-                <section data-testid="gameover-moments" className="min-w-0 flex-1 space-y-1">
-                  <h4 className="sr-only">{tx.moments}</h4>
-                  <ul className={`space-y-1 text-[0.875rem] leading-snug ${hasStory ? 'portrait:leading-tight portrait:-my-1.5' : ''}`}>
-                    {keyMoments.map((ev) => (
-                      // Phone, either way up: only the deciding line, so the roles stay in view.
-                      <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
-                        <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
-                        {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang, players.map((p) => p.name))}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {hasStory && (
-                <Button
-                  data-testid="gameover-story-btn"
-                  onClick={(e) => {
-                    storyBtnRef.current = e.currentTarget;
-                    setStoryOpen(true);
-                  }}
-                  // Beside the moments it borrows the gaps around the row, so the result sheet does not grow.
-                  className={`shrink-0 !h-11 !min-h-11 !px-2 !py-0 !gap-1 !text-caption !leading-4 ${keyMoments.length ? 'w-[8.25rem] -mt-3 -mb-1.5' : 'w-full'}`}
-                >
-                  <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
-                  {tx.story}
-                </Button>
-              )}
-            </div>
+          {keyMoments.length > 0 && (
+            // Above the cards, newest first: the death that ended the match is the first line.
+            <section data-testid="gameover-moments" className="shrink-0 min-w-0 space-y-1 order-2">
+              <h4 className="sr-only">{tx.moments}</h4>
+              <ul className="space-y-1 text-[0.875rem] leading-snug">
+                {keyMoments.map((ev) => (
+                  // Phone, either way up: only the deciding line, so the roles stay in view.
+                  <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
+                    <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
+                    {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang, players.map((p) => p.name))}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
 
