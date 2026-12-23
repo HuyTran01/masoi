@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const e2ePort = process.env.E2E_PORT ?? '3000';
 
@@ -25,5 +28,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${e2ePort}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // Its own data folder. On the default one, a dev server running elsewhere loads this run's rooms, plays them out
+    // by the clock and pays their ELO a second time.
+    env: { DATA_DIR: process.env.DATA_DIR ?? mkdtempSync(join(tmpdir(), 'masoi-e2e-')) },
   },
 });
