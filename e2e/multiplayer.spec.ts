@@ -230,6 +230,7 @@ const friendButtonsOnFaces = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('[data-tour-id="seats"] [data-testid^="quick-friend-"]')].flatMap((button) => {
       const card = button.closest('[data-testid^="dock-player-"]')?.parentElement ?? button.parentElement!.parentElement!;
+      if (card.querySelector('[data-tomb]')) return []; // the night killed them: a tombstone has no face to cover
       const p = card.querySelector('svg[viewBox="-50 -62 100 100"]')!.getBoundingClientRect();
       const b = button.getBoundingClientRect();
       const x = Math.min(b.right, p.left + p.width * 0.64) - Math.max(b.left, p.left + p.width * 0.36);
