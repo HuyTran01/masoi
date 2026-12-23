@@ -763,3 +763,20 @@ test('withLive({silent:true}) applies a change without bumping room version/upda
   mgr.withLive('SIL-1', () => true);
   assert.equal(mgr.getRoom('SIL-1')!.version, (v0 ?? 0) + 1, 'default behaviour unchanged');
 });
+
+test('joining again with a new outfit changes only the outfit: no message, same host, no closed room reopened', () => {
+  const mgr = new RealtimeRoomManager();
+  const host = { id: 'u1', name: 'Host', avatar: '🐺', elo: 1500 };
+  const guest = { id: 'u2', name: 'Guest', avatar: '🔮', elo: 1500 };
+  mgr.createOrJoinRoom('WOLF-HATS', host, { avatarConfig: { hat: 'witch', cloakColor: 1 } });
+  mgr.createOrJoinRoom('WOLF-HATS', guest, { avatarConfig: { hat: 'witch', cloakColor: 1 } });
+  const before = mgr.getRoom('WOLF-HATS')!;
+  assert.ok(mgr.createOrJoinRoom('WOLF-HATS', guest, { createIfMissing: false, avatarConfig: { hat: 'pirate', cloakColor: 2 } }).ok);
+  const room = mgr.getRoom('WOLF-HATS')!;
+  assert.equal(room.participants[1].hat, 'pirate');
+  assert.equal(room.hostId, 'u1');
+  assert.equal(room.participants.length, before.participants.length);
+  assert.deepEqual(room.chatMessages, before.chatMessages);
+  assert.equal(mgr.createOrJoinRoom('WOLF-GONE', guest, { createIfMissing: false, avatarConfig: { hat: 'pirate' } }).ok, false);
+  assert.ok(!mgr.getRoom('WOLF-GONE'));
+});

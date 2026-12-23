@@ -2350,6 +2350,7 @@ export default function App() {
     (next: AgrouAvatarConfig) => {
       setAvatarConfig(next);
       saveAgrouAvatarConfig(next);
+      realtimeClient.updateAvatarConfig({ hat: next.hat, cloakColor: next.cloakColor });
       setPlayers((prev) =>
         prev.map((p) =>
           p.id === currentUser.id

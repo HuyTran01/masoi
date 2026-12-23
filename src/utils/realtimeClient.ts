@@ -1785,6 +1785,16 @@ class WerewolfRealtimeClient {
     this.send({ type: 'room:list' });
   }
 
+  /** The wardrobe was saved while we hold a seat: join it again so the others see the outfit, and reconnects keep it. */
+  updateAvatarConfig(avatarConfig: RoomJoinParams['avatarConfig']) {
+    if (!this.activeRoomJoin) return;
+    this.activeRoomJoin = { ...this.activeRoomJoin, avatarConfig };
+    const { code, user } = this.activeRoomJoin;
+    const secret = this.getPlayerSecret(code, user.id);
+    // Never makes a room, and somebody kicked in the meantime is told so instead of being seated again.
+    this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
+  }
+
   createOrJoinRoom(params: RoomJoinParams) {
     this.activeRoomJoin = params;
     this.httpRoomDown = false;

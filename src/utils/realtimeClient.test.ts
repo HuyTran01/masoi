@@ -73,6 +73,26 @@ test('actions queued for a dead room socket never leak into the next room', () =
   realtimeClient.leaveRoom('BBBB', 'u1');
 });
 
+test('a new outfit is sent once while seated, never to make a room and never after leaving', () => {
+  realtimeClient.updateAvatarConfig({ hat: 'pirate', cloakColor: 1 }); // not in a room
+  realtimeClient.createOrJoinRoom({ code: 'HATS', user, avatarConfig: { hat: 'witch', cloakColor: 2 } });
+  const ws = roomSockets('HATS')[0];
+  ws.open();
+  ws.sent.length = 0;
+  realtimeClient.updateAvatarConfig({ hat: 'pirate', cloakColor: 1 });
+  assert.equal(ws.sent.length, 1);
+  assert.deepEqual(ws.sent[0], { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true });
+  // A later reconnect keeps the new outfit.
+  ws.drop();
+  const next = roomSockets('HATS').at(-1)!;
+  next.open();
+  assert.deepEqual((next.sent[0] as { avatarConfig?: unknown }).avatarConfig, { hat: 'pirate', cloakColor: 1 });
+  realtimeClient.leaveRoom('HATS', 'u1');
+  const count = sockets.reduce((n, s) => n + s.sent.length, 0);
+  realtimeClient.updateAvatarConfig({ hat: 'crown' });
+  assert.equal(sockets.reduce((n, s) => n + s.sent.length, 0), count);
+});
+
 test('a dropped room socket is reported while the shared one stays up, and clicks made then are sent after rejoin', () => {
   const down: boolean[] = [];
   const stop = realtimeClient.subscribeRoomDown((d) => down.push(d));
