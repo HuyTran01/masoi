@@ -72,7 +72,7 @@ import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOver
 import { VICTORY_CONFETTI } from './components/RoleRevealRoster';
 import { FriendsModal } from './components/FriendsModal';
 import { realtimeClient } from './utils/realtimeClient';
-import { EMPTY_SEAT, seatLobby } from './components/village3d/characters/lobbySeat';
+import { EMPTY_SEAT, seatLobby, titleCast } from './components/village3d/characters/lobbySeat';
 import type { RealtimeRoomState } from './server/realtimeRooms';
 import { useOnlineVoice } from './utils/useOnlineVoice';
 import type {
@@ -6808,7 +6808,7 @@ export default function App() {
       });
     }
     lobbySeatsRef.current = [];
-    return shellState === 'title' ? uiPlayers.map((p) => (p.isAlive ? p : { ...p, isAlive: true })) : uiPlayers;
+    return shellState === 'title' ? titleCast(uiPlayers) : uiPlayers;
   }, [shellState, uiPlayers, lobbyRoom, lobbyRoomCode, lobbyModalState.isOpen]);
 
   // Leaving the title, the camera flies into the ring for 900ms before the role card covers it.
@@ -7238,7 +7238,7 @@ export default function App() {
         votesMap={votesMap}
         votes={votes}
         activeSpeakers={activeSpeakers}
-        revealAllRoles={shellState === 'gameover' || !me.isAlive}
+        revealAllRoles={shellState !== 'title' && (shellState === 'gameover' || !me.isAlive)}
         cameraPreset={cameraPreset}
         activePropTool={activePropTool}
         fpvLookTurnRate={fpvLookTurnRate}

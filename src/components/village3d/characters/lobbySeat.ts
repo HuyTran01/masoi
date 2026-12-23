@@ -1,3 +1,4 @@
+import type { Player } from '../../../types/game';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
 
 /** Waiting-room chairs: `players` entries with this id prefix are free. */
@@ -33,3 +34,9 @@ export function takeSeat(seat: AgrouSeatVisual, elapsed: number, instant: boolea
   seat.group.position.y += HOP * (1 - k) ** 3;
   if (k === 1) u.joinedAt = undefined;
 }
+/**
+ * The home screen's backdrop: the same faces, nothing of the match behind them. A seat still held would otherwise
+ * show its pack, lovers or graves to whoever is looking at the phone, so only the looks are copied over.
+ */
+export const titleCast = (players: readonly Player[]): Player[] =>
+  players.map(({ id, name, avatar, hat, cloakColor }) => ({ id, name, avatar, hat, cloakColor, roleId: 'villager', isAlive: true }));
