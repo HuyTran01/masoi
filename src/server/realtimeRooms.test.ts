@@ -885,3 +885,70 @@ test('lobby with nobody connected: joinable and unlisted for 10 minutes, then go
   assert.equal(now, t0 + 601_000);
   assert.equal(mgr.getRoom('EMPTY-1'), null);
 });
+
+// A person and a bot with one name cannot be told apart in the log, the chat or an AI's pick.
+const person = (id: string, name: string) => ({ id, name, avatar: '🙂', elo: 1500 });
+function nameTable(villageSize = 8, host = 'Chủ') {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('NAME-1', person('h', host), { villageSize });
+  const names = () => mgr.getRoom('NAME-1')!.participants.map((p) => p.name);
+  const bots = () => mgr.getRoom('NAME-1')!.participants.filter((p) => p.isBot);
+  const distinct = () => new Set(names().map((n) => n.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim())).size === names().length;
+  return { mgr, names, bots, distinct };
+}
+
+test('a newcomer with a bot\'s name keeps it and the bot takes another', () => {
+  const t = nameTable();
+  t.mgr.addBot('NAME-1', 'h');
+  const bot = t.bots()[0];
+  const taken = bot.name;
+  const typed = `  ${taken.toUpperCase().normalize('NFD').replace(' ', '   ')} `;
+  assert.ok(t.mgr.createOrJoinRoom('NAME-1', person('u', typed)).ok);
+  assert.equal(t.names().at(-1), typed);
+  assert.notEqual(t.bots()[0].name, taken);
+  assert.equal(t.bots()[0].id, bot.id);
+  assert.ok(t.distinct());
+});
+
+test('coming back under a new name that a bot has renames the bot', () => {
+  const t = nameTable();
+  t.mgr.addBot('NAME-1', 'h');
+  const taken = t.bots()[0].name;
+  t.mgr.createOrJoinRoom('NAME-1', person('h', taken));
+  assert.equal(t.names()[0], taken);
+  assert.notEqual(t.bots()[0].name, taken);
+});
+
+test('a new bot never takes a name a person has, whatever the case', () => {
+  const t = nameTable(8, 'MINH KHÔI');
+  t.mgr.fillBots('NAME-1', 'h');
+  assert.ok(t.distinct(), t.names().join(', '));
+});
+
+test('twenty seats: every bot has its own name, also after one leaves and another comes', () => {
+  const t = nameTable(20, 'Người Lạ');
+  t.mgr.fillBots('NAME-1', 'h');
+  assert.equal(t.names().length, 20);
+  assert.ok(t.distinct(), t.names().join(', '));
+  assert.ok(!t.names().some((n) => n.includes('#')), t.names().join(', '));
+  t.mgr.updateConfig('NAME-1', 'h', { villageSize: 19 });
+  t.mgr.updateConfig('NAME-1', 'h', { villageSize: 20 });
+  t.mgr.kickParticipant('NAME-1', 'h', t.bots()[3].id);
+  t.mgr.fillBots('NAME-1', 'h');
+  assert.equal(t.names().length, 20);
+  assert.ok(t.distinct(), t.names().join(', '));
+});
+
+test('nobody is renamed during a match; the bot gives way once it is over', () => {
+  const t = nameTable(4);
+  t.mgr.fillBots('NAME-1', 'h');
+  assert.ok(t.mgr.startMatch('NAME-1', 'h').ok);
+  const taken = t.bots()[0].name;
+  t.mgr.createOrJoinRoom('NAME-1', person('h', taken));
+  assert.equal(t.bots()[0].name, taken);
+  t.mgr.getMatchState('NAME-1')!.phase = 'game_over';
+  assert.ok(t.mgr.restartMatch('NAME-1', 'h').ok);
+  assert.notEqual(t.bots()[0].name, taken);
+  assert.ok(t.distinct());
+  assert.deepEqual(t.mgr.getMatchState('NAME-1')!.players.map((p) => p.name), t.names());
+});

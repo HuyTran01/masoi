@@ -174,7 +174,30 @@ const BOT_POOL: Array<{ name: string; avatar: string; elo: number }> = [
   { name: 'Ngọc Hân', avatar: '🐨', elo: 1585 },
   { name: 'Quốc Huy', avatar: '🦄', elo: 1540 },
   { name: 'Phương Thảo', avatar: '🐧', elo: 1595 },
+  { name: 'Hải Đăng', avatar: '🐢', elo: 1535 },
+  { name: 'Thanh Trúc', avatar: '🦋', elo: 1600 },
+  { name: 'Khánh Duy', avatar: '🐙', elo: 1525 },
+  { name: 'Ngọc Ánh', avatar: '🐳', elo: 1580 },
+  { name: 'Trúc Lam', avatar: '🦔', elo: 1555 },
+  { name: 'Nhật Minh', avatar: '🐝', elo: 1570 },
+  { name: 'Thiên Kim', avatar: '🦌', elo: 1600 },
+  { name: 'Anh Tuấn', avatar: '🐿️', elo: 1515 },
 ];
+
+/** Two names the table cannot tell apart. */
+const nameKey = (name: string) => name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** One name per seat of the largest room, so there is always one nobody at the table uses. */
+const freeBotName = (participants: ReadonlyArray<{ name: string }>) => {
+  const used = new Set(participants.map((p) => nameKey(p.name)));
+  return BOT_POOL.find((b) => !used.has(nameKey(b.name)))!;
+};
+
+/** A bot always gives way to a person with its name: logs, chat and AI picks go by name. */
+function yieldBotNames(participants: Array<{ name: string; isBot?: boolean }>): void {
+  const people = new Set(participants.filter((p) => !p.isBot).map((p) => nameKey(p.name)));
+  for (const p of participants) if (p.isBot && people.has(nameKey(p.name))) p.name = freeBotName(participants).name;
+}
 
 export function normalizeRoomCode(raw: string): string {
   return String(raw || '')
@@ -953,6 +976,8 @@ export class RealtimeRoomManager {
       if (pending && pending.disconnectedHostId === user.id) {
         this.pendingHostTransfers.delete(code);
       }
+      // Nobody is renamed during a match.
+      if (!this.isActiveMatchInProgress(code, existing)) yieldBotNames(existing.participants);
       this.touchRoom(existing, now);
       return { ok: true, room: this.cloneRoom(existing), created: false };
     }
@@ -986,6 +1011,7 @@ export class RealtimeRoomManager {
       lang: resolvedLang,
       ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
     });
+    yieldBotNames(existing.participants);
     this.kickedSecrets.get(code)?.delete(user.id);
     this.lapsedSecrets.get(code)?.delete(user.id);
     this.touchRoom(existing, now);
@@ -1125,12 +1151,7 @@ export class RealtimeRoomManager {
       return { ok: false, error: 'Phòng đã đủ chỗ.' };
     }
 
-    const usedNames = new Set(room.participants.map((p) => p.name));
-    const pick = BOT_POOL.find((b) => !usedNames.has(b.name)) || {
-      name: `AI Bot #${room.participants.length + 1}`,
-      avatar: '🤖',
-      elo: 1520,
-    };
+    const pick = freeBotName(room.participants);
 
     room.participants.push({
       id: `bot_lobby_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1243,6 +1264,8 @@ export class RealtimeRoomManager {
     }
 
     const now = options?.now ?? Date.now();
+    // A rematch: somebody may have come back under a bot's name while the last match was running.
+    yieldBotNames(room.participants);
     const prevMatchId = this.matchStates.get(code)?.matchId ?? 0;
     const bridge = this.createBridge(room);
     const { matchState, matchRoles } = createOnlineMatchState(room.participants, bridge, {
