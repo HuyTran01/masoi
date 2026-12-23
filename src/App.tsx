@@ -4817,6 +4817,7 @@ export default function App() {
             voteCounts: tally.counts,
             votes: playerTargetVotes,
             isTie: tally.isTie,
+            blankWins: tally.abstainCount > 0 && !tally.isTie,
             humanPlayerId: me.id,
             lang,
           }),

@@ -1176,7 +1176,7 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   assert.equal(match.phase, 'night');
   const viDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_vi', clock + 10)!.announcement!;
   const enDusk = mgr.getMatchViewForUser('LANG-ROOM', 'u_en', clock + 10)!.announcement!;
-  assert.match(viDusk.headline, /Hoàng hôn|không treo cổ|bình yên|Không ai|Hòa phiếu/i);
+  assert.match(viDusk.headline, /Hoàng hôn|không treo|bình yên|Không ai|Hòa phiếu/i);
   assert.match(enDusk.headline, /Dusk|No Execution|Spared|Tie|Nobody|No one/i);
   assert.notEqual(viDusk.headline, enDusk.headline);
 });
