@@ -19,9 +19,6 @@ export function broadcastLocalPose({ st, activeDeathCinematic }: Frame, { seat, 
     const poseX = localIsGhost ? seat.ghostPos.x : seat.currentPos.x;
     const poseY = localIsGhost ? seat.ghostPos.y : seat.currentPos.y;
     const poseZ = localIsGhost ? seat.ghostPos.z : seat.currentPos.z;
-    const poseYaw = localIsGhost
-      ? seat.ghostFacingYaw
-      : seat.group.rotation.y + seat.bodyGroup.rotation.y;
     const poseStance: RealtimePlayerPose['stance'] = localIsGhost
       ? 'ghost'
       : seat.yOffset > 0.08
@@ -35,6 +32,10 @@ export function broadcastLocalPose({ st, activeDeathCinematic }: Frame, { seat, 
       : moveSpeedRatio > 0.15
       ? 'walking'
       : 'standing';
+    // A sitter's body turns under a death film; that is nobody's business.
+    const poseYaw = localIsGhost
+      ? seat.ghostFacingYaw
+      : seat.group.rotation.y + (poseStance === 'seated' ? 0 : seat.bodyGroup.rotation.y);
 
     const nextPose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'> = {
       x: Math.round(poseX * 1000) / 1000,

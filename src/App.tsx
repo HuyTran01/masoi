@@ -2,6 +2,7 @@ import React, { type SetStateAction, useState, useEffect, useRef, useCallback, u
 import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
+import { reserveSeat } from './utils/reserveSeat';
 import { GmShell } from './components/menu/GmShell';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
@@ -9,6 +10,8 @@ import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
+import { HUD } from './utils/i18nHud';
+import { Subtitle } from './components/hud/Subtitle';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -178,6 +181,7 @@ import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCurs
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
+import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
 // Keyboard-shortcut hints ([E]/[T]) are meaningless on touch screens.
@@ -698,6 +702,8 @@ export default function App() {
   // Night step length: server phaseEndsAt includes reading grace, but players must never see more than the step itself.
   const onlineStepCapSecRef = useRef<number>(0);
   const activeOnlineRoomCodeRef = useRef<string | null>(null);
+  /** The room of the match just left: its late packets must not pull us back. */
+  const leftRoomCodeRef = useRef<string | null>(null);
   // Persisted per tab so an F5 mid-match can rejoin the same room/seat (server keeps playerSecret).
   const setActiveOnlineRoomCode = (code: string | null) => {
     activeOnlineRoomCodeRef.current = code;
@@ -850,6 +856,8 @@ export default function App() {
   const [seerInspectResult, setSeerInspectResult] = useState<string | null>(null);
   const [showMyRoleModal, setShowMyRoleModal] = useState<boolean>(false);
   const [showRoleList, setShowRoleList] = useState<boolean>(false);
+  /** The night turn (match, round, step) the player has hidden from whoever sits beside them. */
+  const [shutEyesKey, setShutEyesKey] = useState<string | null>(null);
   // Solo/AI deck captured at match start (Online uses the server's roleDeck instead).
   const [soloRoleDeck, setSoloRoleDeck] = useState<RoleId[]>([]);
   // The role-card modal must not cover the game_over result screen (Solo and Online).
@@ -978,6 +986,17 @@ export default function App() {
     setSkillCutsceneQueue([]);
   }, []);
 
+  // Solo pause and leave. Match timers go through `pausableTimeout` and LLM answers through `askBot`, so nothing moves under
+  // the pause menu; leaving bumps the match stamp (resetMatchUiState), which every late callback already checks.
+  const isPaused = () => shellStateRef.current === 'paused';
+  const whenResumed = () => new Promise<void>((r) => pausableTimeout(r, 0, isPaused, () => {}));
+  const askBot: typeof askSoloAi = async (view) => {
+    const d = await askSoloAi(view);
+    if (isPaused()) await whenResumed();
+    return d;
+  };
+  const botLater = (fn: () => void, ms: number) => pausableTimeout(fn, ms, isPaused, (id) => botChatTimeoutsRef.current.push(id));
+
   const clearScheduledBotChats = useCallback(() => {
     for (const id of botChatTimeoutsRef.current) {
       window.clearTimeout(id);
@@ -1029,9 +1048,8 @@ export default function App() {
       for (const beat of beats) {
         // a reply to a human argument counts as "being answered" until the bot has spoken (and maybe re-thought its vote)
         if (replyTo) pendingHumanReplyRef.current++;
-        const tid = window.setTimeout(async () => {
+        botLater(async () => {
           try {
-          botChatTimeoutsRef.current = botChatTimeoutsRef.current.filter((x) => x !== tid);
           const stillValid = () =>
             matchInstanceIdRef.current === scheduledMatchId && allowedPhases.includes(phaseRef.current);
           if (!stillValid()) return;
@@ -1055,7 +1073,7 @@ export default function App() {
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
             if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speakerNow.name);
-            const d = await askSoloAi(view);
+            const d = await askBot(view);
             if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
             if (d?.kind === 'chat') {
               text = d[c.lang] ?? text;
@@ -1086,7 +1104,6 @@ export default function App() {
             if (replyTo) pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1);
           }
         }, Math.max(0, beat.delayMs));
-        botChatTimeoutsRef.current.push(tid);
       }
     },
     []
@@ -1505,7 +1522,6 @@ export default function App() {
     if (shellState !== 'gm_host' && shellState !== 'gm_player') {
       sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'), {
         solo: gameMode === 'ai_practice',
-        ghost: !me?.isAlive,
       });
     }
     if (shellState === 'playing') {
@@ -1513,7 +1529,7 @@ export default function App() {
     } else {
       sound.stopBGM();
     }
-  }, [shellState, phase, gameMode, me?.isAlive]);
+  }, [shellState, phase, gameMode]);
 
   // Sync spatial biome audio soundscape whenever mapBiome changes (Title, Locker, live matches)
   const activeBiome: AgrouMapBiome =
@@ -1767,7 +1783,8 @@ export default function App() {
     if (pending.length === 0) return false;
     nightAiWaitingRef.current = true;
     setEventBanner(lang === 'vi' ? '🤔 Các bot đang cân nhắc hành động đêm…' : '🤔 The bots are still deciding their night moves…');
-    void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(() => {
+    void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
+      if (isPaused()) await whenResumed();
       nightAiWaitingRef.current = false;
       nightAiWaitedRef.current = true;
       if (phaseRef.current === 'night' && matchInstanceIdRef.current === mid) resume();
@@ -2110,8 +2127,9 @@ export default function App() {
           totalOnlineCount: Number(data.totalOnlineCount || 0),
         });
       }
+      return Boolean(data?.ok);
     } catch {
-      // ignore transient network errors
+      return false; // background refreshes stay quiet; only the Refresh button reports it
     }
   }, [currentUser.id, authToken]);
 
@@ -2335,7 +2353,7 @@ export default function App() {
         }
         if (bot && human && seen.size < 3 && !seen.has(bot.id)) {
           seen.add(bot.id);
-          const tid = window.setTimeout(async () => {
+          botLater(async () => {
             if (matchInstanceIdRef.current !== mid || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
             const botNow = playersRef.current.find((p) => p.id === bot.id && p.isAlive);
             if (!botNow) return;
@@ -2352,7 +2370,7 @@ export default function App() {
               mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botNow.id] : undefined,
               hitBy: { from: plainName(human.name), prop: propType },
             });
-            const d = await askSoloAi(view);
+            const d = await askBot(view);
             if (matchInstanceIdRef.current !== mid || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
             if (!playersRef.current.find((p) => p.id === bot.id && p.isAlive)) return;
             const text = d?.kind === 'chat' ? d[c.lang] : undefined;
@@ -2377,7 +2395,6 @@ export default function App() {
               }
             }
           }, 700);
-          botChatTimeoutsRef.current.push(tid);
         }
       }
     },
@@ -2469,7 +2486,7 @@ export default function App() {
         mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botId] : undefined,
         revote: { current: cur, temper: temperOf(botId), ...(lastSw ? { switched: { from: lastSw.from, to: lastSw.to, agoSec: Math.round((Date.now() - lastSw.at) / 1000) } } : {}) },
       });
-    const d2 = await askSoloAi(rview);
+    const d2 = await askBot(rview);
     if (
       d2?.kind !== 'vote' ||
       d2.target === cur ||
@@ -2507,13 +2524,13 @@ export default function App() {
     if (!lead) return;
     if (botDefendRef.current.size > 30) botDefendRef.current.clear();
     botDefendRef.current.set(dk, [...done, lead[0]]);
-    const tid = window.setTimeout(async () => {
+    botLater(async () => {
       if (phaseRef.current !== 'day_voting' || matchInstanceIdRef.current !== mid) return;
       const bot = playersRef.current.find((p) => p.id === lead[0] && p.isBot && p.isAlive);
       if (!bot) return;
       const c = aiCtxRef.current;
       const by = lead[1].filter((x) => x !== bot.id);
-      const d = await askSoloAi(
+      const d = await askBot(
         buildSoloView('chat', {
               ...factCtx(),
           lang: c.lang,
@@ -2546,14 +2563,12 @@ export default function App() {
       // Its voters hear the defence (staggered, max 3) and may switch or abstain.
       by.slice(0, 3).forEach((vid, i) => {
         pendingHumanReplyRef.current++;
-        const t2 = window.setTimeout(
+        botLater(
           () => void soloRevoteRef.current(vid, mid).finally(() => (pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1))),
           1500 + i * (1500 + Math.random() * 1000)
         );
-        botChatTimeoutsRef.current.push(t2);
       });
     }, 900);
-    botChatTimeoutsRef.current.push(tid);
   }, [votes, phase, round, players, gameMode]);
 
   const handleUpdateNotebookPlayer = useCallback(
@@ -2604,11 +2619,10 @@ export default function App() {
         const named = voters.filter((b) => mentionsName(text, b.name) || votesRef.current.some((v) => v.voterId === b.id && v.targetId === me.id));
         pickRevoters(voters, named, 3).forEach((b, i) => {
           pendingHumanReplyRef.current++;
-          const t = window.setTimeout(
+          botLater(
             () => void soloRevoteRef.current(b.id, mid).finally(() => (pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1))),
             2000 + i * (1800 + Math.random() * 1700)
           );
-          botChatTimeoutsRef.current.push(t);
         });
       }
     },
@@ -2636,11 +2650,10 @@ export default function App() {
       const c = aiCtxRef.current;
       return { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId, mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[bot.id] : undefined };
     };
-    const after = (ms: number, fn: () => void) => botChatTimeoutsRef.current.push(window.setTimeout(fn, ms));
     const run = async (tries: number) => {
       if (stale() || !soloAiOn()) return;
       if (grillBusyRef.current || Date.now() - lastHumanTalkRef.current < 8000) {
-        if (tries < 3) after(6000 + Math.random() * 3000, () => void run(tries + 1));
+        if (tries < 3) botLater(() => void run(tries + 1), 6000 + Math.random() * 3000);
         return;
       }
       const c = aiCtxRef.current;
@@ -2663,7 +2676,7 @@ export default function App() {
       log.asked.push(entry);
       grillBusyRef.current = true;
       try {
-        const q = await askSoloAi(buildSoloView('chat', { ...ctxOf(asker), grill: askedTexts.length ? { ...grill, asked: askedTexts.slice(-4) } : grill }));
+        const q = await askBot(buildSoloView('chat', { ...ctxOf(asker), grill: askedTexts.length ? { ...grill, asked: askedTexts.slice(-4) } : grill }));
         const qText = q?.kind === 'chat' ? q[c.lang] : undefined;
         if (!qText || stale()) return;
         entry.text = qText;
@@ -2674,7 +2687,7 @@ export default function App() {
         if (!tNow || stale()) return;
         const av = buildSoloView('chat', ctxOf(tNow));
         av.replyTo = { from: plainName(asker.name), text: qText.slice(0, 200), toMe: true };
-        const a = await askSoloAi(av);
+        const a = await askBot(av);
         const aText = a?.kind === 'chat' ? a[c.lang] : undefined;
         if (!aText || stale()) return;
         say(tNow, aText, a?.kind === 'chat' ? (a.act ?? null) : null, 'a');
@@ -2684,15 +2697,15 @@ export default function App() {
         if (!aNow || stale()) return;
         const rv = buildSoloView('chat', ctxOf(aNow));
         rv.replyTo = { from: plainName(tNow.name), text: aText.slice(0, 200), toMe: true, followUp: true };
-        const r = await askSoloAi(rv);
+        const r = await askBot(rv);
         const rText = r?.kind === 'chat' ? r[c.lang] : undefined;
         if (rText && !stale()) say(aNow, rText, r?.kind === 'chat' ? (r.act ?? null) : null, 'r');
       } finally {
         grillBusyRef.current = false;
       }
     };
-    after(9000 + Math.random() * 8000, () => void run(0));
-    after(28_000 + Math.random() * 8000, () => void run(0));
+    botLater(() => void run(0), 9000 + Math.random() * 8000);
+    botLater(() => void run(0), 28_000 + Math.random() * 8000);
   }, []);
 
   // Solo: a living bot wolf or two answer the human wolf inside the pack channel (night only, capped per night).
@@ -2710,7 +2723,7 @@ export default function App() {
       bots.forEach((bot, i) => {
         if (wolfChatCapRef.current.n >= WOLF_CHAT_BOT_CAP) return;
         wolfChatCapRef.current.n++;
-        const tid = window.setTimeout(async () => {
+        botLater(async () => {
           const stale = () =>
             matchInstanceIdRef.current !== mid ||
             phaseRef.current !== 'night' ||
@@ -2731,7 +2744,7 @@ export default function App() {
             });
             view.wolfChannel = true;
             view.wolfTalk = toWolfTalk(messagesRef.current);
-            const d = await askSoloAi(view);
+            const d = await askBot(view);
             if (stale()) return;
             line = d?.kind === 'chat' ? d[c.lang] : undefined;
           }
@@ -2752,7 +2765,6 @@ export default function App() {
             },
           ]);
         }, 1200 + i * 1800);
-        botChatTimeoutsRef.current.push(tid);
       });
     },
     [gameMode, me]
@@ -2773,13 +2785,13 @@ export default function App() {
       bots.forEach((bot, i) => {
         if (ghostChatCapRef.current.n >= GHOST_CHAT_BOT_CAP) return;
         ghostChatCapRef.current.n++;
-        const tid = window.setTimeout(async () => {
+        botLater(async () => {
           const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.find((p) => p.id === bot.id && canSeeGhostChat(p));
           if (stale()) return;
           const c = aiCtxRef.current;
           let line: string | undefined;
           if (soloAiOn()) {
-            const d = await askSoloAi(
+            const d = await askBot(
               buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId })
             );
             if (stale()) return;
@@ -2798,7 +2810,6 @@ export default function App() {
             },
           ]);
         }, 1500 + i * 2200 + Math.random() * 1500);
-        botChatTimeoutsRef.current.push(tid);
       });
     },
     [gameMode, me]
@@ -2978,6 +2989,10 @@ export default function App() {
       const prevPhase = lastOnlinePhaseRef.current;
       const phaseChanged = prevPhase !== null && prevPhase !== view.phase;
       lastOnlinePhaseRef.current = view.phase;
+      // As the server does (clearLivingPoses): a walker of yesterday is back on their stool, with no pose to say so.
+      if (phaseChanged && (view.phase === 'night' || view.phase === 'day_discussion')) {
+        for (const p of view.players) if (p.isAlive) delete remotePlayerPosesRef.current[p.id];
+      }
       if (phaseChanged && view.phase === 'night') {
         processedOnlineCutscenesRef.current.clear();
         playedLocalCutscenesRef.current.clear();
@@ -3374,6 +3389,12 @@ export default function App() {
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
     isResolvingVoteRef.current = false;
+    setPendingSoloFinish(null);
+    // Stamp first, then state: a callback firing before the next render must already see the old match as gone.
+    matchInstanceIdRef.current += 1;
+    setMatchInstanceId((m) => m + 1);
+    nightAiTokenRef.current = '';
+    sound.dropMatchSounds();
     clearScheduledBotChats();
     clearSkillCutscenes();
     processedOnlineCutscenesRef.current.clear();
@@ -3384,6 +3405,43 @@ export default function App() {
     setFpvLookTurnRate(0);
     setGhostVerticalRate(0);
   }, [clearScheduledBotChats, clearSkillCutscenes]);
+
+  /** Everything "Leave match" does. A Solo match keeps its snapshot, so Home still offers to resume it. */
+  const leaveMatch = () => {
+    if (gameMode === 'online' && roomId) {
+      leftRoomCodeRef.current = activeOnlineRoomCodeRef.current || roomId;
+      realtimeClient.leaveRoom(roomId, currentUser.id);
+      setActiveOnlineRoomCode(null);
+      setOnlineMatchView(null);
+    }
+    resetMatchUiState();
+    setLobbyResetKey((k) => k + 1);
+    setShellState('title');
+  };
+
+  /** From an invite or the friends list: get into that room, giving up the match on screen only once it takes us. */
+  const joinRoomByCode = async (code: string) => {
+    if (shellState !== 'title') {
+      if (gameMode === 'online' && code === (activeOnlineRoomCodeRef.current || roomId)) return;
+      const refused = await reserveSeat(
+        {
+          code,
+          user: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar, elo: currentUser.elo },
+          createIfMissing: false,
+          authToken: authToken || undefined,
+          avatarConfig: { hat: avatarConfig.hat, cloakColor: avatarConfig.cloakColor },
+          lang,
+        },
+        tr(lang, { vi: 'Không vào được phòng, bạn vẫn ở ván này.', en: 'Could not join the room, you are still in this match.' })
+      );
+      if (refused) return setRoomStatusNotice({ tone: 'closed', text: refused });
+      leaveMatch();
+      if (gameMode === 'ai_practice') setSavedMatchSnapshot(loadSavedAIMatchSnapshot());
+    }
+    setIsMicOn(false); // joining that room leaves this one before roomId changes
+    setLobbyJoinCode(code);
+    setLobbyModalState({ isOpen: true, mode: 'online' });
+  };
 
   // Ensure Cupid & pre-simulated human lovers get accurate Dawn private notices (BUG-07)
   const enrichDawnCupidNotices = useCallback(
@@ -3480,6 +3538,7 @@ export default function App() {
       }
 
       if (nextMode === 'online') {
+        leftRoomCodeRef.current = null;
         setActiveOnlineRoomCode(effectiveRoomCode);
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
@@ -3588,8 +3647,11 @@ export default function App() {
       setAimedOwnSeat(false);
       setNotebook(createInitialNotebook());
       setLobbyModalState({ isOpen: false, mode: 'online' });
-      clearSavedAIMatchSnapshot();
-      setSavedMatchSnapshot(null);
+      // Going Online only sets a Solo match aside: Home offers to resume it afterwards.
+      if (nextMode !== 'online') {
+        clearSavedAIMatchSnapshot();
+        setSavedMatchSnapshot(null);
+      }
 
       if (nextMode === 'online') {
         aiBrainRef.current = null;
@@ -4176,7 +4238,7 @@ export default function App() {
           return;
         }
         // Not over the bite film or the dawn poster: look again once they are gone.
-        if (coveredRef.current) {
+        if (coveredRef.current || isPaused()) {
           botPropTimeoutRef.current = window.setTimeout(tease, 900);
           return;
         }
@@ -4508,19 +4570,7 @@ export default function App() {
         }
       };
       // Pause holds the voters: only unpaused time counts, so order and spacing survive and no ballot is lost.
-      const after = (ms: number, fn: () => void) => {
-        let left = ms;
-        let last = Date.now();
-        const tick = () => {
-          const now = Date.now();
-          const paused = shellStateRef.current === 'paused';
-          if (!paused) left -= now - last;
-          last = now;
-          if (left <= 0 && !paused) return fn();
-          botVoteTimersRef.current.push(window.setTimeout(tick, paused ? 250 : Math.min(250, left)));
-        };
-        tick();
-      };
+      const after = (ms: number, fn: () => void) => pausableTimeout(fn, ms, isPaused, (id) => botVoteTimersRef.current.push(id));
       // One bot decides: LLM answer if it arrives within waitMs (the table talk as it is NOW), else the scripted pick.
       const decideAndCast = async (botId: string, waitMs: number, via: 'slot' | 'chot' = 'slot') => {
         if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
@@ -4576,12 +4626,10 @@ export default function App() {
             let left = ids.length;
             let at = 0;
             for (const id of ids) {
-              botVoteTimersRef.current.push(
-                window.setTimeout(() => void decideAndCast(id, CHOT_AI_WAIT_MS, 'chot').finally(() => --left <= 0 && resolve()), at)
-              );
+              after(at, () => void decideAndCast(id, CHOT_AI_WAIT_MS, 'chot').finally(() => --left <= 0 && resolve()));
               at += 700 + Math.random() * 900;
             }
-            window.setTimeout(resolve, CHOT_AI_WAIT_MS + at + 1500); // never hang the end of the vote
+            pausableTimeout(resolve, CHOT_AI_WAIT_MS + at + 1500, isPaused, () => {}); // never hang the end of the vote
           }),
       };
     },
@@ -4924,6 +4972,7 @@ export default function App() {
         if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
         if (live()) await new Promise((r) => window.setTimeout(r, 1200)); // let the table see the final board
       }
+      if (isPaused()) await whenResumed();
     } finally {
       voteFastForwardingRef.current = false;
     }
@@ -4953,7 +5002,7 @@ export default function App() {
 
   // Drain deferred Solo AI night step / night resolve once active skill cutscene queue empties
   useEffect(() => {
-    if (skillCutsceneQueue.length > 0) return;
+    if (skillCutsceneQueue.length > 0 || shellState === 'paused') return;
     if (pendingNightAdvanceRef.current) {
       const action = pendingNightAdvanceRef.current;
       pendingNightAdvanceRef.current = null;
@@ -5833,7 +5882,8 @@ export default function App() {
 
   // A decided match has nothing to offer on the title screen: open its result at once.
   useEffect(() => {
-    if (savedMatchSnapshot?.finished) handleResumeSavedMatch();
+    // Not over an Online match that this reload is about to rejoin.
+    if (savedMatchSnapshot?.finished && !readActiveOnlineRoomCode()) handleResumeSavedMatch();
   }, []);
 
   const handleDismissSavedMatch = useCallback(() => {
@@ -6084,8 +6134,7 @@ export default function App() {
           showAvatarLocker ||
           showProfileModal ||
           lobbyModalState.isOpen ||
-          Boolean(gmAnnouncement) ||
-          Boolean(nightDeathCinematic)
+          (shellState !== 'paused' && Boolean(gmAnnouncement || nightDeathCinematic))
         ) {
           return;
         }
@@ -6221,7 +6270,7 @@ export default function App() {
           view: evt.view,
           serverNow: evt.serverNow,
         };
-        if (targetCode && evt.code === targetCode) {
+        if (targetCode && evt.code === targetCode && evt.code !== leftRoomCodeRef.current) {
           applyOnlineMatchView(evt.view, evt.serverNow);
         }
       } else if (evt.type === 'room:match_started' && targetCode && evt.room.code === targetCode) {
@@ -6608,6 +6657,7 @@ export default function App() {
       window.removeEventListener('village:arrived', land);
       window.clearTimeout(cap);
       window.clearTimeout(rest);
+      setFlyingIn(false); // paused mid-flight: nothing else would ever let the role card open again
     };
   }, [shellState]);
 
@@ -6641,11 +6691,24 @@ export default function App() {
   // Dawn/dusk announcement, death film, role card and result screen own the screen: everything behind them is hidden.
   const hudHidden = shellState === 'gameover' || (shellState === 'playing' && Boolean(gmAnnouncement || nightDeathCinematic || showMyRoleModal));
 
+  // "Eyes shut": on my own turn, draw exactly what a sleeper sees. Display only, the turn and its clock run on.
+  const nightTurnKey = `${matchInstanceId}:${round}:${currentNightStep?.key}`;
+  const eyesShut = isPlayerAwakeAtNight && shutEyesKey === nightTurnKey;
+  const awakeOnScreen = isPlayerAwakeAtNight && !eyesShut;
+  const shutEyes = () => {
+    // a sleeper has no open mic, open drawer or list
+    if (isMicOn) handleToggleMicSafe();
+    setActiveDrawer('none');
+    setIsNotebookOpen(false);
+    setShowRoleList(false);
+    setShutEyesKey(nightTurnKey);
+  };
+
   const isNightBlindfolded =
-    shellState === 'playing' &&
+    (shellState === 'playing' || eyesShut) &&
     phase === 'night' &&
     me.isAlive &&
-    !isPlayerAwakeAtNight &&
+    !awakeOnScreen &&
     !nightDeathCinematic &&
     !verdict;
   usePhaseFocus(`${phase}:${nightStepIndex}:${hudHidden}:${isNightBlindfolded}`);
@@ -6752,7 +6815,7 @@ export default function App() {
         .filter((p) => isPlayerAwakeForNightStep(p, currentNightStep.key, round))
         .map((p) => p.id);
     }
-    if (isPlayerAwakeAtNight) {
+    if (awakeOnScreen) {
       if (currentNightStep.key === 'werewolf') {
         return players
           .filter((p) => isPlayerAwakeForNightStep(p, 'werewolf', round))
@@ -6933,20 +6996,20 @@ export default function App() {
         allowTitleOrbit={shellState === 'title' && isTitleMenuMinimized}
         gameWinner={shellState === 'gameover' ? gameResult?.winner : null}
         isUiOverlayOpen={isUiOverlayOpen}
-        isPlayerAwakeAtNight={isPlayerAwakeAtNight}
+        isPlayerAwakeAtNight={awakeOnScreen}
         freeLook360={freeLook360}
         moveVector={moveVector}
         thrownProps={thrownProps}
-        selectedTargetId={selectedTargetId}
+        selectedTargetId={eyesShut ? null : selectedTargetId}
         secondaryTargetId={
-          phase === 'day_voting'
+          phase === 'day_voting' || eyesShut
             ? null
             : phase === 'night' && me.roleId === 'cupid' && round === 1
             ? cupidLovers?.[1] || null
             : visibleSecondWolfTargetId
         }
         cupidLovers={
-          shellState !== 'title' &&
+          shellState !== 'title' && !eyesShut &&
           (me.roleId === 'cupid' ||
           Boolean(me.loverId) ||
           !me.isAlive ||
@@ -6969,7 +7032,7 @@ export default function App() {
         emoteEvents={emoteEvents}
         deathCinematic={nightDeathCinematic}
         verdictIds={verdictIds}
-        activeNightScene={activeNightScene}
+        activeNightScene={eyesShut ? null : activeNightScene}
         wakingActorIds={wakingActorIds}
         returnToSeatTrigger={returnToSeatTrigger}
         remotePlayerPosesRef={remotePlayerPosesRef}
@@ -7027,6 +7090,13 @@ export default function App() {
           covered={showMyRoleModal}
         />
       )}
+
+      {/* Invisible, over everything: any tap opens the eyes again and nothing underneath can be pressed. */}
+      {eyesShut && (
+        <button type="button" data-testid="open-eyes-btn" aria-label={HUD[lang].openEyes} autoFocus onClick={() => setShutEyesKey(null)} className="fixed inset-0 z-[60] cursor-pointer !outline-none" />
+      )}
+
+      {shellState !== 'title' && <Subtitle />}
 
       {/* 2. TITLE SCREEN OVERLAY (Agrou Wood & Campfire Styling + Biome & Avatar Locker) */}
       {shellState === 'title' && (
@@ -7169,7 +7239,7 @@ export default function App() {
           {/* TOP-CENTER SINGLE-FOCUS ACTION CONSOLE (Never stacks 4 bars over villagers!) */}
           <ActionColumn>
             {/* Compact Non-Blocking Floating Pill During Active 3D Skill Cutscene */}
-            {activeNightScene && !nightDeathCinematic && !gmAnnouncement && (!isNightBlindfolded || activeNightScene.actorIds.includes(me.id)) && (
+            {activeNightScene && !nightDeathCinematic && !gmAnnouncement && (!isNightBlindfolded || (!eyesShut && activeNightScene.actorIds.includes(me.id))) && (
               <SkillCutscenePill
                 lang={lang}
                 t={t}
@@ -7218,6 +7288,7 @@ export default function App() {
               onMoveVector={setMoveVector}
               onJump={() => setJumpTriggerSeq((n) => n + 1)}
               onReturnToSeat={handleReturnToSeat}
+              isRoaming={isUserRoaming}
               onGhostVerticalRate={setGhostVerticalRate}
             />
           )}
@@ -7251,6 +7322,7 @@ export default function App() {
                 ghostNightState={effectiveGhostNightState}
                 wolfPupFrenzy={wolfPupFrenzy}
                 wakingActors={wakingActors}
+                onShutEyes={isPlayerAwakeAtNight ? shutEyes : undefined}
                 onSkipStepFast={() => {
                   clearSkillCutscenes();
                   handleAdvanceNightStep();
@@ -7350,13 +7422,13 @@ export default function App() {
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} currentUser={currentUser} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} remotePlayerPosesRef={remotePlayerPosesRef} resetMatchUiState={resetMatchUiState} roomId={roomId} setActiveDrawer={setActiveDrawer} setActiveOnlineRoomCode={setActiveOnlineRoomCode} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setLobbyResetKey={setLobbyResetKey} setOnlineMatchView={setOnlineMatchView} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
+        <PauseModal leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
       {shellState === 'gameover' && gameResult && (
         <GameOverModal
-          currentUser={currentUser}
+          leaveMatch={leaveMatch}
           gameMode={gameMode}
           gameResult={gameResult}
           handleStartMatch={handleStartMatch}
@@ -7368,13 +7440,7 @@ export default function App() {
           players={players}
           story={gameMode === 'online' ? onlineMatchView?.story : storyRef.current}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
-          remotePlayerPosesRef={remotePlayerPosesRef}
-          resetMatchUiState={resetMatchUiState}
           roomId={roomId}
-          setActiveOnlineRoomCode={setActiveOnlineRoomCode}
-          setLobbyResetKey={setLobbyResetKey}
-          setOnlineMatchView={setOnlineMatchView}
-          setShellState={setShellState}
           t={t}
         />
       )}
@@ -7523,6 +7589,11 @@ export default function App() {
           isMidMatch={!isRoleCardInitialOpen}
           privateSound={gameMode === 'ai_practice'}
           elderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
+          nightTurn={
+            phase === 'night' && me.isAlive && !isRoleCardInitialOpen && currentNightStep
+              ? myNightStepIdx >= 0 ? HUD[lang].turnTonight(myNightStepIdx + 1, currentNightStep.totalSteps) : HUD[lang].noTurnTonight
+              : null
+          }
           lang={lang}
           onClose={() => {
             setShowMyRoleModal(false);
@@ -7692,8 +7763,7 @@ export default function App() {
         onRefreshOverview={refreshFriendsOverview}
         onJoinFriendRoom={(code) => {
           setShowFriendsModal(false);
-          setLobbyJoinCode(code);
-          setLobbyModalState({ isOpen: true, mode: 'online' });
+          void joinRoomByCode(code);
         }}
         onInviteFriendToRoom={(friendUserId, code) => {
           realtimeClient.sendFriendInvite(friendUserId, code, {
@@ -7719,9 +7789,8 @@ export default function App() {
           lang={lang}
           incomingRoomInvite={incomingRoomInvite}
           setIncomingRoomInvite={setIncomingRoomInvite}
-          setLobbyJoinCode={setLobbyJoinCode}
-          setLobbyModalState={setLobbyModalState}
-          setIsMicOn={setIsMicOn}
+          inMatch={shellState !== 'title'}
+          onJoin={(code) => void joinRoomByCode(code)}
         />
       )}
     </div>

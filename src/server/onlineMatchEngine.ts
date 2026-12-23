@@ -250,8 +250,8 @@ export interface OnlinePlayerMatchView {
     myEloDelta: number | null;
     myWon: boolean;
   } | null;
-  /** Present only at game_over (null before, and on rooms without a recorded story). */
-  story: MatchStory | null;
+  /** The key exists only at game_over, and only on rooms that recorded a story. */
+  story?: MatchStory;
 }
 
 export interface MatchRoomBridge {
@@ -2276,6 +2276,7 @@ export function buildPlayerMatchView(
         }
       : null,
     // ANTI-LEAK: keyed on the phase alone. Ghosts see roles early, but not this.
-    story: match.phase === 'game_over' ? (match.story ?? null) : null,
+    // It holds every secret of the match: not even sent as an empty key before the end.
+    ...(match.phase === 'game_over' && match.story ? { story: match.story } : {}),
   };
 }

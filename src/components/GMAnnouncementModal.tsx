@@ -137,9 +137,10 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
         // Not onFocus: the trap focuses a button by itself.
         onKeyDown={() => (busy.current.focus = true)}
         onBlur={() => (busy.current.focus = false)}
-        className={`ui-panel ${held ? 'invisible' : 'animate-sheet-up'} flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh]'} [@media(max-height:500px)]:max-h-[82dvh] pb-[env(safe-area-inset-bottom)]`}
+        className={`ui-panel ${held ? 'invisible' : 'animate-sheet-up'} flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh]'} [@media(max-height:500px)]:!max-h-[96dvh] [@media(max-height:500px)]:!max-w-[44rem] pb-[env(safe-area-inset-bottom)]`}
       >
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-2 space-y-2">
+        {/* the soft bottom edge says "there is more" when the tally does not fit */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-5 space-y-2 [@media(max-height:500px)]:pt-2 [@media(max-height:500px)]:space-y-1 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.25rem),transparent)]">
           <div className="flex items-center gap-3">
             {victims.length === 1 ? (
               portrait(victims[0], 48)
@@ -242,7 +243,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           )}
         </div>
 
-        <div className="shrink-0 px-4 pb-3 [@media(max-height:500px)]:pb-2 flex justify-center">
+        <div data-subtitle-slot className="shrink-0 px-4 pb-3 [@media(max-height:500px)]:pb-2 flex flex-wrap justify-center">
           <Button
             variant="primary"
             data-testid="gm-announcement-continue-btn"

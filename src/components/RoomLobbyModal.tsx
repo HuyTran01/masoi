@@ -1,6 +1,6 @@
 import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   Plus,
@@ -20,6 +20,8 @@ import {
   RefreshCw,
   Lock,
   Crown,
+  LogIn,
+  Settings,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
@@ -32,6 +34,8 @@ import type { PuppetCosmetics } from './village3d/puppet/puppetSpec';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Button, IconButton } from './ui/Button';
 import { Tabs } from './menu/Tabs';
+import { Sheet } from './ui/Sheet';
+import { FactionSeal } from './art/FactionSeal';
 import { realtimeClient } from '../utils/realtimeClient';
 import type {
   OpenRoomSummary,
@@ -96,6 +100,14 @@ function generateRoomCode(prefix: 'ONL-' | 'GM-'): string {
 }
 
 const LABEL = 'block text-body font-bold mb-1';
+// Phones held sideways: the waiting room is a side panel so the village stays in view (min-width skips a squashed portrait).
+const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1023px)';
+const subscribeSideways = (onChange: () => void) => {
+  const query = window.matchMedia?.(SIDEWAYS);
+  query?.addEventListener('change', onChange);
+  return () => query?.removeEventListener('change', onChange);
+};
+const useSideways = () => useSyncExternalStore(subscribeSideways, () => Boolean(window.matchMedia?.(SIDEWAYS).matches), () => false);
 const NUMBER = 'bg-bg border-2 border-fg-muted rounded-cut text-center text-base font-bold text-fg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
 
 function getStoredAuthToken(): string | undefined {
@@ -226,6 +238,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
   const [armedSeat, setArmedSeat] = useState<string | null>(null);
+  const sideways = useSideways();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
   // "Invited" lasts 30s, or until that friend has been in the room and left.
   const inviteTimersRef = useRef(new Map<string, number>());
@@ -294,6 +308,25 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       startTimeoutRef.current = null;
     }
   }, []);
+
+  /** Stop waiting for a join-by-code: the client must not send it (again) once the screen has given up. */
+  const abandonPendingJoin = useCallback(() => {
+    const code = pendingJoinCodeRef.current;
+    pendingJoinCodeRef.current = null;
+    clearJoinTimeout();
+    setIsJoining(false);
+    // A reload restore holds its seat already and keeps retrying on its own.
+    if (code && code !== restoringRef.current) realtimeClient.withdrawJoin(code);
+  }, [clearJoinTimeout]);
+
+  const armJoinTimeout = (code: string) => {
+    clearJoinTimeout();
+    joinTimeoutRef.current = window.setTimeout(() => {
+      if (pendingJoinCodeRef.current !== code) return;
+      abandonPendingJoin();
+      setJoinError(t.lbJoinTimeout(code));
+    }, 10000);
+  };
 
   const onLaunchOnlineRoomRef = useRef(onLaunchOnlineRoom);
   onLaunchOnlineRoomRef.current = onLaunchOnlineRoom;
@@ -364,6 +397,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       setLobbyNotice('');
       pendingJoinCodeRef.current = cleanJoin;
       setIsJoining(true);
+      if (restoringRef.current !== cleanJoin) armJoinTimeout(cleanJoin);
       realtimeClient.createOrJoinRoom({
         code: cleanJoin,
         user: {
@@ -482,7 +516,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setConnectTimedOut(false);
         setLiveRoom(evt.room);
         liveRoomRef.current = evt.room;
-        setJoinError('');
+        // Not when the client goes back to the same room after a refused code: that message stays readable.
+        if (prevRoom?.code !== evt.room.code) setJoinError('');
         if (evt.room.hostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
           preservedCodesRef.current.online = evt.room.code;
@@ -562,10 +597,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         clearStartTimeout();
         setIsStarting(false);
         const wasJoining = Boolean(pendingJoinCodeRef.current);
-        if (pendingJoinCodeRef.current) {
-          pendingJoinCodeRef.current = null;
-          setIsJoining(false);
-        }
+        if (wasJoining) abandonPendingJoin();
         if (actionTabRef.current === 'join' || wasJoining) {
           setJoinError(evt.message);
         } else {
@@ -659,14 +691,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isStarting) {
-        clearJoinTimeout();
-        setIsJoining(false);
+        abandonPendingJoin();
         onClose();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isStarting, clearJoinTimeout, onClose]);
+  }, [isOpen, isStarting, abandonPendingJoin, onClose]);
 
   // Latest requested size, so rapid +/- clicks accumulate instead of reusing a stale render value.
   // (Declared before the early return below to keep hook order stable.)
@@ -718,7 +749,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const humanCount = participants.length - botCount;
 
   const leaveActiveOnlineRoomIfAny = () => {
-    clearJoinTimeout();
+    abandonPendingJoin();
     clearStartTimeout();
     const activeCode = liveRoomRef.current?.code || autoCreatedCodeRef.current;
     if (activeCode && !launchedRef.current) {
@@ -726,8 +757,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
     autoCreatedCodeRef.current = null;
     isJoinedGuestRoomRef.current = false;
-    pendingJoinCodeRef.current = null;
-    setIsJoining(false);
     setIsStarting(false);
     setLiveRoom(null);
     liveRoomRef.current = null;
@@ -736,8 +765,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   // BUG-26: Closing the modal preserves the active/created room code unless user clicks "Rời phòng"
   const handleCloseModal = () => {
     if (isStarting) return;
-    clearJoinTimeout();
-    setIsJoining(false);
+    abandonPendingJoin();
     onClose();
   };
 
@@ -894,16 +922,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     setLobbyNotice('');
     setIsJoining(true);
     pendingJoinCodeRef.current = clean;
-    clearJoinTimeout();
-    joinTimeoutRef.current = window.setTimeout(() => {
-      if (pendingJoinCodeRef.current === clean) {
-        pendingJoinCodeRef.current = null;
-        setIsJoining(false);
-        setJoinError(
-          t.lbJoinTimeout(clean)
-        );
-      }
-    }, 10000);
+    armJoinTimeout(clean);
     realtimeClient.createOrJoinRoom({
       code: clean,
       user: {
@@ -925,15 +944,15 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const hostName = participants.find((p) => p.isHost)?.name || currentUser.name;
   const title = isJoinTab ? m.joinTitle : isOnline ? m.roomOf(hostName) : m.gmTitle;
   const showTabs = !isGuestInOnlineRoom && !(isInJoinedOnlineRoom && (!isHost || participants.length >= 2));
+  const compact = sideways && isOnline && !isJoinTab; // code, seats and start: nothing to scroll for
+  const stretchSeats = compact && effectiveSize > 8; // crowded rooms share the free height instead of fixed rows
   const canStart = isHost && !isHostSyncing && !isStarting && participants.length >= 4;
   const timerName =
     effectiveTimer.nightActionSec <= 15 ? t.lbTimerFast : effectiveTimer.nightActionSec >= 45 ? t.lbTimerRelaxed : t.lbTimerStandard;
 
   const openCreateTab = () => {
     sound.playCardFlip();
-    clearJoinTimeout();
-    pendingJoinCodeRef.current = null;
-    setIsJoining(false);
+    abandonPendingJoin();
     if (isOnline) setCreatedRoomId(liveRoomRef.current?.code || preservedCodesRef.current.online);
     setActionTab('create');
     setJoinError('');
@@ -1026,102 +1045,20 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         </div>
-        {[6, 8, 12, 16].map((cnt) => (
-          <Button key={cnt} aria-label={`${cnt} ${m.playerCount}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
-            {cnt}
-          </Button>
-        ))}
+        {/* In the sideways drawer the presets wrap together, not one orphan */}
+        <div className={compact ? 'flex gap-1.5' : 'contents'}>
+          {[6, 8, 12, 16].map((cnt) => (
+            <Button key={cnt} aria-label={`${cnt} ${m.playerCount}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
+              {cnt}
+            </Button>
+          ))}
+        </div>
       </div>
     </div>
   );
 
-  const seatsBlock = (
-    <div className="space-y-2">
-      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-1.5 text-body font-bold">
-        <span>{m.seated(participants.length, effectiveSize)}</span>
-        <span aria-hidden>·</span>
-        <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
-          {t.humanCountBadge(humanCount)}
-        </span>
-        {botCount > 0 && <span aria-hidden>·</span>}
-        {botCount > 0 && (
-          <span data-testid="lobby-bot-count" className="text-caption font-normal text-fg-muted">
-            {t.botCountBadge(botCount)}
-          </span>
-        )}
-        {isHost && participants.length < effectiveSize && (
-          <span className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" data-testid="lobby-add-bot-btn" onClick={handleAddOneBot} className="!px-1 !text-caption">
-              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-              {m.addBot}
-            </Button>
-            <Button variant="ghost" data-testid="lobby-fill-bots-btn" onClick={handleFillRemainingWithBots} className="!px-1 !text-caption">
-              <Bot className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-              {m.fillBots}
-            </Button>
-          </span>
-        )}
-      </div>
-
-      {/* Small rooms get three wide seats a row on phones, so the seats fill the sheet */}
-      <ul data-testid="lobby-seats-grid" className={`grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} max-sm:portrait:!grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
-        {Array.from({ length: effectiveSize }).map((_, i) => {
-          const peer = participants[i];
-          const isSelf = peer?.id === currentUser.id;
-          const canKick = Boolean(peer && isHost && !peer.isHost);
-          const armed = canKick && armedSeat === peer!.id;
-          return (
-            <li
-              key={peer ? peer.id : `empty_${i}`}
-              data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
-              className={`relative min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 [@media(max-height:500px)]:!min-h-[78px] min-w-0 rounded-cut flex flex-col items-center justify-center gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0 ${
-                peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
-              }`}
-            >
-              {peer ? (
-                <>
-                  {/* Tapping a seat is what brings out its remove button */}
-                  {canKick && (
-                    <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
-                  )}
-                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={64} className="pointer-events-none shrink-0 max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9" />
-                  <span className="pointer-events-none relative w-full text-center line-clamp-2 break-words text-xs leading-4 font-bold" title={peer.name}>
-                    {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '')}
-                  </span>
-                  {peer.isHost ? (
-                    <span className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-hoe text-ink" title={t.hostRoleLabel}>
-                      <Crown className="w-3 h-3" aria-label={t.hostRoleLabel} />
-                    </span>
-                  ) : peer.isBot ? (
-                    <span className="absolute top-1 left-1 w-5 h-5 grid place-items-center rounded-full bg-bg text-fg-muted" title={t.botRoleLabel}>
-                      <Bot className="w-3 h-3" aria-label={t.botRoleLabel} />
-                    </span>
-                  ) : null}
-                  {!peer.isBot && !isSelf && renderQuickFriend && (
-                    <span className="absolute top-1 left-1 z-10">{renderQuickFriend(peer.id)}</span>
-                  )}
-                  {armed && (
-                    <button
-                      type="button"
-                      onClick={() => handleKickParticipant(peer.id)}
-                      aria-label={m.kick(peer.name)}
-                      className="absolute top-0 right-0 z-10 w-11 h-11 flex items-start justify-end p-0.5 cursor-pointer"
-                    >
-                      <span className="w-5 h-5 grid place-items-center rounded-cut bg-bg border-2 border-danger text-danger">
-                        <X className="w-3.5 h-3.5" strokeWidth={3} aria-hidden />
-                      </span>
-                    </button>
-                  )}
-                </>
-              ) : (
-                <span className="my-auto text-caption">{i + 1}</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
-      {onInviteFriend && onlineFriends.length > 0 && liveRoom && (
+  const inviteBlock =
+    onInviteFriend && onlineFriends.length > 0 && liveRoom ? (
         <div>
           <span className={LABEL}>{m.inviteOnline(onlineFriends.length)}</span>
           <div className="flex flex-wrap gap-2">
@@ -1150,21 +1087,116 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             })}
           </div>
         </div>
-      )}
+      ) : null;
+
+  const seatsBlock = (
+    <div className={`space-y-2 ${stretchSeats ? 'flex-1 flex flex-col' : ''}`}>
+      <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-1.5 text-body font-bold">
+        <span>{m.seated(participants.length, effectiveSize)}</span>
+        <span aria-hidden>·</span>
+        <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
+          {t.humanCountBadge(humanCount)}
+        </span>
+        {botCount > 0 && <span aria-hidden>·</span>}
+        {botCount > 0 && (
+          <span data-testid="lobby-bot-count" className="text-caption font-normal text-fg-muted">
+            {t.botCountBadge(botCount)}
+          </span>
+        )}
+        {compact && isHost && participants.length < effectiveSize && (
+          <span className="ml-auto flex items-center gap-1">
+            <IconButton label={m.addBot} data-testid="lobby-add-bot-btn" onClick={handleAddOneBot}>
+              <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+            <IconButton label={m.fillBots} data-testid="lobby-fill-bots-btn" onClick={handleFillRemainingWithBots}>
+              <Bot className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+          </span>
+        )}
+        {!compact && isHost && participants.length < effectiveSize && (
+          <span className="ml-auto flex items-center gap-2">
+            <Button variant="ghost" data-testid="lobby-add-bot-btn" onClick={handleAddOneBot} className="!px-1 !text-caption">
+              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              {m.addBot}
+            </Button>
+            <Button variant="ghost" data-testid="lobby-fill-bots-btn" onClick={handleFillRemainingWithBots} className="!px-1 !text-caption">
+              <Bot className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              {m.fillBots}
+            </Button>
+          </span>
+        )}
+      </div>
+
+      {/* Small rooms get three wide seats a row on phones, so the seats fill the sheet */}
+      <ul data-testid="lobby-seats-grid" className={compact ? `grid gap-x-1 ${effectiveSize <= 12 ? 'grid-cols-4 gap-y-1' : 'grid-cols-5 gap-y-0.5'} ${stretchSeats ? 'flex-1 auto-rows-[minmax(46px,1fr)]' : ''}` : `grid ${effectiveSize <= 9 ? 'grid-cols-3' : 'grid-cols-4'} max-sm:portrait:!grid-cols-4 sm:grid-cols-5 [@media(max-height:500px)]:!grid-cols-4 gap-2`}>
+        {Array.from({ length: effectiveSize }).map((_, i) => {
+          const peer = participants[i];
+          const isSelf = peer?.id === currentUser.id;
+          const canKick = Boolean(peer && isHost && !peer.isHost);
+          const armed = canKick && armedSeat === peer!.id;
+          return (
+            <li
+              key={peer ? peer.id : `empty_${i}`}
+              data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
+              className={`relative min-w-0 rounded-cut flex flex-col items-center justify-center ${
+                compact
+                  ? stretchSeats ? '' : 'px-0.5 h-[88px] gap-0.5'
+                  : 'min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 [@media(max-height:500px)]:!min-h-[78px] gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0'
+              } ${
+                peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
+              }`}
+            >
+              {peer ? (
+                <>
+                  {/* Tapping a seat is what brings out its remove button */}
+                  {canKick && (
+                    <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
+                  )}
+                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
+                  <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
+                    {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
+                    {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
+                  </span>
+                  {peer.isHost ? (
+                    <span className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-hoe text-ink" title={t.hostRoleLabel}>
+                      <Crown className="w-3 h-3" aria-label={t.hostRoleLabel} />
+                    </span>
+                  ) : peer.isBot ? (
+                    <span className="absolute top-1 left-1 w-5 h-5 grid place-items-center rounded-full bg-bg text-fg-muted" title={t.botRoleLabel}>
+                      <Bot className="w-3 h-3" aria-label={t.botRoleLabel} />
+                    </span>
+                  ) : null}
+                  {!peer.isBot && !isSelf && renderQuickFriend && (
+                    <span className="absolute top-1 left-1 z-10 *:before:!-top-1 *:before:!-left-1 *:before:!-right-5 *:before:!-bottom-5">{renderQuickFriend(peer.id)}</span>
+                  )}
+                  {armed && (
+                    <button
+                      type="button"
+                      onClick={() => handleKickParticipant(peer.id)}
+                      aria-label={m.kick(peer.name)}
+                      className="absolute top-0 right-0 z-10 w-11 h-11 flex items-start justify-end p-0.5 cursor-pointer"
+                    >
+                      <span className="w-5 h-5 grid place-items-center rounded-cut bg-bg border-2 border-danger text-danger">
+                        <X className="w-3.5 h-3.5" strokeWidth={3} aria-hidden />
+                      </span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="my-auto text-caption">{i + 1}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {!compact && inviteBlock}
     </div>
   );
 
   // Room rules stay folded: only the host can change them, guests read one summary line.
-  const rulesBlock =
-    liveRoom && !isGuestInOnlineRoom ? (
-      <details data-testid="lobby-room-rules" className="ui-panel px-3">
-        <summary className="min-h-[48px] flex items-center gap-2 text-body font-bold cursor-pointer">
-          <ChevronRight className="w-5 h-5 shrink-0 text-accent [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
-          <span className="min-w-0 truncate">
-            {m.roomRules}: {AGROU_BIOMES[liveBiome].name[lang]}, {timerName}
-          </span>
-        </summary>
-        <div className="space-y-4 pt-1 pb-3">
+  const ruleControls = liveRoom && !isGuestInOnlineRoom && (
+    <>
           {sizePicker}
           <div data-testid="room-map-picker">
             <span className={LABEL}>{m.scene}</span>
@@ -1240,7 +1272,18 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </div>
             </div>
           )}
-        </div>
+    </>
+  );
+  const rulesBlock =
+    liveRoom && !isGuestInOnlineRoom ? (
+      <details data-testid="lobby-room-rules" className="ui-panel px-3">
+        <summary className="min-h-[48px] flex items-center gap-2 text-body font-bold cursor-pointer">
+          <ChevronRight className="w-5 h-5 shrink-0 text-accent [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
+          <span className="min-w-0 truncate">
+            {m.roomRules}: {AGROU_BIOMES[liveBiome].name[lang]}, {timerName}
+          </span>
+        </summary>
+        <div className="space-y-4 pt-1 pb-3">{ruleControls}</div>
       </details>
     ) : isGuestInOnlineRoom ? (
       <p data-testid="lobby-guest-room-settings-summary" className="ui-panel px-3 py-2 text-caption text-fg-muted">
@@ -1285,10 +1328,36 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isOnline ? t.lobbyOnlineTitle : t.lobbyGMTitle}
-      className="fixed inset-0 z-50 flex bg-bg/50 sm:bg-bg/[.17] max-sm:portrait:bg-transparent pointer-events-auto"
+      className={`fixed inset-0 z-50 flex pointer-events-auto ${compact ? 'bg-transparent' : 'bg-bg/50 sm:bg-bg/[.17] max-sm:portrait:bg-transparent'}`}
       data-testid="room-lobby-modal"
     >
-      <div className="ui-panel flex flex-col w-full sm:w-[520px] [@media(max-height:500px)]:!w-full min-h-0 overflow-hidden max-sm:portrait:mt-auto max-sm:portrait:max-h-[72dvh]">
+      {/* data-side tells the camera to aim into the space left of this panel */}
+      <div
+        data-side={compact ? '' : undefined}
+        className={`ui-panel flex flex-col min-h-0 overflow-hidden ${compact ? 'w-[min(460px,58vw)]' : 'w-full sm:w-[520px] [@media(max-height:500px)]:!w-full max-sm:portrait:mt-auto max-sm:portrait:max-h-[72dvh]'}`}
+      >
+        {compact ? (
+          <header className="shrink-0 flex items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1 pl-[max(0.375rem,env(safe-area-inset-left))]">
+            <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
+              <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+            <h3 className="sr-only">{title}</h3>
+            <span data-testid="lobby-room-code" title={isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel} className="flex-1 min-w-0 text-center font-title text-name text-accent whitespace-nowrap select-all">
+              {activeRoomCode}
+            </span>
+            <IconButton label={copied ? t.copiedCode : t.copyCode} data-testid="lobby-copy-code-btn" onClick={handleCopyCode}>
+              {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Copy className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
+            </IconButton>
+            <IconButton label={m.share} data-testid="lobby-share-code-btn" onClick={handleShareCode}>
+              <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+            {isInJoinedOnlineRoom && (
+              <IconButton label={t.lbLeaveRoom} data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom}>
+                <LogOut className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+              </IconButton>
+            )}
+          </header>
+        ) : (
         <header className="shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1">
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
           <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
@@ -1302,8 +1371,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </Button>
           )}
         </header>
+        )}
 
-        {showTabs && (
+        {showTabs && !compact && (
           <div className="shrink-0">
             <Tabs
               label={title}
@@ -1317,7 +1387,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2">
+        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${compact ? `px-2 py-1 space-y-1 ${stretchSeats ? 'flex flex-col' : ''}` : 'px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2'}`}>
           {isOnline && wsStatus !== 'connected' && (
             <p data-testid="ws-connection-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
               <WifiOff className="w-4 h-4" aria-hidden />
@@ -1325,7 +1395,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </p>
           )}
           {isGuestInOnlineRoom && (
-            <p data-testid="lobby-guest-readonly-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
+            <p data-testid="lobby-guest-readonly-badge" className={compact ? 'sr-only' : 'flex items-center gap-1.5 text-caption text-fg-muted'}>
               <Lock className="w-4 h-4 shrink-0" aria-hidden />
               {t.lbGuestReadonly}
             </p>
@@ -1348,7 +1418,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           {isJoinTab ? (
             <>
               <div>
-                <label htmlFor="lobby-join-code-input" className={LABEL}>
+                <label htmlFor="lobby-join-code-input" className={`${LABEL} [@media(max-height:300px)]:sr-only`}>
                   {m.enterCode}
                 </label>
                 <input
@@ -1409,6 +1479,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 )}
               </div>
             </>
+          ) : compact ? (
+            seatsBlock
           ) : isOnline ? (
             <div className="flex flex-col gap-3 [&>*]:min-w-0 max-sm:portrait:gap-2 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:grid-rows-[auto_1fr] [@media(max-height:500px)]:min-[640px]:items-start">
               {codeBlock}
@@ -1453,8 +1525,31 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           )}
         </div>
 
-        <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>
+        {compact ? (
+          <footer className="shrink-0 flex items-center gap-1.5 border-t-2 border-edge px-1.5 py-1.5 pl-[max(0.375rem,env(safe-area-inset-left))] pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+            {showTabs && (
+              <IconButton label={t.subTabJoin} data-testid="lobby-subtab-join" onClick={openJoinTab}>
+                <LogIn className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+              </IconButton>
+            )}
+            <IconButton label={m.roomRules} data-testid="lobby-settings-btn" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
+              <Settings className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+            <div className="flex-1 min-w-0">{footer}</div>
+          </footer>
+        ) : (
+          <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>
+        )}
       </div>
+
+      {compact && settingsOpen && (
+        <Sheet title={m.roomRules} motif={<FactionSeal faction="villager" />} closeLabel={m.close} onClose={() => setSettingsOpen(false)} data-testid="lobby-settings-sheet">
+          <div className="space-y-4">
+            {inviteBlock}
+            {ruleControls || rulesBlock}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 };

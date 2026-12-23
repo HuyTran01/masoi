@@ -335,6 +335,7 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  private sfxSend: GainNode | null = null;
   private bgmBus: GainNode | null = null;
   private bgmDuckGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
@@ -366,7 +367,6 @@ class SoundEngine {
   private cachedVoices: SpeechSynthesisVoice[] = [];
 
   private nightQuiet: boolean = false;
-  private ghostViewer: boolean = false;
   private calloutNotBefore: number = 0;
   private lastNightBellAt: number = -10;
   private lastTapAt: number = -10;
@@ -419,6 +419,19 @@ class SoundEngine {
     } catch {
       // ignore storage quota/privacy errors
     }
+  }
+
+  private mutedLine: ((line: string) => void) | null = null;
+
+  /**
+   * Every narrator line passes through `speakLocalized`; with sound off it is handed here instead, for a
+   * subtitle. Those lines are the public ones every machine hears. Returns the unsubscribe.
+   */
+  public onMutedLine(listener: (line: string) => void): () => void {
+    this.mutedLine = listener;
+    return () => {
+      if (this.mutedLine === listener) this.mutedLine = null;
+    };
   }
 
   private canPlaySfx(): boolean {
@@ -479,20 +492,7 @@ class SoundEngine {
           reverbReturn = wetReturn;
         }
 
-        // SFX bus -> dry (0.9) + reverb send (0.38)
-        const sfxBus = ctx.createGain();
-        sfxBus.gain.setValueAtTime(this.canPlaySfx() ? 1.0 : 0.0001, ctx.currentTime);
-        const sfxDry = ctx.createGain();
-        sfxDry.gain.setValueAtTime(0.9, ctx.currentTime);
-        sfxBus.connect(sfxDry);
-        sfxDry.connect(masterGain);
-        if (this.reverbNode && reverbReturn) {
-          const sfxWet = ctx.createGain();
-          sfxWet.gain.setValueAtTime(0.38, ctx.currentTime);
-          sfxBus.connect(sfxWet);
-          sfxWet.connect(this.reverbNode);
-        }
-        this.sfxBus = sfxBus;
+        this.buildSfxBus(ctx, masterGain);
 
         // BGM duck -> BGM bus -> dry (0.85) + reverb send (0.45)
         const bgmDuckGain = ctx.createGain();
@@ -685,6 +685,34 @@ class SoundEngine {
     }
   }
 
+  /** SFX bus -> dry (0.9) + reverb send (0.38). `sfxSend` collects the extra reverb single sounds ask for. */
+  private buildSfxBus(ctx: AudioContext, out: AudioNode): void {
+    const sfxBus = ctx.createGain();
+    sfxBus.gain.setValueAtTime(this.canPlaySfx() ? 1.0 : 0.0001, ctx.currentTime);
+    const sfxDry = ctx.createGain();
+    sfxDry.gain.setValueAtTime(0.9, ctx.currentTime);
+    sfxBus.connect(sfxDry);
+    sfxDry.connect(out);
+    if (this.reverbNode) {
+      const sfxWet = ctx.createGain();
+      sfxWet.gain.setValueAtTime(0.38, ctx.currentTime);
+      sfxBus.connect(sfxWet);
+      sfxWet.connect(this.reverbNode);
+      this.sfxSend = ctx.createGain();
+      this.sfxSend.connect(this.reverbNode);
+    }
+    this.sfxBus = sfxBus;
+  }
+
+  /** A match was left or restarted: silence what it had booked ahead (a death toll, the narrator). Loops live on the BGM bus. */
+  public dropMatchSounds(): void {
+    this.cancelSpeech();
+    if (!this.ctx || !this.sfxBus || !this.masterGain) return;
+    this.sfxBus.disconnect();
+    this.sfxSend?.disconnect();
+    this.buildSfxBus(this.ctx, this.masterGain);
+  }
+
   private connectToSfx(
     ctx: AudioContext,
     node: AudioNode,
@@ -707,11 +735,11 @@ class SoundEngine {
       out = stereo;
     }
     out.connect(target);
-    if (extraReverbSend > 0 && this.reverbNode && this.sfxBus) {
+    if (extraReverbSend > 0 && this.sfxSend && this.sfxBus) {
       const send = ctx.createGain();
       send.gain.setValueAtTime(extraReverbSend, ctx.currentTime);
       out.connect(send);
-      send.connect(this.reverbNode);
+      send.connect(this.sfxSend);
     }
   }
 
@@ -927,7 +955,11 @@ class SoundEngine {
     lang: Language = 'vi',
     options?: { pitch?: number; rate?: number; volume?: number; delayMs?: number }
   ): boolean {
-    if (!this.canPlaySfx() || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (!this.canPlaySfx()) {
+      this.mutedLine?.(text);
+      return false;
+    }
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return false;
     }
 
@@ -1982,6 +2014,8 @@ class SoundEngine {
         elder: { pitch: 0.72, rate: 0.9 },
       };
       this.speakLocalized(localizedQuote, lang, { ...pitchMap[roleId], delayMs: 1200 });
+    } else {
+      this.speakLocalized(localizedQuote, lang);
     }
 
     return {
@@ -2932,7 +2966,7 @@ class SoundEngine {
    * Distinct atmospheric 3D spatial foley for all 8 NightSkillCutsceneKind events.
    */
   public playSkillCutsceneSfx(kind: NightSkillCutsceneKind, pos?: SpatialVec3): void {
-    if (!this.canPlaySfx() || (this.nightQuiet && !this.ghostViewer)) return;
+    if (!this.canPlaySfx() || this.nightQuiet) return;
     this.initCtx();
     this.withGain(0.35, () => this.renderSkillCutsceneSfx(kind, pos));
   }
@@ -3274,11 +3308,11 @@ class SoundEngine {
 
   /**
    * The one place that decides night silence. With other people in the room (online, GM) personal actions
-   * are silent so nobody can be heard acting; Solo has nobody to leak to. Online ghosts still hear skill scenes.
+   * are silent so nobody can be heard acting, online ghosts too (they often sit next to the living); Solo has
+   * nobody to leak to.
    */
-  public setNight(isNight: boolean, { solo = false, ghost = false } = {}): void {
+  public setNight(isNight: boolean, { solo = false } = {}): void {
     this.nightQuiet = isNight && !solo;
-    this.ghostViewer = ghost;
   }
 
   private phaseMo(t: number): void {
@@ -3509,7 +3543,10 @@ class SoundEngine {
     spokenText: string,
     lang: Language = 'vi'
   ) {
-    if (!this.canPlaySfx()) return;
+    if (!this.canPlaySfx()) {
+      if (spokenText) this.speakLocalized(spokenText, lang);
+      return;
+    }
 
     if (kind === 'dawn') {
       this.playDayGong();

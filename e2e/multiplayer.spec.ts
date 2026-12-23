@@ -206,3 +206,101 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
     }
   });
 });
+
+// Seats sit 2px apart on a phone: nothing on one card (friend button and its hit area, corner badge) may take a
+// tap meant for the next one, or the wrong person gets a friend request.
+const tapsStolenByNeighbour = (page: Page) =>
+  page.evaluate(() => {
+    const cards = [...document.querySelectorAll('[data-testid^="dock-player-"]')].map((b) => b.parentElement!);
+    const bad: string[] = [];
+    cards.forEach((card, k) => {
+      const r = card.querySelector('[data-testid^="dock-player-"]')!.getBoundingClientRect();
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 5; j++) {
+          const hit = document.elementFromPoint(r.left + r.width * (0.1 + 0.2 * i), r.top + r.height * (0.1 + 0.2 * j));
+          const owner = cards.findIndex((c) => c.contains(hit));
+          if (owner >= 0 && owner !== k) bad.push(`seat ${k + 1} <- seat ${owner + 1} at ${i},${j}`);
+        }
+    });
+    return bad;
+  });
+
+// The add-friend button never sits on the eyes, nose or mouth of the portrait it shares a card with.
+const friendButtonsOnFaces = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-tour-id="seats"] [data-testid^="quick-friend-"]')].flatMap((button) => {
+      const card = button.closest('[data-testid^="dock-player-"]')?.parentElement ?? button.parentElement!.parentElement!;
+      if (card.querySelector('[data-tomb]')) return []; // the night killed them: a tombstone has no face to cover
+      const p = card.querySelector('svg[viewBox="-50 -62 100 100"]')!.getBoundingClientRect();
+      const b = button.getBoundingClientRect();
+      const x = Math.min(b.right, p.left + p.width * 0.64) - Math.max(b.left, p.left + p.width * 0.36);
+      const y = Math.min(b.bottom, p.top + p.height * 0.75) - Math.max(b.top, p.top + p.height * 0.45);
+      return x > 0.5 && y > 0.5 ? [`${button.getAttribute('data-testid')} ${x.toFixed(1)}x${y.toFixed(1)}`] : [];
+    })
+  );
+
+for (const size of [6, 8]) {
+  test(`Online discussion on phones: every seat card keeps its own taps (${size} seats)`, async ({ browser }) => {
+    test.setTimeout(240_000); // a whole Online night runs in real time
+    const contexts: BrowserContext[] = [];
+    try {
+      const pages: Page[] = [];
+      for (let i = 0; i < 2; i++) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+        await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+        await ctx.addInitScript((n) => localStorage.setItem('werewolf_pref_village_size', n), String(size));
+        contexts.push(ctx);
+        const page = await ctx.newPage();
+        await page.goto('/');
+        pages.push(page);
+      }
+      const [host, guest] = pages;
+      await host.getByTestId('title-play-online-btn').click();
+      const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+      await guest.getByTestId('title-play-online-btn').click();
+      await guest.getByTestId('lobby-subtab-join').click();
+      await guest.getByTestId('lobby-join-code-input').fill(code);
+      await guest.getByTestId('lobby-join-submit-btn').click();
+      await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+      await host.getByTestId('lobby-fill-bots-btn').click();
+      await host.getByTestId('lobby-start-online-btn').click();
+      for (const page of pages) {
+        await page.getByTestId('role-card').click();
+        await page.getByTestId('role-card-enter-match-btn').click();
+      }
+
+      // Play the night on both phones until the village is talking.
+      await expect
+        .poll(
+          async () => {
+            if (await host.getByTestId('day-discussion-console').isVisible()) return true;
+            for (const page of pages) {
+              const night = page.getByTestId('active-night-role-console');
+              if (await night.isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
+              for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn']) {
+                const b = page.getByTestId(id).first();
+                if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+              }
+            }
+            return false;
+          },
+          { timeout: 180_000, intervals: [500] }
+        )
+        .toBe(true);
+      await host.getByTestId('gm-announcement-continue-btn').click({ timeout: 2000 }).catch(() => {});
+      await expect(host.locator('[data-tour-id="seats"] [data-testid^="quick-friend-"]')).toBeVisible();
+      for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+        await host.setViewportSize({ width, height });
+        await host.waitForTimeout(900); // the row re-measures itself
+        if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/after-final-${size}-${width}.png` });
+        expect(await tapsStolenByNeighbour(host), `${width}x${height}`).toEqual([]);
+        expect(await friendButtonsOnFaces(host), `${width}x${height}`).toEqual([]);
+      }
+      // Still seated: no "return to seat" button on the touch pad.
+      await expect(host.getByTestId('dpad-jump-btn')).toBeVisible();
+      await expect(host.getByTestId('dpad-return-seat-btn')).toBeHidden();
+    } finally {
+      await Promise.all(contexts.map((c) => c.close()));
+    }
+  });
+}

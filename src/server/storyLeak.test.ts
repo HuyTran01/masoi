@@ -29,7 +29,7 @@ function setup() {
 function assertNoStory(mgr: RealtimeRoomManager, ids: string[], label: string) {
   for (const viewer of [...ids, 'u_stranger', '']) {
     const view = mgr.getMatchViewForUser('STORY-1', viewer);
-    assert.equal(view?.story ?? null, null, `${label}: story sent to ${viewer || 'anonymous'}`);
+    assert.ok(!view || !('story' in view), `${label}: story sent to ${viewer || 'anonymous'}`);
     const wire = JSON.stringify([view, mgr.getSanitizedRoomForUser('STORY-1', viewer || null)]);
     assert.doesNotMatch(wire, /"ch":\[|"k":"(night|day)"/, `${label}: chapters on the wire for ${viewer || 'anonymous'}`);
   }
@@ -82,5 +82,5 @@ test('a room saved before stories existed plays on and ends with no story', (t) 
   const { mgr, ids } = setup();
   delete mgr.getMatchState('STORY-1')!.story;
   playToEnd(mgr, ids);
-  assert.equal(mgr.getMatchViewForUser('STORY-1', HUMANS[0])!.story, null);
+  assert.ok(!('story' in mgr.getMatchViewForUser('STORY-1', HUMANS[0])!));
 });

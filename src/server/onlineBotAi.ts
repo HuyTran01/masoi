@@ -601,7 +601,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           msg = { id: j.id, senderId: j.bot.id, senderName: j.bot.name, text: vi, textEn: en, timestamp: Date.now(), isSystem: false, isGhost: false, isWolf: true };
           bridge.appendChat(msg);
           return true;
-        });
+        }, { silent: true }); // hidden channel: no version bump, see postChat
         if (msg) o.onChange(code, { chat: msg });
       };
       const scripted = () => {
@@ -657,7 +657,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           msg = { id: j.id, senderId: j.bot.id, senderName: `👻 ${j.bot.name}`, text: vi, textEn: en, timestamp: Date.now(), isSystem: false, isGhost: true };
           bridge.appendChat(msg);
           return true;
-        });
+        }, { silent: true }); // hidden channel: no version bump, see postChat
         if (msg) o.onChange(code, { chat: msg });
       };
       const scripted = () => {

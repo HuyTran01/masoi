@@ -483,7 +483,7 @@ export const DEFAULT_AGROU_AVATAR: AgrouAvatarConfig = {
 };
 
 const STORAGE_KEY = 'werewolf_agrou_avatar_v1';
-const AVATAR_SCHEMA_VERSION = 2;
+const AVATAR_SCHEMA_VERSION = 3; // 3: Sân Đình became the default map
 
 export function migrateAgrouAvatarPayload(rawParsed: unknown): AgrouAvatarConfig {
   if (!rawParsed || typeof rawParsed !== 'object') {
@@ -550,6 +550,8 @@ export function loadAgrouAvatarConfig(): AgrouAvatarConfig {
     const parsed = JSON.parse(raw);
     const migrated = migrateAgrouAvatarPayload(parsed);
     if (!parsed || typeof parsed !== 'object' || parsed._v !== AVATAR_SCHEMA_VERSION) {
+      // Before 3 the default was 'forest', saved with any wardrobe change: once, move those to the new default.
+      if (migrated.mapBiome === 'forest' && !(parsed?._v >= 3)) migrated.mapBiome = DEFAULT_AGROU_AVATAR.mapBiome;
       saveAgrouAvatarConfig(migrated);
     }
     return migrated;

@@ -1,5 +1,4 @@
 import React from 'react';
-import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
@@ -7,9 +6,8 @@ import type { NotebookTimelineEvent } from '../game/agrouMechanics';
 import type { MatchStory } from '../game/matchStory';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
-import { UserProfileData } from './SocialLoginModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
-import { RealtimeChatMessage, RealtimePlayerPose, RealtimeTimerConfig } from '../server/realtimeRooms';
+import { RealtimeChatMessage, RealtimeTimerConfig } from '../server/realtimeRooms';
 import { GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
@@ -27,6 +25,7 @@ const TEXT = {
     title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
     seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
+    nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
     story: 'Xem truyện ván này',
     chat: 'Chat',
@@ -36,6 +35,7 @@ const TEXT = {
     title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
     seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
+    nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
     story: 'See the tale',
     chat: 'Chat',
@@ -55,7 +55,6 @@ const WINNER_ART: Record<string, RoleId | undefined> = {
 };
 
 export interface GameOverModalProps {
-  currentUser: UserProfileData;
   gameMode: GameMode;
   gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number; };
   handleStartMatch: (customCount?: number | undefined, forcedRole?: "random" | RoleId | undefined, modeOverride?: GameMode | undefined, customRoomId?: string | undefined, customParticipants?: LobbyParticipant[] | undefined, serverMatchRoles?: Record<string, RoleId> | undefined, serverTimerConfig?: RealtimeTimerConfig | undefined, autoOpenRoleCard?: boolean, initialMatchView?: OnlinePlayerMatchView | undefined, initialServerNow?: number | undefined, initialChatMessages?: RealtimeChatMessage[] | undefined) => void;
@@ -69,18 +68,12 @@ export interface GameOverModalProps {
   turnedCursedIds?: string[];
   /** The match as recorded night by night; null/undefined = nothing to tell (older room). */
   story?: MatchStory | null;
-  remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
-  resetMatchUiState: () => void;
+  leaveMatch: () => void;
   roomId: string;
-  setActiveOnlineRoomCode: (code: string | null) => void;
-  setLobbyResetKey: Dispatch<SetStateAction<number>>;
-  setOnlineMatchView: Dispatch<SetStateAction<OnlinePlayerMatchView | null>>;
-  setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
   t: UITranslationSchema;
 }
 
 export function GameOverModal({
-  currentUser,
   gameMode,
   gameResult,
   handleStartMatch,
@@ -92,13 +85,8 @@ export function GameOverModal({
   players,
   story,
   turnedCursedIds,
-  remotePlayerPosesRef,
-  resetMatchUiState,
+  leaveMatch,
   roomId,
-  setActiveOnlineRoomCode,
-  setLobbyResetKey,
-  setOnlineMatchView,
-  setShellState,
   t,
 }: GameOverModalProps) {
   const dialogRef = React.useRef<HTMLDivElement>(null);
@@ -126,18 +114,6 @@ export function GameOverModal({
     .split(/(?<=[.!])\s/)[0];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const waitingHost = gameMode === 'online' && !me.isHost;
-
-  const goHome = () => {
-    if (gameMode === 'online' && roomId) {
-      realtimeClient.leaveRoom(roomId, currentUser.id);
-      setActiveOnlineRoomCode(null);
-      remotePlayerPosesRef.current = {};
-      setOnlineMatchView(null);
-    }
-    resetMatchUiState();
-    setLobbyResetKey((k) => k + 1);
-    setShellState('title');
-  };
 
   return (
     <>
@@ -169,6 +145,7 @@ export function GameOverModal({
               {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
               <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
                 {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
+                <span data-testid="gameover-nights" className="ml-2 whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
               </h3>
               <p className={`text-body font-bold leading-snug ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
               <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
@@ -249,7 +226,7 @@ export function GameOverModal({
             </Button>
           )}
           <div className="flex items-center justify-between gap-2 [@media(max-height:500px)]:flex-1">
-            <Button variant="ghost" onClick={goHome} className="whitespace-nowrap !px-1">
+            <Button variant="ghost" onClick={leaveMatch} className="whitespace-nowrap !px-1">
               {t.backToTitleBtn}
             </Button>
             <span className="flex gap-2">

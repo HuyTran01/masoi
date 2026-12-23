@@ -7,18 +7,17 @@ interface IncomingInviteToastProps {
   lang: Language;
   incomingRoomInvite: { fromName: string; fromAvatar: string; roomCode: string };
   setIncomingRoomInvite: (value: null) => void;
-  setLobbyJoinCode: (code: string) => void;
-  setLobbyModalState: (state: { isOpen: boolean; mode: 'online' }) => void;
-  setIsMicOn: (on: boolean) => void;
+  /** A match is on screen: joining gives it up, and the button says so. */
+  inMatch: boolean;
+  onJoin: (code: string) => void;
 }
 
 export function IncomingInviteToast({
   lang,
   incomingRoomInvite,
   setIncomingRoomInvite,
-  setLobbyJoinCode,
-  setLobbyModalState,
-  setIsMicOn,
+  inMatch,
+  onJoin,
 }: IncomingInviteToastProps) {
   const m = MENU_TEXT[lang];
   const code = incomingRoomInvite.roomCode;
@@ -42,13 +41,11 @@ export function IncomingInviteToast({
           data-testid="accept-room-invite-btn"
           onClick={() => {
             setIncomingRoomInvite(null);
-            setIsMicOn(false); // joining that room leaves this one before roomId changes
-            setLobbyJoinCode(code);
-            setLobbyModalState({ isOpen: true, mode: 'online' });
+            onJoin(code);
           }}
           className="flex-1"
         >
-          {m.enterRoom}
+          {inMatch ? m.leaveAndJoin : m.enterRoom}
         </Button>
         <IconButton label={m.dismissInvite} onClick={() => setIncomingRoomInvite(null)}>
           <X className="w-6 h-6" strokeWidth={2.5} aria-hidden />
