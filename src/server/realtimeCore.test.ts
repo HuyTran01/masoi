@@ -785,8 +785,8 @@ test('C-1 Dusk->Night zero living voice_peers leak & night voice_join blocked; C
   core.closeAll();
 });
 
-test('at dawn the wolves leave the pack channel to no channel: the first village list names nobody by itself', async () => {
-  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+test('at dawn the village channel fills from empty, in one list by seat', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, dawnVoiceHoldMs: 60 });
   await core.ready;
   const clients = ['w1', 'w2', 'v1', 'v2'].map((id) => {
     const m = makeMockSocket();
@@ -817,15 +817,13 @@ test('at dawn the wolves leave the pack channel to no channel: the first village
     false,
     'dawn itself puts nobody in the village channel'
   );
-  const peersFor = async (i: number) => {
-    clients[i].sent.length = 0;
-    clients[i].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
-    const msg = (await waitForMessage(clients[i].sent, (m) => m.type === 'room:voice_peers')) as { peers: Array<{ userId: string }> };
-    return msg.peers.map((p) => p.userId).sort();
-  };
-  assert.deepEqual(await peersFor(2), ['v1']);
-  // The wolves come back the way everybody does: by asking.
-  assert.deepEqual(await peersFor(0), ['v1', 'w1']);
+  // A villager asks first, a wolf a moment later (both wolves come back the way everybody does: by asking).
+  for (const i of [2, 0]) clients[i].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(clients[2].sent.some((m) => m.type === 'room:voice_peers'), false, 'the order of arrival is on show');
+  await new Promise((r) => setTimeout(r, 90));
+  const lists = clients[2].sent.filter((m) => m.type === 'room:voice_peers') as unknown as Array<{ peers: Array<{ userId: string }> }>;
+  assert.deepEqual(lists.map((m) => m.peers.map((p) => p.userId)), [['w1', 'v1']], 'one list, by seat');
   core.closeAll();
 });
 

@@ -129,6 +129,8 @@ export interface RealtimeCoreOptions {
     hostAfkTransferMs?: number;
   };
   disableRateLimits?: boolean;
+  /** How long the first village voice lists after dawn are held back, to go out together (tests shorten it). */
+  dawnVoiceHoldMs?: number;
   initialSnapshot?: Partial<DiskSnapshotPayload> | null;
   saveSnapshot?: (p: DiskSnapshotPayload) => void | Promise<void>;
   snapshotDebounceMs?: number;
@@ -738,7 +740,24 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  // Some screens are busy at dawn (a death film), so the order in which players reach the village channel
+  // would tell who came from where: hold the first lists, then name everybody at once, by seat.
+  const dawnVoiceHoldMs = opts.dawnVoiceHoldMs ?? 3000;
+  const dawnVoiceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
   function broadcastVoicePeers(code: string, channel: VoiceChannel) {
+    const match = roomManager.getMatchState(code);
+    const holdMs =
+      channel === 'living' && match?.phase === 'day_discussion' ? match.phaseStartedAt + dawnVoiceHoldMs - Date.now() : 0;
+    if (holdMs > 0) {
+      if (!dawnVoiceTimers.has(code)) {
+        dawnVoiceTimers.set(code, setTimeout(() => {
+          dawnVoiceTimers.delete(code);
+          broadcastVoicePeers(code, channel);
+        }, holdMs));
+      }
+      return;
+    }
     const members = roomSockets.get(code);
     if (!members) return;
     const room = roomManager.getRoom(code);
@@ -757,6 +776,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         });
       }
     }
+    const seat = new Map(room?.participants.map((p, i) => [p.id, i]));
+    peers.sort((a, b) => (seat.get(a.userId) ?? 0) - (seat.get(b.userId) ?? 0));
     const serialized = JSON.stringify({ type: 'room:voice_peers', code, channel, peers });
     for (const sock of members) {
       const m = socketMeta.get(sock);
@@ -2857,6 +2878,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function closeAll() {
+    for (const t of dawnVoiceTimers.values()) clearTimeout(t);
     void flushSnapshotsNow();
     if (snapshotTimer) {
       clearTimeout(snapshotTimer);
