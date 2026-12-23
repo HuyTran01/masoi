@@ -11,6 +11,7 @@ import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
 import { replaceUrl, useBack } from './hooks/useBack';
+import { lazyPanel } from './components/lazyPanel';
 import { HUD } from './utils/i18nHud';
 import { Subtitle } from './components/hud/Subtitle';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
@@ -26,9 +27,7 @@ import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
 
 // Landing/lobby/GM screens must not download Three.js (~640 kB) before a match scene is needed.
-const WerewolfVillage3D = React.lazy(() =>
-  import('./components/WerewolfVillage3D').then((m) => ({ default: m.WerewolfVillage3D }))
-);
+const WerewolfVillage3D = lazyPanel(() => import('./components/WerewolfVillage3D').then((m) => m.WerewolfVillage3D));
 
 const GRAPHICS_QUALITY_KEY = 'werewolf_graphics_quality';
 function readGraphicsQuality(): GraphicsQuality {
@@ -61,9 +60,7 @@ import { NightActionConsole } from './components/NightActionConsole';
 import { DayActionBar } from './components/DayActionBar';
 import { GMAnnouncementModal } from './components/GMAnnouncementModal';
 import { FLIGHT, verdictHoldMs } from './components/village3d/deathTimeline';
-const AgrouAvatarLockerModal = React.lazy(() =>
-  import('./components/AgrouAvatarLockerModal').then((m) => ({ default: m.AgrouAvatarLockerModal }))
-);
+const AgrouAvatarLockerModal = lazyPanel(() => import('./components/AgrouAvatarLockerModal').then((m) => m.AgrouAvatarLockerModal));
 import { AgrouNotebookDrawer } from './components/AgrouNotebookDrawer';
 import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOverlay';
 import { VICTORY_CONFETTI } from './components/RoleRevealRoster';
