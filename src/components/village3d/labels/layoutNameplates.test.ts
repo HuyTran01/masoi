@@ -148,3 +148,20 @@ test('a bubble stays on screen and moves off another plate', () => {
   const moved = placeBubble(plate, { w: 160, h: 22 }, view, [plate, neighbour]);
   assert.ok(!overlaps(moved, neighbour) && !overlaps(moved, plate));
 });
+
+test('a focused plate steps over a face before it sits on a HUD button', () => {
+  const item: PlateItem = { id: 'p', x: 640, y: 434, footY: 520, w: 82, h: 26, mode: 'focus', selected: true, speaking: false, mayor: false, hovered: false, depth: 10, seat: 2 };
+  const button: Rect = { x: 593, y: 383, w: 94, h: 42 };
+  const prints: Rect = { x: 380, y: 100, w: 520, h: 283 }; // the vote board: no way up
+  const face: Rect = { x: 620, y: 430, w: 40, h: 40 }; // every place below the button touches it
+  const [placed] = layoutNameplates([item], { w: 1280, h: 800 }, [button, prints], new Map(), [], [face]).placed;
+  assert.ok(!overlaps(placed, button), JSON.stringify(placed));
+});
+
+test('a focused plate that only clips the side of a button steps aside', () => {
+  const item: PlateItem = { id: 'p', x: 115, y: 587, w: 80, h: 27, mode: 'focus', selected: true, speaking: false, mayor: false, hovered: false, depth: 10, seat: 1 };
+  const button: Rect = { x: 148, y: 550, w: 96, h: 44 };
+  const board: Rect = { x: 0, y: 100, w: 390, h: 450 };
+  const [placed] = layoutNameplates([item], { w: 390, h: 844 }, [button, board]).placed;
+  assert.ok(!overlaps(placed, button) && placed.x + placed.w / 2 >= 99, JSON.stringify(placed));
+});

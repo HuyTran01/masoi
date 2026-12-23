@@ -459,7 +459,14 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </div>
           {/* steps aside while the voice bar or the emotes are open: on a short phone it sat on their buttons */}
           {activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
-            <Button data-testid="vote-tally-btn" onClick={() => setTallyOpen(true)} className="pointer-events-auto mt-2 !min-h-11 !px-3 !py-0">
+            // Sideways the ring starts right under the board and plates have nowhere else to go: the button goes
+            // to the sky beside the dial, which no plate reaches.
+            <Button
+              data-testid="vote-tally-btn"
+              onClick={() => setTallyOpen(true)}
+              className={`pointer-events-auto !min-h-11 !px-3 !py-0 ${kind === 'S' ? '!fixed' : 'mt-2'}`}
+              style={kind === 'S' ? { left: screenW / 2 + 44, top: 'calc(env(safe-area-inset-top) + 12px)' } : undefined}
+            >
               {h.whoVoted}
             </Button>
           )}

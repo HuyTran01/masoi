@@ -120,7 +120,14 @@ export function layoutNameplates(
       const [dx, dy] = delta(offset);
       // Slide in from the screen edge rather than fail by a few pixels and get nudged onto a neighbour.
       const x = Math.max(MARGIN, Math.min(viewport.w - MARGIN - w, item.x + dx - w / 2));
-      return { x, y: item.y + dy - h, w, h };
+      const r = { x, y: item.y + dy - h, w, h };
+      // A focused plate that only clips the side of a panel steps a few pixels aside: it still reads as its own.
+      if (isFocus(item))
+        for (const b of blocked.filter((b) => overlaps(r, b))) {
+          const aside = r.x + w / 2 < b.x + b.w / 2 ? b.x - w : b.x + b.w;
+          if (Math.abs(aside - x) <= 16) r.x = aside;
+        }
+      return r;
     };
     const inside = (r: Rect) =>
       r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
@@ -169,7 +176,9 @@ export function layoutNameplates(
     };
     let full = heads.length ? fit(item.w, item.h, roomy) : -1;
     if (full < 0) full = home >= 0 ? home : fit(item.w, item.h);
-    // A focused plate may sit over a face or panel rather than over another plate.
+    // A focused plate may sit over a face rather than over another plate, and over a HUD panel only when even
+    // that fails: the panel can be a button ("who voted whom").
+    if (full < 0 && isFocus(item)) full = fit(item.w, item.h, open);
     if (full < 0 && isFocus(item)) full = fit(item.w, item.h, clear);
     if (full >= 0) {
       take(full, item.mode, item.w, item.h);
