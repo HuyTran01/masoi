@@ -628,3 +628,51 @@ test('GM room: no mid-game setup, result, vacated self_input wipe, releaseClaim'
   assert.equal(mgr.getHostState('GM-T1')!.seats[2].claimedByUserId, null);
   assert.equal(mgr.hasPlayerToken('GM-T1', 'u2'), false);
 });
+
+test('GM room: a phone taken off its seat learns that seat, and nothing else, until it joins again', () => {
+  const mgr = new GMRoomManager();
+  const seats = ['a', 'b', 'c', 'd', 'e'].map((n, i) => ({ id: `p_${i + 1}`, name: n, roleId: 'villager' as const, roleSource: 'auto_dealt' as const }));
+  mgr.syncFromHost('GM-R1', 'h', { status: 'setup', seats });
+  const join = (id: string, seatId: string, playerToken?: string) => mgr.joinAsPlayer('GM-R1', { id, name: id }, { seatId, playerToken });
+  const token = (r: ReturnType<typeof join>) => (r.ok ? r.playerToken : '');
+  const one = token(join('u1', 'p_1'));
+  const five = token(join('u5', 'p_5'));
+
+  mgr.syncFromHost('GM-R1', 'h', { seats: seats.map((s) => (s.id === 'p_1' ? { ...s, releaseClaim: true } : s)) });
+  assert.equal(mgr.removedSeat('GM-R1', 'u1', one), 1);
+  assert.equal(mgr.removedSeat('GM-R1', 'u1', 'guess'), null, 'only the phone that held the seat');
+  assert.equal(mgr.removedSeat('GM-R1', 'u5', five), null);
+  // Coming back with the old token is told, not silently seated again.
+  const stale = join('u1', 'p_1', one);
+  assert.deepEqual(stale.ok ? null : [stale.code, stale.seat], ['SEAT_REMOVED', 1]);
+
+  // The note survives a server restart.
+  const restarted = new GMRoomManager();
+  restarted.importSnapshot(mgr.exportSnapshot('GM-R1')!);
+  assert.equal(restarted.removedSeat('GM-R1', 'u1', one), 1);
+
+  // Fewer players: the phone whose seat no longer exists is told too.
+  mgr.syncFromHost('GM-R1', 'h', { seats: seats.slice(0, 4) });
+  assert.equal(mgr.removedSeat('GM-R1', 'u5', five), 5);
+
+  // A fresh join clears the note.
+  assert.equal(join('u1', 'p_2').ok, true);
+  assert.equal(mgr.removedSeat('GM-R1', 'u1', one), null);
+});
+
+test('GM room: a reloaded host that has not heard of a join cannot rename or unseat that phone', () => {
+  const mgr = new GMRoomManager();
+  const seats = ['a', 'b', 'c', 'd'].map((n, i) => ({ id: `p_${i + 1}`, name: n, roleId: null, roleSource: 'unassigned' as const }));
+  mgr.syncFromHost('GM-F1', 'h', { deckMode: 'physical_cards', status: 'setup', seats });
+  mgr.joinAsPlayer('GM-F1', { id: 'u1', name: 'Huy' }, { seatId: 'p_1' });
+
+  // What the host stored before the join: the old name, no claim; seat 2 was renamed by hand.
+  const stale = seats.map((s, i) => ({ ...s, name: i === 1 ? 'Mai' : s.name, claimedByUserId: null }));
+  const first = mgr.syncFromHost('GM-F1', 'h', { seats: stale, resumed: true });
+  assert.ok(first.ok);
+  assert.deepEqual(first.ok && first.room.seats.slice(0, 2).map((s) => [s.name, s.claimedByUserId]), [['Huy', 'u1'], ['Mai', null]]);
+
+  // Once caught up, the moderator may still rename a seated player.
+  mgr.syncFromHost('GM-F1', 'h', { seats: stale.map((s, i) => (i === 0 ? { ...s, name: 'Huy K', claimedByUserId: 'u1' } : s)) });
+  assert.equal(mgr.getHostState('GM-F1')!.seats[0].name, 'Huy K');
+});

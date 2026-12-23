@@ -3,6 +3,7 @@ import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
+import type { MatchStory } from '../game/matchStory';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
@@ -15,6 +16,7 @@ import { tagMe } from '../utils/tagMe';
 import { BookOpen, MessageSquare, Play } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
+import { StoryButton } from './story/StoryButton';
 
 const TEXT = {
   vi: {
@@ -62,6 +64,8 @@ export interface GameOverModalProps {
   moments?: NotebookTimelineEvent[];
   players: Player[];
   turnedCursedIds?: string[];
+  /** The match as recorded night by night; null/undefined = nothing to tell (older room). */
+  story?: MatchStory | null;
   leaveMatch: () => void;
   roomId: string;
   t: UITranslationSchema;
@@ -78,6 +82,7 @@ export function GameOverModal({
   onOpenNotebook,
   moments = [],
   players,
+  story,
   turnedCursedIds,
   leaveMatch,
   roomId,
@@ -146,12 +151,13 @@ export function GameOverModal({
           </div>
 
           <div className="shrink-0 min-w-0 order-3">
-            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false} />
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
+              headerAction={<StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />} />
           </div>
 
           {keyMoments.length > 0 && (
             // Above the cards, newest first: the death that ended the match is the first line.
-            <section data-testid="gameover-moments" className="shrink-0 space-y-1 order-2">
+            <section data-testid="gameover-moments" className="shrink-0 min-w-0 space-y-1 order-2">
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {keyMoments.map((ev) => (

@@ -8,6 +8,15 @@ export const hudKind = (w: number, h: number): HudKind => (h <= 500 ? 'S' : w / 
 /** Seats get their own row above the buttons: always on portrait phones, and on short screens beside an open drawer. */
 export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' || (kind === 'S' && freeWidth < 640);
 
+/** Human players who left the room or lost their connection. No room state, or a bot, is never "gone". */
+export const goneSeats = (
+  members: { id: string; connected?: boolean }[] | undefined,
+  players: { id: string; isBot?: boolean }[]
+): string[] =>
+  members
+    ? players.filter((p) => !p.isBot && (members.find((m) => m.id === p.id) ?? { connected: false }).connected === false).map((p) => p.id)
+    : [];
+
 /** Short landscape: two rows of seats are wider than the room beside the buttons, so they take a row of their own. */
 export const seatsNeedOwnRow = (n: number, besideWidth: number) => Math.ceil(n / 2) * 48 - 4 > besideWidth;
 
@@ -69,18 +78,26 @@ export interface ChipSpec {
   gap: number;
   /** 0 = single horizontally scrolling row. */
   cols: number;
+  /** 9+ on an upright phone: everyone on screen in rows, nothing to swipe; the 3D camera makes room. */
+  stacked?: boolean;
 }
 
 /** Dock seats. `picking` = the viewer has to choose someone right now. */
 export function chipSpec(kind: HudKind, n: number, width: number, picking: boolean, short = false): ChipSpec {
   const fit = (cols: number, gap: number) => Math.floor((width - gap * (cols - 1)) / cols);
   if (kind === 'P') {
-    // Picking: a named grid that never scrolls; otherwise one small row.
     // short phones (360x640): smaller faces so a third of the screen still shows the village
-    if (picking && n <= 8) return { w: Math.min(82, fit(4, 5)), face: short ? 36 : 44, named: true, gap: 6, cols: 4 };
-    if (picking && n <= 12) return { w: fit(6, 4), face: short ? 36 : 44, named: true, gap: 4, cols: 6 };
-    if (picking) return { w: fit(7, 3), face: 44, named: false, gap: 3, cols: 7 };
-    const w = n <= 8 ? Math.min(60, Math.floor((width - 8 - 2 * (n - 1)) / n)) : 45; // the row has 4px side padding
+    if (n > 8) {
+      // Two rows up to 16, three beyond. Where 44px tiles do not fit (8 across on a 360px phone) the row
+      // bleeds into the frame's 8px padding.
+      const cols = Math.ceil(n / (n <= 16 ? 2 : 3));
+      const gap = cols >= 8 ? 1 : 4;
+      const w = Math.min(60, Math.max(44, fit(cols, gap)));
+      return { w, face: Math.min(w, short ? 36 : 44), named: picking && n <= 12, gap, cols, stacked: true };
+    }
+    // Picking: a named grid; otherwise one small row.
+    if (picking) return { w: Math.min(82, fit(4, 5)), face: short ? 36 : 44, named: true, gap: 6, cols: 4 };
+    const w = Math.min(60, Math.floor((width - 8 - 2 * (n - 1)) / n)); // the row has 4px side padding
     return { w, face: Math.min(46, w), named: false, gap: 2, cols: 0 };
   }
   const gap = kind === 'S' ? 4 : n <= 12 ? 7 : 3;

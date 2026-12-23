@@ -2,6 +2,7 @@ import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
 import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useBack } from '../hooks/useBack';
 import {
   Plus,
   LogOut,
@@ -36,7 +37,7 @@ import { Button, IconButton } from './ui/Button';
 import { Tabs } from './menu/Tabs';
 import { Sheet } from './ui/Sheet';
 import { FactionSeal } from './art/FactionSeal';
-import { realtimeClient } from '../utils/realtimeClient';
+import { isLinkErrorText, realtimeClient } from '../utils/realtimeClient';
 import type {
   OpenRoomSummary,
   RealtimeChatMessage,
@@ -55,6 +56,8 @@ export interface LobbyParticipant {
   isHost?: boolean;
   hat?: string;
   cloakColor?: number;
+  /** Seat held for someone whose connection is gone. */
+  away?: boolean;
 }
 
 interface RoomLobbyModalProps {
@@ -104,6 +107,30 @@ function generateRoomCode(prefix: 'ONL-' | 'GM-'): string {
 const LABEL = 'block text-body font-bold mb-1';
 // Phones held sideways: the waiting room is a side panel so the village stays in view (min-width skips a squashed portrait).
 const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1023px)';
+/**
+ * Which away seats have been gone for 10 s: brief blips are not worth a mark. Kept in the panel, not the
+ * seat, so turning the phone (which rebuilds the grid) does not start the wait over.
+ */
+function useLateAway(ids: string[]) {
+  const since = useRef(new Map<string, number>());
+  const [, rerender] = useState(0);
+  useEffect(() => {
+    const now = Date.now();
+    for (const id of since.current.keys()) if (!ids.includes(id)) since.current.delete(id);
+    for (const id of ids) if (!since.current.has(id)) since.current.set(id, now);
+    const waits = [...since.current.values()].map((t) => t + 10_000 - now).filter((ms) => ms > 0);
+    if (!waits.length) return;
+    const timer = window.setTimeout(() => rerender((n) => n + 1), Math.min(...waits));
+    return () => window.clearTimeout(timer);
+  });
+  return (id: string) => Date.now() - (since.current.get(id) ?? Date.now()) >= 10_000;
+}
+/** The in-match mark (SeatTile). It follows the portrait in the column and is pulled up over its foot, taking no height. */
+const AwayMark = ({ label, className }: { label: string; className: string }) => (
+  <span role="img" aria-label={label} title={label} data-testid="lobby-seat-away" className={`pointer-events-none relative z-[5] shrink-0 grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${className}`}>
+    <WifiOff width="62%" height="62%" strokeWidth={3} aria-hidden />
+  </span>
+);
 const subscribeSideways = (onChange: () => void) => {
   const query = window.matchMedia?.(SIDEWAYS);
   query?.addEventListener('change', onChange);
@@ -289,6 +316,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   isOpenRef.current = isOpen;
   const onSeatLostRef = useRef(onRestoreFailed);
   onSeatLostRef.current = onRestoreFailed;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'san_dinh';
   useEffect(() => {
     if (liveRoom) onRoomBiomeChange?.(liveBiome, liveRoom.rolePool);
@@ -385,6 +414,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(isOpen, dialogRef);
+  // Same as the close button: fold the room, keep the seat.
+  useBack(isOpen, () => {
+    if (isStarting) return;
+    abandonPendingJoin();
+    onClose();
+  }, true);
 
   // Preserve active room code across close/reopen instead of wiping it (BUG-26), or honor initialJoinCode from friend invite
   useEffect(() => {
@@ -438,6 +473,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       }
       setModeTab(initialMode);
       modeTabRef.current = initialMode;
+      if (held?.status === 'waiting' && initialMode === 'online') setActionTab('create');
       if (initialMode === 'gm' || !liveRoomRef.current) {
         setActionTab('create');
         const nextCode =
@@ -520,15 +556,19 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           restoringRef.current = null;
           clearJoinTimeout();
           realtimeClient.leaveRoom(restoring, currentUser.id);
-          onRestoreFailed?.(evt.type === 'room:kicked' ? 'kicked' : 'closed');
+          onRestoreFailed?.(
+            evt.type === 'room:kicked' ? 'kicked' : 'closed',
+            evt.type === 'error' && evt.lapsed ? MENU_TEXT[lang].seatExpired(restoring) : undefined
+          );
           return;
         }
       }
       // A held seat the server no longer honours (it started or closed while we were away).
       if (evt.type === 'error' && evt.code === 'JOIN_REJECTED' && liveRoomRef.current && !pendingJoinCodeRef.current) {
+        const lost = liveRoomRef.current.code;
         setLiveRoom(null);
         liveRoomRef.current = null;
-        onSeatLostRef.current?.('closed', evt.message);
+        onSeatLostRef.current?.('closed', MENU_TEXT[langRef.current].seatExpired(lost));
         return;
       }
       if (evt.type === 'room:list') {
@@ -551,6 +591,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         liveRoomRef.current = evt.room;
         // Not when the client goes back to the same room after a refused code: that message stays readable.
         if (prevRoom?.code !== evt.room.code) setJoinError('');
+        // The room answers again: a "connection failed" line from before is no longer true.
+        setJoinError((line) => (isLinkErrorText(line) ? '' : line));
+        setLobbyNotice((line) => (isLinkErrorText(line) ? '' : line));
         if (evt.room.hostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
           preservedCodesRef.current.online = evt.room.code;
@@ -589,6 +632,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           );
         }
       } else if (evt.type === 'room:closed') {
+        const held = liveRoomRef.current?.code === evt.code;
         clearJoinTimeout();
         clearStartTimeout();
         isJoinedGuestRoomRef.current = false;
@@ -603,7 +647,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setLobbyNotice('');
         realtimeClient.requestRoomList();
         fetchOpenOnlineRooms();
-        if (!isOpenRef.current) onSeatLostRef.current?.('closed', evt.reason);
+        // A room we held a seat in is gone: home with the reason, not a waiting screen for nothing.
+        if (held || !isOpenRef.current) onSeatLostRef.current?.('closed', evt.reason);
       } else if (evt.type === 'room:kicked' && evt.targetId === currentUser.id) {
         clearJoinTimeout();
         clearStartTimeout();
@@ -738,6 +783,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   // (Declared before the early return below to keep hook order stable.)
   const latestSizeRef = useRef(villageSize);
 
+  const isLateAway = useLateAway((liveRoom?.participants ?? []).filter((p) => p.connected === false && !p.isBot).map((p) => p.id));
+
   if (!isOpen) return null;
 
   const isInJoinedOnlineRoom = modeTab === 'online' && Boolean(liveRoom);
@@ -762,6 +809,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         isHost: p.isHost,
         hat: p.hat,
         cloakColor: p.cloakColor,
+        away: p.connected === false && !p.isBot,
       }))
     : [
         {
@@ -1188,6 +1236,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
                   <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
+                  {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
+                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={compact ? `h-5 w-5 self-end ${stretchSeats ? '-mt-5' : '-mt-[22px]'}` : 'h-6 w-6 -mt-[26px] max-sm:portrait:h-5 max-sm:portrait:w-5 max-sm:portrait:-mt-[22px] max-sm:portrait:self-end [@media(max-height:500px)]:h-5 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:-mt-[22px] [@media(max-height:500px)]:self-end'} />}
                   <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
@@ -1393,7 +1443,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             )}
           </header>
         ) : (
-        <header className="shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1">
+        // Keyboard up on a sideways phone: only the code field and its button fit
+        <header className={`shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
           <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
             <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
@@ -1409,7 +1460,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         )}
 
         {showTabs && !compact && (
-          <div className="shrink-0">
+          <div className={`shrink-0 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
             <Tabs
               label={title}
               tabs={[

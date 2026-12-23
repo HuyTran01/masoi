@@ -1,11 +1,15 @@
+import React from 'react';
+import { lazyPanel } from '../lazyPanel';
 import type { GMDeckMode } from '../../server/gmRooms';
 import type { DrawerTool, Language } from '../../types/game';
-import { GMAssistantView } from '../GMAssistantView';
 import { LeaderboardView } from '../LeaderboardView';
 import { MatchHistoryView } from '../MatchHistoryView';
 import { RoleEncyclopediaView } from '../RoleEncyclopediaView';
 import type { UserProfileData } from '../SocialLoginModal';
-import { VirtualCardPlayerView } from '../VirtualCardPlayerView';
+
+// The Game Master screens stay out of the first load (see GmShell in App).
+const GMAssistantView = lazyPanel(() => import('../GMAssistantView').then((m) => m.GMAssistantView));
+const VirtualCardPlayerView = lazyPanel(() => import('../VirtualCardPlayerView').then((m) => m.VirtualCardPlayerView));
 
 interface MenuDrawerBodyProps {
   activeDrawer: DrawerTool;
@@ -27,7 +31,7 @@ export function MenuDrawerBody({
   virtualCardRoomId,
 }: MenuDrawerBodyProps) {
   return (
-    <>
+    <React.Suspense fallback={null}>
       {activeDrawer === 'gm' && (
         <GMAssistantView
           lang={lang}
@@ -49,6 +53,6 @@ export function MenuDrawerBody({
       {activeDrawer === 'leaderboard' && <LeaderboardView lang={lang} />}
       {activeDrawer === 'history' && <MatchHistoryView lang={lang} />}
       {activeDrawer === 'encyclopedia' && <RoleEncyclopediaView lang={lang} />}
-    </>
+    </React.Suspense>
   );
 }

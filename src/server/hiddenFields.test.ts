@@ -24,11 +24,13 @@ const CHAT = {
   id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
 } satisfies Record<keyof RealtimeChatMessage, boolean>;
 const VIEW = {
-  matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, mayorId: true, elderSealActive: true,
+  matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, phaseStartedAt: true, mayorId: true, elderSealActive: true,
   wolfPupFrenzy: true, roleDeck: true, players: true, currentNightStep: true, nightScheduleSummary: true,
   nightStepIndex: true, isMyNightTurn: true, hasConfirmedNightStep: true, myNightSelection: true, wolfPackPicks: true,
   dyingWolfVictimIds: true, mySeerInspection: true, votes: true, dayReadyUserIds: true, dayReadyRequiredCount: true,
   dayVotedHumanCount: true, announcement: true, deathCinematic: true, ghostNightState: true, gameResult: true,
+  // Every secret of the match: nobody may have it before game_over (the last test here sends it then).
+  story: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;
 const PLAYER = {
   id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,
@@ -116,4 +118,17 @@ test('wolf and ghost lines move nothing a villager can count, and still reach th
   for (const [channel, lines] of [['pack', wolf.room!.chatMessages], ['ghost', ghost.room!.chatMessages]] as const) {
     assert.ok(lines.some((m) => m.senderId.startsWith('bot_')), `no ${channel} bot answered: the test proves nothing about bots`);
   }
+});
+
+test('the story of the match is not sent at all before game_over', () => {
+  const { mgr } = nightTable();
+  const match = mgr.getMatchState('NIGHT')!;
+  assert.ok(match.story, 'the server does record it');
+  const keys = (id: string) => Object.keys(mgr.getMatchViewForUser('NIGHT', id, T0)!);
+  for (const phase of ['night', 'day_discussion', 'day_voting', 'hunter_revenge'] as const) {
+    match.phase = phase;
+    for (const id of ['h', 'w2', 'v', 'x']) assert.ok(!keys(id).includes('story'), `${phase}: story sent to ${id}`);
+  }
+  match.phase = 'game_over';
+  assert.ok(keys('v').includes('story'));
 });

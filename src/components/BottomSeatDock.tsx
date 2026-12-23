@@ -6,7 +6,7 @@ import { VoiceChatBar } from './VoiceChatBar';
 import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
-import { buildVoteTallyEntries } from '../game/rules';
+import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
@@ -30,6 +30,8 @@ export interface BottomSeatDockProps {
   drawer: 'chat' | 'wide' | null;
   activePropTool: PropType | null;
   activeSpeakers: string[];
+  /** Online humans gone for 10 s or more. */
+  awayIds: string[];
   activeToolPopover: "none" | "props" | "voice";
   cupidLovers: [string, string] | null;
   currentNightStep: AutoGMNightStep | null;
@@ -84,7 +86,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -157,6 +159,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       ? Boolean(cupidLovers?.includes(p.id))
       : selectedTargetId === p.id || (night && secondWolfTargetId === p.id);
     const speaking = activeSpeakers.includes(p.id);
+    const away = awayIds.includes(p.id) && p.isAlive;
     const mayor = mayorId === p.id && p.isAlive;
     const lover = me.loverId === p.id || (me.roleId === 'cupid' && Boolean(cupidLovers?.[0] && cupidLovers?.[1] && cupidLovers.includes(p.id)));
     const packmate = !isMe && isWolf(me) && isWolf(p);
@@ -186,7 +189,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       offline ||
       Boolean(reason) ||
       // No poison left: seats cannot be tapped, and no label that would read as being about that player.
-      (myNightPick && stepKey === 'witch' && Boolean(me.hasUsedPoison)) ||
+      (myNightPick && stepKey === 'witch' && (Boolean(me.hasUsedPoison) || !witchCanPoison(round, players.length))) ||
       (throwing && !me.isAlive) ||
       (night && (!me.isAlive || nightLocked)) ||
       (voting && !throwing && (!me.isAlive || !p.isAlive || isMe || voteLocked)) ||
@@ -207,6 +210,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       `#${idx + 1} ${p.name}`,
       isMe && h.isYou,
       !p.isAlive && h.rDead,
+      away && h.away,
       selected && h.selected,
       reason && reason !== h.rDead && reason,
       speaking && h.speaking,
@@ -266,6 +270,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       name,
       label,
       isMe,
+      away,
       selected,
       disabled,
       dimmed: Boolean(reason) && p.isAlive,
@@ -307,6 +312,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         named={spec.named}
         // short phones: the smaller number pill lets the seal sit higher, so rows stay low
         compact={compact || (!print && window.innerHeight < 700)}
+        tight={!print && chips.stacked}
         name={v.name}
         label={v.label}
         isMe={v.isMe}
@@ -314,6 +320,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         selectable={v.selectable}
         disabled={v.disabled}
         dimmed={v.dimmed}
+        away={v.away}
         badge={v.badge}
         strip={v.strip}
         seal={v.seal}
@@ -452,25 +459,36 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </div>
           {/* steps aside while the voice bar or the emotes are open: on a short phone it sat on their buttons */}
           {activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
-            <Button data-testid="vote-tally-btn" onClick={() => setTallyOpen(true)} className="pointer-events-auto mt-2 !min-h-11 !px-3 !py-0">
+            // Sideways the ring starts right under the board and plates have nowhere else to go: the button goes
+            // to the sky beside the dial, which no plate reaches.
+            <Button
+              data-testid="vote-tally-btn"
+              onClick={() => setTallyOpen(true)}
+              className={`pointer-events-auto !min-h-11 !px-3 !py-0 ${kind === 'S' ? '!fixed' : 'mt-2'}`}
+              style={kind === 'S' ? { left: screenW / 2 + 44, top: 'calc(env(safe-area-inset-top) + 12px)' } : undefined}
+            >
               {h.whoVoted}
             </Button>
           )}
         </div>
       )}
       {showSeats && !voting && (
-        <div className="[grid-area:seats] min-w-0" data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}>
+        <div className={`[grid-area:seats] min-w-0 ${chips.stacked ? '-mx-2' : ''}`} data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}
+          // sideways from 15 players the seats stand over the near side of the 3D ring: the camera makes room
+          data-seats-tall={(kind === 'S' && players.length >= 15) || undefined}>
           <div
             ref={seatStripRef}
             data-tour-id="seats"
+            data-stacked={chips.stacked || undefined}
             className={
               chips.cols
                 ? 'mx-auto grid w-fit max-w-full items-stretch py-1 [@media(max-height:699px)]:!gap-y-1 [@media(max-height:699px)]:py-0'
                 : 'flex w-full overflow-x-auto overscroll-x-contain pt-2 pb-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [justify-content:safe_center]'
             }
-            style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, gap: chips.gap } : { gap: chips.gap }}
+            // stacked rows keep 6px between them for the number pill and badge that overhang a card's top
+            style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, columnGap: chips.gap, rowGap: chips.stacked ? 6 : chips.gap } : { gap: chips.gap }}
           >
-            {players.map((p, idx) => <div key={p.id} className="flex shrink-0 items-end">{tile(p, idx, false)}</div>)}
+            {players.map((p, idx) => <div key={p.id} className={`flex shrink-0 ${chips.stacked ? '' : 'items-end'}`}>{tile(p, idx, false)}</div>)}
           </div>
         </div>
       )}

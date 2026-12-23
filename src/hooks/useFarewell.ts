@@ -16,14 +16,10 @@ export function useFarewell(onScreen: boolean) {
     const show = anyoneDead
       && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
       && document.querySelector('[data-testid="village-3d-canvas"]');
-    if (!show) {
-      then();
-      return false;
-    }
+    if (!show) return then();
     fanfare.current = then;
     setBeat('sky');
     sound.playFarewellBells();
-    return true;
   }, []);
 
   useEffect(() => {

@@ -3,15 +3,18 @@ import { createCountdown } from './components/ui/countdown';
 import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { reserveSeat } from './utils/reserveSeat';
-import { GmShell } from './components/menu/GmShell';
+import { heldGMTable } from './utils/gmTable';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
-import { setTutorialTips } from './components/hud/HudBoard';
+import { setTutorialTips, tutorialTipsOn } from './components/hud/HudBoard';
+import { replaceUrl, useBack } from './hooks/useBack';
+import { lazyPanel } from './components/lazyPanel';
 import { HUD } from './utils/i18nHud';
 import { Subtitle } from './components/hud/Subtitle';
+import { useAwaySeats } from './components/hud/useAwaySeats';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
 import { HudToasts } from './components/hud/HudToasts';
 import { NightBlindfold } from './components/hud/NightBlindfold';
@@ -24,11 +27,14 @@ import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
 import { useFarewell } from './hooks/useFarewell';
+import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
+import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
+
+// Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
+const GmShell = lazyPanel(() => import('./components/menu/GmShell').then((m) => m.GmShell));
 
 // Landing/lobby/GM screens must not download Three.js (~640 kB) before a match scene is needed.
-const WerewolfVillage3D = React.lazy(() =>
-  import('./components/WerewolfVillage3D').then((m) => ({ default: m.WerewolfVillage3D }))
-);
+const WerewolfVillage3D = lazyPanel(() => import('./components/WerewolfVillage3D').then((m) => m.WerewolfVillage3D));
 
 const GRAPHICS_QUALITY_KEY = 'werewolf_graphics_quality';
 function readGraphicsQuality(): GraphicsQuality {
@@ -61,9 +67,7 @@ import { NightActionConsole } from './components/NightActionConsole';
 import { DayActionBar } from './components/DayActionBar';
 import { GMAnnouncementModal } from './components/GMAnnouncementModal';
 import { FLIGHT, verdictHoldMs } from './components/village3d/deathTimeline';
-const AgrouAvatarLockerModal = React.lazy(() =>
-  import('./components/AgrouAvatarLockerModal').then((m) => ({ default: m.AgrouAvatarLockerModal }))
-);
+const AgrouAvatarLockerModal = lazyPanel(() => import('./components/AgrouAvatarLockerModal').then((m) => m.AgrouAvatarLockerModal));
 import { AgrouNotebookDrawer } from './components/AgrouNotebookDrawer';
 import { NightDeathCinematicOverlay } from './components/NightDeathCinematicOverlay';
 import { VICTORY_CONFETTI } from './components/RoleRevealRoster';
@@ -102,6 +106,7 @@ import { ROLES } from './game/roles';
 import {
   generateBalancedRoster,
   assignPreferredRoleToDeck,
+  witchCanPoison,
   sanitizeRolePool,
   ALL_ROLE_IDS,
   getDyingWolfVictimsForWitch,
@@ -114,6 +119,7 @@ import {
 } from './game/rules';
 import {
   ANNOUNCEMENT_GRACE_MS,
+  dawnGraceMs,
   AgrouAvatarConfig,
   AgrouEmoteEvent,
   AgrouEmoteId,
@@ -179,6 +185,7 @@ import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat,
 import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
+import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
 import { pausableTimeout } from './utils/pausableTimeout';
@@ -228,14 +235,14 @@ interface SavedAIMatchSnapshot {
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
   eventBanner: string;
+  /** A guided match: its tips come back after a reload. */
+  tutorial?: boolean;
   /** The vote is decided and its board is up: a reload shows the board again, never the vote. */
   pendingNight?: { nextPlayers: Player[]; nextRound: number; nextFrenzy: boolean };
   verdict?: GMAnnouncementData;
-  /**
-   * The match is decided and its last board is up: a reload records it and opens the result. `recorded`: the farewell
-   * was playing, so a reload only opens the result.
-   */
-  finished?: { winner: string; reason: string; players: Player[]; round: number; recorded?: boolean };
+  /** The match is decided and its last board is up: a reload records it and opens the result. */
+  finished?: { winner: string; reason: string; players: Player[]; round: number };
+  story?: MatchStory | null;
   roomId?: string;
 }
 
@@ -271,14 +278,15 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
 const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 // A GM host who reloads mid-game must land back in the SAME room (GMAssistantView restores its state by room code).
 const ACTIVE_GM_HOST_KEY = 'werewolf_active_gm_host';
-function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number } | null {
+// `home` marks a table left through the Home button: a reload then stays on the title screen.
+function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number; home: boolean } | null {
   try {
     if (new URLSearchParams(window.location.search).get('gm')) return null;
     const raw = sessionStorage.getItem(ACTIVE_GM_HOST_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number };
+    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number; home?: boolean };
     if (!v.code || !/^GM-\d{3,}$/.test(v.code)) return null;
-    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8 };
+    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8, home: v.home === true };
   } catch {
     return null;
   }
@@ -289,16 +297,6 @@ function readActiveOnlineRoomCode(): string | null {
     return sessionStorage.getItem(ACTIVE_ONLINE_ROOM_KEY);
   } catch {
     return null;
-  }
-}
-
-/** Recorded but not yet on screen (the farewell): keep just enough for a reload to open the result. */
-function markSoloMatchRecorded(): void {
-  try {
-    const snap = loadSavedAIMatchSnapshot();
-    if (snap?.finished) sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify({ ...snap, finished: { ...snap.finished, recorded: true } }));
-  } catch {
-    // storage full or blocked: a reload goes to the title, as after the result
   }
 }
 
@@ -389,13 +387,15 @@ function capOnlineCountdown(remaining: number, capSec: number): number {
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
+  const [finishedSolo] = useState(() => (readActiveGmHost() || readActiveOnlineRoomCode() ? null : readFinishedSolo()));
   const [shellState, setShellState] = useState<
     'title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player'
   >(() => {
+    if (finishedSolo) return 'gameover';
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm_player';
     if (params.get('autostart') === '1') return 'playing';
-    if (readActiveGmHost()) return 'gm_host';
+    if (readActiveGmHost()?.home === false) return 'gm_host';
     return 'title';
   });
   const { farewell, held, startResult } = useFarewell(shellState === 'gameover');
@@ -403,7 +403,7 @@ export default function App() {
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm';
-    if (readActiveGmHost()) return 'gm';
+    if (readActiveGmHost()?.home === false) return 'gm';
     return 'ai_practice';
   });
   const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>(() => readActiveGmHost()?.deckMode ?? 'virtual_deck');
@@ -504,7 +504,7 @@ export default function App() {
   );
   const [showAvatarLocker, setShowAvatarLocker] = useState<boolean>(false);
   const [isNotebookOpen, setIsNotebookOpen] = useState<boolean>(false);
-  const [notebook, setNotebook] = useState<AgrouNotebookState>(() => createInitialNotebook());
+  const [notebook, setNotebook] = useState<AgrouNotebookState>(() => ({ ...createInitialNotebook(), ...(finishedSolo && { timeline: finishedSolo.timeline }) }));
   const [emoteEvents, setEmoteEvents] = useState<AgrouEmoteEvent[]>([]);
 
   // Non-Blocking Action Warning Toast
@@ -669,7 +669,7 @@ export default function App() {
       const p = params.get('phase');
       if (p === 'day_discussion' || p === 'day_voting' || p === 'night') return p;
     }
-    return 'night';
+    return finishedSolo ? 'game_over' : 'night';
   });
   const [round, setRound] = useState<number>(1);
   // Seconds left live outside React state: only the widgets that show them redraw each tick, not all of App.
@@ -716,6 +716,8 @@ export default function App() {
   const lastOnlineStepKeyRef = useRef<string>('');
   const lastSeenAnnouncementKeyRef = useRef<string>('');
   const lastSeenCinematicKeyRef = useRef<string>('');
+  /** Online: server time by which the dawn's film and poster should be over (0: no dawn on screen). */
+  const dawnReadUntilRef = useRef(0);
   const lastSeenGameOverMatchIdRef = useRef<number>(0);
   /** Match whose last dawn/dusk film + announcement already played, so its result screen may open. */
   const gameOverFilmDoneRef = useRef<number>(0);
@@ -808,7 +810,7 @@ export default function App() {
     return { readyPlayers, prepared, initialMayorId };
   });
 
-  const [players, setPlayers] = useState<Player[]>(() => initialBootState.readyPlayers);
+  const [players, setPlayers] = useState<Player[]>(() => finishedSolo?.players ?? initialBootState.readyPlayers);
   const [mayorId, setMayorId] = useState<string | null>(() => initialBootState.initialMayorId);
   const playersRef = useRef<Player[]>(players);
   if (!aiBrainRef.current) {
@@ -911,7 +913,6 @@ export default function App() {
   } | null>(null);
   // Solo: a game-ending night/lynch first plays its death film + announcement, then the result screen (same as Online).
   const [pendingSoloFinish, setPendingSoloFinish] = useState<{
-    recorded?: boolean;
     winner: string;
     reason: string;
     players: Player[];
@@ -1226,7 +1227,16 @@ export default function App() {
     eloNote?: 'online' | 'solo';
     won: boolean;
     survivors: number;
-  } | null>(null);
+  } | null>(() => finishedSolo?.gameResult ?? null);
+  /** Solo match told as a scroll; null when the match began on a build without it. */
+  const storyRef = useRef<MatchStory | null>(finishedSolo ? finishedSolo.story : emptyStory());
+  useState(() => finishedSolo && restoreCursedWolfSince(finishedSolo.cursed));
+  useEffect(() => {
+    if (shellState === 'title' || shellState === 'playing') writeFinishedSolo(null);
+    else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
+      writeFinishedSolo({ players, gameResult, story: storyRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
+    }
+  }, [shellState, gameMode, gameResult, players, notebook.timeline]);
 
   // Change language handler (persists to localStorage & updates banner immediately)
   const handleChangeLanguage = useCallback(
@@ -2130,6 +2140,7 @@ export default function App() {
   const giveUpLobbySeat = () => {
     if (!lobbyRoomCode) return;
     realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
+    setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(lobbyRoomCode) });
     setLobbyRoomCode(null);
     setRestoreRoomCode(null);
     setLobbyResetKey((k) => k + 1);
@@ -3183,6 +3194,13 @@ export default function App() {
         }
       }
 
+      // Back too late for the dawn (background tab, reload): the day is running, so no film and no poster. Judged by the
+      // server's clock and the same on every machine, whatever its role. The news stays in the notebook and chat.
+      const dawn = view.announcement?.kind === 'dawn' ? view.announcement : null;
+      const readUntil = dawn && view.phase !== 'day_voting' ? view.phaseStartedAt + dawnGraceMs(dawn.victims.length) : 0;
+      const lateDawn = Boolean(dawn) && (view.phase === 'day_voting' || Date.now() + onlineClockOffsetRef.current > readUntil);
+      dawnReadUntilRef.current = readUntil;
+
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
       let gameOverAlreadyShown = false;
       try {
@@ -3194,6 +3212,7 @@ export default function App() {
       const keepEndFilm =
         view.phase === 'game_over' &&
         Boolean(view.announcement || view.deathCinematic) &&
+        !lateDawn &&
         !gameOverAlreadyShown &&
         gameOverFilmDoneRef.current !== view.matchId;
       if (view.phase !== 'day_discussion' && !keepEndFilm) {
@@ -3228,8 +3247,8 @@ export default function App() {
 
       const appendAnnouncementToNotebook = (ann: NonNullable<typeof view.announcement>) => {
         setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(ann, curLang)));
-        // The dusk poster closes by itself: what it told only me stays readable.
-        const note = ann.kind === 'dusk' ? ann.privateNotice : null;
+        // A poster can close by itself or be skipped: what it told only me stays readable.
+        const note = ann.privateNotice;
         if (note) {
           setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info' }));
         }
@@ -3237,22 +3256,24 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        setNightDeathCinematic(view.deathCinematic);
+        if (!lateDawn) setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
-          setPendingDawnAfterDeath(view.announcement);
           // Same moment as machines without a film; the cause of death is never audible.
           const ann = view.announcement;
-          onBeat(() =>
-            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
-          );
-          if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
-          appendAnnouncementToNotebook(view.announcement);
+          if (!lateDawn) {
+            setPendingDawnAfterDeath(ann);
+            onBeat(() =>
+              sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
+            );
+            if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
+          }
+          appendAnnouncementToNotebook(ann);
         }
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
         const ann = view.announcement;
-        if (!oldVerdict) {
+        if (!oldVerdict && !lateDawn) {
           setGmAnnouncement(ann);
           onBeat(() =>
             sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
@@ -3354,6 +3375,18 @@ export default function App() {
     applyOnlineMatchView(view, serverNow);
   }, [deferredGameOver, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, applyOnlineMatchView]);
 
+  // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
+  useEffect(() => {
+    const onBack = () => {
+      if (document.hidden || !dawnReadUntilRef.current || Date.now() + onlineClockOffsetRef.current <= dawnReadUntilRef.current) return;
+      setNightDeathCinematic(null);
+      setPendingDawnAfterDeath(null);
+      setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+    };
+    document.addEventListener('visibilitychange', onBack);
+    return () => document.removeEventListener('visibilitychange', onBack);
+  }, []);
+
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback(() => {
     setShowRoleList(false);
@@ -3376,6 +3409,7 @@ export default function App() {
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
+    dawnReadUntilRef.current = 0;
     setDeferredGameOver(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
@@ -3623,6 +3657,7 @@ export default function App() {
 
       resetMatchUiState();
       cursedWolfSince.clear();
+      storyRef.current = emptyStory();
       setSoloRoleDeck(freshPlayers.map((p) => p.roleId));
       setMayorId(initialMayorId);
       setKnownWolfIds([]);
@@ -3734,10 +3769,10 @@ export default function App() {
 
   // Finish Game & Freeze Snapshot
   const finishGame = useCallback(
-    (winner: string, reason: string, finalPlayers: Player[], currentRound: number, recorded = false) => {
+    (winner: string, reason: string, finalPlayers: Player[], currentRound: number) => {
       const finalMe = finalPlayers.find((p) => p.id === currentUser.id) || me;
       const didUserWin = didPlayerWin(finalMe, winner);
-      const farewellPlays = startResult(!recorded && finalPlayers.some((p) => !p.isAlive), () => {
+      startResult(finalPlayers.some((p) => !p.isAlive), () => {
         // No confetti over a defeat.
         if (didUserWin) confetti(VICTORY_CONFETTI);
         if (winner === 'draw') sound.playGavel();
@@ -3749,7 +3784,7 @@ export default function App() {
       // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
       const isAccount = currentUser.id.startsWith('acc_');
       const eloDelta: number | null = isAccount ? null : winner === 'draw' ? 0 : didUserWin ? 28 : -14;
-      if (!isAccount && !recorded) {
+      if (!isAccount) {
         const updatedUser: UserProfileData = {
           ...currentUser,
           elo: Math.max(0, Math.min(10000, currentUser.elo + (eloDelta ?? 0))),
@@ -3765,8 +3800,7 @@ export default function App() {
       }
 
       // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
-      if (farewellPlays) markSoloMatchRecorded();
-      else clearSavedAIMatchSnapshot();
+      clearSavedAIMatchSnapshot();
       setSavedMatchSnapshot(null);
       setPhase('game_over');
       setShellState('gameover');
@@ -3780,7 +3814,6 @@ export default function App() {
         survivors: finalPlayers.filter((p) => p.isAlive).length,
       });
       setEventBanner(reason);
-      if (recorded) return;
 
       addMatchHistory({
         id: 'match_' + Date.now(),
@@ -3804,7 +3837,7 @@ export default function App() {
     if (!pendingSoloFinish || gmAnnouncement || nightDeathCinematic || pendingDawnAfterDeath) return;
     const f = pendingSoloFinish;
     setPendingSoloFinish(null);
-    finishGame(f.winner, f.reason, f.players, f.round, f.recorded);
+    finishGame(f.winner, f.reason, f.players, f.round);
   }, [pendingSoloFinish, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, finishGame]);
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
@@ -4057,6 +4090,7 @@ export default function App() {
 
     setPlayers(effectivePlayers);
     setWolfPupFrenzy(nextFrenzy);
+    if (storyRef.current) storyRef.current = recordNight(storyRef.current, { round, before: beforeNightPlayers, after: effectivePlayers, actions, result, frenzy: wolfPupFrenzy });
 
     const updatedMe = effectivePlayers.find((p) => p.id === me.id);
     const humanDiedTonight = Boolean(me.isAlive && updatedMe && !updatedMe.isAlive);
@@ -4738,6 +4772,7 @@ export default function App() {
       const playerTargetVotes = activeVotes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID);
 
       if (tally.isTie || !tally.targetId) {
+        if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: beforeVotePlayers, votes: activeVotes, lynchedId: null, counts: tally.counts, isTie: tally.isTie, mayorId });
         if (aiBrainRef.current) {
           recordRoundPublicOutcome(aiBrainRef.current, {
             round,
@@ -4804,6 +4839,7 @@ export default function App() {
         wolfPupTriggeredNextNight,
         elderLynchedPenalty,
       } = applyDayLynch(beforeVotePlayers, victim.id, { elderSealActive, lang });
+      if (storyRef.current) storyRef.current = recordDay(storyRef.current, { round, before: beforeVotePlayers, after: updatedPlayers, votes: activeVotes, lynchedId: victim.id, counts: tally.counts, elderPenalty: elderLynchedPenalty, mayorId });
 
       if (elderLynchedPenalty) {
         setElderSealActive(true);
@@ -5239,7 +5275,9 @@ export default function App() {
             );
             return;
           }
-          if (!me.hasUsedPoison) {
+          if (!witchCanPoison(round, players.length)) {
+            showActionWarning(lang === 'vi' ? '🧪 Đêm đầu chưa dùng được' : '🧪 Not on the first night');
+          } else if (!me.hasUsedPoison) {
             const nextPoison = witchPoisonTargetId === targetId ? null : targetId;
             setWitchPoisonTargetId(nextPoison);
             setSelectedTargetId(nextPoison);
@@ -5657,8 +5695,8 @@ export default function App() {
   // Persist active AI Practice match snapshot to sessionStorage so F5 reload can offer instant resume (BUG-09)
   const lastSnapshotPhaseKeyRef = useRef('');
   useEffect(() => {
-    // Recorded: drop the snapshot once the result is on screen. This effect runs in the same commit as finishGame.
-    if (gameMode === 'ai_practice' && phase === 'game_over') return held ? undefined : clearSavedAIMatchSnapshot();
+    // Recorded: drop the snapshot. This effect runs in the same commit as finishGame and may have just rewritten it.
+    if (gameMode === 'ai_practice' && phase === 'game_over') return clearSavedAIMatchSnapshot();
     if (
       shellState !== 'playing' ||
       gameMode !== 'ai_practice' ||
@@ -5703,9 +5741,11 @@ export default function App() {
         aiBrain: aiBrainRef.current,
         cursedWolfSince: serializeCursedWolfSince(),
         eventBanner,
+        tutorial: tutorialTipsOn(),
         pendingNight: pendingNightTransition ?? undefined,
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
         finished: pendingSoloFinish ?? undefined,
+        story: storyRef.current,
         roomId,
       };
       sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify(snap));
@@ -5756,7 +5796,6 @@ export default function App() {
     preferredRole,
     preferredStoryline,
     eventBanner,
-    held,
   ]);
 
   const resumeVoteRef = useRef<{ mayorId: string | null; wolfIds: string[] } | null>(null);
@@ -5805,6 +5844,9 @@ export default function App() {
       savedMatchSnapshot.aiBrain ??
       createAIMatchBrain(savedMatchSnapshot.players, restoredStoryline, currentUser.id);
     restoreCursedWolfSince(savedMatchSnapshot.cursedWolfSince);
+    // ponytail: tips already read can show once more; save the seen set if that grates.
+    setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
+    storyRef.current = savedMatchSnapshot.story ?? null;
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);
@@ -5984,6 +6026,13 @@ export default function App() {
     setShellState('paused');
   }, []);
 
+  // Back never leaves a match: it opens the pause sheet, and the sheet itself closes on the next one.
+  useBack(shellState === 'playing' || shellState === 'paused' || shellState === 'gameover', () => {
+    if (shellState === 'playing') openPauseModal();
+    else if (shellState === 'paused') setShellState('playing');
+  }, true);
+  useBack(activeToolPopover !== 'none', () => setActiveToolPopover('none'));
+
   // Silent on purpose: only the wolves' and the victim's screens have a film, so any sound here names them.
   const handleDismissNightDeathCinematic = useCallback(() => {
     setNightDeathCinematic(null);
@@ -6045,7 +6094,7 @@ export default function App() {
         } else if (showProfileModal) {
           setShowProfileModal(false);
           setInitialAccountTab(null);
-        } else if (showMyRoleModal) {
+        } else if (showMyRoleModal && shellState !== 'paused') {
           setShowMyRoleModal(false);
         } else if (lobbyModalState.isOpen) {
           // RoomLobbyModal closes itself on Escape, and refuses while a match is starting.
@@ -6135,7 +6184,8 @@ export default function App() {
         }
         e.preventDefault();
         if (shellState === 'playing') {
-          setShowMyRoleModal(false);
+          // The first card, not yet acknowledged, only steps aside: it is back after the pause.
+          if (!isRoleCardInitialOpen) setShowMyRoleModal(false);
           setActiveDrawer('none');
           openPauseModal();
         } else if (shellState === 'paused') {
@@ -6220,6 +6270,7 @@ export default function App() {
     isNotebookOpen,
     showProfileModal,
     showMyRoleModal,
+    isRoleCardInitialOpen,
     showRoleList,
     freeLook360,
     nightDeathCinematic,
@@ -6626,6 +6677,7 @@ export default function App() {
   const [lobbyRoom, setLobbyRoom] = useState<RealtimeRoomState | null>(null);
   const lobbySeatsRef = useRef<Array<string | null>>([]);
   useEffect(() => realtimeClient.subscribe((evt) => { if ('room' in evt && evt.room && 'participants' in evt.room) setLobbyRoom(evt.room); }), []);
+  const awayIds = useAwaySeats(gameMode === 'online' && lobbyRoom?.code === roomId ? lobbyRoom : null, players);
   const scenePlayers = useMemo(() => {
     const room = shellState === 'title' && lobbyModalState.isOpen && lobbyRoomCode === lobbyRoom?.code ? lobbyRoom : null;
     if (room) {
@@ -6704,7 +6756,7 @@ export default function App() {
   };
 
   const isNightBlindfolded =
-    (shellState === 'playing' || eyesShut) &&
+    (shellState === 'playing' || shellState === 'paused' || eyesShut) &&
     phase === 'night' &&
     me.isAlive &&
     !awakeOnScreen &&
@@ -6923,43 +6975,77 @@ export default function App() {
           currentNightStep: currentNightStep?.roleId ?? null,
           isPlayerAwakeAtNight,
           lang,
+          poisonBarred: !witchCanPoison(round, players.length),
         })
       : null;
+
+  const launchGmHost = (code: string, size: number, deckMode: GMDeckMode) => {
+    try {
+      sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
+    } catch {
+      // storage unavailable: a reload simply lands on the title screen
+    }
+    sound.stopBGM();
+    setActiveOnlineRoomCode(null);
+    setOnlineMatchView(null);
+    setLobbyModalState({ isOpen: false, mode: 'gm' });
+    setGameMode('gm');
+    setGmDeckMode(deckMode);
+    setRoomId(code);
+    setVirtualCardRoomId(code);
+    setVillageSize(size);
+    setActiveDrawer('none');
+    setGmAnnouncement(null);
+    setGameResult(null);
+    setShellState('gm_host');
+  };
+  const heldGmMark = () => {
+    const held = readActiveGmHost();
+    return held ? heldGMTable(held.code, lang) : null;
+  };
+  const openHeldGmTable = () => {
+    const held = readActiveGmHost();
+    if (!held || !heldGMTable(held.code, lang)) return false;
+    launchGmHost(held.code, held.size, held.deckMode);
+    return true;
+  };
 
   // =========================================================================
   // STANDALONE REAL-LIFE GM COMPANION SHELL (COMPLETELY ISOLATED FROM 3D/BOT GAME)
   // =========================================================================
   if (shellState === 'gm_host' || shellState === 'gm_player') {
     return (
-      <GmShell
-        isHostShell={shellState === 'gm_host'}
-        lang={lang}
-        t={t}
-        activeDrawer={activeDrawer}
-        setActiveDrawer={setActiveDrawer}
-        isMuted={isMuted}
-        setIsMuted={setIsMuted}
-        handleChangeLanguage={handleChangeLanguage}
-        gmHostStorageKey={ACTIVE_GM_HOST_KEY}
-        onRoomCodeChange={(code) => {
-          try {
-            const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
-            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
-          } catch {
-            // storage unavailable: a reload simply lands on the title screen
-          }
-          setRoomId(code);
-          setVirtualCardRoomId(code);
-        }}
-        setGameMode={setGameMode}
-        setLobbyResetKey={setLobbyResetKey}
-        setShellState={setShellState}
-        currentUser={currentUser}
-        virtualCardRoomId={virtualCardRoomId}
-        roomId={roomId}
-        villageSize={villageSize}
-        gmDeckMode={gmDeckMode}
-      />
+      <React.Suspense fallback={<div className="fixed inset-0 bg-bg" />}>
+        <GmShell
+          isHostShell={shellState === 'gm_host'}
+          lang={lang}
+          t={t}
+          activeDrawer={activeDrawer}
+          setActiveDrawer={setActiveDrawer}
+          isMuted={isMuted}
+          setIsMuted={setIsMuted}
+          handleChangeLanguage={handleChangeLanguage}
+          gmHostStorageKey={ACTIVE_GM_HOST_KEY}
+          onRoomCodeChange={(code) => {
+            try {
+              const active = JSON.parse(sessionStorage.getItem(ACTIVE_GM_HOST_KEY) || '{}');
+              sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ ...active, code }));
+            } catch {
+              // storage unavailable: a reload simply lands on the title screen
+            }
+            setRoomId(code);
+            setVirtualCardRoomId(code);
+          }}
+          setGameMode={setGameMode}
+          setLobbyResetKey={setLobbyResetKey}
+          setShellState={setShellState}
+          currentUser={currentUser}
+          virtualCardRoomId={virtualCardRoomId}
+          roomId={roomId}
+          villageSize={villageSize}
+          gmDeckMode={gmDeckMode}
+        />
+      </React.Suspense>
     );
   }
 
@@ -6978,6 +7064,18 @@ export default function App() {
       : phase === 'game_over'
       ? 'gameover'
       : 'day';
+
+  const inviteToast = incomingRoomInvite && (
+    <IncomingInviteToast
+      lang={lang}
+      incomingRoomInvite={incomingRoomInvite}
+      setIncomingRoomInvite={setIncomingRoomInvite}
+      // a finished match is nothing to "leave", and its buttons must stay free
+      inMatch={shellState !== 'title' && shellState !== 'gameover'}
+      stacked={shellState === 'gameover'}
+      onJoin={(code) => void joinRoomByCode(code)}
+    />
+  );
 
   return (
     <div data-phase={uiPhase} data-ghost={(shellState !== 'title' && !me.isAlive) || undefined} className="relative w-screen h-dvh overflow-hidden select-none bg-indigo-950 text-ivory">
@@ -7165,9 +7263,12 @@ export default function App() {
             void refreshFriendsOverview();
             setShowFriendsModal(true);
           }}
+          gmHeld={heldGmMark()}
           roomSeat={lobbyRoomCode && lobbySeats ? { code: lobbyRoomCode, seats: lobbySeats } : null}
           onOpenLobbyModal={(mode) => {
             if (mode === 'gm') giveUpLobbySeat();
+            // After the waiting room is left, or its match would pull the moderator off the table.
+            if (mode === 'gm' && openHeldGmTable()) return;
             setLobbyJoinCode(null);
             setLobbyModalState({ isOpen: true, mode });
           }}
@@ -7303,7 +7404,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isNotebookOpen={isNotebookOpen} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleNotebookPanel={toggleNotebookPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
@@ -7446,6 +7547,7 @@ export default function App() {
           onOpenNotebook={() => setIsNotebookOpen(true)}
           moments={notebook.timeline}
           players={players}
+          story={gameMode === 'online' ? onlineMatchView?.story : storyRef.current}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           roomId={roomId}
           t={t}
@@ -7526,24 +7628,8 @@ export default function App() {
           );
         }}
         onLaunchGMHost={(code, size, deckMode) => {
-          try {
-            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
-          } catch {
-            // storage unavailable: a reload simply lands on the title screen
-          }
-          sound.stopBGM();
-          setActiveOnlineRoomCode(null);
-          setOnlineMatchView(null);
-          setLobbyModalState({ isOpen: false, mode: 'gm' });
-          setGameMode('gm');
-          setGmDeckMode(deckMode);
-          setRoomId(code);
-          setVirtualCardRoomId(code);
-          setVillageSize(size);
-          setActiveDrawer('none');
-          setGmAnnouncement(null);
-          setGameResult(null);
-          setShellState('gm_host');
+          // A table left through Home is still the current one: go back to it instead.
+          if (!openHeldGmTable()) launchGmHost(code, size, deckMode);
         }}
         onLaunchGMPlayerCard={(code) => {
           sound.stopBGM();
@@ -7557,7 +7643,7 @@ export default function App() {
           setGameResult(null);
           setShellState('gm_player');
           try {
-            window.history.replaceState(null, '', `?gm=${encodeURIComponent(code)}`);
+            replaceUrl(`?gm=${encodeURIComponent(code)}`);
           } catch {
             // ignore
           }
@@ -7592,7 +7678,7 @@ export default function App() {
           onClose={() => setShowRoleList(false)}
         />
       )}
-      {showMyRoleModal && !flyingIn && (
+      {showMyRoleModal && !flyingIn && shellState !== 'paused' && (
         <RoleCardModal
           roleId={me.roleId}
           playerName={me.name}
@@ -7786,24 +7872,19 @@ export default function App() {
       />
 
       <RoomNotices
+        overResult={shellState === 'gameover'}
         lang={lang}
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={roomStatusNotice}
         setRoomStatusNotice={setRoomStatusNotice}
-      />
+      >
+        {shellState === 'gameover' && inviteToast}
+      </RoomNotices>
 
-      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST */}
-      {incomingRoomInvite && (
-        <IncomingInviteToast
-          lang={lang}
-          incomingRoomInvite={incomingRoomInvite}
-          setIncomingRoomInvite={setIncomingRoomInvite}
-          inMatch={shellState !== 'title'}
-          onJoin={(code) => void joinRoomByCode(code)}
-        />
-      )}
+      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST (on the result screen it stacks with the notices above) */}
+      {shellState !== 'gameover' && inviteToast}
     </div>
   );
 }

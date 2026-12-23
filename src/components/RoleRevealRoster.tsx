@@ -28,6 +28,8 @@ interface RoleRevealRosterProps {
   scroll?: boolean;
   /** Players who started as the Cursed and were bitten: their card says so. */
   turnedCursedIds?: string[];
+  /** A button in the free middle of the header line; it must not make that line taller. */
+  headerAction?: React.ReactNode;
 }
 
 export const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
@@ -38,19 +40,20 @@ const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 
 const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
 
 /** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
-export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds }) => {
+export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds, headerAction }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
   const hasWinner = Boolean(winner && winner !== 'draw');
   const vi = lang === 'vi';
   return (
     <div data-testid="role-reveal-roster" className="text-left space-y-2">
-      <p className="flex items-center justify-between gap-2 text-caption font-bold text-fg-muted">
+      <div className="flex items-center justify-between gap-2 text-caption font-bold text-fg-muted">
         <span>{UI_TEXT[lang].roleRevealRosterTitle}</span>
+        {headerAction}
         <span className="tabular-nums">
           {entries.filter((p) => p.isAlive).length}/{entries.length} {UI_TEXT[lang].aliveSuffix}
         </span>
-      </p>
+      </div>
       {/* Outer cards sit on the edges, in line with the header above. */}
       <ul
         className={`grid gap-1 lg:gap-y-3 justify-between ${

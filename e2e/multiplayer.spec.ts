@@ -207,6 +207,83 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
   });
 });
 
+// A tab in the background at dawn (the death film only plays on a visible one): coming back after the server's reading
+// time, neither film nor poster may cover the running day. Same rule on every machine, so it tells no role.
+test('back too late to a dawn: no film and no poster over the running day', async ({ browser }) => {
+  test.setTimeout(420_000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+    await ctx.addInitScript(() => {
+      localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 10, dayDiscussSec: 120, dayVoteSec: 30 }));
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+      (window as unknown as { __hide: (h: boolean) => void }).__hide = (h) => {
+        hidden = h;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    });
+    const page = await ctx.newPage();
+    const hide = (h: boolean) => page.evaluate((v) => (window as unknown as { __hide: (h: boolean) => void }).__hide(v), h);
+    await page.goto('/');
+    await page.getByTestId('title-play-online-btn').click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+    // The room code shows before the server has seated us: a "fill" clicked that early is dropped.
+    await expect(async () => {
+      await page.getByTestId('lobby-fill-bots-btn').click({ timeout: 2000 });
+      await expect(page.getByTestId('lobby-start-online-btn')).toBeEnabled({ timeout: 3000 });
+    }).toPass();
+    await page.getByTestId('lobby-start-online-btn').click();
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+    await hide(true);
+    const board = page.getByTestId('gm-announcement-overlay').or(page.getByTestId('night-death-cinematic-overlay'));
+    await expect(board.first()).toBeVisible({ timeout: 300_000 });
+    await hide(false); // back in time: the board stays
+    await expect(board.first()).toBeVisible();
+    await hide(true);
+    await page.waitForTimeout(14_000); // past the longest reading time of a dawn
+    await hide(false);
+    await expect(board).toHaveCount(0, { timeout: 1500 });
+    await expect(page.getByTestId('moon-dial')).toHaveAttribute('aria-label', /ngày/i);
+    await page.reload(); // arriving late by another road
+    await expect(page.getByTestId('moon-dial')).toHaveAttribute('aria-label', /ngày/i, { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    await expect(board).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+// Leaving an Online match is for good (the room refuses a started match), and a rated match still counts a loss.
+test('the leave question of an Online match says there is no way back', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await page.getByTestId('title-play-online-btn').click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+    await expect(async () => {
+      await page.getByTestId('lobby-fill-bots-btn').click({ timeout: 2000 });
+      await expect(page.getByTestId('lobby-start-online-btn')).toBeEnabled({ timeout: 3000 });
+    }).toPass();
+    await page.getByTestId('lobby-start-online-btn').click();
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+    await page.getByTestId('hud-pause-btn').click();
+    await page.getByTestId('pause-leave-btn').click();
+    const ask = page.getByTestId('pause-modal').getByRole('alert');
+    await expect(ask).toContainText('không vào lại được');
+    await expect(ask).toContainText('thua vẫn bị trừ');
+    await expect(ask.getByRole('button', { name: 'Ở lại' })).toBeInViewport();
+    await expect(ask.getByRole('button', { name: 'Rời ván' })).toBeInViewport();
+  } finally {
+    await ctx.close();
+  }
+});
+
 // Seats sit 2px apart on a phone: nothing on one card (friend button and its hit area, corner badge) may take a
 // tap meant for the next one, or the wrong person gets a friend request.
 const tapsStolenByNeighbour = (page: Page) =>
@@ -260,7 +337,7 @@ const centresMissed = (page: Page) =>
     })
   );
 
-for (const size of [6, 8, 20]) {
+for (const size of [6, 8, 16, 20]) {
   test(`Online discussion on phones: every seat card keeps its own taps (${size} seats)`, async ({ browser }) => {
     test.setTimeout(900_000); // up to 4 rooms, each with a whole Online night in real time
     const contexts: BrowserContext[] = [];
@@ -327,9 +404,13 @@ for (const size of [6, 8, 20]) {
         await host.waitForTimeout(900); // the row re-measures itself
         if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/after-final-${size}-${width}.png` });
         expect(await tapsStolenByNeighbour(host), `${width}x${height}`).toEqual([]);
+        expect(await friendButtonsOnFaces(host), `${width}x${height}`).toEqual([]);
         // soft: one run names every screen that is wrong
         expect.soft(await centresMissed(host), `${width}x${height}`).toEqual([]);
         await expect.soft(friendButton, `${width}x${height}: narrow cards carry no friend button`).toHaveCount(0);
+        // 9+ on an upright phone: every seat is on screen, nothing to swipe to.
+        if (size > 8 && width < height)
+          for (const seat of await host.locator('[data-testid^="dock-player-"]').all()) await expect(seat).toBeInViewport({ ratio: 1 });
         if (width > height) expect.soft(await unreachableSeats(host), `${width}x${height}`).toEqual([]);
       }
       // Wide cards keep the button, clear of the face (a full village is narrow even on a desktop).

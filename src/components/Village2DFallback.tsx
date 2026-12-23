@@ -208,6 +208,81 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
     return () => clearInterval(id);
   }, [phase]);
 
+  // Short landscape: the HUD takes the top and the bottom, so a compact list replaces the circle in what is left.
+  const [band, setBand] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => {
+      if (window.innerHeight > 500 || window.innerWidth < 640) return setBand(null);
+      const top = document.querySelector('[data-testid="moon-dial"]')?.getBoundingClientRect().bottom ?? 88;
+      const dock = document.querySelector('[data-tour-id="bottom-dock"]')?.getBoundingClientRect().top ?? window.innerHeight;
+      setBand(`${Math.round(top) + 4} ${Math.round(window.innerHeight - dock) + 4}`);
+    };
+    read();
+    const id = setInterval(read, 400);
+    return () => clearInterval(id);
+  }, []);
+  const short = band && !isTitleScreen ? band.split(' ').map(Number) : null;
+  // Nobody to walk here: the thumbstick and jump would only cover the seats (index.css).
+  useEffect(() => {
+    document.documentElement.dataset.flat = '';
+    return () => void delete document.documentElement.dataset.flat;
+  }, []);
+
+  const listChip = (p: Player, idx: number, compact: boolean) => {
+    const isMe = p.id === userPlayerId;
+    const isMayor = Boolean(mayorId && p.id === mayorId && p.isAlive);
+    const isSelected = selectedTargetId === p.id || secondaryTargetId === p.id;
+    const isSpeaking = activeSpeakers.includes(p.name) && p.isAlive;
+    const isWolf = p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
+    const showRole =
+      !isTitleScreen && // the title chips are a demo: no roles
+      (revealAllRoles ||
+        phase === 'game_over' ||
+        isMe ||
+        (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf));
+
+    return (
+      <button
+        key={p.id}
+        type="button"
+        disabled={isTitleScreen}
+        onClick={() => !isTitleScreen && onSelectPlayer(p.id)}
+        className={`${compact ? 'min-h-11 px-1.5 py-1' : 'px-2.5 py-2'} rounded-xl border-2 text-left shadow-lg transition-all ${
+          isTitleScreen ? 'cursor-default' : 'cursor-pointer active:scale-95'
+        } ${
+          !p.isAlive
+            ? 'bg-indigo-950/85 border-celadon/60 text-celadon opacity-75'
+            : isSelected
+            ? phase === 'day_voting'
+              ? 'bg-indigo-800 border-hoe ring-2 ring-hoe text-ivory'
+              : 'bg-son border-hoe ring-2 ring-hoe text-ivory'
+            : isMe
+            ? 'bg-indigo-800/95 border-celadon text-ivory'
+            : 'bg-indigo-900/90 border-indigo-700 text-ivory'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-1 text-sm leading-none">
+          <span className="flex items-center gap-1">
+            {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
+            {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
+            {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
+          </span>
+        </div>
+        <div className={`${compact ? '' : 'mt-1'} text-[11px] font-extrabold truncate flex items-center gap-1`}>
+          <span className="text-hoe font-mono">#{idx + 1}</span>
+          <span className="truncate">{p.name}</span>
+          {/* the narrow short-screen chip keeps its width for the name: the border already marks me */}
+          {isMe && !compact && <span className="text-celadon text-[10px]">{t.youSuffix}</span>}
+        </div>
+        {showRole && (
+          <div className="text-[10px] font-mono text-[#fcd34d] font-bold truncate">
+            {ROLES[p.roleId].name[lang]}
+          </div>
+        )}
+      </button>
+    );
+  };
+
   return (
     <div
       data-testid="village-2d-fallback"
@@ -220,8 +295,21 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
     >
       <Backdrop2D mapBiome={mapBiome} phase={phase} round={round} isTitleScreen={Boolean(isTitleScreen)} isNight={isNight} />
 
+      {/* Short landscape: one list for every table size, between the top HUD and the dock */}
+      {short && !boardBottom && !isBlindfolded && (
+        <div
+          data-testid="village-2d-short-list"
+          className="absolute inset-x-2 z-20 grid content-start auto-rows-max grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5 overflow-y-auto"
+          style={{ top: short[0], bottom: short[1] }}
+          // more rows than fit: the faded edge says there is more to scroll to
+          ref={(el) => void (el && (el.style.maskImage = el.scrollHeight > el.clientHeight + 4 ? 'linear-gradient(to bottom, #000 calc(100% - 28px), transparent)' : ''))}
+        >
+          {players.map((p, idx) => listChip(p, idx, true))}
+        </div>
+      )}
+
       {/* Mobile Compact 2-Column Grid for >= 9 Players so seats never overlap on narrow screens */}
-      {players.length >= 9 && !boardBottom && (
+      {players.length >= 9 && !boardBottom && !short && (
         <div
           data-testid="village-2d-mobile-grid"
           className="relative z-20 flex sm:hidden flex-col items-center gap-2.5 w-full max-w-[370px] px-3 pt-14 pb-24"
@@ -261,59 +349,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
 
           {!isBlindfolded && (
             <div className="w-full grid grid-cols-2 gap-2 max-h-[54dvh] overflow-y-auto pr-0.5">
-              {players.map((p, idx) => {
-                const isMe = p.id === userPlayerId;
-                const isMayor = Boolean(mayorId && p.id === mayorId && p.isAlive);
-                const isSelected = selectedTargetId === p.id || secondaryTargetId === p.id;
-                const isSpeaking = activeSpeakers.includes(p.name) && p.isAlive;
-                const isWolf = p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
-                const showRole =
-                  !isTitleScreen && // the title chips are a demo: no roles
-                  (revealAllRoles ||
-                    phase === 'game_over' ||
-                    isMe ||
-                    (me && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup') && isWolf));
-
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    disabled={isTitleScreen}
-                    onClick={() => !isTitleScreen && onSelectPlayer(p.id)}
-                    className={`px-2.5 py-2 rounded-xl border-2 text-left shadow-lg transition-all ${
-                      isTitleScreen ? 'cursor-default' : 'cursor-pointer active:scale-95'
-                    } ${
-                      !p.isAlive
-                        ? 'bg-indigo-950/85 border-celadon/60 text-celadon opacity-75'
-                        : isSelected
-                        ? phase === 'day_voting'
-                          ? 'bg-indigo-800 border-hoe ring-2 ring-hoe text-ivory'
-                          : 'bg-son border-hoe ring-2 ring-hoe text-ivory'
-                        : isMe
-                        ? 'bg-indigo-800/95 border-celadon text-ivory'
-                        : 'bg-indigo-900/90 border-indigo-700 text-ivory'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 text-sm leading-none">
-                      <span className="flex items-center gap-1">
-                        {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
-                        {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
-                        {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[11px] font-extrabold truncate flex items-center gap-1">
-                      <span className="text-hoe font-mono">#{idx + 1}</span>
-                      <span className="truncate">{p.name}</span>
-                      {isMe && <span className="text-celadon text-[10px]">{t.youSuffix}</span>}
-                    </div>
-                    {showRole && (
-                      <div className="text-[10px] font-mono text-[#fcd34d] font-bold truncate">
-                        {ROLES[p.roleId].name[lang]}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
+              {players.map((p, idx) => listChip(p, idx, false))}
             </div>
           )}
         </div>
@@ -322,7 +358,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       {/* Interactive Campfire Circle Container */}
       <div
         className={`relative w-full max-w-[920px] h-[440px] sm:h-[520px] max-h-full items-center justify-center ${
-          players.length >= 9 ? 'hidden sm:flex' : 'flex'
+          short && !boardBottom ? 'hidden' : players.length >= 9 ? 'hidden sm:flex' : 'flex'
         }`}
       >
         {/* Central Animated Campfire (Clickable during day_voting to abstain) */}

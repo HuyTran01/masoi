@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 
 // Solo: what a reload, the pause sheet and leaving do to a running match (QA 1 #1, #2, #5, #6).
 const CLICK_THROUGH = [
@@ -17,6 +17,8 @@ const saved = (page: Page) =>
     round: number;
     votes: { voterId: string; targetId: string }[];
     players: { id: string; isAlive: boolean }[];
+    pendingNight?: unknown;
+    finished?: unknown;
   } | null);
 const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
 
@@ -88,13 +90,25 @@ test('reload during the vote keeps my vote selected', async ({ page }) => {
   await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('reload on the dusk board never holds the decided vote again', async ({ page }) => {
-  await startSolo(page);
-  await toVote(page);
-  await print(page).click();
-  await page.getByTestId('voting-console-confirm-btn').click();
-  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
-  await expect.poll(async () => (await saved(page))?.phase).toBe('day_voting');
+test('reload on the dusk board never holds the decided vote again', async ({ page: first }) => {
+  test.setTimeout(600_000);
+  // About one Solo day in ten ends the match (a lynched Tanner): deal again until a night 2 is left to go to.
+  let page = first;
+  for (let game = 1; ; game++) {
+    await startSolo(page);
+    await toVote(page);
+    await print(page).click();
+    await page.getByTestId('voting-console-confirm-btn').click();
+    await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
+    // The verdict is saved either as a night to come or as a finished match.
+    await expect.poll(async () => Boolean((await saved(page))?.pendingNight || (await saved(page))?.finished)).toBe(true);
+    if (!(await saved(page))!.finished) break;
+    expect(game, 'five matches in a row ended on day 1: no night 2 to check').toBeLessThan(5);
+    const next = await page.context().newPage(); // a new tab has no saved match
+    await page.close();
+    page = next;
+  }
+  expect((await saved(page))!.phase).toBe('day_voting');
   const before = await dead(page);
   await resume(page);
   // The verdict stands: same dusk board, and continuing goes to night 2 without another vote.
@@ -124,6 +138,8 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await page.getByTestId('pause-leave-btn').click();
   await page.getByRole('alert').getByRole('button').first().click();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  // The Back guard entry is dropped with a history.back(): a reload in those few ms would be aborted by it.
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
   await page.reload();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
@@ -215,6 +231,13 @@ test('pausing while the camera flies into the ring keeps the role card reachable
   await page.keyboard.press('KeyP'); // the flight lasts about a second
   await expect(page.getByTestId('pause-modal')).toBeVisible();
   await page.keyboard.press('KeyP');
+  await expect(page.getByTestId('role-card-modal')).toBeVisible(); // never seen: it comes back by itself
+  await page.keyboard.press('KeyP'); // and again with the card face down on screen
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+  await expect(page.getByTestId('role-card-modal')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
   await page.getByTestId('hud-my-role-btn').click();
   await expect(page.getByTestId('role-card-modal')).toBeVisible();
 });
@@ -232,8 +255,31 @@ test('closing "roles in play" and "my role" from the keyboard returns focus to t
   }
 });
 
-test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
-  await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
+test('the focus ring of the chat box does not cover the "send to" line on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startSolo(page); // a wolf has the pack's chat box from night 1
+  await page.getByRole('button', { name: /^Chat Làng/ }).first().click();
+  const input = page.getByTestId('chat-message-input');
+  await input.click();
+  await expect(input).toBeFocused();
+  const gap = await input.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const ringTop = el.getBoundingClientRect().top - parseFloat(s.outlineWidth) - parseFloat(s.outlineOffset);
+    return ringTop - document.querySelector('[data-testid="chat-send-to"]')!.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(0);
+});
+
+test('a player who never opens the Game Master screens does not download them', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(r.url()));
+  await startSolo(page);
+  await expect(page.getByTestId('active-night-role-console')).toBeVisible({ timeout: 40_000 });
+  expect(asked.filter((u) => /\/components\/(gm\/|GMAssistantView|VirtualCardPlayerView|menu\/GmShell)/.test(u))).toEqual([]);
+});
+
+/** Vote, continue and confirm until the poster that leads to the result is up. */
+async function toFinalBoard(page: Page) {
   const over = async () =>
     (await seen(page, 'gm-announcement-continue-btn')) && ((await page.getByTestId('gm-announcement-continue-btn').textContent())?.includes('Xem kết quả') ?? false);
   await expect
@@ -249,6 +295,37 @@ test('reload on the final board opens the result and records the match exactly o
       return over();
     }, { timeout: 150_000, intervals: [500] })
     .toBe(true);
+}
+
+test('an invite on the result screen leaves its buttons free and offers to "join", not to leave', async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    ws.connectToServer();
+    socket = ws;
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startSolo(page, 'villager', 4);
+  await toFinalBoard(page);
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect(page.getByTestId('game-over-modal')).toBeVisible();
+  socket!.send(JSON.stringify({ type: 'friend:invite', fromUserId: 'u', fromName: 'An', fromAvatar: '🙂', roomCode: 'ONL-1234', sentAt: Date.now() }));
+  await expect(page.getByTestId('accept-room-invite-btn')).toHaveText('Vào phòng');
+  await page.waitForTimeout(600); // the result sheet has finished sliding up
+  const covered = await page.getByTestId('game-over-modal').locator('button:visible').evaluateAll((buttons) => {
+    const toast = document.querySelector('[data-testid="incoming-room-invite-toast"]')!.getBoundingClientRect();
+    return buttons
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.bottom > innerHeight / 2 && r.left < toast.right && r.right > toast.left && r.top < toast.bottom && r.bottom > toast.top;
+      })
+      .map((b) => b.getAttribute('data-testid') ?? b.textContent);
+  });
+  expect(covered).toEqual([]);
+});
+
+test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
+  await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
+  await toFinalBoard(page);
 
   const record = () => page.evaluate(() => ({
     // Ids of played matches are timestamps; the list also ships two sample entries.
@@ -260,6 +337,13 @@ test('reload on the final board opens the result and records the match exactly o
   await expect(page.getByTestId('gameover-personal-result')).toBeVisible({ timeout: 15_000 });
   const after = { matches: before.matches + 1, played: before.played + 1 };
   expect(await record()).toEqual(after);
+  // The result screen and its story survive F5 as often as the player likes, without recording again...
+  await page.reload();
+  await expect(page.getByTestId('gameover-story-btn')).toBeVisible({ timeout: 15_000 });
+  expect(await record()).toEqual(after);
+  // ...and once left, the finished match is gone.
+  await page.getByTestId('game-over-modal').getByRole('button', { name: 'Trang chủ' }).click();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
@@ -301,3 +385,17 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
     await expect(page.getByTestId('live-vote-breakdown')).toBeVisible();
   });
 }
+
+test('a tutorial match keeps its guidance after a reload and "resume"', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.addInitScript(() => localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 })));
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('guide-option-tutorial-btn').click();
+  await page.getByTestId('tour-skip-btn').click();
+  await expect(page.getByTestId('hud-tip')).toBeVisible();
+  const text = await page.getByTestId('hud-tip').innerText();
+  await expect.poll(() => saved(page).then(Boolean)).toBe(true);
+  await resume(page);
+  await expect(page.getByTestId('hud-tip')).toHaveText(text, { useInnerText: true });
+});

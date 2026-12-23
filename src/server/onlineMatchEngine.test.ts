@@ -123,6 +123,7 @@ test('OnlineMatchEngine enforces strict zero-leak per-viewer projections across 
     false
   );
   // Witch poisons u_vil and confirms
+  mgr.getMatchState('ZERO-01')!.round = 2; // four seats: no poison on night 1
   assert.equal(
     mgr.submitNightAction('ZERO-01', 'u_witch', { actionType: 'witch_poison', targetId: 'u_vil' }, tCur + 300).ok,
     true
@@ -1811,6 +1812,7 @@ test('wolfPupFrenzy is hidden from living villagers and Witch rejects self-poiso
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'witch');
 
   // Self-poison must be rejected
+  mgr.getMatchState('PUP-1')!.round = 2; // four seats: no poison on night 1
   assert.equal(
     mgr.submitNightAction('PUP-1', 'u_witch', { actionType: 'witch_poison', targetId: 'u_witch' }, tWitch + 100).ok,
     false

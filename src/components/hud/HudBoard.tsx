@@ -71,6 +71,7 @@ export const LOCKED_PRIMARY = '!text-fg-muted border-[3px] border-dashed border-
 // Tips belong to the guided (tutorial) match only; in a normal one the board already says what to do.
 let tutorial = false;
 const seen = new Set<TipId>();
+export const tutorialTipsOn = () => tutorial;
 export const setTutorialTips = (on: boolean) => {
   tutorial = on;
   seen.clear();

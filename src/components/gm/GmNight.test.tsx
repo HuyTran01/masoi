@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { GmNight } from './GmNight';
+import { leadingVote } from './GmDay';
+import { ring } from './Table';
+import { calledName, nameList } from './shared';
 import type { Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, extra: Partial<Player> = {}) => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra }) as Player;
 const step = { id: 'witch', roleId: 'witch' as const, say: 'Phù Thủy dậy đi', note: 'Chỉ tay vào người bị cắn' };
-const render = (witch: Partial<Player>, sealed = false) =>
+const render = (witch: Partial<Player>, sealed = false, round = 2) =>
   renderToStaticMarkup(
     <GmNight lang="vi" steps={[step]} index={0} onStep={() => {}} players={[player('wit', 'witch', witch), player('w', 'werewolf'), player('v', 'villager')]}
-      actions={{ wolfTargetId: 'v' }} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}} onToast={() => {}}
+      actions={{ wolfTargetId: 'v' }} round={round} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}} onToast={() => {}}
       onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
   );
 
@@ -21,10 +24,15 @@ describe('moderator night', () => {
     assert.doesNotMatch(html, /Chỉ tay vào người bị cắn/);
   });
 
+  it('locks the poison on the first night of a small table', () => {
+    assert.match(render({}, false, 1), /Đêm đầu chưa dùng được/);
+    assert.doesNotMatch(render({}, false, 2), /Đêm đầu chưa dùng được/);
+  });
+
   it('the move-on button is quiet until a choice is recorded, and a fake call looks the same', () => {
     const button = (actions: object, isFakeCallout = false) =>
       renderToStaticMarkup(
-        <GmNight lang="vi" steps={[{ id: 'seer', roleId: 'seer' as const, say: 's', note: 'n', isFakeCallout }]} index={0} onStep={() => {}} players={[player('v', 'villager')]}
+        <GmNight lang="vi" round={1} steps={[{ id: 'seer', roleId: 'seer' as const, say: 's', note: 'n', isFakeCallout }]} index={0} onStep={() => {}} players={[player('v', 'villager')]}
           actions={actions} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
       ).match(/<button[^>]*gm-resolve-night-btn.*?<\/button>/)![0];
     assert.match(button({}), /Không soi ai, trời sáng/);
@@ -36,5 +44,43 @@ describe('moderator night', () => {
   it('says the village is sealed on every night step after the Elder was hanged', () => {
     assert.match(render({}, true), /phe Dân mất hết quyền năng/);
     assert.doesNotMatch(render({}), /gm-village-sealed/);
+  });
+});
+
+
+describe('moderator table', () => {
+  it('seats everyone once, clockwise, in the order the names were entered', () => {
+    for (let n = 4; n <= 20; n++) {
+      for (let row = 2; row <= 6; row++) {
+        const { places, top, right, bottom, left } = ring(n, row);
+        assert.equal(places.length, n);
+        assert.equal(top + right + bottom + left, n);
+        assert.equal(new Set(places.map((p) => `${p.edge}${p.k}`)).size, n);
+        assert.equal(places[0].edge, 'top');
+        assert.ok(left >= 0 && right >= left);
+      }
+    }
+  });
+
+  it('adds the seat number only to names shared by two players', () => {
+    const seats = [{ id: 'a', name: 'Hằng' }, { id: 'b', name: 'Lan' }, { id: 'c', name: ' hằng '.normalize('NFD') }];
+    assert.equal(calledName('vi', seats, 'a'), 'số 1 Hằng');
+    assert.equal(calledName('en', seats, 'c'), `seat 3 ${seats[2].name}`);
+    assert.equal(calledName('vi', seats, 'b'), 'Lan');
+    assert.equal(calledName('vi', seats, ''), '');
+  });
+
+  it('joins the last of several names with "and"', () => {
+    assert.equal(nameList('vi', []), '');
+    assert.equal(nameList('vi', ['A']), 'A');
+    assert.equal(nameList('vi', ['A', 'B']), 'A và B');
+    assert.equal(nameList('en', ['A', 'B', 'C']), 'A, B and C');
+  });
+
+  it('names a leader only when one seat alone has the most seals', () => {
+    assert.equal(leadingVote([]).id, '');
+    assert.equal(leadingVote(['a']).id, 'a');
+    assert.deepEqual([leadingVote(['a', 'b']).id, leadingVote(['a', 'b']).tie], ['', true]);
+    assert.deepEqual([leadingVote(['a', 'b', 'b']).id, leadingVote(['a', 'b', 'b']).best], ['b', 2]);
   });
 });

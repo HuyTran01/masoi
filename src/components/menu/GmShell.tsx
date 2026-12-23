@@ -1,11 +1,13 @@
 import { useRef, type Dispatch, type SetStateAction } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { replaceUrl, useBack } from '../../hooks/useBack';
 import { BookOpen, House, Volume2, VolumeX, X } from 'lucide-react';
 import type { GMDeckMode } from '../../server/gmRooms';
 import type { DrawerTool, Language } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import { realtimeClient } from '../../utils/realtimeClient';
 import { sound } from '../../utils/sound';
+import { heldGMTable } from '../../utils/gmTable';
 import { GMAssistantView } from '../GMAssistantView';
 import { RoleEncyclopediaView } from '../RoleEncyclopediaView';
 import type { UserProfileData } from '../SocialLoginModal';
@@ -56,12 +58,20 @@ export function GmShell({
   // Stacks above the host menu, so Tab must stay in here.
   const rulesRef = useRef<HTMLDivElement>(null);
   useFocusTrap(activeDrawer === 'encyclopedia', rulesRef);
+  useBack(activeDrawer === 'encyclopedia', () => setActiveDrawer('none'));
+  // A player card has nothing to close: Back stays put instead of dropping the card.
+  useBack(!isHostShell, () => {}, true);
 
   const exit = () => {
-    try {
-      sessionStorage.removeItem(gmHostStorageKey);
-    } catch {
-      // ignore
+    // Home keeps the moderator's table: only "new match" drops a game. A player's screen never touches it.
+    if (isHostShell) {
+      try {
+        const held = JSON.parse(sessionStorage.getItem(gmHostStorageKey) || 'null');
+        if (held && heldGMTable(held.code, lang)) sessionStorage.setItem(gmHostStorageKey, JSON.stringify({ ...held, home: true }));
+        else sessionStorage.removeItem(gmHostStorageKey);
+      } catch {
+        // ignore
+      }
     }
     realtimeClient.unsubscribeGM();
     setActiveDrawer('none');
@@ -70,7 +80,7 @@ export function GmShell({
     setShellState('title');
     try {
       if (window.location.search) {
-        window.history.replaceState(null, '', window.location.pathname);
+        replaceUrl(window.location.pathname);
       }
     } catch {
       // ignore

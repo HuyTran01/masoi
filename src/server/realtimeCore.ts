@@ -125,6 +125,8 @@ export interface RealtimeCoreOptions {
     hostDisconnectGraceMs?: number;
     participantDisconnectGraceMs?: number;
     emptyMatchGraceMs?: number;
+    lobbyHostGraceMs?: number;
+    emptyLobbyTtlMs?: number;
     gameOverTtlMs?: number;
     hostAfkTransferMs?: number;
   };
@@ -333,6 +335,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     hostDisconnectGraceMs: opts.roomOptions?.hostDisconnectGraceMs,
     participantDisconnectGraceMs: opts.roomOptions?.participantDisconnectGraceMs,
     emptyMatchGraceMs: opts.roomOptions?.emptyMatchGraceMs,
+    lobbyHostGraceMs: opts.roomOptions?.lobbyHostGraceMs,
+    emptyLobbyTtlMs: opts.roomOptions?.emptyLobbyTtlMs,
     gameOverTtlMs: opts.roomOptions?.gameOverTtlMs,
     hostAfkTransferMs: opts.roomOptions?.hostAfkTransferMs,
   });
@@ -1217,6 +1221,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (playersMap) {
       for (const [sock, sub] of playersMap.entries()) {
         if (!gmRoomManager.verifyPlayerToken(code, sub.userId, sub.playerToken)) {
+          const seat = gmRoomManager.removedSeat(code, sub.userId, sub.playerToken);
+          if (seat !== null && sock.readyState === WS_OPEN) sock.send(JSON.stringify({ type: 'gm:player_removed', code, seat }));
           playersMap.delete(sock);
           continue;
         }
@@ -2243,6 +2249,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               sendJson(ws, { type: 'room:kicked', code, targetId: cleanUserId, reason: 'Chủ phòng đã mời bạn ra khỏi phòng.' });
               return;
             }
+            // Back after the lobby gave the chair away: say so instead of quietly seating them again.
+            if (msg.isReconnect === true && roomManager.lostLobbySeat(code, cleanUserId, providedSecret)) {
+              sendJson(ws, { type: 'error', code: 'JOIN_REJECTED', lapsed: true, message: 'Bạn đã mất ghế vì mất kết nối quá lâu.' });
+              return;
+            }
 
             const existingSockets = roomSockets.get(code);
             if (existingSockets) {
@@ -2764,7 +2775,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               typeof msg.playerToken === 'string' ? msg.playerToken.trim() : undefined;
             if (code.length < 3 || !userId) return;
             if (!gmRoomManager.verifyPlayerToken(code, userId, playerToken)) {
-              sendJson(ws, { type: 'error', message: 'Mã xác thực người chơi không hợp lệ.' });
+              // Taken off while offline: the reconnect is where the phone finds out.
+              const seat = gmRoomManager.removedSeat(code, userId, playerToken);
+              sendJson(ws, seat !== null ? { type: 'gm:player_removed', code, seat } : { type: 'error', message: 'Mã xác thực người chơi không hợp lệ.' });
               return;
             }
             detachSocketFromGMRoom(ws);

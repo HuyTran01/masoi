@@ -175,6 +175,39 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     [isVi]
   );
 
+  /** Back to the join screen: nothing of the seat is kept on this phone. */
+  const forgetSeat = useCallback(
+    (code: string) => {
+      clearStoredGMPlayerToken(code, playerUid);
+      window.clearTimeout(flipTimer.current);
+      playerTokenRef.current = '';
+      setPlayerToken('');
+      setPlayerView(null);
+      setSelectedSelfRole(null);
+      setTurning(false);
+      setIsRevealed(false);
+      setIsEditingOwnRole(false);
+      setStatusNotice('');
+      setErrorMsg('');
+    },
+    [playerUid]
+  );
+
+  const removedByGM = useCallback(
+    (code: string, seat: number) => {
+      forgetSeat(code);
+      setRoomIdInput(code);
+      try {
+        // A reload must not take a seat again by itself.
+        sessionStorage.removeItem('werewolf_gm_player_name');
+      } catch {
+        // storage unavailable: nothing was saved either
+      }
+      setErrorMsg(isVi ? `Quản trò đã gỡ máy này khỏi ghế ${seat}.` : `The Game Master removed this phone from seat ${seat}.`);
+    },
+    [forgetSeat, isVi]
+  );
+
   const fetchOpenRooms = useCallback(async () => {
     try {
       const res = await fetch('/api/gm-rooms');
@@ -245,6 +278,10 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           }),
         });
         const data = await res.json();
+        if (data?.code === 'SEAT_REMOVED') {
+          removedByGM(code, data.seat);
+          return;
+        }
         if (!res.ok || !data?.ok) {
           setErrorMsg(
             errText(
@@ -293,7 +330,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         setIsLoading(false);
       }
     },
-    [playerNameInput, playerUid, currentUser.avatar, isVi]
+    [playerNameInput, playerUid, currentUser.avatar, isVi, removedByGM]
   );
 
   // Prefill room code if initialRoomId was passed in; only auto-join if player already saved their real-life name in this session
@@ -322,6 +359,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     const unsub = realtimeClient.subscribe((evt) => {
       if (evt.type === 'gm:player_state' && evt.view.code === roomCode) {
         applyIncomingPlayerView(evt.view);
+      } else if (evt.type === 'gm:player_removed' && evt.code === roomCode) {
+        removedByGM(roomCode, evt.seat);
       }
     });
 
@@ -343,6 +382,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         const data = await res.json();
         if (data?.ok && data.view) {
           applyIncomingPlayerView(data.view);
+        } else if (data?.code === 'SEAT_REMOVED') {
+          removedByGM(roomCode, data.seat);
         }
       } catch {
         // ignore transient network glitches
@@ -354,7 +395,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
       unsub();
       realtimeClient.unsubscribeGM();
     };
-  }, [playerView?.code, playerUid, playerToken, applyIncomingPlayerView]);
+  }, [playerView?.code, playerUid, playerToken, applyIncomingPlayerView, removedByGM]);
 
   const handleSubmitSelfRole = async () => {
     if (!playerView?.code || !selectedSelfRole) return;
@@ -448,16 +489,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
       } catch {
         // ignore network errors during leave
       }
-      clearStoredGMPlayerToken(leavingCode, playerUid);
+      forgetSeat(leavingCode);
     }
-    playerTokenRef.current = '';
-    setPlayerToken('');
-    setPlayerView(null);
-    setSelectedSelfRole(null);
-    setIsRevealed(false);
-    setIsEditingOwnRole(false);
-    setStatusNotice('');
-    setErrorMsg('');
     fetchOpenRooms();
   };
 

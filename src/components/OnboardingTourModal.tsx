@@ -3,6 +3,7 @@ import { Language } from '../types/game';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { sound } from '../utils/sound';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useBack } from '../hooks/useBack';
 import { Button } from './ui/Button';
 
 interface OnboardingTourModalProps {
@@ -221,6 +222,7 @@ export const OnboardingTourModal: React.FC<OnboardingTourModalProps> = ({
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(isOpen, dialogRef);
+  useBack(isOpen, onComplete);
 
   if (!isOpen) return null;
 

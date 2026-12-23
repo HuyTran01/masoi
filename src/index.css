@@ -262,6 +262,11 @@
   grid-template-areas: 'seats seats seats' 'tools extra action' !important;
 }
 
+/* The flat (no WebGL) village has no walking: the touch pads would only sit on its seats. */
+html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-pad']) {
+  display: none !important;
+}
+
 @layer base {
   /* No 300ms tap delay / double-tap zoom on controls. */
   :where(button, summary, [role='button'], select) {
@@ -326,3 +331,6 @@
 body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn'], [data-testid='title-login-account-btn']) {
   visibility: hidden;
 }
+
+/* The moderator's result screen: dark words on a pale sheet, so multiplied confetti reads as falling behind them. */
+body:has([data-testid='gm-victory-modal']) > canvas { mix-blend-mode: multiply; }

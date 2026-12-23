@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useBack } from '../hooks/useBack';
 import {
   Bot,
   BookOpen,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Language, RoleId, StorylineId } from '../types/game';
 import { getRoleBadge, ROLES } from '../game/roles';
-import { canPreferRole } from '../game/rules';
+import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
 import { AGROU_BIOMES, AGROU_TITLES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
@@ -70,6 +71,8 @@ interface TitleScreenOverlayProps {
   onOpenRulesEncyclopedia?: () => void;
   onOpenLeaderboard: () => void;
   onOpenHistory: () => void;
+  /** Where the moderator's table left through Home stands, e.g. "Night 2". */
+  gmHeld?: string | null;
   /** The waiting room still held while Home is showing. */
   roomSeat?: { code: string; seats: string } | null;
   onlineFriendCount?: number;
@@ -203,6 +206,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onOpenRulesEncyclopedia,
   onOpenLeaderboard,
   onOpenHistory,
+  gmHeld,
   roomSeat,
   onlineFriendCount = 0,
   pendingFriendRequestCount = 0,
@@ -234,6 +238,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // A new Solo match (or the tour) overwrites the unfinished one, so ask first.
   const [askNewMatch, setAskNewMatch] = useState<(() => void) | null>(null);
+  useBack(askNewMatch !== null, () => setAskNewMatch(null));
   const askedAt = useRef(0);
   const startOver = (start: () => void) => () => {
     if (!resumeBanner) return start();
@@ -426,6 +431,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <Button
               data-cta
               data-testid="title-play-gm-btn"
+              aria-label={gmHeld ? m.gmHeld(gmHeld) : undefined}
               onClick={() => {
                 sound.playCardFlip();
                 onOpenLobbyModal('gm');
@@ -434,6 +440,12 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             >
               <Megaphone className="w-4 h-4 shrink-0 max-[359px]:hidden [@media(max-height:500px)]:hidden" aria-hidden />
               {m.gm}
+              {/* A table is waiting */}
+              {gmHeld && (
+                <span data-testid="title-gm-held" className="absolute -bottom-2 -right-1 h-5 px-1.5 rounded-full bg-calm border-2 border-ink text-ink text-xs font-bold leading-4">
+                  {gmHeld}
+                </span>
+              )}
             </Button>
           </div>
         </div>
@@ -559,9 +571,15 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                         }}
                         className={FIELD}
                       >
-                        {STORYLINE_LIST.map((st) => (
-                          <option key={st.id} value={st.id}>{st.label[lang] || st.label.vi}</option>
-                        ))}
+                        {STORYLINE_LIST.map((st) => {
+                          const off = st.requiredRoles?.some((r) => !dealtAtSize(villageSize, r));
+                          return (
+                            <option key={st.id} value={st.id} disabled={off}>
+                              {st.label[lang] || st.label.vi}
+                              {off && m.notAtTable(villageSize)}
+                            </option>
+                          );
+                        })}
                       </select>
                       <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-accent" />
                     </span>

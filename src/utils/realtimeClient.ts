@@ -84,8 +84,9 @@ export type ServerWsEvent =
     }
   | { type: 'gm:host_state'; room: GMRoomHostState }
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
+  | { type: 'gm:player_removed'; code: string; seat: number }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
-  | { type: 'error'; message: string; code?: string; chatId?: string };
+  | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean };
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: 'connecting' | 'connected' | 'disconnected') => void;
@@ -138,6 +139,8 @@ const MSG = {
   closed: ['Phòng đã bị hủy vì không còn người chơi nào.', 'The room was closed because no players remain.'],
   send: ['Không thể gửi thao tác đến máy chủ.', 'Could not send the action to the server.'],
 } as const;
+/** The client's own "the link failed" lines: stale once the room answers again. */
+export const isLinkErrorText = (text: string) => ([...MSG.conn, ...MSG.join] as string[]).includes(text);
 const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 15_000;
 const WS_INITIAL_RETRY_MS = 1500;
 const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;
@@ -835,6 +838,9 @@ class WerewolfRealtimeClient {
           this.requestRoomList();
         }
         this.launchedMatchIds.delete(normalizeClientCode(data.code));
+      } else if (data.type === 'room:match_state') {
+        // Played over the socket: the HTTP fallback must not announce this match as new (that replaces the chat).
+        this.launchedMatchIds.set(normalizeClientCode(data.code), data.view.matchId);
       } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
         flags.serverFullNotified = true;
       }
@@ -1424,7 +1430,7 @@ class WerewolfRealtimeClient {
             return;
           }
           const rejected = res.status >= 400 && res.status < 500;
-          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}) });
+          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}) });
           return;
         }
         this.setHttpRoomDown(false);
@@ -1483,7 +1489,8 @@ class WerewolfRealtimeClient {
       if (res.status === 403) {
         this.setHttpRoomDown(false);
         this.stopRoomHttpPolling();
-        this.emit({ type: 'error', message: this.msg('join') });
+        // In a waiting room this means the chair is gone (the grace ran out while we were away).
+        this.emit({ type: 'error', message: this.msg('join'), ...(this.launchedMatchIds.has(code) ? {} : { code: 'JOIN_REJECTED' }) });
         return;
       }
       const data = await res.json();
@@ -1655,6 +1662,8 @@ class WerewolfRealtimeClient {
         const data = await res.json();
         if (data?.ok && data.view) {
           this.emit({ type: 'gm:player_state', view: data.view });
+        } else if (data?.code === 'SEAT_REMOVED') {
+          this.emit({ type: 'gm:player_removed', code: sub.code, seat: data.seat });
         }
       }
     } catch {

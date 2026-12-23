@@ -9,6 +9,8 @@ interface IncomingInviteToastProps {
   setIncomingRoomInvite: (value: null) => void;
   /** A match is on screen: joining gives it up, and the button says so. */
   inMatch: boolean;
+  /** Listed with the room notices (result screen) instead of pinned over the bottom corner. */
+  stacked?: boolean;
   onJoin: (code: string) => void;
 }
 
@@ -17,6 +19,7 @@ export function IncomingInviteToast({
   incomingRoomInvite,
   setIncomingRoomInvite,
   inMatch,
+  stacked,
   onJoin,
 }: IncomingInviteToastProps) {
   const m = MENU_TEXT[lang];
@@ -31,7 +34,9 @@ export function IncomingInviteToast({
         e.stopPropagation();
         setIncomingRoomInvite(null);
       }}
-      className="ui-panel fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[65] pointer-events-auto w-[min(360px,calc(100vw-2rem))] p-3 space-y-2"
+      className={`ui-panel pointer-events-auto w-[min(360px,calc(100vw-2rem))] p-3 space-y-2 ${
+        stacked ? '' : 'fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[65]'
+      }`}
     >
       <p className="text-body">
         <b>{incomingRoomInvite.fromName}</b> {m.invitesYou(code)}

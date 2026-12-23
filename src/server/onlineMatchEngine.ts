@@ -15,6 +15,7 @@ import type {
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
 import { canSeeWolfChat, namedPrey } from '../game/chatChannels.ts';
+import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import {
   applyDayLynch,
@@ -23,6 +24,7 @@ import {
   checkWinCondition,
   didPlayerWin,
   generateBalancedRoster,
+  witchCanPoison,
   getDyingWolfVictimsForWitch,
   resolveNightActions,
 } from '../game/rules.ts';
@@ -46,6 +48,7 @@ import {
 import {
   ANNOUNCEMENT_GRACE_MS,
   CAMPFIRE_ABSTAIN_ID,
+  dawnGraceMs,
   electMayorForVillage,
   getBotCosmetics,
   resolveNextMayorIfNeeded,
@@ -190,6 +193,8 @@ export interface OnlineMatchState {
   /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
   botGhostChat?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
+  /** The match as told afterwards. Every secret is in it: sent to clients only at game_over. Absent on rooms saved by an older build. */
+  story?: MatchStory;
   /** Which transition ended the match; the final dawn/dusk announcement and death film stay in the game_over view so clients play them before the result. */
   gameOverAfter?: 'dawn' | 'dusk';
   eloDeltasByPlayer?: Record<string, number>;
@@ -209,6 +214,8 @@ export interface OnlinePlayerMatchView {
   round: number;
   serverNow: number;
   phaseEndsAt: number;
+  /** When this phase began (server time): a client that arrives late skips the dawn's film and poster. */
+  phaseStartedAt: number;
   mayorId: string | null;
   elderSealActive: boolean;
   wolfPupFrenzy: boolean;
@@ -247,6 +254,8 @@ export interface OnlinePlayerMatchView {
     myEloDelta: number | null;
     myWon: boolean;
   } | null;
+  /** The key exists only at game_over, and only on rooms that recorded a story. */
+  story?: MatchStory;
 }
 
 export interface MatchRoomBridge {
@@ -755,6 +764,7 @@ export function createOnlineMatchState(
     dayBotVotesComputed: false,
     gameResult: null,
     eloApplied: false,
+    story: emptyStory(),
   };
 
   // Role card modal opens on every client at match start; grace gives Night 1 step 0 breathing room.
@@ -996,11 +1006,11 @@ function finalizeDawn(
   }
 
   const timers = toCustomTimerConfig(ctx.timerConfig);
-  const dawnGraceMs = ANNOUNCEMENT_GRACE_MS + (dawnAnn.victims.length > 0 ? 5000 : 0);
+  const graceMs = dawnGraceMs(dawnAnn.victims.length);
   match.phase = 'day_discussion';
   match.phaseStartedAt = now;
   match.dayStartedAt = now;
-  match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + dawnGraceMs;
+  match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + graceMs;
   match.dayReadyByPlayer = {};
   match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
@@ -1210,6 +1220,9 @@ function advanceNightStepOrResolveDawn(
   });
 
   match.players = updatedPlayers;
+  if (match.story) {
+    match.story = recordNight(match.story, { round: match.round, before: beforePlayers, after: updatedPlayers, actions: match.nightActions, result, frenzy: match.wolfPupFrenzy });
+  }
   // Bot privacy: remember which Cursed were bitten tonight (they meet the pack only from the next night).
   for (const b of beforePlayers) {
     if (b.roleId === 'cursed' && updatedPlayers.find((p) => p.id === b.id)?.roleId === 'werewolf') (match.cursedWolfSince ??= {})[b.id] = match.round;
@@ -1329,6 +1342,19 @@ function resolveDayVotingToDusk(
     if (lynchRes.wolfPupTriggeredNextNight) {
       match.wolfPupFrenzy = true;
     }
+  }
+  if (match.story) {
+    match.story = recordDay(match.story, {
+      round: match.round,
+      before: beforePlayers,
+      after: match.players,
+      votes: match.dayVotes,
+      lynchedId: tally.targetId,
+      counts: tally.counts,
+      isTie: tally.isTie,
+      elderPenalty: match.pendingDuskElderPenalty,
+      mayorId: match.mayorId,
+    });
   }
 
   return finalizeDusk(match, ctx, now);
@@ -1730,6 +1756,9 @@ export function applyOnlineNightAction(
         return { ok: false, error: 'Bạn đã dùng Bình Độc hoặc quyền năng đã bị phong ấn.' };
       }
       if (targetId !== null) {
+        if (!witchCanPoison(match.round, match.players.length)) {
+          return { ok: false, error: 'Đêm đầu chưa dùng được bình độc.' };
+        }
         if (targetId === userId) {
           return { ok: false, error: 'Phù Thủy không thể tự đầu độc chính mình.' };
         }
@@ -2222,6 +2251,7 @@ export function buildPlayerMatchView(
     round: match.round,
     serverNow,
     phaseEndsAt: match.phaseEndsAt,
+    phaseStartedAt: match.phaseStartedAt,
     mayorId: match.mayorId,
     elderSealActive: match.elderSealActive,
     wolfPupFrenzy: canSeeAll || viewerIsWolf ? match.wolfPupFrenzy : false,
@@ -2253,5 +2283,8 @@ export function buildPlayerMatchView(
           myWon: match.wonByPlayer?.[viewerId] ?? false,
         }
       : null,
+    // ANTI-LEAK: keyed on the phase alone. Ghosts see roles early, but not this.
+    // It holds every secret of the match: not even sent as an empty key before the end.
+    ...(match.phase === 'game_over' && match.story ? { story: match.story } : {}),
   };
 }

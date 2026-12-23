@@ -1350,6 +1350,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             seats: Array.isArray(body.seats) ? (body.seats as never) : undefined,
             playerCount: typeof body.playerCount === 'number' ? body.playerCount : undefined,
             resetMatch: Boolean(body.resetMatch),
+            resumed: Boolean(body.resumed),
             // gmRooms validates the value against VALID_RESULTS; undefined keeps the previous result.
             result: body.result as never,
           },
@@ -1439,6 +1440,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         const playerToken = readHeader(req, 'x-gm-player-token');
         const { mgr } = await loadGMRoomManager(code);
         if (!mgr.verifyPlayerToken(code, userId, playerToken)) {
+          const seat = mgr.removedSeat(code, userId, playerToken);
+          if (seat !== null) return jsonResponse({ ok: false, code: 'SEAT_REMOVED', seat, error: `Quản trò đã gỡ máy này khỏi ghế ${seat}.` }, 403);
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
         const view = mgr.getPlayerView(code, userId);
@@ -1536,6 +1539,9 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         if (body.isReconnect === true && mgr.wasKickedWithSecret(code, cleanUserId, providedSecret)) {
           return jsonResponse({ ok: false, kicked: true, error: 'Chủ phòng đã mời bạn ra khỏi phòng.' }, 403);
+        }
+        if (body.isReconnect === true && mgr.lostLobbySeat(code, cleanUserId, providedSecret)) {
+          return jsonResponse({ ok: false, lapsed: true, error: 'Bạn đã mất ghế vì mất kết nối quá lâu.' }, 403);
         }
 
         const joinRes = mgr.createOrJoinRoom(

@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { test, expect, type Browser, type Page, type APIRequestContext } from '@playwright/test';
 
 // Getting into another room: from an invite in the middle of a match, and over a link that drops.
@@ -178,10 +179,11 @@ for (const wardrobe of [false, true]) {
 
 test('Folded waiting room: playing the bots gives the chair back first', async ({ browser }) => {
   test.setTimeout(120_000);
-  const { host, guest, close } = await foldedGuest(browser);
+  const { host, guest, code, close } = await foldedGuest(browser);
   try {
     await expect(host.getByTestId('lobby-human-count')).toContainText('2');
     await guest.getByTestId('title-quick-play-ai-btn').click();
+    await expect(guest.getByTestId('room-status-notice')).toContainText(`Bạn đã rời phòng ${code}.`);
     await guest.getByTestId('role-card').click();
     await guest.getByTestId('role-card-enter-match-btn').click();
     await expect(host.getByTestId('lobby-human-count')).toContainText('1');
@@ -196,10 +198,11 @@ test('Folded waiting room: playing the bots gives the chair back first', async (
 
 test('Folded waiting room: a host opening Game Master hands the room over, a removed guest is told', async ({ browser }) => {
   test.setTimeout(90_000);
-  const { host, guest, close } = await foldedGuest(browser);
+  const { host, guest, code, close } = await foldedGuest(browser);
   try {
     await host.keyboard.press('Escape');
     await host.getByTestId('title-play-gm-btn').click();
+    await expect(host.getByTestId('room-status-notice')).toContainText(`Bạn đã rời phòng ${code}.`);
     await expect(guest.getByText(/Bạn vừa trở thành Chủ Phòng mới/)).toBeVisible();
     await expect(guest.getByTestId('title-room-seat')).toHaveText('1/8');
     await guest.getByTestId('title-play-online-btn').click();
@@ -262,3 +265,179 @@ for (const dropped of [true, false]) {
     }
   });
 }
+
+test('Folded waiting room: going back to a held GM table gives the chair back first', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const host = await open(browser);
+  const guest = await open(browser);
+  try {
+    // A moderator table worth keeping: one typed name, then Home.
+    await guest.getByTestId('title-play-gm-btn').click();
+    await guest.getByTestId('lobby-open-gm-panel-btn').click();
+    await guest.getByTestId('gm-menu-btn').click();
+    const seat = guest.getByTestId('gm-seat-card-2');
+    if (!(await seat.isVisible())) await guest.getByTestId('gm-player-list-toggle').click();
+    await seat.locator('input').fill('Mai Anh');
+    await guest.getByTestId('gm-exit-to-title-btn').click();
+
+    await typeCode(guest, await roomCode(host));
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await guest.keyboard.press('Escape');
+    await expect(host.getByTestId('lobby-human-count')).toContainText('2');
+
+    // Both Home marks at once, side by side.
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await guest.setViewportSize({ width, height });
+      const [a, b] = [(await guest.getByTestId('title-room-seat').boundingBox())!, (await guest.getByTestId('title-gm-held').boundingBox())!];
+      expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+    }
+
+    await guest.getByTestId('title-play-gm-btn').click();
+    await expect(guest.getByTestId('gm-host-standalone-shell')).toBeVisible();
+    await expect(host.getByTestId('lobby-human-count')).toContainText('1');
+    await startWithBots(host);
+    await guest.waitForTimeout(5000); // a start packet must not pull the moderator off the table
+    await expect(guest.getByTestId('gm-host-standalone-shell')).toBeVisible();
+    await expect(guest.getByTestId('role-card')).toBeHidden();
+  } finally {
+    await host.context().close();
+    await guest.context().close();
+  }
+});
+
+test('Folded waiting room: a room turning a guest away leaves their own room one tap away', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const b = await register(request, 'khach');
+  const c = await register(request, 'day');
+  const auth = (t: string) => ({ authorization: `Bearer ${t}` });
+  const sent = await (await request.post('/api/social/friends/request', { headers: auth(b.token), data: { userId: b.user.id, targetUserId: c.user.id } })).json();
+  await request.post('/api/social/friends/respond', { headers: auth(c.token), data: { userId: c.user.id, requestId: sent.request.id, decision: 'accept' } });
+  const host = await open(browser);
+  const guest = await open(browser, b);
+  const full = await open(browser, c);
+  try {
+    const code = await roomCode(host);
+    await typeCode(guest, code);
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await guest.keyboard.press('Escape');
+
+    await roomCode(full);
+    await guest.getByTestId('title-menu-btn').click();
+    await guest.getByTestId('title-friends-btn').click();
+    const enter = guest.getByRole('button', { name: 'Vào', exact: true });
+    await expect(enter).toBeVisible();
+    // The friend's room starts while the list is still on screen, so "Vào" is turned away.
+    await guest.route('**/api/social/overview**', (route) => route.abort()); // keep the list as it was
+    await startWithBots(full);
+    await enter.click();
+    await expect(guest.getByRole('alert').filter({ hasText: /đã bắt đầu/ })).toBeVisible();
+    await guest.keyboard.press('Escape');
+    await guest.getByTestId('title-play-online-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await expect(guest.getByTestId('lobby-room-code')).toHaveText(code);
+  } finally {
+    await Promise.all([host, guest, full].map((page) => page.context().close()));
+  }
+});
+
+/** A page reached through a TCP proxy, so one player's link can die like a locked phone's: nothing gets in or out. */
+async function behindProxy(browser: Browser, baseURL: string) {
+  const target = Number(new URL(baseURL).port);
+  const open_ = new Set<net.Socket>();
+  let dead = false;
+  const server = net.createServer((a) => {
+    if (dead) return void a.destroy();
+    const b = net.connect(target, '127.0.0.1');
+    for (const [from, to] of [[a, b], [b, a]]) {
+      open_.add(from);
+      from.pipe(to);
+      from.on('error', () => to.destroy());
+      from.on('close', () => { open_.delete(from); to.destroy(); });
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const page = await open(browser);
+  await page.goto(`http://127.0.0.1:${(server.address() as net.AddressInfo).port}/`);
+  return {
+    page,
+    lose: async (ms: number) => {
+      dead = true;
+      open_.forEach((socket) => socket.destroy());
+      await page.waitForTimeout(ms);
+      dead = false;
+    },
+    close: async () => { await page.context().close(); server.close(); },
+  };
+}
+
+test('Lost link: a guest away for 40 s keeps the chair and is dealt into the match', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const host = await open(browser);
+  const guest = await behindProxy(browser, baseURL!);
+  try {
+    await typeCode(guest.page, await roomCode(host));
+    await guest.page.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.page.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    const away = guest.lose(40_000);
+    await expect.soft(host.getByTestId('lobby-seat-away')).toBeVisible({ timeout: 20_000 });
+    // Turning the phone rebuilds the seat grid; the mark is there at once, not after another 10 s.
+    await host.setViewportSize({ width: 844, height: 390 });
+    await expect.soft(host.getByTestId('lobby-seat-away')).toBeVisible({ timeout: 3000 });
+    await host.screenshot({ path: 'test-results/away-844.png' });
+    await host.setViewportSize({ width: 1280, height: 800 });
+    await host.waitForTimeout(20_000); // past the old 25 s limit
+    await host.getByTestId('lobby-fill-bots-btn').click();
+    await host.getByTestId('lobby-start-online-btn').click();
+    await away;
+    await expect(guest.page.getByTestId('role-card')).toBeVisible({ timeout: 40_000 });
+  } finally {
+    await host.context().close();
+    await guest.close();
+  }
+});
+
+test('Lost link: the waiting room drops its connection error once the room answers again', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  // The host stays connected, so the room survives and nothing else replaces the guest's error line.
+  const host = await open(browser);
+  const guest = await behindProxy(browser, baseURL!);
+  try {
+    await typeCode(guest.page, await roomCode(host));
+    await guest.page.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.page.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    const error = guest.page.getByText(/Lỗi kết nối máy chủ phòng chơi|Không thể tham gia phòng/);
+    const away = guest.lose(20_000);
+    await expect(error.first()).toBeVisible({ timeout: 19_000 });
+    await away;
+    await expect(error).toHaveCount(0, { timeout: 40_000 });
+    await expect(guest.page.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+  } finally {
+    await host.context().close();
+    await guest.close();
+  }
+});
+
+test('Lost link: a host alone for 40 s still has the room, and a friend joins it by code', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const host = await behindProxy(browser, baseURL!);
+  const friend = await open(browser);
+  try {
+    const code = await roomCode(host.page);
+    // The code shows before the server has answered; a player needs seconds to copy it, the test does not.
+    await expect.poll(async () => (await friend.request.get('/api/rooms')).text()).toContain(code);
+    await host.lose(40_000);
+    await typeCode(friend, code);
+    await friend.getByTestId('lobby-join-submit-btn').click();
+    await expect(friend.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    // The host comes back to the same room, still its host, and sees the friend.
+    await expect(host.page.getByTestId('lobby-start-online-btn')).toBeVisible();
+    await expect(host.page.getByTestId('lobby-seat-filled-2')).toBeVisible({ timeout: 40_000 });
+    await expect(host.page.getByText('Lỗi kết nối máy chủ phòng chơi.')).toBeHidden();
+    await expect(host.page.getByTestId('lobby-room-code')).toHaveText(code);
+  } finally {
+    await friend.context().close();
+    await host.close();
+  }
+});
