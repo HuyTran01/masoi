@@ -856,13 +856,13 @@ test('[AI Fixer] seer private knowledge: villagers need a public Seer claim, tra
   }
   let forced = 0;
   let traitorOnWolf = 0;
-  const pub = { suspectsByVoter: { se: ['w1'] }, seerClaimSuspects: ['w1'], alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
+  const pub = { suspectsByVoter: { se: ['w1'] }, seerClaims: [{ by: 'se', wolves: ['w1'] }], alliesByVoter: {}, silentPlayerIds: [], suspectsSilentVoters: [] } as never;
   for (let i = 0; i < 300; i++) {
     const hit = (sig: never, id: string) => computeSmartBotDayVotes(players, ['w1'], null, sig).find((x) => x.voterId === id)!.targetId === 'w1';
     if (hit(pub, 'v1')) forced++;
     if (hit(null as never, 'tr')) traitorOnWolf++;
   }
-  assert.ok(forced > 150, `public accusation should steer villager (${forced})`);
+  assert.ok(forced > 130, `public accusation should steer villager (${forced})`); // blind pick: 75; the claim is followed 40% of the time
   assert.ok(traitorOnWolf > 0, 'traitor must not avoid knownSet');
   let priv = 0;
   for (let i = 0; i < 300; i++) {

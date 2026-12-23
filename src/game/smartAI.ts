@@ -10,6 +10,7 @@ import {
 } from '../types/game';
 import { ROLES } from './roles';
 import { getDyingWolfVictimsForWitch } from './rules';
+import { believedClaim, FOLLOW_CLAIM } from './seerTrust';
 
 // Pick the bot chat line for the current language (falls back to English).
 const tr = (lang: Language, m: Record<Language, string>) => m[lang] ?? m.en;
@@ -141,6 +142,8 @@ export interface WolfBluffPlan {
   targetVillagerId: string | null;
   vouchedAllyId: string | null;
   hasClaimed: boolean;
+  /** This wolf does not wait to be named: it claims Seer on the first morning, before anyone. */
+  early?: boolean;
 }
 
 export interface AIMatchBrain {
@@ -229,6 +232,10 @@ const ALL_PERSONAS: BotPersonaId[] = [
 ];
 
 const CAMPFIRE_ABSTAIN_TOKEN = '__CAMPFIRE_ABSTAIN__';
+/** A Seer claim puts the same weight on its target whoever makes it: from outside, true and false look alike. */
+const CLAIM_SUSPICION = 30;
+/** Share of matches whose bluffing wolf claims before anybody accused it. */
+const EARLY_BLUFF = 0.07; // on top of the mornings where the real Seer simply has nothing to say yet
 
 function isBitingWolf(roleId: RoleId): boolean {
   return roleId === 'werewolf' || roleId === 'wolf_pup';
@@ -466,6 +473,7 @@ export function createAIMatchBrain(
       targetVillagerId: null,
       vouchedAllyId: null,
       hasClaimed: false,
+      early: rng() < EARLY_BLUFF,
     },
     usedChatLinesByRound: {},
     recentChatHistory: [],
@@ -1036,7 +1044,6 @@ export function computeSmartBotVotes(
   const seerClaimers = getLivingSeerClaimers(brain, players);
   const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
   const seerAccusedWolves = new Set<string>();
-  const seerClearedGood = new Set<string>();
   const accusedByAnySeer = new Set<string>();
 
   for (const c of brain.publicClaims) {
@@ -1044,8 +1051,6 @@ export function computeSmartBotVotes(
     if (c.checkResult === 'wolf') {
       accusedByAnySeer.add(c.targetId);
       if (c.speakerId === uncontestedSeerId) seerAccusedWolves.add(c.targetId);
-    } else if (c.checkResult === 'good' && c.speakerId === uncontestedSeerId) {
-      seerClearedGood.add(c.targetId);
     }
   }
 
@@ -1088,6 +1093,10 @@ export function computeSmartBotVotes(
     return { item: p, score };
   });
   const coordinatedPackTarget = pickWeightedTop(packWagonScores, rng, 8);
+
+  const said = brain.publicClaims.flatMap((c) =>
+    c.claimedRole === 'seer' && seerClaimers.includes(c.speakerId) ? [{ by: c.speakerId, wolves: c.checkResult === 'wolf' && c.targetId ? [c.targetId] : [] }] : []
+  );
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId);
@@ -1256,6 +1265,10 @@ export function computeSmartBotVotes(
     const ownWitchHealed =
       bot.roleId === 'witch' ? new Set(brain.witchHealedByBot[bot.id] || []) : new Set<string>();
     const persona = brain.personas[bot.id] || 'observer';
+    // Which Seer claim this bot sides with today, and whether it goes along with it or argues.
+    const side = believedClaim(said, rng);
+    const convinced = !side || side.contested || rng() < FOLLOW_CLAIM;
+    const cleared = new Set(brain.publicClaims.flatMap((c) => (c.speakerId === side?.by && c.checkResult === 'good' && c.targetId ? [c.targetId] : [])));
 
     const scored = pool.map((p) => {
       let score = (brain.publicSuspicion[p.id] ?? 0) * 1.0;
@@ -1265,14 +1278,13 @@ export function computeSmartBotVotes(
       else if (ownSeerChecks[p.id] === 'good') score -= 95;
       if (ownWitchHealed.has(p.id)) score -= 45;
 
-      // Public Seer claims (uncontested vs contested Twin Seers)
-      if (uncontestedSeerId) {
-        if (p.id === uncontestedSeerId) score -= 55;
-        if (seerAccusedWolves.has(p.id)) score += 85;
-        if (seerClearedGood.has(p.id)) score -= 50;
-      } else if (seerClaimers.length >= 2) {
-        // Contested Twin Seers: detectives/prosecutors focus on resolving the two Seer claimers
-        if (seerClaimers.includes(p.id)) {
+      // Public Seer claims: follow the believed claimer, or take some of the table's suspicion off whom it named.
+      if (side) {
+        if (side.wolves.includes(p.id)) score += convinced ? 85 : -CLAIM_SUSPICION;
+        if (p.id === side.by && convinced) score -= 55;
+        if (cleared.has(p.id) && convinced) score -= 50;
+        // Contested claims: detectives/prosecutors go after the claimer they do not believe
+        if (side.contested && p.id !== side.by && seerClaimers.includes(p.id)) {
           score += persona === 'detective' || persona === 'prosecutor' ? 35 : 22;
         }
       }
@@ -1548,7 +1560,8 @@ export function generateScheduledDiscussionBeats(
     null;
   const reserveIds = new Set<string>();
   if (botSeer) reserveIds.add(botSeer.id);
-  if (reservedBluffWolf && brain.activeStoryline === 'twin_seers') {
+  const earlyBluff = round === 1 && brain.wolfBluffPlan.early;
+  if (reservedBluffWolf && (brain.activeStoryline === 'twin_seers' || earlyBluff)) {
     reserveIds.add(reservedBluffWolf.id);
   }
 
@@ -1605,6 +1618,25 @@ export function generateScheduledDiscussionBeats(
     pushBeat(dawnSpeaker, dawnText);
   }
 
+  // An impatient Wolf does not wait to be named: it claims first, before the real Seer has a word.
+  if (earlyBluff && reservedBluffWolf && !usedSpeakers.has(reservedBluffWolf.id)) {
+    const prey = alive.filter((p) => !isBitingWolf(p.roleId) && p.id !== reservedBluffWolf.loverId);
+    const frameTarget = prey.find((p) => p.id === brain.humanId) || (prey.length > 0 ? pickFrom(prey, rng) : null);
+    if (frameTarget) {
+      brain.wolfBluffPlan.hasClaimed = true;
+      brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
+      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
+      pushBeat(
+        reservedBluffWolf,
+        tr(lang, {
+          vi: `Nói luôn cho nhanh, tôi là Tiên Tri. Đêm qua tôi soi ${frameTarget.name} ra Ma Sói, hôm nay treo ${frameTarget.name} đi!`,
+          en: `Let me be quick: I am the Seer. I checked ${frameTarget.name} last night and got Werewolf, so vote ${frameTarget.name} today!`,
+        }),
+        { claimedRole: 'seer', targetId: frameTarget.id, checkResult: 'wolf' }
+      );
+    }
+  }
+
   // --- BEAT 2 (+5.5s): Real Bot Seer Claim (or Witch/Guard soft-vouch / Detective lead) ---
   let realSeerClaimedId: string | null = null;
   let realSeerAccusedId: string | null = null;
@@ -1622,7 +1654,7 @@ export function generateScheduledDiscussionBeats(
       const target = alive.find((p) => p.id === livingWolfCheck[0])!;
       realSeerClaimedId = botSeer.id;
       realSeerAccusedId = target.id;
-      adjustPublicSuspicion(brain, target.id, 45);
+      adjustPublicSuspicion(brain, target.id, CLAIM_SUSPICION);
       const text = tr(lang, {
         vi: `Tôi lên vai luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
         en: `Stepping forward now: I am the real Seer! I inspected ${target.name} and saw WEREWOLF — we must vote ${target.name} out today!`,
@@ -1661,7 +1693,9 @@ export function generateScheduledDiscussionBeats(
 
   // --- BEAT 3 (+10.5s): Fake-Seer Wolf Counter-Claim (Twin Seers!) OR Traitor Defense OR Wolf Deflection ---
   const livingBotWolves = aliveBots.filter((b) => isBitingWolf(b.roleId));
+  // The Wolf that was just named is the one with a reason to claim back.
   const bluffWolf =
+    livingBotWolves.find((b) => b.id === realSeerAccusedId && !usedSpeakers.has(b.id)) ||
     livingBotWolves.find((b) => b.id === brain.wolfBluffPlan.bluffWolfId) ||
     livingBotWolves[0] ||
     null;
@@ -1690,7 +1724,7 @@ export function generateScheduledDiscussionBeats(
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
-      adjustPublicSuspicion(brain, frameTarget.id, 22);
+      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
       const text = realSeerClaimedId
         ? tr(lang, {
           vi: `Khoan đã! Đừng tin lời giả mạo — TÔI mới là Tiên Tri thật! Đêm qua tôi soi chính ${frameTarget.name} ra MA SÓI, họ đang cố đóng kịch để lừa cả làng!`,

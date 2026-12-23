@@ -580,6 +580,7 @@ function runBotActionsForCurrentNightStep(
     knownWolfIdsByBotSeer: match.knownWolfIdsByBotSeer,
     checkedIdsByBotSeer: match.checkedIdsByBotSeer,
     suspectedIds,
+    seerClaimerIds: chatSignals.seerClaims?.map((c) => c.by),
   });
 
   if (step.key === 'witch') {
@@ -976,10 +977,10 @@ function finalizeDawn(
   const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
   // Same seed => same speakers/order in both languages, so each line pairs with its English twin.
   const botLines = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round, match.knownWolfIdsByBotSeer)
   );
   const botLinesEn = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round, match.knownWolfIdsByBotSeer)
   );
   const dayLines = botLines.map((line, idx) => {
     const en = botLinesEn[idx];
