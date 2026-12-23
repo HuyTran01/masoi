@@ -281,17 +281,19 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
 
   return (
     <>
-      <HudBoard
-        phaseName={phaseName}
-        data-testid={confirmed || timerSeconds === 0 ? 'role-console-timeout-cue' : undefined}
-        corner={onShutEyes && (
-          <IconButton label={h.shutEyes} data-testid="night-shut-eyes-btn" onClick={onShutEyes} className="!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0 shrink-0">
-            <EyeOff className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-          </IconButton>
-        )}
-      >
-        {offline ? h.offlineBoard : quiet || scenePlaying ? null : board}
-      </HudBoard>
+      {(offline || !scenePlaying) && (
+        <HudBoard
+          phaseName={phaseName}
+          data-testid={confirmed || timerSeconds === 0 ? 'role-console-timeout-cue' : undefined}
+          corner={onShutEyes && (
+            <IconButton label={h.shutEyes} data-testid="night-shut-eyes-btn" onClick={onShutEyes} className="!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0 shrink-0">
+              <EyeOff className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+          )}
+        >
+          {offline ? h.offlineBoard : quiet ? null : board}
+        </HudBoard>
+      )}
 
       {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} />}
 

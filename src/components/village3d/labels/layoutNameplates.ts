@@ -214,7 +214,7 @@ export function layoutNameplates(
     for (const [k, dx] of [0, ...(item.footY === undefined ? [] : [onBack]), 1].flatMap((k) => [0, -14, 14].map((dx) => [k, dx]))) {
       const r = box(k, PILL.w, PILL.h);
       r.x += dx;
-      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || onOther(r) || ((k || dx) && !own(r))) continue;
+      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || faces.some((f) => f.id !== undefined && overlaps(r, f)) || ((k || dx) && !own(r))) continue;
       placed.push({ id: item.id, mode: 'pill', leader: false, ...r });
       memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
       break;
