@@ -16,6 +16,7 @@ import { tagMe } from '../utils/tagMe';
 import { BookOpen, MessageSquare, Play } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
+import { ScrollCue } from './ui/ScrollCue';
 import { StoryButton } from './story/StoryButton';
 
 const TEXT = {
@@ -116,23 +117,24 @@ export function GameOverModal({
       data-testid="game-over-modal"
       className={`fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:!justify-start [@media(max-height:500px)]:!p-2 pointer-events-auto${held ? ' invisible' : ''}`}
     >
-      <div className={`ui-panel ${held ? '' : 'animate-sheet-up'} ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[78dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
+      <div className={`ui-panel ${held ? '' : 'animate-sheet-up'} ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[86dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-6 [@media(max-height:500px)]:p-2 flex flex-col gap-3 [@media(max-height:500px)]:gap-1.5 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]">
+        {/* Sized so up to 8 role cards are all in view on a desktop and an upright phone; more than that scrolls. */}
+        <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 flex flex-col gap-2 [@media(max-height:500px)]:gap-1.5">
           <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2 [@media(max-height:500px)]:pb-0">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
-            <div className="relative shrink-0 w-28 sm:w-36 [@media(max-height:500px)]:!w-[4.5rem]">
+            <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-[4.5rem]">
               <div className="rounded-cut border-4 border-ink overflow-hidden">
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
               <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2 origin-bottom-left [@media(max-height:500px)]:scale-75">
-                <Seal size={76} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
+                <Seal size={64} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
                   <span className="text-[1.1rem]">{tx.seal[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
                 </Seal>
               </div>
             </div>
-            <div className="min-w-0 flex-1 space-y-2 [@media(max-height:500px)]:space-y-0">
+            <div className="min-w-0 flex-1 space-y-0.5 [@media(max-height:500px)]:space-y-0">
               {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
               <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
                 {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
@@ -150,7 +152,7 @@ export function GameOverModal({
             </div>
           </div>
 
-          <div className="shrink-0 min-w-0 order-3">
+          <div className="shrink-0 min-w-0 order-3 mt-1">
             <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
               headerAction={<StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />} />
           </div>
@@ -170,9 +172,9 @@ export function GameOverModal({
               </ul>
             </section>
           )}
-        </div>
+        </ScrollCue>
 
-        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-2 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:flex-wrap [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2">
+        <div className="shrink-0 border-t-2 border-edge px-4 py-2 flex flex-col gap-2 [@media(max-height:500px)]:!py-2 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:flex-wrap [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-2 [@media(min-width:640px)_and_(min-height:501px)]:flex-row [@media(min-width:640px)_and_(min-height:501px)]:items-center">
           {waitingHost ? (
             <p data-testid="gameover-online-waiting-host" className="flex-1 py-2 text-center font-bold text-fg-muted [@media(max-height:500px)]:basis-full [@media(max-height:500px)]:!py-0 [@media(max-height:500px)]:text-caption">
               {t.waitingHostRematch.replace(/^⏳\s*/, '')}
@@ -187,7 +189,7 @@ export function GameOverModal({
                   : // true = reveal the new role card like a fresh start
                     handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)
               }
-              className="w-full [@media(max-height:500px)]:!min-h-11 [@media(max-height:500px)]:flex-1 whitespace-nowrap"
+              className="w-full [@media(max-height:500px)]:!min-h-11 [@media(max-height:500px)]:flex-1 [@media(min-width:640px)_and_(min-height:501px)]:flex-1 whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current" aria-hidden />
               {t.playAgainBtn}

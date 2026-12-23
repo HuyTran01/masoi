@@ -182,7 +182,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, type ChatDrafts } from './game/chatChannels';
+import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatDrafts } from './game/chatChannels';
 import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -2914,6 +2914,12 @@ export default function App() {
       const isRematch =
         lastOnlineMatchIdRef.current !== 0 && view.matchId !== lastOnlineMatchIdRef.current;
       if (isRematch) {
+        // Whatever was open on the result screen would sit over the new role card. Unsent words for the village
+        // (public) come along; words typed to the pack or the ghosts stay with their match.
+        setIsNotebookOpen(false);
+        setActiveDrawer('none');
+        setShowRoleList(false);
+        setChatDrafts((d) => carryDraft(d, d.match.replace(/[^:]*$/, String(view.matchId))));
         lastSeenAnnouncementKeyRef.current = '';
         lastSeenCinematicKeyRef.current = '';
         lastSeenGameOverMatchIdRef.current = 0;
@@ -3389,7 +3395,7 @@ export default function App() {
   }, []);
 
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
-  const resetMatchUiState = useCallback(() => {
+  const resetMatchUiState = useCallback((rematch = false) => {
     setShowRoleList(false);
     setIsNotebookOpen(false);
     setShowMyRoleModal(false);
@@ -3406,7 +3412,7 @@ export default function App() {
         // ignore
       }
     }
-    setChatDrafts(NO_DRAFTS);
+    setChatDrafts((d) => (rematch ? carryDraft(d, d.match) : NO_DRAFTS));
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
@@ -3584,6 +3590,9 @@ export default function App() {
         setShowFriendsModal(false);
         setShowProfileModal(false);
         setShowOnboardingTour(false);
+        setShowAvatarLocker(false);
+        setShowRoleList(false);
+        setIsNotebookOpen(false);
         setActiveDrawer('none');
       } else {
         setActiveOnlineRoomCode(null);
@@ -3656,7 +3665,7 @@ export default function App() {
         isMayor: Boolean(initialMayorId && p.id === initialMayorId),
       }));
 
-      resetMatchUiState();
+      resetMatchUiState(shellStateRef.current === 'gameover');
       cursedWolfSince.clear();
       storyRef.current = emptyStory();
       setSoloRoleDeck(freshPlayers.map((p) => p.roleId));

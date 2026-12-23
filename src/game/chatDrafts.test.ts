@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft } from './chatChannels.ts';
+import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft } from './chatChannels.ts';
 
 const wolf = { isAlive: true, roleId: 'werewolf' as const };
 const villager = { isAlive: true, roleId: 'villager' as const };
@@ -56,4 +56,12 @@ test('who may write where', () => {
   assert.equal(canWriteTo('main', dead, 'game_over'), true);
   assert.equal(canWriteTo('ghost', dead, 'night'), true);
   assert.equal(canWriteTo('wolf', wolf, 'day_voting'), false);
+});
+
+test('a rematch keeps only the unsent village line', () => {
+  const d = writeDraft(writeDraft(NO_DRAFTS, M, 'main', 'chào làng'), M, 'wolf', 'cắn số 3');
+  const next = carryDraft(d, `${M}-2`);
+  assert.equal(readDraft(next, `${M}-2`, 'main'), 'chào làng');
+  assert.equal(readDraft(next, `${M}-2`, 'wolf'), '');
+  assert.equal(carryDraft(writeDraft(NO_DRAFTS, M, 'wolf', 'x'), `${M}-2`), NO_DRAFTS);
 });

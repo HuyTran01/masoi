@@ -3,6 +3,7 @@ import { Crosshair, Drama, Eye, FlaskConical, Heart, Shield, Skull } from 'lucid
 import type { Language, Player } from '../../types/game';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { Seal } from '../ui/Seal';
+import { ScrollCue } from '../ui/ScrollCue';
 
 /** tall: upright phone. short: phone on its side. wide: desktop and tablet. */
 export type TableShape = 'tall' | 'short' | 'wide';
@@ -323,10 +324,12 @@ export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }
     return (
       // Sideways phone: the table takes the left, what to read and the button take the right.
       <div data-testid={testId} className="flex-1 min-h-0 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 px-2">
-        <div className="min-h-0 overflow-y-auto">
-          <div className="min-h-full flex flex-col">
-            <Table {...seats} center={center} />
-          </div>
+        <div className="min-h-0 flex flex-col">
+          <ScrollCue>
+            <div className="min-h-full flex flex-col">
+              <Table {...seats} center={center} />
+            </div>
+          </ScrollCue>
         </div>
         <div className="min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5">
