@@ -19,6 +19,7 @@ import { GmSetup } from './gm/GmSetup';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, type DayStage } from './gm/GmDay';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useBack } from '../hooks/useBack';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName } from './gm/shared';
 import confetti from 'canvas-confetti';
 
@@ -208,6 +209,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [showQrModal, setShowQrModal] = useState<boolean>(false);
   const qrRef = React.useRef<HTMLDivElement>(null);
   useFocusTrap(showQrModal, qrRef);
+  // The menu is this mode's pause sheet: Back opens it (the sheet itself closes on the next Back).
+  useBack(true, () => setMenuOpen(true), true);
+  useBack(showQrModal, () => setShowQrModal(false));
   // Last 10 night/lynch resolutions, newest last, so a GM can step back more than once.
   const [undoStack, setUndoStack] = useState<GMUndoSnapshot[]>(stored?.undoStack ?? []);
   const [syncError, setSyncError] = useState<string>('');

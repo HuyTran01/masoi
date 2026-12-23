@@ -5,6 +5,7 @@ import { HUD } from '../utils/i18nHud';
 import { ROLES } from '../game/roles';
 import { sound } from '../utils/sound';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useBack } from '../hooks/useBack';
 import { CardBack } from './art/CardBack';
 import { RoleArt } from './art/RoleArt';
 import { FactionSeal } from './art/FactionSeal';
@@ -237,6 +238,7 @@ export const RoleCardModal: React.FC<RoleCardModalProps> = ({
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(true, dialogRef);
+  useBack(true, onClose);
 
   return (
     <div

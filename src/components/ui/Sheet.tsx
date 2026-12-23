@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useBack } from '../../hooks/useBack';
 import { restorePreviousFocus, useFocusTrap } from '../../hooks/useFocusTrap';
 import { IconButton } from './Button';
 
@@ -65,6 +66,7 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
   useLeaveAnimation(rootRef);
   const titleId = useId();
   useFocusTrap(modal, ref);
+  useBack(true, onClose);
 
   // Non-modal: take focus on open, hand it back to the opener unless the player has moved elsewhere.
   useEffect(() => {

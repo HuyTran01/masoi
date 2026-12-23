@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useBack } from '../hooks/useBack';
 import {
   Bot,
   BookOpen,
@@ -234,6 +235,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
   // A new Solo match (or the tour) overwrites the unfinished one, so ask first.
   const [askNewMatch, setAskNewMatch] = useState<(() => void) | null>(null);
+  useBack(askNewMatch !== null, () => setAskNewMatch(null));
   const askedAt = useRef(0);
   const startOver = (start: () => void) => () => {
     if (!resumeBanner) return start();

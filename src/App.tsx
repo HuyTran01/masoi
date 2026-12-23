@@ -10,6 +10,7 @@ import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips } from './components/hud/HudBoard';
+import { replaceUrl, useBack } from './hooks/useBack';
 import { HUD } from './utils/i18nHud';
 import { Subtitle } from './components/hud/Subtitle';
 import { usePhaseFocus } from './components/hud/usePhaseFocus';
@@ -5959,6 +5960,13 @@ export default function App() {
     setShellState('paused');
   }, []);
 
+  // Back never leaves a match: it opens the pause sheet, and the sheet itself closes on the next one.
+  useBack(shellState === 'playing' || shellState === 'paused' || shellState === 'gameover', () => {
+    if (shellState === 'playing') openPauseModal();
+    else if (shellState === 'paused') setShellState('playing');
+  }, true);
+  useBack(activeToolPopover !== 'none', () => setActiveToolPopover('none'));
+
   // Silent on purpose: only the wolves' and the victim's screens have a film, so any sound here names them.
   const handleDismissNightDeathCinematic = useCallback(() => {
     setNightDeathCinematic(null);
@@ -6679,7 +6687,7 @@ export default function App() {
   };
 
   const isNightBlindfolded =
-    (shellState === 'playing' || eyesShut) &&
+    (shellState === 'playing' || shellState === 'paused' || eyesShut) &&
     phase === 'night' &&
     me.isAlive &&
     !awakeOnScreen &&
@@ -7530,7 +7538,7 @@ export default function App() {
           setGameResult(null);
           setShellState('gm_player');
           try {
-            window.history.replaceState(null, '', `?gm=${encodeURIComponent(code)}`);
+            replaceUrl(`?gm=${encodeURIComponent(code)}`);
           } catch {
             // ignore
           }

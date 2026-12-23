@@ -2,6 +2,7 @@ import RolePoolPicker from './RolePoolPicker';
 import { ALL_ROLE_IDS } from '../game/rules';
 import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useBack } from '../hooks/useBack';
 import {
   Plus,
   LogOut,
@@ -385,6 +386,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(isOpen, dialogRef);
+  // Same as the close button: fold the room, keep the seat.
+  useBack(isOpen, () => {
+    if (isStarting) return;
+    abandonPendingJoin();
+    onClose();
+  }, true);
 
   // Preserve active room code across close/reopen instead of wiping it (BUG-26), or honor initialJoinCode from friend invite
   useEffect(() => {
