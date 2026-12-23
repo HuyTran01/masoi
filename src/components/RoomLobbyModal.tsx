@@ -1229,8 +1229,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
                   <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
-                  {/* -mt = own height + the column's gap */}
-                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={stretchSeats ? 'h-5 w-5 -mt-5' : compact ? 'h-5 w-5 -mt-[22px]' : 'h-6 w-6 -mt-[26px]'} />}
+                  {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
+                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={compact ? `h-5 w-5 self-end ${stretchSeats ? '-mt-5' : '-mt-[22px]'}` : 'h-6 w-6 -mt-[26px] max-sm:portrait:h-5 max-sm:portrait:w-5 max-sm:portrait:-mt-[22px] max-sm:portrait:self-end [@media(max-height:500px)]:h-5 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:-mt-[22px] [@media(max-height:500px)]:self-end'} />}
                   <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
