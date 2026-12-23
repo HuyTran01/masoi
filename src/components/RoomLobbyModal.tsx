@@ -124,9 +124,10 @@ function useLateAway(ids: string[]) {
   });
   return (id: string) => Date.now() - (since.current.get(id) ?? Date.now()) >= 10_000;
 }
-const AwayMark = ({ label }: { label: string }) => (
-  <span role="img" aria-label={label} title={label} data-testid="lobby-seat-away" className="pointer-events-none absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 z-[5] w-7 h-7 grid place-items-center rounded-full bg-bg border-2 border-accent text-accent">
-    <WifiOff className="w-4 h-4" aria-hidden />
+/** The in-match mark (SeatTile). It follows the portrait in the column and is pulled up over its foot, taking no height. */
+const AwayMark = ({ label, className }: { label: string; className: string }) => (
+  <span role="img" aria-label={label} title={label} data-testid="lobby-seat-away" className={`pointer-events-none relative z-[5] shrink-0 grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${className}`}>
+    <WifiOff width="62%" height="62%" strokeWidth={3} aria-hidden />
   </span>
 );
 const subscribeSideways = (onChange: () => void) => {
@@ -1228,6 +1229,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
                   <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
+                  {/* -mt = own height + the column's gap */}
+                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={stretchSeats ? 'h-5 w-5 -mt-5' : compact ? 'h-5 w-5 -mt-[22px]' : 'h-6 w-6 -mt-[26px]'} />}
                   <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
@@ -1241,7 +1244,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       <Bot className="w-3 h-3" aria-label={t.botRoleLabel} />
                     </span>
                   ) : null}
-                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} />}
                   {!peer.isBot && !isSelf && renderQuickFriend && (
                     <span className="absolute top-1 left-1 z-10 *:before:!-top-1 *:before:!-left-1 *:before:!-right-5 *:before:!-bottom-5">{renderQuickFriend(peer.id)}</span>
                   )}
