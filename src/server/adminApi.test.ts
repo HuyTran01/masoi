@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { recordMatchHistory } from './socialStore.ts';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -315,8 +316,9 @@ test('admin accounts API: auth guard, no secret leakage, search ?q=, delete + fu
   await call('POST', '/api/social/friends/respond', { userId: keep.account.id, requestId: fr1Data.request.id, decision: 'accept' }, { token: keep.token });
   await call('POST', '/api/social/friends/request', { sender: { userId: target.account.id, displayName: 'Toast Test', avatar: '🐺' }, targetUserId: third.account.id }, { token: target.token });
 
-  await call('POST', '/api/matches/record', { ownerId: target.account.id, mode: 'ai_practice', roleId: 'seer', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, { token: target.token });
-  await call('POST', '/api/matches/record', { ownerId: keep.account.id, mode: 'ai_practice', roleId: 'villager', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, { token: keep.token });
+  for (const [ownerId, roleId] of [[target.account.id, 'seer'], [keep.account.id, 'villager']]) {
+    await recordMatchHistory(store, { ownerId, mode: 'ai_practice', biome: 'san_dinh', roleId, faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6, createdAt: Date.now() });
+  }
 
   // Unauthenticated / player token -> 401
   assert.equal((await call('GET', '/api/admin/accounts')).status, 401);

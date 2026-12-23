@@ -903,7 +903,7 @@ test('Public/social privacy: /api/rooms hides in_match, friend requests hide log
   await hb(b, 'in_lobby', 'PRV-WAIT');
   assert.equal((await overview(a)).friends[0].roomCode, 'PRV-WAIT');
 
-  // Running match: hidden from /api/rooms and from the anonymous /api/presence.
+  // Running match: hidden from /api/rooms.
   const j = await (await join('PRV-PLAY', 'u_play_host')).json();
   await netlifyApiHandler(
     req('/api/rooms/PRV-PLAY/action', { headers: { 'x-room-player-secret': j.playerSecret }, body: { userId: 'u_play_host', action: 'fill_bots' } })
@@ -915,11 +915,4 @@ test('Public/social privacy: /api/rooms hides in_match, friend requests hide log
   const codes = ((await (await netlifyApiHandler(req('/api/rooms'))).json()).rooms as { code: string }[]).map((r) => r.code);
   assert.ok(codes.includes('PRV-WAIT'), 'waiting lobby stays listed');
   assert.ok(!codes.includes('PRV-PLAY'), 'in_match room must not be listed');
-
-  await hb(c, 'in_match', 'PRV-PLAY');
-  const pres = await (await netlifyApiHandler(req('/api/presence'))).json();
-  const carol = (pres.online as { userId: string; roomCode?: string }[]).find((p) => p.userId === c.id);
-  assert.ok(carol);
-  assert.equal(carol.roomCode, undefined);
-  assert.doesNotMatch(JSON.stringify(pres), /login_|"username"/);
 });

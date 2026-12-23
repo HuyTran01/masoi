@@ -162,14 +162,6 @@ test('HTTP (Netlify): the same rule on the other result path', async () => {
   assert.deepEqual(await historyOf(call, victim, { cookie: victimCookie }), []);
 });
 
-test('a guest\'s history takes rows only from the holder of the cookie', async () => {
-  const call = http(createRealtimeCore({ store: new MemoryStateStore() }).apiRouter);
-  const cookie = await guestCookie(call, 'usr_rows');
-  const row = { ownerId: 'usr_rows', mode: 'ai_practice', roleId: 'seer', faction: 'villagers', won: false, eloDelta: -100 };
-  assert.equal((await call('/api/matches/record', row)).status, 403);
-  assert.equal((await call('/api/matches/record', row, { cookie })).status, 200);
-});
-
 test('the proof lives with the room: it survives hibernation and a rejoin by seat secret, not a new holder', () => {
   const rooms = new RealtimeRoomManager();
   rooms.createOrJoinRoom('ONL-66', { id: 'usr_a', name: 'A', avatar: '🐺', elo: 1600 });

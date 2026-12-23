@@ -7,7 +7,7 @@ import type {
   RealtimeRoomState,
   RealtimeTimerConfig,
 } from '../server/realtimeRooms';
-import { keepsGuestCookie } from './guestIdentity';
+import { keepsGuestCookie, tabGuestId } from './guestIdentity';
 import type { PresenceRecord } from '../server/socialStore';
 import type { GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import type {
@@ -1895,13 +1895,16 @@ class WerewolfRealtimeClient {
   createOrJoinRoom(params: RoomJoinParams) {
     const held = this.activeRoomJoin;
     const code = normalizeClientCode(params.code);
-    if (!held || normalizeClientCode(held.code) !== code) {
+    const sameRoom = !!held && normalizeClientCode(held.code) === code;
+    if (!sameRoom) {
       if (held && this.seatedCode === normalizeClientCode(held.code)) this.previousSeat = held;
       this.seatedCode = null;
-    } else if (held.user.id.startsWith('usr_') && params.user.id.startsWith('acc_')) {
-      // Signed in while holding a guest seat in this room: ask for that seat instead of a second one.
-      const guestSeatSecret = this.getPlayerSecret(held.code, held.user.id);
-      if (guestSeatSecret) params = { ...params, guestSeatId: held.user.id, guestSeatSecret };
+    }
+    if (params.user.id.startsWith('acc_')) {
+      // Signed in while holding a guest seat here, in this page or before a reload: ask for that seat, not a second one.
+      const guestSeatId = sameRoom && held.user.id.startsWith('usr_') ? held.user.id : tabGuestId();
+      const guestSeatSecret = guestSeatId && this.getPlayerSecret(code, guestSeatId);
+      if (guestSeatId && guestSeatSecret) params = { ...params, guestSeatId, guestSeatSecret };
     }
     this.activeRoomJoin = params;
     this.httpRoomDown = false;

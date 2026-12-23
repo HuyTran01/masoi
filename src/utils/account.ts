@@ -10,6 +10,8 @@ export const authHeaders = (): Record<string, string> => {
   }
 };
 
+export const UNAUTHORIZED_EVENT = 'masoi:unauthorized';
+
 /** GET with loading / failed / retry, so a screen never passes off "no answer" as "nothing there". */
 export function useApi<T extends { ok?: boolean }>(url: string) {
   const [state, setState] = useState<{ url: string; data: T | null; failed: boolean }>({ url, data: null, failed: false });
@@ -17,8 +19,12 @@ export function useApi<T extends { ok?: boolean }>(url: string) {
   useEffect(() => {
     let live = true;
     setState({ url, data: null, failed: false });
-    fetch(url, { headers: authHeaders() })
+    const headers = authHeaders();
+    fetch(url, { headers })
       .then(async (res) => {
+        if (res.status === 401 && headers.authorization) {
+          window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: headers.authorization.slice('Bearer '.length) }));
+        }
         const data = (await res.json()) as T;
         if (!res.ok || !data?.ok) throw new Error('request failed');
         if (live) setState({ url, data, failed: false });

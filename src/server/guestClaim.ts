@@ -9,7 +9,13 @@ import {
   type EloAccountUpdateEntry,
 } from './auth.ts';
 import { holdsGuestKey } from './guestKey.ts';
-import { reassignUserSocialData, recordMatchHistory, type MatchHistoryRecord } from './socialStore.ts';
+import {
+  hasFriends,
+  listMatchHistoryForUser,
+  reassignUserSocialData,
+  recordMatchHistory,
+  type MatchHistoryRecord,
+} from './socialStore.ts';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
 
 const claimKey = (guestId: string) => `meta/guest-claims/${createHash('sha256').update(guestId).digest('hex')}`;
@@ -57,6 +63,31 @@ export async function claimGuestData(
       : account;
     return { account: updated ?? account, otherIds };
   });
+}
+
+/**
+ * A second tab is a brand new guest. If it has nothing of its own yet (no rated match, no friend), the guest this
+ * browser remembers comes along too. Both still need their own cookie.
+ */
+export async function claimBrowserGuests(
+  store: StateStore,
+  tabGuestId: string,
+  lastGuestId: string,
+  account: DatabaseAccountRecord,
+  cookieHeader: string | undefined,
+  now = Date.now()
+): Promise<{ account: DatabaseAccountRecord; otherIds: string[]; claimedLast: boolean } | null> {
+  const useLast = lastGuestId !== tabGuestId && !(await guestHasSomething(store, tabGuestId));
+  const last = useLast ? await claimGuestData(store, lastGuestId, account, cookieHeader, now) : null;
+  const own = await claimGuestData(store, tabGuestId, last?.account ?? account, cookieHeader, now);
+  const moved = own ?? last;
+  return moved && { account: moved.account, otherIds: [...(last?.otherIds ?? []), ...(own?.otherIds ?? [])], claimedLast: Boolean(last) };
+}
+
+async function guestHasSomething(store: StateStore, guestId: string): Promise<boolean> {
+  if (!isGuestId(guestId)) return false;
+  const { records } = await listMatchHistoryForUser(store, guestId, 50);
+  return records.some((r) => r.mode === 'online') || (await hasFriends(store, guestId));
 }
 
 /** A seat taken as a guest keeps its guest id until the match ends: send its result to the account that claimed it. */

@@ -9,7 +9,7 @@ import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
-import { forgetGuestIdentity } from '../utils/guestIdentity';
+import { forgetGuestIdentity, rememberedGuestId } from '../utils/guestIdentity';
 
 interface GoogleIdApi {
   accounts: {
@@ -300,7 +300,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       const res = await fetch('/api/accounts/google', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential, guestId: currentUser.id }),
+        body: JSON.stringify({ credential, guestId: currentUser.id, lastGuestId: rememberedGuestId() }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
@@ -308,7 +308,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
-      if (data.claimedGuest) forgetGuestIdentity();
+      if (data.claimedGuest) forgetGuestIdentity(data.claimedLastGuest);
       const acc: PublicDatabaseAccount = data.account;
       sound.playCardFlip();
       onSaveProfile(
@@ -411,6 +411,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           avatarConfig: loadAgrouAvatarConfig(),
           // The server moves this guest's friends and Online results over if the browser holds its cookie.
           guestId: currentUser.id,
+          lastGuestId: rememberedGuestId(),
         }),
       });
       const data = await res.json();
@@ -419,7 +420,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
-      if (data.claimedGuest) forgetGuestIdentity();
+      if (data.claimedGuest) forgetGuestIdentity(data.claimedLastGuest);
 
       const acc: PublicDatabaseAccount = data.account;
       sound.playCardFlip();

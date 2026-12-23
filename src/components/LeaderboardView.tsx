@@ -13,6 +13,9 @@ interface Row {
   me: boolean;
 }
 
+// The sheet body pads 0.5rem above and 0.75rem (or the safe area) below: pin past that, or other rows peek through.
+const PINNED = 'sticky -top-2 bottom-[calc(-1*max(0.75rem,env(safe-area-inset-bottom)))] z-10 bg-surface-2 rounded-cut';
+
 export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfileData }> = ({ lang, currentUser }) => {
   const tx = MENU_TEXT[lang];
   const isAccount = currentUser.id.startsWith('acc_');
@@ -54,15 +57,15 @@ export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfil
           <li
             key={idx}
             data-testid={user.me ? 'leaderboard-own-row' : 'leaderboard-row'}
-            className={`flex items-center gap-3 min-h-[56px] py-1.5 ${user.me ? 'sticky top-0 bottom-0 z-10 bg-surface-2 rounded-cut' : ''}`}
+            className={`flex items-center gap-3 min-h-[56px] py-1.5 ${user.me ? PINNED : ''}`}
           >
             <span className={`w-8 shrink-0 text-center font-title text-name ${user.rank && user.rank <= 3 ? 'text-accent' : 'text-fg-muted'}`}>
               {user.rank ?? <span aria-label={tx.unranked}>–</span>}
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-body font-bold break-words">
-                {user.displayName}
-                {user.me && <span className="ml-2 text-caption font-normal text-accent">{tx.you}</span>}
+              <span className="flex items-baseline gap-2 text-body font-bold">
+                <span className="truncate" title={user.displayName}>{user.displayName}</span>
+                {user.me && <span className="shrink-0 text-caption font-normal text-accent">{tx.you}</span>}
               </span>
               <span className="block text-caption text-fg-muted">{tx.record(user.wins, user.matchesPlayed)}</span>
             </span>

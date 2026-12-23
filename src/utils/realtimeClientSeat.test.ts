@@ -198,3 +198,22 @@ test('over the HTTP fallback, a given-up join is not sent again when the network
   await settle();
   assert.deepEqual(httpCalls.filter((c) => c.includes('/HTTP1/join')), []);
 });
+
+// Registered in another tab, then this tab reloaded: the page no longer knows it was a guest, the tab storage does.
+test('a signed-in join after a reload asks for this tab\'s guest seat instead of a second one', async () => {
+  const host = peer('10.0.0.9');
+  await host.send({ type: 'room:join', code: 'RELOAD', user: user('usr_lobbytab') });
+  mem.set('werewolf_client_uid', 'usr_lobbytab');
+  mem.set('werewolf_room_secret:RELOAD:usr_lobbytab', core.roomManager.getOrIssuePlayerSecret('RELOAD', 'usr_lobbytab'));
+  host.close();
+  const reg = await core.apiRouter.handleRequest(new Request('http://x/api/accounts/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'reloader', password: 'secret-pw-123', displayName: 'Reloader' }),
+  }));
+  const { account, token } = (await reg.json()) as { account: { id: string }; token: string };
+  realtimeClient.createOrJoinRoom({ code: 'RELOAD', user: user(account.id), createIfMissing: false, isReconnect: true, authToken: token });
+  await runTimers();
+  assert.deepEqual(everyone('RELOAD'), [account.id]);
+  assert.equal(core.roomManager.getRoom('RELOAD')!.hostId, account.id);
+  realtimeClient.leaveRoom('RELOAD', account.id);
+  await runTimers();
+});
