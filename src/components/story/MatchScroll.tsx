@@ -144,7 +144,7 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
               {scroll.pages.map((page) => (
                 <li key={page.key} className="story-panel" data-testid="story-panel" data-tall={page.extras ? '' : undefined}>
                   <div className="story-art">
-                    <StoryArt art={page.art} extras={page.extras} seats={page.seats} people={people} title={page.title} label={`${page.title}. ${page.alt ?? page.lines.join(' ')}`} />
+                    <StoryArt art={page.art} extras={page.extras} seats={page.seats} people={people} lang={lang} title={page.title} label={`${page.title}. ${page.alt ?? page.lines.join(' ')}`} />
                   </div>
                   <div className="story-caption pt-2 space-y-1">
                     {page.lines.map((line, i) => (

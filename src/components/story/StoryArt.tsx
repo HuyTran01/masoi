@@ -5,6 +5,7 @@ import React from 'react';
 import { emblemMarkup } from '../art/emblems.ts';
 import { band, circle, fill, HOE, INK, IVORY, lens, line, OUT, part, rays, shape, SKIN, SON, type Pt } from '../art/kit.ts';
 import type { StoryScene } from '../../game/matchStory';
+import type { Language } from '../../types/game';
 import { A, ART_H, ART_W, BODY_FONT, Bust, CLAWS, FINISH, FUR, Figure, LEAF, MIASMA, NameTag, Raw, TITLE_FONT, WOLF_SHADOW, WOOD, Wolf, at, backdrop, bamboo, banyan, burst, drum, gourdArt, handAt, heart, isBeast, lotus, moonDisc, robeColor, roof, shieldArt, skull, smoke, spotTilt, stele, thread, well, type FigureProps, type StoryPerson } from './puppet';
 import { TannerWins, Winners } from './endings';
 import { Hanging } from './lynch';
@@ -19,7 +20,7 @@ const SLEEPERS = [[66, 0.8], [96, 1], [160, 0.9], [188, 0.72]]
 
 // ---------------------------------------------------------------- compositions
 
-function Composition({ art, people, seats }: { art: StoryScene; people: StoryPerson[]; seats?: number[] }) {
+function Composition({ art, people, seats, lang }: { art: StoryScene; people: StoryPerson[]; seats?: number[]; lang: Language }) {
   const { scene, to, by, roles } = art;
   const F = ({ seat, ...rest }: Omit<FigureProps, 'p' | 'seat' | 'role'> & { seat?: number }) =>
     seat === undefined || seat < 0 || !people[seat] ? null : <Figure p={people[seat]} seat={seat} role={roles[seat]} {...rest} />;
@@ -349,7 +350,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
     }
     case 'end_villagers':
     case 'end_werewolves':
-      return <Winners art={art} seats={seats ?? []} people={people} />;
+      return <Winners art={art} seats={seats ?? []} people={people} lang={lang} />;
     case 'end_lovers': {
       const [a, b] = seats ?? [];
       return (
@@ -390,25 +391,29 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
   }
 }
 
-export function StoryArt({ art, extras, seats, people, title, label }: { art: StoryScene; extras?: StoryScene[]; seats?: number[]; people: StoryPerson[]; title: string; label: string }) {
+export function StoryArt({ art, extras, seats, people, title, label, lang = 'vi' }: { art: StoryScene; extras?: StoryScene[]; seats?: number[]; people: StoryPerson[]; title: string; label: string; lang?: Language }) {
   const verdict = art.scene.startsWith('end_');
   // The wolves' banner stands in the corner: the howling head needs the top of the print.
   const corner = art.scene === 'end_werewolves';
-  const size = verdict ? 32 : 19;
+  // At size 30 an "Ắ" stands 32 units above the baseline and an "Ặ" hangs 5 below: the trim leaves 40 in between.
+  // Titles without marks sit a little higher, so they stay optically centred.
+  const size = verdict ? 30 : 19;
   const max = corner ? 212 : verdict ? 360 : 230;
   const natural = [...title].length * size * 0.56 + (verdict ? 36 : 24);
   const w = Math.min(max, natural);
-  const h = verdict ? 46 : 32;
+  const h = verdict ? 50 : 32;
+  const top = verdict ? 12 : 14;
+  const baseline = !verdict ? 37 : /[^\x00-\x7F]/.test(title) ? 50.5 : 48;
   const x = verdict && !corner ? 200 - w / 2 : 15;
   return (
     <svg viewBox={`0 0 ${ART_W} ${ART_H + (extras?.length ? STRIP_H : 0)}`} data-story-art={art.scene} role="img" aria-label={label} className="block w-full h-auto">
       <g stroke={INK} strokeWidth={0} strokeLinecap="round" strokeLinejoin="round">
-        <Composition art={art} people={people} seats={seats} />
+        <Composition art={art} people={people} seats={seats} lang={lang} />
         <Raw m={FINISH} />
         {extras?.length ? <Strip extras={extras} people={people} /> : null}
-        <rect x={x} y={14} width={w} height={h} fill={SON} stroke={INK} strokeWidth={3} />
-        <rect x={x + 4} y={18} width={w - 8} height={h - 8} fill="none" stroke={verdict ? HOE : IVORY} strokeWidth={verdict ? 2 : 1.2} />
-        <text x={x + w / 2} y={verdict ? 50 : 37} textAnchor="middle" fontFamily={TITLE_FONT} fontSize={size} fill={IVORY} stroke="none" textLength={natural > max ? w - 24 : undefined} lengthAdjust="spacingAndGlyphs">
+        <rect data-banner="" x={x} y={top} width={w} height={h} fill={SON} stroke={INK} strokeWidth={3} />
+        <rect x={x + 4} y={top + 4} width={w - 8} height={h - 8} fill="none" stroke={verdict ? HOE : IVORY} strokeWidth={verdict ? 2 : 1.2} />
+        <text x={x + w / 2} y={baseline} textAnchor="middle" fontFamily={TITLE_FONT} fontSize={size} fill={IVORY} stroke="none" textLength={natural > max ? w - 24 : undefined} lengthAdjust="spacingAndGlyphs">
           {title}
         </text>
       </g>
