@@ -327,3 +327,24 @@ for (const dropped of [true, false]) {
     }
   });
 }
+
+test('An expired sign-in says so, starts a clean guest and offers to sign in again', async ({ browser }) => {
+  const page = await open(browser, {
+    token: 'expired-token',
+    user: { id: 'acc_old', name: 'Chị Hết Hạn', avatar: '🦊', elo: 1777, provider: 'account', handle: 'het_han', matchesPlayed: 9, wins: 5 },
+  });
+  try {
+    const notice = page.getByTestId('room-status-notice');
+    await expect(notice).toContainText('Phiên đăng nhập của Chị Hết Hạn đã hết hạn');
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('werewolf_user') || '{}'));
+    expect([saved.provider, saved.id.startsWith('usr_'), saved.avatar, saved.elo, saved.matchesPlayed, saved.wins]).toEqual(['guest', true, '🐺', 1620, 0, 0]);
+    await page.waitForTimeout(7000); // other notices leave by themselves after 6.5 s
+    await page.screenshot({ path: 'test-results/session-expired.png' });
+    await notice.getByTestId('room-status-action').click();
+    await expect(page.getByTestId('account-auth-modal')).toBeVisible();
+    await expect(page.getByTestId('login-username-input')).toBeVisible();
+    await expect(notice).toBeHidden();
+  } finally {
+    await page.context().close();
+  }
+});

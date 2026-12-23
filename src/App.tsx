@@ -918,6 +918,8 @@ export default function App() {
   const [roomStatusNotice, setRoomStatusNotice] = useState<{
     tone: 'host' | 'closed';
     text: string;
+    /** A notice that asks for something: it has a button and stays until answered or closed. */
+    action?: { label: string; run: () => void };
   } | null>(null);
 
   const t = UI_TEXT[lang];
@@ -1328,25 +1330,7 @@ export default function App() {
         // Signed out (or switched account) while this was in flight: the answer is about an old session.
         if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
         if (res.status === 401 || res.status === 404) {
-          setAuthToken(null);
-          try {
-            localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-          } catch {
-            // ignore
-          }
-          // Without a token the server rejects the account id, so fall back to this tab's guest identity.
-          const guest = getOrCreateTabGuestIdentity();
-          setCurrentUser((prev) => {
-            if (prev.provider === 'guest' || !prev.provider) return prev;
-            const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
-            try {
-              localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
-            } catch {
-              // ignore
-            }
-            setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
-            return nextUser;
-          });
+          expireSessionRef.current(token);
           return;
         }
         if (!res.ok) return;
@@ -2086,6 +2070,7 @@ export default function App() {
         `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}${keepsGuestCookie(currentUser.id) ? '&keep=1' : ''}`,
         { headers }
       );
+      if (res.status === 401 && authToken) expireSessionRef.current(authToken);
       const data = await res.json();
       if (data?.ok) {
         setFriendsOverview({
@@ -2117,6 +2102,44 @@ export default function App() {
     storedLobbyCodeRef.current = Boolean(code);
   }, [lobbyModalState.isOpen, lobbyModalState.mode, lobbyRoomCode]);
 
+  /** The 7-day sign-in ran out (or the account is gone): say so, and carry on as this tab's guest, from zero. */
+  const expireSessionRef = useRef((_token: string) => {});
+  expireSessionRef.current = (token: string) => {
+    try {
+      if (localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return; // already dealt with, or signed in again
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    giveUpLobbySeat();
+    setAuthToken(null);
+    // Without a token the server rejects the account id, so fall back to this tab's guest identity.
+    const guest = getOrCreateTabGuestIdentity();
+    setCurrentUser((prev) => {
+      if (prev.provider === 'guest' || !prev.provider) return prev;
+      const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
+      try {
+        localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+      } catch {
+        // ignore
+      }
+      setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
+      setRoomStatusNotice({
+        tone: 'closed',
+        text: lang === 'vi' ? `Phiên đăng nhập của ${prev.name} đã hết hạn.` : `${prev.name}'s sign-in has expired.`,
+        action: {
+          label: lang === 'vi' ? 'Đăng nhập' : 'Sign in',
+          run: () => {
+            setRoomStatusNotice(null);
+            setInitialAccountTab('login');
+            setShowProfileModal(true);
+          },
+        },
+      });
+      return nextUser;
+    });
+  };
+
   /** Playing anything else gives the waiting-room chair back first, or its host could deal us into a match. */
   const giveUpLobbySeat = () => {
     if (!lobbyRoomCode) return;
@@ -2128,7 +2151,7 @@ export default function App() {
 
   // Auto-dismiss room lifecycle notices (Host Migration / Room Cancelled)
   useEffect(() => {
-    if (!roomStatusNotice) return;
+    if (!roomStatusNotice || roomStatusNotice.action) return;
     const tid = window.setTimeout(() => setRoomStatusNotice(null), 6500);
     return () => window.clearTimeout(tid);
   }, [roomStatusNotice]);
