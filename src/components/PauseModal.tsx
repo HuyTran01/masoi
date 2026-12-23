@@ -119,7 +119,7 @@ export function PauseModal({
 
   return (
     <Sheet
-      title={t.pauseTitle}
+      title={gameMode === 'online' ? t.settings : t.pauseTitle}
       closeLabel={m.close}
       onClose={resume}
       data-testid="pause-modal"

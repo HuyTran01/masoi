@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { IdCard, Pause, Users, WifiOff } from 'lucide-react';
+import { IdCard, Menu, Users, WifiOff } from 'lucide-react';
 import { MoonDial } from './ui/MoonDial';
 import { IconButton } from './ui/Button';
 import type { Countdown } from './ui/countdown';
@@ -15,6 +15,8 @@ interface GameTopHudProps {
   round: number;
   countdown: Countdown;
   paused: boolean;
+  /** Online: the match runs on under the menu. */
+  live?: boolean;
   aliveTotal: number;
   totalPlayers: number;
   /** Elder only: lives left. Never drawn on screen, only read out on the "my role" button. */
@@ -28,6 +30,7 @@ interface GameTopHudProps {
   /** Distinct roles in this match (0 = unknown, hides the button). */
   roleKindCount?: number;
   onOpenRoleList?: () => void;
+  onOpenNotebook?: () => void;
   onOpenRoleCard: () => void;
   onPause: () => void;
 }
@@ -39,6 +42,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   round,
   countdown,
   paused,
+  live,
   aliveTotal,
   totalPlayers,
   myElderLives = null,
@@ -47,6 +51,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   only = null,
   drawer = null,
   onOpenRoleList,
+  onOpenNotebook,
   onOpenRoleCard,
   onPause,
 }) => {
@@ -84,15 +89,12 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
         {wide && <span aria-hidden>{h.myCard}</span>}
       </IconButton>
       {!(onOpenRoleList && roleKindCount > 0) ? (
-        // No role list to open (deck unknown): the alive count must still show.
-        <span
-          role="img"
-          aria-label={h.aliveOf(aliveTotal, totalPlayers)}
-          data-testid="hud-survivor-counter"
-          className={`ui-panel grid place-items-center tabular-nums font-bold ${wide ? 'h-12 px-3 text-body' : 'w-11 h-11 text-[12px]'}`}
-        >
-          {aliveTotal}/{totalPlayers}
-        </span>
+        // No role list to open (deck unknown): the alive count still shows, and opens the notebook.
+        <IconButton label={h.aliveOf(aliveTotal, totalPlayers)} data-testid="hud-notebook-btn" onClick={onOpenNotebook} className={wide ? '!h-12 !px-3 !text-body' : square}>
+          <span data-testid="hud-survivor-counter" className={`tabular-nums font-bold ${wide ? '' : 'text-[12px]'}`} aria-hidden>
+            {aliveTotal}/{totalPlayers}
+          </span>
+        </IconButton>
       ) : (
         <IconButton
           label={`${t.rolesInPlay} · ${h.aliveOf(aliveTotal, totalPlayers)}`}
@@ -115,8 +117,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   );
 
   const pause = (
-    <IconButton label={t.pauseGame} data-testid="hud-pause-btn" onClick={onPause} className={wide ? '!w-12 !h-12 !p-0' : square}>
-      <Pause className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+    <IconButton label={live ? t.settings : t.pauseGame} data-testid="hud-pause-btn" onClick={onPause} className={wide ? '!w-12 !h-12 !p-0' : square}>
+      <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
     </IconButton>
   );
 

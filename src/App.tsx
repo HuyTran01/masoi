@@ -7164,17 +7164,7 @@ export default function App() {
         isDirectLookCam &&
         !isNightBlindfolded &&
         !hudHidden && (
-          <FpvCrosshair
-            fpvPrompt={fpvPrompt}
-            aimedOwnSeat={aimedOwnSeat}
-            isUserRoaming={isUserRoaming}
-            handleReturnToSeat={handleReturnToSeat}
-            aimedPlayer={aimedPlayer}
-            handleSelect3DPlayer={handleSelect3DPlayer}
-            aimedCampfire={aimedCampfire}
-            phase={phase}
-            handleVoteCampfireAbstain={handleVoteCampfireAbstain}
-          />
+          <FpvCrosshair can={Boolean(fpvPrompt?.canInteract)} />
         )}
 
       {/* ANTI-CHEAT NIGHT BLINDFOLD OVERLAY — PITCH DARK EXCEPT THE GLOWING CAMPFIRE IN THE CENTER */}
@@ -7340,12 +7330,14 @@ export default function App() {
           offline={netDown}
           drawer={openDrawer}
           only={!hudHidden ? null : gameMode === 'online' && !nightDeathCinematic && shellState === 'playing' ? 'clock' : 'none'}
-          paused={shellState === 'paused'}
+          paused={shellState === 'paused' && gameMode !== 'online'}
+          live={gameMode === 'online'}
           aliveTotal={players.filter((p) => p.isAlive).length}
           totalPlayers={players.length}
           myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           roleKindCount={new Set(matchRoleDeck).size}
           onOpenRoleList={() => setShowRoleList(true)}
+          onOpenNotebook={toggleNotebookPanel}
           onOpenRoleCard={openRoleCardModal}
           onPause={openPauseModal}
         />

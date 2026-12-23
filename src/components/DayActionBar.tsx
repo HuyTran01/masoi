@@ -76,14 +76,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   const h = HUD[lang];
   const { kind } = useHud();
   const phaseName = dialLabel(phase, round, lang);
-  // The board says one thing at a time: last night's news for 4 s, then what to do now.
-  const [newsTold, setNewsTold] = React.useState(false);
-  React.useEffect(() => {
-    setNewsTold(false);
-    if (phase !== 'day_discussion') return;
-    const id = window.setTimeout(() => setNewsTold(true), 4000);
-    return () => window.clearTimeout(id);
-  }, [phase, round]);
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
   const note = 'ui-panel !bg-none grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';
@@ -98,26 +90,11 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.hunterWait}</HudBoard>;
 
   if (phase === 'day_discussion') {
-    // One thing, one place: the dawn board has told last night's news, the button says what comes next and how many
-    // are ready, a ghost has its chat button. On a phone the board only speaks for what nothing else says.
-    const boardSpeaks = offline || Boolean(propName) || (kind === 'L' && me.isAlive);
-    const summary = (
-      morningSummary || (eventBanner.includes(':') ? eventBanner.slice(eventBanner.indexOf(':') + 1).trim() : eventBanner)
-    )
-      .replace('💀', '')
-      .trim();
+    // No line about who died: the dawn board told it, the tombstones and the notebook keep it.
     return (
       <>
-        {boardSpeaks && (
-          <HudBoard phaseName={phaseName} {...reopen}>
-            {offline ? (
-              h.offlineBoard
-            ) : propName ? (
-              h.throwAt(propName)
-            ) : (
-              <span data-testid="day-morning-summary-text">{!summary ? t.dayDiscussHint : newsTold ? h.talk : keepNames(summary, players.map((p) => p.name))}</span>
-            )}
-          </HudBoard>
+        {(offline || propName) && (
+          <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.throwAt(propName!)}</HudBoard>
         )}
         {tip(me.isAlive ? 'day' : 'ghost')}
         <div data-testid="day-discussion-console" className={actionArea}>

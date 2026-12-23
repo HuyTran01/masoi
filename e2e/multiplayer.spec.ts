@@ -423,6 +423,7 @@ for (const size of [6, 8, 16, 20]) {
       }
       // Still seated: no stick or jump over the village; "walk" brings them up and "back to seat" puts them away.
       await expect(host.getByTestId('dpad-jump-btn')).toHaveCount(0);
+      await host.getByTestId('toggle-props-popover-btn').click();
       await host.getByTestId('walk-toggle-btn').click();
       await expect(host.getByTestId('dpad-jump-btn')).toBeVisible();
       await host.getByTestId('dpad-return-seat-btn').click();

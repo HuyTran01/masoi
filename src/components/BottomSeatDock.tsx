@@ -12,7 +12,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
+import { Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -123,7 +123,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const showMic = !micLocked && !tightVote;
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
-  const toolCount = 2 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
+  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
@@ -422,6 +422,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             onTriggerEmote={(emote) => handleTriggerEmote(emote, me.id)}
             onSelectPropTool={setActivePropTool}
             onClose={() => setActiveToolPopover('none')}
+            onWalk={walking ? undefined : onToggleWalk}
           />
         </div>
       )}
@@ -507,18 +508,6 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             </span>
           )}
         </IconButton>
-        <IconButton
-          label={t.notebookBtn}
-          data-testid="toggle-notebook-btn"
-          aria-pressed={isNotebookOpen}
-          onClick={() => {
-            sound.playCardFlip();
-            toggleNotebookPanel();
-          }}
-          className={tool}
-        >
-          <BookMarked className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-        </IconButton>
         {showEmotes && (
           <IconButton
             label={t.emotesAndProps}
@@ -531,9 +520,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             <SmilePlus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         )}
-        {onToggleWalk && (
+        {onToggleWalk && !me.isAlive && (
           <IconButton
-            label={me.isAlive ? (lang === 'vi' ? 'Đi lại' : 'Walk') : lang === 'vi' ? 'Bay quanh' : 'Fly around'}
+            label={lang === 'vi' ? 'Bay quanh' : 'Fly around'}
             data-testid="walk-toggle-btn"
             aria-pressed={walking}
             onClick={onToggleWalk}

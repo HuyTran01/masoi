@@ -48,6 +48,8 @@ export interface UITranslationSchema {
 
   // Pause & Game Over Modals
   pauseTitle: string;
+  /** The same sheet in an Online match, which does not pause. */
+  settings: string;
   resumeBtn: string;
   backToTitleBtn: string;
   finalResultBadge: string;
@@ -215,6 +217,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     chatPlaceholder: 'Nhập tin nhắn suy luận...',
     sendBtn: 'Gửi',
     pauseTitle: 'Tạm Dừng',
+    settings: 'Cài đặt',
     resumeBtn: 'Tiếp tục',
     backToTitleBtn: 'Trang chủ',
     finalResultBadge: 'KẾT QUẢ CHUNG CUỘC',
@@ -377,6 +380,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     chatPlaceholder: 'Type your deduction...',
     sendBtn: 'Send',
     pauseTitle: 'Paused',
+    settings: 'Settings',
     resumeBtn: 'Resume',
     backToTitleBtn: 'Home',
     finalResultBadge: 'FINAL OUTCOME',
