@@ -72,6 +72,8 @@ interface TitleScreenOverlayProps {
   onOpenHistory: () => void;
   /** Where the moderator's table left through Home stands, e.g. "Night 2". */
   gmHeld?: string | null;
+  /** The waiting room still held while Home is showing. */
+  roomSeat?: { code: string; seats: string } | null;
   onlineFriendCount?: number;
   pendingFriendRequestCount?: number;
   onOpenFriendsModal?: () => void;
@@ -204,6 +206,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onOpenLeaderboard,
   onOpenHistory,
   gmHeld,
+  roomSeat,
   onlineFriendCount = 0,
   pendingFriendRequestCount = 0,
   onOpenFriendsModal,
@@ -407,6 +410,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <Button
               data-cta
               data-testid="title-play-online-btn"
+              aria-label={roomSeat ? m.playFriendsSeated(roomSeat.code, roomSeat.seats) : undefined}
               onClick={() => {
                 sound.playCardFlip();
                 onOpenLobbyModal('online');
@@ -415,6 +419,12 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             >
               <Users className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
               {m.playFriends}
+              {/* Still holding a chair in a folded waiting room */}
+              {roomSeat && (
+                <span data-testid="title-room-seat" className="absolute -bottom-2 -right-1 h-5 px-1.5 rounded-full bg-calm border-2 border-ink text-ink text-xs font-bold leading-4">
+                  {roomSeat.seats}
+                </span>
+              )}
             </Button>
             <Button
               data-cta
