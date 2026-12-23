@@ -51,6 +51,7 @@ export function GmSetup(props: GmSetupProps) {
   return (
     <Stage
       testId="gm-setup-panel"
+      keepBelow
       sides={14}
       plain
       players={seats.map((s) => ({ id: s.id, name: s.name, avatar: s.avatar, roleId: 'villager' as RoleId, isAlive: true }))}

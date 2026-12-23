@@ -979,13 +979,17 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             : ut.winVillagers;
   const over = isGameStarted && Boolean(gameResult?.isOver);
   const phaseSkin = !isGameStarted ? 'night' : over ? 'gameover' : currentPhase === 'night' ? 'night' : dayStage === 'vote' ? 'voting' : dayStage === 'dawn' ? 'dawn' : 'day';
+  // The step the table is on, beside the night or day: public, the same for a live and a fake call.
+  const stepName = lynchCascadeBanner
+    ? ''
+    : currentPhase === 'night'
+      ? activeNightStep && roleName(activeNightStep.roleId, lang)
+      : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
   const title = !isGameStarted
     ? t.gmAssistant
     : over
       ? vi ? 'Hết ván' : 'Game over'
-      : currentPhase === 'night'
-        ? `${vi ? 'Đêm' : 'Night'} ${roundNumber}`
-        : `${vi ? 'Ngày' : 'Day'} ${roundNumber}`;
+      : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
   const aliveCount = players.filter((p) => p.isAlive).length;
   const subtitle = !isGameStarted
     ? vi ? `Phòng ${roomId}` : `Room ${roomId}`
@@ -1075,7 +1079,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </Button>
         )}
         <div className="min-w-0 text-center">
-          <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight text-balance">{title}</h1>
+          <h1 className="text-lead leading-tight sm:text-name sm:leading-tight [@media(max-height:500px)]:!text-lead text-balance">{title}</h1>
           <p className="text-sm font-bold text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
         </div>
         <Button

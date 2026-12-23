@@ -4,7 +4,7 @@ import type { Language, NightResult, Player } from '../../types/game';
 import type { TranslationSchema } from '../../utils/i18n';
 import { Button } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, roleName } from './shared';
-import { Stage } from './Table';
+import { Stage, useCrowded } from './Table';
 
 export type DayStage = 'dawn' | 'talk' | 'vote';
 
@@ -61,6 +61,7 @@ export function GmDay(props: GmDayProps) {
   const vi = lang === 'vi';
   const [showSecret, setShowSecret] = useState(false);
   const [started, setStarted] = useState(false);
+  const crowded = useCrowded(players.length);
   const victims = victimsInSeatOrder(result, players);
   const undo = props.undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={props.undoCount} onClick={props.onUndo} />;
   const back = (to: DayStage) => (
@@ -78,7 +79,8 @@ export function GmDay(props: GmDayProps) {
         lang={lang}
         state={(p) => (victims.some((v) => v.playerId === p.id) ? { marks: ['fallen'] } : {})}
         center={
-          <p className="text-center font-title text-name text-balance">
+          // On a long table the sentence takes the middle; the skull stamps already show who.
+          !crowded && <p className="text-center font-title text-name text-balance">
             {victims.length === 0 ? (
               vi ? 'Đêm bình yên' : 'A quiet night'
             ) : (

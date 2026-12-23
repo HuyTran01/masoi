@@ -6,9 +6,10 @@ import { Seal } from '../ui/Seal';
 
 /** tall: upright phone. short: phone on its side. wide: desktop and tablet. */
 export type TableShape = 'tall' | 'short' | 'wide';
-const QUERIES = ['(max-height: 500px)', '(min-width: 1024px)', '(max-height: 700px)'];
+const QUERIES = ['(max-height: 500px)', '(min-width: 1024px)', '(max-height: 700px)', '(max-height: 760px)'];
 const shapeNow = (): TableShape => (window.matchMedia(QUERIES[0]).matches ? 'short' : window.matchMedia(QUERIES[1]).matches ? 'wide' : 'tall');
 const lowNow = () => window.matchMedia(QUERIES[2]).matches;
+const tightNow = () => window.matchMedia(QUERIES[3]).matches;
 const onShape = (cb: () => void) => {
   const lists = QUERIES.map((q) => window.matchMedia(q));
   lists.forEach((l) => l.addEventListener('change', cb));
@@ -17,6 +18,12 @@ const onShape = (cb: () => void) => {
 export const useShape = () => useSyncExternalStore(onShape, shapeNow, (): TableShape => 'tall');
 /** A small phone: seats go without faces. */
 const useLow = () => useSyncExternalStore(onShape, lowNow, () => false);
+/** A long table on an upright phone: the card gives up the middle to the sentence, so every seat fits. */
+export function useCrowded(n: number) {
+  const shape = useShape();
+  const tight = useSyncExternalStore(onShape, tightNow, () => false);
+  return shape === 'tall' && (n > 16 || (tight && n > 12));
+}
 
 /** How many seats sit along the top and bottom edges; the rest go down the two sides. */
 export const rowFor = (n: number, shape: TableShape) =>
@@ -122,26 +129,30 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const locked = dead || s.locked;
   const note = dead ? (vi ? 'Đã chết' : 'Dead') : s.note;
   const low = useLow();
+  const crowded = useCrowded(n);
   const face = !low && (shape === 'tall' ? n <= 10 : shape === 'wide' && n <= 16);
   const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
   const votes = s.votes ?? 0;
   const marks = s.marks ?? [];
   const healed = marks.includes('heal');
+  const poisoned = marks.includes('poison');
   // A seat somebody chose fills with colour; the bite a Witch is only shown keeps its wood.
   const picked = s.chosen || healed || (marks.length > 0 && s.pressed !== false);
   const tone = marks.includes('fallen')
     ? 'border-ivory bg-son text-ivory outline outline-[3px] outline-ink'
     : healed
       ? 'border-ink bg-celadon text-ink outline outline-4 outline-ivory'
-      : picked
+      : poisoned
+        ? 'border-ink bg-mystic-400 text-ink outline outline-4 outline-ivory'
+        : picked
         ? `border-ink bg-hoe text-ink outline outline-4 ${marks.length ? 'outline-son' : 'outline-ivory'}`
         : locked || s.dim
           ? 'border-dashed border-fg-muted/60 bg-bg/80 text-fg-muted'
           : `bg-wood text-ivory outline outline-2 -outline-offset-[5px] outline-[#dba65a]/45 ${marks.length ? 'border-son outline-son !outline-4 !outline-offset-0' : 'border-ink'}`;
   // Stamps overhang the top corners, the first one towards the middle of the table. They only reach into the
   // top row (the face, or the number where there is no face), never onto the name.
-  const size = marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
+  const size = crowded ? 34 : marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
   const number = (
     <span data-num className="font-title tabular-nums">
       {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
@@ -158,7 +169,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         : {})}
       className={`relative ${big ? 'w-52' : shape === 'wide' ? 'w-40' : 'w-[6.75rem]'} max-w-full ${
         shape === 'short' ? 'min-h-12' : face ? (big ? 'min-h-[6.5rem]' : 'min-h-20') : 'min-h-14'
-      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} px-1 flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
+      } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} ${crowded ? 'px-0.5' : 'px-1'} flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
         face ? 'rounded-t-[26px] rounded-b-[6px]' : 'rounded-[10px]'
       } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone}`}
     >
@@ -171,7 +182,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
           className={`shrink-0 ${marks.length === 1 ? (inner === 'right' ? 'mr-3' : 'ml-3') : ''}`}
         />
       )}
-      {!face && <span className="text-lead leading-[1.35rem]">{number}</span>}
+      {!face && <span className={crowded ? 'text-base leading-5' : 'text-lead leading-[1.35rem]'}>{number}</span>}
       <span className={`font-bold leading-tight max-w-full break-words text-balance ${shape === 'wide' ? 'text-[1.125rem]' : 'text-sm'}`}>
         {face && <>{number} </>}
         <span data-name>{p.name}</span>
@@ -179,7 +190,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
       {note && <span className="text-caption font-bold leading-tight">{note}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
       {marks.map((m, k) => (
-        <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
+        <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: crowded ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
           <Mark kind={m} size={size} />
           <span className="sr-only">{MARKS[m][vi ? 1 : 2]}</span>
         </span>
@@ -209,6 +220,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
 export function Table({ center, below, sides, ...seats }: TableProps) {
   const shape = useShape();
   const n = seats.players.length;
+  const crowded = useCrowded(n);
   const { top, right, bottom, places } = ring(n, rowFor(n, shape));
   const rows = Math.max(right, 1);
   const wing = shape === 'tall' ? (sides ?? 17) : shape === 'short' ? 13 : n <= 16 ? 12 : 11;
@@ -248,7 +260,7 @@ export function Table({ center, below, sides, ...seats }: TableProps) {
       )}
       <ul className="contents">
         {seats.players.map((p, i) => (
-          <li key={p.id} className={`relative min-w-0 flex items-center justify-center px-1 ${n > 16 && shape === 'tall' ? 'py-0.5' : 'py-1.5'}`} style={at(places[i])}>
+          <li key={p.id} className={`relative min-w-0 flex items-center justify-center ${crowded ? 'px-0.5 py-0.5' : 'px-1 py-1.5'}`} style={at(places[i])}>
             <Seat {...seats} p={p} i={i} n={n} shape={shape} edge={places[i].edge} />
           </li>
         ))}
@@ -267,15 +279,18 @@ interface StageProps extends SeatsProps {
   footer: ReactNode;
   testId?: string;
   sides?: number;
+  /** Keep the middle as it is on a long table (the lobby's QR leaves no room). */
+  keepBelow?: boolean;
 }
 
 /** One moderator screen: the table, with the next move under the thumb. */
-export function Stage({ sky, center, read, footer, testId, ...seats }: StageProps) {
+export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }: StageProps) {
   const shape = useShape();
   const low = useLow();
-  // With a long table the sentence would fall below the fold, so it moves above the table.
   const n = seats.players.length;
-  const readFirst = shape === 'tall' && (n > 16 || (low && n > 8));
+  const long = useCrowded(n) && !keepBelow;
+  // A small phone: the sentence would fall below the fold, so it goes first.
+  const readFirst = shape === 'tall' && !long && low;
   const actions = (
     <div className="shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:px-0 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto w-full max-w-xl flex items-stretch gap-2">{footer}</div>
@@ -313,6 +328,17 @@ export function Stage({ sky, center, read, footer, testId, ...seats }: StageProp
                   <div className="w-60 shrink-0 self-stretch flex flex-col justify-center gap-2">{center}</div>
                   {read && <div className="flex-1 min-w-0 max-w-md space-y-2">{read}</div>}
                 </div>
+              }
+            />
+          ) : long ? (
+            <Table
+              {...seats}
+              sides={14}
+              center={
+                <>
+                  {center}
+                  {read}
+                </>
               }
             />
           ) : (

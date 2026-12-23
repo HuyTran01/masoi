@@ -46,20 +46,21 @@ export const GmScene = () => (
 );
 
 /** The moon walks an arc over the table, one stop per role. It knows the night's order and nothing else. */
-export function MoonTrack({ steps, index, round, lang, onStep }: { steps: { id: string; roleId: RoleId }[]; index: number; round: number; lang: Language; onStep: (i: number) => void }) {
+export function MoonTrack({ steps, index, round, lang, onStep, flat }: { steps: { id: string; roleId: RoleId }[]; index: number; round: number; lang: Language; onStep: (i: number) => void; flat?: boolean }) {
   const n = steps.length;
-  const lift = (i: number) => (n > 1 ? Math.round(14 * ((2 * i) / (n - 1) - 1) ** 2) : 0);
+  // `flat`: a long table needs the height, so the moon walks a straight line.
+  const lift = (i: number) => (!flat && n > 1 ? Math.round(14 * ((2 * i) / (n - 1) - 1) ** 2) : 0);
   const red = Math.round(moonRedness(round) * 100);
   return (
-    <nav aria-label={lang === 'vi' ? 'Các bước đêm' : 'Night steps'} className="relative shrink-0 w-full max-w-md mx-auto h-16 mt-2 [@media(max-height:700px)]:mt-0 [@media(max-height:500px)]:h-14">
-      <svg aria-hidden viewBox="0 0 100 64" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+    <nav aria-label={lang === 'vi' ? 'Các bước đêm' : 'Night steps'} className={`relative shrink-0 w-full max-w-md mx-auto [@media(max-height:500px)]:h-14 ${flat ? 'h-12' : 'h-16 mt-2 [@media(max-height:700px)]:mt-0'}`}>
+      <svg aria-hidden viewBox="0 0 100 64" preserveAspectRatio="none" className={`absolute inset-0 w-full h-full ${flat ? 'hidden' : ''}`}>
         <path d="M4 40Q50 6 96 40" fill="none" stroke="var(--fg-muted)" strokeOpacity=".5" strokeWidth="1.5" strokeDasharray="1 6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
       {/* the moon itself slides from stop to stop */}
       <svg
         aria-hidden
         viewBox="-36 -36 72 72"
-        className="absolute -top-[9px] w-[72px] h-[72px] -ml-9 transition-[left,translate] duration-500 ease-carve"
+        className={`absolute transition-[left,translate] duration-500 ease-carve ${flat ? 'top-0 w-12 h-12 -ml-6' : '-top-[9px] w-[72px] h-[72px] -ml-9'}`}
         style={{ left: `${((index + 0.5) / n) * 100}%`, translate: `0 ${lift(index)}px` }}
       >
         <circle r="34" fill="none" stroke="var(--moon)" strokeOpacity=".35" strokeWidth="2" />
@@ -75,7 +76,7 @@ export function MoonTrack({ steps, index, round, lang, onStep }: { steps: { id: 
             aria-label={`${i + 1}. ${roleName(s.roleId, lang)}`}
             aria-current={i === index ? 'step' : undefined}
             onClick={() => onStep(i)}
-            className="flex-1 min-w-0 h-14 pt-1.5 flex justify-center items-start cursor-pointer"
+            className={`flex-1 min-w-0 flex justify-center items-start cursor-pointer ${flat ? 'h-12' : 'h-14 pt-1.5'}`}
           >
             <span
               className={`relative grid place-items-center w-9 h-9 mt-0.5 rounded-full ${i === index ? '' : i < index ? 'bg-paper-2 border-2 border-ink opacity-60' : 'bg-paper-2 border-2 border-ink'}`}
