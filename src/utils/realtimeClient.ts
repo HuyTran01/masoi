@@ -284,6 +284,7 @@ class WerewolfRealtimeClient {
       const me = this.activeRoomJoin?.user.id;
       if (this.isCurrentRoom(event.room.code) && event.room.participants?.some((p) => p.id === me)) {
         this.seatedCode = normalizeClientCode(event.room.code);
+        if (this.previousSeat) this.releaseSeat(this.previousSeat);
         this.previousSeat = null;
       }
     } else if (event.type === 'error' && event.code === 'JOIN_REJECTED' && this.activeRoomJoin) {
@@ -1819,6 +1820,20 @@ class WerewolfRealtimeClient {
     this.stopRoomHttpPolling();
     this.closeRoomSocket(); // also empties the queue a not-yet-sent join sits in
     if (back) this.createOrJoinRoom({ ...back, createIfMissing: false, isReconnect: true });
+  }
+
+  /** Give back a lobby chair in a room whose socket is already closed, or its host could deal us into a match. */
+  private releaseSeat(join: RoomJoinParams) {
+    const code = normalizeClientCode(join.code);
+    const secret = this.getPlayerSecret(code, join.user.id);
+    if (!secret) return;
+    void fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-room-player-secret': secret },
+      // The server keeps the chair if a match is running there: we may not have heard it start.
+      body: JSON.stringify({ userId: join.user.id, action: 'leave', lobbyOnly: true }),
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    }).catch(() => {}); // ponytail: one try; a lost one leaves the chair to the server's disconnect pruning
   }
 
   /**

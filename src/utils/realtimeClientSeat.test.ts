@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from '../server/realtimeCore.ts';
+import { createApiRouter } from '../server/apiRouter.ts';
 import { MemoryStateStore } from '../server/stateStore.ts';
 
 // The real client against the real server core: after every "the join came to nothing" the seats must match the screen.
 let online = true;
 const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+const http = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, roomManager: core.roomManager, disableRateLimits: true });
 const httpCalls: string[] = [];
 const timers: Array<{ fn: () => void; dead?: boolean }> = [];
 const sockets: Sock[] = [];
@@ -39,7 +41,11 @@ Object.assign(globalThis, {
   window: { location: { protocol: 'http:', host: 'x' }, setTimeout: later, setInterval: () => 0, clearTimeout: clear, clearInterval() {}, addEventListener() {} },
   document: { hidden: false, addEventListener() {} },
   WebSocket: Sock, localStorage: storage, sessionStorage: storage,
-  fetch: async (url: string) => { httpCalls.push(`${online ? 'sent' : 'lost'} ${url}`); throw new Error('offline'); },
+  fetch: async (url: string, init?: RequestInit) => {
+    httpCalls.push(`${online ? 'sent' : 'lost'} ${url}`);
+    if (!online) throw new Error('offline');
+    return http.handleRequest(new Request(`http://x${url}`, { method: init?.method, headers: init?.headers, body: init?.body }));
+  },
 });
 
 const { realtimeClient } = await import('./realtimeClient.ts');
@@ -107,6 +113,37 @@ test('a refused code leaves me in the room I was hosting, connected', async () =
   assert.deepEqual(seats('MINE'), ['me']);
   assert.ok(!seats('FULL3').includes('me'));
   realtimeClient.leaveRoom('MINE', 'me');
+  await runTimers();
+});
+
+const everyone = (code: string) => core.roomManager.getRoom(code)!.participants.map((p) => p.id);
+
+test('the seat in the room I came from is given back once the next room has seated me, not before', async () => {
+  for (const code of ['LOBBYA', 'LOBBYB']) await peer('10.0.0.5').send({ type: 'room:join', code, user: user('host' + code) });
+  join('LOBBYA');
+  await settle();
+  join('LOBBYB');
+  assert.ok(everyone('LOBBYA').includes('me'), 'given back before the answer');
+  await runTimers();
+  assert.ok(everyone('LOBBYB').includes('me'));
+  assert.ok(!everyone('LOBBYA').includes('me'), 'the old room still holds a chair it can deal in');
+  realtimeClient.leaveRoom('LOBBYB', 'me');
+  await runTimers();
+});
+
+test('moving to another room keeps my seat in a match that is already running', async () => {
+  const hosts = peer('10.0.0.6');
+  await hosts.send({ type: 'room:join', code: 'RUNS', user: user('hostRUNS') });
+  join('RUNS');
+  await settle();
+  await hosts.send({ type: 'room:fill_bots', code: 'RUNS' });
+  await hosts.send({ type: 'room:start', code: 'RUNS' });
+  await settle();
+  await peer('10.0.0.6').send({ type: 'room:join', code: 'NEXT', user: user('hostNEXT') });
+  join('NEXT');
+  await runTimers();
+  assert.ok(everyone('NEXT').includes('me') && everyone('RUNS').includes('me'));
+  realtimeClient.leaveRoom('NEXT', 'me');
   await runTimers();
 });
 

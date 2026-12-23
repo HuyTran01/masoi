@@ -1771,6 +1771,11 @@ export function createApiRouter(options: ApiRouterOptions) {
         const beforeRound = beforeMatch?.round;
 
         if (action === 'leave') {
+          // Moving to another room gives back a lobby chair, never a seat in a running match.
+          const match = mgr.getMatchState(code);
+          if (body.lobbyOnly && mgr.getRoom(code)?.status === 'in_match' && match && match.phase !== 'game_over') {
+            return jsonResponse({ ok: true, left: false, serverNow: now });
+          }
           const left = mgr.leaveRoom(code, userId);
           presenceTracker.updateUserStatus(userId, { status: 'online', roomCode: null }, now);
           await saveOnlineRoomManager(mgr, code);
