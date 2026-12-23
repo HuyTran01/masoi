@@ -3176,6 +3176,9 @@ export default function App() {
         : '';
       const isNewCinematic = Boolean(cinKey && cinKey !== lastSeenCinematicKeyRef.current);
       const isNewAnnouncement = Boolean(annKey && annKey !== lastSeenAnnouncementKeyRef.current);
+      // A page that has just loaded into the night saw this verdict before the reload: no poster, falling puppet or
+      // sound over its turn, only the notebook line. By day and at the end the poster still opens.
+      const oldVerdict = prevPhase === null && view.phase === 'night' && view.announcement?.kind === 'dusk';
 
       if (view.announcement?.kind === 'dawn') {
         setLastDawnAnnouncement(view.announcement);
@@ -3206,12 +3209,14 @@ export default function App() {
         }
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
-        setGmAnnouncement(view.announcement);
         const ann = view.announcement;
-        onBeat(() =>
-          sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
-        );
-        appendAnnouncementToNotebook(view.announcement);
+        if (!oldVerdict) {
+          setGmAnnouncement(ann);
+          onBeat(() =>
+            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
+          );
+        }
+        appendAnnouncementToNotebook(ann);
       }
 
       if (
