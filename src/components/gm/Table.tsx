@@ -142,9 +142,11 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const low = useLow();
   const tight = useTight();
   const snug = useDense(n);
-  // A dense table has no height for the word: the skull and the dashed stool say it, a screen reader still hears it.
+  // A dense table has no height for the word, and a fresh stamp would cover it: the skull by the number says it,
+  // a screen reader still hears it.
   const deadWord = vi ? 'Đã chết' : 'Dead';
-  const note = dead ? (snug ? null : deadWord) : s.note;
+  const quiet = dead && (snug || Boolean(s.marks?.includes('fallen')));
+  const note = dead ? (quiet ? null : deadWord) : s.note;
   const face = shape === 'tall' ? !tight && n <= 10 : shape === 'wide' && !low && n <= 16;
   const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
@@ -210,7 +212,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         <span data-name>{p.name}</span>
       </span>
       {face && note && <span className="text-caption font-bold leading-tight">{note}</span>}
-      {dead && snug && <span className="sr-only">{deadWord}</span>}
+      {quiet && <span className="sr-only">{deadWord}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
       {marks.map((m, k) => (
         <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: snug ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
@@ -342,7 +344,7 @@ export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }
     );
   return (
     <>
-      <div data-testid={testId} className="flex-1 min-h-0 overflow-y-auto">
+      <ScrollCue data-testid={testId}>
         <div className="min-h-full flex flex-col px-2 pb-1">
           {/* Without the moon the top stamps still need room under the header. */}
           {sky ?? <div aria-hidden className="h-3 shrink-0" />}
@@ -374,7 +376,7 @@ export function Stage({ sky, center, read, footer, testId, keepBelow, ...seats }
             </>
           )}
         </div>
-      </div>
+      </ScrollCue>
       {actions}
     </>
   );

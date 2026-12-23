@@ -43,7 +43,7 @@ describe('moderator night', () => {
   });
 
   it('tells why a call is empty after the Elder was hanged, only on such calls', () => {
-    assert.match(render({ hasUsedPower: true }, true, 2, true), /phe Dân mất hết quyền năng/);
+    assert.match(render({ hasUsedPower: true }, true, 2, true), /phe Dân đã mất quyền/);
     assert.doesNotMatch(render({}, true), /gm-village-sealed/);
     assert.doesNotMatch(render({ hasUsedPower: true }, false, 2, true), /gm-village-sealed/);
   });

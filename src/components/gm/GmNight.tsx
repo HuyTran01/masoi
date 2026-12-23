@@ -64,12 +64,13 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     } as Partial<Record<RoleId, [boolean, [string, string]]>>
   )[step.roleId] ?? [true, ['', '']];
   const done = !fake && chosen;
-  const then = !next ? (vi ? 'trời sáng' : 'morning') : vi ? `gọi ${roleName(next.roleId, lang)}` : `call ${roleName(next.roleId, lang)}`;
+  // No-break spaces: "Thợ Săn" stays one word on the button.
+  const nextRole = next && roleName(next.roleId, lang).replace(/ /g, '\u00a0');
+  const then = !next ? (vi ? 'trời sáng' : 'morning') : vi ? `gọi ${nextRole}` : `call ${nextRole}`;
   const nextLabel = done ? then[0].toUpperCase() + then.slice(1) : `${skip[vi ? 0 : 1]}, ${then}`;
 
   // The one thing to do, under the sentence.
   let task = step.note;
-  let answer: string | null = null;
   let potions: React.ReactNode = null;
   const crowded = useCrowded(players.length);
   // The header already names the step: only the desktop keeps the moon walking through them.
@@ -193,10 +194,9 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       if (seen) {
         const name = calledName(lang, players, seen.id);
         const wolf = seen.roleId === 'werewolf' || seen.roleId === 'wolf_pup';
-        answer = wolf
-          ? vi ? `Chỉ ngón cái xuống: ${name} là Sói` : `Thumbs down: ${name} is a Wolf`
-          : vi ? `Giơ ngón cái lên: ${name} không phải Sói` : `Thumbs up: ${name} is not a Wolf`;
-        task = ''; // the answer below is now the thing to do
+        task = wolf
+          ? vi ? `Chỉ ngón cái xuống: ${name} là Sói.` : `Thumbs down: ${name} is a Wolf.`
+          : vi ? `Giơ ngón cái lên: ${name} không phải Sói.` : `Thumbs up: ${name} is not a Wolf.`;
       }
       seat = (p) => stamp('see', () => actions.seerTargetId === p.id, p);
       onPick = (p) => toggle('seerTargetId', p.id);
@@ -218,9 +218,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       break;
   }
 
-  if (fake) {
-    task = vi ? 'Gọi giả: đọc to, chờ 5 đến 10 giây.' : 'Fake call: read it, wait 5 to 10 seconds.';
-  }
+
 
   return (
     <Stage
@@ -241,11 +239,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             data-phase="day"
             data-testid="gm-call-card"
             aria-hidden
-            className="ui-panel !bg-none !bg-paper-2 !p-1 flex flex-col w-full max-w-44 lg:max-w-60 mx-auto grow lg:grow-0 shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
+            className="ui-panel !bg-none !bg-paper-2 !p-1 w-fit mx-auto shadow-[0_6px_0_rgb(0_0_0/.45)] [[data-phase=night]_&]:brightness-[.82]"
           >
             <div
               key={step.id}
-              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-[clamp(8rem,18dvh,14rem)] min-h-14 [@media(max-height:760px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:760px)]:min-h-14'}`}
+              className={`relative aspect-[300/380] transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'h-24 max-lg:[@media(max-height:760px)]:h-14 lg:h-[clamp(8rem,18dvh,14rem)]' : 'h-44 max-lg:[@media(max-height:760px)]:h-24 lg:h-[clamp(9rem,30dvh,17rem)]'}`}
             >
               <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
             </div>
@@ -261,13 +259,16 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             <p className={READ_TEXT}>“{step.say}”</p>
             <div className="flex flex-wrap items-center justify-center gap-x-2 border-t-2 border-dashed border-fg-muted/50 pt-1.5">
               {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
-              <p data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`flex-1 ${crowded ? 'min-w-24' : 'min-w-36'} text-base leading-snug font-bold text-accent`}>
-                {task}
-                {/* The Elder was hanged: why the Village's calls are now empty. */}
-                {fake && sealed && (
-                  <span data-testid="gm-village-sealed" className="block text-sm text-fg-muted">
-                    {vi ? 'Già Làng đã bị treo: phe Dân mất hết quyền năng.' : 'The Elder was hanged: the Village has lost every power.'}
-                  </span>
+              <p role="status" data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`flex-1 ${crowded ? 'min-w-24' : 'min-w-36'} text-base leading-snug font-bold text-accent text-balance`}>
+                {!fake ? (
+                  task
+                ) : (
+                  <>
+                    {vi ? 'Gọi giả' : 'Fake call'}
+                    {/* The Elder was hanged: why the Village's calls are now empty. */}
+                    {sealed && <span data-testid="gm-village-sealed">{vi ? ', phe Dân đã mất quyền' : ', the Village lost its powers'}</span>}
+                    {vi ? ': đọc to, chờ 5 đến 10 giây.' : ': read it, wait 5 to 10 seconds.'}
+                  </>
                 )}
               </p>
               <IconButton data-testid="gm-play-callout-btn" label={vi ? 'Phát tiếng gọi' : 'Play callout'} onClick={() => onPlayCallout(step.roleId)}>
@@ -275,11 +276,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               </IconButton>
             </div>
           </div>
-          {answer && (
-            <p role="status" className="ui-panel p-2 text-center font-title text-name text-accent">
-              {answer}
-            </p>
-          )}
         </>
       }
       footer={

@@ -16,13 +16,13 @@ interface VirtualCardPlayerViewProps {
   lang: Language;
 }
 
-const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(16rem,100dvh-9rem)]`;
+const CARD_BOX = `${CARD_FRAME} h-[clamp(18rem,100dvh-19rem,28rem)] [@media(max-height:500px)]:h-[max(13rem,100dvh-10rem)]`;
 // Short landscape: the face lies down (art left, words right). The face-down back keeps 3:5 inside a slot
 // of the same width, so the buttons beside it never move.
 // ponytail: styles RoleCardFace's children from outside; give it a `lying` prop if that markup changes.
 const CARD_SLOT = 'flex justify-center shrink-0 [@media(max-height:500px)_and_(min-width:560px)]:w-[25rem]';
 const CARD_LYING = [
-  '[@media(max-height:500px)_and_(min-width:560px)]:!aspect-auto [@media(max-height:500px)_and_(min-width:560px)]:w-full [@media(max-height:500px)_and_(min-width:560px)]:!h-[clamp(13rem,100dvh-8.5rem,20rem)]',
+  '[@media(max-height:500px)_and_(min-width:560px)]:!aspect-auto [@media(max-height:500px)_and_(min-width:560px)]:w-full [@media(max-height:500px)_and_(min-width:560px)]:!h-[clamp(12rem,100dvh-9.5rem,20rem)]',
   '[@media(max-height:500px)_and_(min-width:560px)]:[&>span]:flex-row',
   '[@media(max-height:500px)_and_(min-width:560px)]:[&>span>svg]:h-full [@media(max-height:500px)_and_(min-width:560px)]:[&>span>svg]:w-auto',
   '[@media(max-height:500px)_and_(min-width:560px)]:[&>span>span]:border-t-0 [@media(max-height:500px)_and_(min-width:560px)]:[&>span>span]:border-l-4',
@@ -622,7 +622,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           {showRoleInputUI ? (
             <div data-testid="gm-self-role-input-panel" className="space-y-3">
               <h2 className="text-name">{isVi ? 'Bạn bốc được lá nào?' : 'Which card did you draw?'}</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 [@media(max-height:500px)_and_(min-width:560px)]:grid-cols-4 gap-2">
                 {Object.values(ROLES).map((role) => (
                   <Button
                     key={role.id}
