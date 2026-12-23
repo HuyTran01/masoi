@@ -129,6 +129,85 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
 });
 
+const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __audio: { speech: unknown[] } }).__audio.speech.length);
+
+test('leaving while the vote is being locked: nothing of that match reaches the title or the next one', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  await print(page).click();
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await page.getByTestId('hud-pause-btn').click();
+  await page.getByTestId('pause-leave-btn').click();
+  await page.getByRole('alert').getByRole('button').first().click();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  const atLeave = await spoken(page);
+  await page.waitForTimeout(20_000); // the bots' last ballots and the verdict used to land here
+  expect(await spoken(page)).toBe(atLeave);
+
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  await expect.poll(async () => (await saved(page))?.phase).toBe('night');
+  await page.waitForTimeout(3000);
+  await expect(page.getByTestId('game-over-modal')).toHaveCount(0);
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toHaveCount(0);
+});
+
+test('pause while the vote is being locked holds the verdict, and P closes the menu', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  await print(page).click();
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await page.keyboard.press('KeyP');
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+  const atPause = await spoken(page);
+  await page.waitForTimeout(20_000);
+  expect(await spoken(page)).toBe(atPause);
+  await page.keyboard.press('KeyP');
+  await expect(page.getByTestId('pause-modal')).toBeHidden();
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
+});
+
+test('a night action confirmed right before pausing still moves the night on', async ({ page }) => {
+  await startSolo(page);
+  await expect(page.getByTestId('role-console-confirm-btn')).toBeVisible({ timeout: 40_000 });
+  await print(page).click();
+  await page.getByTestId('role-console-confirm-btn').click();
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(6000); // the skill scene ends under the menu
+  await page.keyboard.press('KeyP');
+  await expect(page.getByTestId('role-console-confirm-btn')).toBeHidden({ timeout: 15_000 });
+});
+
+test('leaving while the skipped night waits for the bots: the dawn never reaches the title', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true } }));
+  await page.route('**/api/ai/solo', async (r) => {
+    await new Promise((done) => setTimeout(done, 6000));
+    await r.fulfill({ json: { ok: false } }).catch(() => {});
+  });
+  await startSolo(page, 'villager');
+  await page.getByTestId('blindfold-skip-night-btn').click();
+  await page.getByTestId('hud-pause-btn').click();
+  await page.getByTestId('pause-leave-btn').click();
+  await page.getByRole('alert').getByRole('button').first().click();
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  const atLeave = await spoken(page);
+  await page.waitForTimeout(12_000);
+  expect(await spoken(page)).toBe(atLeave);
+});
+
+test('reload right after locking the vote keeps the ballots open', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  const target = await print(page).getAttribute('data-testid');
+  await page.getByTestId(target!).click();
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await resume(page);
+  await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
+});
+
 test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
   await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
   const over = async () =>

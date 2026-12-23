@@ -152,6 +152,20 @@ test('dawn with a death leaves room for the ambient bed', () => {
   });
 });
 
+// Leaving a match: a death toll booked seconds ahead must not reach the title screen.
+test('dropMatchSounds unplugs what was booked on the SFX bus and leaves a new one', () => {
+  withMockAudio(() => {
+    let unplugged = 0;
+    const old = node({ disconnect: () => unplugged++ });
+    engine.sfxBus = old;
+    engine.masterGain = node();
+    sound.dropMatchSounds();
+    engine.masterGain = null;
+    assert.equal(unplugged, 1);
+    assert.notEqual(engine.sfxBus, old);
+  });
+});
+
 // The bite film plays on the wolves' (and the victim's) screens only, with the night flag already off.
 test('closing the death film makes no sound, by itself or by a press', () => {
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');

@@ -177,6 +177,7 @@ import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCurs
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
+import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
 // Keyboard-shortcut hints ([E]/[T]) are meaningless on touch screens.
@@ -953,6 +954,17 @@ export default function App() {
     setSkillCutsceneQueue([]);
   }, []);
 
+  // Solo pause and leave. Match timers go through `pausableTimeout` and LLM answers through `askBot`, so nothing moves under
+  // the pause menu; leaving bumps the match stamp (resetMatchUiState), which every late callback already checks.
+  const isPaused = () => shellStateRef.current === 'paused';
+  const whenResumed = () => new Promise<void>((r) => pausableTimeout(r, 0, isPaused, () => {}));
+  const askBot: typeof askSoloAi = async (view) => {
+    const d = await askSoloAi(view);
+    if (isPaused()) await whenResumed();
+    return d;
+  };
+  const botLater = (fn: () => void, ms: number) => pausableTimeout(fn, ms, isPaused, (id) => botChatTimeoutsRef.current.push(id));
+
   const clearScheduledBotChats = useCallback(() => {
     for (const id of botChatTimeoutsRef.current) {
       window.clearTimeout(id);
@@ -1004,9 +1016,8 @@ export default function App() {
       for (const beat of beats) {
         // a reply to a human argument counts as "being answered" until the bot has spoken (and maybe re-thought its vote)
         if (replyTo) pendingHumanReplyRef.current++;
-        const tid = window.setTimeout(async () => {
+        botLater(async () => {
           try {
-          botChatTimeoutsRef.current = botChatTimeoutsRef.current.filter((x) => x !== tid);
           const stillValid = () =>
             matchInstanceIdRef.current === scheduledMatchId && allowedPhases.includes(phaseRef.current);
           if (!stillValid()) return;
@@ -1030,7 +1041,7 @@ export default function App() {
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
             if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speakerNow.name);
-            const d = await askSoloAi(view);
+            const d = await askBot(view);
             if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
             if (d?.kind === 'chat') {
               text = d[c.lang] ?? text;
@@ -1061,7 +1072,6 @@ export default function App() {
             if (replyTo) pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1);
           }
         }, Math.max(0, beat.delayMs));
-        botChatTimeoutsRef.current.push(tid);
       }
     },
     []
@@ -1728,7 +1738,8 @@ export default function App() {
     if (pending.length === 0) return false;
     nightAiWaitingRef.current = true;
     setEventBanner(lang === 'vi' ? '🤔 Các bot đang cân nhắc hành động đêm…' : '🤔 The bots are still deciding their night moves…');
-    void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(() => {
+    void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
+      if (isPaused()) await whenResumed();
       nightAiWaitingRef.current = false;
       nightAiWaitedRef.current = true;
       if (phaseRef.current === 'night' && matchInstanceIdRef.current === mid) resume();
@@ -2296,7 +2307,7 @@ export default function App() {
         }
         if (bot && human && seen.size < 3 && !seen.has(bot.id)) {
           seen.add(bot.id);
-          const tid = window.setTimeout(async () => {
+          botLater(async () => {
             if (matchInstanceIdRef.current !== mid || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
             const botNow = playersRef.current.find((p) => p.id === bot.id && p.isAlive);
             if (!botNow) return;
@@ -2313,7 +2324,7 @@ export default function App() {
               mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botNow.id] : undefined,
               hitBy: { from: plainName(human.name), prop: propType },
             });
-            const d = await askSoloAi(view);
+            const d = await askBot(view);
             if (matchInstanceIdRef.current !== mid || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')) return;
             if (!playersRef.current.find((p) => p.id === bot.id && p.isAlive)) return;
             const text = d?.kind === 'chat' ? d[c.lang] : undefined;
@@ -2338,7 +2349,6 @@ export default function App() {
               }
             }
           }, 700);
-          botChatTimeoutsRef.current.push(tid);
         }
       }
     },
@@ -2430,7 +2440,7 @@ export default function App() {
         mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[botId] : undefined,
         revote: { current: cur, temper: temperOf(botId), ...(lastSw ? { switched: { from: lastSw.from, to: lastSw.to, agoSec: Math.round((Date.now() - lastSw.at) / 1000) } } : {}) },
       });
-    const d2 = await askSoloAi(rview);
+    const d2 = await askBot(rview);
     if (
       d2?.kind !== 'vote' ||
       d2.target === cur ||
@@ -2468,13 +2478,13 @@ export default function App() {
     if (!lead) return;
     if (botDefendRef.current.size > 30) botDefendRef.current.clear();
     botDefendRef.current.set(dk, [...done, lead[0]]);
-    const tid = window.setTimeout(async () => {
+    botLater(async () => {
       if (phaseRef.current !== 'day_voting' || matchInstanceIdRef.current !== mid) return;
       const bot = playersRef.current.find((p) => p.id === lead[0] && p.isBot && p.isAlive);
       if (!bot) return;
       const c = aiCtxRef.current;
       const by = lead[1].filter((x) => x !== bot.id);
-      const d = await askSoloAi(
+      const d = await askBot(
         buildSoloView('chat', {
               ...factCtx(),
           lang: c.lang,
@@ -2507,14 +2517,12 @@ export default function App() {
       // Its voters hear the defence (staggered, max 3) and may switch or abstain.
       by.slice(0, 3).forEach((vid, i) => {
         pendingHumanReplyRef.current++;
-        const t2 = window.setTimeout(
+        botLater(
           () => void soloRevoteRef.current(vid, mid).finally(() => (pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1))),
           1500 + i * (1500 + Math.random() * 1000)
         );
-        botChatTimeoutsRef.current.push(t2);
       });
     }, 900);
-    botChatTimeoutsRef.current.push(tid);
   }, [votes, phase, round, players, gameMode]);
 
   const handleUpdateNotebookPlayer = useCallback(
@@ -2565,11 +2573,10 @@ export default function App() {
         const named = voters.filter((b) => mentionsName(text, b.name) || votesRef.current.some((v) => v.voterId === b.id && v.targetId === me.id));
         pickRevoters(voters, named, 3).forEach((b, i) => {
           pendingHumanReplyRef.current++;
-          const t = window.setTimeout(
+          botLater(
             () => void soloRevoteRef.current(b.id, mid).finally(() => (pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1))),
             2000 + i * (1800 + Math.random() * 1700)
           );
-          botChatTimeoutsRef.current.push(t);
         });
       }
     },
@@ -2597,11 +2604,10 @@ export default function App() {
       const c = aiCtxRef.current;
       return { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId, mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[bot.id] : undefined };
     };
-    const after = (ms: number, fn: () => void) => botChatTimeoutsRef.current.push(window.setTimeout(fn, ms));
     const run = async (tries: number) => {
       if (stale() || !soloAiOn()) return;
       if (grillBusyRef.current || Date.now() - lastHumanTalkRef.current < 8000) {
-        if (tries < 3) after(6000 + Math.random() * 3000, () => void run(tries + 1));
+        if (tries < 3) botLater(() => void run(tries + 1), 6000 + Math.random() * 3000);
         return;
       }
       const c = aiCtxRef.current;
@@ -2624,7 +2630,7 @@ export default function App() {
       log.asked.push(entry);
       grillBusyRef.current = true;
       try {
-        const q = await askSoloAi(buildSoloView('chat', { ...ctxOf(asker), grill: askedTexts.length ? { ...grill, asked: askedTexts.slice(-4) } : grill }));
+        const q = await askBot(buildSoloView('chat', { ...ctxOf(asker), grill: askedTexts.length ? { ...grill, asked: askedTexts.slice(-4) } : grill }));
         const qText = q?.kind === 'chat' ? q[c.lang] : undefined;
         if (!qText || stale()) return;
         entry.text = qText;
@@ -2635,7 +2641,7 @@ export default function App() {
         if (!tNow || stale()) return;
         const av = buildSoloView('chat', ctxOf(tNow));
         av.replyTo = { from: plainName(asker.name), text: qText.slice(0, 200), toMe: true };
-        const a = await askSoloAi(av);
+        const a = await askBot(av);
         const aText = a?.kind === 'chat' ? a[c.lang] : undefined;
         if (!aText || stale()) return;
         say(tNow, aText, a?.kind === 'chat' ? (a.act ?? null) : null, 'a');
@@ -2645,15 +2651,15 @@ export default function App() {
         if (!aNow || stale()) return;
         const rv = buildSoloView('chat', ctxOf(aNow));
         rv.replyTo = { from: plainName(tNow.name), text: aText.slice(0, 200), toMe: true, followUp: true };
-        const r = await askSoloAi(rv);
+        const r = await askBot(rv);
         const rText = r?.kind === 'chat' ? r[c.lang] : undefined;
         if (rText && !stale()) say(aNow, rText, r?.kind === 'chat' ? (r.act ?? null) : null, 'r');
       } finally {
         grillBusyRef.current = false;
       }
     };
-    after(9000 + Math.random() * 8000, () => void run(0));
-    after(28_000 + Math.random() * 8000, () => void run(0));
+    botLater(() => void run(0), 9000 + Math.random() * 8000);
+    botLater(() => void run(0), 28_000 + Math.random() * 8000);
   }, []);
 
   // Solo: a living bot wolf or two answer the human wolf inside the pack channel (night only, capped per night).
@@ -2671,7 +2677,7 @@ export default function App() {
       bots.forEach((bot, i) => {
         if (wolfChatCapRef.current.n >= WOLF_CHAT_BOT_CAP) return;
         wolfChatCapRef.current.n++;
-        const tid = window.setTimeout(async () => {
+        botLater(async () => {
           const stale = () =>
             matchInstanceIdRef.current !== mid ||
             phaseRef.current !== 'night' ||
@@ -2692,7 +2698,7 @@ export default function App() {
             });
             view.wolfChannel = true;
             view.wolfTalk = toWolfTalk(messagesRef.current);
-            const d = await askSoloAi(view);
+            const d = await askBot(view);
             if (stale()) return;
             line = d?.kind === 'chat' ? d[c.lang] : undefined;
           }
@@ -2713,7 +2719,6 @@ export default function App() {
             },
           ]);
         }, 1200 + i * 1800);
-        botChatTimeoutsRef.current.push(tid);
       });
     },
     [gameMode, me]
@@ -2734,13 +2739,13 @@ export default function App() {
       bots.forEach((bot, i) => {
         if (ghostChatCapRef.current.n >= GHOST_CHAT_BOT_CAP) return;
         ghostChatCapRef.current.n++;
-        const tid = window.setTimeout(async () => {
+        botLater(async () => {
           const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.find((p) => p.id === bot.id && canSeeGhostChat(p));
           if (stale()) return;
           const c = aiCtxRef.current;
           let line: string | undefined;
           if (soloAiOn()) {
-            const d = await askSoloAi(
+            const d = await askBot(
               buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId })
             );
             if (stale()) return;
@@ -2759,7 +2764,6 @@ export default function App() {
             },
           ]);
         }, 1500 + i * 2200 + Math.random() * 1500);
-        botChatTimeoutsRef.current.push(tid);
       });
     },
     [gameMode, me]
@@ -3339,6 +3343,12 @@ export default function App() {
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
     isResolvingVoteRef.current = false;
+    setPendingSoloFinish(null);
+    // Stamp first, then state: a callback firing before the next render must already see the old match as gone.
+    matchInstanceIdRef.current += 1;
+    setMatchInstanceId((m) => m + 1);
+    nightAiTokenRef.current = '';
+    sound.dropMatchSounds();
     clearScheduledBotChats();
     clearSkillCutscenes();
     processedOnlineCutscenesRef.current.clear();
@@ -4139,7 +4149,7 @@ export default function App() {
           return;
         }
         // Not over the bite film or the dawn poster: look again once they are gone.
-        if (coveredRef.current) {
+        if (coveredRef.current || isPaused()) {
           botPropTimeoutRef.current = window.setTimeout(tease, 900);
           return;
         }
@@ -4471,19 +4481,7 @@ export default function App() {
         }
       };
       // Pause holds the voters: only unpaused time counts, so order and spacing survive and no ballot is lost.
-      const after = (ms: number, fn: () => void) => {
-        let left = ms;
-        let last = Date.now();
-        const tick = () => {
-          const now = Date.now();
-          const paused = shellStateRef.current === 'paused';
-          if (!paused) left -= now - last;
-          last = now;
-          if (left <= 0 && !paused) return fn();
-          botVoteTimersRef.current.push(window.setTimeout(tick, paused ? 250 : Math.min(250, left)));
-        };
-        tick();
-      };
+      const after = (ms: number, fn: () => void) => pausableTimeout(fn, ms, isPaused, (id) => botVoteTimersRef.current.push(id));
       // One bot decides: LLM answer if it arrives within waitMs (the table talk as it is NOW), else the scripted pick.
       const decideAndCast = async (botId: string, waitMs: number, via: 'slot' | 'chot' = 'slot') => {
         if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
@@ -4539,12 +4537,10 @@ export default function App() {
             let left = ids.length;
             let at = 0;
             for (const id of ids) {
-              botVoteTimersRef.current.push(
-                window.setTimeout(() => void decideAndCast(id, CHOT_AI_WAIT_MS, 'chot').finally(() => --left <= 0 && resolve()), at)
-              );
+              after(at, () => void decideAndCast(id, CHOT_AI_WAIT_MS, 'chot').finally(() => --left <= 0 && resolve()));
               at += 700 + Math.random() * 900;
             }
-            window.setTimeout(resolve, CHOT_AI_WAIT_MS + at + 1500); // never hang the end of the vote
+            pausableTimeout(resolve, CHOT_AI_WAIT_MS + at + 1500, isPaused, () => {}); // never hang the end of the vote
           }),
       };
     },
@@ -4885,6 +4881,7 @@ export default function App() {
         if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
         if (live()) await new Promise((r) => window.setTimeout(r, 1200)); // let the table see the final board
       }
+      if (isPaused()) await whenResumed();
     } finally {
       voteFastForwardingRef.current = false;
     }
@@ -4914,7 +4911,7 @@ export default function App() {
 
   // Drain deferred Solo AI night step / night resolve once active skill cutscene queue empties
   useEffect(() => {
-    if (skillCutsceneQueue.length > 0) return;
+    if (skillCutsceneQueue.length > 0 || shellState === 'paused') return;
     if (pendingNightAdvanceRef.current) {
       const action = pendingNightAdvanceRef.current;
       pendingNightAdvanceRef.current = null;
@@ -6043,8 +6040,7 @@ export default function App() {
           showAvatarLocker ||
           showProfileModal ||
           lobbyModalState.isOpen ||
-          Boolean(gmAnnouncement) ||
-          Boolean(nightDeathCinematic)
+          (shellState !== 'paused' && Boolean(gmAnnouncement || nightDeathCinematic))
         ) {
           return;
         }
