@@ -1,6 +1,8 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { startMicMeter } from './useOnlineVoice.ts';
+import { fetchVoiceIceConfig, watchRoomRebind } from './ghostVoiceMesh.ts';
+import { realtimeClient, type ServerWsEvent } from './realtimeClient.ts';
 
 test('mic meter updates React at most 10 times a second, not once per animation frame', (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
@@ -18,4 +20,101 @@ test('mic meter updates React at most 10 times a second, not once per animation 
   const n = levels.length;
   t.mock.timers.tick(1000);
   assert.equal(levels.length, n);
+});
+
+/** A room socket as the voice code sees it: what was asked, and a way to deliver what the server says. */
+function fakeRoom(t: TestContext, sends: (ask: number) => boolean = () => true) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const listeners = new Set<(evt: ServerWsEvent) => void>();
+  let onDown: (down: boolean) => void = () => {};
+  const room = {
+    asks: 0,
+    say: (evt: object) => listeners.forEach((fn) => fn(evt as ServerWsEvent)),
+    answer: (mode: 'sfu' | 'mesh') => room.say({ type: 'room:voice_ice', code: 'RM01', mode, iceServers: [] }),
+    down: (down: boolean) => onDown(down),
+    /** Let `ms` pass, with the promise chain caught up. */
+    async wait(ms: number) {
+      for (let at = 0; at < ms; at += 500) {
+        t.mock.timers.tick(500);
+        await Promise.resolve();
+      }
+    },
+  };
+  t.mock.method(realtimeClient, 'getStatus', () => 'connected' as const);
+  t.mock.method(realtimeClient, 'getTransportMode', () => 'ws' as const);
+  t.mock.method(realtimeClient, 'subscribe', (fn: (evt: ServerWsEvent) => void) => {
+    listeners.add(fn);
+    return () => void listeners.delete(fn);
+  });
+  t.mock.method(realtimeClient, 'subscribeRoomDown', (fn: (down: boolean) => void) => {
+    onDown = fn;
+    fn(false);
+    return () => {};
+  });
+  t.mock.method(realtimeClient, 'requestVoiceIce', () => sends(++room.asks));
+  return room;
+}
+
+test('an answer that takes three seconds still decides the mode', async (t) => {
+  const room = fakeRoom(t);
+  const config = fetchVoiceIceConfig('RM01', Infinity);
+  await room.wait(3000);
+  room.answer('sfu');
+  assert.equal((await config)?.mode, 'sfu');
+});
+
+test('a request that could not be sent is sent again', async (t) => {
+  const room = fakeRoom(t, (ask) => ask > 1);
+  const config = fetchVoiceIceConfig('RM01', Infinity);
+  await room.wait(1000);
+  assert.equal(room.asks, 2);
+  room.answer('sfu');
+  assert.equal((await config)?.mode, 'sfu');
+});
+
+test('a server that says nothing until the socket is bound is asked again, never slower than every 5s', async (t) => {
+  const room = fakeRoom(t);
+  const config = fetchVoiceIceConfig('RM01', Infinity);
+  await room.wait(17_000); // asked at 0, 1, 3, 7, 12, 17
+  assert.equal(room.asks, 6);
+  room.answer('sfu');
+  assert.equal((await config)?.mode, 'sfu');
+  await room.wait(20_000);
+  assert.equal(room.asks, 6);
+});
+
+test('cancelling while it waits leaves no timer asking', async (t) => {
+  const room = fakeRoom(t);
+  let cancel = () => {};
+  const config = fetchVoiceIceConfig('RM01', Infinity, (c) => (cancel = c));
+  await room.wait(1000);
+  cancel();
+  assert.equal(await config, null);
+  await room.wait(30_000);
+  assert.equal(room.asks, 2);
+});
+
+test('mesh only when the server says mesh; silence is no answer', async (t) => {
+  const room = fakeRoom(t);
+  const told = fetchVoiceIceConfig('RM01', Infinity);
+  room.answer('mesh');
+  assert.equal((await told)?.mode, 'mesh');
+  const silent = fetchVoiceIceConfig('RM01'); // the ICE-servers-only callers
+  await room.wait(2000);
+  assert.equal(await silent, null);
+});
+
+test('a room socket that came back rebuilds voice once the server has seated us again', async (t) => {
+  const room = fakeRoom(t);
+  let rebuilds = 0;
+  const stop = watchRoomRebind(() => rebuilds++);
+  room.say({ type: 'room:joined', code: 'RM01' }); // a join on the same socket (wardrobe save)
+  assert.equal(rebuilds, 0);
+  room.down(true);
+  room.down(false);
+  assert.equal(rebuilds, 0, 'open is not yet seated');
+  room.say({ type: 'room:joined', code: 'RM01' });
+  room.say({ type: 'room:joined', code: 'RM01' });
+  assert.equal(rebuilds, 1);
+  stop();
 });

@@ -1,5 +1,6 @@
 import { normalizeClientCode, realtimeClient, type ServerWsEvent } from './realtimeClient';
 import {
+  DEFAULT_ICE_SERVERS,
   fetchVoiceIceConfig,
   RemoteAudioPlayback,
   type VoiceChannelKind,
@@ -241,7 +242,7 @@ export class SfuVoice {
         this.pendingWaitCleanups.add(cancel);
       });
       if (cancelIce) this.pendingWaitCleanups.delete(cancelIce);
-      iceServers = cfg.iceServers;
+      iceServers = cfg?.iceServers ?? DEFAULT_ICE_SERVERS;
     }
 
     if (this.closed || typeof RTCPeerConnection === 'undefined') return;
