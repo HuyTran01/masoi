@@ -35,7 +35,9 @@ export function projectLabels(
   camera: THREE.PerspectiveCamera,
   container: HTMLDivElement,
   labelElsRef: RefObject<(HTMLDivElement | null)[]>,
-  glancedAt: string | null = null
+  glancedAt: string | null = null,
+  /** A strip of the scene no plate may cover (the lotus string). */
+  keepClear: Rect | null = null
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
@@ -66,6 +68,7 @@ export function projectLabels(
       !id ||
       (!onTomb && !seat.group.visible && !seat.ghostGroup.visible) ||
       st.isTitleScreen ||
+      Boolean(st.farewell) || // nothing but the lanterns and their names
       (!onTomb && Boolean(st.gameWinner)) || // the result sheet names everyone
       isNightBlindfolded ||
       (activeDeathCinematic && id !== activeDeathCinematic.victimId) ||
@@ -133,7 +136,8 @@ export function projectLabels(
     }
   }
 
-  const res = layoutNameplates(items, { w: cW, h: cH }, hudRects(cW, cH, st.phase), memory, bodies, faces);
+  const blocked = keepClear ? [...hudRects(cW, cH, st.phase), keepClear] : hudRects(cW, cH, st.phase);
+  const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces);
   memory = res.memory;
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {

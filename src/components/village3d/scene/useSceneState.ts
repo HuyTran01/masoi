@@ -29,7 +29,7 @@ function initialSceneState(input: SceneInputs) {
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-    ghostVerticalRate, allowTitleOrbit, gameWinner, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+    ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   return {
@@ -65,6 +65,7 @@ function initialSceneState(input: SceneInputs) {
     ghostVerticalRate,
     allowTitleOrbit,
     gameWinner,
+    farewell,
     verdictIds,
     isUiOverlayOpen,
     remotePlayerPosesRef,
@@ -136,7 +137,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-    ghostVerticalRate, allowTitleOrbit, gameWinner, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+    ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   const stateRef = useRef<SceneState>(null as unknown as SceneState);
@@ -193,6 +194,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       ghostVerticalRate,
       allowTitleOrbit,
       gameWinner,
+      farewell,
       verdictIds,
       isUiOverlayOpen,
       remotePlayerPosesRef,
@@ -372,6 +374,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     ghostVerticalRate,
     allowTitleOrbit,
     gameWinner,
+    farewell,
     verdictIds,
     isUiOverlayOpen,
     remotePlayerPosesRef,

@@ -3517,6 +3517,13 @@ class SoundEngine {
     });
   }
 
+  /** A soft peal while the lotuses leave. */
+  public playFarewellBells() {
+    this.sfx((_ctx, now) => {
+      [392, 440, 523.25, 587.33].forEach((f, i) => this.chuong(now + i * 0.55, f, 0.06));
+    });
+  }
+
   public playVictory() {
     this.sfx((_ctx, now) => {
       [0, 0.22, 0.44].forEach((off) => this.trong(now + off, 1, 0.42));

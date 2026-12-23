@@ -11,7 +11,7 @@ export function installVillageDebugHooks(
   stateRef: RefObject<SceneState>,
   camera: THREE.PerspectiveCamera,
   seats: AgrouSeatVisual[],
-  lanterns: ReadonlyMap<string, number>
+  lotuses: ReadonlyMap<string, number>
 ) {
   if (import.meta.env.DEV) {
     (window as unknown as Record<string, unknown>).__VILLAGE_DEBUG__ = {
@@ -90,8 +90,8 @@ export function installVillageDebugHooks(
           })),
       };
     },
-    /** Wall-clock moment each lantern was lit (0: already floating on arrival). */
-    getLanterns: () => [...lanterns].map(([id, at]) => ({ id, at: Number.isFinite(at) ? Math.round(performance.timeOrigin + at) : 0 })),
+    /** Wall-clock moment each lotus opens (0: already open on arrival). */
+    getLanterns: () => [...lotuses].map(([id, at]) => ({ id, at: Number.isFinite(at) ? Math.round(performance.timeOrigin + at) : 0 })),
     setDebugScenario: (opts: {
       phase?: 'night' | 'day_discussion' | 'day_voting';
       deadIndices?: number[];

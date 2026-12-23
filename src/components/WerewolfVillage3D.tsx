@@ -14,11 +14,12 @@ import { MAX_SEATS, type Frame, type SeatRig, type WerewolfVillage3DProps } from
 import { useSceneState } from './village3d/scene/useSceneState';
 import { createSceneLights, createSceneRenderer, updateSkyAndLights } from './village3d/scene/renderer';
 import { createLightBlender, resolveLightState } from './village3d/lightState';
+import { sampleTerrainHeight } from './village3d/buildAgrouEnvironment';
 import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
 import { didPlayerWin } from '../game/rules';
-import { celebrate, freeArea, stageWinners } from './village3d/camera/victory';
+import { celebrate, stageWinners, stelePoint } from './village3d/camera/victory';
 import { createDawnGlance } from './village3d/characters/dawnGlance';
 import { isEmptySeat, takeSeat } from './village3d/characters/lobbySeat';
 import { createCoverReader, createRingFramer } from './village3d/camera/framing';
@@ -37,7 +38,7 @@ import { updateGhostSeat } from './village3d/characters/ghostSeat';
 import { createSurfaceVfx } from './village3d/effects/surfaceVfx';
 import { createDeathVfx } from './village3d/effects/deathVfx';
 import { createVerdictStrings } from './village3d/effects/verdictStrings';
-import { createLanterns } from './village3d/effects/lanterns';
+import { cordLayout, createLotusString, farewellShot, type CordLayout } from './village3d/effects/lotusString';
 import { createThrownProps } from './village3d/effects/thrownProps';
 import { updateFootsteps } from './village3d/effects/footsteps';
 import { Nameplates } from './village3d/labels/Nameplates';
@@ -77,6 +78,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   ghostVerticalRate = 0,
   allowTitleOrbit = false,
   gameWinner = null,
+  farewell = false,
   verdictIds = null,
   isUiOverlayOpen = false,
   remotePlayerPosesRef,
@@ -95,6 +97,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const canvasElemRef = useRef<HTMLCanvasElement | null>(null);
   const labelContainerRef = useRef<HTMLDivElement>(null);
+  const farewellNamesRef = useRef<HTMLDivElement>(null);
   const labelElsRef = useRef<(HTMLDivElement | null)[]>([]);
   const processedPropsRef = useRef<Set<string>>(new Set());
   const processedEmotesRef = useRef<Set<string>>(new Set());
@@ -108,7 +111,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
-      ghostVerticalRate, allowTitleOrbit, gameWinner, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
+      ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
       onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
       onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire,
     },
@@ -170,12 +173,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const surfaceVfx = createSurfaceVfx(scene);
     const deathVfx = createDeathVfx(scene);
     const verdictStrings = createVerdictStrings(scene);
-    const lanterns = createLanterns(scene, graphicsQuality !== 'low' && !isSoftwareGl);
-    /** What the result sheet leaves free, as fractions of the screen. */
-    const resultSky = () => {
-      const { innerWidth: w, innerHeight: h } = window;
-      const free = freeArea(w, h, document.querySelector('[data-testid="game-over-modal"] > .ui-panel')?.getBoundingClientRect() ?? null);
-      return { x: free.x / w, y: free.y / h, w: free.w / w, h: free.h / h };
+    const lotus = createLotusString(scene, (x, z) => sampleTerrainHeight(x, z, stateRef.current.mapBiome || 'san_dinh'), farewellNamesRef.current);
+    let cord: CordLayout = { slots: [], cords: [], bottom: 0 };
+    let cordKey = '';
+    let farewellAt: number | null = null;
+    const moonAt = new THREE.Vector3();
+    const graveOf = (i: number, out: THREE.Vector3) => {
+      const home = seats[i].homePos;
+      const p = stelePoint(home);
+      return out.set(p.x, home.y + 0.5, p.z);
     };
     const thrown = createThrownProps(scene, camera, seats, processedPropsRef);
 
@@ -188,7 +194,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const ringFramer = createRingFramer();
     const dawnGlance = createDawnGlance(scene);
     const readCover = createCoverReader();
-    installVillageDebugHooks(stateRef, camera, seats, lanterns.born);
+    installVillageDebugHooks(stateRef, camera, seats, lotus.born);
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -282,7 +288,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       }
       const light = blendLight(
         resolveLightState({
-          phase: st.phase,
+          phase: st.farewell ? 'night' : st.phase, // they leave into a night sky
           round: st.round ?? 1,
           isTitleScreen: st.isTitleScreen,
           isBlindfolded: isNightBlindfolded,
@@ -377,6 +383,27 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         st.refitCamera = false;
         st.polarAngle = framing.polar;
       }
+      // The lotus string hangs where the default ring camera sees the sky over the far seats. The vote's own framing
+      // is not used: the board hangs there, and the string waits underneath it.
+      const isVoteView = st.phase === 'day_voting' && !st.isTitleScreen;
+      const view = { w: container!.clientWidth || window.innerWidth, h: container!.clientHeight || window.innerHeight };
+      const key = `${view.w}x${view.h}|${count}|${activeBiomeKey}|${framing.fov}`;
+      if (!st.isTitleScreen && count > 0 && (cordKey !== key || (framingChanged && !isVoteView))) {
+        cordKey = key;
+        cord = cordLayout(
+          count,
+          {
+            ...view,
+            fov: framing.fov,
+            pos: new THREE.Vector3(0, Math.max(0.8, Math.sin(framing.polar) * framing.dist), Math.cos(framing.polar) * framing.dist),
+            look: new THREE.Vector3(0, framing.lookY, 0),
+          },
+          ringRadius
+        );
+      }
+      farewellAt = st.farewell ? farewellAt ?? performance.now() : null;
+      const farewell = st.farewell && cord.slots.length ? farewellShot(cord, framing.fov, view.w / view.h) : null;
+
       const isStaged = Boolean(st.verdictIds?.length); // a public death is on stage: watch it from outside
       const isFirstPerson =
         !st.isTitleScreen && !activeDeathCinematic && !isStaged && st.cameraPreset === 'first_person';
@@ -435,7 +462,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       const mySeatNow = collectObstacles(st, seats, activePlayers, count, radius, staticEnvObstacles);
 
       const frame: Frame = {
-        st, dt, simDt, elapsedTotal, shake, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded, bite,
+        st, dt, simDt, elapsedTotal, shake, activePlayers, count, me, activeDeathCinematic, isNightBlindfolded, bite, farewell,
         activeBiomeKey, isDay, isVotingPhase, latestVoteByVoter, radius, viewportAspect, framing, reducedMotion,
         isFirstPerson, isThirdPerson, isDirectLook, isUserGhost, canTitleOrbit, targetFov, canUserRoamAlive,
         staticEnvObstacles, mySeatNow, ...move,
@@ -484,11 +511,24 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       cameraRig.apply(frame, fpvHeadRoll);
       moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
 
+      // nothing left from play may sit between the camera and the lanterns as they leave
+      if (st.farewell) seats.forEach((s) => (s.ghostGroup.visible = s.haloRing.visible = s.sealMesh.visible = false));
       if (st.gameWinner) stageWinners(seats, activePlayers, st.gameWinner, camera, lights.fxLight);
-      // after the camera: at the end they fly across whatever the result sheet leaves free of this frame's view
-      lanterns.update(activePlayers, {
-        title: st.isTitleScreen, winner: st.gameWinner, here: activeBiomeKey === 'san_dinh',
-        isDay: light.isDay, now: performance.now(), dt, reduced: reducedMotion, camera, sky: resultSky,
+      const covered = readCover(isVoteView, performance.now(), view.h).top > cord.bottom;
+      const hung = lotus.update(activePlayers, {
+        inMatch: !st.isTitleScreen && st.phase !== 'lobby',
+        // a staged camera or the result shot can stand right behind the string
+        hidden: covered || Boolean(bite || activeDeathCinematic || st.verdictIds?.length || (st.gameWinner && !st.farewell)),
+        clear: !activeDeathCinematic && !isNightBlindfolded && !st.verdictIds?.length
+          && !document.querySelector('[data-testid="gm-announcement-overlay"]'),
+        now: performance.now(),
+        reduced: reducedMotion,
+        daylight: light.isDay ? 1 : light.name === 'voting' ? 0.7 : 0,
+        farewell: farewellAt === null ? null : (performance.now() - farewellAt) / 1000,
+        camera,
+        layout: cord,
+        grave: graveOf,
+        moon: moonAt.subVectors(moon.disc.position, camera.position).normalize(), // wherever this map hangs it
       });
 
       renderer.render(scene, camera);
@@ -499,7 +539,15 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       // Project 3D seat positions to 2D floating HTML nameplates at ~15Hz
       if (nowMs - lastLabelSync > 65 && labelContainerRef.current && container) {
         lastLabelSync = nowMs;
-        projectLabels(frame, rig, camera, container, labelElsRef, glancedAt);
+        // the plates stay under the lanterns: half a lantern of margin around their centres
+        const pad = 0.035 * container.clientHeight;
+        const keepClear = hung && {
+          x: hung.x * container.clientWidth - pad,
+          y: hung.y * container.clientHeight - pad * 0.6,
+          w: hung.w * container.clientWidth + pad * 2,
+          h: hung.h * container.clientHeight + pad * 1.2,
+        };
+        projectLabels(frame, rig, camera, container, labelElsRef, glancedAt, keepClear);
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -523,7 +571,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       surfaceVfx.dispose();
       deathVfx.dispose();
       verdictStrings.dispose();
-      lanterns.dispose();
+      lotus.dispose();
       lights.dirLight.shadow.map?.dispose();
       moon.dispose();
       dawnGlance.dispose();
@@ -580,6 +628,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
               : 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.28) 100%)',
         }}
       />
+
+      {/* The names under the lanterns as they leave at the end. */}
+      <div ref={farewellNamesRef} data-testid="farewell-names" aria-live="polite" className="absolute inset-0 pointer-events-none" />
 
       <Nameplates
         players={players}

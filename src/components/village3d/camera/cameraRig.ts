@@ -57,7 +57,15 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     sheet = null;
 
     verdictShift = null;
-    if (activeDeathCinematic) {
+    if (frame.farewell) {
+      // The open lotuses leave: look over the string at the moon, then (one move) down to the result.
+      fpvRigGroup.visible = false;
+      st.aimedPlayerId = null;
+      st.aimedCampfire = false;
+      st.aimedOwnSeat = false;
+      _targetCamPos.copy(frame.farewell.pos);
+      _targetLookAt.copy(frame.farewell.look);
+    } else if (activeDeathCinematic) {
       fpvRigGroup.visible = false;
       st.aimedPlayerId = null;
       st.aimedCampfire = false;
@@ -580,12 +588,15 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
   let wasTitle = false;
   let wasStaged = false;
   let wasFilm = false;
+  let wasFarewell = false;
   let flight: { start: number; ms: number; pos: THREE.Vector3; look: THREE.Vector3; arrive?: boolean } | null = null;
   const fly = (ms: number, arrive?: boolean) => {
     flight = { start: performance.now(), ms, pos: camera.position.clone(), look: _currentLookAt.clone(), arrive };
   };
 
-  const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion, activeDeathCinematic }: Frame, fpvHeadRoll: number) => {
+  const apply = ({ st, dt, shake, isDirectLook, targetFov, reducedMotion, activeDeathCinematic, farewell }: Frame, fpvHeadRoll: number) => {
+    if (Boolean(farewell) !== wasFarewell) fly(farewell ? 900 : 1100); // up to the string, back down to the winners
+    wasFarewell = Boolean(farewell);
     if (wasTitle && !st.isTitleScreen && !reducedMotion) fly(FLIGHT.ms, true);
     wasTitle = st.isTitleScreen;
     const staged = verdictShift !== null && !activeDeathCinematic;

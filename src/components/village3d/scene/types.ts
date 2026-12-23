@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import type * as React from 'react';
 import type { Language, NightDeathCinematicState, NightSkillCutsceneEvent, Phase, Player, PropType, ThrownPropEvent, VoteRecord } from '../../../types/game';
 import type { AgrouEmoteEvent, AgrouMapBiome } from '../../../game/agrouMechanics';
@@ -46,6 +47,8 @@ export interface WerewolfVillage3DProps {
   verdictIds?: readonly string[] | null;
   /** Set on the result screen only: who won, so the camera can find them. */
   gameWinner?: string | null;
+  /** The beat before the result: the open lotuses leave for the moon. */
+  farewell?: boolean;
   isUiOverlayOpen?: boolean;
   remotePlayerPosesRef?: React.MutableRefObject<Record<string, RealtimePlayerPose>>;
   onLocalPlayerPose?: (pose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'>) => void;
@@ -89,6 +92,8 @@ export interface Frame {
   isNightBlindfolded: boolean;
   /** The wolf pack's night scene, while this viewer is shown it. */
   bite: NightSkillCutsceneEvent | null;
+  /** The camera of the farewell, while it plays. */
+  farewell: { pos: THREE.Vector3; look: THREE.Vector3 } | null;
   activeBiomeKey: AgrouMapBiome;
   isDay: boolean;
   isVotingPhase: boolean;
