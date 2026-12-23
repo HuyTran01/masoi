@@ -84,9 +84,9 @@ const vi = {
   tourSkip: 'Bỏ hướng dẫn',
   tourStep: (n: number, total: number) => `Bước ${n}/${total}`,
   tour: [
-    ['Đồng hồ và Bảng gỗ', 'Đồng hồ cho biết đang là đêm hay ngày và còn bao lâu. Bảng gỗ nói bạn cần làm gì.'],
+    ['Đồng hồ và Bảng gỗ', 'Đồng hồ: đêm hay ngày, còn bao lâu; bảng gỗ: việc của bạn.'],
     ['Chạm một người', 'Chạm một người ở hàng dưới, rồi bấm nút lớn.'],
-    ['Vai của bạn và chat', 'Mở lại lá bài và danh sách vai ở góc {cards}. Chat và sổ tay ở góc {tools}.'],
+    ['Vai của bạn và chat', 'Lá bài và nhật ký ở góc {cards}, chat ở góc {tools}.'],
   ] as [string, string][],
   corner: (top: boolean, left: boolean) => `${top ? 'trên' : 'dưới'} ${left ? 'trái' : 'phải'}`,
   requests: 'Lời mời',
@@ -233,9 +233,9 @@ const en: typeof vi = {
   tourSkip: 'Skip tutorial',
   tourStep: (n, total) => `Step ${n}/${total}`,
   tour: [
-    ['Clock and wooden board', 'The clock shows night or day and the time left. The board says what you have to do.'],
+    ['Clock and wooden board', 'Clock: night or day and time left; board: what you do.'],
     ['Tap a player', 'Tap someone below, then press the big button.'],
-    ['Your role and chat', 'Reopen your card and the role list at the {cards}. Chat and notes are at the {tools}.'],
+    ['Your role and chat', 'Your card and the match log are at the {cards}, chat at the {tools}.'],
   ],
   corner: (top, left) => `${top ? 'top' : 'bottom'} ${left ? 'left' : 'right'}`,
   requests: 'Requests',
