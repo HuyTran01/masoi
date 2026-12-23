@@ -12,6 +12,7 @@ import { GMAssistantView } from '../GMAssistantView';
 import { RoleEncyclopediaView } from '../RoleEncyclopediaView';
 import type { UserProfileData } from '../SocialLoginModal';
 import { IconButton } from '../ui/Button';
+import { ScrollCue } from '../ui/ScrollCue';
 import { VirtualCardPlayerView } from '../VirtualCardPlayerView';
 
 interface GmShellProps {
@@ -133,8 +134,10 @@ export function GmShell({
             </IconButton>
             {tools}
           </header>
-          <main className="flex-1 min-h-0 overflow-y-auto px-3 py-3">
-            <VirtualCardPlayerView initialRoomId={virtualCardRoomId} currentUser={currentUser} lang={lang} />
+          <main className="flex-1 min-h-0 flex flex-col">
+            <ScrollCue className="px-3 py-3">
+              <VirtualCardPlayerView initialRoomId={virtualCardRoomId} currentUser={currentUser} lang={lang} />
+            </ScrollCue>
           </main>
         </>
       )}

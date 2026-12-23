@@ -165,7 +165,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                 // The words change instead of growing a tick: "✓ Cứu" reads as done and as to-do at once.
                 className="w-full min-h-12 lg:min-h-14 !px-2 aria-pressed:!bg-celadon aria-pressed:!text-ink aria-pressed:before:!content-none"
               >
-                <span className="min-w-0 break-words">
+                <span className="min-w-0 break-words text-balance">
                   {actions.witchHealTargetId === v.id ? (vi ? 'Đã cứu' : 'Healed') : vi ? 'Cứu' : 'Heal'} {calledName(lang, players, v.id)}
                 </span>
               </Button>

@@ -880,7 +880,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           : '',
         elderLynchedPenalty
           ? lang === 'vi'
-            ? 'Dân làng đã treo Già Làng: từ nay phe Dân mất hết quyền năng.'
+            ? 'Dân làng đã treo Già\u00a0Làng: từ nay phe Dân mất hết quyền năng.'
             : 'The village hanged the Elder: from now on the Village has no powers.'
           : '',
       ]

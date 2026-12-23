@@ -588,6 +588,19 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 {mySeat ? `#${mySeat.seatNumber} ${mySeat.name}` : playerNameInput}
               </p>
               {mySeat && !mySeat.isAlive && <p className="text-sm font-bold text-danger">{isVi ? 'Đã bị loại' : 'Eliminated'}</p>}
+            {playerView.result && (
+              <p data-testid="gm-player-result-banner" role="status" className="font-title text-name leading-tight text-accent">
+                {
+                  {
+                    villagers: isVi ? 'Dân Làng thắng' : 'Villagers win',
+                    werewolves: isVi ? 'Ma Sói thắng' : 'Werewolves win',
+                    lovers: isVi ? 'Tình Nhân thắng' : 'Lovers win',
+                    tanner: isVi ? 'Chán Đời thắng' : 'Tanner wins',
+                    draw: isVi ? 'Hòa' : 'Draw',
+                  }[playerView.result]
+                }
+              </p>
+            )}
             </div>
             {/* Seats stay locked while a match runs, so there is nothing to offer then. */}
             {!locked && (
@@ -598,19 +611,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             )}
           </div>
 
-          {playerView.result && (
-            <p data-testid="gm-player-result-banner" role="status" className="ui-panel p-3 text-center font-title text-name text-accent">
-              {
-                {
-                  villagers: isVi ? 'Dân Làng thắng' : 'Villagers win',
-                  werewolves: isVi ? 'Ma Sói thắng' : 'Werewolves win',
-                  lovers: isVi ? 'Tình Nhân thắng' : 'Lovers win',
-                  tanner: isVi ? 'Chán Đời thắng' : 'Tanner wins',
-                  draw: isVi ? 'Hòa' : 'Draw',
-                }[playerView.result]
-              }
-            </p>
-          )}
           {statusNotice && (
             <p role="status" className="ui-panel p-3 flex items-center gap-2 text-sm font-bold">
               <CheckCircle2 className="w-5 h-5 text-calm shrink-0" aria-hidden />
