@@ -179,10 +179,11 @@ for (const wardrobe of [false, true]) {
 
 test('Folded waiting room: playing the bots gives the chair back first', async ({ browser }) => {
   test.setTimeout(120_000);
-  const { host, guest, close } = await foldedGuest(browser);
+  const { host, guest, code, close } = await foldedGuest(browser);
   try {
     await expect(host.getByTestId('lobby-human-count')).toContainText('2');
     await guest.getByTestId('title-quick-play-ai-btn').click();
+    await expect(guest.getByTestId('room-status-notice')).toContainText(`Bạn đã rời phòng ${code}.`);
     await guest.getByTestId('role-card').click();
     await guest.getByTestId('role-card-enter-match-btn').click();
     await expect(host.getByTestId('lobby-human-count')).toContainText('1');
@@ -197,10 +198,11 @@ test('Folded waiting room: playing the bots gives the chair back first', async (
 
 test('Folded waiting room: a host opening Game Master hands the room over, a removed guest is told', async ({ browser }) => {
   test.setTimeout(90_000);
-  const { host, guest, close } = await foldedGuest(browser);
+  const { host, guest, code, close } = await foldedGuest(browser);
   try {
     await host.keyboard.press('Escape');
     await host.getByTestId('title-play-gm-btn').click();
+    await expect(host.getByTestId('room-status-notice')).toContainText(`Bạn đã rời phòng ${code}.`);
     await expect(guest.getByText(/Bạn vừa trở thành Chủ Phòng mới/)).toBeVisible();
     await expect(guest.getByTestId('title-room-seat')).toHaveText('1/8');
     await guest.getByTestId('title-play-online-btn').click();
@@ -263,6 +265,42 @@ for (const dropped of [true, false]) {
     }
   });
 }
+
+test('Folded waiting room: a room turning a guest away leaves their own room one tap away', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const b = await register(request, 'khach');
+  const c = await register(request, 'day');
+  const auth = (t: string) => ({ authorization: `Bearer ${t}` });
+  const sent = await (await request.post('/api/social/friends/request', { headers: auth(b.token), data: { userId: b.user.id, targetUserId: c.user.id } })).json();
+  await request.post('/api/social/friends/respond', { headers: auth(c.token), data: { userId: c.user.id, requestId: sent.request.id, decision: 'accept' } });
+  const host = await open(browser);
+  const guest = await open(browser, b);
+  const full = await open(browser, c);
+  try {
+    const code = await roomCode(host);
+    await typeCode(guest, code);
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await guest.keyboard.press('Escape');
+
+    await roomCode(full);
+    await guest.getByTestId('title-menu-btn').click();
+    await guest.getByTestId('title-friends-btn').click();
+    const enter = guest.getByRole('button', { name: 'Vào', exact: true });
+    await expect(enter).toBeVisible();
+    // The friend's room starts while the list is still on screen, so "Vào" is turned away.
+    await guest.route('**/api/social/overview**', (route) => route.abort()); // keep the list as it was
+    await startWithBots(full);
+    await enter.click();
+    await expect(guest.getByRole('alert').filter({ hasText: /đã bắt đầu/ })).toBeVisible();
+    await guest.keyboard.press('Escape');
+    await guest.getByTestId('title-play-online-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await expect(guest.getByTestId('lobby-room-code')).toHaveText(code);
+  } finally {
+    await Promise.all([host, guest, full].map((page) => page.context().close()));
+  }
+});
 
 /** A page reached through a TCP proxy, so one player's link can die like a locked phone's: nothing gets in or out. */
 async function behindProxy(browser: Browser, baseURL: string) {

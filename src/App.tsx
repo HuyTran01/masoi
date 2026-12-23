@@ -178,6 +178,7 @@ import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat,
 import { isPackRole } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
+import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
 import { pausableTimeout } from './utils/pausableTimeout';
@@ -2114,6 +2115,7 @@ export default function App() {
   const giveUpLobbySeat = () => {
     if (!lobbyRoomCode) return;
     realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
+    setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(lobbyRoomCode) });
     setLobbyRoomCode(null);
     setRestoreRoomCode(null);
     setLobbyResetKey((k) => k + 1);

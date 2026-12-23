@@ -465,6 +465,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       }
       setModeTab(initialMode);
       modeTabRef.current = initialMode;
+      if (held?.status === 'waiting' && initialMode === 'online') setActionTab('create');
       if (initialMode === 'gm' || !liveRoomRef.current) {
         setActionTab('create');
         const nextCode =
