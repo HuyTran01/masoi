@@ -223,14 +223,12 @@ interface FigureProps {
   tag?: boolean;
   /** Where the name tag sits, when neighbours would collide. */
   tagY?: number;
-  /** Widest name before it is squeezed. */
-  tagFit?: number;
   /** Painted on the head (wolf ears...). */
   head?: string;
 }
 
 /** A wooden puppet with the player's own face, hat and robe colour. Feet at (x, y); about 160 tall at s = 1. */
-function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead = false, mood, gaze = 0, role, tag = true, tagY, tagFit, head }: FigureProps) {
+function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead = false, mood, gaze = 0, role, tag = true, tagY, head }: FigureProps) {
   const cloak = mixHex(lacquer(puppetCosmetics(seat, p).cloakColor), '#7a5a30', 0.18);
   const robe = dead ? mixHex(cloak, '#93c4ad', 0.45) : cloak;
   const [l, r] = arms ?? POSES[pose];
@@ -252,7 +250,7 @@ function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, de
         <Raw m={limb(-1, A[l], robe, holds?.[0]) + limb(1, A[r], robe, holds?.[1])} />
         {head && <Raw m={head} />}
       </g>
-      {tag && <NameTag x={x} y={tagY ?? Math.min(266, y + 4)} name={p.name} role={role} fit={tagFit} />}
+      {tag && <NameTag x={x} y={tagY ?? Math.min(266, y + 4)} name={p.name} role={role} />}
     </>
   );
 }
@@ -750,7 +748,11 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
         <>
           <Raw m={backdrop('gold', { sun: false }) + banyan(36, 254, 0.85) + banyan(364, 254, 0.85) + fill([[104, 82, 30], [128, 122, 150], [278, 78, 130], [300, 128, 30], [150, 72, 80], [252, 134, 60]].map(([x, y, a]) => lens(x, y, 14, a, 5)).join(''), SON)} />
           {list.map((seat, i) => (
-            <F key={seat} seat={seat} dead={people[seat]?.alive === false} mood={people[seat]?.alive === false ? 'kind' : undefined} tagY={i % 2 ? 242 : 266} tagFit={list.length > 4 ? 70 : 118} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.7 : 0.84} pose={i % 2 ? 'up' : 'cheer'} tilt={i % 2 ? 4 : -4} />
+            <F key={seat} seat={seat} dead={people[seat]?.alive === false} mood={people[seat]?.alive === false ? 'kind' : undefined} tag={false} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.7 : 0.84} pose={i % 2 ? 'up' : 'cheer'} tilt={i % 2 ? 4 : -4} />
+          ))}
+          {/* Every name after every figure, so no puppet covers a neighbour's name. */}
+          {list.map((seat, i) => (
+            <React.Fragment key={`n${seat}`}>{tagFor(seat, 200 + (i - (list.length - 1) / 2) * gap, i % 2 ? 242 : 266, list.length > 4 ? 70 : 118)}</React.Fragment>
           ))}
         </>
       );
@@ -763,7 +765,10 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
           <Raw m={backdrop('night', { moon: false }) + moonDisc(90, 100, 36, true) + roof(226, 179, 136) + bamboo(28, 252, 110)} />
           <Wolf x={290} y={110} s={0.52} rot={-32} />
           {list.map((seat, i) => (
-            <F key={seat} seat={seat} dead={people[seat]?.alive === false} tagY={i % 2 ? 242 : 266} tagFit={list.length > 4 ? 70 : 118} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.68 : 0.82} mood={people[seat]?.alive === false ? 'kind' : 'angry'} head={EARS} />
+            <F key={seat} seat={seat} dead={people[seat]?.alive === false} tag={false} x={200 + (i - (list.length - 1) / 2) * gap} y={260 - (i % 2) * 14} s={list.length > 4 ? 0.68 : 0.82} mood={people[seat]?.alive === false ? 'kind' : 'angry'} head={EARS} />
+          ))}
+          {list.map((seat, i) => (
+            <React.Fragment key={`n${seat}`}>{tagFor(seat, 200 + (i - (list.length - 1) / 2) * gap, i % 2 ? 242 : 266, list.length > 4 ? 70 : 118)}</React.Fragment>
           ))}
         </>
       );
