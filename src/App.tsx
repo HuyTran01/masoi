@@ -7336,7 +7336,8 @@ export default function App() {
           totalPlayers={players.length}
           myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           roleKindCount={new Set(matchRoleDeck).size}
-          onOpenRoleList={() => setShowRoleList(true)}
+          // The head-count button opens the one lookup sheet, on its log tab.
+          onOpenRoleList={() => (showRoleList ? setShowRoleList(false) : toggleNotebookPanel())}
           onOpenRoleCard={openRoleCardModal}
           onPause={openPauseModal}
         />
@@ -7672,8 +7673,6 @@ export default function App() {
         <RoleListModal
           lang={lang}
           roleIds={matchRoleDeck}
-          alive={players.filter((p) => p.isAlive).length}
-          total={players.length}
           onShowNotebook={() => {
             setShowRoleList(false);
             setIsNotebookOpen(true);

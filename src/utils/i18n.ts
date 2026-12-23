@@ -26,7 +26,6 @@ export interface UITranslationSchema {
   youSuffix: string;
   votesUnit: string;
   rolesInPlay: string;
-  rolesInPlayNote: string;
   rolesFactionVillage: string;
   rolesFactionWolf: string;
   rolesWolfTotal: string;
@@ -197,8 +196,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     },
     youSuffix: '(Bạn)',
     votesUnit: 'PHIẾU',
-    rolesInPlay: 'Các vai trong ván',
-    rolesInPlayNote: 'Bộ vai chủ phòng đã bật. Không cho biết ai giữ vai nào.',
+    rolesInPlay: 'Nhật ký và vai trong ván',
     rolesFactionVillage: 'Phe Dân',
     rolesFactionWolf: 'Phe Sói',
     rolesWolfTotal: 'Tổng Sói',
@@ -359,8 +357,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     },
     youSuffix: '(You)',
     votesUnit: 'VOTE(S)',
-    rolesInPlay: 'Roles in this game',
-    rolesInPlayNote: 'Roles enabled for this match. Never shows who holds which role.',
+    rolesInPlay: 'Match log and roles',
     rolesFactionVillage: 'Village',
     rolesFactionWolf: 'Wolves',
     rolesWolfTotal: 'Total wolves',

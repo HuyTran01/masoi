@@ -296,10 +296,10 @@ test('the notebook line of a day carries who voted for whom, which the chat no l
   const voter = (id: string, seatNumber: number) => ({ id, name: id.toUpperCase(), seatNumber });
   const ann = {
     kind: 'dusk' as const, round: 2, headline: 'h', victims: [],
-    voteBreakdown: [{ name: 'An', votes: 2, voters: [voter('b', 2), voter('c', 3)] }, { name: 'Dũng', votes: 1, voters: [voter('a', 1)] }],
+    voteBreakdown: [{ name: 'An', seatNumber: 1, votes: 2, voters: [voter('b', 2), voter('c', 3)] }, { name: 'Phiếu trắng', seatNumber: 0, votes: 1, voters: [voter('a', 1)] }],
     votingMayorId: 'c', publicEvents: ['Elder!'],
   };
-  assert.equal(announcementTimelineEvent(ann, 'vi').detail, '🗳️ An (3: #2 B, #3 C (👑 x2)) | Dũng (1: #1 A)\nElder!');
+  assert.equal(announcementTimelineEvent(ann, 'vi').detail, '#1 An (3) ← 2, 3👑\nPhiếu trắng (1) ← 1\nElder!');
   assert.equal(announcementTimelineEvent({ ...ann, voteBreakdown: [], publicEvents: [] }, 'vi').detail, undefined);
   assert.equal(announcementTimelineEvent({ ...ann, kind: 'dawn' }, 'vi').detail, undefined);
 });

@@ -813,14 +813,24 @@ export function announcementTimelineEvent(
     headline: string;
     dayBarSummary?: string;
     victims: unknown[];
-    voteBreakdown?: Parameters<typeof voteSummary>[0];
+    voteBreakdown?: (NonNullable<Parameters<typeof voteSummary>[0]>[number] & { seatNumber: number })[];
     votingMayorId?: string | null;
     publicEvents?: string[];
   },
   lang: Language
 ) {
-  const votes = ann.kind === 'dusk' ? voteSummary(ann.voteBreakdown, ann.votingMayorId) : null;
-  const detail = [votes && `🗳️ ${votes}`, ...(ann.kind === 'dusk' ? ann.publicEvents ?? [] : [])].filter(Boolean).join('\n');
+  const dusk = ann.kind === 'dusk';
+  // One line per target, voters by seat number so it fits a phone: "#3 An (4) ← 2, 5, 7👑".
+  const votes = dusk
+    ? (ann.voteBreakdown ?? [])
+        .filter((e) => e.voters?.length)
+        .map((e) => {
+          const mayor = e.voters!.some((v) => v.id === ann.votingMayorId);
+          const from = e.voters!.map((v) => `${v.seatNumber}${v.id === ann.votingMayorId ? '👑' : ''}`).join(', ');
+          return `${e.seatNumber ? `#${e.seatNumber} ` : ''}${e.name} (${e.votes + (mayor ? 1 : 0)}) ← ${from}`;
+        })
+    : [];
+  const detail = [...votes, ...(dusk ? ann.publicEvents ?? [] : [])].join('\n');
   return {
     ...(detail ? { detail } : {}),
     round: ann.round,
