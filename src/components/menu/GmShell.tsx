@@ -6,7 +6,7 @@ import type { DrawerTool, Language } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import { realtimeClient } from '../../utils/realtimeClient';
 import { sound } from '../../utils/sound';
-import { GMAssistantView } from '../GMAssistantView';
+import { GMAssistantView, heldGMTable } from '../GMAssistantView';
 import { RoleEncyclopediaView } from '../RoleEncyclopediaView';
 import type { UserProfileData } from '../SocialLoginModal';
 import { IconButton } from '../ui/Button';
@@ -58,10 +58,15 @@ export function GmShell({
   useFocusTrap(activeDrawer === 'encyclopedia', rulesRef);
 
   const exit = () => {
-    try {
-      sessionStorage.removeItem(gmHostStorageKey);
-    } catch {
-      // ignore
+    // Home keeps the moderator's table: only "new match" drops a game. A player's screen never touches it.
+    if (isHostShell) {
+      try {
+        const held = JSON.parse(sessionStorage.getItem(gmHostStorageKey) || 'null');
+        if (held && heldGMTable(held.code, lang)) sessionStorage.setItem(gmHostStorageKey, JSON.stringify({ ...held, home: true }));
+        else sessionStorage.removeItem(gmHostStorageKey);
+      } catch {
+        // ignore
+      }
     }
     realtimeClient.unsubscribeGM();
     setActiveDrawer('none');

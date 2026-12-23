@@ -127,6 +127,18 @@ function loadStoredGMGame(code: string): GMStoredGame | null {
   }
 }
 
+const defaultSeatName = (i: number, lang: Language) => DEFAULT_PLAYERS[i] || (lang === 'vi' ? `Người Chơi #${i + 1}` : `Player #${i + 1}`);
+
+/** The short mark Home shows for a table worth going back to, or null when nothing would be lost. */
+export function heldGMTable(code: string, lang: Language): string | null {
+  const g = loadStoredGMGame(code);
+  if (!g) return null;
+  if (g.isGameStarted) return `${g.currentPhase === 'night' ? (lang === 'vi' ? 'Đêm' : 'Night') : lang === 'vi' ? 'Ngày' : 'Day'} ${g.roundNumber}`;
+  const joined = g.seats.filter((s) => s.claimedByUserId).length;
+  const typed = g.seats.some((s, i) => s.name !== defaultSeatName(i, lang));
+  return joined || typed ? `${joined}/${g.seats.length}` : null;
+}
+
 function buildInitialSeats(count: number, mode: GMDeckMode, lang: Language = 'vi'): GMPlayerSeat[] {
   const clamped = Math.max(4, Math.min(20, count));
   const roles = mode === 'virtual_deck' ? generateBalancedRoster(clamped) : [];
@@ -135,7 +147,7 @@ function buildInitialSeats(count: number, mode: GMDeckMode, lang: Language = 'vi
     return {
       id: `p_${i + 1}`,
       seatNumber: i + 1,
-      name: DEFAULT_PLAYERS[i] || (lang === 'vi' ? `Người Chơi #${i + 1}` : `Player #${i + 1}`),
+      name: defaultSeatName(i, lang),
       avatar: SEAT_AVATARS[i % SEAT_AVATARS.length],
       roleId,
       roleSource: roleId ? 'auto_dealt' : 'unassigned',
@@ -581,7 +593,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         next.push({
           id: `p_${Date.now().toString(36)}_${idx + 1}`,
           seatNumber: idx + 1,
-          name: DEFAULT_PLAYERS[idx] || (lang === 'vi' ? `Người Chơi #${idx + 1}` : `Player #${idx + 1}`),
+          name: defaultSeatName(idx, lang),
           avatar: SEAT_AVATARS[idx % SEAT_AVATARS.length],
           roleId: null,
           roleSource: 'unassigned',

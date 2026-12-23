@@ -70,6 +70,8 @@ interface TitleScreenOverlayProps {
   onOpenRulesEncyclopedia?: () => void;
   onOpenLeaderboard: () => void;
   onOpenHistory: () => void;
+  /** Where the moderator's table left through Home stands, e.g. "Night 2". */
+  gmHeld?: string | null;
   onlineFriendCount?: number;
   pendingFriendRequestCount?: number;
   onOpenFriendsModal?: () => void;
@@ -201,6 +203,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   onOpenRulesEncyclopedia,
   onOpenLeaderboard,
   onOpenHistory,
+  gmHeld,
   onlineFriendCount = 0,
   pendingFriendRequestCount = 0,
   onOpenFriendsModal,
@@ -416,6 +419,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             <Button
               data-cta
               data-testid="title-play-gm-btn"
+              aria-label={gmHeld ? m.gmHeld(gmHeld) : undefined}
               onClick={() => {
                 sound.playCardFlip();
                 onOpenLobbyModal('gm');
@@ -424,6 +428,12 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             >
               <Megaphone className="w-4 h-4 shrink-0 max-[359px]:hidden [@media(max-height:500px)]:hidden" aria-hidden />
               {m.gm}
+              {/* A table is waiting */}
+              {gmHeld && (
+                <span data-testid="title-gm-held" className="absolute -bottom-2 -right-1 h-5 px-1.5 rounded-full bg-calm border-2 border-ink text-ink text-xs font-bold leading-4">
+                  {gmHeld}
+                </span>
+              )}
             </Button>
           </div>
         </div>

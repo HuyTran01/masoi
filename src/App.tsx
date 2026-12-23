@@ -4,6 +4,7 @@ import type { GraphicsQuality } from './components/TitleScreenOverlay';
 import { tr } from './utils/tr';
 import { reserveSeat } from './utils/reserveSeat';
 import { GmShell } from './components/menu/GmShell';
+import { heldGMTable } from './components/GMAssistantView';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
 import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
@@ -267,14 +268,15 @@ function loadSavedAIMatchSnapshot(): SavedAIMatchSnapshot | null {
 const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 // A GM host who reloads mid-game must land back in the SAME room (GMAssistantView restores its state by room code).
 const ACTIVE_GM_HOST_KEY = 'werewolf_active_gm_host';
-function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number } | null {
+// `home` marks a table left through the Home button: a reload then stays on the title screen.
+function readActiveGmHost(): { code: string; deckMode: GMDeckMode; size: number; home: boolean } | null {
   try {
     if (new URLSearchParams(window.location.search).get('gm')) return null;
     const raw = sessionStorage.getItem(ACTIVE_GM_HOST_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number };
+    const v = JSON.parse(raw) as { code?: string; deckMode?: GMDeckMode; size?: number; home?: boolean };
     if (!v.code || !/^GM-\d{3,}$/.test(v.code)) return null;
-    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8 };
+    return { code: v.code, deckMode: v.deckMode === 'physical_cards' ? 'physical_cards' : 'virtual_deck', size: Number(v.size) || 8, home: v.home === true };
   } catch {
     return null;
   }
@@ -381,14 +383,14 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm_player';
     if (params.get('autostart') === '1') return 'playing';
-    if (readActiveGmHost()) return 'gm_host';
+    if (readActiveGmHost()?.home === false) return 'gm_host';
     return 'title';
   });
 
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('gm') || params.get('gmroom') || params.get('room')) return 'gm';
-    if (readActiveGmHost()) return 'gm';
+    if (readActiveGmHost()?.home === false) return 'gm';
     return 'ai_practice';
   });
   const [gmDeckMode, setGmDeckMode] = useState<GMDeckMode>(() => readActiveGmHost()?.deckMode ?? 'virtual_deck');
@@ -6882,6 +6884,37 @@ export default function App() {
         })
       : null;
 
+  const launchGmHost = (code: string, size: number, deckMode: GMDeckMode) => {
+    try {
+      sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
+    } catch {
+      // storage unavailable: a reload simply lands on the title screen
+    }
+    sound.stopBGM();
+    setActiveOnlineRoomCode(null);
+    setOnlineMatchView(null);
+    setLobbyModalState({ isOpen: false, mode: 'gm' });
+    setGameMode('gm');
+    setGmDeckMode(deckMode);
+    setRoomId(code);
+    setVirtualCardRoomId(code);
+    setVillageSize(size);
+    setActiveDrawer('none');
+    setGmAnnouncement(null);
+    setGameResult(null);
+    setShellState('gm_host');
+  };
+  const heldGmMark = () => {
+    const held = readActiveGmHost();
+    return held ? heldGMTable(held.code, lang) : null;
+  };
+  const openHeldGmTable = () => {
+    const held = readActiveGmHost();
+    if (!held || !heldGMTable(held.code, lang)) return false;
+    launchGmHost(held.code, held.size, held.deckMode);
+    return true;
+  };
+
   // =========================================================================
   // STANDALONE REAL-LIFE GM COMPANION SHELL (COMPLETELY ISOLATED FROM 3D/BOT GAME)
   // =========================================================================
@@ -7120,7 +7153,9 @@ export default function App() {
             void refreshFriendsOverview();
             setShowFriendsModal(true);
           }}
+          gmHeld={heldGmMark()}
           onOpenLobbyModal={(mode) => {
+            if (mode === 'gm' && openHeldGmTable()) return;
             setLobbyJoinCode(null);
             setLobbyModalState({ isOpen: true, mode });
           }}
@@ -7469,24 +7504,8 @@ export default function App() {
           );
         }}
         onLaunchGMHost={(code, size, deckMode) => {
-          try {
-            sessionStorage.setItem(ACTIVE_GM_HOST_KEY, JSON.stringify({ code, deckMode, size }));
-          } catch {
-            // storage unavailable: a reload simply lands on the title screen
-          }
-          sound.stopBGM();
-          setActiveOnlineRoomCode(null);
-          setOnlineMatchView(null);
-          setLobbyModalState({ isOpen: false, mode: 'gm' });
-          setGameMode('gm');
-          setGmDeckMode(deckMode);
-          setRoomId(code);
-          setVirtualCardRoomId(code);
-          setVillageSize(size);
-          setActiveDrawer('none');
-          setGmAnnouncement(null);
-          setGameResult(null);
-          setShellState('gm_host');
+          // A table left through Home is still the current one: go back to it instead.
+          if (!openHeldGmTable()) launchGmHost(code, size, deckMode);
         }}
         onLaunchGMPlayerCard={(code) => {
           sound.stopBGM();
