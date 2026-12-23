@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Crown, Moon, Sun, Volume2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronsDown, Crown, Moon, Sun, Volume2 } from 'lucide-react';
 import { GMAnnouncementData } from '../game/autoGM';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
 import { Language, Player } from '../types/game';
@@ -103,6 +103,20 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   };
   const onContinueRef = useRef(leave);
   onContinueRef.current = leave;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const checkMore = () => {
+    const el = scrollRef.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  };
+  useEffect(() => {
+    checkMore();
+    if (!scrollRef.current || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(checkMore);
+    ro.observe(scrollRef.current);
+    return () => ro.disconnect();
+  }, [announcement.id]);
+
   const keepOpen = Boolean(announcement.privateNotice);
   useEffect(() => {
     if (keepOpen || held) return;
@@ -138,10 +152,10 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
         // Not onFocus: the trap focuses a button by itself.
         onKeyDown={() => (busy.current.focus = true)}
         onBlur={() => (busy.current.focus = false)}
-        className={`ui-panel ${held ? 'invisible' : 'animate-sheet-up'} flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh]'} [@media(max-height:500px)]:!max-h-[96dvh] [@media(max-height:500px)]:!max-w-[44rem] pb-[env(safe-area-inset-bottom)]`}
+        className={`ui-panel ${held ? 'invisible' : 'animate-sheet-up'} flex flex-col w-full max-w-[35rem] ${isDawn ? 'max-h-[60dvh]' : 'max-h-[62dvh] [@media(max-height:699px)]:!max-h-[80dvh]'} [@media(max-height:500px)]:!max-h-[96dvh] [@media(max-height:500px)]:!max-w-[44rem] pb-[env(safe-area-inset-bottom)]`}
       >
         {/* the soft bottom edge says "there is more" when the tally does not fit */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-5 space-y-2 [@media(max-height:500px)]:pt-2 [@media(max-height:500px)]:space-y-1 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.25rem),transparent)]">
+        <div ref={scrollRef} onScroll={checkMore} className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-5 space-y-2 [@media(max-height:500px)]:pt-2 [@media(max-height:500px)]:space-y-1 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.25rem),transparent)]">
           <div className="flex items-center gap-3">
             {victims.length === 1 ? (
               portrait(victims[0], 48)
@@ -225,7 +239,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
                       )}
                     </div>
                     <span className="shrink-0 text-[0.875rem] font-bold tabular-nums">
-                      {entry.votes} {t.votesUnit}
+                      {entry.votes} {t.votesUnit(entry.votes)}
                     </span>
                   </li>
                 );
@@ -234,6 +248,9 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           )}
         </div>
 
+        {more && (
+          <ChevronsDown data-testid="gm-announcement-more" className="shrink-0 self-center w-5 h-5 -mt-4 text-accent" strokeWidth={3} aria-hidden />
+        )}
         <div data-subtitle-slot className="shrink-0 px-4 pb-3 [@media(max-height:500px)]:pb-2 flex flex-wrap justify-center">
           <Button
             variant="primary"

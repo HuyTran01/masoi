@@ -5133,7 +5133,7 @@ export default function App() {
           realtimeClient.sendVote(roomId, me.id, targetId);
         }
         setEventBanner(
-          `⚖️ ${target.name} (+${myVoteWeight} ${t.votesUnit}${myVoteWeight === 2 ? ' 👑' : ''})`
+          `⚖️ ${target.name} (+${myVoteWeight} ${t.votesUnit(myVoteWeight)}${myVoteWeight === 2 ? ' 👑' : ''})`
         );
         return;
       }
@@ -7373,6 +7373,15 @@ export default function App() {
                 lang={lang}
                 t={t}
                 activeNightScene={activeNightScene}
+                // Only the one acting and the dead are told where the skill goes.
+                targets={
+                  !me.isAlive || activeNightScene.actorIds.includes(me.id)
+                    ? [activeNightScene.primaryTargetId, activeNightScene.secondaryTargetId]
+                        .map((id) => players.find((p) => p.id === id))
+                        .flatMap((p) => (p ? [p.id === me.id ? HUD[lang].you : p.name] : []))
+                        .join(', ')
+                    : ''
+                }
                 skipActiveSkillCutscene={skipActiveSkillCutscene}
               />
             )}
@@ -7429,7 +7438,7 @@ export default function App() {
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
                 lang={lang}
-                scenePlaying={Boolean(activeNightScene?.actorIds.includes(me.id))}
+                scenePlaying={Boolean(activeNightScene && (!me.isAlive || activeNightScene.actorIds.includes(me.id)))}
                 me={me}
                 offline={netDown}
                 players={players}
