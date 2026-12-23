@@ -191,7 +191,14 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
             ))}
         </div>
       );
-      if (witch && !(healUsed && poisonUsed)) hint = poisonUsed ? (vi ? 'Đã hết bình độc' : 'Poison is used') : vi ? 'Chạm ghế để đầu độc' : 'Tap a seat to poison';
+      // Once a seat is poisoned the line names it, as the heal side does above.
+      const poisoned = fake ? undefined : players.find((p) => p.id === actions.witchPoisonTargetId);
+      if (witch && !(healUsed && poisonUsed))
+        hint = poisonUsed
+          ? vi ? 'Đã hết bình độc' : 'Poison is used'
+          : poisoned
+            ? `${vi ? 'Đầu độc' : 'Poisoning'} ${poisoned.name}`
+            : vi ? 'Chạm ghế để đầu độc' : 'Tap a seat to poison';
       break;
     }
     case 'seer': {

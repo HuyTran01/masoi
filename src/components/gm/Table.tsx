@@ -72,9 +72,12 @@ const MARKS: Record<MarkKind, [ReactNode, string, string]> = {
   fallen: [<Skull />, 'vừa chết đêm qua', 'died last night'],
 };
 
-/** The stamp a role leaves on a seat: vermilion, celadon for the healing potion. */
+/** A stamp pressed in a light colour is drawn in ink. */
+const INKED = '[&>svg>rect]:stroke-ink [&>span]:text-ink';
+
+/** The stamp a role leaves on a seat: vermilion, celadon for the healing potion, violet for the poison. */
 export const Mark = ({ kind, size }: { kind: MarkKind; size: number }) => (
-  <Seal size={size} className={`animate-stamp-in ${kind === 'heal' ? '[&>svg>path]:fill-celadon [&>svg>rect]:stroke-ink [&>span]:text-ink' : ''}`}>
+  <Seal size={size} className={`animate-stamp-in ${kind === 'heal' ? `${INKED} [&>svg>path]:fill-celadon` : kind === 'poison' ? `${INKED} [&>svg>path]:fill-mystic-400` : ''}`}>
     <span className="grid place-items-center [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-[2.75]" style={{ width: size * 0.64, height: size * 0.64 }}>
       {MARKS[kind][0]}
     </span>
