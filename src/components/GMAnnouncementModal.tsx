@@ -243,7 +243,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           )}
         </div>
 
-        <div className="shrink-0 px-4 pb-3 [@media(max-height:500px)]:pb-2 flex justify-center">
+        <div data-subtitle-slot className="shrink-0 px-4 pb-3 [@media(max-height:500px)]:pb-2 flex flex-wrap justify-center">
           <Button
             variant="primary"
             data-testid="gm-announcement-continue-btn"

@@ -53,7 +53,7 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
             <Megaphone className="w-5 h-5 shrink-0 text-accent" aria-hidden />
           </button>
         ) : corner ? (
-          <div className={`${cls} flex items-center gap-2 !pr-1`}>
+          <div className={`${cls} flex items-center gap-2 !pr-2`}>
             <span className="min-w-0">{body}</span>
             {corner}
           </div>
