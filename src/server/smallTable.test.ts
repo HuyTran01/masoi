@@ -86,7 +86,10 @@ function witchTurn(n: number) {
   const customRoles = Object.fromEntries(seats(n).map((p) => [p.id, p.roleId]));
   const { matchState: m } = createOnlineMatchState(participants as never, ctx, { now: 0, customRoles });
   let now = 0;
-  while (m.nightSchedule[m.nightStepIndex].key !== 'witch') tickOnlineMatchIfDue(m, ctx, (now = m.phaseEndsAt));
+  for (let step = 0; m.nightSchedule[m.nightStepIndex]?.key !== 'witch'; step++) {
+    if (step >= 10) assert.fail(`never reached the Witch's turn: phase ${m.phase}, step ${m.nightStepIndex}`);
+    tickOnlineMatchIfDue(m, ctx, (now = m.phaseEndsAt));
+  }
   const act = (action: object) => applyOnlineNightAction(m, ctx, 'p1', action as never, now + 1000);
   return { m, ctx, act, now };
 }
