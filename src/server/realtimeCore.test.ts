@@ -637,7 +637,8 @@ test('room:sfu supports publish-after-listen upgrade with voice_peers broadcast 
     }>;
     const lisUpgraded = peersArr.find((p) => p.userId === 'u_lis')!;
     assert.equal(lisUpgraded.hasAudio, true);
-    assert.match(String(lisUpgraded.publishId || ''), /^pub_[a-z0-9]+_\d+$/);
+    // Nine random digits, not a counter: a gap would count the publishes of channels the listener cannot see.
+    assert.match(String(lisUpgraded.publishId || ''), /^pub_[a-z0-9]+_\d{9}$/);
 
     // u_lis pulls u_spk1 and u_spk2 where CF response omits sessionId (trackName fallback) and both sessionId+trackName (positional fallback)
     clients[0].sent.length = 0;

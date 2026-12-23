@@ -483,7 +483,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     publishId: string | null;
   }
 
-  let sfuPublishSeq = 0;
   const socketMeta = new Map<CoreSocket, SocketMeta>();
   const ipConnectionCounts = new Map<string, number>();
   const roomSockets = new Map<string, Set<CoreSocket>>();
@@ -515,6 +514,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   function isSfuSessionGone(status: number): boolean {
     return status === 404 || status === 410;
   }
+
+  /** Random, not counted: a gap in a counter would tell the village how many hidden channels published. */
+  const newPublishId = () => `pub_${Date.now().toString(36)}_${Math.floor(1e8 + Math.random() * 9e8)}`;
 
   function dropSfuSession(code: string, userId: string, bestEffortClose = true) {
     const roomMap = sfuSessions.get(code);
@@ -1792,7 +1794,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   roomMap = new Map<string, SfuSessionEntry>();
                   sfuSessions.set(code, roomMap);
                 }
-                const publishId = `pub_${Date.now().toString(36)}_${++sfuPublishSeq}`;
+                const publishId = newPublishId();
                 roomMap.set(userId, { sessionId, trackName: userId, mid, channel, publishId });
                 syncSocketAttachment(ws);
                 sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
@@ -1878,7 +1880,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               }
               entry.trackName = userId;
               entry.mid = mid;
-              entry.publishId = `pub_${Date.now().toString(36)}_${++sfuPublishSeq}`;
+              entry.publishId = newPublishId();
               syncSocketAttachment(ws);
               sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
               broadcastVoicePeers(code, channel);
