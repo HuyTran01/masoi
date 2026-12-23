@@ -178,6 +178,7 @@ import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
 import { countOnlineResult, saveOutfitToAccount, syncOutfit } from './utils/account';
+import { newGuestId, rememberGuestName } from './utils/guestIdentity';
 import confetti from 'canvas-confetti';
 
 // Keyboard-shortcut hints ([E]/[T]) are meaningless on touch screens.
@@ -345,7 +346,7 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
   try {
     let uid = sessionStorage.getItem('werewolf_client_uid');
     if (!uid || uid === 'usr_me') {
-      uid = `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      uid = newGuestId();
       sessionStorage.setItem('werewolf_client_uid', uid);
     }
     const savedLang = localStorage.getItem('werewolf_lang') as Language | null;
@@ -355,6 +356,7 @@ function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
       guestName = `${prefix} ${randomSuffix()}`;
       sessionStorage.setItem('werewolf_guest_name', guestName);
     }
+    rememberGuestName(uid, guestName);
     return { id: uid, defaultName: localizeAutoGuestName(guestName, savedLang === 'en' ? 'en' : 'vi') };
   } catch {
     const suf = randomSuffix();
@@ -3654,26 +3656,7 @@ export default function App() {
       else if (didUserWin) sound.playVictory();
       else sound.playDefeat();
 
-      // Signed-in accounts get their stats from the server (it overwrites the profile on login/refresh), so a local Solo
-      // delta would show here and then vanish: Solo awards no ELO to accounts. Guests keep a local ELO shown in their profile.
-      const isAccount = currentUser.id.startsWith('acc_');
-      const eloDelta: number | null = isAccount ? null : winner === 'draw' ? 0 : didUserWin ? 28 : -14;
-      if (!isAccount) {
-        const updatedUser: UserProfileData = {
-          ...currentUser,
-          elo: Math.max(0, Math.min(10000, currentUser.elo + (eloDelta ?? 0))),
-          matchesPlayed: (currentUser.matchesPlayed || 0) + 1,
-          wins: (currentUser.wins || 0) + (didUserWin ? 1 : 0),
-        };
-        setCurrentUser(updatedUser);
-        try {
-          localStorage.setItem('werewolf_user', JSON.stringify(updatedUser));
-        } catch {
-          // storage full or blocked: the result screen must still open
-        }
-      }
-
-      // Solo ELO stays local; authoritative server ELO updates happen only on Online matches.
+      // ELO, matches and wins move in Online rooms only (the server computes them); numbers already on this device stay.
       clearSavedAIMatchSnapshot();
       setSavedMatchSnapshot(null);
       setPhase('game_over');
@@ -3682,7 +3665,7 @@ export default function App() {
         winner,
         reason,
         rounds: currentRound,
-        eloDelta,
+        eloDelta: null,
         eloNote: 'solo',
         won: didUserWin,
         survivors: finalPlayers.filter((p) => p.isAlive).length,
@@ -7672,6 +7655,7 @@ export default function App() {
       />
 
       <RoomNotices
+        overResult={shellState === 'gameover'}
         lang={lang}
         t={t}
         roomSuperseded={roomSuperseded}

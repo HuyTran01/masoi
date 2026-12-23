@@ -23,7 +23,7 @@ import type { StateStore } from './stateStore.ts';
 import type { Language } from '../types/game.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { createApiRouter } from './apiRouter.ts';
-import { checkGuestKey, guestCookies } from './guestKey.ts';
+import { checkGuestKey, guestCookies, holdsGuestKey } from './guestKey.ts';
 import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
@@ -145,6 +145,8 @@ export interface RealtimeCoreOptions {
   sessionSecretProvider?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string) => Promise<boolean>;
+  /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
+  holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   applyElo?: (
     roomCode: string,
     matchKey: string,
@@ -1226,6 +1228,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const checkAccountExists =
     opts.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(opts.store, userId)));
 
+  const holdsGuest =
+    opts.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(opts.store, userId, cookie));
+
   const apiRouter = createApiRouter({
     store: opts.store,
     isNetlify: false,
@@ -1237,6 +1242,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     disableRateLimits: opts.disableRateLimits,
     resolveSessionSecret: opts.sessionSecretProvider,
     verifyAccountExists: checkAccountExists,
+    holdsGuest,
     applyElo: opts.applyElo,
     listExternalOpenRooms: opts.extraOpenRoomsProvider,
     aiSource,
@@ -2205,11 +2211,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             );
             const providedSecret =
               typeof msg.playerSecret === 'string' ? msg.playerSecret.trim() : undefined;
+            // A closed and reopened tab keeps the guest id but not the room secret: its cookie proves the same thing.
+            const cookieProof =
+              alreadyParticipant && !verifiedAccountUserId && (await holdsGuest(cleanUserId, meta?.cookie));
             if (
               alreadyParticipant &&
               roomManager.hasPlayerSecret(code, cleanUserId) &&
               !roomManager.verifyPlayerSecret(code, cleanUserId, providedSecret) &&
-              verifiedAccountUserId !== cleanUserId
+              verifiedAccountUserId !== cleanUserId &&
+              !cookieProof
             ) {
               sendJson(ws, {
                 type: 'error',
@@ -2242,7 +2252,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 const secretMatches = Boolean(
                   providedSecret && roomManager.verifyPlayerSecret(code, cleanUserId, providedSecret)
                 );
-                if (!tokenMatches && !secretMatches) {
+                if (!tokenMatches && !secretMatches && !cookieProof) {
                   sendJson(ws, {
                     type: 'error',
                     message: 'Người chơi này đang hoạt động trong phòng trên một kết nối khác.',

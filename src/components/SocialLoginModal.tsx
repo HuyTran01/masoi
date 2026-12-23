@@ -9,6 +9,7 @@ import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
+import { forgetGuestIdentity } from '../utils/guestIdentity';
 
 interface GoogleIdApi {
   accounts: {
@@ -171,15 +172,6 @@ const ACCOUNT_I18N: Record<
   },
 };
 
-/** That guest now belongs to the account: playing signed out on this tab starts a new one. */
-const forgetGuestId = () => {
-  try {
-    sessionStorage.removeItem('werewolf_client_uid');
-  } catch {
-    // storage blocked: the id was never persisted
-  }
-};
-
 const makeDefaultGuestName = (prefix: string) => `${prefix} ${Math.floor(100 + Math.random() * 900)}`;
 
 export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
@@ -316,7 +308,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
-      if (data.claimedGuest) forgetGuestId();
+      if (data.claimedGuest) forgetGuestIdentity();
       const acc: PublicDatabaseAccount = data.account;
       sound.playCardFlip();
       onSaveProfile(
@@ -427,7 +419,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
-      if (data.claimedGuest) forgetGuestId();
+      if (data.claimedGuest) forgetGuestIdentity();
 
       const acc: PublicDatabaseAccount = data.account;
       sound.playCardFlip();

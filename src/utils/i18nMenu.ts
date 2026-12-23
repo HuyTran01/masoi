@@ -148,7 +148,7 @@ const vi = {
   retry: 'Thử lại',
   you: 'Bạn',
   boardSignIn: 'Đăng nhập để có tên trên bảng.',
-  boardEmpty: 'Chưa ai chơi ván tính ELO (cần ít nhất 4 người thật).',
+  boardEmpty: 'Chưa có ai trên bảng xếp hạng',
   unranked: 'Chưa có hạng',
   record: (wins: number, matches: number) =>
     matches ? `Thắng ${wins}/${matches} (${Math.round((wins / matches) * 100)}%)` : 'Chưa có ván tính ELO',
@@ -305,7 +305,7 @@ const en: typeof vi = {
   retry: 'Try again',
   you: 'You',
   boardSignIn: 'Sign in to appear on the board.',
-  boardEmpty: 'No rated match yet (needs at least 4 real players).',
+  boardEmpty: 'No one is on the leaderboard yet',
   unranked: 'Unranked',
   record: (wins, matches) => (matches ? `Won ${wins}/${matches} (${Math.round((wins / matches) * 100)}%)` : 'No rated match yet'),
   historyEmpty: 'No matches yet.',

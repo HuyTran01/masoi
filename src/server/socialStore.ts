@@ -82,7 +82,8 @@ export interface SocialSearchCandidate {
   region?: string;
   status: PresenceStatus;
   roomCode?: string;
-  lastSeenAt: number;
+  /** Friends only: a stranger does not learn when somebody was last around. */
+  lastSeenAt?: number;
   relation: 'self' | 'friend' | 'outgoing_pending' | 'incoming_pending' | 'none';
   pendingRequestId?: string;
 }
@@ -883,13 +884,15 @@ export async function searchSocialPlayers(
     const aOn = a.status !== 'offline' ? 0 : 1;
     const bOn = b.status !== 'offline' ? 0 : 1;
     if (aOn !== bOn) return aOn - bOn;
-    return b.elo - a.elo || b.lastSeenAt - a.lastSeenAt;
+    return b.elo - a.elo || a.displayName.localeCompare(b.displayName);
   });
 
   // Strangers never learn which private room someone sits in (friends and public lobbies are fine).
-  return candidates.slice(0, cappedLimit).map((c) =>
-    c.roomCode && c.relation !== 'friend' && !publicRoomCodes.has(c.roomCode) ? { ...c, roomCode: undefined } : c
-  );
+  return candidates.slice(0, cappedLimit).map((c) => {
+    if (c.relation === 'friend') return c;
+    const { lastSeenAt: _seen, roomCode, ...rest } = c;
+    return roomCode && publicRoomCodes.has(roomCode) ? { ...rest, roomCode } : rest;
+  });
 }
 
 export function buildMatchHistoryEntry(

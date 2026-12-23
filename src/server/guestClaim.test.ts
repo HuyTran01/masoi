@@ -5,8 +5,10 @@ import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore, type StateStore } from './stateStore.ts';
 import { DoStateStore } from './doStateStore.ts';
 import { recordOnlineResults } from './guestClaim.ts';
+import { checkGuestKey } from './guestKey.ts';
 import { PresenceTracker } from './socialStore.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { createSqliteStorage } from './testSqliteStorage.ts';
 
 const PASSWORD = 'secret-pw-123';
@@ -158,6 +160,34 @@ for (const [name, makeStore] of backends) {
   });
 }
 
+test('ids say nothing about the login name, and a stranger learns no last-seen time', async () => {
+  const call = client(new MemoryStateStore());
+  const reg = async (username: string, displayName: string) =>
+    (await call('/api/accounts/register', { username, password: PASSWORD, displayName })).data;
+  const a = await reg('nguyenvana@mail.vn', 'Sói Xám');
+  const b = await reg('tranb', 'Cú Đêm');
+  const g = (await call('/api/accounts/google', { credential: '1234567890' })).data;
+  assert.match(a.account.id, /^acc_[0-9a-f]{24}$/);
+  assert.match(g.account.id, /^acc_[0-9a-f]{24}$/);
+  const auth = { authorization: `Bearer ${b.token}` };
+  const search = async () => (await call(`/api/social/search?userId=${b.account.id}&q=sói`, undefined, auth)).data.players[0];
+  assert.equal(JSON.stringify(await search()).includes('lastSeenAt'), false);
+  const req = await call('/api/social/friends/request', { sender: { userId: b.account.id, displayName: 'Cú Đêm', avatar: '🐺' }, targetUserId: a.account.id }, auth);
+  await call('/api/social/friends/respond', { userId: a.account.id, requestId: req.data.request.id, decision: 'accept' }, { authorization: `Bearer ${a.token}` });
+  assert.equal(typeof (await search()).lastSeenAt, 'number', 'friends still see it');
+});
+
+test('a kept guest cookie outlives the browser session and rolls forward', async () => {
+  const store = new MemoryStateStore();
+  const call = client(store);
+  const plain = await checkGuestKey(store, 'usr_tab', undefined);
+  assert.equal(plain.setCookie?.includes('Max-Age'), false);
+  const kept = await checkGuestKey(store, 'usr_tab', plain.setCookie!.split(';')[0], Date.now(), true, true);
+  assert.match(kept.setCookie!, /Max-Age=34560000/);
+  assert.equal((await checkGuestKey(store, 'usr_tab', 'mg_usr_tab=forged', Date.now() + 120_000, true, true)).setCookie, undefined);
+  assert.equal((await call('/api/social/overview?userId=usr_tab&keep=1', undefined, { cookie: plain.setCookie!.split(';')[0] })).cookie.startsWith('mg_usr_tab='), true);
+});
+
 test('a waiting-room seat follows the player who signs in, keeping the host crown', () => {
   const rooms = new RealtimeRoomManager();
   const made = rooms.createOrJoinRoom('ONL-9', { id: 'usr_host', name: 'H', avatar: '🐺', elo: 1620 }, {});
@@ -167,4 +197,24 @@ test('a waiting-room seat follows the player who signs in, keeping the host crow
   assert.equal(rooms.claimSeat('ONL-9', 'usr_host', secret, 'acc_me'), true);
   const room = rooms.getRoom('ONL-9')!;
   assert.deepEqual([room.hostId, room.participants.map((p) => p.id)], ['acc_me', ['acc_me']]);
+});
+
+test('a reopened tab takes its seat back with the guest cookie, not with the public id alone', async () => {
+  const store = new MemoryStateStore();
+  const core = createRealtimeCore({ store });
+  await core.ready;
+  const cookie = (await checkGuestKey(store, 'usr_back', undefined)).setCookie!.split(';')[0];
+  const join = async (header: string | undefined) => {
+    const sent: Array<Record<string, any>> = [];
+    const sock: CoreSocket = { readyState: WS_OPEN, send: (raw) => void sent.push(JSON.parse(raw)), close: () => { sock.readyState = 3; } };
+    const handlers = core.onConnection(sock, '1.1.1.1', header);
+    handlers.onMessage(JSON.stringify({ type: 'room:join', code: 'ONL-5', user: { id: 'usr_back', name: 'Khách' } }));
+    for (let i = 0; i < 100 && !sent.some((m) => m.type === 'room:joined' || m.type === 'error'); i++) await new Promise((r) => setTimeout(r, 5));
+    return { handlers, sent };
+  };
+  const first = await join(cookie);
+  first.handlers.onClose(); // tab closed: the room secret died with its sessionStorage
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok((await join('mg_usr_back=forged')).sent.some((m) => m.type === 'error'));
+  assert.ok((await join(cookie)).sent.some((m) => m.type === 'room:joined'));
 });

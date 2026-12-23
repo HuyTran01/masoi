@@ -24,7 +24,7 @@ import {
   type RealtimeCoreHandle,
   type RealtimeCoreOptions,
 } from '../src/server/realtimeCore.ts';
-import { guestCookies } from '../src/server/guestKey.ts';
+import { guestCookies, holdsGuestKey } from '../src/server/guestKey.ts';
 import { redirectClaimed, withGuestClaimLock } from '../src/server/guestClaim.ts';
 import {
   DoHubDirectoryStore,
@@ -479,6 +479,11 @@ export class GameHub extends RealtimeDurableObject {
     return envSessionSecret(this.env) ?? resolveClusterSessionSecret(this.doStore);
   }
 
+  async holdsGuest(userId: string, cookie: string | undefined): Promise<boolean> {
+    await this.core.ready;
+    return holdsGuestKey(this.doStore, userId, cookie);
+  }
+
   async hasAccount(userId: string): Promise<boolean> {
     await this.core.ready;
     return Boolean(await findAccountById(this.doStore, userId));
@@ -626,6 +631,7 @@ export class GameRoom extends RealtimeDurableObject {
           },
           pinnedRoomCode: () => this.pinnedRoomCode,
           verifyAccountExists: async (userId) => hubStub().hasAccount(userId),
+          holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);
             if (envSecret) return envSecret;

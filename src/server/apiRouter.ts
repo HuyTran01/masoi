@@ -22,7 +22,7 @@ import {
   verifyPasswordAsync,
   verifySessionToken,
 } from './auth.ts';
-import { checkGuestKey } from './guestKey.ts';
+import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { claimedUserId, claimGuestData, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
@@ -108,6 +108,8 @@ export interface ApiRouterOptions {
   resolveSessionSecret?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string) => Promise<boolean>;
+  /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
+  holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
   applyElo?: (
     roomCode: string,
@@ -169,6 +171,9 @@ const CHAT_RATE_WINDOW_MS = 10_000;
 const CHAT_RATE_LIMIT = 15;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
+/** Ids travel to other players (rosters, search, friends), so they say nothing about the login name. */
+const newAccountId = () => `acc_${crypto.randomBytes(12).toString('hex')}`;
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -226,6 +231,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
   const checkAccountExists =
     options.verifyAccountExists ?? (async (userId: string) => Boolean(await findAccountById(store, userId)));
+  const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
   const aiSource = options.aiSource ?? createLocalAiSource(store);
   const admin = createAdminApi({
     store,
@@ -632,7 +638,8 @@ export function createApiRouter(options: ApiRouterOptions) {
 
   /** 403 response when the caller does not hold the guest id's cookie; remembers a freshly issued one. */
   async function guestGate(req: Request, userId: string, now: number): Promise<Response | null> {
-    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now);
+    const keep = new URL(req.url, 'http://localhost').searchParams.get('keep') === '1';
+    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now, true, keep);
     if (res.setCookie) {
       const https = req.url.startsWith('https:') || readHeader(req, 'x-forwarded-proto') === 'https';
       // None+Partitioned keeps it working when the app runs inside a cross-site iframe (AI Studio preview).
@@ -813,7 +820,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const created = await withAccountsLock(() =>
         createAccountInStore(store, {
-          id: `acc_${rawUsername.replace(/[^a-z0-9]/g, '')}_${now.toString(36)}`,
+          id: newAccountId(),
           username: rawUsername,
           passwordHash,
           displayName,
@@ -941,7 +948,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         const name = (g.name || '').trim().slice(0, 40);
         account = await withAccountsLock(() =>
           createAccountInStore(store, {
-            id: `acc_g${g.sub.replace(/[^a-z0-9]/gi, '')}_${now.toString(36)}`.slice(0, 80),
+            id: newAccountId(),
             username,
             passwordHash: '',
             displayName: name.length >= 2 ? name : 'Người chơi',
@@ -1560,7 +1567,8 @@ export function createApiRouter(options: ApiRouterOptions) {
           alreadyInRoom &&
           mgr.hasPlayerSecret(code, cleanUserId) &&
           !mgr.verifyPlayerSecret(code, cleanUserId, providedSecret) &&
-          verifiedAccountUserId !== cleanUserId
+          verifiedAccountUserId !== cleanUserId &&
+          !(await holdsGuest(cleanUserId, readHeader(req, 'cookie')))
         ) {
           return jsonResponse(
             { ok: false, error: 'Người chơi này đang hoạt động trong phòng với phiên khác.' },
