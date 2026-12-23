@@ -4,7 +4,7 @@ import type { Language, NightResult, Player } from '../../types/game';
 import type { TranslationSchema } from '../../utils/i18n';
 import { Button } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
-import { Stage, useCrowded } from './Table';
+import { Stage, useCrowded, useShape } from './Table';
 
 export type DayStage = 'dawn' | 'talk' | 'vote';
 
@@ -17,7 +17,8 @@ const victimsInSeatOrder = (result: NightResult | null, players: Player[]) =>
 export function dawnLine(lang: Language, result: NightResult | null, players: Player[]) {
   const names = victimsInSeatOrder(result, players).map((d) => calledName(lang, players, d.playerId)).join(', ');
   if (lang === 'vi') return names ? `Trời sáng rồi! Đêm qua ${names} đã chết.` : 'Trời sáng rồi! Đêm qua bình yên, không ai chết.';
-  return names ? `Morning! ${names} died last night.` : 'Morning! A quiet night, nobody died.';
+  // In English the names open a sentence, so "seat 2" takes a capital.
+  return names ? `Morning! ${names[0].toUpperCase()}${names.slice(1)} died last night.` : 'Morning! A quiet night, nobody died.';
 }
 
 /** `votes` is one seat id per seal stamped. The leader is whoever alone has the most. */
@@ -62,6 +63,14 @@ export function GmDay(props: GmDayProps) {
   const [showSecret, setShowSecret] = useState(false);
   const [started, setStarted] = useState(false);
   const crowded = useCrowded(players.length);
+  // Upright phone: the middle of the ring has room to spare, the strip under it does not.
+  const toggleInMiddle = useShape() === 'tall' && !crowded;
+  const secretToggle = (
+    <Button variant="ghost" data-testid="gm-toggle-secret-log-btn" aria-expanded={showSecret} onClick={() => setShowSecret((v) => !v)} className="!px-2 !text-sm">
+      {showSecret ? <EyeOff className="w-4 h-4" aria-hidden /> : <Eye className="w-4 h-4" aria-hidden />}
+      {showSecret ? (vi ? 'Giấu chi tiết' : 'Hide details') : vi ? 'Chi tiết riêng cho Quản trò' : 'Moderator-only details'}
+    </Button>
+  );
   const victims = victimsInSeatOrder(result, players);
   const undo = props.undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={props.undoCount} onClick={props.onUndo} />;
   const back = (to: DayStage) => (
@@ -80,16 +89,19 @@ export function GmDay(props: GmDayProps) {
         state={(p) => (victims.some((v) => v.playerId === p.id) ? { marks: ['fallen'] } : {})}
         center={
           // On a long table the sentence takes the middle; the skull stamps already show who.
-          !crowded && <p className="text-center font-title text-name text-balance">
-            {victims.length === 0 ? (
-              vi ? 'Đêm bình yên' : 'A quiet night'
-            ) : (
-              <>
-                <Skull className="w-8 h-8 mx-auto mb-1 text-danger" aria-hidden />
-                {vi ? `${victims.length} người đã mất` : `${victims.length} ${victims.length === 1 ? 'player' : 'players'} died`}
-              </>
-            )}
-          </p>
+          !crowded && <div className="text-center space-y-1">
+            <p className="font-title text-name text-balance">
+              {victims.length === 0 ? (
+                vi ? 'Đêm bình yên' : 'A quiet night'
+              ) : (
+                <>
+                  <Skull className="w-8 h-8 mx-auto mb-1 text-danger" aria-hidden />
+                  {vi ? `${victims.length} người đã mất` : `${victims.length} ${victims.length === 1 ? 'player' : 'players'} died`}
+                </>
+              )}
+            </p>
+            {toggleInMiddle && secretToggle}
+          </div>
         }
         read={
           <>
@@ -100,10 +112,7 @@ export function GmDay(props: GmDayProps) {
               </p>
             </Sheet>
             <div data-testid="gm-night-logic-explanation" className="space-y-2 text-center">
-              <Button variant="ghost" data-testid="gm-toggle-secret-log-btn" aria-expanded={showSecret} onClick={() => setShowSecret((v) => !v)} className="!px-2 !text-sm">
-                {showSecret ? <EyeOff className="w-4 h-4" aria-hidden /> : <Eye className="w-4 h-4" aria-hidden />}
-                {showSecret ? (vi ? 'Giấu chi tiết' : 'Hide details') : vi ? 'Chi tiết riêng cho Quản trò' : 'Moderator-only details'}
-              </Button>
+              {!toggleInMiddle && secretToggle}
               {showSecret && (
                 <ul className="space-y-2 text-sm text-left">
                   {victims.map((v) => (
@@ -115,7 +124,7 @@ export function GmDay(props: GmDayProps) {
                     ? result.logicExplanations.map((s, i) => (
                         <li key={`l${i}`} className="ui-panel p-3">
                           <strong className="block first-letter:uppercase">{s.title}</strong>
-                          <span className="text-fg-muted">{s.detail}</span>
+                          <span className="block text-fg-muted first-letter:uppercase">{s.detail}</span>
                         </li>
                       ))
                     : props.summary.map((m, i) => (
