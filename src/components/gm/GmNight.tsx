@@ -1,10 +1,10 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { ChevronLeft, Volume2 } from 'lucide-react';
 import type { Language, NightActions, Player, RoleId } from '../../types/game';
 import { getDyingWolfVictimsForWitch, witchCanPoison } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
-import { FIND_ONLY } from '../../utils/gmRoles';
+import { FIND_ONLY, shortRoleName } from '../../utils/gmRoles';
 import { PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
 import { Stage, type MarkKind, type SeatState } from './Table';
 
@@ -43,6 +43,32 @@ interface GmNightProps {
   onUndo: () => void;
 }
 
+/** First night with real cards, once the seats are known: whose choice the next tap records. */
+const ASK: Partial<Record<RoleId, [string, string]>> = {
+  doppelganger: ['Nhân Bản chọn ai? Chạm người đó.', 'Whom does the Doppelganger copy? Tap them.'],
+  bodyguard: ['Bảo Vệ che chở ai? Chạm người đó.', 'Whom does the Bodyguard protect? Tap them.'],
+  hunter: ['Thợ Săn ghim ai? Chạm người đó.', 'Whom does the Hunter mark? Tap them.'],
+  werewolf: ['Sói cắn ai? Chạm người đó.', 'Whom do the Wolves bite? Tap them.'],
+  seer: ['Tiên Tri soi ai? Chạm người đó.', 'Whom does the Seer inspect? Tap them.'],
+};
+
+/** What a call records, so "Fix" can drop it together with the seats. */
+const TARGETS: Partial<Record<RoleId, (keyof NightActions)[]>> = {
+  cupid: ['cupidLovers'],
+  doppelganger: ['doppelgangerTargetId'],
+  bodyguard: ['guardTargetId'],
+  hunter: ['hunterTargetId'],
+  werewolf: ['wolfTargetId', 'secondWolfTargetId', 'witchHealTargetId'],
+  witch: ['witchHealTargetId', 'witchPoisonTargetId'],
+  seer: ['seerTargetId'],
+};
+
+/** Height held under the sentence: the "who" line of the first night plus the hint, three lines for the Witch on a phone. */
+const holdFor = (role: RoleId, need: number) =>
+  role === 'witch'
+    ? need ? 'min-h-[calc(3lh+6px)] max-sm:min-h-[calc(4lh+6px)]' : 'min-h-[calc(2lh+6px)] max-sm:min-h-[calc(3lh+6px)]'
+    : need ? 'min-h-[calc(3lh+6px)]' : '';
+
 export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, round = 1, undoCount, onUndo, blind = [], onPointOut = () => {} }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
@@ -76,18 +102,18 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     } as Partial<Record<RoleId, [boolean, [string, string]]>>
   )[step.roleId] ?? [true, ['', '']];
   // First night with real cards: the eyes that just opened are tapped before the role acts.
-  const stepKey = `${round}-${step.id}`;
-  const [againAt, setAgainAt] = useState('');
   const need = step.find ?? 0;
   const holders = players.filter((p) => p.roleId === step.roleId);
   const missing = Math.max(0, need - holders.length);
   const passive = FIND_ONLY.includes(step.roleId);
-  const finding = need > 0 && (missing > 0 || passive || againAt === stepKey);
+  const finding = need > 0 && (missing > 0 || passive);
   const mine = (p: Player) => blind.includes(p.id) && p.roleId === step.roleId;
-  const canRedo = need > 0 && !finding && holders.some(mine);
-  const pointAt = (p: Player) => {
-    setAgainAt('');
-    onPointOut(p.id);
+  const found = need > 0 && !missing && holders.some(mine);
+  // "Fix": back to "who opened their eyes", dropping what was tapped since. A second tap on the right seat, the natural
+  // reflex after a wrong one, would otherwise be read as this role's own choice.
+  const redo = () => {
+    holders.filter(mine).forEach((p) => onPointOut(p.id));
+    setActions((prev) => ({ ...prev, ...Object.fromEntries((TARGETS[step.roleId] ?? []).map((key) => [key, null])) }));
   };
   const done = !fake && !finding && chosen;
   // Who opens their eyes on this call without being asked: typed earlier, or the Wolf Cub waking with the pack.
@@ -160,16 +186,16 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                 healUsed
                   ? vi ? 'Hết bình cứu.' : 'No heal left.'
                   : healed
-                    ? `${vi ? 'Cứu' : 'Healing'} ${calledName(lang, players, healed.id)}.`
+                    ? `${vi ? 'Đã chọn cứu' : 'Heal chosen'}: ${calledName(lang, players, healed.id)}.`
                     : dying.length
-                      ? vi ? 'Chỉ người bị cắn, chạm họ để cứu.' : 'Point at the victim; tap them to heal.'
+                      ? vi ? 'Chỉ tay vào người bị cắn, chạm họ để cứu.' : 'Point at the victim; tap them to heal.'
                       : vi ? 'Không ai cần cứu.' : 'Nobody to heal.',
                 poisonUsed
                   ? vi ? 'Hết bình độc.' : 'No poison left.'
                   : poisonBarred
                     ? vi ? 'Đêm đầu chưa dùng được bình độc.' : 'No poison on the first night.'
                     : poisoned
-                      ? `${vi ? 'Đầu độc' : 'Poisoning'} ${calledName(lang, players, poisoned.id)}.`
+                      ? vi ? `Đã chọn độc: ${calledName(lang, players, poisoned.id)}. Chạm lại để bỏ.` : `Poison chosen: ${calledName(lang, players, poisoned.id)}. Tap again to undo.`
                       : vi ? 'Chạm người khác để đầu độc.' : 'Tap someone else to poison.',
               ].join(' ');
       seat = (p) => {
@@ -235,14 +261,14 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   if (finding) {
     // Holders typed before the match are not to be tapped, so they are not counted in what is asked.
     const ask = need - holders.filter((p) => !blind.includes(p.id)).length;
-    task = !missing
-      ? vi ? 'Chạm ghế sai để bỏ.' : 'Tap a wrong seat to clear it.'
-      : known
-        ? vi ? `Chạm thêm ${ask} ghế vừa mở mắt.` : `Tap ${ask} more who opened their eyes.`
-        : need === 1
-          ? vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.'
-          : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
-    onPick = pointAt;
+    const role = shortRoleName(step.roleId, lang);
+    const tapThem = known
+      ? vi ? `Chạm thêm ${ask} ghế vừa mở mắt.` : `Tap ${ask} more who opened their eyes.`
+      : need === 1
+        ? vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.'
+        : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
+    task = !missing ? '' : `${vi ? `Ai là ${role}?` : `Who has the ${role} card?`} ${tapThem}`;
+    onPick = (p) => onPointOut(p.id);
     // Lit: everyone whose eyes should be open now.
     seat = (p) => ({
       chosen: wakes(p),
@@ -251,11 +277,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     });
   } else if (need) {
     // The line under the sentence stays, so the table does not jump as the taps change meaning.
-    task ||= vi ? 'Giờ chạm người được chọn.' : 'Now tap who they choose.';
+    task ||= ASK[step.roleId]?.[vi ? 0 : 1] ?? '';
     // These never pick themselves, so tapping their own seat again takes it back.
     if (step.roleId === 'seer' || step.roleId === 'hunter' || step.roleId === 'doppelganger') {
       const act = onPick;
-      onPick = (p) => (mine(p) ? pointAt(p) : act(p));
+      onPick = (p) => (mine(p) ? onPointOut(p.id) : act(p));
     }
   }
 
@@ -295,8 +321,19 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               </IconButton>
             </div>
             {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
-            {/* Two lines are held where the words change under the moderator's finger, so the table stays put. */}
-            <p role="status" data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`${need || step.roleId === 'witch' ? 'min-h-[calc(2lh+6px)] ' : ''}text-center text-base leading-snug font-bold text-accent text-balance empty:hidden border-t-2 border-dashed border-fg-muted/50 pt-1 mt-1`}>
+            {/* The room these lines need is held before they appear, so the table stays put under the finger. */}
+            <div className={`${holdFor(step.roleId, need)} flex flex-col items-center justify-center text-center text-base leading-snug font-bold border-t-2 border-dashed border-fg-muted/50 pt-1 mt-1 [&:not(:has(button,p:not(:empty)))]:hidden`}>
+              {found && (
+                <p className="flex items-center justify-center gap-1">
+                  <span className="min-w-0 text-balance">
+                    {shortRoleName(step.roleId, lang)}: {players.flatMap((p, i) => (wakes(p) ? [`${i + 1}. ${p.name}`] : [])).join(', ')}
+                  </span>
+                  <Button variant="ghost" data-testid="gm-redo-find-btn" onClick={redo} className="shrink-0 min-h-touch -my-2.5 !px-2 underline">
+                    {vi ? 'Sửa' : 'Fix'}
+                  </Button>
+                </p>
+              )}
+              <p role="status" data-testid={fake ? 'gm-fake-callout-banner' : undefined} className="text-accent text-balance empty:hidden">
               {!fake ? (
                 task
               ) : (
@@ -307,28 +344,21 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                   {vi ? ': chờ 5 đến 10 giây.' : ': wait 5 to 10 seconds.'}
                 </>
               )}
-            </p>
+              </p>
+            </div>
           </div>
         </>
       }
       footer={
         <>
-          {canRedo || index > 0 ? (
-            // Back first reopens the seats of this call, then goes to the call before.
-            <IconButton label={vi ? 'Quay lại' : 'Back'} data-testid="gm-back-step-btn" onClick={() => {
-              setAgainAt(canRedo ? stepKey : '');
-              if (!canRedo) onStep(index - 1);
-            }} className="self-center">
+          {index > 0 ? (
+            <IconButton label={vi ? 'Quay lại' : 'Back'} data-testid="gm-back-step-btn" onClick={() => onStep(index - 1)} className="self-center">
               <ChevronLeft className="w-6 h-6" aria-hidden />
             </IconButton>
           ) : (
             undoCount > 0 && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={undoCount} onClick={onUndo} />
           )}
-          {finding && !passive && !missing ? (
-            <PrimaryCta data-testid="gm-found-btn" onClick={() => setAgainAt('')}>
-              {vi ? 'Xong' : 'Done'}
-            </PrimaryCta>
-          ) : next ? (
+          {next ? (
             <PrimaryCta data-testid="gm-next-step-btn" variant={done || (passive && !missing) ? 'primary' : 'secondary'} onClick={() => onStep(index + 1)} disabled={missing > 0 || unlinked} lockedLabel={missing > 0 ? lacking : linkLabel}>
               {nextLabel}
             </PrimaryCta>

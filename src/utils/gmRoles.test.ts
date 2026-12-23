@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Player, RoleId } from '../types/game.ts';
-import { calledSeats, claimClash, deckProblem, fitDeck, pointOut, roleCounts, roleSentence, withoutSelfTarget } from './gmRoles.ts';
+import { calledSeats, claimClash, deckProblem, fitDeck, pointOut, rememberDeck, roleCounts, roleSentence, savedDeck, withoutSelfTarget } from './gmRoles.ts';
 import { GM_GAME_KEY, loadStoredGMGame } from './gmTable.ts';
 
 const table = (...roles: RoleId[]): Player[] => roles.map((roleId, i) => ({ id: `p${i + 1}`, name: `P${i + 1}`, avatar: '', roleId, isAlive: true }));
@@ -100,7 +100,6 @@ test('the start button says how the deck misses the table', () => {
   assert.equal(deckProblem('vi', deck, [], 6), 'Thiếu 2 lá');
   assert.equal(deckProblem('vi', deck, [], 3), 'Thừa 1 lá');
   assert.equal(deckProblem('en', deck, [], 6), '2 cards short');
-  assert.equal(deckProblem('vi', deck, ['seer', 'seer'], 4), 'Thiếu lá Tiên Tri');
   assert.equal(deckProblem('vi', ['seer', 'villager'], [], 2), 'Chưa có lá Sói');
 });
 
@@ -133,4 +132,28 @@ test('a night target that turns out to be the role itself is dropped', () => {
   assert.equal(withoutSelfTarget(actions, 'seer', 'p3').seerTargetId, null);
   assert.equal(withoutSelfTarget(actions, 'bodyguard', 'p2'), actions, 'the Bodyguard may guard themself');
   assert.equal(withoutSelfTarget(actions, 'witch', 'p1'), actions);
+});
+
+test('the deck a match started with comes back at the same head count, and only a usable one', () => {
+  const raw = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => raw.get(k) ?? null, setItem: (k: string, v: string) => void raw.set(k, v) } });
+  assert.equal(savedDeck(3), null);
+  rememberDeck(['werewolf', 'witch', 'villager']);
+  rememberDeck(['werewolf', 'seer', 'villager', 'villager']);
+  assert.deepEqual(savedDeck(3), ['werewolf', 'witch', 'villager']);
+  assert.deepEqual(savedDeck(4), ['werewolf', 'seer', 'villager', 'villager']);
+  assert.equal(savedDeck(5), null);
+  for (const broken of ['{', 'null', '7', '{"3":"werewolf"}', '{"3":["werewolf","bard","villager"]}', '{"3":["werewolf","villager"]}', '{"3":["seer","villager","villager"]}']) {
+    raw.set('masoi_gm_decks', broken);
+    assert.equal(savedDeck(3), null, broken);
+  }
+  rememberDeck(['werewolf', 'villager', 'villager']); // writes over the broken entry
+  assert.deepEqual(savedDeck(3), ['werewolf', 'villager', 'villager']);
+});
+
+test('an edited deck short of a card two people named says so', () => {
+  const deck: RoleId[] = ['werewolf', 'seer', 'villager', 'villager'];
+  assert.equal(deckProblem('vi', deck, ['seer', 'seer'], 4), '2 người nhận Tiên Tri, chỉ có 1 lá');
+  assert.equal(deckProblem('en', deck, ['witch', 'witch'], 4), '2 players claim Witch, no card');
+  assert.equal(deckProblem('vi', deck, ['witch'], 4), 'Thiếu lá Phù Thủy');
 });

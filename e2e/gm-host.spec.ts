@@ -251,12 +251,13 @@ test('a real-card game of eight runs from setup to the end without picking a rol
       await unknown.first().click();
       found += 1;
       if (found === 1) {
-        // Tap the same seat again to take it back; then a reload in the middle keeps what was found.
-        const back = host.getByTestId('gm-back-step-btn');
+        // Take the seat back (the "Fix" button, or a second tap on a role with nothing to do); then a reload in the
+        // middle keeps what was found.
+        const fix = host.getByTestId('gm-redo-find-btn');
         const first = host.locator('[data-seat="1"] [data-role]');
         if (await first.count()) {
-          if (await back.isVisible()) await back.click();
-          await host.locator('[data-seat="1"]').click();
+          if (await fix.isVisible()) await fix.click();
+          if (await first.count()) await host.locator('[data-seat="1"]').click();
           await expect(first).toHaveCount(0);
           await host.locator('[data-seat="1"]').click();
           await host.reload();

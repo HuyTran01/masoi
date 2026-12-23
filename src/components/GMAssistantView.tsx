@@ -22,7 +22,7 @@ import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { Stage } from './gm/Table';
 import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles';
-import { FIND_ONLY, calledSeats, claimClash, deckProblem, fitDeck, pointOut, roleSentence, withoutSelfTarget } from '../utils/gmRoles';
+import { FIND_ONLY, calledSeats, claimClash, deckProblem, fitDeck, pointOut, rememberDeck, roleSentence, savedDeck, withoutSelfTarget } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
@@ -107,7 +107,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [setupWarning, setSetupWarning] = useState<string>('');
   // Real cards: the deck is counted, not seated. Seats with no role at the start are found out on Night 1.
   const [cards, setCards] = useState<RoleId[]>(
-    () => stored?.deck ?? (stored ? stored.seats.flatMap((s) => (s.roleId ? [s.roleId] : [])) : generateBalancedRoster(seats.length))
+    () => stored?.deck ?? (stored ? stored.seats.flatMap((s) => (s.roleId ? [s.roleId] : [])) : savedDeck(seats.length) ?? generateBalancedRoster(seats.length))
   );
   const [cardsEdited, setCardsEdited] = useState<boolean>(stored?.deckEdited ?? false);
   const [blind, setBlind] = useState<string[]>(stored?.blind ?? []);
@@ -225,7 +225,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   };
   // The suggestion follows the head count until the moderator changes a card.
   useEffect(() => {
-    if (!isGameStarted && !cardsEdited && cards.length !== seats.length) setCards(generateBalancedRoster(seats.length));
+    if (!isGameStarted && !cardsEdited && cards.length !== seats.length) setCards(savedDeck(seats.length) ?? generateBalancedRoster(seats.length));
   }, [isGameStarted, cardsEdited, cards.length, seats.length]);
 
   /** Takes over what phones did while this host was away, without touching anything else it typed. */
@@ -682,6 +682,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
     setPlayers(initialPlayers);
     setCards(dealt);
+    if (deckMode !== 'virtual_deck') rememberDeck(dealt);
     setBlind(deckMode === 'virtual_deck' ? [] : seats.filter((s) => !s.roleId).map((s) => s.id));
     setIsGameStarted(true);
     setGameId(`match_${Date.now()}`);
@@ -1219,7 +1220,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </>
           }
         >
-          <div data-testid="gm-victory-modal" className="space-y-3 text-center">
+          {/* A sideways phone: the twelfth card must not drop under the bar. */}
+          <div data-testid="gm-victory-modal" className={`space-y-3 text-center ${players.length > 8 ? '[@media(max-height:500px)]:[&_ul]:!grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] [@media(max-height:500px)]:[&_ul]:!gap-x-0.5' : ''}`}>
             <h2 className="text-title">{winTitle}</h2>
             <p className="text-fg-muted">{gameResult?.reason}</p>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
