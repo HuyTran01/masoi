@@ -68,7 +68,7 @@ function withMockAudio(body: () => void) {
 }
 
 // One row per seat type, with the flags each view passes to setNight:
-// App sends { solo, ghost }; GMAssistantView and VirtualCardPlayerView send none.
+// App sends { solo }; GMAssistantView and VirtualCardPlayerView send none.
 const PERSONAL = {
   tap: () => sound.playCardFlip(),
   cardFlip: () => sound.playCardReveal(),
@@ -78,11 +78,12 @@ const PERSONAL = {
   skillScene: () => sound.playSkillCutsceneSfx('bodyguard'),
 };
 const ALL = Object.keys(PERSONAL) as Array<keyof typeof PERSONAL>;
-const ROWS: Array<[string, { solo?: boolean; ghost?: boolean } | undefined, Array<keyof typeof PERSONAL>]> = [
+const ROWS: Array<[string, { solo?: boolean } | undefined, Array<keyof typeof PERSONAL>]> = [
   ['Solo, alive: hears everything', { solo: true }, ALL],
-  ['Solo, ghost: hears everything', { solo: true, ghost: true }, ALL],
-  ['Online, alive: silent at night', { solo: false, ghost: false }, []],
-  ['Online, ghost: only the skill scene', { solo: false, ghost: true }, ['skillScene']],
+  ['Solo, ghost: hears everything', { solo: true }, ALL],
+  ['Online, alive: silent at night', { solo: false }, []],
+  // Players often share a room: a dead player's machine sounding as the neighbour acts names them.
+  ['Online, ghost: silent at night like the living', { solo: false, ghost: true } as { solo?: boolean }, []],
   ['GM assistant (moderator): silent at night', undefined, []],
   ['GM player card: silent at night', undefined, []],
 ];
@@ -149,6 +150,20 @@ test('dawn with a death leaves room for the ambient bed', () => {
     const peak = Math.max(...oscLife.map(([at]) => oscLife.filter(([a, b]) => a <= at && b > at).length));
     assert.ok(oscLife.length >= 20, 'gong, drum, bell and woodblock all played');
     assert.ok(peak <= 24 - 5 - 6, `peak ${peak}`);
+  });
+});
+
+// Leaving a match: a death toll booked seconds ahead must not reach the title screen.
+test('dropMatchSounds unplugs what was booked on the SFX bus and leaves a new one', () => {
+  withMockAudio(() => {
+    let unplugged = 0;
+    const old = node({ disconnect: () => unplugged++ });
+    engine.sfxBus = old;
+    engine.masterGain = node();
+    sound.dropMatchSounds();
+    engine.masterGain = null;
+    assert.equal(unplugged, 1);
+    assert.notEqual(engine.sfxBus, old);
   });
 });
 

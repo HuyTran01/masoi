@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionTargets, chipSpec, goneSeats, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
+import { actionTargets, chipSpec, goneSeats, seatsNeedOwnRow, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
 
 test('layout kind follows the three target screens', () => {
   assert.equal(hudKind(1280, 800), 'L');
@@ -68,4 +68,17 @@ test('gone seats: left or disconnected humans only, never bots, nothing without 
   const players = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'bot_1', isBot: true }];
   assert.deepEqual(goneSeats([{ id: 'a', connected: true }, { id: 'b', connected: false }], players), ['b', 'c']);
   assert.deepEqual(goneSeats(undefined, players), []);
+});
+
+test('landscape phones: the seat grid never outgrows its frame, and takes its own row instead of a third', () => {
+  // beside the buttons at 844x390 with four tools: the old two-row rule made a 476px grid in this 370px frame
+  for (let width = 150; width <= 900; width += 2) {
+    for (let n = 4; n <= 20; n++) {
+      const c = chipSpec('S', n, width, false);
+      assert.ok(c.w >= 44 && c.cols * c.w + (c.cols - 1) * c.gap <= width, `${width} ${n}: ${c.cols}x${c.w}`);
+    }
+  }
+  assert.ok(seatsNeedOwnRow(20, 370) && seatsNeedOwnRow(15, 370));
+  assert.ok(!seatsNeedOwnRow(14, 370) && !seatsNeedOwnRow(8, 370));
+  assert.equal(chipSpec('S', 20, 828, false).cols, 10); // its own row: two rows again
 });

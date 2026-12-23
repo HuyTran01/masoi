@@ -251,6 +251,17 @@
   inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* More seats than two rows beside the buttons can hold (short landscape): the seats take a full row above them. */
+[data-tour-id='bottom-dock']:has([data-seats-own-row]) {
+  grid-template-columns: auto minmax(0, 1fr) !important;
+  grid-template-areas: 'extra extra' 'seats seats' 'tools action' !important;
+}
+/* at night the potions and the Seer's answer sit between the buttons, so the bar grows no taller */
+[data-tour-id='bottom-dock']:has([data-seats-own-row='night']) {
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  grid-template-areas: 'seats seats seats' 'tools extra action' !important;
+}
+
 @layer base {
   /* No 300ms tap delay / double-tap zoom on controls. */
   :where(button, summary, [role='button'], select) {
@@ -310,4 +321,8 @@
   body:has([data-testid='room-lobby-modal']) .title-corner {
     visibility: hidden;
   }
+}
+/* Menu: sideways phones show the village beside the waiting room, so the title screen's own pieces step aside. */
+body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn'], [data-testid='title-login-account-btn']) {
+  visibility: hidden;
 }

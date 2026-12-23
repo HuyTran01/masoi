@@ -17,6 +17,9 @@ export const goneSeats = (
     ? players.filter((p) => !p.isBot && (members.find((m) => m.id === p.id) ?? { connected: false }).connected === false).map((p) => p.id)
     : [];
 
+/** Short landscape: two rows of seats are wider than the room beside the buttons, so they take a row of their own. */
+export const seatsNeedOwnRow = (n: number, besideWidth: number) => Math.ceil(n / 2) * 48 - 4 > besideWidth;
+
 /** How many voter seals to draw; `more` > 0 becomes a "+N" chip. */
 export function sealSlots(voters: number, kind: HudKind, width: number): { shown: number; more: number } {
   // Wide desktop prints hold two rows of four 24px seals; phones and 20-seat prints hold one short row.
@@ -98,7 +101,8 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
     return { w, face: Math.min(46, w), named: false, gap: 2, cols: 0 };
   }
   const gap = kind === 'S' ? 4 : n <= 12 ? 7 : 3;
-  const cols = fit(n, gap) >= 44 ? n : Math.ceil(n / 2);
+  // one row, else two, else as many rows as it takes: never a grid wider than its frame
+  const cols = fit(n, gap) >= 44 ? n : Math.min(Math.ceil(n / 2), Math.floor((width + gap) / (44 + gap)));
   const w = Math.max(44, Math.min(kind === 'S' ? 46 : 80, fit(cols, gap)));
   const face = Math.min(w, kind === 'S' ? 46 : cols === n ? 72 : 56);
   return { w, face, named: kind === 'L' && w >= 66, gap, cols };
