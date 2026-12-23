@@ -46,7 +46,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
   const hasWinner = Boolean(winner && winner !== 'draw');
   const vi = lang === 'vi';
   return (
-    <div data-testid="role-reveal-roster" className="text-left space-y-2">
+    <div data-testid="role-reveal-roster" className="text-left space-y-2.5">
       <div className="flex items-center justify-between gap-2 text-caption font-bold text-fg-muted">
         <span>{UI_TEXT[lang].roleRevealRosterTitle}</span>
         {headerAction}
@@ -80,7 +80,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               } ${isMe ? 'outline-solid outline-4 outline-hoe' : ''}`}
             >
               {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
-              <span className="relative block aspect-[300/280] overflow-hidden">
+              <span className={`relative block overflow-hidden ${entries.length <= 8 ? 'aspect-[300/250]' : 'aspect-[300/280]'}`}>
                 <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>
