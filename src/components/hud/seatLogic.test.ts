@@ -31,7 +31,8 @@ test('tiles stay inside the screen and above the 44px touch size for 4-20 seats'
       for (const picking of [false, true]) {
         const c = chipSpec(kind, n, dockW, picking);
         assert.ok(c.w >= 44, `chip ${kind} ${n} ${c.w}`);
-        if (c.cols) assert.ok(c.cols * c.w + (c.cols - 1) * c.gap <= Math.max(dockW, c.cols * 44 + (c.cols - 1) * c.gap), `fit ${kind} ${n}`);
+        // stacked rows bleed 8px into the frame's padding on each side
+        if (c.cols) assert.ok(c.cols * c.w + (c.cols - 1) * c.gap <= Math.max(dockW + (c.stacked ? 16 : 0), c.cols * 44 + (c.cols - 1) * c.gap), `fit ${kind} ${n}`);
       }
     }
   }
@@ -47,4 +48,18 @@ test('names stay on one line inside a sentence; every voting print has room for 
 test('only the pack button names the second bite', () => {
   assert.deepEqual(actionTargets('werewolf', 'a', 'b'), ['a', 'b']);
   assert.deepEqual(actionTargets('hunter', 'a', 'b'), ['a']);
+});
+
+test('9-20 seats on an upright phone: all on screen in 2 rows (3 past 16), 44px or more', () => {
+  for (const screen of [360, 390, 430]) {
+    for (let n = 9; n <= 20; n++) {
+      for (const picking of [false, true]) {
+        const c = chipSpec('P', n, screen - 16, picking);
+        assert.ok(c.stacked && c.w >= 44, `${screen} ${n} ${c.w}`);
+        assert.ok(c.cols * c.w + (c.cols - 1) * c.gap <= screen, `${screen} ${n} overflows`);
+        assert.equal(Math.ceil(n / c.cols), n <= 16 ? 2 : 3, `${screen} ${n} rows`);
+      }
+    }
+  }
+  assert.ok(!chipSpec('P', 8, 374, false).stacked);
 });

@@ -20,17 +20,25 @@ function readExtraInsets(): ScreenSafeArea {
 
 const NO_COVER = { top: 0, bottom: 0 };
 
-/** The HUD hangs the vote board (`vote-prints`) over the sky: the ring has to fit between it and the dock. */
+/**
+ * What the HUD covers beyond the profile's margins: the vote board (`vote-prints`) hung over the sky, or the
+ * rows of seats a 9+ village gets on an upright phone.
+ */
 export function createCoverReader() {
   let readAt = 0;
   let cover = NO_COVER;
   return (voting: boolean, now: number, height: number) => {
-    if (!voting) return NO_COVER;
     if (now - readAt > 250) {
       readAt = now;
-      const board = document.querySelector('[data-testid="vote-prints"]')?.getBoundingClientRect();
-      const dock = document.querySelector('[data-tour-id="bottom-dock"]')?.getBoundingClientRect();
-      cover = board ? { top: Math.round(board.bottom), bottom: dock ? Math.round(height - dock.top) : 0 } : NO_COVER;
+      if (voting) {
+        const board = document.querySelector('[data-testid="vote-prints"]')?.getBoundingClientRect();
+        const dock = document.querySelector('[data-tour-id="bottom-dock"]')?.getBoundingClientRect();
+        cover = board ? { top: Math.round(board.bottom), bottom: dock ? Math.round(height - dock.top) : 0 } : NO_COVER;
+      } else {
+        // the seats only, not the dock: a potion or emote panel opening above must not move the camera
+        const rows = document.querySelector('[data-tour-id="seats"][data-stacked]')?.getBoundingClientRect();
+        cover = rows ? { top: 0, bottom: Math.round(height - rows.top) } : NO_COVER;
+      }
     }
     return cover;
   };
@@ -69,9 +77,12 @@ export function createRingFramer() {
     const bottom = kind !== 'title' ? profile.safe.bottom : landscape ? (p.height < 560 ? 12 : 30) : 0.23 * p.height;
     // 30px for the nameplates above the far heads. Capped so the ring never shrinks to nothing.
     const under = cover.top ? Math.min(cover.top + 30, 0.55 * p.height) : 0;
+    // Rows of seats and no vote board: the ring moves up into the sky by what the rows take.
+    const rows = kind !== 'title' && !cover.top && cover.bottom > 0;
     const safe = {
       top: Math.max(profile.safe.top + extra.top, under),
-      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + 28, 0.22 * p.height)), // 28px: your seat ring
+      // 28px: your seat ring
+      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + 28, (rows ? 0.36 : 0.22) * p.height)),
       left: Math.max(profile.safe.left, side) + extra.left,
       right: Math.max(profile.safe.right, side) + extra.right,
     };
@@ -83,7 +94,11 @@ export function createRingFramer() {
       safe,
       fov: kind === 'dramatic' ? 42 : profile.fov,
       polar: kind === 'title' ? TITLE_POLAR : kind === 'dramatic' ? DRAMATIC_POLAR : kind === 'overhead' ? OVERHEAD_POLAR : profile.polar,
-      topLimit: kind === 'overhead' ? safe.top : kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height : Math.max(profile.topLimit, under),
+      topLimit:
+        kind === 'overhead' ? safe.top
+        : kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height
+        : rows ? Math.max(0.27 * p.height, profile.topLimit - Math.max(0, safe.bottom - profile.safe.bottom))
+        : Math.max(profile.topLimit, under),
       maxDist: p.biome === 'son_doong' ? 31 : 48,
     });
     framing = kind === 'dramatic' ? { ...fit, dist: fit.dist * 0.85 } : kind === 'title' ? { ...fit, dist: fit.dist * 1.05 } : fit;

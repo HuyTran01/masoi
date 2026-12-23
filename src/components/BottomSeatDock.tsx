@@ -293,6 +293,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         named={spec.named}
         // short phones: the smaller number pill lets the seal sit higher, so rows stay low
         compact={compact || (!print && window.innerHeight < 700)}
+        tight={!print && chips.stacked}
         name={v.name}
         label={v.label}
         isMe={v.isMe}
@@ -450,16 +451,18 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
       {showSeats && !voting && (
-        <div className="[grid-area:seats] min-w-0">
+        <div className={`[grid-area:seats] min-w-0 ${chips.stacked ? '-mx-2' : ''}`}>
           <div
             ref={seatStripRef}
             data-tour-id="seats"
+            data-stacked={chips.stacked || undefined}
             className={
               chips.cols
                 ? 'mx-auto grid w-fit max-w-full items-stretch py-1 [@media(max-height:699px)]:!gap-y-1 [@media(max-height:699px)]:py-0'
                 : 'flex w-full overflow-x-auto overscroll-x-contain pt-2 pb-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [justify-content:safe_center]'
             }
-            style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, gap: chips.gap } : { gap: chips.gap }}
+            // stacked rows keep 6px between them for the number pill and badge that overhang a card's top
+            style={chips.cols ? { gridTemplateColumns: `repeat(${chips.cols}, ${chips.w}px)`, columnGap: chips.gap, rowGap: chips.stacked ? 6 : chips.gap } : { gap: chips.gap }}
           >
             {players.map((p, idx) => <div key={p.id} className="flex shrink-0 items-end">{tile(p, idx, false)}</div>)}
           </div>

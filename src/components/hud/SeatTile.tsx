@@ -72,6 +72,8 @@ export interface SeatTileProps {
   face: number;
   named: boolean;
   compact: boolean;
+  /** Rows packed 1px apart: nothing may hang over the neighbour or lift onto the row above. */
+  tight?: boolean;
   isMe?: boolean;
   selected?: boolean;
   /** The viewer has to choose and this seat is a valid choice. */
@@ -100,13 +102,13 @@ export interface SeatTileProps {
 }
 
 export function SeatTile({
-  player, seat, name, label, variant, width, height, face, named, compact, isMe, selected, selectable,
+  player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
   disabled, dimmed, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
-  const lift = !selected ? '' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
+  const lift = !selected ? '' : tight ? 'z-[1]' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
   // opaque even when dead: world labels sit right behind the prints
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   // Big seal on the lower left of the portrait, wholly inside this seat's tile (it must be clear whose it is),
@@ -165,7 +167,7 @@ export function SeatTile({
         {/* number and badge sit on the tile corners, away from the face */}
         <span
           data-seat-number
-          className={`absolute -left-1 -top-1 z-[1] grid place-items-center rounded-cut border border-ivory font-bold text-[12px] leading-none tabular-nums ${
+          className={`absolute ${tight ? 'left-0' : '-left-1'} -top-1 z-[1] grid place-items-center rounded-cut border border-ivory font-bold text-[12px] leading-none tabular-nums ${
             isMe ? 'bg-celadon text-ink' : 'bg-ink text-ivory'
           }`}
           style={{ minWidth: pill, height: pill }}
