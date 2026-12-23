@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { useScrollFade } from './hud/useScrollFade';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { AgrouEmoteWheel } from './AgrouEmoteWheel';
-import { VoiceChatBar } from './VoiceChatBar';
 import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, doubleVoterId, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
@@ -13,7 +12,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { BookMarked, Crosshair, Eye, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
+import { BookMarked, Crosshair, Eye, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, Volume2, VolumeX, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -24,6 +23,8 @@ import { chipSpec, printSpec, sealSlots, seatsNeedOwnRow, stackedDock, voteLeade
 
 export interface BottomSeatDockProps {
   renderQuickFriend?: (userId: string) => React.ReactNode;
+  /** Why the mic could not open, shown beside its button. */
+  micNote?: string;
   activeDrawer: DrawerTool;
   /** The Witch's cure choice tonight (also holds a bot Witch's pick: read it only on my own Witch turn). */
   healTargetId: string | null;
@@ -33,7 +34,7 @@ export interface BottomSeatDockProps {
   activeSpeakers: string[];
   /** Online humans gone for 10 s or more. */
   awayIds: string[];
-  activeToolPopover: "none" | "props" | "voice";
+  activeToolPopover: "none" | "props";
   cupidLovers: [string, string] | null;
   currentNightStep: AutoGMNightStep | null;
   doppelgangerTargetId: string | null;
@@ -63,13 +64,13 @@ export interface BottomSeatDockProps {
   secondWolfTargetId: string | null;
   selectedTargetId: string | null;
   setActivePropTool: Dispatch<SetStateAction<PropType | null>>;
-  setActiveToolPopover: Dispatch<SetStateAction<"none" | "props" | "voice">>;
+  setActiveToolPopover: Dispatch<SetStateAction<"none" | "props">>;
   showOnboardingTour: boolean;
   suspectTags: Record<string, "trusted" | "wolf_suspect" | undefined>;
   t: UITranslationSchema;
   toggleDrawerPanel: (drawer: DrawerTool) => void;
   toggleNotebookPanel: () => void;
-  toggleToolPopoverPanel: (popover: 'props' | 'voice') => void;
+  toggleToolPopoverPanel: (popover: 'props') => void;
   /** Online connection is down: nothing that reaches the server can be pressed. */
   offline: boolean;
   /** Solo: the vote is locked in, seats no longer take it back. */
@@ -87,7 +88,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
+    activeDrawer, micNote, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isNotebookOpen, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -122,7 +123,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const showMic = !micLocked && !tightVote;
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
-  const toolCount = 2 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0);
+  // A browser that blocks audio until a tap: without this a listener hears nothing and is never told.
+  const hearBtn = gameMode === 'online' && onlineVoice.audioBlocked && activeDrawer !== 'chat';
+  const toolCount = 2 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0) + (hearBtn ? 1 : 0);
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
@@ -147,7 +150,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const showSeats = !isDockCollapsed || showOnboardingTour;
 
   // Small portrait row: keep whoever is speaking on screen.
-  const speaker = activeSpeakers[0];
+  // Speakers arrive as names (Online and Solo alike).
+  const speaker = players.find((p) => p.name === activeSpeakers[0])?.id;
   useEffect(() => {
     if (chips.cols || !speaker) return;
     seatStripRef.current?.querySelector(`[data-testid="dock-player-${speaker}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -160,7 +164,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const selected = isCupidPick
       ? Boolean(cupidLovers?.includes(p.id))
       : selectedTargetId === p.id || (night && secondWolfTargetId === p.id);
-    const speaking = activeSpeakers.includes(p.id);
+    const speaking = p.isAlive && activeSpeakers.includes(p.name);
     const away = awayIds.includes(p.id) && p.isAlive;
     const mayor = mayorId === p.id && p.isAlive;
     const lover = me.loverId === p.id || (me.roleId === 'cupid' && Boolean(cupidLovers?.[0] && cupidLovers?.[1] && cupidLovers.includes(p.id)));
@@ -381,6 +385,20 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             {v.count}
           </span>
         )}
+        {!print && !picking && !v.isMe && gameMode === 'online' && onlineVoice.voicePeers.some((v) => v.userId === p.id) && (activeSpeakers.includes(p.name) || onlineVoice.mutedPeerIds[p.id]) && (
+          <button
+            type="button"
+            data-testid={`voice-mute-seat-${p.id}`}
+            aria-pressed={Boolean(onlineVoice.mutedPeerIds[p.id])}
+            aria-label={`${onlineVoice.mutedPeerIds[p.id] ? (lang === 'vi' ? 'Bật tiếng' : 'Unmute') : lang === 'vi' ? 'Tắt tiếng' : 'Mute'} ${p.name}`}
+            onClick={() => onlineVoice.togglePeerMute(p.id)}
+            // narrow cards: a small hit area, so a tap near the middle still picks the person
+            className={`absolute left-0 z-10 w-5 h-5 grid place-items-center rounded-cut border border-ink bg-ivory text-ink cursor-pointer before:absolute ${spec.named ? 'before:-inset-2' : 'before:-inset-0.5'}`}
+            style={{ top: spec.face - 20 }}
+          >
+            {onlineVoice.mutedPeerIds[p.id] ? <VolumeX className="w-3.5 h-3.5" aria-hidden /> : <Volume2 className="w-3.5 h-3.5" aria-hidden />}
+          </button>
+        )}
         {!print && spec.named && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
           // Wide cards only: on a narrow one any tap near the middle sent a friend request. Bottom-right corner,
           // wholly inside the card and clear of the face; the hit area grows only inward, about 24px.
@@ -412,7 +430,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   return (
     <>
       {activeToolPopover === 'props' && !offline && (
-        <div className="[grid-area:extra] relative z-30 justify-self-center w-full max-w-md pointer-events-auto [@media(max-height:500px)]:fixed [@media(max-height:500px)]:right-2 [@media(max-height:500px)]:top-[5.5rem] [@media(max-height:500px)]:!w-[448px] [@media(max-height:500px)]:max-h-[calc(100dvh-10.25rem)] [@media(max-height:500px)]:overflow-y-auto">
+        <div className="[grid-area:extra] relative z-30 justify-self-center w-full min-w-0 max-w-md sm:max-lg:max-w-2xl pointer-events-auto">
           <AgrouEmoteWheel
             lang={lang}
             isDayPhase={!night}
@@ -424,29 +442,10 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           />
         </div>
       )}
-      {activeToolPopover === 'voice' && (
-        <div className="[grid-area:extra] justify-self-end w-full max-w-md pointer-events-auto">
-          <VoiceChatBar
-            players={players}
-            userPlayerId={me.id}
-            phase={phase}
-            isMicOn={isMicOn && !micLocked}
-            isMicConnecting={onlineVoice.isMicConnecting}
-            onlineRoomCode={gameMode === 'online' ? roomId : null}
-            voicePeers={onlineVoice.voicePeers}
-            micLevel={onlineVoice.micLevel}
-            audioBlocked={onlineVoice.audioBlocked}
-            onUnlockAudio={onlineVoice.unlockAudio}
-            mutedPeerIds={onlineVoice.mutedPeerIds}
-            onTogglePeerMute={onlineVoice.togglePeerMute}
-            onToggleMic={handleToggleMicSafe}
-            activeSpeakers={activeSpeakers}
-            onTriggerUserSpeech={handleTriggerUserSpeech}
-            lang={lang}
-            compact={true}
-            onClose={() => setActiveToolPopover('none')}
-          />
-        </div>
+      {micNote && activeToolPopover === 'none' && (
+        <p role="alert" data-testid="mic-note" className={`[grid-area:extra] ${kind === 'L' ? 'justify-self-end' : 'justify-self-start'} ui-panel max-w-[20rem] px-2 py-1 text-caption font-bold text-danger pointer-events-auto`}>
+          {micNote}
+        </p>
       )}
 
       {showSeats && voting && (
@@ -530,20 +529,21 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             <SmilePlus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
         )}
+        {hearBtn && (
+          <IconButton label={lang === 'vi' ? 'Chạm để nghe' : 'Tap to hear'} data-testid="voice-bar-unlock-audio-btn" onClick={onlineVoice.unlockAudio} className={tool}>
+            <Volume2 className="w-6 h-6 text-accent" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        )}
         {/* Single mic control (one source of truth: App isMicOn). Living players have no mic at night, except the pack. */}
-        {/* Opens the shared voice bar (one mic button, channel, mutes). */}
         {dockMic && (
           <IconButton
             label={micLabel}
             data-testid="hud-mic-toggle-btn"
             data-voice-channel={channel}
             aria-pressed={micOn}
-            aria-expanded={activeToolPopover === 'voice'}
             onClick={(e) => {
               e.currentTarget.blur();
-              // An open mic is muted in one tap; a closed one opens the voice bar.
-              if (isMicOn && !micLocked) handleToggleMicSafe();
-              else toggleToolPopoverPanel('voice');
+              handleToggleMicSafe();
             }}
             className={tool}
           >

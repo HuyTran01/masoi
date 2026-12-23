@@ -64,6 +64,7 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onS
   const wolfTotal = countWolfSeats(roleIds);
 
   return (
+    <div className="relative z-[55] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
     <Sheet
       title={<DrawerTabs lang={lang} active="roles" onShowNotebook={onShowNotebook} />}
       closeLabel={t.closeAction}
@@ -71,13 +72,7 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onS
       modal={false}
       data-testid="role-list-modal"
     >
-      <div className="h-[calc(70dvh-5rem)] [@media(max-height:500px)]:h-auto sm:h-auto">
-        {wolfTotal > 0 && (
-          <p data-testid="role-list-wolf-total" className="mb-2 flex items-center gap-1.5 text-[0.875rem] font-bold text-danger">
-            <RoleEmblem roleId="werewolf" size={20} />
-            {t.rolesWolfTotal}: <span className="tabular-nums">{wolfTotal}</span>
-          </p>
-        )}
+      <div className="h-[calc(60dvh-5rem)] [@media(max-height:500px)]:h-auto sm:h-auto">
         {FACTIONS.map((f) => {
           const rows = [...counts.keys()].filter((id) => ROLES[id]?.faction === f.key);
           if (rows.length === 0) return null;
@@ -86,6 +81,11 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onS
               <h3 className={`flex items-center gap-1.5 text-caption font-bold font-body border-b-2 pb-0.5 mb-1.5 ${f.tone}`}>
                 <FactionSeal faction={f.key} size={22} />
                 {t[f.label]}
+                {f.key === 'werewolf' && (
+                  <span data-testid="role-list-wolf-total" className="tabular-nums" aria-label={`${t.rolesWolfTotal}: ${wolfTotal}`}>
+                    · {wolfTotal}
+                  </span>
+                )}
               </h3>
               <ul>
                 {rows.map((id) => {
@@ -113,5 +113,6 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onS
         })}
       </div>
     </Sheet>
+    </div>
   );
 };

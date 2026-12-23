@@ -129,6 +129,7 @@ const NumericDraftInput: React.FC<NumericDraftInputProps> = ({
       max={max}
       value={draft}
       onFocus={(e) => {
+        e.target.select(); // typing "16" over "8" must not become "816"
         skipNextBlurRef.current = false;
         setFocused(true);
         onFocus?.(e);
@@ -264,6 +265,41 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const setSize = (size: number) => {
     sound.playCardFlip();
     onChangeVillageSize(size);
+  };
+  // Held down, a stepper keeps going: 8 to 16 is one press, not eight.
+  const sizeRef = useRef(villageSize);
+  sizeRef.current = villageSize;
+  const held = useRef({ timer: 0, ran: false });
+  const stopHold = () => window.clearTimeout(held.current.timer);
+  useEffect(() => stopHold, []);
+  const stepSize = (step: number) => {
+    const next = Math.max(4, Math.min(20, sizeRef.current + step));
+    if (next !== sizeRef.current) setSize((sizeRef.current = next));
+  };
+  const holdToStep = (step: number) => {
+    const again = (ms: number) => {
+      held.current.timer = window.setTimeout(() => {
+        held.current.ran = true;
+        stepSize(step);
+        again(110);
+      }, ms);
+    };
+    return {
+      onPointerDown: () => {
+        stopHold();
+        held.current.ran = false;
+        again(400);
+      },
+      onPointerUp: stopHold,
+      onPointerLeave: stopHold,
+      onPointerCancel: stopHold,
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+      onClick: (e: React.MouseEvent) => {
+        // the click that ends a hold is not one more step; a keyboard click has no hold before it
+        if (!(held.current.ran && e.detail > 0)) stepSize(step);
+        held.current.ran = false;
+      },
+    };
   };
   const paceName = { fast: t.presetFast, standard: t.presetStandard, relaxed: t.presetRelaxed };
   if (isTitleMenuMinimized) {
@@ -463,11 +499,11 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <span className={LABEL}>{m.playerCount}</span>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <div className="flex items-center gap-1">
-                  <IconButton label={m.fewer} data-testid="custom-player-count-dec" disabled={villageSize <= 4} onClick={() => setSize(Math.max(4, villageSize - 1))}>
+                  <IconButton label={m.fewer} data-testid="custom-player-count-dec" disabled={villageSize <= 4} {...holdToStep(-1)} className="select-none touch-manipulation">
                     <Minus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
                   </IconButton>
                   <NumericDraftInput min={4} max={20} data-testid="custom-player-count-input" aria-label={m.playerCount} value={villageSize} onCommit={onChangeVillageSize} className={`w-14 ${NUMBER}`} />
-                  <IconButton label={m.more} data-testid="custom-player-count-inc" disabled={villageSize >= 20} onClick={() => setSize(Math.min(20, villageSize + 1))}>
+                  <IconButton label={m.more} data-testid="custom-player-count-inc" disabled={villageSize >= 20} {...holdToStep(1)} className="select-none touch-manipulation">
                     <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden />
                   </IconButton>
                 </div>
@@ -588,7 +624,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
       {menuOpen && (
         <Sheet title={m.menu} closeLabel={m.close} onClose={() => setMenuOpen(false)} data-testid="guide-options-menu">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 [&>*:last-child:nth-child(odd)]:col-span-2">
             {onOpenFriendsModal && (
               <Button data-testid="title-friends-btn" onClick={fromMenu(onOpenFriendsModal)} className={MENU_ITEM}>
                 <Users className="w-5 h-5 shrink-0" aria-hidden />

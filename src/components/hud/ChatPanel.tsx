@@ -194,6 +194,7 @@ export function ChatPanel({
         </IconButton>
       )}
       {/* Keyboard open on a short screen: messages and the input matter more than the mic. */}
+      {(!(isNightLocked || isDeadLocked) || onlineVoice.audioBlocked) && (
       <div className="shrink-0 [@media(max-height:450px)]:hidden">
         <VoiceChatBar
           players={players}
@@ -214,6 +215,7 @@ export function ChatPanel({
           lang={lang}
         />
       </div>
+      )}
 
       <div className="relative flex-1 min-h-0">
         <div

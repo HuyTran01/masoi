@@ -110,7 +110,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   const toPack = phase === 'night' && isAlive && isWolf;
 
   return (
-    <div className="relative z-[55]">
+    <div className="relative z-[55] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
       <Sheet
         title={<DrawerTabs lang={lang} active="notebook" onShowRoles={onShowRoles} />}
         closeLabel={t.close}
@@ -126,7 +126,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
           )
         }
       >
-        <div className="h-[calc(70dvh-9rem)] [@media(max-height:500px)]:h-auto sm:h-auto space-y-3">
+        <div className="h-[calc(60dvh-9rem)] [@media(max-height:500px)]:h-auto sm:h-auto space-y-3">
           {/* Newest first, so what just happened is on screen the moment the sheet opens. */}
           <ul data-testid="notebook-log" aria-label={t.log} className="space-y-1.5 text-[0.875rem] leading-snug">
             {notebook.timeline.length === 0 && <li className="text-caption text-fg-muted">{t.empty}</li>}

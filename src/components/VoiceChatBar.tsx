@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Ghost, Loader2, MessageSquare, Mic, MicOff, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { Ghost, Loader2, MessageSquare, Mic, MicOff, Users, Volume2, VolumeX } from 'lucide-react';
 import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
@@ -7,7 +7,7 @@ import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
 import type { VoiceChannelKind, VoicePeerInfo } from '../utils/ghostVoiceMesh';
 import { isVoiceMicLockedAtNight, resolveClientVoiceChannel } from '../game/agrouMechanics';
 import { RoleEmblem } from './icons/RoleEmblems';
-import { Button, IconButton } from './ui/Button';
+import { Button } from './ui/Button';
 
 interface VoiceChatBarProps {
   players: Player[];
@@ -26,8 +26,6 @@ interface VoiceChatBarProps {
   mutedPeerIds?: Record<string, boolean>;
   onTogglePeerMute?: (userId: string) => void;
   lang: Language;
-  compact?: boolean;
-  onClose?: () => void;
 }
 
 const TEXT = {
@@ -81,7 +79,7 @@ const TEXT = {
 
 /**
  * One mic button with one state (off, connecting, talking, locked with the reason) and the channel it speaks to.
- * `compact` is the popover over the dock; otherwise it is the folded row at the top of the chat drawer.
+ * The row at the top of the chat drawer.
  */
 export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   players,
@@ -100,8 +98,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   mutedPeerIds = {},
   onTogglePeerMute,
   lang,
-  compact = false,
-  onClose,
 }) => {
   const [internalMicOn, setInternalMicOn] = useState<boolean>(false);
   const [transportMode, setTransportMode] = useState<TransportMode>(() => realtimeClient.getTransportMode());
@@ -154,13 +150,13 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   return (
     <div
-      data-testid={compact ? 'live-voice-chat-bar' : 'drawer-voice-chat-panel'}
+      data-testid="drawer-voice-chat-panel"
       data-voice-channel={voiceChannel}
-      className={`pointer-events-auto space-y-1 ${compact ? 'ui-panel px-2 py-1.5 w-fit max-w-full mx-auto' : ''}`}
+      className="pointer-events-auto space-y-1"
     >
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          data-testid={compact ? 'voice-mic-toggle-btn' : 'drawer-voice-mic-btn'}
+          data-testid="drawer-voice-mic-btn"
           aria-pressed={isMicOn}
           aria-label={`${micLabel}, ${tx.channel[voiceChannel]}`}
           disabled={isNightMuted}
@@ -191,7 +187,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         </Button>
 
         {/* The chat drawer already names the village channel; name it only in the popover or when it is private. */}
-        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${!compact && voiceChannel === 'living' ? 'sr-only' : ''}`}>
+        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' ? 'sr-only' : ''}`}>
           {isGhostChannel ? (
             <Ghost className="w-4 h-4" aria-hidden />
           ) : voiceChannel === 'wolf' ? (
@@ -204,7 +200,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
         <span className="ml-auto flex items-center gap-1">
           {audioBlocked && onUnlockAudio && (
-            <Button data-testid={compact ? 'voice-bar-unlock-audio-btn' : 'drawer-voice-unlock-audio-btn'} onClick={onUnlockAudio} className="!min-h-11 !px-3">
+            <Button data-testid="drawer-voice-unlock-audio-btn" onClick={onUnlockAudio} className="!min-h-11 !px-3">
               <Volume2 className="w-4 h-4" aria-hidden />
               {tx.hear}
             </Button>
@@ -214,11 +210,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               <MessageSquare className="w-4 h-4" aria-hidden />
               <span className="text-[0.875rem]">{tx.quick}</span>
             </Button>
-          )}
-          {compact && onClose && (
-            <IconButton data-testid="close-voice-popover-btn" label={t.closeEsc} onClick={onClose} className="!min-h-11 !min-w-11 w-11">
-              <X className="w-5 h-5" aria-hidden />
-            </IconButton>
           )}
         </span>
       </div>

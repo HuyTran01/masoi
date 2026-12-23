@@ -132,6 +132,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     setNotice(null);
     void onRefreshOverview();
     void runSearch(searchQuery);
+    const id = window.setInterval(() => void onRefreshOverview(), 10_000);
+    return () => window.clearInterval(id);
   }, [isOpen, onRefreshOverview]);
 
   useEffect(() => {

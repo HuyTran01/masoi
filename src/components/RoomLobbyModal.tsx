@@ -21,7 +21,6 @@ import {
   Crown,
   LogIn,
   Settings,
-  User,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
@@ -1049,16 +1048,22 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     fetchOpenGMRooms();
   };
 
+  const copyText = (text: string) => {
+    sound.playCardFlip();
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => {}
+    );
+  };
+
   // ponytail: shares the code as text; add a ?join=CODE deep link when the app can open the lobby from a URL.
   const handleShareCode = () => {
     const text = m.shareText(activeRoomCode, window.location.origin);
     if (navigator.share) navigator.share({ text }).catch(() => {});
-    else {
-      sound.playCardFlip();
-      navigator.clipboard?.writeText(text).catch(() => {});
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    else copyText(text);
   };
 
   // Accepts a full invite message, a bare code, or just the four digits typed on a phone keypad.
@@ -1076,9 +1081,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     <div className="text-center max-sm:portrait:flex max-sm:portrait:items-center max-sm:portrait:gap-2 max-sm:portrait:text-left">
       <div className="max-sm:portrait:flex-1 max-sm:portrait:min-w-0">
         <span className="block text-caption text-fg-muted">{isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel}</span>
-        <span data-testid="lobby-room-code" className="block font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap select-all">
-          {activeRoomCode}
-        </span>
+        <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="block min-h-11 mx-auto max-sm:portrait:mx-0 cursor-pointer">
+          <span data-testid="lobby-room-code" className="block font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap">
+            {activeRoomCode}
+          </span>
+        </button>
+        {copied && <span role="status" className="block text-caption font-bold text-calm">{t.copiedCode}</span>}
       </div>
       <div className="flex justify-center gap-2 mt-1 max-sm:portrait:mt-0 max-sm:portrait:[&>button]:flex-col max-sm:portrait:[&>button]:gap-0 max-sm:portrait:[&>button]:!px-2 max-sm:portrait:[&>button]:text-xs max-sm:portrait:[&>button]:flex-none max-sm:portrait:[&>button]:whitespace-nowrap">
         <Button onClick={handleShareCode} data-testid="lobby-share-code-btn" className="flex-1 max-w-[180px]">
@@ -1160,10 +1168,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     <div className={`space-y-2 ${stretchSeats ? 'flex-1 flex flex-col' : ''}`}>
       <div data-testid="lobby-participant-summary" className="flex flex-wrap items-center gap-x-1.5 text-body font-bold">
         <span>{m.seated(participants.length, effectiveSize)}</span>
-        <span data-testid="lobby-human-count" className="flex items-center gap-0.5 text-caption font-normal text-fg-muted">
-          <User className="w-4 h-4" aria-hidden />
-          <span aria-hidden>{humanCount}</span>
-          <span className="sr-only">{t.humanCountBadge(humanCount)}</span>
+        <span aria-hidden>·</span>
+        <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
+          {t.humanCountBadge(humanCount)}
         </span>
         {compact && isHost && participants.length < effectiveSize && (
           <span className="ml-auto flex items-center gap-1">
@@ -1394,6 +1401,19 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   const openList = isOnline ? openRooms : openGMRooms;
 
+  // Folds the lobby away. Seated, it says the seat is kept, so it cannot be mistaken for "Leave".
+  const backBtn =
+    isInJoinedOnlineRoom && !isJoinTab ? (
+      <Button aria-label={`${m.back}, ${m.keepSeat}`} disabled={isStarting} onClick={handleCloseModal} className="!px-2 !text-caption whitespace-nowrap">
+        <ArrowLeft className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+        {m.keepSeat}
+      </Button>
+    ) : (
+      <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
+        <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+      </IconButton>
+    );
+
   return (
     <div
       ref={dialogRef}
@@ -1410,32 +1430,32 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       >
         {compact ? (
           <header className="shrink-0 flex items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1 pl-[max(0.375rem,env(safe-area-inset-left))]">
-            <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
-              <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-            </IconButton>
+            {backBtn}
             <h3 className="sr-only">{title}</h3>
-            <span data-testid="lobby-room-code" title={isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel} className="flex-1 min-w-0 text-center font-title text-name text-accent whitespace-nowrap select-all">
-              {activeRoomCode}
-            </span>
+            <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="flex-1 min-w-0 min-h-11 text-center cursor-pointer">
+              <span data-testid="lobby-room-code" className="block font-title text-name leading-tight text-accent whitespace-nowrap">
+                {activeRoomCode}
+              </span>
+              {copied && <span role="status" className="block text-xs leading-3 font-bold text-calm">{t.copiedCode}</span>}
+            </button>
             <IconButton label={copied ? t.copiedCode : m.share} data-testid="lobby-share-code-btn" onClick={handleShareCode}>
               {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
             </IconButton>
             {isInJoinedOnlineRoom && (
-              <IconButton label={t.lbLeaveRoom} data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom}>
-                <LogOut className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-              </IconButton>
+              <Button variant="danger" aria-label={t.lbLeaveRoom} data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-2 !text-caption whitespace-nowrap">
+                <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+                {m.leaveShort}
+              </Button>
             )}
           </header>
         ) : (
         // Keyboard up on a sideways phone: only the code field and its button fit
         <header className={`shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
-          <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
-            <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-          </IconButton>
+          {backBtn}
           <h3 className="flex-1 min-w-0 line-clamp-2 break-words font-title text-name max-sm:text-lead text-accent">{title}</h3>
           {isInJoinedOnlineRoom && !isJoinTab && (
-            <Button data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
+            <Button variant="danger" data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
               <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
               {t.lbLeaveRoom}
             </Button>
