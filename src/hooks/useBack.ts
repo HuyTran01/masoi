@@ -31,9 +31,10 @@ if (typeof window !== 'undefined') {
     const own = moving;
     moving = false;
     if (url) window.history.replaceState(window.history.state, '', url);
-    if (!own && !onGuard()) {
+    // Off the guard by anyone's hand, ours included: it is still one step forward, to be reused without a push.
+    if (!onGuard()) {
       ahead = true;
-      stack[stack.length - 1]?.current();
+      if (!own) stack[stack.length - 1]?.current();
     }
     window.setTimeout(sync); // after React has committed what the handler closed
   });

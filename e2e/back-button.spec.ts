@@ -179,6 +179,67 @@ test('Online match: Back opens and closes the pause sheet', async ({ page }) => 
   await expect(page.getByTestId('hud-pause-btn')).toBeAttached();
 });
 
+// Chrome can skip an entry pushed without a tap. These two cases open with none, so the existing entry must be reused.
+const countPushes = (page: Page) =>
+  page.addInitScript(() => {
+    const push = history.pushState.bind(history);
+    history.pushState = (...args: Parameters<History['pushState']>) => {
+      (window as unknown as { __pushes: number }).__pushes++;
+      push(...args);
+    };
+    (window as unknown as { __pushes: number }).__pushes = 0;
+  });
+const pushes = (page: Page) => page.evaluate(() => (window as unknown as { __pushes: number }).__pushes);
+
+test('a folded waiting room whose match starts reuses the guard entry', async ({ page, browser }) => {
+  const guestCtx = await browser.newContext({ ...devices['Pixel 5'], viewport: { width: 390, height: 844 } });
+  try {
+    const guest = await guestCtx.newPage();
+    await countPushes(guest);
+    await open(page);
+    await tap(page, 'title-play-online-btn');
+    const code = (await page.getByTestId('lobby-room-code').innerText()).trim();
+    await open(guest);
+    await tap(guest, 'title-play-online-btn');
+    await tap(guest, 'lobby-subtab-join');
+    await guest.getByTestId('lobby-join-code-input').fill(code);
+    await tap(guest, 'lobby-join-submit-btn');
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    await guest.getByTestId('room-lobby-modal').getByRole('button', { name: 'Quay lại' }).click();
+    await expect(guest.getByTestId('room-lobby-modal')).toHaveCount(0);
+    await guest.waitForTimeout(500);
+    await tap(page, 'lobby-fill-bots-btn');
+    await tap(page, 'lobby-start-online-btn');
+    await guest.getByTestId('role-card').click({ timeout: 20_000 });
+    await tap(guest, 'role-card-enter-match-btn');
+    expect(await pushes(guest)).toBe(1);
+    await back(guest);
+    await expect(guest.getByTestId('pause-modal')).toBeVisible();
+  } finally {
+    await guestCtx.close();
+  }
+});
+
+test('a reload in an Online match reuses the guard entry', async ({ page }) => {
+  await countPushes(page);
+  await open(page);
+  await tap(page, 'title-play-online-btn');
+  await tap(page, 'lobby-fill-bots-btn');
+  await tap(page, 'lobby-start-online-btn');
+  await page.getByTestId('role-card').click({ timeout: 20_000 });
+  await tap(page, 'role-card-enter-match-btn');
+  await page.waitForTimeout(500);
+  await page.reload();
+  // The role card opens by itself: nothing was tapped yet.
+  await expect(page.getByTestId('role-card')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1000);
+  expect(await pushes(page)).toBe(0);
+  await tap(page, 'role-card');
+  await tap(page, 'role-card-enter-match-btn');
+  await back(page);
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+});
+
 test('Game Master: Back opens the menu, Back closes it, the room stays', async ({ page }) => {
   await open(page);
   await tap(page, 'title-play-gm-btn');
