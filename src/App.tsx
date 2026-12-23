@@ -189,7 +189,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { countOnlineResult, saveOutfitToAccount, syncOutfit } from './utils/account';
+import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -933,12 +933,21 @@ export default function App() {
   useEffect(() => {
     if (shellState === 'title') setRoomSuperseded(false);
   }, [shellState]);
-  const [roomStatusNotice, setRoomStatusNotice] = useState<{
+  type RoomNotice = {
     tone: 'host' | 'closed';
     text: string;
     /** A notice that asks for something: it has a button and stays until answered or closed. */
     action?: { label: string; run: () => void };
-  } | null>(null);
+    /** "Your sign-in expired": a "room closed" caused by that same expiry must not replace it. */
+    expired?: boolean;
+  };
+  const [roomStatusNotice, setNotice] = useState<RoomNotice | null>(null);
+  const setRoomStatusNotice = useCallback((next: React.SetStateAction<RoomNotice | null>) => {
+    setNotice((prev) => {
+      const n = typeof next === 'function' ? next(prev) : next;
+      return prev?.expired && n?.tone === 'closed' && !n.expired ? prev : n;
+    });
+  }, []);
 
   const t = UI_TEXT[lang];
 
@@ -1363,6 +1372,8 @@ export default function App() {
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data?.ok || !data?.account) return;
+        // Renewed session (the server slides it): the next run of this effect gets no token, so it ends there.
+        if (typeof data.token === 'string') setAuthToken(data.token);
         const acc = data.account as {
           id: string;
           username: string;
@@ -2133,7 +2144,11 @@ export default function App() {
   const expireSessionRef = useRef((_token: string) => {});
   expireSessionRef.current = (token: string) => {
     try {
-      if (localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return; // already dealt with, or signed in again
+      const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+      if (stored !== token) {
+        if (stored) setAuthToken(stored); // renewed or signed in again in another tab: carry on with that one
+        return;
+      }
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     } catch {
       return;
@@ -2153,6 +2168,7 @@ export default function App() {
       setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
       setRoomStatusNotice({
         tone: 'closed',
+        expired: true,
         text: lang === 'vi' ? `Phiên đăng nhập của ${prev.name} đã hết hạn.` : `${prev.name}'s sign-in has expired.`,
         action: {
           label: lang === 'vi' ? 'Đăng nhập' : 'Sign in',
@@ -2176,6 +2192,18 @@ export default function App() {
     setRestoreRoomCode(null);
     setLobbyResetKey((k) => k + 1);
   };
+
+  // Signed in again, by whichever button: the expiry line has done its job.
+  useEffect(() => {
+    if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
+  }, [authToken]);
+
+  // A screen that gets 401 for the stored token (see useApi) ends the session the same way the friends list does.
+  useEffect(() => {
+    const onUnauthorized = (e: Event) => expireSessionRef.current((e as CustomEvent<string>).detail);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
 
   // Auto-dismiss room lifecycle notices (Host Migration / Room Cancelled)
   useEffect(() => {

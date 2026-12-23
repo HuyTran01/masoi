@@ -527,3 +527,26 @@ test('An expired sign-in says so, starts a clean guest and offers to sign in aga
     await page.context().close();
   }
 });
+
+test('Expired sign-in: signing in by another button clears the line, and a 401 history ends the session too', async ({ browser, request }) => {
+  const { token, user } = await register(request, 'hetphien');
+  const page = await open(browser, { token, user });
+  try {
+    const notice = page.getByTestId('room-status-notice');
+    await page.route('**/api/matches/history**', (r) => r.fulfill({ status: 401, json: { ok: false } }));
+    await page.getByTestId('title-menu-btn').click();
+    await page.getByTestId('menu-history-btn').click();
+    await expect(notice).toContainText('đã hết hạn');
+    await page.keyboard.press('Escape');
+
+    await account(page);
+    await page.getByTestId('account-tab-login').click();
+    await page.getByTestId('login-username-input').fill((user as { handle: string }).handle);
+    await page.getByTestId('login-password-input').fill('mat-khau-123');
+    await page.getByTestId('login-submit-btn').click();
+    await expect(page.getByTestId('account-auth-modal')).toBeHidden();
+    await expect(notice).toBeHidden();
+  } finally {
+    await page.context().close();
+  }
+});

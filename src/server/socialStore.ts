@@ -481,6 +481,10 @@ export async function deleteUserSocialData(store: StateStore, userId: string): P
   await socialOf(store).deleteUserData(userId);
 }
 
+export async function hasFriends(store: StateStore, userId: string): Promise<boolean> {
+  return (await socialOf(store).friendsOf(userId)).length > 0;
+}
+
 export async function reassignUserSocialData(store: StateStore, fromId: string, to: SocialProfile) {
   return socialOf(store).reassignUser(fromId, to);
 }

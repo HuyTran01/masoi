@@ -164,7 +164,7 @@ test('DoRoomSnapshotStore persists >1.9MB total across rooms and retries after a
 // ---- DoSqliteAccountsStore (real SQLite via node:sqlite) ----
 import { createApiRouter } from './apiRouter.ts';
 import { applyOnlineMatchEloUpdates, DEMO_ACCOUNT_IDS, type DatabaseAccountRecord } from './auth.ts';
-import { getSocialOverview, PresenceTracker, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
+import { getSocialOverview, PresenceTracker, searchSocialPlayers, sendFriendRequest, recordMatchHistory } from './socialStore.ts';
 
 async function makeSqliteStore(backing?: Map<string, unknown>, opts?: { accountsBackend?: 'sqlite' | 'kv' }) {
   const { storage, backing: b, db } = createSqliteStorage(backing);
@@ -406,16 +406,12 @@ test('DoSqliteSocialStore: one-time KV migration, row ops, 50-match cap per user
   assert.equal(kv.store.social, undefined);
 });
 
-test('POST /api/matches/record refuses client-reported online games but accepts ai_practice', async () => {
+test('no route lets a client write match history, or list who is online', async () => {
   const { store } = await makeSqliteStore();
   const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
-  const reg = await router.handleRequest(post('/api/accounts/register', { username: 'recuser', password: 'secret123', displayName: 'Rec User' }));
-  const { token, account } = (await reg.json()) as { token: string; account: { id: string } };
-  const body = { ownerId: account.id, roleId: 'seer', faction: 'villagers', won: true, eloDelta: 10, rounds: 3, playerCount: 8 };
-  assert.equal((await router.handleRequest(post('/api/matches/record', { ...body, mode: 'online' }, token))).status, 403);
-  assert.equal((await router.handleRequest(post('/api/matches/record', { ...body, mode: 'ai_practice' }, token))).status, 200);
-  const hist = (await (await router.handleRequest(new Request(`http://x/api/matches/history?userId=${account.id}`, { headers: { authorization: `Bearer ${token}` } }))).json()) as { total: number };
-  assert.equal(hist.total, 1);
+  const record = { ownerId: 'usr_any', mode: 'ai_practice', roleId: 'seer', faction: 'villagers', won: false, eloDelta: -100 };
+  assert.equal((await router.handleRequest(post('/api/matches/record', record))).status, 404);
+  assert.equal((await router.handleRequest(new Request('http://x/api/presence'))).status, 404);
 });
 
 test('SQLite accounts: leaderboard q matches display name only, never the hidden login handle', async () => {
@@ -455,8 +451,9 @@ test('SQLite DO store: admin DELETE /api/admin/accounts/:id removes account, fri
 
   const fr = (await (await call('POST', '/api/social/friends/request', { sender: { userId: u1.account.id, displayName: 'Toast DO', avatar: '🐺' }, targetUserId: u2.account.id }, u1.token)).json()) as { request: { id: string } };
   await call('POST', '/api/social/friends/respond', { userId: u2.account.id, requestId: fr.request.id, decision: 'accept' }, u2.token);
-  await call('POST', '/api/matches/record', { ownerId: u1.account.id, mode: 'ai_practice', roleId: 'seer', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, u1.token);
-  await call('POST', '/api/matches/record', { ownerId: u2.account.id, mode: 'ai_practice', roleId: 'villager', faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6 }, u2.token);
+  for (const [ownerId, roleId] of [[u1.account.id, 'seer'], [u2.account.id, 'villager']]) {
+    await recordMatchHistory(store, { ownerId, mode: 'ai_practice', biome: 'san_dinh', roleId, faction: 'villagers', won: true, eloDelta: 0, rounds: 3, playerCount: 6, createdAt: Date.now() });
+  }
 
   const adminToken = ((await (await call('POST', '/api/admin/login', { password: 'do-admin-secret-123' })).json()) as { token: string }).token;
   const del = await call('DELETE', `/api/admin/accounts/${u1.account.id}`, undefined, adminToken);

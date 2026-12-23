@@ -117,13 +117,23 @@ export function rememberGuestName(id: string, name: string): void {
   }
 }
 
+/** This tab's guest id, and the one the browser remembers for new tabs. */
+export const tabGuestId = (): string | null => {
+  try {
+    return sessionStorage.getItem(UID_KEY);
+  } catch {
+    return null;
+  }
+};
+export const rememberedGuestId = (): string | undefined => readLast()?.id;
+
 /** That guest now belongs to an account: neither this tab nor a later one may use the id again. */
-export function forgetGuestIdentity(): void {
+export function forgetGuestIdentity(rememberedToo = false): void {
   try {
     const id = sessionStorage.getItem(UID_KEY);
     sessionStorage.removeItem(UID_KEY);
     sessionStorage.removeItem(NAME_KEY);
-    if (readLast()?.id === id) localStorage.removeItem(LAST_KEY);
+    if (rememberedToo || readLast()?.id === id) localStorage.removeItem(LAST_KEY);
   } catch {
     // storage blocked: the id was never persisted
   }

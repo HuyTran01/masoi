@@ -23,7 +23,7 @@ import {
   verifySessionToken,
 } from './auth.ts';
 import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
-import { claimedUserId, claimGuestData, recordOnlineResults } from './guestClaim.ts';
+import { claimBrowserGuests, claimedUserId, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
@@ -50,7 +50,6 @@ import {
   PresenceTracker,
   recordMatchHistory,
   publicRoomCodes,
-  redactPresence,
   removeFriend,
   respondToFriendRequest,
   searchSocialPlayers,
@@ -219,6 +218,8 @@ export function createApiRateState() {
     socialRateMap: new Map() as RateBucketMap,
   };
 }
+
+const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export function createApiRouter(options: ApiRouterOptions) {
   const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits, applyElo: applyEloHook, listExternalOpenRooms } = options;
@@ -652,9 +653,9 @@ export function createApiRouter(options: ApiRouterOptions) {
   }
 
   /** First sign-in of a new account: bring this browser's guest along (see guestClaim.ts). */
-  async function claimGuest(req: Request, guestId: unknown, account: DatabaseAccountRecord, now: number) {
+  async function claimGuest(req: Request, body: Record<string, unknown>, account: DatabaseAccountRecord, now: number) {
     const claimed = await withAccountsLock(() =>
-      claimGuestData(store, String(guestId || ''), account, readHeader(req, 'cookie'), now)
+      claimBrowserGuests(store, String(body.guestId || ''), String(body.lastGuestId || ''), account, readHeader(req, 'cookie'), now)
     );
     if (claimed?.otherIds.length) {
       hooks?.onSocialEvent?.(claimed.otherIds, { type: 'friend:updated', reason: 'accepted' });
@@ -764,7 +765,11 @@ export function createApiRouter(options: ApiRouterOptions) {
           404
         );
       }
-      return jsonResponse({ ok: true, account: toPublicAccount(found) });
+      // The session slides: whoever opens the game once a week is never thrown out. The old token keeps its own expiry.
+      const renewed = Date.now() - session.iat > SESSION_RENEW_AFTER_MS
+        ? signSessionToken({ userId: found.id, username: found.username }, secret)
+        : undefined;
+      return jsonResponse({ ok: true, account: toPublicAccount(found), ...(renewed ? { token: renewed } : {}) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/register') {
@@ -853,10 +858,10 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
-      const claimed = await claimGuest(req, body.guestId, created, now);
+      const claimed = await claimGuest(req, body, created, now);
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: created.id, username: created.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(claimed?.account ?? created), claimedGuest: Boolean(claimed) });
+      return jsonResponse({ ok: true, token, account: toPublicAccount(claimed?.account ?? created), claimedGuest: Boolean(claimed), claimedLastGuest: Boolean(claimed?.claimedLast) });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/login') {
@@ -937,6 +942,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const username = `g_${g.sub}`.slice(0, 32);
       let account = await findAccountByUsername(store, username);
       let claimedGuest = false;
+      let claimedLastGuest = false;
       if (account) {
         account = await withAccountsLock(() =>
           updateAccountById(store, account!.id, (acc) => {
@@ -968,10 +974,11 @@ export function createApiRouter(options: ApiRouterOptions) {
           })
         );
         if (account) {
-          const claimed = await claimGuest(req, parsed.body.guestId, account, now);
+          const claimed = await claimGuest(req, parsed.body, account, now);
           if (claimed) {
             account = claimed.account;
             claimedGuest = true;
+            claimedLastGuest = claimed.claimedLast;
           }
         } else {
           account = await findAccountByUsername(store, username); // lost a create race
@@ -983,7 +990,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: account.id, username: account.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(account), claimedGuest });
+      return jsonResponse({ ok: true, token, account: toPublicAccount(account), claimedGuest, claimedLastGuest });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/update') {
@@ -1230,27 +1237,6 @@ export function createApiRouter(options: ApiRouterOptions) {
       });
     }
 
-    if (method === 'GET' && pathname === '/api/presence') {
-      // Unauthenticated endpoint: room codes are only shown for public lobbies (friends get them via /api/social/overview).
-      const publicCodes = publicRoomCodes(await listOnlineRoomSummaries());
-      const idsParam = url.searchParams.get('ids') || '';
-      if (idsParam.trim()) {
-        const ids = idsParam
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .slice(0, 100);
-        const statuses: Record<string, ReturnType<PresenceTracker['getPresence']>> = {};
-        for (const id of ids) {
-          const p = presenceTracker.getPresence(id, now);
-          statuses[id] = p && redactPresence(p, publicCodes);
-        }
-        return jsonResponse({ ok: true, statuses, serverNow: now });
-      }
-      const online = presenceTracker.listOnline(now).map((p) => redactPresence(p, publicCodes));
-      return jsonResponse({ ok: true, online, totalOnlineCount: online.length, serverNow: now });
-    }
-
     if (method === 'GET' && pathname === '/api/matches/history') {
       const actor = await verifyActorUserId(req, url.searchParams.get('userId') || '');
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
@@ -1266,42 +1252,6 @@ export function createApiRouter(options: ApiRouterOptions) {
         Number.isFinite(offset) ? offset : 0
       );
       return jsonResponse({ ok: true, ...history });
-    }
-
-    if (method === 'POST' && pathname === '/api/matches/record') {
-      if (!disableRateLimits && !checkRateBucket(socialRateMap, `rec:${clientIp}`, 30, 60_000)) {
-        return jsonResponse({ ok: false, error: 'Ghi kết quả quá nhanh. Vui lòng chờ giây lát.' }, 429);
-      }
-      const parsed = await parseJsonBody(req);
-      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
-      const body = parsed.body;
-      const actor = await verifyActorUserId(req, String(body.ownerId || body.userId || ''));
-      if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
-      // A guest's history is capped: rows written by a stranger would push out the games a registration is built from.
-      if (actor.userId.startsWith('usr_') && !(await holdsGuest(actor.userId, readHeader(req, 'cookie')))) {
-        return jsonResponse({ ok: false, code: 'GUEST_KEY', error: 'Mã người chơi này thuộc về một trình duyệt khác.' }, 403);
-      }
-      // Online results are written by the server when the match ends; a client must not self-report them.
-      if (body.mode === 'online') {
-        return jsonResponse({ ok: false, error: 'Lịch sử ván Online do máy chủ tự ghi khi kết thúc ván.' }, 403);
-      }
-      const entry = await recordMatchHistory(store, {
-        ownerId: actor.userId,
-        roomCode: typeof body.roomCode === 'string' ? normalizeRoomCode(body.roomCode) : undefined,
-        mode: body.mode === 'gm' ? 'gm' : 'ai_practice',
-        biome: isValidMapBiome(body.biome) ? body.biome : 'san_dinh',
-        roleId: String(body.roleId || 'villager'),
-        faction:
-          body.faction === 'werewolves' || body.faction === 'third_party'
-            ? body.faction
-            : 'villagers',
-        won: Boolean(body.won),
-        eloDelta: Number(body.eloDelta) || 0,
-        rounds: Number(body.rounds) || 1,
-        playerCount: Number(body.playerCount) || 8,
-        createdAt: now,
-      });
-      return jsonResponse({ ok: true, record: entry });
     }
 
     // 3. GM Rooms API

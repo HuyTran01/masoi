@@ -1679,7 +1679,7 @@ test('ELO: a failed Hub RPC keeps the match unapplied and retries with a bounded
   }
 });
 
-test('Presence: broadcasts and /api/presence carry no username and hide private room codes', async () => {
+test('Presence: broadcasts carry no username and hide private room codes', async () => {
   const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
   await core.ready;
   const watcher = makeMockSocket();
@@ -1700,19 +1700,12 @@ test('Presence: broadcasts and /api/presence carry no username and hide private 
     assert.equal('username' in rec, false);
     assert.equal(rec.roomCode, undefined);
   }
-  const body = (await (await core.apiRouter.handleRequest(new Request('http://x/api/presence'))).json()) as {
-    online: Array<Record<string, unknown>>;
-  };
-  const rec = body.online.find((o) => o.userId === 'g_priv');
-  assert.ok(rec);
-  assert.equal('username' in rec!, false);
-  assert.equal(rec!.roomCode, undefined);
   core.closeAll();
 });
 
 test('Presence: guest usr_* identifies over WS without room:join, counts online, drops on close; acc_* without token is refused; hibernation rehydrate restores count', async () => {
   const count = async (c: ReturnType<typeof createRealtimeCore>) =>
-    ((await (await c.apiRouter.handleRequest(new Request('http://x/api/presence'))).json()) as { totalOnlineCount: number })
+    ((await (await c.apiRouter.handleRequest(new Request('http://x/api/social/overview?userId=usr_counter'))).json()) as { totalOnlineCount: number })
       .totalOnlineCount;
   const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
   await core.ready;
