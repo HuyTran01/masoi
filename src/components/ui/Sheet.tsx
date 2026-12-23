@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useBack } from '../../hooks/useBack';
 import { restorePreviousFocus, useFocusTrap } from '../../hooks/useFocusTrap';
 import { IconButton } from './Button';
+import { ScrollCue } from './ScrollCue';
 
 export interface SheetProps {
   title: ReactNode;
@@ -127,9 +128,9 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
             <X className="w-5 h-5" aria-hidden />
           </IconButton>
         </header>
-        <div className="sheet-body flex-1 min-h-0 overflow-y-auto overscroll-contain mx-1.5 px-2.5 py-2 last:mb-1.5 pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <ScrollCue className={`sheet-body overscroll-contain mx-1.5 px-2.5 py-2 pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] ${footer ? '' : 'mb-1.5'}`}>
           {children}
-        </div>
+        </ScrollCue>
         {footer && <footer className="shrink-0 border-t-2 border-edge mx-1.5 px-2.5 py-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]">{footer}</footer>}
       </div>
     </div>

@@ -14,6 +14,7 @@ interface Row {
 }
 
 // The sheet body pads 0.5rem above and 0.75rem (or the safe area) below: pin past that, or other rows peek through.
+// data-pinned on the row: ScrollCue neither fades nor covers it
 const PINNED = 'sticky -top-2 bottom-[calc(-1*max(0.75rem,env(safe-area-inset-bottom)))] z-10 bg-surface-2 rounded-cut';
 
 export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfileData; onSignIn: () => void }> = ({ lang, currentUser, onSignIn }) => {
@@ -57,6 +58,7 @@ export const LeaderboardView: React.FC<{ lang: Language; currentUser: UserProfil
           <li
             key={idx}
             data-testid={user.me ? 'leaderboard-own-row' : 'leaderboard-row'}
+            data-pinned={user.me || undefined}
             className={`flex items-center gap-3 min-h-[56px] py-1.5 ${user.me ? PINNED : ''}`}
           >
             <span className={`w-8 shrink-0 text-center font-title text-name ${user.rank && user.rank <= 3 ? 'text-accent' : 'text-fg-muted'}`}>

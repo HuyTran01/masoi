@@ -17,8 +17,8 @@ export function ScrollCue({ className = '', children, ...rest }: React.HTMLAttri
     return () => watch.disconnect();
   });
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col">
-      <div {...rest} ref={ref} onScroll={check} data-more={more || undefined} className={`flex-1 min-h-0 overflow-y-auto data-[more]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-3.5rem),transparent_calc(100%-0.5rem))] ${className}`}>
+    <div className="relative flex-1 min-h-0 flex flex-col has-[[data-pinned]]:[&>span]:bottom-16">
+      <div {...rest} ref={ref} onScroll={check} data-more={more || undefined} className={`relative flex-1 min-h-0 overflow-y-auto has-[[data-pinned]]:![mask-image:none] data-[more]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-3.5rem),transparent_calc(100%-0.5rem))] ${className}`}>
         {children}
       </div>
       {more && (

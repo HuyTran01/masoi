@@ -32,6 +32,7 @@ import { BiomeThumbSvg } from './BiomeThumbSvg';
 import type { PuppetCosmetics } from './village3d/puppet/puppetSpec';
 import { PlayerPortrait } from './PlayerPortrait';
 import { Button, IconButton } from './ui/Button';
+import { ScrollCue } from './ui/ScrollCue';
 import { Tabs } from './menu/Tabs';
 import { Sheet } from './ui/Sheet';
 import { FactionSeal } from './art/FactionSeal';
@@ -1495,7 +1496,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
         )}
 
-        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${compact ? `px-2 py-1 space-y-1 ${stretchSeats ? 'flex flex-col' : ''}` : 'px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2'}`}>
+        <ScrollCue className={`overscroll-contain ${compact ? `px-2 py-1 space-y-1 ${stretchSeats ? 'flex flex-col' : ''}` : 'px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2'}`}>
           {isOnline && wsStatus !== 'connected' && (
             <p data-testid="ws-connection-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
               <WifiOff className="w-4 h-4" aria-hidden />
@@ -1630,7 +1631,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </p>
             </>
           )}
-        </div>
+        </ScrollCue>
 
         {compact ? (
           <footer className="shrink-0 flex items-center gap-1.5 border-t-2 border-edge px-1.5 py-1.5 pl-[max(0.375rem,env(safe-area-inset-left))] pb-[max(0.375rem,env(safe-area-inset-bottom))]">

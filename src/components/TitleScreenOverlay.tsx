@@ -36,6 +36,7 @@ import { PlayerPortrait } from './PlayerPortrait';
 import { Logo } from './art';
 import { Button, IconButton } from './ui/Button';
 import { FactionSeal } from './art/FactionSeal';
+import { ScrollCue } from './ui/ScrollCue';
 import { Sheet } from './ui/Sheet';
 
 export type GraphicsQuality = 'auto' | 'low' | 'high';
@@ -496,7 +497,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           }
         >
           {/* Phones: keep the sheet half-height so the chosen map shows behind it */}
-          <div className="space-y-4 max-sm:h-[46dvh] max-sm:overflow-y-auto">
+          <div className="flex flex-col max-sm:h-[46dvh]">
+          <ScrollCue className="space-y-4">
             <div>
               <span className={LABEL}>{m.playerCount}</span>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -620,6 +622,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 </div>
               </div>
             </details>
+          </ScrollCue>
           </div>
         </Sheet>
       )}
