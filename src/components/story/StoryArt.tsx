@@ -378,10 +378,10 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
     case 'end_draw':
       return (
         <>
-          <Raw m={backdrop('night', { moon: [200, 92] }) + roof(112, 157, 176, '#4a3a44') + banyan(40, 254, 0.8) + well(344, 214, 0.55)} />
+          <Raw m={backdrop('night', { moon: [200, 92] }) + roof(112, 157, 176, '#4a3a44') + banyan(40, 254, 0.8) + fill('M284 254Q332 220 380 254Z', LEAF) + well(332, 232, 0.5)} />
           {/* Both sides down, neither standing: the beast on its back, the puppet on the ground, the drum broken between. */}
           <Wolf x={100} y={244} s={0.56} rot={178} />
-          {seats?.[0] !== undefined && people[seats[0]] && <Figure p={people[seats[0]]} seat={seats[0]} x={364} y={250} s={0.72} tilt={-90} dead tag={false} />}
+          {seats?.[0] !== undefined && people[seats[0]] && <Figure p={people[seats[0]]} seat={seats[0]} x={364} y={269} s={0.66} tilt={-90} dead tag={false} />}
           <Raw m={drum(200, 240, 0.5) + line('M188 218l14 18-10 8 14 20', 3.4) + fill([[150, 110, 30], [176, 196, 140], [238, 180, 60], [260, 216, 200]].map(([x, y, a]) => lens(x, y, 18, a, 7)).join(''), '#c47d24')} />
         </>
       );
