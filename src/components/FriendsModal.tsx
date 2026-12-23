@@ -302,7 +302,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   return (
     <Sheet title={m.friends} motif={<RoleEmblem roleId="cupid" />} closeLabel={m.close} onClose={onClose} data-testid="friends-modal">
       <div className="space-y-2 max-sm:min-h-[55dvh]">
-        <div className="sticky -top-2 z-10 bg-surface">
+        {/* Keyboard up on a sideways phone: the search box needs the room under the title */}
+        <div className={`sticky -top-2 z-10 bg-surface ${activeTab === 'search' ? '[@media(max-height:260px)]:hidden' : ''}`}>
           <Tabs
             label={m.friends}
             tabs={[

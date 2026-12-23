@@ -148,6 +148,8 @@ export interface StoredOnlineRoomSnapshot {
   matchState: OnlineMatchState | null;
   playerSecrets: Record<string, string>;
   kickedSecrets: Record<string, string>;
+  /** Seats a waiting room took back because their owner stayed away too long. */
+  lapsedSecrets?: Record<string, string>;
   recentProps: RealtimePropEvent[];
 }
 
@@ -239,6 +241,7 @@ export class RealtimeRoomManager {
   private matchStates = new Map<string, OnlineMatchState>();
   private playerSecrets = new Map<string, Map<string, string>>();
   private kickedSecrets = new Map<string, Map<string, string>>();
+  private lapsedSecrets = new Map<string, Map<string, string>>();
   private recentProps = new Map<string, RealtimePropEvent[]>();
   // Emotes are 3.6s visual-only effects like poses: RAM only, never touch the room (no version bump, no snapshot write).
   private recentEmotes = new Map<string, RealtimeEmoteEvent[]>();
@@ -247,6 +250,8 @@ export class RealtimeRoomManager {
   private hostDisconnectGraceMs: number;
   private participantDisconnectGraceMs: number;
   private emptyMatchGraceMs: number;
+  private lobbyHostGraceMs: number;
+  private emptyLobbyTtlMs: number;
   private gameOverTtlMs: number;
   private hostAfkTransferMs: number;
 
@@ -254,14 +259,19 @@ export class RealtimeRoomManager {
     hostDisconnectGraceMs?: number;
     participantDisconnectGraceMs?: number;
     emptyMatchGraceMs?: number;
+    lobbyHostGraceMs?: number;
+    emptyLobbyTtlMs?: number;
     gameOverTtlMs?: number;
     hostAfkTransferMs?: number;
   }) {
     this.hostDisconnectGraceMs = Math.max(0, options?.hostDisconnectGraceMs ?? 10_000);
     this.participantDisconnectGraceMs = Math.max(
       0,
-      options?.participantDisconnectGraceMs ?? 25_000
+      // Waiting lobby only: long enough to send the code from another app, or to unlock a phone.
+      options?.participantDisconnectGraceMs ?? 180_000
     );
+    this.lobbyHostGraceMs = Math.max(0, options?.lobbyHostGraceMs ?? 60_000);
+    this.emptyLobbyTtlMs = Math.max(0, options?.emptyLobbyTtlMs ?? 10 * 60_000);
     this.emptyMatchGraceMs = Math.max(0, options?.emptyMatchGraceMs ?? 90_000);
     this.gameOverTtlMs = Math.max(0, options?.gameOverTtlMs ?? GAME_OVER_TTL_MS);
     this.hostAfkTransferMs = Math.max(0, options?.hostAfkTransferMs ?? HOST_AFK_TRANSFER_MS);
@@ -369,6 +379,7 @@ export class RealtimeRoomManager {
     this.matchStates.delete(code);
     this.playerSecrets.delete(code);
     this.kickedSecrets.delete(code);
+    this.lapsedSecrets.delete(code);
     this.recentProps.delete(code);
     this.recentEmotes.delete(code);
     this.playerPoses.delete(code);
@@ -594,6 +605,7 @@ export class RealtimeRoomManager {
       matchState: matchState ? (JSON.parse(JSON.stringify(matchState)) as OnlineMatchState) : null,
       playerSecrets: secrets ? Object.fromEntries(secrets.entries()) : {},
       kickedSecrets: kicked ? Object.fromEntries(kicked.entries()) : {},
+      lapsedSecrets: Object.fromEntries(this.lapsedSecrets.get(code) || []),
       recentProps: props.map((p) => ({ ...p })),
     };
   }
@@ -612,6 +624,7 @@ export class RealtimeRoomManager {
     }
     this.playerSecrets.set(code, new Map(Object.entries(snapshot.playerSecrets || {})));
     this.kickedSecrets.set(code, new Map(Object.entries(snapshot.kickedSecrets || {})));
+    this.lapsedSecrets.set(code, new Map(Object.entries(snapshot.lapsedSecrets || {})));
     this.recentProps.set(
       code,
       Array.isArray(snapshot.recentProps) ? snapshot.recentProps.map((p) => ({ ...p })) : []
@@ -657,7 +670,7 @@ export class RealtimeRoomManager {
       }
       const host = room.participants.find((p) => p.id === room.hostId);
       // On a hibernation wake only a host who was already gone needs the pending transfer back.
-      if (host && !host.isBot && (!options?.preservePhaseClocks || (host.disconnectedAt ?? now) < now)) {
+      if (room.status !== 'waiting' && host && !host.isBot && (!options?.preservePhaseClocks || (host.disconnectedAt ?? now) < now)) {
         this.pendingHostTransfers.set(code, {
           disconnectedHostId: host.id,
           transferAt: (host.disconnectedAt ?? now) + this.hostDisconnectGraceMs,
@@ -725,7 +738,8 @@ export class RealtimeRoomManager {
       for (const p of room.participants) {
         if (p.connected !== false && p.httpSeenAt !== undefined) consider(p.httpSeenAt + HTTP_ABSENT_MS);
       }
-      if (room.status === 'waiting') {
+      // While nobody is connected the seats wait with the room (emptyLobbyTtlMs below).
+      if (room.status === 'waiting' && room.participants.some((p) => !p.isBot && p.connected !== false)) {
         for (const p of room.participants) {
           if (!p.isBot && p.connected === false && typeof p.disconnectedAt === 'number') {
             consider(p.disconnectedAt + this.participantDisconnectGraceMs);
@@ -742,16 +756,14 @@ export class RealtimeRoomManager {
         humans.some((p) => p.id !== room.hostId && p.connected !== false)
       ) {
         consider((room.hostLastActiveAt ?? room.updatedAt) + this.hostAfkTransferMs);
+        const host = humans.find((p) => p.id === room.hostId);
+        if (host?.connected === false && typeof host.disconnectedAt === 'number') consider(host.disconnectedAt + this.lobbyHostGraceMs);
       }
       if (humans.length === 0) {
         consider(now);
       } else if (humans.every((p) => p.connected === false && typeof p.disconnectedAt === 'number')) {
         const latestDisconnect = Math.max(...humans.map((p) => p.disconnectedAt!));
-        const grace =
-          room.status === 'waiting'
-            ? Math.max(this.hostDisconnectGraceMs, this.participantDisconnectGraceMs)
-            : this.emptyMatchGraceMs;
-        consider(latestDisconnect + grace);
+        consider(latestDisconnect + (room.status === 'waiting' ? this.emptyLobbyTtlMs : this.emptyMatchGraceMs));
       }
 
       const match = this.matchStates.get(code);
@@ -802,6 +814,7 @@ export class RealtimeRoomManager {
       createIfMissing?: boolean;
       avatarConfig?: unknown;
       lang?: Language;
+      now?: number;
     }
   ): { ok: true; room: RealtimeRoomState; created: boolean } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
@@ -809,11 +822,18 @@ export class RealtimeRoomManager {
       return { ok: false, error: 'Mã phòng không hợp lệ (tối thiểu 3 ký tự).' };
     }
 
-    const now = Date.now();
+    const now = options?.now ?? Date.now();
     const resolvedLang: Language =
       options?.lang === 'en' || user.lang === 'en' ? 'en' : 'vi';
     const cleanAvatar = sanitizeAvatarConfig(options?.avatarConfig);
     const existing = this.rooms.get(code);
+    // An empty lobby coming back to life: whoever is still away gets the full limits again, counted
+    // from now, or the friend arriving first would take the host's chair on the spot.
+    // Joins only: a Durable Object re-attaching its sockets after hibernation must not reset the clocks.
+    if (existing?.status === 'waiting' && !existing.participants.some((p) => !p.isBot && p.connected !== false)) {
+      for (const p of existing.participants) if (p.disconnectedAt !== undefined) p.disconnectedAt = now;
+      existing.hostLastActiveAt = now;
+    }
 
     if (!existing) {
       if (options?.createIfMissing === false) {
@@ -914,6 +934,7 @@ export class RealtimeRoomManager {
       ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
     });
     this.kickedSecrets.get(code)?.delete(user.id);
+    this.lapsedSecrets.get(code)?.delete(user.id);
     this.touchRoom(existing, now);
     return { ok: true, room: this.cloneRoom(existing), created: false };
   }
@@ -939,7 +960,7 @@ export class RealtimeRoomManager {
         participant.connected = false;
         participant.disconnectedAt = now;
       }
-      if (room.hostId === userId) {
+      if (room.hostId === userId && room.status !== 'waiting') {
         this.pendingHostTransfers.set(code, {
           disconnectedHostId: userId,
           transferAt: now + this.hostDisconnectGraceMs,
@@ -980,6 +1001,12 @@ export class RealtimeRoomManager {
 
     this.touchRoom(room, now);
     return { room: this.cloneRoom(room), deleted: false, hostChanged };
+  }
+
+  /** Was this rejoin's seat taken back for being away too long? */
+  lostLobbySeat(rawCode: string, userId: string, secret?: string): boolean {
+    const expected = this.lapsedSecrets.get(normalizeRoomCode(rawCode))?.get(userId);
+    return Boolean(expected) && safeSecretEqual(expected!, secret);
   }
 
   kickParticipant(
@@ -1343,7 +1370,7 @@ export class RealtimeRoomManager {
     }
 
     // 2. In waiting lobby, prune human participants who disconnected past grace window
-    if (room.status === 'waiting') {
+    if (room.status === 'waiting' && room.participants.some((p) => !p.isBot && p.connected !== false)) {
       const staleIds = room.participants
         .filter(
           (p) =>
@@ -1364,19 +1391,10 @@ export class RealtimeRoomManager {
         room.participants = room.participants.filter((p) => !staleSet.has(p.id));
         for (const sid of staleIds) {
           delete room.votes[sid];
+          const seatSecret = this.playerSecrets.get(code)?.get(sid);
+          if (seatSecret) this.lapsedSecrets.set(code, (this.lapsedSecrets.get(code) ?? new Map()).set(sid, seatSecret));
           this.playerSecrets.get(code)?.delete(sid);
           this.playerPoses.get(code)?.delete(sid);
-        }
-
-        const remainingHumans = room.participants.filter((p) => !p.isBot);
-        if (remainingHumans.length === 0) {
-          this.deleteRoomInternal(code);
-          return {
-            changed: true,
-            room: null,
-            deleted: true,
-            closedReason: 'Phòng đã bị hủy vì tất cả người chơi đã ngắt kết nối.',
-          };
         }
 
         if (hostWasStale || !room.participants.some((p) => p.id === room.hostId)) {
@@ -1401,6 +1419,7 @@ export class RealtimeRoomManager {
       this.pendingHostTransfers.delete(code);
       const currentHost = room.participants.find((p) => p.id === room.hostId);
       if (
+        room.status !== 'waiting' &&
         room.hostId === pendingHost.disconnectedHostId &&
         currentHost &&
         currentHost.connected === false
@@ -1421,46 +1440,24 @@ export class RealtimeRoomManager {
           if (promoted) hostChanged = promoted;
           this.touchRoom(room, now);
           changed = true;
-        } else if (room.status === 'waiting') {
-          const latestHumanGraceDeadline = room.participants
-            .filter(
-              (p) => !p.isBot && p.connected === false && typeof p.disconnectedAt === 'number'
-            )
-            .reduce(
-              (maxDeadline, p) =>
-                Math.max(maxDeadline, p.disconnectedAt! + this.participantDisconnectGraceMs),
-              0
-            );
-          if (latestHumanGraceDeadline > now) {
-            this.pendingHostTransfers.set(code, {
-              disconnectedHostId: pendingHost.disconnectedHostId,
-              transferAt: latestHumanGraceDeadline,
-            });
-          } else {
-            this.deleteRoomInternal(code);
-            return {
-              changed: true,
-              room: null,
-              deleted: true,
-              closedReason: 'Phòng đã bị hủy vì tất cả người chơi đã thoát.',
-            };
-          }
         }
       }
     }
 
-    // 3b. AFK host in a waiting lobby with other connected humans waiting
+    // 3b. A lobby host who is away (lobbyHostGraceMs) or AFK hands over to someone still connected
     if (room.status === 'waiting' && !hostChanged) {
       const afkHost = room.participants.find((p) => p.id === room.hostId);
       const othersConnected = room.participants.some(
         (p) => !p.isBot && p.id !== room.hostId && p.connected !== false
       );
+      const away =
+        afkHost?.connected === false && now - (afkHost.disconnectedAt ?? now) >= this.lobbyHostGraceMs;
       if (
         afkHost &&
         othersConnected &&
-        now - (room.hostLastActiveAt ?? room.updatedAt) >= this.hostAfkTransferMs
+        (away || now - (room.hostLastActiveAt ?? room.updatedAt) >= this.hostAfkTransferMs)
       ) {
-        const promoted = this.promoteNextHost(room, afkHost.id, afkHost.name, 'afk', now);
+        const promoted = this.promoteNextHost(room, afkHost.id, afkHost.name, away ? 'disconnected' : 'afk', now);
         if (promoted) {
           hostChanged = promoted;
           this.touchRoom(room, now);
@@ -1484,10 +1481,7 @@ export class RealtimeRoomManager {
       (p) =>
         p.connected === false &&
         typeof p.disconnectedAt === 'number' &&
-        now - p.disconnectedAt >=
-          (room.status === 'waiting'
-            ? Math.max(this.hostDisconnectGraceMs, this.participantDisconnectGraceMs)
-            : this.emptyMatchGraceMs)
+        now - p.disconnectedAt >= (room.status === 'waiting' ? this.emptyLobbyTtlMs : this.emptyMatchGraceMs)
     );
     if (allHumansDisconnected) {
       this.deleteRoomInternal(code);
@@ -1898,6 +1892,8 @@ export function mergeOpenRoomSummaries(
     if (!prev || r.updatedAt >= prev.updatedAt) byCode.set(r.code, r);
   }
   return Array.from(byCode.values())
+    // A lobby kept for someone to come back to stays joinable by code, but is not advertised.
+    .filter((r) => r.connectedHumanCount !== 0)
     .sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting') || b.updatedAt - a.updatedAt)
     .slice(0, 24);
 }
