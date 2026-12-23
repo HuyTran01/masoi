@@ -250,7 +250,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
         </div>
 
         {more && (
-          <ChevronsDown data-testid="gm-announcement-more" className="shrink-0 self-center w-5 h-5 -mt-4 text-accent" strokeWidth={3} aria-hidden />
+          <ChevronsDown data-testid="gm-announcement-more" className="shrink-0 self-center w-5 h-5 text-accent" strokeWidth={3} aria-hidden />
         )}
         <div data-subtitle-slot className="shrink-0 px-4 pb-3 [@media(max-height:500px)]:pb-2 flex flex-wrap justify-center">
           <Button
