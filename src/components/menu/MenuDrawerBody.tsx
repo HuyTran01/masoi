@@ -46,8 +46,8 @@ export function MenuDrawerBody({
         />
       )}
 
-      {activeDrawer === 'leaderboard' && <LeaderboardView lang={lang} />}
-      {activeDrawer === 'history' && <MatchHistoryView lang={lang} />}
+      {activeDrawer === 'leaderboard' && <LeaderboardView lang={lang} currentUser={currentUser} />}
+      {activeDrawer === 'history' && <MatchHistoryView lang={lang} currentUser={currentUser} />}
       {activeDrawer === 'encyclopedia' && <RoleEncyclopediaView lang={lang} />}
     </>
   );

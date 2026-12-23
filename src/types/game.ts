@@ -169,18 +169,9 @@ export interface GameHistoryRecord {
   playersCount: number;
   roster: { name: string; roleId: RoleId; isAlive: boolean }[];
   mvp: string;
-}
-
-export interface LeaderboardUser {
-  id: string;
-  name: string;
-  avatar: string;
-  elo: number;
-  matchesPlayed: number;
-  wins: number;
-  winRate: number;
-  favoriteRole: RoleId;
-  badges: string[];
+  /** Online only: who played it, and the server's end time (same as createdAt of its own record). */
+  ownerId?: string;
+  endedAt?: number;
 }
 
 export type Language = 'vi' | 'en';

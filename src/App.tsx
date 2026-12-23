@@ -177,6 +177,7 @@ import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCurs
 import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
+import { countOnlineResult, saveOutfitToAccount, syncOutfit } from './utils/account';
 import confetti from 'canvas-confetti';
 
 // Keyboard-shortcut hints ([E]/[T]) are meaningless on touch screens.
@@ -1341,7 +1342,11 @@ export default function App() {
           elo?: number;
           matchesPlayed?: number;
           wins?: number;
+          avatarConfig?: AgrouAvatarConfig;
         };
+        const outfit = syncOutfit(avatarConfigRef.current, acc.avatarConfig);
+        if (outfit.apply) handleUpdateAvatarConfig(outfit.apply);
+        if (outfit.push) saveOutfitToAccount(avatarConfigRef.current);
         setCurrentUser((prev) => {
           const prevId = prev.id;
           const nextUser: UserProfileData = {
@@ -1380,7 +1385,8 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // On every sign-in too, not only on load: the account's outfit comes with it.
+  }, [authToken]);
 
   // Ensure living players can never view the dead-only Ghost chat tab
   useEffect(() => {
@@ -3253,13 +3259,7 @@ export default function App() {
 
         const eloDelta = view.gameResult.myEloDelta;
         const userNow = currentUserRef.current;
-        // Same clamp as the server (auth.ts): 0..10000. wins follow the real result, not the ELO change.
-        const nextElo = eloDelta === null ? userNow.elo : Math.max(0, Math.min(10000, userNow.elo + eloDelta));
-        const nextMatches = (userNow.matchesPlayed || 0) + 1;
-        const nextWins = (userNow.wins || 0) + (view.gameResult.myWon ? 1 : 0);
-        const updatedUser: UserProfileData = alreadyApplied
-          ? userNow
-          : { ...userNow, elo: nextElo, matchesPlayed: nextMatches, wins: nextWins };
+        const updatedUser: UserProfileData = alreadyApplied ? userNow : countOnlineResult(userNow, view.gameResult);
         if (!alreadyApplied) {
           setCurrentUser(updatedUser);
           try {
@@ -3293,6 +3293,8 @@ export default function App() {
           rounds: view.gameResult.rounds,
           playersCount: syncedPlayers.length,
           mvp: userNow.name,
+          ownerId: userNow.id,
+          endedAt: view.gameResult.endedAt,
           roster: syncedPlayers.map((p) => ({
             name: p.name,
             roleId: p.roleId,
@@ -7600,7 +7602,10 @@ export default function App() {
             lang={lang}
             config={avatarConfig}
             playerName={currentUser.name}
-            onChange={handleUpdateAvatarConfig}
+            onChange={(next) => {
+              handleUpdateAvatarConfig(next);
+              saveOutfitToAccount(next);
+            }}
             onClose={() => setShowAvatarLocker(false)}
           />
         </React.Suspense>

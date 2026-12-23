@@ -8,6 +8,7 @@ import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
+import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
 
 interface GoogleIdApi {
   accounts: {
@@ -170,6 +171,15 @@ const ACCOUNT_I18N: Record<
   },
 };
 
+/** That guest now belongs to the account: playing signed out on this tab starts a new one. */
+const forgetGuestId = () => {
+  try {
+    sessionStorage.removeItem('werewolf_client_uid');
+  } catch {
+    // storage blocked: the id was never persisted
+  }
+};
+
 const makeDefaultGuestName = (prefix: string) => `${prefix} ${Math.floor(100 + Math.random() * 900)}`;
 
 export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
@@ -298,7 +308,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       const res = await fetch('/api/accounts/google', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential }),
+        body: JSON.stringify({ credential, guestId: currentUser.id }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
@@ -306,6 +316,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
+      if (data.claimedGuest) forgetGuestId();
       const acc: PublicDatabaseAccount = data.account;
       sound.playCardFlip();
       onSaveProfile(
@@ -405,6 +416,9 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           displayName: cleanName,
           avatar: selectedAvatar,
           region,
+          avatarConfig: loadAgrouAvatarConfig(),
+          // The server moves this guest's friends and Online results over if the browser holds its cookie.
+          guestId: currentUser.id,
         }),
       });
       const data = await res.json();
@@ -413,6 +427,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         setIsSubmitting(false);
         return;
       }
+      if (data.claimedGuest) forgetGuestId();
 
       const acc: PublicDatabaseAccount = data.account;
       sound.playCardFlip();

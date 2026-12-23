@@ -1,0 +1,79 @@
+import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_AGROU_AVATAR, type AgrouAvatarConfig } from '../game/agrouMechanics';
+
+export const authHeaders = (): Record<string, string> => {
+  try {
+    const token = localStorage.getItem('werewolf_auth_token');
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+};
+
+/** GET with loading / failed / retry, so a screen never passes off "no answer" as "nothing there". */
+export function useApi<T extends { ok?: boolean }>(url: string) {
+  const [state, setState] = useState<{ url: string; data: T | null; failed: boolean }>({ url, data: null, failed: false });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState({ url, data: null, failed: false });
+    fetch(url, { headers: authHeaders() })
+      .then(async (res) => {
+        const data = (await res.json()) as T;
+        if (!res.ok || !data?.ok) throw new Error('request failed');
+        if (live) setState({ url, data, failed: false });
+      })
+      .catch(() => {
+        if (live) setState({ url, data: null, failed: true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [url, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const current = state.url === url ? state : { data: null, failed: false };
+  return { data: current.data, failed: current.failed, loading: !current.data && !current.failed, retry };
+}
+
+/**
+ * An Online result counts (ELO, matches, wins) only when the server counts it, which it signals by sending a number:
+ * too few real people, or leaving early, gives null.
+ */
+export function countOnlineResult<T extends { elo: number; matchesPlayed?: number; wins?: number }>(
+  user: T,
+  result: { myEloDelta: number | null; myWon: boolean }
+): T {
+  if (result.myEloDelta === null) return user;
+  return {
+    ...user,
+    elo: Math.max(0, Math.min(10000, user.elo + result.myEloDelta)), // same clamp as auth.ts
+    matchesPlayed: (user.matchesPlayed || 0) + 1,
+    wins: (user.wins || 0) + (result.myWon ? 1 : 0),
+  };
+}
+
+type Outfit = Pick<AgrouAvatarConfig, 'hat' | 'cloakColor' | 'titleId'>;
+
+/** Hat, cloak and title follow the account; the map stays this device's choice. */
+export function syncOutfit(
+  local: AgrouAvatarConfig,
+  saved: Outfit | undefined
+): { apply?: AgrouAvatarConfig; push?: boolean } {
+  const differs = (a: Outfit, b: Outfit) => a.hat !== b.hat || a.cloakColor !== b.cloakColor || a.titleId !== b.titleId;
+  if (saved) {
+    return differs(saved, local) ? { apply: { ...local, hat: saved.hat, cloakColor: saved.cloakColor, titleId: saved.titleId } } : {};
+  }
+  // An account with no outfit yet takes this device's, once. The untouched default is not worth claiming the slot:
+  // it would hide the real outfit still waiting on the player's other device.
+  return differs(local, DEFAULT_AGROU_AVATAR) ? { push: true } : {};
+}
+
+export function saveOutfitToAccount(avatarConfig: AgrouAvatarConfig): void {
+  const headers = authHeaders();
+  if (!headers.authorization) return;
+  void fetch('/api/accounts/update', {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ avatarConfig }),
+  }).catch(() => undefined); // ponytail: no retry queue; the next login pushes again while the account has none
+}

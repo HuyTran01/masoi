@@ -299,21 +299,23 @@ test('SQLite accounts: list filters, unicode + long search, sorts, pagination, u
   const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
   const list = async (qs: string) =>
     (await (await router.handleRequest(new Request(`http://x/api/accounts/list?${qs}`))).json()) as {
-      accounts: Array<{ id: string; username?: string }>; total: number; hasMore: boolean;
+      accounts: Array<{ displayName: string; id?: string; username?: string }>; total: number; hasMore: boolean;
     };
 
   const all = await list('limit=100');
   assert.equal(all.total, 7);
-  assert.equal(all.accounts[0].id, 'acc_p9', 'elo desc');
+  assert.ok(all.accounts[0].displayName.startsWith('Nguyễn Hoàng'), 'elo desc');
   assert.equal('username' in all.accounts[0], false);
-  assert.deepEqual((await list('region=SEA&limit=100')).accounts.map((a) => a.id).sort(), ['acc_p1', 'acc_p3', 'acc_p5', 'acc_p9']);
+  assert.equal('id' in all.accounts[0], false);
+  assert.deepEqual((await list('region=SEA&limit=100')).accounts.map((a) => a.displayName.slice(0, 14)).sort(), ['Nguyễn Hoàng x', 'Người Chơi 1', 'Người Chơi 3', 'Người Chơi 5']);
+  assert.equal((await list('played=1')).total, 0, 'nobody has a rated match yet');
   assert.equal((await list('q=' + encodeURIComponent('nguyễn'))).total, 1);
   assert.equal((await list('q=' + encodeURIComponent('nguyễn hoàng ' + 'x'.repeat(70)))).total, 1, 'long q (>50 bytes) must work');
   assert.equal((await list('q=100%25')).total, 0, '% is literal, not a wildcard');
   const page = await list('limit=3&offset=3');
   assert.equal(page.accounts.length, 3);
   assert.equal(page.hasMore, true);
-  assert.equal((await list('sort=recent&limit=1')).accounts[0].id, 'acc_p9');
+  assert.ok((await list('sort=recent&limit=1')).accounts[0].displayName.startsWith('Nguyễn Hoàng'));
 });
 
 test('SQLite accounts: ELO updates apply stats atomically', async () => {

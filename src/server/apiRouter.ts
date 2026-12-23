@@ -705,12 +705,24 @@ export function createApiRouter(options: ApiRouterOptions) {
         sort,
         limit: Number.isFinite(limit) ? limit : 100,
         offset: Number.isFinite(offset) ? offset : 0,
+        playedOnly: url.searchParams.get('played') === '1',
       });
-      // Login handles are not public: strip them from the leaderboard listing.
+      // Public board: an allow list. The id is built from the login handle, so it stays private too,
+      // as do last-seen time and preferences. A signed-in caller only learns which row is theirs.
+      const bearer = extractBearerToken(readHeader(req, 'authorization'));
+      const viewer = bearer ? verifySessionToken(bearer, await getSessionSecret()) : null;
       return jsonResponse({
         ok: true,
         ...result,
-        accounts: result.accounts.map(({ username: _u, ...rest }) => rest),
+        accounts: result.accounts.map((a) => ({
+          displayName: a.displayName,
+          avatar: a.avatar,
+          region: a.region,
+          elo: a.elo,
+          matchesPlayed: a.matchesPlayed,
+          wins: a.wins,
+          me: a.id === viewer?.userId,
+        })),
       });
     }
 

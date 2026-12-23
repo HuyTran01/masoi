@@ -141,6 +141,19 @@ const vi = {
   side: 'Phe',
   everySide: 'Mọi phe',
   noRole: 'Không có vai nào khớp.',
+  loading: 'Đang tải…',
+  loadFailed: 'Không tải được. Kiểm tra mạng rồi thử lại.',
+  retry: 'Thử lại',
+  you: 'Bạn',
+  boardSignIn: 'Đăng nhập để có tên trên bảng.',
+  boardEmpty: 'Chưa ai chơi ván tính ELO (cần ít nhất 4 người thật).',
+  unranked: 'Chưa có hạng',
+  record: (wins: number, matches: number) =>
+    matches ? `Thắng ${wins}/${matches} (${Math.round((wins / matches) * 100)}%)` : 'Chưa có ván tính ELO',
+  historyEmpty: 'Chưa có ván nào.',
+  onlineHistoryFailed: 'Không tải được ván Online.',
+  youWon: 'Bạn thắng',
+  youLost: 'Bạn thua',
 };
 
 const en: typeof vi = {
@@ -283,6 +296,18 @@ const en: typeof vi = {
   side: 'Side',
   everySide: 'All sides',
   noRole: 'No role matches.',
+  loading: 'Loading…',
+  loadFailed: 'Could not load. Check your connection and try again.',
+  retry: 'Try again',
+  you: 'You',
+  boardSignIn: 'Sign in to appear on the board.',
+  boardEmpty: 'No rated match yet (needs at least 4 real players).',
+  unranked: 'Unranked',
+  record: (wins, matches) => (matches ? `Won ${wins}/${matches} (${Math.round((wins / matches) * 100)}%)` : 'No rated match yet'),
+  historyEmpty: 'No matches yet.',
+  onlineHistoryFailed: 'Could not load Online matches.',
+  youWon: 'You won',
+  youLost: 'You lost',
 };
 
 export const MENU_TEXT: Record<Language, typeof vi> = { vi, en };

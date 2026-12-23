@@ -398,6 +398,7 @@ export class DoSqliteAccountsStore implements AccountsStore {
       where.push('region=?');
       args.push(options.region);
     }
+    if (options.playedOnly) where.push('matches>0');
     const q = String(options.q || '');
     if (q) {
       where.push(

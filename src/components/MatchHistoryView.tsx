@@ -1,39 +1,69 @@
 import { RoleArt } from './art/RoleArt';
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
-import { GameHistoryRecord, Language } from '../types/game';
+import { Language } from '../types/game';
 import { loadHistory } from '../utils/storage';
 import { ROLES } from '../game/roles';
 import { UI_TEXT } from '../utils/i18n';
+import { MENU_TEXT } from '../utils/i18nMenu';
+import { useApi } from '../utils/account';
+import { mergeHistory } from '../utils/matchHistory';
+import type { MatchHistoryRecord } from '../server/socialStore';
+import type { UserProfileData } from './SocialLoginModal';
+import { Button } from './ui/Button';
 
-interface MatchHistoryViewProps {
-  lang: Language;
-  history?: GameHistoryRecord[];
-}
-
-const DEMO_HISTORY_IDS = new Set(['match_1092', 'match_1091']);
-
-export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, history: historyProp }) => {
+export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfileData }> = ({ lang, currentUser }) => {
   const isVi = lang === 'vi';
+  const tx = MENU_TEXT[lang];
+  const { data, failed, loading, retry } = useApi<{ ok: boolean; records: MatchHistoryRecord[] }>(
+    `/api/matches/history?userId=${encodeURIComponent(currentUser.id)}&limit=50`
+  );
   // New records store ISO. Older ones hold a localized string: re-parsing a vi-VN one swaps day and month, so print it as is.
-  const fmtDate = (raw: string) => {
-    const d = new Date(/^\d{4}-/.test(raw) ? raw : NaN);
-    return Number.isNaN(d.getTime()) ? raw : d.toLocaleString(isVi ? 'vi-VN' : 'en-US');
+  const fmtDate = (raw: string | number) => {
+    const d = new Date(typeof raw === 'number' || /^\d{4}-/.test(raw) ? raw : NaN);
+    return Number.isNaN(d.getTime()) ? String(raw) : d.toLocaleString(isVi ? 'vi-VN' : 'en-US');
   };
-  const allRecords: GameHistoryRecord[] = historyProp ?? loadHistory();
-  const realRecords = allRecords.filter((r) => !DEMO_HISTORY_IDS.has(r.id));
-  const showingDemoFallback = realRecords.length === 0;
-  const visibleHistory = showingDemoFallback ? allRecords : realRecords;
+  const items = mergeHistory(loadHistory(), data?.records ?? [], currentUser.id);
+  const elo = (delta: number) => (
+    <span className={`ml-2 tabular-nums ${delta >= 0 ? 'text-calm' : 'text-danger'}`}>
+      {delta >= 0 ? `+${delta}` : delta} ELO
+    </span>
+  );
 
   return (
     <div className="space-y-2">
-      {showingDemoFallback && (
-        <p data-testid="match-history-demo-badge" className="border-2 border-accent rounded-cut px-3 py-2 text-caption font-bold">
-          {isVi ? 'Trận mẫu. Lịch sử của bạn hiện sau ván đầu tiên.' : 'Sample matches. Your history appears after your first match.'}
-        </p>
+      {loading && <p role="status" className="py-2 text-caption text-fg-muted">{tx.loading}</p>}
+      {failed && (
+        <div role="alert" data-testid="match-history-error" className="py-2 space-y-2">
+          <p className="text-body font-bold text-danger">{tx.onlineHistoryFailed}</p>
+          <Button onClick={retry}>{tx.retry}</Button>
+        </div>
+      )}
+      {data && items.length === 0 && (
+        <>
+          <p data-testid="match-history-empty" className="py-3 text-body font-bold">{tx.historyEmpty}</p>
+          <RoleArt role="elder" className="block w-40 mx-auto rounded-cut border-4 border-double border-ink [@media(max-height:500px)]:hidden" />
+        </>
       )}
       <ul className="divide-y-2 divide-edge">
-        {visibleHistory.map((record) => {
+        {items.map(({ key, local: record, server }) => {
+          // Only the server knows this one: it keeps the player's own side of the game, not the whole table.
+          if (!record) {
+            const s = server!;
+            const role = ROLES[s.roleId as keyof typeof ROLES];
+            return (
+              <li key={key} data-testid="match-history-row" className="py-2">
+                <div className="text-body font-bold">
+                  {s.won ? tx.youWon : s.eloDelta === 0 ? UI_TEXT[lang].winDraw : tx.youLost}
+                  {elo(s.eloDelta)}
+                </div>
+                <div className="text-caption text-fg-muted">
+                  {fmtDate(s.createdAt)} · {s.rounds} {isVi ? 'đêm' : 'nights'} · {s.playerCount} {isVi ? 'người' : 'players'} · {s.roomCode}
+                </div>
+                {role && <div className="text-caption text-accent">{role.name[lang] || role.name.vi}</div>}
+              </li>
+            );
+          }
           const winnerText =
             record.winner === 'draw'
               ? UI_TEXT[lang].winDraw
@@ -45,10 +75,10 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
               ? isVi ? 'Phe Tình Nhân thắng' : 'Lovers win'
               : isVi ? 'Phe Dân Làng thắng' : 'Villagers win';
           return (
-            <li key={record.id} className="py-2">
+            <li key={key} data-testid="match-history-row" className="py-2">
               <div className="text-body font-bold">
                 {winnerText}
-                {DEMO_HISTORY_IDS.has(record.id) && <span className="ml-2 text-caption font-normal text-fg-muted">{isVi ? 'mẫu' : 'sample'}</span>}
+                {server && elo(server.eloDelta)}
               </div>
               <div className="text-caption text-fg-muted">
                 {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} · {record.roomId}
@@ -74,7 +104,6 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({ lang, histor
           );
         })}
       </ul>
-      {showingDemoFallback && <RoleArt role="elder" className="block w-40 mx-auto rounded-cut border-4 border-double border-ink [@media(max-height:500px)]:hidden" />}
     </div>
   );
 };
