@@ -3,8 +3,8 @@ import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
 const TEXT = {
-  vi: { newTitle: 'Đã có bản mới', newBody: 'Tải lại để dùng tiếp phần này.', offTitle: 'Mất mạng', offBody: 'Có mạng lại rồi tải lại.', reload: 'Tải lại', close: 'Đóng' },
-  en: { newTitle: 'A new version is out', newBody: 'Reload to use this part again.', offTitle: 'You are offline', offBody: 'Reload once the network is back.', reload: 'Reload', close: 'Close' },
+  vi: { newTitle: 'Chưa tải được phần này', newBody: 'Có thể vừa có bản mới. Tải lại để dùng tiếp.', offTitle: 'Mất mạng', offBody: 'Có mạng lại rồi tải lại.', reload: 'Tải lại', close: 'Đóng' },
+  en: { newTitle: 'This part did not load', newBody: 'There may be a new version. Reload to go on.', offTitle: 'You are offline', offBody: 'Reload once the network is back.', reload: 'Reload', close: 'Close' },
 };
 
 /** Stands in for the one part whose chunk did not load; everything else keeps running. */

@@ -16,11 +16,11 @@ const openLocker = async (page: Page) => {
   await page.getByTestId('open-avatar-locker-btn').click();
 };
 
-test('a wardrobe chunk that is gone: only the wardrobe says a new version is out', async ({ page }) => {
+test('a wardrobe chunk that is gone: only the wardrobe says it did not load', async ({ page }) => {
   await open(page, LOCKER);
   await openLocker(page);
   const panel = page.getByTestId('load-failed');
-  await expect(panel).toContainText('Đã có bản mới');
+  await expect(panel).toContainText('Chưa tải được phần này');
   await expect(page.getByText('Game gặp sự cố')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Đóng' }).click();
   await expect(panel).toHaveCount(0);
@@ -50,7 +50,7 @@ test('a 3D scene chunk that is gone: the match underneath keeps running', async 
   await page.getByTestId('title-quick-play-ai-btn').click();
   await page.getByTestId('role-card').click();
   await page.getByTestId('role-card-enter-match-btn').click();
-  await expect(page.getByTestId('load-failed')).toContainText('Đã có bản mới');
+  await expect(page.getByTestId('load-failed')).toContainText('Chưa tải được phần này');
   await page.getByTestId('hud-pause-btn').click();
   await expect(page.getByTestId('pause-modal')).toBeVisible();
   await expect(page.getByText('Game gặp sự cố')).toHaveCount(0);
