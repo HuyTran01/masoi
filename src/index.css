@@ -315,3 +315,6 @@
 body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn'], [data-testid='title-login-account-btn']) {
   visibility: hidden;
 }
+
+/* The moderator's result screen: confetti is screened over the light words, so it reads as falling behind them. */
+body:has([data-testid='gm-victory-modal']) > canvas { mix-blend-mode: screen; }

@@ -3,7 +3,7 @@ import { ChevronLeft, Eye, EyeOff, Pause, Play, Skull, Undo2 } from 'lucide-reac
 import type { Language, NightResult, Player } from '../../types/game';
 import type { TranslationSchema } from '../../utils/i18n';
 import { Button } from '../ui/Button';
-import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, roleName } from './shared';
+import { NumericDraftInput, PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
 import { Stage, useCrowded } from './Table';
 
 export type DayStage = 'dawn' | 'talk' | 'vote';
@@ -15,7 +15,7 @@ const victimsInSeatOrder = (result: NightResult | null, players: Player[]) =>
   );
 
 export function dawnLine(lang: Language, result: NightResult | null, players: Player[]) {
-  const names = victimsInSeatOrder(result, players).map((d) => d.name).join(', ');
+  const names = victimsInSeatOrder(result, players).map((d) => calledName(lang, players, d.playerId)).join(', ');
   if (lang === 'vi') return names ? `Trời sáng rồi! Đêm qua ${names} đã chết.` : 'Trời sáng rồi! Đêm qua bình yên, không ai chết.';
   return names ? `Morning! ${names} died last night.` : 'Morning! A quiet night, nobody died.';
 }
@@ -107,19 +107,19 @@ export function GmDay(props: GmDayProps) {
               {showSecret && (
                 <ul className="space-y-2 text-sm text-left">
                   {victims.map((v) => (
-                    <li key={v.playerId} className="ui-panel p-3">
-                      <strong>{v.name}</strong> · {roleName(v.roleId, lang)} · {v.causes.join(', ')}
+                    <li key={v.playerId} className="ui-panel p-3 first-letter:uppercase">
+                      <strong>{calledName(lang, players, v.playerId)}</strong> · {roleName(v.roleId, lang)} · {v.causes.join(', ')}
                     </li>
                   ))}
                   {result?.logicExplanations?.length
                     ? result.logicExplanations.map((s, i) => (
                         <li key={`l${i}`} className="ui-panel p-3">
-                          <strong className="block">{s.title}</strong>
+                          <strong className="block first-letter:uppercase">{s.title}</strong>
                           <span className="text-fg-muted">{s.detail}</span>
                         </li>
                       ))
                     : props.summary.map((m, i) => (
-                        <li key={`s${i}`} className="ui-panel p-3">
+                        <li key={`s${i}`} className="ui-panel p-3 first-letter:uppercase">
                           {m}
                         </li>
                       ))}
@@ -197,6 +197,7 @@ export function GmDay(props: GmDayProps) {
 
   const lead = leadingVote(votes);
   const target = players.find((p) => p.id === lead.id);
+  const targetName = calledName(lang, players, lead.id);
   return (
     <Stage
       players={players}
@@ -209,7 +210,7 @@ export function GmDay(props: GmDayProps) {
             {target ? (
               // The name keeps its own line; the count goes under it.
               <>
-                <span className="block">{target.name}</span>
+                <span className="block first-letter:uppercase">{targetName}</span>
                 {vi ? `dẫn đầu: ${lead.best} phiếu` : `leads: ${lead.best}`}
               </>
             ) : lead.tie ? (
@@ -240,7 +241,7 @@ export function GmDay(props: GmDayProps) {
         <>
           {back('talk')}
           <PrimaryCta data-testid="gm-execute-lynch-btn" onClick={props.onLynch} disabled={!target} lockedLabel={lead.tie ? (vi ? 'Hòa phiếu' : 'Tied vote') : vi ? 'Chọn người bị treo' : 'Pick who hangs'}>
-            {vi ? `Treo cổ ${target?.name}` : `Execute ${target?.name}`}
+            {vi ? `Treo cổ ${targetName}` : `Execute ${targetName}`}
           </PrimaryCta>
         </>
       }

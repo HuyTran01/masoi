@@ -20,7 +20,7 @@ import { GmEaves, GmScene } from './gm/scene';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName } from './gm/shared';
+import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName } from './gm/shared';
 import confetti from 'canvas-confetti';
 
 interface GMAssistantViewProps {
@@ -844,17 +844,22 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     confetti(VICTORY_CONFETTI);
   };
 
+  // The rules write their sentences from player names, so they get the names as the moderator calls them;
+  // the roster keeps the names as typed.
+  const asCalled = (list: Player[]) => list.map((p) => ({ ...p, name: calledName(lang, list, p.id) }));
+  const asTyped = (list: Player[]) => list.map((p) => ({ ...p, name: players.find((b) => b.id === p.id)?.name ?? p.name }));
+
   const handleResolveNight = () => {
     pushUndoSnapshot(lang === 'vi' ? `Kết thúc Đêm ${roundNumber}` : `End of Night ${roundNumber}`);
     sound.playDayGong();
-    const { updatedPlayers, result } = resolveNightActions(players, nightActions, {
+    const { updatedPlayers, result } = resolveNightActions(asCalled(players), nightActions, {
       wolfPupTriggered: wolfPupFrenzy,
       roundNumber,
       elderSealActive,
       lang,
     });
 
-    setPlayers(updatedPlayers);
+    setPlayers(asTyped(updatedPlayers));
     setLastNightSummary(result.summary);
     setLastNightResult(result);
     setDayStage('dawn');
@@ -872,7 +877,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const handleExecuteLynch = () => {
     if (!selectedLynchTargetId) return;
 
-    const target = players.find((p) => p.id === selectedLynchTargetId);
+    const called = asCalled(players);
+    const target = called.find((p) => p.id === selectedLynchTargetId);
     if (!target) return;
 
     pushUndoSnapshot(
@@ -887,7 +893,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       wolfPupTriggeredNextNight,
       elderLynchedPenalty,
       cascadeMessages,
-    } = applyDayLynch(players, selectedLynchTargetId, { elderSealActive, lang });
+    } = applyDayLynch(called, selectedLynchTargetId, { elderSealActive, lang });
 
     if (elderLynchedPenalty) {
       setElderSealActive(true);
@@ -919,7 +925,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         .filter(Boolean)
         .join(' ') || null;
 
-    setPlayers(updatedPlayers);
+    setPlayers(asTyped(updatedPlayers));
     const lynchedId = selectedLynchTargetId;
     setVotes([]);
 
@@ -1123,7 +1129,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center gap-6 p-6 text-center cursor-pointer"
         >
           <EyeOff className="w-12 h-12 text-accent shrink-0" aria-hidden />
-          <span className={`${READ_TEXT} max-w-xl`}>{publicLine}</span>
+          <span className={`${READ_TEXT} max-w-xl first-letter:uppercase`}>{publicLine}</span>
           <span className="text-fg-muted underline underline-offset-4">{vi ? 'Đã che. Chạm để mở lại.' : 'Covered. Tap to show again.'}</span>
         </button>
       ) : !isGameStarted ? (
@@ -1142,7 +1148,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           <div data-testid="gm-victory-modal" className="space-y-3 text-center">
             <h2 className="text-title">{winTitle}</h2>
             <p className="text-fg-muted">{gameResult?.reason}</p>
-            {lynchCascadeBanner && <p className="font-bold">{lynchCascadeBanner}</p>}
+            {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
             <RoleRevealRoster players={players} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} />
           </div>
@@ -1159,7 +1165,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }
         >
           <div role="alert" data-testid="gm-lynch-cascade-banner" data-phase="day" className="ui-panel !p-5">
-            <p className={READ_TEXT}>“{lynchCascadeBanner}”</p>
+            <p className={`${READ_TEXT} first-letter:uppercase`}>“{lynchCascadeBanner}”</p>
           </div>
         </Screen>
       ) : currentPhase === 'night' ? (

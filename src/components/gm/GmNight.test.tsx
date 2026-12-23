@@ -5,6 +5,7 @@ import React from 'react';
 import { GmNight } from './GmNight';
 import { leadingVote } from './GmDay';
 import { ring } from './Table';
+import { calledName } from './shared';
 import type { Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, extra: Partial<Player> = {}) => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra }) as Player;
@@ -54,6 +55,14 @@ describe('moderator table', () => {
         assert.ok(left >= 0 && right >= left);
       }
     }
+  });
+
+  it('adds the seat number only to names shared by two players', () => {
+    const seats = [{ id: 'a', name: 'Hằng' }, { id: 'b', name: 'Lan' }, { id: 'c', name: ' hằng '.normalize('NFD') }];
+    assert.equal(calledName('vi', seats, 'a'), 'số 1, Hằng');
+    assert.equal(calledName('en', seats, 'c'), `seat 3, ${seats[2].name}`);
+    assert.equal(calledName('vi', seats, 'b'), 'Lan');
+    assert.equal(calledName('vi', seats, ''), '');
   });
 
   it('names a leader only when one seat alone has the most seals', () => {

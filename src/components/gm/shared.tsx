@@ -1,12 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Undo2 } from 'lucide-react';
-import type { Language, RoleId } from '../../types/game';
+import type { Language, Player, RoleId } from '../../types/game';
 import { ROLES } from '../../game/roles';
 import { generateQrMatrix } from '../../utils/qrSvg';
 import { Button } from '../ui/Button';
 
 export const roleName = (id: RoleId, lang: Language) =>
   (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
+
+/** How the moderator calls someone: two players with the same name also get their seat number. */
+export function calledName(lang: Language, players: Pick<Player, 'id' | 'name'>[], id: string) {
+  const seat = players.findIndex((p) => p.id === id);
+  if (seat < 0) return '';
+  const key = (name: string) => name.trim().normalize('NFC').toLowerCase();
+  const { name } = players[seat];
+  if (players.filter((p) => key(p.name) === key(name)).length < 2) return name;
+  return `${lang === 'vi' ? 'số' : 'seat'} ${seat + 1}, ${name}`;
+}
 
 /** A plain screen (announcement, game over): scrolling body, actions pinned in the thumb zone. */
 export function Screen({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {

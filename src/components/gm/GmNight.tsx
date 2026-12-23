@@ -5,7 +5,7 @@ import { getDyingWolfVictimsForWitch } from '../../game/rules';
 import { RoleArt } from '../art/RoleArt';
 import { Button, IconButton } from '../ui/Button';
 import { MoonTrack } from './scene';
-import { PrimaryCta, READ_TEXT, UndoButton, roleName } from './shared';
+import { PrimaryCta, READ_TEXT, UndoButton, calledName, roleName } from './shared';
 import { Stage, useCrowded, useDense, type MarkKind, type SeatState } from './Table';
 
 export interface NightStepDef {
@@ -128,7 +128,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       const victims = [actions.wolfTargetId, frenzy ? actions.secondWolfTargetId : null]
         .map((id) => players.find((p) => p.id === id && dying.includes(p.id)))
         .filter((p): p is Player => Boolean(p));
-      const bitten = victims.map((v) => v.name).join(vi ? ' và ' : ' and ');
+      const bitten = victims.map((v) => calledName(lang, players, v.id)).join(vi ? ' và ' : ' and ');
       if (witch && healUsed && poisonUsed) {
         task = vi ? 'Cả hai bình đã dùng: đọc lời gọi, đợi vài giây rồi gọi tiếp.' : 'Both potions are used: read the line, wait a moment, then move on.';
       } else if (!healUsed || !poisonUsed) {
@@ -164,7 +164,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           ) : victims.length === 0 ? (
             <p className="text-sm font-bold text-fg-muted">{vi ? 'Không ai cần cứu' : 'Nobody to heal'}</p>
           ) : (
-            <p data-testid="gm-witch-bitten" className="font-title text-lead lg:text-name leading-tight lg:leading-tight">
+            <p data-testid="gm-witch-bitten" className="font-title text-lead lg:text-name leading-tight lg:leading-tight first-letter:uppercase">
               {vi ? `${bitten} bị cắn` : `${bitten} was bitten`}
             </p>
           )}
@@ -187,7 +187,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                 {/* The name is right above; only a second victim needs telling apart. */}
                 <span>
                   {actions.witchHealTargetId === v.id ? (vi ? 'Đã cứu' : 'Healed') : vi ? 'Cứu' : 'Heal'}
-                  <span className={victims.length > 1 ? '' : 'sr-only'}> {v.name}</span>
+                  <span className={victims.length > 1 ? '' : 'sr-only'}> {calledName(lang, players, v.id)}</span>
                 </span>
               </Button>
             ))}
@@ -199,17 +199,18 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         hint = poisonUsed
           ? vi ? 'Đã hết bình độc' : 'Poison is used'
           : poisoned
-            ? `${vi ? 'Đầu độc' : 'Poisoning'} ${poisoned.name}`
+            ? `${vi ? 'Đầu độc' : 'Poisoning'} ${calledName(lang, players, poisoned.id)}`
             : vi ? 'Chạm ghế để đầu độc' : 'Tap a seat to poison';
       break;
     }
     case 'seer': {
       const seen = fake ? undefined : players.find((p) => p.id === actions.seerTargetId);
       if (seen) {
+        const name = calledName(lang, players, seen.id);
         const wolf = seen.roleId === 'werewolf' || seen.roleId === 'wolf_pup';
         answer = wolf
-          ? vi ? `Chỉ ngón cái xuống: ${seen.name} là Sói` : `Thumbs down: ${seen.name} is a Wolf`
-          : vi ? `Giơ ngón cái lên: ${seen.name} không phải Sói` : `Thumbs up: ${seen.name} is not a Wolf`;
+          ? vi ? `Chỉ ngón cái xuống: ${name} là Sói` : `Thumbs down: ${name} is a Wolf`
+          : vi ? `Giơ ngón cái lên: ${name} không phải Sói` : `Thumbs up: ${name} is not a Wolf`;
       }
       seat = (p) => stamp('see', () => actions.seerTargetId === p.id, p);
       onPick = (p) => toggle('seerTargetId', p.id);
