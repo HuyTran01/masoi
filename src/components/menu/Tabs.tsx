@@ -32,7 +32,7 @@ export function Tabs<T extends string>({ tabs, active, onSelect, label }: TabsPr
           tabIndex={active === id ? 0 : -1}
           data-testid={testId}
           onClick={() => onSelect(id)}
-          className={`ui-press flex-1 min-w-0 min-h-[44px] px-1 text-body [@media(max-height:500px)]:text-caption whitespace-nowrap cursor-pointer border-b-4 ${active === id ? 'border-accent bg-surface-2 font-bold text-fg' : 'border-transparent text-fg-muted'}`}
+          className={`ui-press flex-1 [@media(max-height:500px)]:flex-auto min-w-0 [@media(max-height:500px)]:min-w-[44px] min-h-[44px] px-1 text-body [@media(max-height:500px)]:text-caption whitespace-nowrap cursor-pointer border-b-4 ${active === id ? 'border-accent bg-surface-2 font-bold text-fg' : 'border-transparent text-fg-muted'}`}
         >
           {text}
         </button>
