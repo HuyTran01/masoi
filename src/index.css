@@ -262,6 +262,11 @@
   grid-template-areas: 'seats seats seats' 'tools extra action' !important;
 }
 
+/* The flat (no WebGL) village has no walking: the touch pads would only sit on its seats. */
+html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-pad']) {
+  display: none !important;
+}
+
 @layer base {
   /* No 300ms tap delay / double-tap zoom on controls. */
   :where(button, summary, [role='button'], select) {

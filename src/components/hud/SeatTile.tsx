@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { PickSeal } from './PickSeal';
-import { Check, Heart } from 'lucide-react';
+import { Check, Heart, WifiOff } from 'lucide-react';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import type { Player } from '../../types/game';
@@ -72,12 +72,16 @@ export interface SeatTileProps {
   face: number;
   named: boolean;
   compact: boolean;
+  /** Rows packed 1px apart: nothing may hang over the neighbour or lift onto the row above. */
+  tight?: boolean;
   isMe?: boolean;
   selected?: boolean;
   /** The viewer has to choose and this seat is a valid choice. */
   selectable?: boolean;
   disabled?: boolean;
   dimmed?: boolean;
+  /** An Online human who has been gone for a while (the label says so for screen readers). */
+  away?: boolean;
   badge?: ReactNode;
   /** Strip under the picture: why it cannot be picked, known role, seat mark. */
   strip?: ReactNode;
@@ -100,13 +104,13 @@ export interface SeatTileProps {
 }
 
 export function SeatTile({
-  player, seat, name, label, variant, width, height, face, named, compact, isMe, selected, selectable,
-  disabled, dimmed, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
+  player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
+  disabled, dimmed, away, badge, strip, seal, locked, faded, dropDelay, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
-  const lift = !selected ? '' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
+  const lift = !selected ? '' : tight ? 'z-[1]' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
   // opaque even when dead: world labels sit right behind the prints
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   // Big seal on the lower left of the portrait, wholly inside this seat's tile (it must be clear whose it is),
@@ -165,7 +169,7 @@ export function SeatTile({
         {/* number and badge sit on the tile corners, away from the face */}
         <span
           data-seat-number
-          className={`absolute -left-1 -top-1 z-[1] grid place-items-center rounded-cut border border-ivory font-bold text-[12px] leading-none tabular-nums ${
+          className={`absolute ${tight ? 'left-0' : '-left-1'} -top-1 z-[1] grid place-items-center rounded-cut border border-ivory font-bold text-[12px] leading-none tabular-nums ${
             isMe ? 'bg-celadon text-ink' : 'bg-ink text-ivory'
           }`}
           style={{ minWidth: pill, height: pill }}
@@ -178,6 +182,14 @@ export function SeatTile({
           <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
+          {/* On the foot of a face that keeps its colour: not taken for a dead seat, and still who it was. Bound
+              to the picture, so it never hangs out of its card or over the name. Narrow cards: the right corner,
+              clear of the eyes; wide ones have the friend button there, so under the chin. */}
+          {away && player.isAlive && (
+            <span data-testid={`seat-away-${player.id}`} aria-hidden className={`pointer-events-none absolute bottom-0 z-[1] grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${width < 66 ? 'h-5 w-5' : 'h-6 w-6'}`} style={width < 66 ? { right: -Math.max(0, edge - 2) } : { left: (portrait - 24) / 2 }}>
+              <WifiOff width={width < 66 ? 13 : 15} height={width < 66 ? 13 : 15} strokeWidth={3} />
+            </span>
+          )}
         </span>
         {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={{ ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
         {(strip || (room > 0 && !print)) && (

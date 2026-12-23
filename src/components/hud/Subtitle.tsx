@@ -4,11 +4,26 @@ import { sound } from '../../utils/sound';
 
 const CAPTION = 'rounded-cut bg-ink/90 px-3 py-1.5 text-center text-[0.875rem] leading-snug text-ivory pointer-events-none animate-toast-in';
 
-/** The narrator's line as one caption, only while the player has sound off (sound.onMutedLine). */
+/** A narrator line as captions of at most two lines on a 360px phone: by sentence, a long one at commas. */
+export function captionChunks(text: string, max = 76): string[] {
+  const pieces = text
+    .split(/(?<=[.!?…])\s+/)
+    .flatMap((s) => (s.length <= max ? [s] : s.split(/(?<=[,:;])\s+/)))
+    .flatMap((s) => (s.length <= max ? [s] : s.split(' ')));
+  const out: string[] = [];
+  for (const piece of pieces) {
+    const last = out[out.length - 1];
+    if (last && last.length + 1 + piece.length <= max) out[out.length - 1] = `${last} ${piece}`;
+    else out.push(piece);
+  }
+  return out;
+}
+
+/** The narrator's line as captions, one at a time, only while the player has sound off (sound.onMutedLine). */
 export function Subtitle() {
-  const [line, setLine] = useState<{ text: string; at: number } | null>(null);
+  const [line, setLine] = useState<{ chunks: string[]; i: number; at: number } | null>(null);
   const [place, setPlace] = useState<{ slot: Element | null; bottom: number }>({ slot: null, bottom: 16 });
-  useEffect(() => sound.onMutedLine((text) => setLine({ text, at: Date.now() })), []);
+  useEffect(() => sound.onMutedLine((text) => setLine({ chunks: captionChunks(text), i: 0, at: Date.now() })), []);
   // Measured after the commit, and again while the line shows: a board may open late (held behind a death shot).
   useLayoutEffect(() => {
     if (!line) return;
@@ -30,17 +45,18 @@ export function Subtitle() {
     measure();
     const id = window.setInterval(measure, 200);
     return () => window.clearInterval(id);
-  }, [line]);
+  }, [line?.at]); // once per narrator line, not per caption: `seated` must survive the next one
   useEffect(() => {
     if (!line) return;
-    // reading time, same range as the spoken line
-    const id = window.setTimeout(() => setLine(null), Math.max(3500, Math.min(12000, line.text.length * 70)));
+    // reading time, about the pace of the spoken line
+    const ms = Math.max(line.chunks.length > 1 ? 2000 : 3500, line.chunks[line.i].length * 75);
+    const id = window.setTimeout(() => setLine(line.i + 1 < line.chunks.length ? { ...line, i: line.i + 1 } : null), ms);
     return () => window.clearTimeout(id);
   }, [line]);
   if (!line) return null;
   const caption = (className: string, style?: { bottom: number }) => (
-    <p key={line.at} role="status" data-testid="narrator-subtitle" className={`${CAPTION} ${className}`} style={style}>
-      {line.text}
+    <p key={`${line.at}-${line.i}`} role="status" data-testid="narrator-subtitle" className={`${CAPTION} text-balance ${className}`} style={style}>
+      {line.chunks[line.i]}
     </p>
   );
   return place.slot?.isConnected

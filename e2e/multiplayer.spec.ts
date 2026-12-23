@@ -337,7 +337,7 @@ const centresMissed = (page: Page) =>
     })
   );
 
-for (const size of [6, 8, 20]) {
+for (const size of [6, 8, 16, 20]) {
   test(`Online discussion on phones: every seat card keeps its own taps (${size} seats)`, async ({ browser }) => {
     test.setTimeout(900_000); // up to 4 rooms, each with a whole Online night in real time
     const contexts: BrowserContext[] = [];
@@ -404,9 +404,13 @@ for (const size of [6, 8, 20]) {
         await host.waitForTimeout(900); // the row re-measures itself
         if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/after-final-${size}-${width}.png` });
         expect(await tapsStolenByNeighbour(host), `${width}x${height}`).toEqual([]);
+        expect(await friendButtonsOnFaces(host), `${width}x${height}`).toEqual([]);
         // soft: one run names every screen that is wrong
         expect.soft(await centresMissed(host), `${width}x${height}`).toEqual([]);
         await expect.soft(friendButton, `${width}x${height}: narrow cards carry no friend button`).toHaveCount(0);
+        // 9+ on an upright phone: every seat is on screen, nothing to swipe to.
+        if (size > 8 && width < height)
+          for (const seat of await host.locator('[data-testid^="dock-player-"]').all()) await expect(seat).toBeInViewport({ ratio: 1 });
         if (width > height) expect.soft(await unreachableSeats(host), `${width}x${height}`).toEqual([]);
       }
       // Wide cards keep the button, clear of the face (a full village is narrow even on a desktop).
