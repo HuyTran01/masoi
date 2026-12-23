@@ -217,3 +217,39 @@ test('a signed-in join after a reload asks for this tab\'s guest seat instead of
   realtimeClient.leaveRoom('RELOAD', account.id);
   await runTimers();
 });
+
+// The two repairs meet here: the join resent when the network returns, and the claim on this tab's guest chair.
+// (A tab does not watch storage, so it stays a guest until it reloads.)
+test('offline for 40 s while the account is registered elsewhere, then a reload: one chair all along', async () => {
+  const code = 'AWAY';
+  const guest = 'usr_awaytab';
+  const others = () => everyone(code).filter((id) => id !== 'hostAWAY');
+  await peer('10.0.1.1').send({ type: 'room:join', code, user: user('hostAWAY') });
+  mem.set('werewolf_client_uid', guest);
+  online = true;
+  realtimeClient.createOrJoinRoom({ code, user: user(guest), createIfMissing: false });
+  await runTimers();
+  online = false;
+  sockets.filter((s) => s.url.includes(code)).at(-1)!.drop();
+  await runTimers();
+  assert.equal(realtimeClient.getTransportMode(), 'http');
+  core.roomManager.tickRoom(code, Date.now() + 40_000);
+  const reg = await core.apiRouter.handleRequest(new Request('http://x/api/accounts/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'awaytab', password: 'secret-pw-123', displayName: 'Away' }),
+  }));
+  const { account, token } = (await reg.json()) as { account: { id: string }; token: string };
+
+  online = true;
+  httpCalls.length = 0;
+  // The next poll tick (the fake window has no intervals): it finds the network back and sends the join again.
+  await (realtimeClient as unknown as { pollOnlineRoomOnce(): Promise<void> }).pollOnlineRoomOnce();
+  await runTimers();
+  assert.ok(httpCalls.includes(`sent /api/rooms/${code}/join`), 'the join was not sent again');
+  assert.deepEqual(others(), [guest]);
+
+  realtimeClient.createOrJoinRoom({ code, user: user(account.id), createIfMissing: false, isReconnect: true, authToken: token });
+  await runTimers();
+  assert.deepEqual(others(), [account.id]);
+  realtimeClient.leaveRoom(code, account.id);
+  await runTimers();
+});

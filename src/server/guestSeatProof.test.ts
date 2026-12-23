@@ -177,3 +177,29 @@ test('the proof lives with the room: it survives hibernation and a rejoin by sea
   assert.deepEqual(counted(), ['acc_c']);
   assert.equal(JSON.stringify(woken.getRoom('ONL-66')).includes('proven'), false, 'never part of what clients receive');
 });
+
+test('WS: a chair taken back for being away too long leaves no proof to the next holder of that guest id', async () => {
+  const { core, call } = await table('ONL-67');
+  const guest = 'usr_long_gone';
+  const cookie = await guestCookie(call, guest);
+  const sit = async (id: string, held?: string) => {
+    const got: Array<{ type: string }> = [];
+    const h = core.onConnection({ readyState: WS_OPEN, send: (raw) => void got.push(JSON.parse(raw)), close: () => {} }, '10.0.1.1', held);
+    h.onMessage(JSON.stringify({ type: 'room:join', code: 'ONL-67', user: { id, name: id.slice(0, 8) }, villageSize: 4 }));
+    await until(() => got.some((m) => m.type === 'room:joined' || m.type === 'error'));
+    assert.ok(got.some((m) => m.type === 'room:joined'), JSON.stringify(got));
+    return h;
+  };
+  const seated = () => core.roomManager.getRoom('ONL-67')!.participants.some((p) => p.id === guest);
+  const counted = () => core.roomManager.writableResults('ONL-67', [{ userId: guest }]).length;
+  await sit('usr_host');
+  const first = await sit(guest, cookie);
+  assert.equal(counted(), 1);
+  await first.onClose();
+  core.roomManager.tickRoom('ONL-67', Date.now() + 4 * 60_000);
+  assert.equal(seated(), false, 'the chair was not taken back');
+  await sit(guest); // a stranger: the public id, no cookie, no seat secret
+  assert.equal(seated(), true);
+  assert.equal(counted(), 0);
+  core.closeAll();
+});
