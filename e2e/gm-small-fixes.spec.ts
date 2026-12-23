@@ -46,3 +46,23 @@ test('a night that killed nobody gives no rule about reading names', async ({ pa
   await expect(details.locator('li').first()).toBeVisible();
   await expect(details).not.toContainText(/Khi đọc|Read names only/);
 });
+
+test('two phones claiming the one Seer card stop the start, and say so', async ({ page, browser }) => {
+  await openTable(page);
+  await tap(page, 'gm-mode-physical-cards-btn');
+  await page.getByTestId('gm-menu').locator('header button').click();
+  await tap(page, 'gm-add-phones-btn');
+  const code = (await page.getByTestId('gm-host-room-code').innerText()).match(/GM-\d+/)![0];
+  for (const name of ['Huy', 'Lan']) {
+    const phone = await (await browser.newContext()).newPage();
+    await phone.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await phone.goto(`/?gm=${code}`);
+    await phone.getByTestId('gm-player-name-input').fill(name);
+    await phone.getByTestId('gm-player-join-btn').click();
+    await phone.getByTestId('self-role-option-seer').click();
+    await phone.getByTestId('gm-submit-self-role-btn').click();
+  }
+  const start = page.getByTestId('gm-start-match-btn');
+  await expect(start).toHaveText(/2 người cùng nhận Tiên Tri|2 players claim Seer/);
+  await expect(start).toBeDisabled();
+});

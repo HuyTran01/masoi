@@ -22,7 +22,7 @@ import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { Stage } from './gm/Table';
 import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles';
-import { FIND_ONLY, calledSeats, deckProblem, fitDeck, pointOut, roleSentence } from '../utils/gmRoles';
+import { FIND_ONLY, calledSeats, claimClash, deckProblem, fitDeck, pointOut, roleSentence, withoutSelfTarget } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
@@ -213,7 +213,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const known = seats.flatMap((s) => (s.roleId ? [s.roleId] : []));
   /** The roles in this match: by seat when the app deals, by count with a real deck. */
   const dealt = virtual ? known : isGameStarted || cardsEdited ? cards : fitDeck(cards, known);
-  const problem = !virtual && !isGameStarted ? deckProblem(lang, dealt, known, seats.length) : null;
+  // A deck the moderator has not touched must not be reshaped by two phones claiming the same card.
+  const problem =
+    !virtual && !isGameStarted ? deckProblem(lang, dealt, known, seats.length) ?? (cardsEdited ? null : claimClash(lang, cards, seats)) : null;
   const discovering = !virtual && blind.length > 0 && isGameStarted && roundNumber === 1 && currentPhase === 'night';
   /** Cards of this role still to be pointed out tonight (0: every holder is already known). */
   const toFind = (role: RoleId) => {
@@ -1263,9 +1265,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             onPointOut={(id) => {
               const role = activeNightStep.roleId;
               setPlayers((prev) => pointOut(prev, blind, id, role, activeNightStep.find ?? 0));
-              // Nobody may mark or copy themselves.
-              const self = role === 'hunter' ? 'hunterTargetId' : role === 'doppelganger' ? 'doppelgangerTargetId' : null;
-              if (self) setNightActions((prev) => (prev[self] === id ? { ...prev, [self]: null } : prev));
+              setNightActions((prev) => withoutSelfTarget(prev, role, id));
             }}
             // The role lines of the night powers; a seat-finding call just reads its own sentence.
             onPlayCallout={(id) => (FIND_ONLY.includes(id) ? void sound.speakLocalized(activeNightStep.say, lang) : triggerRoleVoice(id))}
