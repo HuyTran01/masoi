@@ -9,6 +9,8 @@ const vi = {
   soloSettings: 'Bày ván chơi',
   close: 'Đóng',
   menu: 'Menu',
+  menuNews: (requests: number, online: number) =>
+    requests ? `Menu, ${requests} lời mời kết bạn` : online ? `Menu, ${online} bạn đang online` : 'Menu',
   playerCount: 'Số người',
   fewer: 'Giảm số người chơi',
   more: 'Tăng số người chơi',
@@ -151,6 +153,8 @@ const en: typeof vi = {
   soloSettings: 'Set up a match',
   close: 'Close',
   menu: 'Menu',
+  menuNews: (requests, online) =>
+    requests ? `Menu, ${requests} friend request${requests > 1 ? 's' : ''}` : online ? `Menu, ${online} friend${online > 1 ? 's' : ''} online` : 'Menu',
   playerCount: 'Players',
   fewer: 'Decrease player count',
   more: 'Increase player count',
