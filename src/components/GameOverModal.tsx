@@ -121,7 +121,7 @@ export function GameOverModal({
               <div className="rounded-cut border-4 border-ink overflow-hidden">
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
-              <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2 origin-bottom-left [@media(max-height:500px)]:scale-75">
+              <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2 origin-bottom-left [@media(max-height:500px)]:scale-[.44]">
                 <Seal size={64} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
                   {personalResult.isDraw ? <Minus className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : personalResult.won ? <Check className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : <X className="w-8 h-8" strokeWidth={3.5} aria-hidden />}
                 </Seal>
@@ -130,7 +130,7 @@ export function GameOverModal({
             <div className="min-w-0 flex-1 space-y-0.5 [@media(max-height:500px)]:space-y-0">
               {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
               <h3 className={`font-title text-title leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
-                {tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}
+                <span className="whitespace-nowrap">{tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
                 <span data-testid="gameover-nights" className="ml-2 whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
                 {gameResult.eloDelta !== null && (
                   <span className={`ml-2 whitespace-nowrap font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>

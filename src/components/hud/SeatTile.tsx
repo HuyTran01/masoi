@@ -194,8 +194,8 @@ export function SeatTile({
               to the picture, so it never hangs out of its card or over the name. Narrow cards: the right corner,
               clear of the eyes; wide ones have the friend button there, so under the chin. */}
           {bot && player.isAlive && (
-            <span data-testid={`seat-bot-${player.id}`} aria-hidden className="pointer-events-none absolute bottom-0 left-0 z-[1] grid h-4 w-4 place-items-center rounded-cut border border-ivory bg-ink text-ivory">
-              <Bot width={11} height={11} strokeWidth={2.5} />
+            <span data-testid={`seat-bot-${player.id}`} aria-hidden className="pointer-events-none absolute bottom-0 z-[1] grid h-5 w-5 place-items-center rounded-cut border border-ivory bg-ink text-ivory" style={{ right: -Math.max(0, edge - 2) }}>
+              <Bot width={14} height={14} strokeWidth={2.5} />
             </span>
           )}
           {away && player.isAlive && (
