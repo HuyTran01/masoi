@@ -466,7 +466,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
       {showSeats && !voting && (
-        <div className={`[grid-area:seats] min-w-0 ${chips.stacked ? '-mx-2' : ''}`} data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}>
+        <div className={`[grid-area:seats] min-w-0 ${chips.stacked ? '-mx-2' : ''}`} data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}
+          // sideways from 15 players the seats stand over the near side of the 3D ring: the camera makes room
+          data-seats-tall={(kind === 'S' && players.length >= 15) || undefined}>
           <div
             ref={seatStripRef}
             data-tour-id="seats"

@@ -22,7 +22,7 @@ const NO_COVER = { top: 0, bottom: 0 };
 
 /**
  * What the HUD covers beyond the profile's margins: the vote board (`vote-prints`) hung over the sky, or the
- * rows of seats a 9+ village gets on an upright phone.
+ * rows of seats a big village gets on a phone (stacked when upright, a row of their own when sideways).
  */
 export function createCoverReader() {
   let readAt = 0;
@@ -36,7 +36,7 @@ export function createCoverReader() {
         cover = board ? { top: Math.round(board.bottom), bottom: dock ? Math.round(height - dock.top) : 0 } : NO_COVER;
       } else {
         // the seats only, not the dock: a potion or emote panel opening above must not move the camera
-        const rows = document.querySelector('[data-tour-id="seats"][data-stacked]')?.getBoundingClientRect();
+        const rows = document.querySelector('[data-tour-id="seats"][data-stacked], [data-seats-tall]')?.getBoundingClientRect();
         cover = rows ? { top: 0, bottom: Math.round(height - rows.top) } : NO_COVER;
       }
     }
@@ -80,10 +80,12 @@ export function createRingFramer() {
     // Rows of seats and no vote board: the ring moves up into the sky, clear of the rows and, where there is
     // room, of the thumbstick that rides on them.
     const rows = kind !== 'title' && !cover.top && cover.bottom > 0;
+    // Sideways the thumbstick sits in the corners, clear of the ring, and every pixel of a short screen counts.
+    const sideways = p.width > p.height;
     const safe = {
       top: Math.max(profile.safe.top + extra.top, under),
       // 28px: your seat ring
-      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (rows ? 56 : 28), (rows ? 0.5 : 0.22) * p.height)),
+      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (!rows ? 28 : sideways ? 12 : 56), (!rows ? 0.22 : sideways ? 0.56 : 0.5) * p.height)),
       left: Math.max(profile.safe.left, side) + extra.left,
       right: Math.max(profile.safe.right, side) + extra.right,
     };
@@ -98,7 +100,7 @@ export function createRingFramer() {
       topLimit:
         kind === 'overhead' ? safe.top
         : kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height
-        : rows ? Math.max(0.27 * p.height, profile.topLimit - Math.max(0, safe.bottom - profile.safe.bottom))
+        : rows ? (sideways ? 0.22 * p.height : Math.max(0.27 * p.height, profile.topLimit - Math.max(0, safe.bottom - profile.safe.bottom)))
         : Math.max(profile.topLimit, under),
       maxDist: p.biome === 'son_doong' ? 31 : 48,
     });
