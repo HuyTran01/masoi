@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ChevronDown, RefreshCw, LogOut, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, LogOut, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { CardBack } from './art/CardBack';
@@ -444,29 +444,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     }
   };
 
-  const handleRefreshMyCard = async () => {
-    if (!playerView?.code) return;
-    try {
-      const token =
-        playerTokenRef.current ||
-        playerToken ||
-        loadStoredGMPlayerToken(playerView.code, playerUid);
-      const headers: Record<string, string> = {};
-      if (token) headers['x-gm-player-token'] = token;
-      const res = await fetch(
-        `/api/gm-rooms/${encodeURIComponent(playerView.code)}/player/${encodeURIComponent(playerUid)}`,
-        { headers }
-      );
-      const data = await res.json();
-      if (data?.ok && data.view) {
-        applyIncomingPlayerView(data.view);
-        sound.playCardFlip();
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   const handleLeaveRoom = async () => {
     const leavingCode = playerView?.code;
     realtimeClient.unsubscribeGM();
@@ -575,8 +552,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           </div>
           {alert}
 
-          {/* Open rooms: codes and head counts only, never roles. */}
-          {openGMRooms.length > 0 && (
+          {/* Open rooms: codes and head counts only, never roles. A link or QR already names the room. */}
+          {!initialRoomId && openGMRooms.length > 0 && (
             <section className="space-y-2 pt-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-lead">{isVi ? 'Phòng đang mở' : 'Open rooms'}</h2>
@@ -595,7 +572,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 >
                   <span className="tabular-nums">{room.code}</span>
                   <span className="text-sm font-normal">
-                    {room.claimedCount}/{room.playerCount} · {room.deckMode === 'physical_cards' ? (isVi ? 'bài thật' : 'real cards') : isVi ? 'bài trên máy' : 'phone cards'}
+                    {room.claimedCount}/{room.playerCount}
+                    {room.deckMode === 'physical_cards' && (isVi ? ' · bài thật' : ' · real cards')}
                   </span>
                 </Button>
               ))}
@@ -609,19 +587,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               <p data-testid="gm-player-seat-name" className="text-name font-title leading-tight break-words text-balance">
                 {mySeat ? `#${mySeat.seatNumber} ${mySeat.name}` : playerNameInput}
               </p>
-              <p className="text-xs text-fg-muted">
-                {playerView.code} ·{' '}
-                {playerView.status === 'setup'
-                  ? isVi ? 'chưa bắt đầu' : 'not started'
-                  : playerView.result
-                    ? isVi ? 'đã kết thúc' : 'finished'
-                    : isVi ? `vòng ${playerView.round}` : `round ${playerView.round}`}
-                {mySeat && !mySeat.isAlive && <strong className="text-danger whitespace-nowrap"> · {isVi ? 'Đã bị loại' : 'Eliminated'}</strong>}
-              </p>
+              {mySeat && !mySeat.isAlive && <p className="text-sm font-bold text-danger">{isVi ? 'Đã bị loại' : 'Eliminated'}</p>}
             </div>
-            <IconButton label={isVi ? 'Đồng bộ lại thẻ bài' : 'Refresh my card'} onClick={handleRefreshMyCard}>
-              <RefreshCw className="w-5 h-5" aria-hidden />
-            </IconButton>
             {/* Seats stay locked while a match runs, so there is nothing to offer then. */}
             {!locked && (
               <Button onClick={handleLeaveRoom} className="shrink-0 !px-3 !text-sm">
@@ -724,7 +691,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                   </p>
                 ) : !isRevealed ? (
                   <>
-                    <p className="text-center text-sm text-fg-muted">{isVi ? 'Che màn hình rồi hãy lật.' : 'Shield your screen, then flip.'}</p>
                     <Button variant="primary" data-testid="gm-reveal-my-card-btn" onClick={flip} className="w-full">
                       {isVi ? 'Xem vai của tôi' : 'Show my role'}
                     </Button>
@@ -734,17 +700,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                     <Button data-testid="gm-hide-my-card-btn" onClick={flip} className="w-full min-h-14">
                       {isVi ? 'Úp thẻ' : 'Hide card'}
                     </Button>
-                    {/* Tips sit outside the card so the card never changes size. */}
-                    <details className="w-full group">
-                      <summary className="flex items-center justify-center gap-1.5 min-h-11 text-sm font-bold text-accent cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                        {isVi ? 'Mẹo chơi' : 'Tips'}
-                        <ChevronDown className="w-4 h-4 group-open:rotate-180" aria-hidden />
-                      </summary>
-                      <div className="space-y-2 text-sm leading-snug">
-                        <p>{myRoleDef.description[lang] || myRoleDef.description.vi}</p>
-                        <p className="text-fg-muted">{myRoleDef.guideForNewbie[lang] || myRoleDef.guideForNewbie.vi}</p>
-                      </div>
-                    </details>
                   </>
                 )}
                 {myRoleDef && playerView.canSelfInputRole && (
