@@ -312,3 +312,73 @@ test('the first HTTP answer about a match already played over the socket does no
   assert.equal(started(), 1, 'a rematch missed by the socket is still announced');
   client.activeRoomJoin = null;
 });
+
+// Runs after the tests above: the client is on HTTP transport here.
+test('a seat rejoin that failed offline is sent again by the first poll that gets through', async () => {
+  assert.equal(realtimeClient.getTransportMode(), 'http');
+  const tick = () => new Promise((r) => setImmediate(r));
+  const reply = (body: unknown) => ({ status: 200, json: async () => body });
+  let online = false;
+  const asked: string[] = [];
+  fetchImpl = async (url) => {
+    if (!online) throw new Error('offline');
+    asked.push(url.split('?')[0].split('/').at(-1)!);
+    return reply(url.includes('/state') ? { ok: true, unchanged: true } : { ok: true, playerSecret: 's', rooms: [] });
+  };
+  realtimeClient.setPlayerSecret('PPPP', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'PPPP', user });
+  await tick();
+  // (30 s while an earlier test's rate limit is still in force; the first good answer clears it.)
+  const poll = timers.filter((t) => !t.cleared && (t.ms === 1000 || t.ms === 30_000)).at(-1)!;
+  const cycle = async (up: boolean) => {
+    online = up;
+    poll.fn();
+    await tick();
+    await tick();
+  };
+  await cycle(false);
+  await cycle(true);
+  assert.deepEqual(asked, ['state', 'join'], 'the server only counts a WebSocket seat as back on a join');
+
+  // A flapping link afterwards: nothing left to resend, and no extra WebSocket probing.
+  asked.length = 0;
+  const before = timers.length;
+  for (let i = 0; i < 5; i++) {
+    await cycle(false);
+    await cycle(true);
+  }
+  assert.deepEqual([...new Set(asked)], ['state']);
+  assert.deepEqual(timers.slice(before).filter((t) => t.ms <= 500), []);
+  realtimeClient.leaveRoom('PPPP', 'u1');
+});
+
+// A link so bad that the resent join keeps failing must not pull socket tries forward.
+test('a resent rejoin that fails again waits for the next good poll and never hurries the WebSocket', async () => {
+  const tick = () => new Promise((r) => setImmediate(r));
+  let joinUp = false;
+  let joins = 0;
+  fetchImpl = async (url) => {
+    if (url.includes('/state')) return { status: 200, json: async () => ({ ok: true, unchanged: true }) };
+    if (url.includes('/join')) joins++;
+    if (!joinUp) throw new Error('offline');
+    return { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+  };
+  realtimeClient.setPlayerSecret('QQQQ', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'QQQQ', user });
+  await tick();
+  const before = timers.length;
+  const cycle = async () => {
+    timers.filter((t) => !t.cleared && (t.ms === 1000 || t.ms === 30_000)).at(-1)!.fn();
+    await tick();
+    await tick();
+  };
+  const hurried = () => timers.slice(before).filter((t) => t.ms <= 500).length;
+  for (let i = 0; i < 5; i++) await cycle();
+  assert.ok(joins >= 5, `resent ${joins} times`);
+  assert.equal(hurried(), 0);
+  joinUp = true;
+  await cycle();
+  await cycle();
+  assert.ok(hurried() <= 1, 'one socket try once it lands');
+  realtimeClient.leaveRoom('QQQQ', 'u1');
+});
