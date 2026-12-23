@@ -238,7 +238,7 @@ const friendButtonsOnFaces = (page: Page) =>
     })
   );
 
-for (const size of [6, 8]) {
+for (const size of [6, 8, 16]) {
   test(`Online discussion on phones: every seat card keeps its own taps (${size} seats)`, async ({ browser }) => {
     test.setTimeout(240_000); // a whole Online night runs in real time
     const contexts: BrowserContext[] = [];
@@ -294,6 +294,9 @@ for (const size of [6, 8]) {
         if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/after-final-${size}-${width}.png` });
         expect(await tapsStolenByNeighbour(host), `${width}x${height}`).toEqual([]);
         expect(await friendButtonsOnFaces(host), `${width}x${height}`).toEqual([]);
+        // 9+ on an upright phone: every seat is on screen, nothing to swipe to.
+        if (size > 8 && width < height)
+          for (const seat of await host.locator('[data-testid^="dock-player-"]').all()) await expect(seat).toBeInViewport({ ratio: 1 });
       }
       // Still seated: no "return to seat" button on the touch pad.
       await expect(host.getByTestId('dpad-jump-btn')).toBeVisible();

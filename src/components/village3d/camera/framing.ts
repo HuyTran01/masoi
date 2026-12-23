@@ -77,12 +77,13 @@ export function createRingFramer() {
     const bottom = kind !== 'title' ? profile.safe.bottom : landscape ? (p.height < 560 ? 12 : 30) : 0.23 * p.height;
     // 30px for the nameplates above the far heads. Capped so the ring never shrinks to nothing.
     const under = cover.top ? Math.min(cover.top + 30, 0.55 * p.height) : 0;
-    // Rows of seats and no vote board: the ring moves up into the sky by what the rows take.
+    // Rows of seats and no vote board: the ring moves up into the sky, clear of the rows and, where there is
+    // room, of the thumbstick that rides on them.
     const rows = kind !== 'title' && !cover.top && cover.bottom > 0;
     const safe = {
       top: Math.max(profile.safe.top + extra.top, under),
       // 28px: your seat ring
-      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + 28, (rows ? 0.36 : 0.22) * p.height)),
+      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (rows ? 56 : 28), (rows ? 0.5 : 0.22) * p.height)),
       left: Math.max(profile.safe.left, side) + extra.left,
       right: Math.max(profile.safe.right, side) + extra.right,
     };

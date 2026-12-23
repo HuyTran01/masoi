@@ -89,7 +89,7 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
       // bleeds into the frame's 8px padding.
       const cols = Math.ceil(n / (n <= 16 ? 2 : 3));
       const gap = cols >= 8 ? 1 : 4;
-      const w = Math.min(60, Math.floor((width + 16 - gap * (cols - 1)) / cols));
+      const w = Math.min(60, Math.max(44, fit(cols, gap)));
       return { w, face: Math.min(w, short ? 36 : 44), named: picking && n <= 12, gap, cols, stacked: true };
     }
     // Picking: a named grid; otherwise one small row.
