@@ -230,7 +230,14 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   const [mustChange, setMustChange] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
-  const [passwordNote, setPasswordNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /** `at`: the box the complaint is about; without it the note sits under the new password. */
+  const [passwordNote, setPasswordNote] = useState<{ ok: boolean; text: string; at?: 'current' } | null>(null);
+  // Open, this section owns the sheet: the footer drops "Save profile", and its own button is scrolled into sight.
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (passwordOpen) passwordFormRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }, [passwordOpen, passwordNote]);
   const [changing, setChanging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -345,7 +352,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setPasswordNote({ ok: false, text: (lang === 'vi' && data?.error) || (data?.code === 'WRONG_PASSWORD' ? 'Current password is wrong.' : st.errNetwork) });
+        const english = data?.code === 'WRONG_PASSWORD' ? 'Current password is wrong.' : data?.code === 'SAME_PASSWORD' ? 'The new password must differ from the old one.' : st.errNetwork;
+        setPasswordNote({ ok: false, text: (lang === 'vi' && data?.error) || english, ...(data?.code === 'WRONG_PASSWORD' ? { at: 'current' as const } : {}) });
         return;
       }
       const { id, name, avatar, provider = 'account', handle = '', region, elo, matchesPlayed, wins } = currentUser;
@@ -622,7 +630,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           value={value}
           onChange={(e) => set(e.target.value)}
           {...extra}
-          className={`w-full h-12 px-3 bg-bg border-2 border-fg-muted rounded-cut text-base text-fg placeholder:text-fg-muted ${extra.autoComplete?.endsWith('password') ? 'pr-12' : ''}`}
+          className={`w-full h-12 px-3 bg-bg border-2 border-fg-muted rounded-cut text-base text-fg placeholder:text-fg-muted aria-[invalid=true]:border-danger ${extra.autoComplete?.endsWith('password') ? 'pr-12' : ''}`}
         />
         {extra.autoComplete?.endsWith('password') && (
           <button
@@ -662,6 +670,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     </details>
   );
 
+  const passwordNoteLine = passwordNote && (
+    <p role={passwordNote.ok ? 'status' : 'alert'} data-testid="password-note" className={`text-body font-bold ${passwordNote.ok ? 'text-calm' : 'text-danger'}`}>
+      {passwordNote.text}
+    </p>
+  );
+
   const submitLabel = { login: mustChange ? st.setPasswordBtn : st.loginSubmitBtn, register: st.registerSubmitBtn, profile: st.saveProfileBtn }[activeTab];
   const submitTestId = { login: 'login-submit-btn', register: 'register-submit-btn', profile: 'profile-save-btn' }[activeTab];
 
@@ -681,9 +695,11 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               {st.signOutBtn}
             </Button>
           )}
-          <Button variant="primary" data-cta type="submit" form="account-form" busy={isSubmitting} data-testid={submitTestId} className="flex-1 [@media(max-height:500px)]:!min-h-[48px]">
-            {isSubmitting ? st.submittingText : submitLabel}
-          </Button>
+          {!(passwordOpen && isLoggedInAccount && activeTab === 'profile') && (
+            <Button variant="primary" data-cta type="submit" form="account-form" busy={isSubmitting} data-testid={submitTestId} className="flex-1 [@media(max-height:500px)]:!min-h-[48px]">
+              {isSubmitting ? st.submittingText : submitLabel}
+            </Button>
+          )}
         </div>
       }
     >
@@ -771,20 +787,17 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
 
         {/* Google sign-in has no password here (their usernames are g_…). Its own form: Enter must not save the profile. */}
         {activeTab === 'profile' && isLoggedInAccount && !currentUser.handle?.startsWith('g_') && (
-          <details data-testid="password-section">
+          <details data-testid="password-section" open={passwordOpen} onToggle={(e) => setPasswordOpen(e.currentTarget.open)}>
             <summary className="min-h-[44px] flex items-center gap-1 text-body font-bold cursor-pointer">
               <ChevronRight className="w-5 h-5 [details[open]_&]:rotate-90" strokeWidth={2.5} aria-hidden />
               {st.changePassword}
             </summary>
-            <form onSubmit={handleChangePassword} className="space-y-3 p-0.5">
-              {field(st.currentPasswordLabel, 'password-current-input', currentPassword, setCurrentPassword, { type: passwordType, autoComplete: 'current-password' })}
-              {field(st.newPasswordLabel, 'password-new-input', newPassword, setNewPassword, { type: passwordType, autoComplete: 'new-password', placeholder: st.passwordPlaceholder })}
-              {passwordNote && (
-                <p role={passwordNote.ok ? 'status' : 'alert'} data-testid="password-note" className={`text-body font-bold ${passwordNote.ok ? 'text-calm' : 'text-danger'}`}>
-                  {passwordNote.text}
-                </p>
-              )}
-              <Button type="submit" busy={changing} data-testid="password-change-btn" className="w-full">
+            <form ref={passwordFormRef} onSubmit={handleChangePassword} className="space-y-3 p-0.5">
+              {field(st.currentPasswordLabel, 'password-current-input', currentPassword, setCurrentPassword, { type: passwordType, autoComplete: 'current-password', 'aria-invalid': passwordNote?.at === 'current' })}
+              {passwordNote?.at === 'current' && passwordNoteLine}
+              {field(st.newPasswordLabel, 'password-new-input', newPassword, setNewPassword, { type: passwordType, autoComplete: 'new-password', placeholder: st.passwordPlaceholder, 'aria-invalid': passwordNote?.ok === false && !passwordNote.at })}
+              {!passwordNote?.at && passwordNoteLine}
+              <Button type="submit" busy={changing} data-testid="password-change-btn" className="w-full scroll-mb-4">
                 {st.changePassword}
               </Button>
             </form>

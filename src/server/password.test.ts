@@ -332,3 +332,39 @@ test('Netlify: a token renewed while the new password is being written dies with
   assert.equal((await w.call('/api/accounts/me', undefined, bearer(done.data.token))).status, 200);
   w.core.closeAll();
 });
+
+test('a device that is put out is told so: at once, when it comes back, and by /me, but only for a real session', async () => {
+  const w = await world();
+  const a = await w.make('bi_cat');
+  const pal = await w.make('o_lai');
+  const sits = w.socket('10.0.1.1');
+  await sits.send({ type: 'room:join', code: 'CUT1', user: { id: a.id, name: 'A' }, authToken: a.token, villageSize: 4 });
+  const stays = w.socket('10.0.1.2');
+  await stays.send({ type: 'room:join', code: 'CUT1', user: { id: pal.id, name: 'B' }, authToken: pal.token });
+  await new Promise((r) => setTimeout(r, 5));
+
+  const same = await w.call('/api/accounts/password', { currentPassword: OLD, newPassword: OLD }, bearer(a.token));
+  assert.deepEqual([same.status, same.data.code], [400, 'SAME_PASSWORD']);
+  assert.equal((await w.call('/api/accounts/password', { currentPassword: OLD, newPassword: NEW }, bearer(a.token))).status, 200);
+  await settle();
+  const told = (s: { got: any[] }) => s.got.some((m) => m.type === 'session:revoked');
+  assert.ok(told(sits), 'the seated device, before its socket closes');
+  assert.equal(told(stays), false, 'nobody else in the room');
+
+  const late = w.socket('10.0.1.3'); // it slept through the change and joins again
+  await late.send({ type: 'room:join', code: 'CUT1', user: { id: a.id, name: 'A' }, authToken: a.token });
+  assert.ok(told(late));
+  const idle = w.socket('10.0.1.4');
+  await idle.send({ type: 'presence:identify', user: { userId: a.id, displayName: 'A', avatar: '🐺' }, authToken: a.token });
+  assert.ok(told(idle));
+  const http = await w.call('/api/rooms/CUT1/join', { user: { id: a.id, name: 'A' } }, bearer(a.token));
+  assert.deepEqual([http.status, http.data.code], [401, 'SESSION_REVOKED']);
+
+  assert.equal((await w.call('/api/accounts/me', undefined, bearer(a.token))).data.code, 'SESSION_REVOKED');
+  const forged = signSessionToken({ userId: a.id, username: a.username }, 'somebody-elses-secret-0001');
+  assert.equal((await w.call('/api/accounts/me', undefined, bearer(forged))).data.code, 'UNAUTHORIZED');
+  const junk = w.socket('10.0.1.5');
+  await junk.send({ type: 'room:join', code: 'CUT1', user: { id: a.id, name: 'A' }, authToken: forged });
+  assert.equal(told(junk), false);
+  w.core.closeAll();
+});
