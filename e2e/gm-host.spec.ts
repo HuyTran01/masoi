@@ -9,6 +9,7 @@ test('the clock survives a reload and the sealed village is announced and stays 
   await page.goto('/');
   await tap(page, 'title-play-gm-btn');
   await tap(page, 'lobby-open-gm-panel-btn');
+  await tap(page, 'gm-menu-btn'); // the settings drawer
   await tap(page, 'gm-mode-physical-cards-btn');
   await expect(page.getByTestId('gm-player-list-toggle')).toBeVisible();
   if (!(await page.getByTestId('gm-seat-card-1').isVisible())) await tap(page, 'gm-player-list-toggle');
@@ -21,6 +22,7 @@ test('the clock survives a reload and the sealed village is announced and stays 
   }
   for (const [i, role] of ROLES.entries()) await page.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
   await page.waitForTimeout(1500);
+  await page.getByTestId('gm-menu').locator('header button').click(); // close the drawer
   await tap(page, 'gm-start-match-btn');
   await expect(page.getByTestId('gm-start-match-btn')).toHaveCount(0);
 

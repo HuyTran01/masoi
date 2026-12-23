@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { GmNight } from './GmNight';
+import { leadingVote } from './GmDay';
+import { ring } from './Table';
 import type { Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, extra: Partial<Player> = {}) => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra }) as Player;
@@ -36,5 +38,28 @@ describe('moderator night', () => {
   it('says the village is sealed on every night step after the Elder was hanged', () => {
     assert.match(render({}, true), /phe Dân mất hết quyền năng/);
     assert.doesNotMatch(render({}), /gm-village-sealed/);
+  });
+});
+
+
+describe('moderator table', () => {
+  it('seats everyone once, clockwise, in the order the names were entered', () => {
+    for (let n = 4; n <= 20; n++) {
+      for (let row = 2; row <= 6; row++) {
+        const { places, top, right, bottom, left } = ring(n, row);
+        assert.equal(places.length, n);
+        assert.equal(top + right + bottom + left, n);
+        assert.equal(new Set(places.map((p) => `${p.edge}${p.k}`)).size, n);
+        assert.equal(places[0].edge, 'top');
+        assert.ok(left >= 0 && right >= left);
+      }
+    }
+  });
+
+  it('names a leader only when one seat alone has the most seals', () => {
+    assert.equal(leadingVote([]).id, '');
+    assert.equal(leadingVote(['a']).id, 'a');
+    assert.deepEqual([leadingVote(['a', 'b']).id, leadingVote(['a', 'b']).tie], ['', true]);
+    assert.deepEqual([leadingVote(['a', 'b', 'b']).id, leadingVote(['a', 'b', 'b']).best], ['b', 2]);
   });
 });
