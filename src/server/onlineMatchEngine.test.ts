@@ -15,6 +15,26 @@ function tickPhase(mgr: RealtimeRoomManager, code: string): number {
   return nextNow;
 }
 
+test('Dusk with blank votes on top and two votes on people: one ballot detail, blank row included (vi + en)', () => {
+  const mgr = new RealtimeRoomManager();
+  const ids = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
+  for (const id of ids) mgr.createOrJoinRoom('BLANK-6', { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: 6 });
+  const customRoles = Object.fromEntries(ids.map((id, i) => [id, (i === 0 ? 'werewolf' : 'villager') as RoleId]));
+  assert.equal(mgr.startMatch('BLANK-6', 'u1', { now: 1_702_000_000_000, customRoles }).ok, true);
+  let now = tickPhase(mgr, 'BLANK-6'); // the wolf picks nobody: all six see the day
+  assert.equal(mgr.getMatchState('BLANK-6')!.phase, 'day_discussion');
+  for (const id of ids) mgr.submitDayReady('BLANK-6', id, true, now + 10);
+  const ballots = [CAMPFIRE_ABSTAIN_ID, CAMPFIRE_ABSTAIN_ID, CAMPFIRE_ABSTAIN_ID, CAMPFIRE_ABSTAIN_ID, 'u1', 'u2'];
+  ids.forEach((id, i) => assert.equal(mgr.castVote('BLANK-6', id, ballots[i], now + 20).ok, true));
+  now = tickPhase(mgr, 'BLANK-6');
+  for (const [lang, start, blankRow] of [['vi', 'Không ai hơn phiếu trắng', 'Lửa Trại (Phiếu Trắng) ('], ['en', 'Nobody beat the blank votes', 'Campfire (Abstain) (']] as const) {
+    const text = mgr.getMatchState('BLANK-6')!.duskAnnouncementByLang![lang]!.chatMessageText;
+    assert.ok(text.includes(start), text);
+    assert.equal(text.split('🗳️').length - 1, 1, text);
+    assert.ok(text.includes(blankRow), text);
+  }
+});
+
 test('OnlineMatchEngine enforces strict zero-leak per-viewer projections across all roles and Ghost chat', () => {
   const mgr = new RealtimeRoomManager();
   const t0 = 1_700_000_000_000;

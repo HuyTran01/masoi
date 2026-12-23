@@ -1125,7 +1125,8 @@ function finalizeDusk(
     const nextRound = match.round + 1;
     let chatMsg: string;
     if (!match.pendingDuskIsTie && !lynchedVictim) {
-      chatMsg = ann.chatMessageText;
+      // the sentence only: the ballot detail (with the blank row) is appended below
+      chatMsg = ann.chatMessageText.split(' 🗳️')[0];
     } else if (Boolean(match.pendingDuskIsTie) || !lynchedVictim) {
       chatMsg =
         lang === 'vi'
