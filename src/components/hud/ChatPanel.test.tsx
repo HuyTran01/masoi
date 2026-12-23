@@ -5,7 +5,7 @@ import React from 'react';
 import { ChatPanel, ChatTabs } from './ChatPanel';
 import { UI_TEXT } from '../../utils/i18n';
 import { toViewChat } from '../../game/botAi';
-import { chatPeriods } from '../../game/chatChannels';
+import { chatPeriods, soloSpeakers } from '../../game/chatChannels';
 import type { ChatMessage, Phase, Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, isAlive = true) => ({ id, name: id, avatar: '🙂', roleId, isAlive }) as Player;
@@ -101,5 +101,21 @@ describe('GM lines: kept in the log for the bots, not shown in the chat', () => 
     assert.equal(at([{ id: 'sys_gameover_7' }, { id: 'a' }], 'a'), 'over 0');
     assert.equal(at([{ id: 'sys_gameover_7' }, { id: 'sys_rematch_8' }, { id: 'a' }], 'a'), 'night 1');
     assert.equal(at([{ id: 'sys_dawn_1797000000000' }, { id: 'a' }], 'a'), 'night 1'); // an old save without the round
+  });
+});
+
+describe('Solo speaking light', () => {
+  const me = (roleId: RoleId) => player('me', roleId);
+  const seats = [{ id: 'me', name: 'me', isAlive: true }, { id: 'w', name: 'Wolf', isAlive: true }, { id: 'v', name: 'Vil', isAlive: true }, { id: 'x', name: 'Gone', isAlive: false }];
+  const said = (senderId: string, timestamp: number, extra = {}) => ({ senderId, timestamp, ...extra });
+  const log = [said('v', 100), said('v', 9000), said('w', 9500, { isWolf: true }), said('x', 9500), said('sys', 9600, { isSystem: true })];
+
+  it('lights only who just spoke, and never the pack for anyone but a living wolf', () => {
+    assert.deepEqual(soloSpeakers(log, seats, me('villager'), 'day_discussion', false, 10_000), ['Vil']);
+    assert.deepEqual(soloSpeakers(log, seats, me('villager'), 'day_discussion', false, 20_000), []);
+    for (const role of ['villager', 'seer', 'witch', 'bodyguard'] as RoleId[]) assert.deepEqual(soloSpeakers(log, seats, me(role), 'night', true, 10_000), [], role);
+    assert.deepEqual(soloSpeakers(log, seats, me('werewolf'), 'night', false, 10_000), ['Wolf']);
+    assert.deepEqual(soloSpeakers(log, seats, { ...me('werewolf'), isAlive: false }, 'night', false, 10_000), []);
+    assert.deepEqual(soloSpeakers(log, seats, me('villager'), 'day_voting', true, 10_000), ['Vil', 'me']);
   });
 });

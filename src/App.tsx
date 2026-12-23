@@ -183,7 +183,7 @@ import {
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatDrafts } from './game/chatChannels';
-import { isPackRole } from './game/chatChannels';
+import { isPackRole, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -1980,45 +1980,18 @@ export default function App() {
     }
   }, [gameMode, phase, round, nightStepIndex, shellState, matchInstanceId]);
 
-  // Simulate ambient voice speakers in the village (AI Practice only — Online uses real WebRTC/SFU speakers)
+  // Solo: the speaking light follows real messages (Online uses the voice session: see after useOnlineVoice).
   useEffect(() => {
-    if (shellState !== 'playing') return;
-    if (gameMode === 'online') return; // real speakers: see the effect after useOnlineVoice
-    const interval = setInterval(() => {
-      if (phase === 'night') {
-        const isWolf = me.roleId === 'werewolf' || me.roleId === 'wolf_pup';
-        if (!isWolf || !me.isAlive) {
-          setActiveSpeakers([]);
-          return;
-        }
-        const otherLivingWolves = players.filter(
-          (p) =>
-            p.isAlive &&
-            p.id !== me.id &&
-            (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
-        );
-        const speakers: string[] = [];
-        if (otherLivingWolves.length > 0) {
-          const pick =
-            otherLivingWolves[Math.floor(Math.random() * otherLivingWolves.length)];
-          speakers.push(pick.name);
-        }
-        if (isMicOn && me.isAlive) speakers.push(me.name);
-        setActiveSpeakers(speakers);
-        return;
-      }
-
-      const alive = players.filter((p) => p.isAlive);
-      if (alive.length === 0) return;
-      const pick = alive[Math.floor(Math.random() * alive.length)];
-      const speakers = [pick.name];
-      if (isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId)) {
-        speakers.push(me.isAlive ? me.name : `👻 ${me.name}`);
-      }
-      setActiveSpeakers(speakers);
-    }, 3000);
+    if (shellState !== 'playing' || gameMode === 'online') return;
+    const update = () => {
+      const micOn = isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
+      const next = soloSpeakers(messages, players, me, phase, micOn, Date.now());
+      setActiveSpeakers((prev) => (prev.join('\n') === next.join('\n') ? prev : next));
+    };
+    update();
+    const interval = setInterval(update, 500);
     return () => clearInterval(interval);
-  }, [shellState, gameMode, phase, players, isMicOn, me]);
+  }, [shellState, gameMode, phase, players, messages, isMicOn, me]);
 
   // Leaving the match, switching room, starting a rematch, changing voice channel (incl. death) or being locked
   // for the night must not carry a live mic over.

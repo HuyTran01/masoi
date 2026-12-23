@@ -1,0 +1,118 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { overlaps } from './overlap';
+
+// Phone screens of the chat, the lookup sheet, the emote strip and the menus: what each may cover, and how it is used.
+const account = async (page: Page, name: string) => {
+  const username = `${name}${Date.now() % 1e8}`;
+  const res = await page.request.post('/api/accounts/register', { data: { username, password: 'mat-khau-123', displayName: name.toUpperCase() } });
+  const { token, account } = await res.json();
+  return { token: token as string, user: { id: account.id, provider: 'account', handle: account.username, name: account.displayName, avatar: account.avatar, elo: account.elo } };
+};
+
+const open = async (browser: Browser, width: number, height: number) => {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  await context.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await context.addInitScript(() => {
+    localStorage.setItem('werewolf_3d_tour_done', '1');
+    localStorage.setItem('werewolf_pref_role', 'villager');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 180, dayVoteSec: 30 }));
+  });
+  return context.newPage();
+};
+
+const box = async (page: Page, id: string) => (await page.getByTestId(id).boundingBox())!;
+
+test('Solo day on phones: the chat spares the clock, the lookup sheet and the emote strip stay low', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const page = await open(browser, 390, 844);
+  await page.goto('/');
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click();
+  await expect
+    .poll(async () => {
+      if (await page.getByTestId('day-discussion-console').isVisible()) return true;
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn']) {
+        const b = page.getByTestId(id).first();
+        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      return false;
+    }, { timeout: 90_000, intervals: [500] })
+    .toBe(true);
+  // the dawn board may still be up
+  for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
+
+  for (const [width, height] of [[390, 844], [844, 390], [667, 375]]) {
+    await page.setViewportSize({ width, height });
+    const size = `${width}x${height}`;
+
+    await page.getByTestId('hud-role-list-btn').click();
+    await page.waitForTimeout(600);
+    const sheet = await box(page, 'agrou-notebook-drawer');
+    if (width < 640) expect(sheet.height, size).toBeLessThanOrEqual(height * 0.6 + 1);
+    else expect(sheet.x, size).toBeGreaterThanOrEqual(width / 2);
+    await page.getByRole('button', { name: 'Đóng nhật ký' }).click();
+
+    await page.getByTestId('toggle-props-popover-btn').click();
+    await page.waitForTimeout(600);
+    const strip = await box(page, 'agrou-emote-props-popover');
+    expect(strip.height, size).toBeLessThanOrEqual(150);
+    const tools = await box(page, 'toggle-props-popover-btn');
+    expect(strip.y + strip.height, size).toBeLessThanOrEqual(tools.y + 1);
+    const { pairs } = await overlaps(page);
+    expect(pairs.filter((p) => p.includes('agrou-emote-props-popover') && /dock-player|toggle-|day-discussion-console/.test(p)), size).toEqual([]);
+    await page.getByTestId('toggle-props-popover-btn').click();
+
+    if (width >= 640) {
+      await page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }).click();
+      await page.waitForTimeout(600);
+      const chat = await overlaps(page);
+      expect(chat.pairs.filter((p) => p.includes('moon-dial') && p.includes('chat-drawer')), size).toEqual([]);
+      await page.getByRole('button', { name: 'Đóng (Esc)' }).click().catch(async () => page.keyboard.press('Escape'));
+    }
+  }
+  await page.context().close();
+});
+
+test('menus on a phone: hold to change the table size, tap the code to copy, friends update by themselves', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await open(browser, 390, 844);
+  await page.goto('/');
+
+  await page.getByTestId('toggle-match-settings-btn').click();
+  const size = page.getByTestId('custom-player-count-input');
+  await size.fill('6');
+  await size.press('Enter');
+  await page.getByTestId('custom-player-count-inc').click();
+  await expect(size).toHaveValue('7'); // one tap, one seat
+  const inc = await box(page, 'custom-player-count-inc');
+  await page.mouse.move(inc.x + inc.width / 2, inc.y + inc.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(1600);
+  await page.mouse.up();
+  expect(Number(await size.inputValue())).toBeGreaterThanOrEqual(14);
+
+  await page.goto('/');
+  await page.getByTestId('title-play-online-btn').click();
+  const code = (await page.getByTestId('lobby-room-code').innerText()).trim();
+  await page.getByTestId('lobby-room-code').click();
+  await expect(page.getByTestId('room-lobby-modal').getByRole('status').first()).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+
+  const me = await account(page, 'xem');
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem('werewolf_auth_token', token);
+    localStorage.setItem('werewolf_user', JSON.stringify(user));
+  }, me);
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('title-friends-btn').click();
+  const presence = page.getByTestId('friends-presence');
+  const count = async () => Number((await presence.innerText()).match(/(\d+) người trên máy chủ/)?.[1]);
+  await expect(presence).toBeVisible();
+  const before = await count();
+  const other = await open(browser, 390, 844);
+  await other.goto('/');
+  await expect.poll(count, { timeout: 25_000 }).toBeGreaterThan(before);
+  await other.context().close();
+  await expect.poll(count, { timeout: 25_000 }).toBeLessThanOrEqual(before);
+  await page.context().close();
+});

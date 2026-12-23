@@ -116,6 +116,28 @@ export function chatPeriods(all: { id: string }[]): Map<string, ChatPeriod> {
   return periods;
 }
 
+/**
+ * Who is speaking in a Solo match: only whoever really said something in the last 4 s, as this viewer may hear it,
+ * plus the viewer on an open mic. At night that is the pack and only for a living wolf, so no light points at a role.
+ */
+export function soloSpeakers(
+  messages: { senderId: string; timestamp: number; isSystem?: boolean; isWolf?: boolean; isGhost?: boolean }[],
+  players: { id: string; name: string; isAlive: boolean }[],
+  me: Player,
+  phase: Phase,
+  micOn: boolean,
+  now: number
+): string[] {
+  const night = phase === 'night';
+  const mine = micOn ? [me.isAlive ? me.name : `👻 ${me.name}`] : [];
+  if (night && !(me.isAlive && canSeeWolfChat(me))) return [];
+  const said = new Set(
+    messages.filter((m) => isTalk(m) && !m.isGhost && Boolean(m.isWolf) === night && now - m.timestamp < 4000).map((m) => m.senderId)
+  );
+  const names = players.filter((p) => p.isAlive && said.has(p.id)).map((p) => p.name);
+  return [...new Set([...names, ...mine])];
+}
+
 export const channelOfMessage = (m: { isWolf?: boolean; isGhost?: boolean }): ChatChannel => (m.isWolf ? 'wolf' : m.isGhost ? 'ghost' : 'main');
 
 const ASKS = /giết|cắn|ai\b|\?|kill|bite|who/i;
