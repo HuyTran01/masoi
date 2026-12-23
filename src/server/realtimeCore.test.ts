@@ -786,7 +786,7 @@ test('C-1 Dusk->Night zero living voice_peers leak & night voice_join blocked; C
 });
 
 test('at dawn the village channel fills from empty, in one list by seat', async () => {
-  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, dawnVoiceHoldMs: 60 });
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, dawnVoiceHoldMs: 500 }); // far longer than the 20 ms pauses below, even on a busy machine
   await core.ready;
   const clients = ['w1', 'w2', 'v1', 'v2'].map((id) => {
     const m = makeMockSocket();
@@ -821,7 +821,7 @@ test('at dawn the village channel fills from empty, in one list by seat', async 
   for (const i of [2, 0]) clients[i].h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(clients[2].sent.some((m) => m.type === 'room:voice_peers'), false, 'the order of arrival is on show');
-  await new Promise((r) => setTimeout(r, 90));
+  await new Promise((r) => setTimeout(r, 600));
   const lists = clients[2].sent.filter((m) => m.type === 'room:voice_peers') as unknown as Array<{ peers: Array<{ userId: string }> }>;
   assert.deepEqual(lists.map((m) => m.peers.map((p) => p.userId)), [['w1', 'v1']], 'one list, by seat');
   core.closeAll();
