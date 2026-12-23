@@ -138,10 +138,12 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const vi = lang === 'vi';
   const dead = !p.isAlive;
   const locked = dead || s.locked;
-  const note = dead ? (vi ? 'Đã chết' : 'Dead') : s.note;
   const low = useLow();
   const tight = useTight();
   const snug = useDense(n);
+  // A dense table has no height for the word: the skull and the dashed stool say it, a screen reader still hears it.
+  const deadWord = vi ? 'Đã chết' : 'Dead';
+  const note = dead ? (snug ? null : deadWord) : s.note;
   const face = shape === 'tall' ? !tight && n <= 10 : shape === 'wide' && !low && n <= 16;
   const big = shape === 'wide' && n <= 16;
   const Tile = onPick ? 'button' : 'div';
@@ -206,6 +208,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         <span data-name>{p.name}</span>
       </span>
       {face && note && <span className="text-caption font-bold leading-tight">{note}</span>}
+      {dead && snug && <span className="sr-only">{deadWord}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
       {marks.map((m, k) => (
         <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: snug ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
