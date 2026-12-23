@@ -1433,7 +1433,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             )}
           </header>
         ) : (
-        <header className="shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1">
+        // Keyboard up on a sideways phone: only the code field and its button fit
+        <header className={`shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
           <IconButton label={m.back} disabled={isStarting} onClick={handleCloseModal}>
             <ArrowLeft className="w-6 h-6" strokeWidth={2.5} aria-hidden />
@@ -1449,7 +1450,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         )}
 
         {showTabs && !compact && (
-          <div className="shrink-0">
+          <div className={`shrink-0 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
             <Tabs
               label={title}
               tabs={[
