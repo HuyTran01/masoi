@@ -204,6 +204,8 @@ test('saving oneself is told once, not as two people', () => {
   const g = play(village('werewolf', 'witch', 'bodyguard', 'villager', 'seer'));
   g.night({ wolfTargetId: 'p1', witchHealTargetId: 'p1', guardTargetId: 'p2' });
   g.day([]);
+  g.night({ wolfTargetId: null, guardTargetId: 'p3' });
+  g.day([]);
   g.night({ wolfTargetId: 'p2', guardTargetId: 'p2' });
   assert.match(g.text('villagers'), /Sói cắn Phù Thủy N1, nhưng tự cứu được mình\. Bảo Vệ N2 tự canh cho mình\./);
   assert.match(g.text('villagers'), /Sói vồ Bảo Vệ N2, nhưng tự che được cho mình\./);
