@@ -71,10 +71,10 @@ export function RolesScreen({ lang, deck, problem, footer }: { lang: Language; d
             <li
               key={id}
               data-testid={`gm-roles-item-${id}`}
-              className={`ui-panel !p-2 flex items-center gap-2 min-w-0 w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.375rem)] [@media(max-height:500px)]:w-[calc(25%-0.375rem)] ${tall ? 'lg:flex-col lg:!p-4 lg:text-center lg:w-48 [@media(min-width:1024px)_and_(max-height:500px)]:flex-row' : 'lg:w-60'}`}
+              className={`ui-panel !p-2 max-sm:!px-1.5 flex items-center gap-1.5 sm:gap-2 min-w-0 w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.375rem)] [@media(max-height:500px)]:w-[calc(25%-0.375rem)] ${tall ? 'lg:flex-col lg:!p-4 lg:text-center lg:w-48 [@media(min-width:1024px)_and_(max-height:500px)]:flex-row' : 'lg:w-60'}`}
             >
-              <RoleEmblem roleId={id} size={40} className={`shrink-0 ${tall ? 'lg:w-24 lg:h-24 [@media(max-height:500px)]:!w-10 [@media(max-height:500px)]:!h-10' : ''}`} />
-              <span className="min-w-0 flex-1 font-bold leading-tight break-words lg:text-lead">{shortRoleName(id, lang)}</span>
+              <RoleEmblem roleId={id} size={40} className={`shrink-0 max-sm:!w-8 max-sm:!h-8 ${tall ? 'lg:w-24 lg:h-24 [@media(max-height:500px)]:!w-10 [@media(max-height:500px)]:!h-10' : ''}`} />
+              <span className="min-w-0 flex-1 font-bold leading-tight break-words max-sm:text-sm lg:text-lead">{shortRoleName(id, lang)}</span>
               <span className="font-title text-name tabular-nums text-accent lg:text-title">×{n}</span>
             </li>
           ))}
