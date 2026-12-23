@@ -1537,6 +1537,9 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (body.isReconnect === true && mgr.wasKickedWithSecret(code, cleanUserId, providedSecret)) {
           return jsonResponse({ ok: false, kicked: true, error: 'Chủ phòng đã mời bạn ra khỏi phòng.' }, 403);
         }
+        if (body.isReconnect === true && mgr.lostLobbySeat(code, cleanUserId, providedSecret)) {
+          return jsonResponse({ ok: false, lapsed: true, error: 'Bạn đã mất ghế vì mất kết nối quá lâu.' }, 403);
+        }
 
         const joinRes = mgr.createOrJoinRoom(
           code,

@@ -85,7 +85,7 @@ export type ServerWsEvent =
   | { type: 'gm:host_state'; room: GMRoomHostState }
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
-  | { type: 'error'; message: string; code?: string; chatId?: string };
+  | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean };
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: 'connecting' | 'connected' | 'disconnected') => void;
@@ -1424,7 +1424,7 @@ class WerewolfRealtimeClient {
             return;
           }
           const rejected = res.status >= 400 && res.status < 500;
-          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}) });
+          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}) });
           return;
         }
         this.setHttpRoomDown(false);
@@ -1483,7 +1483,8 @@ class WerewolfRealtimeClient {
       if (res.status === 403) {
         this.setHttpRoomDown(false);
         this.stopRoomHttpPolling();
-        this.emit({ type: 'error', message: this.msg('join') });
+        // In a waiting room this means the chair is gone (the grace ran out while we were away).
+        this.emit({ type: 'error', message: this.msg('join'), ...(this.launchedMatchIds.has(code) ? {} : { code: 'JOIN_REJECTED' }) });
         return;
       }
       const data = await res.json();

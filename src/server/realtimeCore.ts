@@ -125,6 +125,8 @@ export interface RealtimeCoreOptions {
     hostDisconnectGraceMs?: number;
     participantDisconnectGraceMs?: number;
     emptyMatchGraceMs?: number;
+    lobbyHostGraceMs?: number;
+    emptyLobbyTtlMs?: number;
     gameOverTtlMs?: number;
     hostAfkTransferMs?: number;
   };
@@ -333,6 +335,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     hostDisconnectGraceMs: opts.roomOptions?.hostDisconnectGraceMs,
     participantDisconnectGraceMs: opts.roomOptions?.participantDisconnectGraceMs,
     emptyMatchGraceMs: opts.roomOptions?.emptyMatchGraceMs,
+    lobbyHostGraceMs: opts.roomOptions?.lobbyHostGraceMs,
+    emptyLobbyTtlMs: opts.roomOptions?.emptyLobbyTtlMs,
     gameOverTtlMs: opts.roomOptions?.gameOverTtlMs,
     hostAfkTransferMs: opts.roomOptions?.hostAfkTransferMs,
   });
@@ -2241,6 +2245,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             // Kicked while reloading or offline: a rejoin must not seat them again (a fresh join by code still works).
             if (msg.isReconnect === true && roomManager.wasKickedWithSecret(code, cleanUserId, providedSecret)) {
               sendJson(ws, { type: 'room:kicked', code, targetId: cleanUserId, reason: 'Chủ phòng đã mời bạn ra khỏi phòng.' });
+              return;
+            }
+            // Back after the lobby gave the chair away: say so instead of quietly seating them again.
+            if (msg.isReconnect === true && roomManager.lostLobbySeat(code, cleanUserId, providedSecret)) {
+              sendJson(ws, { type: 'error', code: 'JOIN_REJECTED', lapsed: true, message: 'Bạn đã mất ghế vì mất kết nối quá lâu.' });
               return;
             }
 

@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { test, expect, type Browser, type Page, type APIRequestContext } from '@playwright/test';
 
 // Getting into another room: from an invite in the middle of a match, and over a link that drops.
@@ -262,3 +263,82 @@ for (const dropped of [true, false]) {
     }
   });
 }
+
+/** A page reached through a TCP proxy, so one player's link can die like a locked phone's: nothing gets in or out. */
+async function behindProxy(browser: Browser, baseURL: string) {
+  const target = Number(new URL(baseURL).port);
+  const open_ = new Set<net.Socket>();
+  let dead = false;
+  const server = net.createServer((a) => {
+    if (dead) return void a.destroy();
+    const b = net.connect(target, '127.0.0.1');
+    for (const [from, to] of [[a, b], [b, a]]) {
+      open_.add(from);
+      from.pipe(to);
+      from.on('error', () => to.destroy());
+      from.on('close', () => { open_.delete(from); to.destroy(); });
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const page = await open(browser);
+  await page.goto(`http://127.0.0.1:${(server.address() as net.AddressInfo).port}/`);
+  return {
+    page,
+    lose: async (ms: number) => {
+      dead = true;
+      open_.forEach((socket) => socket.destroy());
+      await page.waitForTimeout(ms);
+      dead = false;
+    },
+    close: async () => { await page.context().close(); server.close(); },
+  };
+}
+
+test('Lost link: a guest away for 40 s keeps the chair and is dealt into the match', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const host = await open(browser);
+  const guest = await behindProxy(browser, baseURL!);
+  try {
+    await typeCode(guest.page, await roomCode(host));
+    await guest.page.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.page.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    const away = guest.lose(40_000);
+    await expect.soft(host.getByTestId('lobby-seat-away')).toBeVisible({ timeout: 20_000 });
+    // Turning the phone rebuilds the seat grid; the mark is there at once, not after another 10 s.
+    await host.setViewportSize({ width: 844, height: 390 });
+    await expect.soft(host.getByTestId('lobby-seat-away')).toBeVisible({ timeout: 3000 });
+    await host.screenshot({ path: 'test-results/away-844.png' });
+    await host.setViewportSize({ width: 1280, height: 800 });
+    await host.waitForTimeout(20_000); // past the old 25 s limit
+    await host.getByTestId('lobby-fill-bots-btn').click();
+    await host.getByTestId('lobby-start-online-btn').click();
+    await away;
+    await expect(guest.page.getByTestId('role-card')).toBeVisible({ timeout: 40_000 });
+  } finally {
+    await host.context().close();
+    await guest.close();
+  }
+});
+
+test('Lost link: a host alone for 40 s still has the room, and a friend joins it by code', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const host = await behindProxy(browser, baseURL!);
+  const friend = await open(browser);
+  try {
+    const code = await roomCode(host.page);
+    // The code shows before the server has answered; a player needs seconds to copy it, the test does not.
+    await expect.poll(async () => (await friend.request.get('/api/rooms')).text()).toContain(code);
+    await host.lose(40_000);
+    await typeCode(friend, code);
+    await friend.getByTestId('lobby-join-submit-btn').click();
+    await expect(friend.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    // The host comes back to the same room, still its host, and sees the friend.
+    await expect(host.page.getByTestId('lobby-start-online-btn')).toBeVisible();
+    await expect(host.page.getByTestId('lobby-seat-filled-2')).toBeVisible({ timeout: 40_000 });
+    await expect(host.page.getByText('Lỗi kết nối máy chủ phòng chơi.')).toBeHidden();
+    await expect(host.page.getByTestId('lobby-room-code')).toHaveText(code);
+  } finally {
+    await friend.context().close();
+    await host.close();
+  }
+});

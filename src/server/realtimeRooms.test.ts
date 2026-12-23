@@ -642,8 +642,9 @@ test('C-4/H-4 mid-match mutations rejected, H-3 voluntary leave excluded from co
   const at11s = mgr.tickRoom('WAIT-M7', t0 + 11_000);
   assert.equal(at11s.deleted, undefined);
   assert.ok(mgr.getRoom('WAIT-M7'), 'waiting lobby must survive past 10s host grace while guest has 25s grace');
-  const at28s = mgr.tickRoom('WAIT-M7', t0 + 28_000);
-  assert.equal(at28s.deleted, true);
+  // Nobody connected: the lobby and its seats wait for the empty-lobby limit (10 min after the last drop)
+  assert.equal(mgr.tickRoom('WAIT-M7', t0 + 28_000).deleted, undefined);
+  assert.equal(mgr.tickRoom('WAIT-M7', t0 + 602_000).deleted, true);
 
   // C-4/H-4 + H-3 + U-1 + M-2 + L-1
   mgr.createOrJoinRoom('GUARD-1', { id: 'p1', name: 'P1', avatar: '👑', elo: 1500 }, { villageSize: 6 });
@@ -779,4 +780,108 @@ test('joining again with a new outfit changes only the outfit: no message, same 
   assert.deepEqual(room.chatMessages, before.chatMessages);
   assert.equal(mgr.createOrJoinRoom('WOLF-GONE', guest, { createIfMissing: false, avatarConfig: { hat: 'pirate' } }).ok, false);
   assert.ok(!mgr.getRoom('WOLF-GONE'));
+});
+
+// Waiting-lobby limits for a phone that was locked, or whose player went to another app to send the code.
+const lobbyOfTwo = (code: string, t0: number) => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom(code, { id: 'h', name: 'Host', avatar: '👑', elo: 1500 }, { villageSize: 6 });
+  mgr.createOrJoinRoom(code, { id: 'g', name: 'Guest', avatar: '🙂', elo: 1500 });
+  mgr.markActive(code, 'h', t0);
+  const ids = () => mgr.getRoom(code)?.participants.map((p) => p.id);
+  return { mgr, ids, host: () => mgr.getRoom(code)?.hostId };
+};
+
+test('lobby: a dropped guest keeps the chair for 3 minutes, and a match started meanwhile deals them in', () => {
+  const t0 = Date.now();
+  const { mgr, ids } = lobbyOfTwo('AWAY-G', t0);
+  mgr.leaveRoom('AWAY-G', 'g', { isDisconnect: true, now: t0 });
+  mgr.tickRoom('AWAY-G', t0 + 179_000);
+  assert.deepEqual(ids(), ['h', 'g']);
+  mgr.tickRoom('AWAY-G', t0 + 180_000);
+  assert.deepEqual(ids(), ['h']);
+
+  const two = lobbyOfTwo('AWAY-S', t0);
+  two.mgr.leaveRoom('AWAY-S', 'g', { isDisconnect: true, now: t0 });
+  two.mgr.fillBots('AWAY-S', 'h');
+  assert.equal(two.mgr.startMatch('AWAY-S', 'h', { now: t0 + 40_000 }).ok, true);
+  assert.ok(two.mgr.getMatchState('AWAY-S')!.players.some((p) => p.id === 'g' && !p.isBot));
+});
+
+test('lobby: the host role moves only after 60 s away, and the old host keeps a chair', () => {
+  const t0 = Date.now();
+  const { mgr, ids, host } = lobbyOfTwo('AWAY-H', t0);
+  mgr.leaveRoom('AWAY-H', 'h', { isDisconnect: true, now: t0 });
+  assert.equal(mgr.getNextTickAt(t0), t0 + 60_000);
+  mgr.tickRoom('AWAY-H', t0 + 59_000);
+  assert.equal(host(), 'h');
+  const moved = mgr.tickRoom('AWAY-H', t0 + 60_000);
+  assert.equal(moved.hostChanged?.reason, 'disconnected');
+  assert.equal(host(), 'g');
+  assert.deepEqual(ids(), ['h', 'g']);
+});
+
+test('lobby: a friend who joins while the host is away for 40 s does not take the room over early', () => {
+  const t0 = Date.now();
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('SOLO-H', { id: 'h', name: 'Host', avatar: '👑', elo: 1500 });
+  mgr.leaveRoom('SOLO-H', 'h', { isDisconnect: true, now: t0 });
+  mgr.tickRoom('SOLO-H', t0 + 40_000);
+  assert.equal(mgr.createOrJoinRoom('SOLO-H', { id: 'f', name: 'Friend', avatar: '🙂', elo: 1500 }, { createIfMissing: false, now: t0 + 40_000 }).ok, true);
+  mgr.tickRoom('SOLO-H', t0 + 99_000);
+  assert.equal(mgr.getRoom('SOLO-H')!.hostId, 'h');
+  mgr.tickRoom('SOLO-H', t0 + 100_000);
+  assert.equal(mgr.getRoom('SOLO-H')!.hostId, 'f');
+});
+
+test('lobby: a friend arriving 5 minutes into an empty room restarts the absent host clocks', () => {
+  const t0 = Date.now();
+  const at = t0 + 300_000;
+  const setUp = (code: string) => {
+    const mgr = new RealtimeRoomManager();
+    mgr.createOrJoinRoom(code, { id: 'h', name: 'Host', avatar: '👑', elo: 1500 });
+    mgr.leaveRoom(code, 'h', { isDisconnect: true, now: t0 });
+    mgr.tickRoom(code, at - 1000);
+    mgr.createOrJoinRoom(code, { id: 'f', name: 'Friend', avatar: '🙂', elo: 1500 }, { createIfMissing: false, now: at });
+    mgr.tickRoom(code, at);
+    return mgr;
+  };
+  const host = (mgr: RealtimeRoomManager, code: string) => mgr.getRoom(code)!.hostId;
+  const ids = (mgr: RealtimeRoomManager, code: string) => mgr.getRoom(code)!.participants.map((p) => p.id);
+
+  const back = setUp('LATE-1');
+  assert.equal(host(back, 'LATE-1'), 'h');
+  back.createOrJoinRoom('LATE-1', { id: 'h', name: 'Host', avatar: '👑', elo: 1500 }, { now: at + 30_000 });
+  back.tickRoom('LATE-1', at + 200_000);
+  assert.equal(host(back, 'LATE-1'), 'h');
+  assert.deepEqual(ids(back, 'LATE-1'), ['h', 'f']);
+
+  const never = setUp('LATE-2');
+  never.tickRoom('LATE-2', at + 59_000);
+  assert.equal(host(never, 'LATE-2'), 'h');
+  never.tickRoom('LATE-2', at + 60_000);
+  assert.equal(host(never, 'LATE-2'), 'f');
+  assert.deepEqual(ids(never, 'LATE-2'), ['h', 'f']);
+  never.tickRoom('LATE-2', at + 180_000);
+  assert.deepEqual(ids(never, 'LATE-2'), ['f']);
+});
+
+test('lobby with nobody connected: joinable and unlisted for 10 minutes, then gone with no timer left', () => {
+  const t0 = Date.now();
+  const { mgr, ids } = lobbyOfTwo('EMPTY-1', t0);
+  assert.equal(mgr.listOpenRooms().length, 1);
+  mgr.leaveRoom('EMPTY-1', 'g', { isDisconnect: true, now: t0 });
+  mgr.leaveRoom('EMPTY-1', 'h', { isDisconnect: true, now: t0 + 1000 });
+  assert.equal(mgr.listOpenRooms().length, 0);
+  // Ticks at whatever the manager asks for: it must reach the deadline, never spin on a past one.
+  let now = t0 + 1000;
+  let wakes = 0;
+  while (mgr.getNextTickAt(now) !== null) {
+    now = Math.max(now + 1, mgr.getNextTickAt(now)!);
+    const res = mgr.tickRoom('EMPTY-1', now);
+    if (!res.deleted) assert.deepEqual(ids(), ['h', 'g']);
+    assert.ok(++wakes < 5, 'timer keeps firing without work');
+  }
+  assert.equal(now, t0 + 601_000);
+  assert.equal(mgr.getRoom('EMPTY-1'), null);
 });

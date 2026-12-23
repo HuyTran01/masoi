@@ -55,6 +55,8 @@ export interface LobbyParticipant {
   isHost?: boolean;
   hat?: string;
   cloakColor?: number;
+  /** Seat held for someone whose connection is gone. */
+  away?: boolean;
 }
 
 interface RoomLobbyModalProps {
@@ -104,6 +106,29 @@ function generateRoomCode(prefix: 'ONL-' | 'GM-'): string {
 const LABEL = 'block text-body font-bold mb-1';
 // Phones held sideways: the waiting room is a side panel so the village stays in view (min-width skips a squashed portrait).
 const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1023px)';
+/**
+ * Which away seats have been gone for 10 s: brief blips are not worth a mark. Kept in the panel, not the
+ * seat, so turning the phone (which rebuilds the grid) does not start the wait over.
+ */
+function useLateAway(ids: string[]) {
+  const since = useRef(new Map<string, number>());
+  const [, rerender] = useState(0);
+  useEffect(() => {
+    const now = Date.now();
+    for (const id of since.current.keys()) if (!ids.includes(id)) since.current.delete(id);
+    for (const id of ids) if (!since.current.has(id)) since.current.set(id, now);
+    const waits = [...since.current.values()].map((t) => t + 10_000 - now).filter((ms) => ms > 0);
+    if (!waits.length) return;
+    const timer = window.setTimeout(() => rerender((n) => n + 1), Math.min(...waits));
+    return () => window.clearTimeout(timer);
+  });
+  return (id: string) => Date.now() - (since.current.get(id) ?? Date.now()) >= 10_000;
+}
+const AwayMark = ({ label }: { label: string }) => (
+  <span role="img" aria-label={label} title={label} data-testid="lobby-seat-away" className="pointer-events-none absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 z-[5] w-7 h-7 grid place-items-center rounded-full bg-bg border-2 border-accent text-accent">
+    <WifiOff className="w-4 h-4" aria-hidden />
+  </span>
+);
 const subscribeSideways = (onChange: () => void) => {
   const query = window.matchMedia?.(SIDEWAYS);
   query?.addEventListener('change', onChange);
@@ -289,6 +314,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   isOpenRef.current = isOpen;
   const onSeatLostRef = useRef(onRestoreFailed);
   onSeatLostRef.current = onRestoreFailed;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const liveBiome: AgrouMapBiome = isValidMapBiome(liveRoom?.mapBiome) ? liveRoom.mapBiome : 'san_dinh';
   useEffect(() => {
     if (liveRoom) onRoomBiomeChange?.(liveBiome, liveRoom.rolePool);
@@ -520,15 +547,19 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           restoringRef.current = null;
           clearJoinTimeout();
           realtimeClient.leaveRoom(restoring, currentUser.id);
-          onRestoreFailed?.(evt.type === 'room:kicked' ? 'kicked' : 'closed');
+          onRestoreFailed?.(
+            evt.type === 'room:kicked' ? 'kicked' : 'closed',
+            evt.type === 'error' && evt.lapsed ? MENU_TEXT[lang].seatExpired(restoring) : undefined
+          );
           return;
         }
       }
       // A held seat the server no longer honours (it started or closed while we were away).
       if (evt.type === 'error' && evt.code === 'JOIN_REJECTED' && liveRoomRef.current && !pendingJoinCodeRef.current) {
+        const lost = liveRoomRef.current.code;
         setLiveRoom(null);
         liveRoomRef.current = null;
-        onSeatLostRef.current?.('closed', evt.message);
+        onSeatLostRef.current?.('closed', MENU_TEXT[langRef.current].seatExpired(lost));
         return;
       }
       if (evt.type === 'room:list') {
@@ -589,6 +620,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           );
         }
       } else if (evt.type === 'room:closed') {
+        const held = liveRoomRef.current?.code === evt.code;
         clearJoinTimeout();
         clearStartTimeout();
         isJoinedGuestRoomRef.current = false;
@@ -603,7 +635,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setLobbyNotice('');
         realtimeClient.requestRoomList();
         fetchOpenOnlineRooms();
-        if (!isOpenRef.current) onSeatLostRef.current?.('closed', evt.reason);
+        // A room we held a seat in is gone: home with the reason, not a waiting screen for nothing.
+        if (held || !isOpenRef.current) onSeatLostRef.current?.('closed', evt.reason);
       } else if (evt.type === 'room:kicked' && evt.targetId === currentUser.id) {
         clearJoinTimeout();
         clearStartTimeout();
@@ -738,6 +771,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   // (Declared before the early return below to keep hook order stable.)
   const latestSizeRef = useRef(villageSize);
 
+  const isLateAway = useLateAway((liveRoom?.participants ?? []).filter((p) => p.connected === false && !p.isBot).map((p) => p.id));
+
   if (!isOpen) return null;
 
   const isInJoinedOnlineRoom = modeTab === 'online' && Boolean(liveRoom);
@@ -762,6 +797,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         isHost: p.isHost,
         hat: p.hat,
         cloakColor: p.cloakColor,
+        away: p.connected === false && !p.isBot,
       }))
     : [
         {
@@ -1201,6 +1237,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       <Bot className="w-3 h-3" aria-label={t.botRoleLabel} />
                     </span>
                   ) : null}
+                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} />}
                   {!peer.isBot && !isSelf && renderQuickFriend && (
                     <span className="absolute top-1 left-1 z-10 *:before:!-top-1 *:before:!-left-1 *:before:!-right-5 *:before:!-bottom-5">{renderQuickFriend(peer.id)}</span>
                   )}

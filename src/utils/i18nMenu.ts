@@ -10,6 +10,8 @@ const vi = {
   soloSettings: 'Bày ván chơi',
   close: 'Đóng',
   menu: 'Menu',
+  seatExpired: (code: string) => `Bạn mất kết nối quá lâu nên đã mất ghế ở phòng ${code}. Vào lại bằng mã nếu phòng còn chờ.`,
+  lostLink: (name: string) => `${name} đang mất kết nối`,
   playFriendsSeated: (code: string, seats: string) => `Chơi với bạn, đang ở phòng ${code}, ${seats} người`,
   menuNews: (requests: number, online: number) =>
     requests ? `Menu, ${requests} lời mời kết bạn` : online ? `Menu, ${online} bạn đang online` : 'Menu',
@@ -156,6 +158,8 @@ const en: typeof vi = {
   soloSettings: 'Set up a match',
   close: 'Close',
   menu: 'Menu',
+  seatExpired: (code) => `You were disconnected too long and lost your seat in room ${code}. Join by code again if it is still waiting.`,
+  lostLink: (name) => `${name} has lost connection`,
   playFriendsSeated: (code, seats) => `Play with friends, in room ${code}, ${seats} players`,
   menuNews: (requests, online) =>
     requests ? `Menu, ${requests} friend request${requests > 1 ? 's' : ''}` : online ? `Menu, ${online} friend${online > 1 ? 's' : ''} online` : 'Menu',
