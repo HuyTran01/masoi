@@ -344,6 +344,7 @@ test('reload on the final board opens the result and records the match exactly o
   // ...and once left, the finished match is gone.
   await page.getByTestId('game-over-modal').getByRole('button', { name: 'Trang chủ' }).click();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull(); // the Back guard is being dropped
   await page.reload();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
