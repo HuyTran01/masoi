@@ -352,6 +352,8 @@ export function ChatPanel({
               data-testid="chat-send-btn"
               aria-label={t.sendBtn}
               title={t.sendBtn}
+              // the box keeps the cursor (and the iPhone keyboard): focus would move here on mousedown
+              onMouseDown={(e) => e.preventDefault()}
               onClick={handleSendMessage}
               className={`shrink-0 w-12 h-11 grid place-items-center rounded-cut border-2 border-ink text-bg cursor-pointer ${channel.send}`}
             >

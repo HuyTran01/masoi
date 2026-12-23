@@ -508,6 +508,17 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
   }
 });
 
+test('sending a chat line keeps the cursor in the box, so a phone keyboard stays open', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startSolo(page); // a wolf has the pack's chat box from night 1
+  await page.getByRole('button', { name: /^Chat Làng/ }).first().click();
+  const box = page.getByTestId('chat-message-input');
+  await box.fill('cắn ai đây');
+  await page.getByTestId('chat-send-btn').click();
+  await expect(box).toHaveValue('');
+  await expect(box).toBeFocused();
+});
+
 test('a tutorial match keeps its guidance after a reload and "resume"', async ({ page }) => {
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   await page.addInitScript(() => localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 })));
