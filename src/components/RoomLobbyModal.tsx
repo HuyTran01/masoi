@@ -309,6 +309,25 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
   }, []);
 
+  /** Stop waiting for a join-by-code: the client must not send it (again) once the screen has given up. */
+  const abandonPendingJoin = useCallback(() => {
+    const code = pendingJoinCodeRef.current;
+    pendingJoinCodeRef.current = null;
+    clearJoinTimeout();
+    setIsJoining(false);
+    // A reload restore holds its seat already and keeps retrying on its own.
+    if (code && code !== restoringRef.current) realtimeClient.withdrawJoin(code);
+  }, [clearJoinTimeout]);
+
+  const armJoinTimeout = (code: string) => {
+    clearJoinTimeout();
+    joinTimeoutRef.current = window.setTimeout(() => {
+      if (pendingJoinCodeRef.current !== code) return;
+      abandonPendingJoin();
+      setJoinError(t.lbJoinTimeout(code));
+    }, 10000);
+  };
+
   const onLaunchOnlineRoomRef = useRef(onLaunchOnlineRoom);
   onLaunchOnlineRoomRef.current = onLaunchOnlineRoom;
   const lastOnlineRoomsFetchAtRef = useRef<number>(0);
@@ -378,6 +397,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       setLobbyNotice('');
       pendingJoinCodeRef.current = cleanJoin;
       setIsJoining(true);
+      if (restoringRef.current !== cleanJoin) armJoinTimeout(cleanJoin);
       realtimeClient.createOrJoinRoom({
         code: cleanJoin,
         user: {
@@ -496,7 +516,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         setConnectTimedOut(false);
         setLiveRoom(evt.room);
         liveRoomRef.current = evt.room;
-        setJoinError('');
+        // Not when the client goes back to the same room after a refused code: that message stays readable.
+        if (prevRoom?.code !== evt.room.code) setJoinError('');
         if (evt.room.hostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
           preservedCodesRef.current.online = evt.room.code;
@@ -576,10 +597,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         clearStartTimeout();
         setIsStarting(false);
         const wasJoining = Boolean(pendingJoinCodeRef.current);
-        if (pendingJoinCodeRef.current) {
-          pendingJoinCodeRef.current = null;
-          setIsJoining(false);
-        }
+        if (wasJoining) abandonPendingJoin();
         if (actionTabRef.current === 'join' || wasJoining) {
           setJoinError(evt.message);
         } else {
@@ -673,14 +691,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isStarting) {
-        clearJoinTimeout();
-        setIsJoining(false);
+        abandonPendingJoin();
         onClose();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isStarting, clearJoinTimeout, onClose]);
+  }, [isOpen, isStarting, abandonPendingJoin, onClose]);
 
   // Latest requested size, so rapid +/- clicks accumulate instead of reusing a stale render value.
   // (Declared before the early return below to keep hook order stable.)
@@ -732,7 +749,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const humanCount = participants.length - botCount;
 
   const leaveActiveOnlineRoomIfAny = () => {
-    clearJoinTimeout();
+    abandonPendingJoin();
     clearStartTimeout();
     const activeCode = liveRoomRef.current?.code || autoCreatedCodeRef.current;
     if (activeCode && !launchedRef.current) {
@@ -740,8 +757,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
     autoCreatedCodeRef.current = null;
     isJoinedGuestRoomRef.current = false;
-    pendingJoinCodeRef.current = null;
-    setIsJoining(false);
     setIsStarting(false);
     setLiveRoom(null);
     liveRoomRef.current = null;
@@ -750,8 +765,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   // BUG-26: Closing the modal preserves the active/created room code unless user clicks "Rời phòng"
   const handleCloseModal = () => {
     if (isStarting) return;
-    clearJoinTimeout();
-    setIsJoining(false);
+    abandonPendingJoin();
     onClose();
   };
 
@@ -908,16 +922,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     setLobbyNotice('');
     setIsJoining(true);
     pendingJoinCodeRef.current = clean;
-    clearJoinTimeout();
-    joinTimeoutRef.current = window.setTimeout(() => {
-      if (pendingJoinCodeRef.current === clean) {
-        pendingJoinCodeRef.current = null;
-        setIsJoining(false);
-        setJoinError(
-          t.lbJoinTimeout(clean)
-        );
-      }
-    }, 10000);
+    armJoinTimeout(clean);
     realtimeClient.createOrJoinRoom({
       code: clean,
       user: {
@@ -947,9 +952,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
 
   const openCreateTab = () => {
     sound.playCardFlip();
-    clearJoinTimeout();
-    pendingJoinCodeRef.current = null;
-    setIsJoining(false);
+    abandonPendingJoin();
     if (isOnline) setCreatedRoomId(liveRoomRef.current?.code || preservedCodesRef.current.online);
     setActionTab('create');
     setJoinError('');

@@ -68,7 +68,7 @@ function withMockAudio(body: () => void) {
 }
 
 // One row per seat type, with the flags each view passes to setNight:
-// App sends { solo, ghost }; GMAssistantView and VirtualCardPlayerView send none.
+// App sends { solo }; GMAssistantView and VirtualCardPlayerView send none.
 const PERSONAL = {
   tap: () => sound.playCardFlip(),
   cardFlip: () => sound.playCardReveal(),
@@ -78,11 +78,12 @@ const PERSONAL = {
   skillScene: () => sound.playSkillCutsceneSfx('bodyguard'),
 };
 const ALL = Object.keys(PERSONAL) as Array<keyof typeof PERSONAL>;
-const ROWS: Array<[string, { solo?: boolean; ghost?: boolean } | undefined, Array<keyof typeof PERSONAL>]> = [
+const ROWS: Array<[string, { solo?: boolean } | undefined, Array<keyof typeof PERSONAL>]> = [
   ['Solo, alive: hears everything', { solo: true }, ALL],
-  ['Solo, ghost: hears everything', { solo: true, ghost: true }, ALL],
-  ['Online, alive: silent at night', { solo: false, ghost: false }, []],
-  ['Online, ghost: only the skill scene', { solo: false, ghost: true }, ['skillScene']],
+  ['Solo, ghost: hears everything', { solo: true }, ALL],
+  ['Online, alive: silent at night', { solo: false }, []],
+  // Players often share a room: a dead player's machine sounding as the neighbour acts names them.
+  ['Online, ghost: silent at night like the living', { solo: false, ghost: true } as { solo?: boolean }, []],
   ['GM assistant (moderator): silent at night', undefined, []],
   ['GM player card: silent at night', undefined, []],
 ];

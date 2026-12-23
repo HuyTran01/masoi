@@ -1473,7 +1473,6 @@ export default function App() {
     if (shellState !== 'gm_host' && shellState !== 'gm_player') {
       sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'), {
         solo: gameMode === 'ai_practice',
-        ghost: !me?.isAlive,
       });
     }
     if (shellState === 'playing') {
@@ -1481,7 +1480,7 @@ export default function App() {
     } else {
       sound.stopBGM();
     }
-  }, [shellState, phase, gameMode, me?.isAlive]);
+  }, [shellState, phase, gameMode]);
 
   // Sync spatial biome audio soundscape whenever mapBiome changes (Title, Locker, live matches)
   const activeBiome: AgrouMapBiome =

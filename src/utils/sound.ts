@@ -366,7 +366,6 @@ class SoundEngine {
   private cachedVoices: SpeechSynthesisVoice[] = [];
 
   private nightQuiet: boolean = false;
-  private ghostViewer: boolean = false;
   private calloutNotBefore: number = 0;
   private lastNightBellAt: number = -10;
   private lastTapAt: number = -10;
@@ -2951,7 +2950,7 @@ class SoundEngine {
    * Distinct atmospheric 3D spatial foley for all 8 NightSkillCutsceneKind events.
    */
   public playSkillCutsceneSfx(kind: NightSkillCutsceneKind, pos?: SpatialVec3): void {
-    if (!this.canPlaySfx() || (this.nightQuiet && !this.ghostViewer)) return;
+    if (!this.canPlaySfx() || this.nightQuiet) return;
     this.initCtx();
     this.withGain(0.35, () => this.renderSkillCutsceneSfx(kind, pos));
   }
@@ -3293,11 +3292,11 @@ class SoundEngine {
 
   /**
    * The one place that decides night silence. With other people in the room (online, GM) personal actions
-   * are silent so nobody can be heard acting; Solo has nobody to leak to. Online ghosts still hear skill scenes.
+   * are silent so nobody can be heard acting, online ghosts too (they often sit next to the living); Solo has
+   * nobody to leak to.
    */
-  public setNight(isNight: boolean, { solo = false, ghost = false } = {}): void {
+  public setNight(isNight: boolean, { solo = false } = {}): void {
     this.nightQuiet = isNight && !solo;
-    this.ghostViewer = ghost;
   }
 
   private phaseMo(t: number): void {

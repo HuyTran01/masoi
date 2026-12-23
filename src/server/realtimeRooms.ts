@@ -460,6 +460,9 @@ export class RealtimeRoomManager {
     if (!room) return null;
     const match = this.matchStates.get(code) ?? null;
     const cloned = this.cloneRoom(room);
+    // Server bookkeeping: when somebody last acted would show whose turn they used.
+    delete cloned.hostLastActiveAt;
+    for (const p of cloned.participants) delete p.httpSeenAt;
 
     const viewer = viewerId && match ? match.players.find((p) => p.id === viewerId) : undefined;
     const canSeeAll = !match || match.phase === 'game_over' || Boolean(viewer && !viewer.isAlive);
@@ -1591,7 +1594,10 @@ export class RealtimeRoomManager {
     if (match && match.phase === 'day_voting' && !safeMsg.isSystem && !safeMsg.isGhost && !safeMsg.isWolf && match.players.some((p) => p.id === safeMsg.senderId && !p.isBot && p.isAlive)) {
       noteVotingTalk(match, Date.now());
     }
-    this.touchRoom(room);
+    // A pack or ghost line in a running match leaves version/updatedAt alone: everybody sees those move.
+    // Its readers get it pushed (WS) or by the state poll, which looks for such lines itself.
+    if (match && match.phase !== 'game_over' && (safeMsg.isWolf || safeMsg.isGhost)) this.botAi?.poke(code);
+    else this.touchRoom(room);
     return { ok: true, message: safeMsg };
   }
 
