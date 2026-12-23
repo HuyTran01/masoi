@@ -68,6 +68,19 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
   useFocusTrap(modal, ref);
   useBack(true, onClose);
 
+  // A button that disables itself under the finger (stepper at its limit) drops focus to the body, where the
+  // dialog's own key handler never hears Escape.
+  useEffect(() => {
+    if (!modal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.activeElement !== document.body) return;
+      e.stopPropagation();
+      onClose();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [modal, onClose]);
+
   // Non-modal: take focus on open, hand it back to the opener unless the player has moved elsewhere.
   useEffect(() => {
     if (modal) return;
