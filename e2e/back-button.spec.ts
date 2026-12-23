@@ -351,7 +351,6 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
     const guest = await guestCtx.newPage();
     await page.addInitScript(() => {
       localStorage.setItem('werewolf_pref_village_size', '4'); // over within two days
-      localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 15, botStepSec: 3, dayDiscussSec: 25, dayVoteSec: 15 }));
     });
     await open(page);
     await tap(page, 'title-play-online-btn');
@@ -362,6 +361,9 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
     await guest.getByTestId('lobby-join-code-input').fill(code);
     await tap(guest, 'lobby-join-submit-btn');
     await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible();
+    // the fast pace: with the default clocks a match can outlast the test
+    await page.getByTestId('lobby-room-rules').locator('summary').click();
+    await tap(page, 'lobby-timer-preset-fast');
     await tap(page, 'lobby-fill-bots-btn');
     await tap(page, 'lobby-start-online-btn');
     for (const p of [page, guest]) {
