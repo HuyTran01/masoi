@@ -110,8 +110,8 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
       }`}
     >
       {big ? (
-        <span className={`grid w-4 h-4 place-items-center rounded-full border-2 border-ink ${tone}`}>
-          <Icon className="w-2.5 h-2.5" strokeWidth={3.5} aria-hidden />
+        <span className={`grid w-[22px] h-[22px] place-items-center rounded-full border-2 border-ink ${tone}`}>
+          <Icon className="w-3.5 h-3.5" strokeWidth={3} aria-hidden />
         </span>
       ) : (
         <Icon className="w-3.5 h-3.5" aria-hidden />

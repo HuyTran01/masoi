@@ -211,7 +211,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
           )}
 
           {!isDawn && announcement.voteBreakdown && announcement.voteBreakdown.length > 0 && (
-            <ul data-testid="gm-announcement-vote-tally" aria-label={t.voteLabel} className="divide-y divide-edge lg:grid lg:grid-cols-2 lg:gap-x-4 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-x-4">
+            <ul data-testid="gm-announcement-vote-tally" aria-label={t.voteLabel} className="divide-y divide-edge lg:grid lg:grid-cols-2 lg:gap-x-4 lg:[&>li:nth-child(even)]:border-l lg:[&>li:nth-child(even)]:border-edge lg:[&>li:nth-child(even)]:pl-4 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-x-4">
               {announcement.voteBreakdown.map((entry) => {
                 const abstain = entry.playerId === CAMPFIRE_ABSTAIN_ID;
                 const crownedId = announcement.votingMayorId === undefined ? mayorId : announcement.votingMayorId;

@@ -1996,7 +1996,7 @@ export function buildDuskGMAnnouncement(params: {
     });
   } else if (!lynchedVictim) {
     headline = tr(lang, blankWins
-      ? { vi: 'Phiếu trắng nhiều nhất, không treo ai', en: 'Blank votes lead, nobody is executed' }
+      ? { vi: 'Không ai hơn phiếu trắng, không treo ai', en: 'Nobody beat the blank votes, no hanging' }
       : { vi: 'Không đủ phiếu — Không ai bị treo cổ hôm nay!', en: 'No verdict — Nobody was executed today!' });
     gmQuote = tr(lang, {
       vi: `“Hết giờ bỏ phiếu! Cả làng chưa thống nhất được kẻ nào đáng tội nên hôm nay KHÔNG có ai bị treo cổ. Trời đã tối, bước vào Đêm thứ ${nextRound}!”`,
@@ -2007,8 +2007,8 @@ export function buildDuskGMAnnouncement(params: {
       en: `Voting is closed! Nobody is executed today. Close your eyes as Night ${nextRound} begins.`,
     });
     chatMessageText = tr(lang, {
-      vi: `⚖️ [Hoàng Hôn Ngày ${round}] ${blankWins ? 'Phiếu trắng nhiều nhất, không treo ai.' : 'Không đủ phiếu! Không ai bị treo cổ hôm nay.'} Chuẩn bị bước vào Đêm ${nextRound}.`,
-      en: `⚖️ [Day ${round} Dusk] ${blankWins ? 'Blank votes lead, nobody is executed.' : 'No verdict! Nobody was executed today.'} Preparing for Night ${nextRound}.`,
+      vi: `⚖️ [Hoàng Hôn Ngày ${round}] ${blankWins ? 'Không ai hơn phiếu trắng, không treo ai.' : 'Không đủ phiếu! Không ai bị treo cổ hôm nay.'} Chuẩn bị bước vào Đêm ${nextRound}.`,
+      en: `⚖️ [Day ${round} Dusk] ${blankWins ? 'Nobody beat the blank votes, no hanging.' : 'No verdict! Nobody was executed today.'} Preparing for Night ${nextRound}.`,
     });
   } else {
     const seat = getSeatNumber(beforePlayers, lynchedVictim.id);
