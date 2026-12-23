@@ -1,0 +1,119 @@
+// What a living villager can read or count while the others act at night.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { RealtimeRoomManager, type RealtimeChatMessage, type RealtimeParticipant, type RealtimeRoomState } from './realtimeRooms.ts';
+import { createOnlineBotAi } from './onlineBotAi.ts';
+import { createApiRouter } from './apiRouter.ts';
+import { MemoryStateStore } from './stateStore.ts';
+import type { OnlinePlayerMatchView } from './onlineMatchEngine.ts';
+import type { AutoGMNightStep } from '../game/autoGM.ts';
+import type { Player } from '../types/game.ts';
+
+// Every field of everything a client is sent, classified. A new one fails `npm run lint` here until somebody
+// decides whether the whole table may read it (true) or nobody may (false), and `npm test` once it is sent.
+const ROOM = {
+  code: true, hostId: true, villageSize: true, timerConfig: true, status: true, participants: true, chatMessages: true,
+  votes: true, matchRoles: true, rolePool: true, mapBiome: true, version: true, lastHostChange: true,
+  hostLastActiveAt: false, createdAt: true, updatedAt: true,
+} satisfies Record<keyof RealtimeRoomState, boolean>;
+const PARTICIPANT = {
+  id: true, name: true, avatar: true, isHost: true, isBot: true, elo: true, joinedAt: true, connected: true,
+  disconnectedAt: true, httpSeenAt: false, lang: true, hat: true, cloakColor: true,
+} satisfies Record<keyof RealtimeParticipant, boolean>;
+const CHAT = {
+  id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
+} satisfies Record<keyof RealtimeChatMessage, boolean>;
+const VIEW = {
+  matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, mayorId: true, elderSealActive: true,
+  wolfPupFrenzy: true, roleDeck: true, players: true, currentNightStep: true, nightScheduleSummary: true,
+  nightStepIndex: true, isMyNightTurn: true, hasConfirmedNightStep: true, myNightSelection: true, wolfPackPicks: true,
+  dyingWolfVictimIds: true, mySeerInspection: true, votes: true, dayReadyUserIds: true, dayReadyRequiredCount: true,
+  dayVotedHumanCount: true, announcement: true, deathCinematic: true, ghostNightState: true, gameResult: true,
+} satisfies Record<keyof OnlinePlayerMatchView, boolean>;
+const PLAYER = {
+  id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,
+  isSpeaking: true, isMuted: true, hasUsedHeal: true, hasUsedPoison: true, hasUsedPower: true, hunterMarkId: true,
+  loverId: true, protectedLastNight: true, elderLives: true, targetPlayerId: true, targetRoleId: true, hat: true,
+  cloakColor: true, isMayor: true,
+} satisfies Record<keyof Player, boolean>;
+const STEP = {
+  key: true, roleId: true, stepIndex: true, totalSteps: true, title: true, gmNarration: true, playerInstruction: true,
+  humanDurationSec: true, botDurationSec: true, hasLivingActor: true, isHumanTurn: true,
+} satisfies Record<keyof AutoGMNightStep, boolean>;
+
+const allowed = (fields: Record<string, boolean>) => Object.keys(fields).filter((k) => fields[k]).sort();
+const onlyAllowed = (sent: object, fields: Record<string, boolean>, what: string) =>
+  assert.deepEqual(Object.keys(sent).filter((k) => !fields[k]), [], `${what} sends fields nobody cleared`);
+const user = (id: string) => ({ id, name: id, avatar: '🙂', elo: 1000 });
+const T0 = 1_800_000_000_000;
+
+/** h (host, wolf), w2 (wolf), v (villager), x (dead villager); one bot wolf and one dead bot; night 1. */
+function nightTable() {
+  const mgr = new RealtimeRoomManager();
+  for (const id of ['h', 'w2', 'v', 'x']) mgr.createOrJoinRoom('NIGHT', user(id), { villageSize: 6, lang: 'en', avatarConfig: { hat: 'crown', cloakColor: 1 } });
+  mgr.fillBots('NIGHT', 'h');
+  const [wolfBot, deadBot] = mgr.getRoom('NIGHT')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  const roles = Object.fromEntries(mgr.getRoom('NIGHT')!.participants.map((p) => [p.id, p.id === 'h' || p.id === 'w2' || p.id === wolfBot ? 'werewolf' : 'villager'] as const));
+  assert.ok(mgr.startMatch('NIGHT', 'h', { now: T0, customRoles: roles }).ok);
+  for (const p of mgr.getMatchState('NIGHT')!.players) if (p.id === 'x' || p.id === deadBot) p.isAlive = false;
+  const post = (senderId: string, extra: Partial<RealtimeChatMessage>, at = Date.now()) =>
+    assert.ok(mgr.postChat('NIGHT', { id: `m_${senderId}_${at}`, senderId, senderName: senderId, text: 'x', timestamp: at, ...extra }).ok);
+  assert.ok(mgr.postChat('NIGHT', { id: 'sys', senderId: 'gm', senderName: 'GM', text: 'Đêm', textEn: 'Night', timestamp: T0, isSystem: true }).ok);
+  return { mgr, post };
+}
+
+test('a sleeping villager is sent only cleared fields', () => {
+  const { mgr } = nightTable();
+  mgr.markActive('NIGHT', 'h');
+  mgr.touchHttp('NIGHT', 'w2', Date.now(), true);
+  const raw = mgr.exportSnapshot('NIGHT')!.room;
+  assert.ok(raw.hostLastActiveAt && raw.participants.some((p) => p.httpSeenAt), 'the server does keep both times');
+
+  const room = mgr.getSanitizedRoomForUser('NIGHT', 'v')!;
+  onlyAllowed(room, ROOM, 'room:state');
+  for (const p of room.participants) onlyAllowed(p, PARTICIPANT, 'a participant');
+  assert.ok(room.chatMessages.length > 0);
+  for (const m of room.chatMessages) onlyAllowed(m, CHAT, 'a chat line');
+
+  const view = mgr.getMatchViewForUser('NIGHT', 'v', T0)!;
+  assert.deepEqual(Object.keys(view).sort(), allowed(VIEW));
+  for (const p of view.players) assert.deepEqual(Object.keys(p).sort(), allowed(PLAYER));
+  onlyAllowed(view.currentNightStep!, STEP, 'the night step');
+});
+
+test('wolf and ghost lines move nothing a villager can count, and still reach their readers over HTTP', async () => {
+  const { mgr, post } = nightTable();
+  // Bots answer a human's pack line (scripted, after a moment): those answers must not count either.
+  mgr.botAi = createOnlineBotAi({
+    ai: { invalidate() {}, noteFallback() {}, peek: () => false, warm: () => Promise.resolve(), decide: async () => null } as never,
+    rooms: mgr,
+    onChange() {},
+  });
+  const seen = () => {
+    const r = mgr.getSanitizedRoomForUser('NIGHT', 'v')!;
+    return [r.version, r.updatedAt];
+  };
+  const before = seen();
+  const router = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, roomManager: mgr, disableRateLimits: true });
+  const poll = async (userId: string) => {
+    const res = await router.handleRequest(
+      new Request(`http://x/api/rooms/NIGHT/state?userId=${userId}&sinceVersion=${before[0]}&since=${before[1]}`, {
+        headers: { 'x-room-player-secret': mgr.getOrIssuePlayerSecret('NIGHT', userId) },
+      }),
+      { now: T0 + 1000 }
+    );
+    return (await res.json()) as { unchanged?: boolean; room?: RealtimeRoomState };
+  };
+  post('h', { isWolf: true }, before[1]! + 1);
+  post('x', { isGhost: true }, before[1]! + 2);
+  await new Promise((r) => setTimeout(r, 2600));
+  assert.deepEqual(seen(), before);
+  assert.equal((await poll('v')).unchanged, true);
+  const wolf = await poll('w2');
+  assert.ok(wolf.room?.chatMessages.some((m) => m.isWolf && m.senderId === 'h'), 'the pack missed its line');
+  const ghost = await poll('x');
+  assert.ok(ghost.room?.chatMessages.some((m) => m.isGhost && m.senderId === 'x'), 'the ghost missed its line');
+  for (const [channel, lines] of [['pack', wolf.room!.chatMessages], ['ghost', ghost.room!.chatMessages]] as const) {
+    assert.ok(lines.some((m) => m.senderId.startsWith('bot_')), `no ${channel} bot answered: the test proves nothing about bots`);
+  }
+});

@@ -1712,6 +1712,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         const isUnchanged =
           !shardsMerged &&
           !tickRes.changed &&
+          // Pack and ghost lines do not move the version; the sanitized room holds them only for their readers.
+          !sanitizedRoom.chatMessages.some((m) => (m.isWolf || m.isGhost) && m.timestamp > since) &&
           ((!Number.isNaN(sinceVersion) && sinceVersion > 0 && roomVersion <= sinceVersion) ||
             (!Number.isNaN(since) &&
               (Number.isNaN(sinceVersion) || sinceVersion <= 0) &&
