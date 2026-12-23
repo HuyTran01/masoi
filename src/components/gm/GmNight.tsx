@@ -83,7 +83,10 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     onPointOut(p.id);
   };
   const done = !fake && !finding && chosen;
-  const lacking = vi ? `Chạm ${missing} ghế` : `Tap ${missing} seat${missing > 1 ? 's' : ''}`;
+  // Who opens their eyes on this call without being asked: typed earlier, or the Wolf Cub waking with the pack.
+  const wakes = (p: Player) => p.roleId === step.roleId || (step.roleId === 'werewolf' && p.roleId === 'wolf_pup');
+  const known = need > 0 && players.some((p) => wakes(p) && !mine(p));
+  const lacking = vi ? `Chạm ${known ? 'thêm ' : ''}${missing} ghế` : `Tap ${missing} ${known ? 'more ' : ''}seat${missing > 1 ? 's' : ''}`;
   const nextLabel = done || passive
     ? next ? (vi ? 'Tiếp' : 'Next') : vi ? 'Trời sáng' : 'Morning'
     : next ? skip[vi ? 0 : 1] : `${skip[vi ? 0 : 1]}, ${vi ? 'trời sáng' : 'morning'}`;
@@ -223,11 +226,21 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   }
 
   if (finding) {
-    task = !missing ? (vi ? 'Chạm ghế sai để bỏ.' : 'Tap a wrong seat to clear it.') : need === 1 ? (vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.') : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
+    // Holders typed before the match are not to be tapped, so they are not counted in what is asked.
+    const ask = need - holders.filter((p) => !blind.includes(p.id)).length;
+    task = !missing
+      ? vi ? 'Chạm ghế sai để bỏ.' : 'Tap a wrong seat to clear it.'
+      : known
+        ? vi ? `Chạm thêm ${ask} ghế vừa mở mắt.` : `Tap ${ask} more who opened their eyes.`
+        : need === 1
+          ? vi ? 'Chạm ghế vừa mở mắt.' : 'Tap who opened their eyes.'
+          : vi ? `Chạm ${need} ghế vừa mở mắt.` : `Tap the ${need} who opened their eyes.`;
     onPick = pointAt;
+    // Lit: everyone whose eyes should be open now.
     seat = (p) => ({
-      pressed: p.roleId === step.roleId,
-      locked: p.roleId !== step.roleId && (!blind.includes(p.id) || p.roleId !== 'villager' || (!missing && need > 1)),
+      chosen: wakes(p),
+      pressed: wakes(p),
+      locked: wakes(p) ? !mine(p) : !blind.includes(p.id) || p.roleId !== 'villager' || (!missing && need > 1),
     });
   } else if (need) {
     // The line under the sentence stays, so the table does not jump as the taps change meaning.
@@ -275,7 +288,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               </IconButton>
             </div>
             {/* Same look for a fake call: only the words differ, and only the moderator reads them. */}
-            <p role="status" data-testid={fake ? 'gm-fake-callout-banner' : undefined} className="text-center text-base leading-snug font-bold text-accent text-balance empty:hidden border-t-2 border-dashed border-fg-muted/50 pt-1 mt-1">
+            {/* Two lines are held where the words change under the moderator's finger, so the table stays put. */}
+            <p role="status" data-testid={fake ? 'gm-fake-callout-banner' : undefined} className={`${need || step.roleId === 'witch' ? 'min-h-[calc(2lh+6px)] ' : ''}text-center text-base leading-snug font-bold text-accent text-balance empty:hidden border-t-2 border-dashed border-fg-muted/50 pt-1 mt-1`}>
               {!fake ? (
                 task
               ) : (

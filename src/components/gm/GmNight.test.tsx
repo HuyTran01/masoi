@@ -115,4 +115,11 @@ describe('first night with real cards', () => {
     assert.match(html, /Chạm lại|Tiếp/);
     assert.doesNotMatch(html, /gm-next-step-btn"[^>]*disabled/);
   });
+
+  it('asks for more, not for all, when some of the pack is already known', () => {
+    const players = [player('a', 'wolf_pup'), player('b', 'villager'), player('c', 'villager')];
+    const html = call(2, players);
+    assert.match(html, />Chạm thêm 2 ghế</);
+    assert.match(html, /Chạm thêm 2 ghế vừa mở mắt/);
+  });
 });

@@ -223,6 +223,10 @@ test('a real-card game of eight runs from setup to the end without picking a rol
   await expect(host.getByTestId('gm-start-match-btn')).toBeDisabled();
   await tap(host, 'gm-deck-suggest-btn');
   await closeMenu(host);
+  // Real cards: no QR and no head count until somebody asks to add a phone.
+  await expect(host.getByTestId('gm-room-qr')).toBeHidden();
+  await expect(host.getByTestId('gm-setup-panel')).not.toContainText(/máy đã vào|phones joined/);
+  await tap(host, 'gm-add-phones-btn');
   const code = (await host.getByTestId('gm-host-room-code').innerText()).match(/GM-\d+/)![0];
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -243,7 +247,7 @@ test('a real-card game of eight runs from setup to the end without picking a rol
   let found = 0;
   for (let step = 0; step < 14; step++) {
     // Point out who opened their eyes, however many cards this call has.
-    while (/(Chạm|Tap) \d+ (ghế|seat)/.test(await move.innerText())) {
+    while (/(Chạm|Tap) (thêm )?\d+ (more )?(ghế|seat)/.test(await move.innerText())) {
       await unknown.first().click();
       found += 1;
       if (found === 1) {
