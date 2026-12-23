@@ -22,6 +22,7 @@ import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
 import confetti from 'canvas-confetti';
+import { GM_GAME_KEY, defaultSeatName, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
 
 interface GMAssistantViewProps {
   lang: Language;
@@ -36,44 +37,7 @@ interface GMAssistantViewProps {
   onExit?: () => void;
 }
 
-const DEFAULT_PLAYERS: string[] = [
-  'Bảo An',
-  'Tuấn Kiệt',
-  'Minh Hoàng',
-  'Thảo My',
-  'Hữu Phước',
-  'Kim Ngân',
-  'Đức Huy',
-  'Quỳnh Anh',
-  'Gia Bảo',
-  'Phương Linh',
-  'Hải Đăng',
-  'Thanh Trúc',
-  'Khánh Duy',
-  'Ngọc Ánh',
-  'Hoàng Nam',
-  'Trúc Lam',
-  'Nhật Minh',
-  'Thiên Kim',
-  'Anh Tuấn',
-  'Bích Ngọc',
-];
-
 const SEAT_AVATARS = ['🙂', '😎', '🧑', '👩', '🧔', '👧', '👦', '🧓', '👱', '🧑‍🦰'];
-
-interface GMUndoSnapshot {
-  label: string;
-  players: Player[];
-  roundNumber: number;
-  currentPhase: 'night' | 'day';
-  nightStep: number;
-  wolfPupFrenzy: boolean;
-  elderSealActive: boolean;
-  nightActions: NightActions;
-  lastNightSummary: string[];
-  lastNightResult: NightResult | null;
-  timerSeconds: number;
-}
 
 function loadStoredGMHostSecret(code: string): string {
   try {
@@ -89,54 +53,6 @@ function saveStoredGMHostSecret(code: string, secret: string): void {
   } catch {
     // ignore
   }
-}
-
-const GM_GAME_KEY = (code: string) => `gm_host_game_${code}`;
-
-interface GMStoredGame {
-  players: Player[];
-  seats: GMPlayerSeat[];
-  roundNumber: number;
-  currentPhase: 'night' | 'day';
-  isGameStarted: boolean;
-  deckMode?: GMDeckMode;
-  nightActions: NightActions;
-  undoStack: GMUndoSnapshot[];
-  gameResult: { isOver: boolean; winner: string | null; reason: string; mvp?: string } | null;
-  // Optional: games stored by an older build do not have them.
-  nightStep?: number;
-  wolfPupFrenzy?: boolean;
-  elderSealActive?: boolean;
-  lastNightSummary?: string[];
-  lastNightResult?: NightResult | null;
-  dayStage?: DayStage;
-  lynchCascadeBanner?: string | null;
-  timerSeconds?: number;
-  timerRunning?: boolean;
-  discussSec?: number;
-  votes?: string[];
-}
-
-function loadStoredGMGame(code: string): GMStoredGame | null {
-  try {
-    const raw = sessionStorage.getItem(GM_GAME_KEY(code));
-    const g = raw ? (JSON.parse(raw) as GMStoredGame) : null;
-    return Array.isArray(g?.seats) && Array.isArray(g.players) ? g : null;
-  } catch {
-    return null;
-  }
-}
-
-const defaultSeatName = (i: number, lang: Language) => DEFAULT_PLAYERS[i] || (lang === 'vi' ? `Người Chơi #${i + 1}` : `Player #${i + 1}`);
-
-/** The short mark Home shows for a table worth going back to, or null when nothing would be lost. */
-export function heldGMTable(code: string, lang: Language): string | null {
-  const g = loadStoredGMGame(code);
-  if (!g) return null;
-  if (g.isGameStarted) return `${g.currentPhase === 'night' ? (lang === 'vi' ? 'Đêm' : 'Night') : lang === 'vi' ? 'Ngày' : 'Day'} ${g.roundNumber}`;
-  const joined = g.seats.filter((s) => s.claimedByUserId).length;
-  const typed = g.seats.some((s, i) => s.name !== defaultSeatName(i, lang));
-  return joined || typed ? `${joined}/${g.seats.length}` : null;
 }
 
 function buildInitialSeats(count: number, mode: GMDeckMode, lang: Language = 'vi'): GMPlayerSeat[] {

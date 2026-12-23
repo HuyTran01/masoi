@@ -836,6 +836,9 @@ class WerewolfRealtimeClient {
           this.requestRoomList();
         }
         this.launchedMatchIds.delete(normalizeClientCode(data.code));
+      } else if (data.type === 'room:match_state') {
+        // Played over the socket: the HTTP fallback must not announce this match as new (that replaces the chat).
+        this.launchedMatchIds.set(normalizeClientCode(data.code), data.view.matchId);
       } else if (data.type === 'error' && data.code === 'SERVER_FULL') {
         flags.serverFullNotified = true;
       }

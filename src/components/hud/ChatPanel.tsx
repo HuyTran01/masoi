@@ -317,7 +317,8 @@ export function ChatPanel({
             {channel.icon}
             {tx.to[chatTab]}
           </p>
-          <div className="flex gap-1.5 pt-0.5">
+          {/* room above the box for its focus ring (3px, 2px out): it must not cover the "send to" line */}
+          <div className="flex gap-1.5 pt-[5px]">
             <input
               // A box per channel: no half-composed word or undo history crosses over.
               key={chatTab}
