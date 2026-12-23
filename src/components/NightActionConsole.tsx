@@ -65,7 +65,10 @@ function ghostReadout(
   lang: Language
 ): string | null {
   if (!view) return null;
-  const nameOf = (id: string | null | undefined) => players.find((p) => p.id === id)?.name ?? null;
+  const nameOf = (id: string | null | undefined) => {
+    const p = players.find((x) => x.id === id);
+    return p ? nbsp(p.name) : null; // a name never breaks across lines
+  };
   const join = (ids: (string | null | undefined)[], sep = ', ') => ids.map(nameOf).filter(Boolean).join(sep);
   const a = view.liveActions || {};
   const arrow = (id: string | null | undefined) => (nameOf(id) ? `→ ${nameOf(id)}` : null);
