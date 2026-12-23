@@ -6,7 +6,10 @@ import { claimGuestIdentity } from './utils/guestIdentity.ts';
 
 // Code-split: /admin must not download the 3D game bundle (and the game does not carry the admin page).
 const isAdminRoute = /^\/admin\/?$/.test(window.location.pathname);
-const Root = lazy(() => (isAdminRoute ? import('./components/AdminPage.tsx') : import('./App.tsx')));
+// Requested at once, so it downloads while the guest id is settled. Nothing in it reads that id before rendering.
+const chunk = isAdminRoute ? import('./components/AdminPage.tsx') : import('./App.tsx');
+chunk.catch(() => {}); // a failed load is reported by the error boundary, through `lazy`
+const Root = lazy(() => chunk);
 
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
