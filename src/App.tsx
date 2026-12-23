@@ -2939,6 +2939,10 @@ export default function App() {
       const prevPhase = lastOnlinePhaseRef.current;
       const phaseChanged = prevPhase !== null && prevPhase !== view.phase;
       lastOnlinePhaseRef.current = view.phase;
+      // As the server does (clearLivingPoses): a walker of yesterday is back on their stool, with no pose to say so.
+      if (phaseChanged && (view.phase === 'night' || view.phase === 'day_discussion')) {
+        for (const p of view.players) if (p.isAlive) delete remotePlayerPosesRef.current[p.id];
+      }
       if (phaseChanged && view.phase === 'night') {
         processedOnlineCutscenesRef.current.clear();
         playedLocalCutscenesRef.current.clear();

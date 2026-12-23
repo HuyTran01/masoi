@@ -1768,6 +1768,13 @@ export class RealtimeRoomManager {
     };
 
     let map = this.playerPoses.get(code);
+    // Someone who sits still has nothing to say. Only the screens with a death film would send here (the puppet turns
+    // under it), naming the wolves. Other clients ignore a sitter's yaw, so nothing is lost.
+    const sits = (s: RealtimePlayerPose) => s.stance === 'seated' && !s.isRoaming;
+    const last = map?.get(userId);
+    if (match && match.phase !== 'game_over' && !isGhost && sits(pose) && (!last || sits(last))) {
+      return { ok: false, error: 'Người đang ngồi yên không cần đồng bộ.' };
+    }
     if (!map) {
       map = new Map<string, RealtimePlayerPose>();
       this.playerPoses.set(code, map);
