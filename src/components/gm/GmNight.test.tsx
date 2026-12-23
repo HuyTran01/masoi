@@ -123,3 +123,28 @@ describe('first night with real cards', () => {
     assert.match(html, /Chạm thêm 2 ghế vừa mở mắt/);
   });
 });
+
+describe("Cupid's call waits for the pair", () => {
+  const call = (players: Player[], lovers?: [string, string]) =>
+    renderToStaticMarkup(
+      <GmNight lang="vi" round={1} steps={[{ id: 'cupid', roleId: 'cupid', say: 's', note: '' }, { id: 'seer', roleId: 'seer', say: 's', note: '' }]} index={0}
+        onStep={() => {}} players={players} actions={{ cupidLovers: lovers }} setActions={() => {}} frenzy={false} onPlayCallout={() => {}}
+        onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+    );
+  const table = [player('a', 'cupid'), player('b', 'villager'), player('c', 'werewolf')];
+  const move = (html: string) => html.match(/<button[^>]*gm-next-step-btn[^>]*>[^<]*/)![0];
+
+  it('locks the move on and says how many are left to tap', () => {
+    for (const [lovers, label] of [[undefined, 'Chạm 2 người'], [['b', ''], 'Chạm thêm 1 người']] as const) {
+      const button = move(call(table, lovers as [string, string] | undefined));
+      assert.match(button, /disabled=""/);
+      assert.ok(button.endsWith(label), button);
+    }
+    assert.doesNotMatch(move(call(table, ['b', 'c'])), /disabled=""/);
+  });
+
+  it('never locks for a dead or spent Cupid', () => {
+    for (const cupid of [{ ...table[0], isAlive: false }, { ...table[0], hasUsedPower: true }])
+      assert.doesNotMatch(move(call([cupid, table[1], table[2]])), /disabled=""/);
+  });
+});

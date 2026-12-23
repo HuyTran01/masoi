@@ -48,7 +48,14 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
   const next = steps[index + 1];
-  const cupidMissing = steps.some((s) => s.id === 'cupid') && !(actions.cupidLovers?.[0] && actions.cupidLovers?.[1]);
+  // Linking is the one night choice that cannot be skipped, so Cupid's own call waits for it, while Cupid is still awake.
+  // A dead or spent Cupid holds nothing up. Every other power may be passed, and its button says what is passed.
+  const toLink =
+    steps.some((s) => s.id === 'cupid' && !s.isFakeCallout) && players.some((p) => p.roleId === 'cupid' && p.isAlive && !p.hasUsedPower)
+      ? 2 - (actions.cupidLovers?.filter(Boolean).length ?? 0)
+      : 0;
+  const unlinked = toLink > 0 && step.id === 'cupid';
+  const linkLabel = vi ? `Chạm ${toLink < 2 ? 'thêm ' : ''}${toLink} người` : `Tap ${toLink} ${toLink < 2 ? 'more ' : ''}player${toLink > 1 ? 's' : ''}`;
   const toggle = (key: 'doppelgangerTargetId' | 'seerTargetId' | 'guardTargetId' | 'hunterTargetId', id: string) =>
     setActions((prev) => ({ ...prev, [key]: prev[key] === id ? null : id }));
 
@@ -322,11 +329,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               {vi ? 'Xong' : 'Done'}
             </PrimaryCta>
           ) : next ? (
-            <PrimaryCta data-testid="gm-next-step-btn" variant={done || (passive && !missing) ? 'primary' : 'secondary'} onClick={() => onStep(index + 1)} disabled={missing > 0} lockedLabel={lacking}>
+            <PrimaryCta data-testid="gm-next-step-btn" variant={done || (passive && !missing) ? 'primary' : 'secondary'} onClick={() => onStep(index + 1)} disabled={missing > 0 || unlinked} lockedLabel={missing > 0 ? lacking : linkLabel}>
               {nextLabel}
             </PrimaryCta>
           ) : (
-            <PrimaryCta data-testid="gm-resolve-night-btn" variant={done || cupidMissing ? 'primary' : 'secondary'} onClick={onResolve} disabled={cupidMissing || missing > 0} lockedLabel={missing > 0 ? lacking : vi ? 'Chọn đủ 2 người' : 'Link 2 players'}>
+            <PrimaryCta data-testid="gm-resolve-night-btn" variant={done || toLink > 0 ? 'primary' : 'secondary'} onClick={onResolve} disabled={toLink > 0 || missing > 0} lockedLabel={missing > 0 ? lacking : unlinked ? linkLabel : vi ? 'Chọn đủ 2 người' : 'Link 2 players'}>
               {nextLabel}
             </PrimaryCta>
           )}

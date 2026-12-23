@@ -66,3 +66,29 @@ test('two phones claiming the one Seer card stop the start, and say so', async (
   await expect(start).toHaveText(/2 người cùng nhận Tiên Tri|2 players claim Seer/);
   await expect(start).toBeDisabled();
 });
+
+test("Cupid's own call cannot be left before two are linked", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTable(page);
+  await tap(page, 'gm-mode-physical-cards-btn');
+  if (!(await page.getByTestId('gm-seat-card-1').isVisible())) await tap(page, 'gm-player-list-toggle');
+  const count = page.getByTestId('gm-custom-count-input');
+  await page.waitForTimeout(1500); // the room settles its table size after opening
+  await count.fill('5');
+  await count.press('Enter');
+  const roles = ['cupid', 'werewolf', 'villager', 'villager', 'villager'];
+  for (const [i, role] of roles.entries()) await page.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
+  await page.getByTestId('gm-menu').locator('header button').click();
+  await tap(page, 'gm-start-match-btn');
+  await tap(page, 'gm-enter-night-btn');
+  const next = page.getByTestId('gm-next-step-btn');
+  await expect(next).toHaveText(/Chạm 2 người|Tap 2 players/);
+  await expect(next).toBeDisabled();
+  await page.locator('[data-seat="3"]').click();
+  await expect(next).toHaveText(/Chạm thêm 1 người|Tap 1 more player/);
+  await expect(next).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('cupid.png') });
+  await page.locator('[data-seat="4"]').click();
+  await next.click();
+  await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Cupid');
+});
