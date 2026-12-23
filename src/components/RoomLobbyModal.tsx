@@ -1127,18 +1127,19 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     </div>
   );
 
+  // Friends already at this table are on the seats; only the others are worth inviting.
+  const invitable = onlineFriends.filter((fr) => !participants.some((p) => p.id === fr.userId));
   const inviteBlock =
-    onInviteFriend && onlineFriends.length > 0 && liveRoom ? (
+    onInviteFriend && invitable.length > 0 && liveRoom ? (
         <div>
-          <span className={LABEL}>{m.inviteOnline(onlineFriends.length)}</span>
+          <span className={LABEL}>{m.inviteOnline(invitable.length)}</span>
           <div className="flex flex-wrap gap-2">
-            {onlineFriends.slice(0, 6).map((fr) => {
-              const alreadyInRoom = participants.some((p) => p.id === fr.userId);
+            {invitable.slice(0, 6).map((fr) => {
               const invited = Boolean(invitedFriendIds[fr.userId]);
               return (
                 <Button
                   key={fr.userId}
-                  disabled={alreadyInRoom || invited}
+                  disabled={invited}
                   onClick={() => {
                     sound.playCardFlip();
                     onInviteFriend(fr.userId, liveRoom.code);
@@ -1147,11 +1148,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   className="!px-3 !text-caption"
                 >
                   <span className="max-w-[120px] truncate">{fr.displayName}</span>
-                  {alreadyInRoom ? (
-                    <Check className="w-4 h-4" strokeWidth={3} aria-label={m.inRoom} />
-                  ) : (
-                    <span className="font-normal">{invited ? m.invited : `+ ${m.invite}`}</span>
-                  )}
+                  <span className="font-normal">{invited ? m.invited : `+ ${m.invite}`}</span>
                 </Button>
               );
             })}

@@ -106,7 +106,7 @@ export function ChatDrawerModal({
   if (activeDrawer === 'chat') {
     // In the match the village stays visible and clickable beside the chat; over the result screen it is a dialog.
     return (
-      <div className="relative z-[55] sm:[@media(min-height:501px)]:[&_[role=dialog]]:!w-[22.5rem]">
+      <div className="relative z-[55] sm:[@media(min-height:501px)]:[&_[role=dialog]]:!w-[22.5rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22.5rem,50vw-2.75rem)]">
         <Sheet
           title={
             <>
