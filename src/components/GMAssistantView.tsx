@@ -9,7 +9,7 @@ import {
 } from '../game/rules';
 import { sound } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
-import { addMatchHistory } from '../utils/storage';
+import { addMatchHistory, removeMatchHistory } from '../utils/storage';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMDeckMode, GMPlayerSeat, GMRoleSource } from '../server/gmRooms';
 import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
@@ -110,6 +110,7 @@ interface GMStoredGame {
   lastNightResult?: NightResult | null;
   dayStage?: DayStage;
   lynchCascadeBanner?: string | null;
+  gameId?: string;
   timerSeconds?: number;
   timerRunning?: boolean;
   discussSec?: number;
@@ -187,6 +188,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const [isGameStarted, setIsGameStarted] = useState<boolean>(stored?.isGameStarted ?? false);
   const [roundNumber, setRoundNumber] = useState<number>(stored?.roundNumber ?? 1);
+  /** History row of the running game. */
+  const [gameId, setGameId] = useState<string>(() => stored?.gameId ?? `match_${Date.now()}`);
   const [currentPhase, setCurrentPhase] = useState<'night' | 'day'>(stored?.currentPhase ?? 'night');
   const [nightStep, setNightStep] = useState<number>(stored?.nightStep ?? 0);
   const [players, setPlayers] = useState<Player[]>(stored?.players ?? []);
@@ -425,7 +428,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (isGameStarted) {
         sessionStorage.setItem(
           key,
-          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec })
+          JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, gameId })
         );
       } else {
         sessionStorage.removeItem(key);
@@ -477,18 +480,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleResetForNewMatch = () => {
     sound.playCardFlip();
-    if (gameResult?.isOver) {
-      addMatchHistory({
-        id: 'match_' + Date.now(),
-        roomId,
-        date: new Date().toISOString(),
-        winner: (gameResult.winner as 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw') || 'villagers',
-        rounds: roundNumber,
-        playersCount: players.length,
-        mvp: gameResult.mvp || '',
-        roster: players.map((p) => ({ name: p.name, roleId: p.roleId, isAlive: p.isAlive })),
-      });
-    }
     pendingResetMatchRef.current = true;
     setIsGameStarted(false);
     setGameResult(null);
@@ -711,6 +702,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
     setPlayers(initialPlayers);
     setIsGameStarted(true);
+    setGameId(`match_${Date.now()}`);
     setRoundNumber(1);
     setCurrentPhase('night');
     setNightStep(0);
@@ -829,11 +821,28 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     if (undoSnapshot.currentPhase === 'day') setDayStage('vote');
     setTimerSeconds(undoSnapshot.timerSeconds);
     setIsTimerRunning(false);
+    if (gameResult?.isOver) removeMatchHistory(gameId); // the ending is taken back
     setGameResult(null);
     setLynchCascadeBanner(null);
     setUndoStack((stack) => stack.slice(0, -1));
     showToast(lang === 'vi' ? `Đã hoàn tác: ${undoSnapshot.label}` : `Undid: ${undoSnapshot.label}`);
   };
+
+  // Written the moment the game is decided (not on "new match", which many tables never press). One row per game:
+  // the id is kept with the result, so an undo, a reload or a re-decided ending rewrites it instead of adding one.
+  useEffect(() => {
+    if (!isGameStarted || !gameResult?.isOver) return;
+    addMatchHistory({
+      id: gameId,
+      roomId,
+      date: new Date().toISOString(),
+      winner: (gameResult.winner as 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw') || 'villagers',
+      rounds: roundNumber,
+      playersCount: players.length,
+      mvp: gameResult.mvp || '',
+      roster: players.map((p) => ({ name: p.name, roleId: p.roleId, isAlive: p.isAlive })),
+    });
+  }, [isGameStarted, gameResult]);
 
   const recordVictory = (
     winCheck: { isOver: boolean; winner: string | null; reason: string },

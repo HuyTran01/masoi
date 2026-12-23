@@ -20,11 +20,21 @@ export function loadHistory(): GameHistoryRecord[] {
     .map((r) => ({ ...r, roster: r.roster.filter((p: any) => p && p.roleId in ROLES) }));
 }
 
+/** Adds a record, or rewrites the one with the same id (its first date stays). */
 export function addMatchHistory(record: GameHistoryRecord) {
   try {
     const current = loadHistory();
-    const updated = [record, ...current].slice(0, 25);
+    const old = current.find((r) => r.id === record.id);
+    const updated = [{ ...record, date: old?.date ?? record.date }, ...current.filter((r) => r !== old)].slice(0, 25);
     localStorage.setItem('werewolf_history', JSON.stringify(updated));
+  } catch {
+    // ignore
+  }
+}
+
+export function removeMatchHistory(id: string) {
+  try {
+    localStorage.setItem('werewolf_history', JSON.stringify(loadHistory().filter((r) => r.id !== id)));
   } catch {
     // ignore
   }
