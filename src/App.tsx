@@ -6965,6 +6965,18 @@ export default function App() {
       ? 'gameover'
       : 'day';
 
+  const inviteToast = incomingRoomInvite && (
+    <IncomingInviteToast
+      lang={lang}
+      incomingRoomInvite={incomingRoomInvite}
+      setIncomingRoomInvite={setIncomingRoomInvite}
+      // a finished match is nothing to "leave", and its buttons must stay free
+      inMatch={shellState !== 'title' && shellState !== 'gameover'}
+      stacked={shellState === 'gameover'}
+      onJoin={(code) => void joinRoomByCode(code)}
+    />
+  );
+
   return (
     <div data-phase={uiPhase} data-ghost={(shellState !== 'title' && !me.isAlive) || undefined} className="relative w-screen h-dvh overflow-hidden select-none bg-indigo-950 text-ivory">
       {/* 1. FULL-VIEWPORT INTERACTIVE AGROU LOW-POLY 3D VILLAGE SCENE */}
@@ -7759,24 +7771,19 @@ export default function App() {
       />
 
       <RoomNotices
+        overResult={shellState === 'gameover'}
         lang={lang}
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={roomStatusNotice}
         setRoomStatusNotice={setRoomStatusNotice}
-      />
+      >
+        {shellState === 'gameover' && inviteToast}
+      </RoomNotices>
 
-      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST */}
-      {incomingRoomInvite && (
-        <IncomingInviteToast
-          lang={lang}
-          incomingRoomInvite={incomingRoomInvite}
-          setIncomingRoomInvite={setIncomingRoomInvite}
-          inMatch={shellState !== 'title'}
-          onJoin={(code) => void joinRoomByCode(code)}
-        />
-      )}
+      {/* 15. INCOMING FRIEND ROOM INVITATION TOAST (on the result screen it stacks with the notices above) */}
+      {shellState !== 'gameover' && inviteToast}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 
 // Solo: what a reload, the pause sheet and leaving do to a running match (QA 1 #1, #2, #5, #6).
 const CLICK_THROUGH = [
@@ -255,8 +255,8 @@ test('a player who never opens the Game Master screens does not download them', 
   expect(asked.filter((u) => /\/components\/(gm\/|GMAssistantView|VirtualCardPlayerView|menu\/GmShell)/.test(u))).toEqual([]);
 });
 
-test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
-  await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
+/** Vote, continue and confirm until the poster that leads to the result is up. */
+async function toFinalBoard(page: Page) {
   const over = async () =>
     (await seen(page, 'gm-announcement-continue-btn')) && ((await page.getByTestId('gm-announcement-continue-btn').textContent())?.includes('Xem kết quả') ?? false);
   await expect
@@ -272,6 +272,37 @@ test('reload on the final board opens the result and records the match exactly o
       return over();
     }, { timeout: 150_000, intervals: [500] })
     .toBe(true);
+}
+
+test('an invite on the result screen leaves its buttons free and offers to "join", not to leave', async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    ws.connectToServer();
+    socket = ws;
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startSolo(page, 'villager', 4);
+  await toFinalBoard(page);
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect(page.getByTestId('game-over-modal')).toBeVisible();
+  socket!.send(JSON.stringify({ type: 'friend:invite', fromUserId: 'u', fromName: 'An', fromAvatar: '🙂', roomCode: 'ONL-1234', sentAt: Date.now() }));
+  await expect(page.getByTestId('accept-room-invite-btn')).toHaveText('Vào phòng');
+  await page.waitForTimeout(600); // the result sheet has finished sliding up
+  const covered = await page.getByTestId('game-over-modal').locator('button:visible').evaluateAll((buttons) => {
+    const toast = document.querySelector('[data-testid="incoming-room-invite-toast"]')!.getBoundingClientRect();
+    return buttons
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.bottom > innerHeight / 2 && r.left < toast.right && r.right > toast.left && r.top < toast.bottom && r.bottom > toast.top;
+      })
+      .map((b) => b.getAttribute('data-testid') ?? b.textContent);
+  });
+  expect(covered).toEqual([]);
+});
+
+test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
+  await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
+  await toFinalBoard(page);
 
   const record = () => page.evaluate(() => ({
     // Ids of played matches are timestamps; the list also ships two sample entries.
