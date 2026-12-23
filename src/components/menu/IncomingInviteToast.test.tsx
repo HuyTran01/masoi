@@ -11,16 +11,15 @@ function byTestId(node: ReactNode, id: string): { onClick: () => void } | undefi
   return props['data-testid'] === id ? (props as { onClick: () => void }) : byTestId(props.children, id);
 }
 
-test('accepting a room invite turns the mic off before joining', () => {
+test('accepting a room invite closes it and joins that code', () => {
   const calls: string[] = [];
   const tree = IncomingInviteToast({
     lang: 'vi',
     incomingRoomInvite: { fromName: 'A', fromAvatar: 'x', roomCode: 'ABCD' },
     setIncomingRoomInvite: () => calls.push('closed'),
-    setLobbyJoinCode: (code) => calls.push(code),
-    setLobbyModalState: () => calls.push('lobby'),
-    setIsMicOn: (on) => calls.push(`mic ${on}`),
+    inMatch: true,
+    onJoin: (code) => calls.push(code),
   });
   byTestId(tree, 'accept-room-invite-btn')!.onClick();
-  assert.deepStrictEqual(calls, ['closed', 'mic false', 'ABCD', 'lobby']);
+  assert.deepStrictEqual(calls, ['closed', 'ABCD']);
 });

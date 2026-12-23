@@ -1712,6 +1712,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         const isUnchanged =
           !shardsMerged &&
           !tickRes.changed &&
+          // Pack and ghost lines do not move the version; the sanitized room holds them only for their readers.
+          !sanitizedRoom.chatMessages.some((m) => (m.isWolf || m.isGhost) && m.timestamp > since) &&
           ((!Number.isNaN(sinceVersion) && sinceVersion > 0 && roomVersion <= sinceVersion) ||
             (!Number.isNaN(since) &&
               (Number.isNaN(sinceVersion) || sinceVersion <= 0) &&
@@ -1769,6 +1771,11 @@ export function createApiRouter(options: ApiRouterOptions) {
         const beforeRound = beforeMatch?.round;
 
         if (action === 'leave') {
+          // Moving to another room gives back a lobby chair, never a seat in a running match.
+          const match = mgr.getMatchState(code);
+          if (body.lobbyOnly && mgr.getRoom(code)?.status === 'in_match' && match && match.phase !== 'game_over') {
+            return jsonResponse({ ok: true, left: false, serverNow: now });
+          }
           const left = mgr.leaveRoom(code, userId);
           presenceTracker.updateUserStatus(userId, { status: 'online', roomCode: null }, now);
           await saveOnlineRoomManager(mgr, code);

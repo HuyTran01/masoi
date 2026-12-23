@@ -359,8 +359,16 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </span>
         )}
         {!print && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
-          // on the outer edge below the chin line: never over the face
-          <span className="absolute -right-2 z-10" style={{ top: spec.face - 20 }}>{renderQuickFriend(p.id)}</span>
+          // Bottom-right corner, wholly inside this card (seats sit 2px apart) and clear of the face; smaller on
+          // the narrow cards without a name. The hit area grows only inward: about 24px, never onto a neighbour.
+          <span
+            className={`absolute right-0 z-10 leading-[0] ${
+              spec.named ? '*:before:!-top-1 *:before:!-left-1' : '*:!w-3.5 *:!h-3.5 [&_svg]:!w-2.5 [&_svg]:!h-2.5 *:before:!-top-3 *:before:!-left-3'
+            }`}
+            style={spec.named ? { top: spec.face - 20 } : { bottom: 0 }}
+          >
+            {renderQuickFriend(p.id)}
+          </span>
         )}
       </SeatTile>
     );
