@@ -180,6 +180,8 @@ export interface StoryPage {
   title: string;
   lines: string[];
   verse?: [string, string];
+  /** What the picture itself shows in print, for screen readers. */
+  alt?: string;
   art: StoryScene;
   inset?: StoryScene;
   /** Cast / memorial / ending: the seats in the picture. */
@@ -232,7 +234,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
       end: ['Mặc cho Sói, mặc cho làng,', 'Đôi ta còn lại, đá vàng có nhau.'],
     },
     tanner: {
-      open: ['Có người chán cảnh trần gian,', 'Chỉ mong được cả xóm bàn treo mình.'],
+      open: ['Có người giả bộ gian gian,', 'Dụ cho cả xóm luận bàn nhầm ta.'],
       end: ['Dây kia vừa đứt giữa trời,', 'Hắn cười ha hả: cả đời chờ đây.'],
     },
     draw: {
@@ -254,7 +256,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
       end: ['Let wolves and village rage and part,', 'two are still here, one beating heart.'],
     },
     tanner: {
-      open: ['One weary soul had but one plan:', 'to be the village’s hanging man.'],
+      open: ['One sly old soul had but one plan:', 'to fool the village, every man.'],
       end: ['The strings are cut, he hits the ground,', 'and laughs the loudest laugh around.'],
     },
     draw: {
@@ -265,7 +267,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
 };
 
 const RANK: Record<string, number> = {
-  shot: 12, turn: 11, guard_bite: 10, dead: 9, heal: 8, poison: 7, elder: 6, lynch: 6, cupid: 5, heir: 4, grief: 3, seer: 2, watch: 1, spared: 1,
+  shot: 12, turn: 11, guard_bite: 10, dead: 9, heal: 8, poison: 7, elder: 6, lynch: 6, grief: 5.5, cupid: 5, heir: 4, seer: 2, watch: 1, spared: 1,
 };
 
 /** The pictures an event can become, most dramatic first. */
@@ -423,7 +425,8 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
   const wolfPoison = tally();
   const wolfShot = tally();
   const found = tally();
-  let wronged: { seat: Seat; votes: number; role: RoleId } | null = null;
+  /** Villagers hanged with the most votes (two equals share it). */
+  let wronged: Array<{ seat: Seat; votes: number; role: RoleId }> = [];
   for (const ch of story.ch) {
     for (const [voter, target] of ch.votes ?? []) {
       // Only a village voter earns it: a wolf voting out a packmate is theatre.
@@ -435,8 +438,9 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
       if (e.t === 'poison' && isWolf(ch.roles[e.to])) bump(wolfPoison, e.by);
       if (e.t === 'shot' && isWolf(ch.roles[e.to])) bump(wolfShot, e.by);
       if (e.t === 'seer' && e.wolf) bump(found, e.by);
-      if (e.t === 'lynch' && ROLES[ch.roles[e.to]].faction === 'villager' && e.votes >= 2 && e.votes > (wronged?.votes ?? 0)) {
-        wronged = { seat: e.to, votes: e.votes, role: ch.roles[e.to] };
+      if (e.t === 'lynch' && ROLES[ch.roles[e.to]].faction === 'villager' && e.votes >= 2 && e.votes >= (wronged[0]?.votes ?? 0)) {
+        if (e.votes > (wronged[0]?.votes ?? 0)) wronged = [];
+        wronged.push({ seat: e.to, votes: e.votes, role: ch.roles[e.to] });
       }
     }
   }
@@ -448,11 +452,13 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
     if (best >= min && who.length <= 2) out.push({ title, text: `${who.map((s) => names[s]).join(tr(' và ', ' and '))}: ${text(best)}` });
   };
   praise(hits, 2, tr('Mắt tinh nhất', 'Sharpest eye'), (n) => tr(`bỏ phiếu trúng Sói ${n} lần`, `voted for a wolf ${n} times`));
-  if (wronged) {
-    const w = wronged as { seat: Seat; votes: number; role: RoleId };
+  // Three or more equals would be a list, not an honour.
+  if (wronged.length && wronged.length <= 2) {
     out.push({
       title: tr('Oan nhất', 'Most wronged'),
-      text: tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: hanged with ${w.votes} votes, only the ${ROLES[w.role].name.en}`),
+      text: wronged
+        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: hanged with ${w.votes} votes, only the ${ROLES[w.role].name.en}`))
+        .join('. '),
     });
   }
   praise(shields, 1, tr('Lá chắn vàng', 'Golden shield'), (n) => tr(`đỡ cho làng ${n} lần`, `blocked the wolves ${n} ${n === 1 ? 'time' : 'times'}`));
@@ -466,7 +472,8 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
 export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: string, lang: Language): Scroll {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const side = winner in WIN_LINE ? winner : 'draw';
-  const names = players.map((p) => cleanName(p.name));
+  // A name never breaks across two lines of a caption.
+  const names = players.map((p) => cleanName(p.name).replace(/ /g, '\u00a0'));
   const roles = players.map((p) => p.roleId);
   const chapters = [...story.ch].sort((a, b) => a.r - b.r || (a.k === 'night' ? -1 : 1));
   const all = players.map((_, i) => i);
@@ -481,10 +488,15 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
     verse: verses.open,
     art: { scene: 'opening', roles },
   };
+  // Past twelve faces the names no longer fit inside the picture: they move to the caption.
+  const crowd = players.length > 12;
   const cast: StoryPage = {
     key: 'cast',
     title: tr('Người trong làng', 'The villagers'),
-    lines: [all.map((i) => `${names[i]}: ${ROLES[players[i].roleId].name[lang]}`).join(' · ')],
+    lines: crowd
+      ? [all.map((i) => `${i + 1}. ${names[i]}: ${ROLES[players[i].roleId].name[lang]}`).join(' · ')]
+      : [tr('Ai là ai trong làng.', 'Who was who.')],
+    alt: crowd ? undefined : all.map((i) => `${names[i]}: ${ROLES[players[i].roleId].name[lang]}`).join(', '),
     art: { scene: 'cast', roles },
     seats: all,
   };
@@ -497,6 +509,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
     if (side === 'tanner') return p.roleId === 'tanner' && last?.t === 'lynch' && last.to === i;
     return false;
   });
+  const lastVotes = chapters.filter((c) => c.k === 'day').at(-1);
   const ending: StoryPage = {
     key: 'ending',
     title: tr('Hạ màn', 'Curtain'),
@@ -507,7 +520,8 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
         : tr('Không ai còn sống.', 'No one is left.'),
     ],
     verse: verses.end,
-    art: { scene: `end_${side}` as SceneKind, roles },
+    // The Tanner's curtain shows the very people who did his bidding.
+    art: { scene: `end_${side}` as SceneKind, roles, voters: side === 'tanner' ? (lastVotes?.votes ?? []).filter(([, t]) => t === winners[0]).map(([v]) => v) : undefined },
     seats: winners,
   };
 

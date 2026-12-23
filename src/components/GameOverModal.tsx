@@ -192,7 +192,7 @@ export function GameOverModal({
                 // Above the cards, newest first: the death that ended the match is the first line.
                 <section data-testid="gameover-moments" className="min-w-0 flex-1 space-y-1">
                   <h4 className="sr-only">{tx.moments}</h4>
-                  <ul className="space-y-1 text-[0.875rem] leading-snug">
+                  <ul className={`space-y-1 text-[0.875rem] leading-snug ${hasStory ? 'portrait:leading-tight portrait:-my-1.5' : ''}`}>
                     {keyMoments.map((ev) => (
                       // Phone, either way up: only the deciding line, so the roles stay in view.
                       <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
@@ -210,7 +210,8 @@ export function GameOverModal({
                     storyBtnRef.current = e.currentTarget;
                     setStoryOpen(true);
                   }}
-                  className={`shrink-0 !min-h-11 !px-3 ${keyMoments.length ? 'max-w-[9.5rem] !leading-tight' : 'w-full'}`}
+                  // Beside the moments it borrows the gaps around the row, so the result sheet does not grow.
+                  className={`shrink-0 !h-11 !min-h-11 !px-2 !py-0 !gap-1 !text-caption !leading-4 ${keyMoments.length ? 'w-[8.25rem] -my-3 [@media(max-height:500px)]:!-mt-5 [@media(max-height:500px)]:!mb-0' : 'w-full'}`}
                 >
                   <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
                   {tx.story}

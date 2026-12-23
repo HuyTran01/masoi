@@ -14,6 +14,8 @@ import type { RoleId } from '../../types/game';
 
 export interface StoryPerson extends PuppetCosmetics {
   name: string;
+  /** Final role, in the viewer's language (cast page). */
+  roleName: string;
 }
 
 export const ART_W = 400;
@@ -23,8 +25,8 @@ export const BODY_FONT = "'Be Vietnam Pro', sans-serif";
 
 const LEAF = '#3f7a4e';
 const LEAF_LO = '#23503a';
-const NIGHT = '#27345f';
-const NIGHT_CUT = '#4a5b92';
+const NIGHT = '#27434f';
+const NIGHT_CUT = '#4f7480';
 const PINK = '#d9786a';
 const WOOD = '#8a5a2a';
 const FUR = '#3a2b33';
@@ -79,25 +81,40 @@ const lotus = (x: number, y: number, s = 1) =>
 
 type Sky = 'night' | 'day' | 'gold';
 
-function backdrop(sky: Sky, opts: { moon?: Pt | false; redMoon?: boolean; sun?: Pt | false; ground?: boolean } = {}): string {
-  const bg = sky === 'night' ? NIGHT : sky === 'gold' ? '#f0d089' : PAPER;
-  let m = fill(`M0 0H${ART_W}V${ART_H}H0Z`, bg);
+/** The night is a band of indigo cloud across the top of the sheet; the paper stays paper, as in a real print. */
+const NIGHT_BAND =
+  'M0 0H400V100Q384 122 358 106Q342 132 312 112Q290 134 262 110Q242 130 214 112Q190 134 160 110Q140 130 112 108Q92 128 64 108Q46 130 22 110Q10 122 0 112Z';
+
+function backdrop(sky: Sky, opts: { moon?: Pt | false; redMoon?: boolean; sun?: Pt | false; ground?: boolean; clouds?: boolean } = {}): string {
+  let m = fill(`M0 0H${ART_W}V${ART_H}H0Z`, sky === 'night' ? '#e6d5ae' : sky === 'gold' ? '#eec35f' : PAPER);
   if (sky === 'night') {
-    m += carve(NIGHT_CUT, 7, 46, 250);
-    m += [[40, 70], [96, 38], [190, 24], [300, 30], [356, 120], [28, 150]].map(([x, y]) => fill(lens(x - 5, y, 10, 0, 2.6) + lens(x, y - 5, 10, 90, 2.6), IVORY)).join('');
+    m += part(NIGHT_BAND, NIGHT, 3.4) + carve(NIGHT_CUT, 7, 22, 92);
+    m += [[140, 30], [176, 72], [290, 34], [318, 80], [40, 74], [92, 62]].map(([x, y]) => fill(lens(x - 6, y, 12, 0, 2.6) + lens(x, y - 6, 12, 90, 2.6), IVORY)).join('');
+    if (opts.moon !== false) m += moonDisc(...(opts.moon ?? ([232, 58] as Pt)), 28, opts.redMoon);
+  } else {
+    if (opts.sun !== false) m += sunDisc(...(opts.sun ?? ([232, 58] as Pt)), 24);
+    if (opts.clouds !== false) m += cloud(116, 80, 0.55, IVORY) + cloud(322, 124, 0.42, IVORY, -1);
   }
-  if (opts.moon !== false && sky === 'night') m += moonDisc(...(opts.moon ?? ([232, 62] as Pt)), 30, opts.redMoon);
-  if (opts.sun !== false && sky !== 'night') m += sunDisc(...(opts.sun ?? ([232, 58] as Pt)), 24) + cloud(120, 76, 0.55, IVORY) + cloud(320, 120, 0.4, IVORY, -1);
   if (opts.ground !== false) {
-    const g = sky === 'night' ? LEAF_LO : sky === 'gold' ? '#b4552f' : '#d8a54a';
-    m += part('M0 252Q70 242 140 250T290 248T400 250V300H0Z', g, 3) + tufts(286, sky === 'night' ? LEAF : LEAF_LO);
+    const g = sky === 'night' ? LEAF : sky === 'gold' ? '#b4552f' : '#c9963e';
+    m += part('M0 252Q70 242 140 250T290 248T400 250V300H0Z', g, 3.4) + tufts(288, sky === 'gold' ? INK : LEAF_LO);
   }
-  return m;
+  return m + grain;
 }
 
-/** Shell-paper flecks over everything, then the hand-cut double frame. */
+/** The wood of the block showing in the flat colour: printed with the background, never across a face. */
+const grain = fill(Array.from({ length: 12 }, (_, i) => lens(14 + ((i * 89) % 320), 120 + ((i * 47) % 160), 44 + (i % 5) * 9, (i % 3) - 1, 0.9)).join(''), '#5a3a1e', ' opacity=".12"');
+
+/** Ink specks and shell flecks, then the hand-cut double frame. */
+const specks = (n: number, seed: number) => {
+  // Seeded, so every render is the same, and scattered, so no dotted streaks appear.
+  let s = seed;
+  const rnd = (max: number) => (s = (s * 16807) % 2147483647) % max;
+  return Array.from({ length: n }, () => `M${8 + rnd(384)} ${8 + rnd(284)}h${1 + rnd(2)}v${1 + rnd(2)}h-1z`).join('');
+};
 const FINISH =
-  fill(Array.from({ length: 90 }, (_, i) => `M${8 + ((i * 101 + 7) % 384)} ${8 + ((i * 157 + 23) % 284)}l${1 + (i % 3)}-1 1 ${1 + (i % 2)}-2 1z`).join(''), IVORY, ' opacity=".35"') +
+  fill(specks(120, 101), IVORY, ' opacity=".5"') +
+  fill(specks(100, 7919), '#5a3a1e', ' opacity=".2"') +
   fill(
     'M0 0H400V300H0ZM9 8C130 11 280 7 392 9C390 100 394 200 391 291C260 294 120 289 8 292C11 200 7 90 9 8Z',
     PAPER,
@@ -125,7 +142,9 @@ const POSES: Record<Pose, ['down' | 'up' | 'out' | 'fall' | 'hold', 'down' | 'up
 function limb(side: 1 | -1, kind: keyof typeof R, col: string): string {
   const [e, w] = R[kind].map(([x, y]): Pt => [x * side, y]);
   const a = arm([18 * side, 34], e, w, { col, carve: mixHex(col, IVORY, 0.45), w: [10, 9, 8] });
-  return a.sleeve + circle(w[0], w[1], 6.5, SKIN, 2.4) + a.cuff;
+  const len = Math.hypot(w[0] - e[0], w[1] - e[1]) || 1;
+  const hand: Pt = [w[0] + ((w[0] - e[0]) * 10) / len, w[1] + ((w[1] - e[1]) * 10) / len];
+  return a.sleeve + circle(hand[0], hand[1], 7.5, SKIN, 2.4) + a.cuff;
 }
 
 interface FigureProps {
@@ -140,13 +159,15 @@ interface FigureProps {
   dead?: boolean;
   role?: RoleId;
   tag?: boolean;
+  /** Where the name tag sits, when neighbours would collide. */
+  tagY?: number;
   /** Painted on the head (wolf ears...). */
   head?: string;
 }
 
 /** A wooden puppet with the player's own face, hat and robe colour. Feet at (x, y); about 160 tall at s = 1. */
-function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', dead, role, tag = true, head }: FigureProps) {
-  const cloak = lacquer(puppetCosmetics(seat, p).cloakColor);
+function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', dead, role, tag = true, tagY, head }: FigureProps) {
+  const cloak = mixHex(lacquer(puppetCosmetics(seat, p).cloakColor), '#7a5a30', 0.18);
   const robe = dead ? mixHex(cloak, '#93c4ad', 0.45) : cloak;
   const [l, r] = POSES[pose];
   return (
@@ -167,25 +188,42 @@ function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', dead, role, tag
         <Raw m={limb(-1, l, robe) + limb(1, r, robe)} />
         {head && <Raw m={head} />}
       </g>
-      {tag && <NameTag x={x} y={Math.min(268, y + 4)} name={p.name} role={role} />}
+      {tag && <NameTag x={x} y={tagY ?? Math.min(268, y + 4)} name={p.name} role={role} />}
     </>
   );
 }
 
 const clip = (name: string, n: number) => {
   const c = [...cleanName(name)];
-  return c.length > n ? `${c.slice(0, n - 1).join('')}…` : c.join('');
+  // Cut in the middle: "Player 4" and "Player 14" must stay apart.
+  const tail = Math.floor((n - 1) / 3);
+  return c.length > n ? `${c.slice(0, n - 1 - tail).join('')}…${c.slice(-tail).join('')}` : c.join('');
 };
 
-function NameTag({ x, y, name, role, max = 14 }: { x: number; y: number; name: string; role?: RoleId; max?: number }) {
+function NameTag({ x, y, name, role, max = 18, fit = 118 }: { x: number; y: number; name: string; role?: RoleId; max?: number; fit?: number }) {
   const text = clip(name, max);
-  const w = Math.max(40, [...text].length * 7.6 + 12) + (role ? 20 : 0);
+  const icon = role ? 20 : 0;
+  const natural = [...text].length * 7.4;
+  const room = Math.min(natural, fit);
+  const w = Math.max(40, room + 14) + icon;
   const left = Math.max(12, Math.min(388 - w, x - w / 2));
   return (
     <g>
-      <rect x={left} y={y} width={w} height={20} rx={2} fill={IVORY} stroke={INK} strokeWidth={2} />
+      <rect x={left} y={y} width={w} height={20} fill={IVORY} stroke={INK} strokeWidth={2.4} />
+      <rect x={left + 2.6} y={y + 2.6} width={w - 5.2} height={14.8} fill="none" stroke={SON} strokeWidth={0.9} />
       {role && <g transform={`translate(${left + 2} ${y + 1}) scale(.45)`} dangerouslySetInnerHTML={{ __html: emblemMarkup(role) }} />}
-      <text x={left + (role ? 20 : 0) + (w - (role ? 20 : 0)) / 2} y={y + 14.5} textAnchor="middle" fontFamily={BODY_FONT} fontWeight={700} fontSize={12} fill={INK} stroke="none">
+      <text
+        x={left + icon + (w - icon) / 2}
+        y={y + 14.4}
+        textAnchor="middle"
+        fontFamily={BODY_FONT}
+        fontWeight={700}
+        fontSize={12}
+        fill={INK}
+        stroke="none"
+        textLength={natural > room ? room : undefined}
+        lengthAdjust="spacingAndGlyphs"
+      >
         {text}
       </text>
     </g>
@@ -219,6 +257,9 @@ const WOLF =
   hatch(comb([-36, -32], [20, -28], 7, 17, 112, 70), IVORY) +
   hatch(comb([34, -36], [52, -20], 4, 14, 150, 120), IVORY);
 
+/** The same beast as one black shape. */
+const WOLF_SHADOW = WOLF.replace(/fill="(?!none)[^"]*"/g, `fill="${INK}"`).replace(/stroke="(?!none)[^"]*"/g, `stroke="${INK}"`);
+
 const Wolf = ({ x, y, s = 1, rot = 0, flip }: { x: number; y: number; s?: number; rot?: number; flip?: boolean }) => (
   <g transform={`translate(${x} ${y}) rotate(${rot}) scale(${flip ? -s : s} ${s})`}>
     <Raw m={WOLF} />
@@ -242,16 +283,14 @@ const thread = (d: string) => band(d, SON, 3);
 const heart = (x: number, y: number, s: number) =>
   `<g transform="${at(x, y, s)}">${shape('M0 16C-22 0-24-18-12-20C-5-21 0-14 0-10C0-14 5-21 12-20C24-18 22 0 0 16Z', SON)}</g>`;
 
-/** Snapped puppet strings hanging from a wooden control bar, ending in frayed curls. */
-const cutStrings = (x: number, y: number) =>
-  band(`M${x - 56} ${y}h112`, WOOD, 7) +
-  band(`M${x} ${y - 14}v30`, WOOD, 6) +
-  [-48, -18, 20, 50]
-    .map((dx, i) => {
-      const end = y + 40 + (i % 2) * 22;
-      return line(`M${x + dx} ${y + 4}q${i % 2 ? 6 : -6} 24 ${i % 2 ? -2 : 3} ${end - y - 4}`, 2) + line(`M${x + dx + (i % 2 ? -2 : 3)} ${end}q-9 6-2 11M${x + dx + (i % 2 ? -2 : 3)} ${end}q9 4 4 12M${x + dx + (i % 2 ? -2 : 3)} ${end}v11`, 1.6);
-    })
-    .join('');
+const MIASMA = '#8a6f9a';
+
+const skull = (x: number, y: number, s: number) =>
+  `<g transform="${at(x, y, s)}">` +
+  shape('M-18-4C-18-26 18-26 18-4C18 4 12 6 11 10V18H-11V10C-12 6-18 4-18-4Z', IVORY) +
+  circle(-7, -3, 5, INK) + circle(7, -3, 5, INK) +
+  line('M-5 12v6M0 12v6M5 12v6', 2) +
+  '</g>';
 
 const drum = (x: number, y: number, s: number) =>
   `<g transform="${at(x, y, s)}">` +
@@ -262,33 +301,25 @@ const drum = (x: number, y: number, s: number) =>
   circle(0, 6, 13, HOE, 2.4) +
   '</g>';
 
-/** Heads of the voters along the ground, each with an arm raised. */
-function Voters({ seats, people }: { seats: number[]; people: StoryPerson[] }) {
-  const shown = seats.slice(0, 9);
-  const step = Math.min(50, 372 / Math.max(1, shown.length));
-  const x0 = 200 - (step * (shown.length - 1)) / 2;
+/** Where a figure's hand or head lands on the sheet, from portrait units. */
+const spot = (x: number, y: number, s: number, px: number, py: number): Pt => [x + px * s, y + (py - 99) * s];
+
+/** A string from the bar that snapped: the end still hanging, the gap, and the end still tied to the puppet. */
+const snapped = (from: Pt, to: Pt) => {
+  const mid = (t: number): Pt => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+  const [a, b] = [mid(0.42), mid(0.62)];
   return (
-    <>
-      {shown.map((seat, i) => {
-        const x = x0 + i * step;
-        const cloak = lacquer(puppetCosmetics(seat, people[seat]).cloakColor);
-        return (
-          <g key={seat}>
-            <g transform={`translate(${x} 262) scale(.56)`}>
-              <Raw m={(() => { const a = arm([14, 34], [36, 14], [28, -24], { col: cloak, carve: IVORY, w: [10, 9, 8] }); return a.sleeve + circle(28, -26, 9, SKIN, 3) + a.cuff; })()} />
-              <g transform="translate(-50 -62)">
-                <PlayerPortrait seat={seat} avatar={people[seat]} size={100} bare />
-              </g>
-            </g>
-          </g>
-        );
-      })}
-      {seats.length > shown.length && (
-        <text x={382} y={246} textAnchor="end" fontFamily={TITLE_FONT} fontSize={18} fill={INK} stroke="none">{`+${seats.length - shown.length}`}</text>
-      )}
-    </>
+    line(`M${from[0]} ${from[1]}Q${a[0] + 12} ${a[1] - 14} ${a[0]} ${a[1]}q-8 5-5 12M${a[0]} ${a[1]}q8 5 5 12`, 2.2) +
+    line(`M${to[0]} ${to[1]}Q${b[0] - 14} ${b[1] + 8} ${b[0]} ${b[1]}q-9-3-9-12M${b[0]} ${b[1]}q7-7 4-13`, 2.2)
   );
-}
+};
+
+const bar = (x: number, y: number) => band(`M${x - 62} ${y}h124`, WOOD, 7) + band(`M${x} ${y - 12}v24`, WOOD, 6);
+
+const burst = (x: number, y: number, r: number, col: string = HOE) => rays(x, y, r, 10, col, r, r * 1.8, 4) + circle(x, y, r * 0.8, IVORY, 2.4);
+
+const EARS = part('M-28-34L-36-64L-12-44ZM28-34L36-64L12-44Z', FUR, 3);
+const BEARD = shape('M-24 12Q-30 44 -8 58Q0 66 8 58Q30 44 24 12Q12 26 0 18Q-12 26-24 12Z', '#f4efe2') + line('M-10 34q-2 10 2 18M8 34q2 10-2 18M0 30v22', 1.6) + shape('M-30-24Q-36-52 0-54Q36-52 30-24Q14-40 0-38Q-14-40-30-24Z', '#f4efe2');
 
 // ---------------------------------------------------------------- compositions
 
@@ -301,82 +332,122 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
     case 'kill':
       return (
         <>
-          <Raw m={backdrop('night', { moon: [200, 66], redMoon: true }) + bamboo(356, 252, 120)} />
-          <F seat={to} x={300} y={258} s={1.15} tilt={24} pose="fall" dead />
-          <Wolf x={142} y={164} s={1.22} rot={10} />
-          <Raw m={line('M22 118l52 16M16 152l44 6M26 186l48-6', 4, IVORY)} />
+          <Raw m={backdrop('night', { moon: [196, 54], redMoon: true })} />
+          <F seat={to} x={306} y={264} s={1.02} tilt={20} pose="fall" dead />
+          <Wolf x={150} y={170} s={1.14} rot={10} />
+          <Raw m={line('M18 120l34 10M14 152l28 3M20 186l32-5', 4)} />
         </>
       );
     case 'guard':
+    {
+      const hand = spot(266, 264, 1.18, -66, 40);
       return (
         <>
-          <Raw m={backdrop('night', { moon: [128, 60] }) + roof(250, 130, 110, '#7a3f2a')} />
-          <Wolf x={82} y={130} s={0.82} rot={-28} />
-          <F seat={to} x={330} y={256} s={0.82} />
-          <F seat={by} x={214} y={262} s={1.2} pose="outL" />
-          <Raw m={`<g transform="${at(172, 188)}">${shieldArt}</g>` + fill([200, 232, 160, 128].map((a) => lens(134, 152, 22, a, 4)).join(''), HOE)} />
+          <Raw m={backdrop('night', { moon: [190, 52] })} />
+          <F seat={to} x={348} y={246} s={0.8} />
+          <F seat={by} x={266} y={264} s={1.18} pose="outL" />
+          <Wolf x={90} y={168} s={0.74} rot={8} />
+          {/* The jaws close on the rim; his fist is on the grip. */}
+          <Raw m={`<g transform="${at(hand[0] + 4, hand[1] - 6, 0.86)}">${shieldArt}</g>` + circle(hand[0] + 34, hand[1] + 4, 10, SKIN, 3) + burst(hand[0] - 40, hand[1] - 34, 8)} />
         </>
       );
+    }
     case 'heal':
       return (
         <>
-          <Raw m={backdrop('night', { moon: [200, 58] }) + part('M150 240h220l14 22H136Z', '#c8975a', 3) + line('M170 250h180M160 257h200', 1.6)} />
-          <Wolf x={44} y={158} s={0.5} flip rot={8} />
-          <F seat={to} x={360} y={232} s={0.95} tilt={-78} tag={false} />
-          <F seat={by} x={128} y={262} s={1.15} pose="out" />
-          <Raw m={`<g transform="${at(212, 140, 0.62, 112)}">${gourdArt('#d8301f', '#ffb59a')}</g>` + fill([0, 1, 2, 3].map((i) => lens(248 + i * 12, 162 + i * i * 4 + i * 6, 16, 66, 6)).join(''), '#93c4ad') + line('M300 160v-20M290 150h20M330 182v-14M323 175h14', 4, '#93c4ad')} />
-          {to !== undefined && people[to] && <NameTag x={300} y={268} name={people[to].name} role={roles[to]} />}
-        </>
-      );
-    case 'turn':
-      return (
-        <>
-          <Raw m={backdrop('night', { moon: [200, 104], redMoon: true }) + circle(200, 120, 86, '#c4331d', 3) + circle(200, 120, 66, '#e2552c')} />
-          <g opacity={0.96}>
-            <Wolf x={140} y={142} s={1.3} rot={-30} />
-          </g>
-          <F seat={to} x={262} y={262} s={1.2} pose="cheer" head={part('M-28-34L-36-64L-12-44ZM28-34L36-64L12-44Z', FUR, 3) + fill(lens(-20, -12, 14, 0, 3.4) + lens(6, -12, 14, 0, 3.4), HOE)} />
-        </>
-      );
-    case 'elder':
-      return (
-        <>
-          <Raw m={backdrop('night', { moon: [200, 60] }) + bamboo(344, 252, 150)} />
-          <F seat={to} x={270} y={262} s={1.2} pose="outL" />
-          <Raw m={band('M188 96L204 262', WOOD, 8) + circle(186, 90, 9, HOE, 3)} />
-          <Wolf x={94} y={158} s={0.9} rot={-6} />
-          <Raw m={fill([180, 225, 135].map((a) => lens(192, 140, 24, a + 90, 4.5)).join(''), HOE)} />
-        </>
-      );
-    case 'poison':
-      return (
-        <>
-          <Raw m={backdrop('night', { moon: [200, 58] }) + smoke(330, 190, 1.5, '#8fbf6a') + smoke(290, 120, 1, '#8fbf6a')} />
-          <F seat={by} x={86} y={262} s={1.15} pose="up" />
-          <F seat={to} x={312} y={260} s={1.1} tilt={20} pose="fall" dead />
-          <Raw m={line('M140 118Q190 70 236 104', 3, IVORY) + `<g transform="${at(246, 122, 0.55, 128)}">${gourdArt('#1d1820', '#8d7f98')}</g>` + smoke(222, 136, 0.9, '#8fbf6a')} />
-        </>
-      );
-    case 'shot':
-      return (
-        <>
-          <Raw m={backdrop('night', { moon: [200, 56], redMoon: true })} />
-          <F seat={by} x={84} y={262} s={1.08} tilt={-12} pose="out" dead />
-          <F seat={to} x={318} y={260} s={1.08} tilt={24} pose="fall" dead />
+          <Raw m={backdrop('night', { moon: [190, 52] }) + part('M226 254h148l12 20H214Z', '#c8975a', 3) + lotus(48, 266)} />
+          {/* Life comes back: a sunrise of rays behind the patient. */}
+          <Raw m={rays(294, 162, 50, 22, HOE, 20, 40, 6) + circle(294, 162, 50, '#f6dfa0', 2.4)} />
+          <F seat={to} x={294} y={264} s={1.04} pose="up" />
+          {/* The bite being closed: tooth marks under a bandage. */}
+          <Raw m={[-14, -5, 4, 13].map((d) => fill(lens(294 + d, 196, 13, 100, 3.2), SON)).join('') + band('M272 214L318 202', IVORY, 8)} />
+          <F seat={by} x={98} y={264} s={1.14} pose="up" />
           <Raw
             m={
-              `<g transform="${at(152, 176, 1, -4)}">` +
-              shape('M-50 4L-58 30Q-38 28-18 12L6 10V0L-18-2Q-36 0-50 4Z', '#6a3f18') +
-              part('M0 0H62V9H0Z', '#4a4450', 3) +
-              '</g>' +
-              rays(228, 176, 10, 12, HOE, 16, 28, 5) +
-              circle(228, 176, 10, IVORY, 2) +
-              line('M244 176h40', 3, IVORY) +
-              circle(290, 176, 5, INK)
+              `<g transform="${at(178, 126, 0.66, 112)}">${gourdArt('#d8301f', '#ffb59a')}</g>` +
+              fill([[222, 142, 24], [238, 150, 34], [252, 160, 46], [264, 172, 58]].map(([x, y, a]) => lens(x, y, 13, a, 6)).join(''), '#4f9a72') +
+              line('M342 122v22M331 133h22M250 96v16M242 104h16', 5, LEAF)
             }
           />
         </>
       );
+    case 'turn':
+    {
+      const [px, py, ps] = [250, 264, 1.2];
+      const hands = [spot(px, py, ps, -56, -14), spot(px, py, ps, 56, -14)];
+      const claw = (x: number, y: number, k: 1 | -1) => [-7, 0, 7].map((d) => part(`M${x + d - 3} ${y - 6}q${k * 2}-13 ${k * 10}-16q${-k * 2} 9 ${-k * 4} 17Z`, IVORY, 1.6)).join('');
+      return (
+        <>
+          <Raw m={backdrop('night', { moon: [200, 62], redMoon: true })} />
+          {/* The shadow behind is already a wolf, howling. */}
+          <Raw m={`<g transform="${at(122, 180, 1.02, -36)}">${WOLF_SHADOW}</g>`} />
+          <Raw m={shape(`M${px + 26} 232C${px + 76} 236 ${px + 96} 196 ${px + 82} 164C${px + 118} 186 ${px + 120} 250 ${px + 74} 260C${px + 52} 266 ${px + 34} 258 ${px + 26} 250Z`, FUR)} />
+          <F seat={to} x={px} y={py} s={ps} pose="cheer" head={EARS + fill(lens(-20, -12, 14, 0, 3.4) + lens(6, -12, 14, 0, 3.4), HOE)} />
+          <Raw m={claw(hands[0][0], hands[0][1], -1) + claw(hands[1][0], hands[1][1], 1)} />
+        </>
+      );
+    }
+    case 'elder':
+    {
+      const hand = spot(280, 262, 1.18, -66, 40);
+      const bite: Pt = [hand[0] - 7, hand[1] + 6];
+      return (
+        <>
+          <Raw m={backdrop('night', { moon: [186, 52] }) + bamboo(358, 252, 124)} />
+          <F seat={to} x={280} y={262} s={1.18} pose="outL" head={BEARD} />
+          {/* The jaws meet his staff instead of him. */}
+          <Wolf x={bite[0] - 78} y={bite[1] + 16} s={0.82} rot={2} />
+          <Raw m={band(`M${hand[0] - 14} ${hand[1] - 62}L${hand[0] - 2} 266`, WOOD, 9) + circle(hand[0] - 15, hand[1] - 68, 10, HOE, 3) + circle(hand[0] - 8, hand[1] - 18, 9, SKIN, 2.4) + burst(bite[0] + 2, bite[1] + 6, 8) + [-12, -3, 6, 15].map((d) => fill(lens(280 + d, 206, 14, 98, 3.4), SON)).join('')} />
+          {/* Two lives: one cracked, one whole. */}
+          <Raw m={heart(302, 84, 0.95) + `<g transform="${at(346, 90, 0.95)}">${fill('M0 16C-22 0-24-18-12-20C-5-21 0-14 0-10C0-14 5-21 12-20C24-18 22 0 0 16Z', '#b9b0a0', ' stroke-width="3"')}</g>` + line('M348 72l-7 14 10 7-6 14', 3.4)} />
+        </>
+      );
+    }
+    case 'poison':
+    {
+      const hand = spot(92, 262, 1.15, 72, 40);
+      return (
+        <>
+          <Raw m={backdrop('night', { moon: [186, 52] })} />
+          {/* The poison cloud around the one who drank it. */}
+          <Raw m={cloud(300, 168, 0.95, MIASMA) + cloud(322, 214, 0.7, MIASMA, -1) + smoke(354, 140, 1.1, '#5d4a6e') + skull(246, 96, 1.15)} />
+          <F seat={by} x={92} y={262} s={1.15} pose="out" />
+          <F seat={to} x={300} y={262} s={1.06} tilt={14} pose="fall" dead />
+          <Raw
+            m={
+              `<g transform="${at(hand[0] + 8, hand[1] - 16, 0.74, 70)}">${gourdArt('#1d1820', '#8d7f98') + line('M-18 66Q8 78 20 62Q26 48 2 48Q-24 48-20 36Q-16 28-4 30', 7, IVORY) + circle(4, 30, 3, IVORY)}</g>` +
+              [[222, 174, 5], [236, 180, 6.5], [250, 192, 5], [259, 208, 7]].map(([x, y, r]) => circle(x, y, r, MIASMA, 2.4)).join('') +
+              circle(hand[0], hand[1] + 2, 9, SKIN, 2.4)
+            }
+          />
+        </>
+      );
+    }
+    case 'shot':
+    {
+      const hand = spot(92, 262, 1.08, 66, 40);
+      return (
+        <>
+          <Raw m={backdrop('night', { moon: [196, 52], redMoon: true })} />
+          <F seat={by} x={92} y={262} s={1.08} tilt={-14} pose="out" dead />
+          <F seat={to} x={308} y={262} s={1.05} tilt={18} pose="fall" dead />
+          <Raw
+            m={
+              `<g transform="${at(hand[0] - 4, hand[1], 1.2, -2)}">` +
+              shape('M-46 6L-54 32Q-32 30-14 12L8 10V-2L-16-4Q-34-2-46 6Z', '#6a3f18') +
+              part('M2-3H74V7H2Z', '#4a4450', 3) +
+              part('M70-6H80V10H70Z', HOE, 2.4) +
+              '</g>' +
+              circle(hand[0] - 2, hand[1] + 6, 9, SKIN, 2.4) +
+              // one flash at the muzzle, smoke trails, one hit on the chest
+              burst(hand[0] + 106, hand[1] - 2, 11, SON) +
+              line(`M${hand[0] + 130} ${hand[1] - 10}h34M${hand[0] + 134} ${hand[1] + 2}h44M${hand[0] + 128} ${hand[1] + 14}h30`, 3.4) +
+              burst(300, 198, 9)
+            }
+          />
+        </>
+      );
+    }
     case 'grief':
       return (
         <>
@@ -392,7 +463,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
           <Raw m={backdrop('gold', { sun: false }) + circle(200, 92, 58, '#f9e6a8', 3) + lotus(200, 262, 1.1) + cloud(70, 70, 0.6, IVORY) + cloud(330, 60, 0.5, IVORY, -1)} />
           <F seat={to} x={104} y={262} s={1.12} pose="out" />
           <F seat={by} x={296} y={262} s={1.12} pose="outL" />
-          <Raw m={thread('M178 188C192 224 210 224 224 188') + heart(200, 96, 1.7) + band('M128 120L268 68', IVORY, 4) + fill(lens(262, 70, 26, -20, 8), INK) + fill(lens(146, 114, 22, 130, 5) + lens(146, 114, 22, 190, 5), SON)} />
+          <Raw m={thread('M178 188C192 224 210 224 224 188') + heart(200, 96, 1.7) + band('M128 122L262 70', WOOD, 4) + part('M280 63L254 64L263 84Z', INK, 2) + part('M128 122l-22-4 14 12ZM128 122l-14 18 20-6ZM142 117l-20-8 12 13Z', SON, 1.6)} />
         </>
       );
     case 'seer':
@@ -400,7 +471,7 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
         <>
           <Raw
             m={
-              backdrop('night', { moon: false }) +
+              backdrop('night', { moon: [186, 52] }) +
               rays(286, 118, 76, 30, '#8c7fd0', 16, 34, 4) +
               circle(286, 118, 70, '#e8e0f2', 3)
             }
@@ -431,33 +502,67 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
         </>
       );
     case 'heir':
+    {
+      const role = to === undefined ? undefined : roles[to];
       return (
         <>
-          <Raw m={backdrop('day') + circle(116, 140, 78, '#d8a54a', OUT) + circle(116, 140, 66, '#cfe2da', 2.4) + band('M116 218v34M86 254h60', WOOD, 8)} />
-          <g opacity={0.9}>
-            <F seat={to} x={116} y={222} s={0.82} dead tag={false} />
+          <Raw m={backdrop('day', { sun: false }) + rays(200, 184, 46, 22, HOE, 16, 34, 5)} />
+          <g opacity={0.92}>
+            <F seat={to} x={80} y={256} s={1} pose="out" dead />
           </g>
-          <F seat={by} x={296} y={262} s={1.15} pose="outL" />
-          <Raw m={line('M188 148q24-18 52 0', 5) + fill(lens(228, 134, 24, 40, 6), INK)} />
-          {to !== undefined && people[to] && <NameTag x={116} y={266} name={people[to].name} />}
+          <F seat={by} x={320} y={262} s={1.12} pose="outL" />
+          {/* The mark of the role passes from the fallen one into living hands. */}
+          {role && (
+            <>
+              <Raw m={circle(200, 190, 40, IVORY, 4) + circle(146, 197, 9, SKIN, 2.4) + circle(250, 197, 9, SKIN, 2.4)} />
+              <g transform="translate(172 162) scale(1.4)" dangerouslySetInnerHTML={{ __html: emblemMarkup(role) }} />
+              <Raw m={line('M150 128q50-42 100 0', 6, SON) + fill('M262 138l-24-4 14-18Z', SON)} />
+            </>
+          )}
         </>
       );
+    }
     case 'lynch':
+    {
+      const [px, py, ps] = [204, 226, 0.86];
+      const hands: Pt[] = [spot(px, py, ps, -10, 62), spot(px, py, ps, 62, 56)];
+      const voters = art.voters ?? [];
+      const half = Math.ceil(Math.min(6, voters.length) / 2);
+      /** A broken string: what hangs from the bar, a clear gap, what stays tied to the hand. */
+      const top = (x: number, len: number, k: 1 | -1) => line(`M${x} 46q${k * 10} ${len / 2} 0 ${len}q${-k * 10} 3-8 13M${x} ${46 + len}q${k * 8} 5 5 14`, 2.6);
+      const end = ([x, y]: Pt, k: 1 | -1) => line(`M${x} ${y}q${k * 22} -4 ${k * 16} -26q-9 -2 -11 7M${x + k * 16} ${y - 26}q9 -6 6 -15`, 2.6);
       return (
         <>
-          <Raw m={backdrop('day', { sun: [330, 60] }) + part('M88 208H312L326 232H74Z', '#c8975a', 3) + part('M92 232h14v24H92ZM294 232h14v24h-14Z', WOOD, 3) + cutStrings(200, 58)} />
-          <F seat={to} x={214} y={214} s={0.95} tilt={36} pose="fall" dead tag={false} />
-          <Raw m={drum(46, 206, 0.62)} />
-          <Voters seats={art.voters ?? []} people={people} />
-          {to !== undefined && people[to] && <NameTag x={300} y={148} name={people[to].name} role={roles[to]} />}
+          <Raw m={backdrop('day', { sun: false }) + part('M118 208H288L302 236H104Z', '#c8975a', 3) + bar(204, 46)} />
+          <F seat={to} x={px} y={py} s={ps} tilt={32} pose="down" dead tag={false} />
+          <Raw m={top(148, 34, 1) + top(204, 16, -1) + top(260, 40, -1) + end(hands[0], -1) + end(hands[1], 1)} />
+          {voters.slice(0, 6).map((seat, i) => {
+            const left = i < half;
+            return <Figure key={seat} p={people[seat]} seat={seat} x={left ? 34 + i * 34 : 366 - (i - half) * 34} y={286 - (i % 2) * 14} s={0.6} pose={left ? 'out' : 'outL'} tag={false} />;
+          })}
+          {voters.length > 6 && (
+            <text x={204} y={276} textAnchor="middle" fontFamily={TITLE_FONT} fontSize={20} fill={INK} stroke="none">{`+${voters.length - 6}`}</text>
+          )}
+          {to !== undefined && people[to] && <NameTag x={204} y={238} name={people[to].name} role={roles[to]} />}
         </>
       );
+    }
     case 'spared':
       return (
         <>
-          <Raw m={backdrop('day') + drum(200, 186, 1.05) + fill([-150, -120, -60, -30].map((a) => lens(200 + Math.cos((a * Math.PI) / 180) * 70, 150 + Math.sin((a * Math.PI) / 180) * 60, 18, a, 4)).join(''), SON)} />
-          <F seat={to} x={76} y={262} pose="out" />
-          <F seat={by} x={324} y={262} pose="outL" />
+          <Raw
+            m={
+              backdrop('day', { sun: [334, 62] }) +
+              // a level balance: neither side outweighs the other
+              band('M200 92V250', WOOD, 9) +
+              part('M168 246h64l10 14h-84Z', WOOD, 3) +
+              band('M108 108H292', WOOD, 7) +
+              circle(200, 92, 10, HOE, 3) +
+              [108, 292].map((x) => line(`M${x} 110L${x - 26} 158M${x} 110L${x + 26} 158`, 2) + [-16, 0, 16].map((d) => circle(x + d, 151, 8, SON, 2.4)).join('') + shape(`M${x - 34} 158h68q-6 22-34 22t-34-22Z`, HOE)).join('')
+            }
+          />
+          <F seat={to} x={58} y={262} s={0.92} pose="out" />
+          <F seat={by} x={342} y={262} s={0.92} pose="outL" />
         </>
       );
     case 'quiet':
@@ -491,53 +596,88 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       const cols = Math.max(2, Math.min(5, Math.ceil(Math.sqrt(list.length * 1.6))));
       const rows = Math.max(1, Math.ceil(list.length / cols));
       const cw = 372 / cols;
-      const ch = Math.min(120, 238 / rows);
-      const s = Math.min(1, (ch - 20) / 82, cw / 84);
+      const ch = Math.min(120, 232 / rows);
+      // Room under each face for the name, and on the roll call for the role as well.
+      const crowd = list.length > 12;
+      const tagH = crowd ? 6 : night ? 20 : 34;
+      const s = Math.max(0.3, Math.min(1, (ch - tagH - 4) / 88, cw / 90));
       return (
         <>
-          <Raw m={backdrop(night ? 'night' : 'gold', { ground: false, moon: false, sun: false }) + (list.length ? '' : moonDisc(200, 120, 46) + roof(110, 170, 180))} />
+          <Raw m={backdrop(night ? 'night' : 'gold', { ground: false, moon: false, sun: false, clouds: false }) + (list.length ? '' : moonDisc(200, 120, 46) + roof(110, 170, 180))} />
           {list.map((seat, i) => {
             const row = Math.floor(i / cols);
             const inRow = Math.min(cols, list.length - row * cols);
             const x = 200 - (cw * (inRow - 1)) / 2 + (i % cols) * cw;
-            const y = 48 + row * ch + (238 - rows * ch) / 2;
+            const y = 54 + row * ch + (232 - rows * ch) / 2;
             const p = people[seat];
             return (
               <g key={seat}>
-                <g transform={`translate(${x} ${y + 46 * s}) scale(${s})`}>
-                  {night && <Raw m={part('M-44 46V-18Q-44-58 0-58T44-18V46Z', '#b9b4a6', 3)} />}
+                <g transform={`translate(${x} ${y + 50 * s}) scale(${s})`}>
+                  {night && (
+                    <Raw
+                      m={
+                        part('M-44 46V-18Q-44-58 0-58T44-18V46Z', '#b9b4a6', 3) +
+                        [-52, 52].map((dx) => line(`M${dx} 46V14`, 2.4) + circle(dx, 12, 3, SON) + line(`M${dx} 6q-7-8 0-15t0-15`, 2, IVORY)).join('')
+                      }
+                    />
+                  )}
                   <g transform="translate(-50 -62)">
                     <PlayerPortrait seat={seat} avatar={p} size={100} alive={!night} />
                   </g>
+                  <g transform="translate(20 10) scale(.8)" dangerouslySetInnerHTML={{ __html: emblemMarkup(roles[seat]) }} />
                 </g>
-                <NameTag x={x} y={y + (ch - 22)} name={p.name} role={roles[seat]} max={Math.max(6, Math.floor((cw - 26) / 7.6))} />
+                {crowd ? (
+                  // The seat number: the caption lists who sat there.
+                  <g transform={`translate(${x - 22} ${y + 44 * s + 8})`}>
+                    <circle r={10} fill={IVORY} stroke={INK} strokeWidth={2} />
+                    <text y={4.4} textAnchor="middle" fontFamily={BODY_FONT} fontWeight={700} fontSize={12} fill={INK} stroke="none">{seat + 1}</text>
+                  </g>
+                ) : (
+                  <NameTag x={x} y={y + ch - tagH - 2} name={p.name} max={Math.max(6, Math.floor((cw - 12) / 5.6))} fit={cw - 14} />
+                )}
+                {!night && !crowd && (
+                  <text
+                    x={x}
+                    y={y + ch - 4}
+                    textAnchor="middle"
+                    fontFamily={BODY_FONT}
+                    fontWeight={700}
+                    fontSize={11}
+                    fill={INK}
+                    stroke="none"
+                    textLength={p.roleName.length * 6.4 > cw - 4 ? cw - 4 : undefined}
+                    lengthAdjust="spacingAndGlyphs"
+                  >
+                    {p.roleName}
+                  </text>
+                )}
               </g>
             );
           })}
         </>
       );
     }
-    case 'end_villagers': {
+    case 'end_villagers':
+    {
       const list = (seats ?? []).slice(0, 4);
       return (
         <>
-          <Raw m={backdrop('gold', { sun: [200, 70] }) + [44, 356].map((x) => band(`M${x} 250V96`, WOOD, 5) + part(`M${x} 98h${x < 200 ? 46 : -46}l${x < 200 ? -14 : 14} 18 ${x < 200 ? 14 : -14} 18h${x < 200 ? -46 : 46}Z`, SON, 3)).join('')} />
-          <Wolf x={326} y={112} s={0.34} rot={-14} />
+          <Raw m={backdrop('gold', { sun: [200, 72] }) + [44, 356].map((x) => band(`M${x} 250V96`, WOOD, 5) + part(`M${x} 98h${x < 200 ? 46 : -46}l${x < 200 ? -14 : 14} 18 ${x < 200 ? 14 : -14} 18h${x < 200 ? -46 : 46}Z`, SON, 3)).join('') + drum(200, 116, 0.46) + fill([[104, 70, 30], [128, 122, 150], [278, 66, 130], [300, 128, 30], [150, 52, 80], [252, 134, 60]].map(([x, y, a]) => lens(x, y, 14, a, 5)).join(''), SON)} />
           {list.map((seat, i) => (
-            <F key={seat} seat={seat} x={200 + (i - (list.length - 1) / 2) * 92} y={262 - (i % 2) * 8} s={0.9} pose={i % 2 ? 'up' : 'cheer'} tilt={i % 2 ? 5 : -5} />
+            <F key={seat} seat={seat} tagY={i % 2 ? 246 : 270} x={200 + (i - (list.length - 1) / 2) * 92} y={262 - (i % 2) * 8} s={0.9} pose={i % 2 ? 'up' : 'cheer'} tilt={i % 2 ? 5 : -5} />
           ))}
-          <Raw m={drum(200, 112, 0.42)} />
         </>
       );
     }
-    case 'end_werewolves': {
+    case 'end_werewolves':
+    {
       const list = (seats ?? []).slice(0, 4);
       return (
         <>
-          <Raw m={backdrop('night', { moon: [116, 80], redMoon: true }) + circle(116, 80, 56, '#c4331d', 3) + circle(112, 76, 40, '#e2552c') + roof(206, 116, 150)} />
-          <Wolf x={272} y={90} s={0.62} rot={-34} />
+          <Raw m={backdrop('night', { moon: false }) + moonDisc(104, 82, 44, true) + roof(226, 150, 130)} />
+          <Wolf x={288} y={100} s={0.56} rot={-32} />
           {list.map((seat, i) => (
-            <F key={seat} seat={seat} x={200 + (i - (list.length - 1) / 2) * 92} y={262} s={0.82} head={part('M-28-34L-36-64L-12-44ZM28-34L36-64L12-44Z', FUR, 3)} />
+            <F key={seat} seat={seat} tagY={i % 2 ? 246 : 270} x={200 + (i - (list.length - 1) / 2) * 92} y={262} s={0.82} head={EARS} />
           ))}
         </>
       );
@@ -547,11 +687,11 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       return (
         <>
           <Raw m={backdrop('gold', { sun: [200, 64], ground: false })} />
-          <F seat={a} x={146} y={232} s={0.95} pose="out" tag={false} />
-          <F seat={b} x={254} y={232} s={0.95} pose="outL" tag={false} />
+          <F seat={a} x={146} y={232} s={0.95} tilt={5} tag={false} />
+          <F seat={b} x={254} y={232} s={0.95} tilt={-5} tag={false} />
           <Raw
             m={
-              thread('M196 176q4 26 10 0') +
+              thread('M168 190C186 224 214 224 232 190') +
               heart(200, 120, 1.3) +
               shape('M58 208Q200 236 342 208Q316 258 200 260Q84 258 58 208Z', WOOD) +
               part('M0 244q50-14 100 0t100 0t100 0t100 0V300H0Z', '#4c7fa0', 3) +
@@ -565,23 +705,43 @@ function Composition({ art, people, seats }: { art: StoryScene; people: StoryPer
       );
     }
     case 'end_tanner':
+    {
+      const [px, py, ps] = [200, 226, 1.04];
+      const hands = [spot(px, py, ps, -56, -14), spot(px, py, ps, 56, -14)];
+      const hero = seats?.[0];
+      const crowd = (art.voters ?? []).slice(0, 6);
       return (
         <>
-          <Raw m={backdrop('gold', { sun: [330, 60] }) + cutStrings(200, 46) + line('M90 250q14-22 30-6M280 244q18-20 30 0', 4)} />
-          <F seat={seats?.[0]} x={200} y={244} s={1.3} pose="cheer" tilt={-8} />
-          <Raw m={line('M96 130l22 10M90 160h24M304 130l-22 10M310 160h-24', 5, SON)} />
+          <Raw m={backdrop('gold', { sun: false }) + bar(200, 30) + part('M128 222H272L286 248H114Z', '#c8975a', 3)} />
+          {/* The village that did his bidding, standing round the platform. */}
+          {crowd.map((seat, i) => (
+            <Figure key={seat} p={people[seat]} seat={seat} x={i < 3 ? 34 + i * 34 : 366 - (i - 3) * 34} y={288 - (i % 3) * 8} s={0.56} pose={i < 3 ? 'out' : 'outL'} tag={false} />
+          ))}
+          <F seat={hero} x={px} y={py} s={ps} pose="cheer" tag={false} />
+          <Raw
+            m={
+              snapped([138, 34], hands[0]) +
+              snapped([262, 34], hands[1]) +
+              // a gold crown: he got exactly what he wanted
+              shape(`M178 ${py - 176}l-4-28 14 12 12-20 12 20 14-12-4 28Z`, HOE) +
+              fill([[60, 70, 20], [92, 130, 140], [320, 66, 60], [344, 140, 200], [116, 96, 10], [284, 110, 120]].map(([x, y, a]) => lens(x, y, 20, a, 7)).join(''), SON)
+            }
+          />
+          {hero !== undefined && people[hero] && <NameTag x={200} y={254} name={people[hero].name} role={roles[hero]} />}
         </>
       );
+    }
     case 'end_draw':
       return (
         <>
           <Raw
             m={
               backdrop('night', { moon: [200, 66] }) +
-              roof(108, 140, 184, '#4a3a44') +
-              // dead fire and falling leaves
-              band('M164 262l72-12M236 262l-72-12', WOOD, 7) +
-              smoke(200, 240, 0.9, '#b9b4a6') +
+              roof(108, 128, 184, '#4a3a44') +
+              // a stone for everyone, the fire out, leaves falling
+              [72, 130, 270, 328].map((x, i) => part(`M${x - 22} 264V${224 + (i % 2) * 8}q0-22 22-22t22 22V264Z`, '#b9b4a6', 3) + line(`M${x - 9} ${230 + (i % 2) * 8}h18M${x} ${222 + (i % 2) * 8}v20`, 3)).join('') +
+              band('M176 262l48-10M224 262l-48-10', WOOD, 7) +
+              smoke(200, 244, 0.7, '#8c8578') +
               fill([[60, 110, 30], [96, 196, 140], [318, 160, 60], [350, 216, 200], [70, 246, 10]].map(([x, y, a]) => lens(x, y, 24, a, 9)).join(''), '#c47d24')
             }
           />
@@ -598,7 +758,7 @@ function Inset({ art, people }: { art: StoryScene; people: StoryPerson[] }) {
   if (to === undefined || to < 0 || !people[to]) return null;
   const dead = ['kill', 'poison', 'shot', 'grief', 'lynch'].includes(scene);
   const badge: Partial<Record<StoryScene['scene'], string>> = {
-    kill: `<g transform="translate(-4 4) scale(.34)">${WOLF}</g>`,
+    kill: fill([-8, 1, 10].map((x) => lens(x + 4, -13, 29, 108, 3.6)).join(''), IVORY),
     turn: part('M-18 8L-24-22L-4-4ZM18 8L24-22L4-4Z', FUR, 3),
     guard: `<g transform="scale(.42)">${shieldArt}</g>`,
     heal: `<g transform="translate(0 -3) scale(.3)">${gourdArt('#d8301f', '#ffb59a')}</g>`,
@@ -609,10 +769,11 @@ function Inset({ art, people }: { art: StoryScene; people: StoryPerson[] }) {
     cupid: heart(0, 0, 0.85),
     seer: part('M-20 0Q0-20 20 0Q0 20-20 0Z', IVORY, 3) + circle(0, 0, 7, HOE, 2) + circle(0, 0, 3.4, INK),
     heir: circle(0, 0, 15, '#cfe2da', 3) + line('M-7-5l10-4M-5 4l14-6', 3, IVORY),
-    lynch: `<g transform="translate(0 -4) scale(.3)">${cutStrings(0, 0)}</g>`,
+    lynch: band('M-10-10h20', WOOD, 4) + line('M-6-8q-2 6 1 9M6-8q2 6-1 9M-4 6q-4 4-3 9M4 6q4 4 3 9', 2.4, IVORY),
   };
   return (
-    <g transform="translate(346 66)">
+    <>
+    <g transform="translate(354 58) scale(.82)">
       <circle r={42} fill={dead ? '#cfe2da' : '#f0d089'} stroke={INK} strokeWidth={4} />
       <circle r={36} fill="none" stroke={INK} strokeWidth={1.6} />
       <g transform="translate(-6 -2) scale(.72) translate(-50 -56)">
@@ -622,8 +783,9 @@ function Inset({ art, people }: { art: StoryScene; people: StoryPerson[] }) {
         <circle r={17} fill={scene === 'guard' || scene === 'heal' ? '#2e4a7d' : SON} stroke={INK} strokeWidth={2.6} />
         <Raw m={badge[scene] ?? ''} />
       </g>
-      <NameTag x={-2} y={44} name={people[to].name} role={roles[to]} max={10} />
     </g>
+    <NameTag x={348} y={96} name={people[to].name} role={roles[to]} max={11} />
+    </>
   );
 }
 

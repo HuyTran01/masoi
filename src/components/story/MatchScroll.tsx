@@ -2,6 +2,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { buildScroll, type MatchStory } from '../../game/matchStory';
+import { ROLES } from '../../game/roles';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { Language, Player } from '../../types/game';
 import { Button } from '../ui/Button';
@@ -14,16 +15,25 @@ const TEXT = {
 } as const;
 
 const CSS = `
-.story-track{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;animation:story-unroll-y .8s cubic-bezier(.3,0,.1,1) both}
-.story-paper{display:flex;flex-direction:column;gap:1rem;padding:1rem .75rem}
+.story-track{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;animation:story-unroll-y .6s cubic-bezier(.3,0,.1,1) both}
+.story-track{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 2rem),transparent)}
+.story-paper{display:flex;flex-direction:column;gap:1rem;padding:1rem .75rem 2.5rem}
 .story-panel{display:flex;flex-direction:column;width:100%;max-width:34rem;margin:0 auto}
 @keyframes story-unroll-y{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
 @keyframes story-unroll-x{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @media (orientation:landscape){
-  .story-track{overflow-x:auto;overflow-y:hidden;cursor:grab;user-select:none;animation-name:story-unroll-x}
-  .story-paper{flex-direction:row;width:max-content;height:100%;padding:.75rem 1rem}
+  .story-track{overflow-x:auto;overflow-y:hidden;cursor:grab;user-select:none;animation-name:story-unroll-x;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 3rem),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 3rem),transparent)}
+  .story-paper{flex-direction:row;width:max-content;height:100%;padding:.75rem 3.5rem .75rem 1.25rem}
   .story-panel{flex:none;width:clamp(17rem,calc((100dvh - 15rem) * 4 / 3),72vw);max-width:none;margin:0;min-height:0}
   .story-caption{flex:1;min-height:0;overflow-y:auto}
+}
+/* A phone on its side: the print takes the height, its words stand beside it. */
+@media (orientation:landscape) and (max-height:500px){
+  .story-panel{flex-direction:row;gap:.75rem;width:auto}
+  .story-art{width:calc((100dvh - 6rem) * 4 / 3);flex:none}
+  .story-caption{width:17rem;flex:none;padding-top:0}
+  .story-verse{font-size:.875rem}
+  .story-panel[data-testid="story-awards"]{flex-direction:column;width:16rem;overflow-y:auto}
 }
 @media (prefers-reduced-motion:reduce){.story-track{animation:none}}
 `;
@@ -38,7 +48,7 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
   useFocusTrap(true, dialogRef);
 
   const scroll = useMemo(() => buildScroll(story, players, winner, lang), [story, players, winner, lang]);
-  const people = useMemo(() => players.map((p) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor })), [players]);
+  const people = useMemo(() => players.map((p) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor, roleName: ROLES[p.roleId].name[lang] })), [players, lang]);
 
   const save = async () => {
     if (status === 'drawing') return;
@@ -78,13 +88,16 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
       aria-modal="true"
       aria-label={tx.title}
       data-testid="story-scroll"
+      // A click on the paper must keep focus inside, or Escape would go to the game.
+      tabIndex={-1}
       onKeyDown={onKeyDown}
       className="fixed inset-0 z-[60] flex flex-col bg-wood pointer-events-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
     >
       <style>{CSS}</style>
       <header className="shrink-0 flex items-center gap-2 px-3 py-2 text-ivory">
         <h2 className="flex-1 min-w-0 truncate font-title text-name">{tx.title}</h2>
-        <Button variant="primary" data-testid="story-save-btn" onClick={() => void save()} disabled={status === 'drawing'} className="!min-h-11 whitespace-nowrap">
+        {/* Never `disabled`: a disabled button drops focus to the page, and Escape would miss the scroll. */}
+        <Button variant="primary" data-testid="story-save-btn" onClick={() => void save()} aria-busy={status === 'drawing'} className="!min-h-11 whitespace-nowrap">
           <Download className="w-4 h-4" aria-hidden />
           {status === 'drawing' ? tx.drawing : tx.save}
         </Button>
@@ -124,13 +137,15 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
             <ol className="story-paper">
               {scroll.pages.map((page) => (
                 <li key={page.key} className="story-panel" data-testid="story-panel">
-                  <StoryArt art={page.art} inset={page.inset} seats={page.seats} people={people} title={page.title} label={`${page.title}. ${page.lines.join(' ')}`} />
+                  <div className="story-art">
+                    <StoryArt art={page.art} inset={page.inset} seats={page.seats} people={people} title={page.title} label={`${page.title}. ${page.alt ?? page.lines.join(' ')}`} />
+                  </div>
                   <div className="story-caption pt-2 space-y-1">
                     {page.lines.map((line, i) => (
                       <p key={i} className="text-body font-bold leading-snug [overflow-wrap:anywhere]">{line}</p>
                     ))}
                     {page.verse && (
-                      <p className="pt-1 text-center text-lead font-semibold leading-relaxed text-son-lo">
+                      <p className="story-verse pt-1 text-center text-lead font-semibold leading-relaxed text-son-lo">
                         {page.verse[0]}
                         <br />
                         {page.verse[1]}

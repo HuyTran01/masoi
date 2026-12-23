@@ -22,7 +22,8 @@ export type Measure = (text: string, size: number, weight: number) => number;
 export function wrap(text: string, max: number, width: (s: string) => number): string[] {
   const out: string[] = [];
   let row = '';
-  for (let word of text.split(/\s+/).filter(Boolean)) {
+  // Plain spaces only: the no-break space inside a name keeps it on one row.
+  for (let word of text.split(/[ \t\n]+/).filter(Boolean)) {
     const next = row ? `${row} ${word}` : word;
     if (width(next) <= max) {
       row = next;
