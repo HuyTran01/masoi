@@ -190,7 +190,7 @@ import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
 import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT } from './utils/account';
-import { ACTIVE_ONLINE_ROOM_KEY, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
+import { ACTIVE_ONLINE_ROOM_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
@@ -357,9 +357,11 @@ const BOT_AVATARS = [
 ];
 
 
-function getOrCreateTabGuestIdentity(): { id: string; defaultName: string } {
+/** `leavingAccount`: signing out or an expired sign-in, where a guest id an account took must not be handed back. */
+function getOrCreateTabGuestIdentity(leavingAccount = false): { id: string; defaultName: string } {
   const randomSuffix = () => Math.floor(100 + Math.random() * 900);
   try {
+    if (leavingAccount) dropClaimedTabGuest();
     let uid = sessionStorage.getItem('werewolf_client_uid');
     if (!uid || uid === 'usr_me') {
       uid = newGuestId();
@@ -2156,7 +2158,7 @@ export default function App() {
     giveUpLobbySeat();
     setAuthToken(null);
     // Without a token the server rejects the account id, so fall back to this tab's guest identity.
-    const guest = getOrCreateTabGuestIdentity();
+    const guest = getOrCreateTabGuestIdentity(true);
     setCurrentUser((prev) => {
       if (prev.provider === 'guest' || !prev.provider) return prev;
       const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
@@ -7816,7 +7818,7 @@ export default function App() {
                 ? rawProfileId.trim()
                 : isSignedIn
                 ? `acc_${profile.handle!.trim().toLowerCase()}`
-                : getOrCreateTabGuestIdentity().id;
+                : getOrCreateTabGuestIdentity(currentUser.id.startsWith('acc_')).id;
             const prevId = currentUser.id;
             const nextUser: UserProfileData = {
               ...currentUser,

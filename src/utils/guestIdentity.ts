@@ -3,6 +3,7 @@ const UID_KEY = 'werewolf_client_uid'; // sessionStorage: this tab
 const NAME_KEY = 'werewolf_guest_name'; // sessionStorage: this tab
 const LAST_KEY = 'werewolf_last_guest'; // localStorage: { id, name } for the next tab
 const STALE_KEY = 'werewolf_guest_stale'; // sessionStorage: this tab's id lost its cookie while in a room
+const CLAIMED_KEY = 'werewolf_claimed_guests'; // localStorage: ids that now belong to an account, newest last
 /** sessionStorage: the room this tab is seated in. */
 export const ACTIVE_ONLINE_ROOM_KEY = 'werewolf_active_online_room';
 
@@ -15,6 +16,15 @@ const readLast = (): { id: string; name?: string } | null => {
     return typeof last?.id === 'string' && last.id.startsWith('usr_') ? last : null;
   } catch {
     return null;
+  }
+};
+
+const readClaimed = (): string[] => {
+  try {
+    const list = JSON.parse(localStorage.getItem(CLAIMED_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
   }
 };
 
@@ -60,6 +70,11 @@ const nothingToLose = () =>
  */
 export async function claimGuestIdentity(): Promise<void> {
   try {
+    // A guest that moved to an account must not come back: the server would write a guest's games to that account.
+    // While this tab still holds a room seat it keeps the id, to ask for that seat (guestSeatId).
+    const claimed = readClaimed();
+    if (!sessionStorage.getItem(ACTIVE_ONLINE_ROOM_KEY)) dropClaimedTabGuest();
+    if (claimed.includes(readLast()?.id ?? '')) localStorage.removeItem(LAST_KEY);
     const locks = navigator.locks;
     if (!locks) return;
     // The seat of a room still open goes by the old id, so it is only dropped once the tab is out of it.
@@ -83,7 +98,7 @@ export async function claimGuestIdentity(): Promise<void> {
       void hold(locks, id, { mode: 'shared' });
     }
     // The remembered guest stays remembered while its tab is open: a second tab does not replace it.
-    const remember = !last || last.id === id || (await isFree(locks, last.id));
+    const remember = !claimed.includes(id) && (!last || last.id === id || (await isFree(locks, last.id)));
     sessionStorage.setItem(UID_KEY, id);
     if (name) sessionStorage.setItem(NAME_KEY, name);
     if (remember) localStorage.setItem(LAST_KEY, JSON.stringify({ id, name: name ?? undefined }));
@@ -126,6 +141,23 @@ export const tabGuestId = (): string | null => {
   }
 };
 export const rememberedGuestId = (): string | undefined => readLast()?.id;
+
+/** Registration took these guest ids: written where every tab of this browser can see it. */
+export function markGuestsClaimed(...ids: Array<string | null | undefined>): void {
+  try {
+    const moved = ids.filter((id): id is string => Boolean(id?.startsWith('usr_')));
+    const list = [...readClaimed().filter((id) => !moved.includes(id)), ...moved];
+    localStorage.setItem(CLAIMED_KEY, JSON.stringify(list.slice(-20)));
+  } catch {
+    // storage blocked: the id was never persisted
+  }
+}
+
+/** Forgets this tab's guest id if an account took it, in this tab or in another one. */
+export function dropClaimedTabGuest(): void {
+  const id = tabGuestId();
+  if (id && readClaimed().includes(id)) forgetGuestIdentity();
+}
 
 /** That guest now belongs to an account: neither this tab nor a later one may use the id again. */
 export function forgetGuestIdentity(rememberedToo = false): void {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIVE_ONLINE_ROOM_KEY, claimGuestIdentity, forgetGuestIdentity, keepsGuestCookie, rememberGuestName } from './guestIdentity.ts';
+import { ACTIVE_ONLINE_ROOM_KEY, claimGuestIdentity, dropClaimedTabGuest, forgetGuestIdentity, keepsGuestCookie, markGuestsClaimed, rememberGuestName } from './guestIdentity.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -144,3 +144,41 @@ for (const [name, where, expected] of [
     cookieLost = new Set();
   });
 }
+
+test('a guest an account took is never started from again, in this tab or a new one', async () => {
+  local.removeItem('werewolf_last_guest');
+  const one = await openTab();
+  one.close();
+  const id = one.id!;
+  markGuestsClaimed(id, undefined, 'acc_x'); // registered in another tab
+  assert.equal(local.getItem('werewolf_claimed_guests'), JSON.stringify([id]));
+
+  const seated = memory();
+  seated.setItem('werewolf_client_uid', id);
+  seated.setItem(ACTIVE_ONLINE_ROOM_KEY, 'ONL-1');
+  const inRoom = await openTab(seated);
+  assert.equal(inRoom.id, id, 'kept while the seat is held, to ask for it back');
+  assert.equal(local.getItem('werewolf_last_guest'), null, 'but never remembered again');
+  set('sessionStorage', seated);
+  dropClaimedTabGuest(); // signing out
+  assert.equal(seated.getItem('werewolf_client_uid'), null);
+  inRoom.close();
+
+  for (const locks of [true, false]) {
+    local.setItem('werewolf_last_guest', JSON.stringify({ id }));
+    const reloaded = memory();
+    reloaded.setItem('werewolf_client_uid', id);
+    const tab = await openTab(reloaded, locks);
+    assert.notEqual(tab.id, id);
+    tab.close();
+    assert.notEqual(JSON.parse(local.getItem('werewolf_last_guest') || 'null')?.id, id);
+  }
+  local.setItem('werewolf_last_guest', JSON.stringify({ id }));
+  const fresh = await openTab();
+  assert.notEqual(fresh.id, id);
+  fresh.close();
+
+  markGuestsClaimed(...Array.from({ length: 25 }, (_, i) => `usr_${i}`));
+  const list = JSON.parse(local.getItem('werewolf_claimed_guests')!);
+  assert.deepEqual([list.length, list.at(-1)], [20, 'usr_24']);
+});

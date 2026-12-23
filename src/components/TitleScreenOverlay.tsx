@@ -292,7 +292,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Button
               data-testid="title-profile-btn"
-              aria-label={`${t.changeProfile} ${currentUser.name}`}
+              aria-label={`${t.changeProfile} ${currentUser.name}${isLoggedIn ? '' : ` · ${t.signIn}`}`}
               onClick={openAccount}
               className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[260px]"
             >
@@ -301,7 +301,9 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <span className="block truncate text-body">{currentUser.name}</span>
                 <span className="block truncate text-xs font-normal">
                   ELO {currentUser.elo}
-                  {equippedTitle && <span data-testid="title-player-title"> · {equippedTitle}</span>}
+                  {equippedTitle && <span data-testid="title-player-title" className={isLoggedIn ? undefined : 'max-sm:hidden'}> · {equippedTitle}</span>}
+                  {/* Phones hide the sign-in button beside this card: the card has to say it. */}
+                  {!isLoggedIn && <span data-testid="title-card-signin" className="sm:hidden"> · {t.signIn}</span>}
                 </span>
               </span>
             </Button>
