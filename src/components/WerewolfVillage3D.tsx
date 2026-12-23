@@ -18,7 +18,7 @@ import { createMoon } from './village3d/moon';
 import { dinhEaveTip } from './village3d/buildSanDinhMap';
 import { createEnvReflections } from './village3d/envReflection';
 import { didPlayerWin } from '../game/rules';
-import { celebrate, stageWinners } from './village3d/camera/victory';
+import { celebrate, freeArea, stageWinners } from './village3d/camera/victory';
 import { createDawnGlance } from './village3d/characters/dawnGlance';
 import { isEmptySeat, takeSeat } from './village3d/characters/lobbySeat';
 import { createCoverReader, createRingFramer } from './village3d/camera/framing';
@@ -37,6 +37,7 @@ import { updateGhostSeat } from './village3d/characters/ghostSeat';
 import { createSurfaceVfx } from './village3d/effects/surfaceVfx';
 import { createDeathVfx } from './village3d/effects/deathVfx';
 import { createVerdictStrings } from './village3d/effects/verdictStrings';
+import { createLanterns } from './village3d/effects/lanterns';
 import { createThrownProps } from './village3d/effects/thrownProps';
 import { updateFootsteps } from './village3d/effects/footsteps';
 import { Nameplates } from './village3d/labels/Nameplates';
@@ -169,6 +170,13 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const surfaceVfx = createSurfaceVfx(scene);
     const deathVfx = createDeathVfx(scene);
     const verdictStrings = createVerdictStrings(scene);
+    const lanterns = createLanterns(scene, graphicsQuality !== 'low' && !isSoftwareGl);
+    /** What the result sheet leaves free, as fractions of the screen. */
+    const resultSky = () => {
+      const { innerWidth: w, innerHeight: h } = window;
+      const free = freeArea(w, h, document.querySelector('[data-testid="game-over-modal"] > .ui-panel')?.getBoundingClientRect() ?? null);
+      return { x: free.x / w, y: free.y / h, w: free.w / w, h: free.h / h };
+    };
     const thrown = createThrownProps(scene, camera, seats, processedPropsRef);
 
     if (!isSoftwareGl) {
@@ -180,7 +188,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const ringFramer = createRingFramer();
     const dawnGlance = createDawnGlance(scene);
     const readCover = createCoverReader();
-    installVillageDebugHooks(stateRef, camera, seats);
+    installVillageDebugHooks(stateRef, camera, seats, lanterns.born);
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -477,6 +485,11 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       moon.update(camera, light, dt, activeBiomeKey, reducedMotion, st.isTitleScreen && activeBiomeKey === 'san_dinh' ? titleMoonAnchor : null);
 
       if (st.gameWinner) stageWinners(seats, activePlayers, st.gameWinner, camera, lights.fxLight);
+      // after the camera: at the end they fly across whatever the result sheet leaves free of this frame's view
+      lanterns.update(activePlayers, {
+        title: st.isTitleScreen, winner: st.gameWinner, here: activeBiomeKey === 'san_dinh',
+        isDay: light.isDay, now: performance.now(), dt, reduced: reducedMotion, camera, sky: resultSky,
+      });
 
       renderer.render(scene, camera);
 
@@ -510,6 +523,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       surfaceVfx.dispose();
       deathVfx.dispose();
       verdictStrings.dispose();
+      lanterns.dispose();
       lights.dirLight.shadow.map?.dispose();
       moon.dispose();
       dawnGlance.dispose();

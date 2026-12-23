@@ -485,11 +485,14 @@ export function buildSanDinhMap(res: VietnamMapSharedResources) {
     const [x, z] = inPond(i);
     batch.add(pad, new THREE.CircleGeometry(0.2 + hash(i) * 0.22, 9, 0.25, Math.PI * 1.85), { p: [x, SAN_DINH_WATER_Y + 0.02 + hash(i + 1) * 0.02, z], r: [-Math.PI / 2, 0, hash(i + 4) * 6] });
   }
-  for (let i = 0; i < 12; i++) {
-    const [x, z] = inPond(i + 100);
-    batch.add(pad, new THREE.CircleGeometry(0.5, 10), { p: [x + 0.2, SAN_DINH_WATER_Y + 0.05, z], r: [-Math.PI / 2, 0, 0] });
-    batch.add(pad, cyl(0.02, 0.02, 0.35, 5), { p: [x, -0.1, z] });
-    batch.add(petal, lathe([[0.001, 0], [0.13, 0.04], [0.17, 0.16], [0.09, 0.17], [0.05, 0.1], [0.001, 0.24]], 7), { p: [x, 0.04, z], s: 1.5 });
+  // Flowers keep to the far bank: the water in front of them is where the hoa đăng float.
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI * (1.08 + (0.84 * i) / 8); // the far half of the ellipse
+    const r = 0.8 + 0.1 * hash(i + 100);
+    const [x, z] = [SAN_DINH_POND.x + Math.cos(a) * r * SAN_DINH_POND.rx, SAN_DINH_POND.z + Math.sin(a) * r * SAN_DINH_POND.rz];
+    batch.add(pad, new THREE.CircleGeometry(0.4, 10), { p: [x + 0.2, SAN_DINH_WATER_Y + 0.05, z], r: [-Math.PI / 2, 0, 0] });
+    // low on the water: on stems they read as unlit lanterns
+    batch.add(petal, lathe([[0.001, 0], [0.13, 0.04], [0.17, 0.16], [0.09, 0.17], [0.05, 0.1], [0.001, 0.24]], 7), { p: [x, SAN_DINH_WATER_Y + 0.05, z], s: 1.1 });
   }
 
   // 7. Bamboo hedge (rear and sides) and low hibiscus hedge (camera side, never blocks the view).
