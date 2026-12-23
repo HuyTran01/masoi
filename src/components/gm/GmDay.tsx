@@ -86,7 +86,7 @@ export function GmDay(props: GmDayProps) {
             <div data-testid="gm-night-logic-explanation" className="empty:hidden">
               {showSecret && (
                 <ul className="space-y-2 text-sm text-left">
-                  <li className="ui-panel p-3 font-bold">{vi ? 'Khi đọc: chỉ tên. Không nói vì sao chết, không nói vai.' : 'Read names only. Never say why, never say the role.'}</li>
+                  {victims.length > 0 && <li className="ui-panel p-3 font-bold">{vi ? 'Khi đọc: chỉ tên. Không nói vì sao chết, không nói vai.' : 'Read names only. Never say why, never say the role.'}</li>}
                   {victims.map((v) => (
                     <li key={v.playerId} className="ui-panel p-3 first-letter:uppercase">
                       <strong>{calledName(lang, players, v.playerId)}</strong> · {roleName(v.roleId, lang)} · {v.causes.join(', ')}
