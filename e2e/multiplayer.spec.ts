@@ -207,6 +207,55 @@ test.describe('[Wave 5 Tier B] Multi-Context Browser E2E (Online + GM Assistant)
   });
 });
 
+// A tab in the background at dawn (the death film only plays on a visible one): coming back after the server's reading
+// time, neither film nor poster may cover the running day. Same rule on every machine, so it tells no role.
+test('back too late to a dawn: no film and no poster over the running day', async ({ browser }) => {
+  test.setTimeout(420_000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+    await ctx.addInitScript(() => {
+      localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 10, dayDiscussSec: 120, dayVoteSec: 30 }));
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+      (window as unknown as { __hide: (h: boolean) => void }).__hide = (h) => {
+        hidden = h;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    });
+    const page = await ctx.newPage();
+    const hide = (h: boolean) => page.evaluate((v) => (window as unknown as { __hide: (h: boolean) => void }).__hide(v), h);
+    await page.goto('/');
+    await page.getByTestId('title-play-online-btn').click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+    // The room code shows before the server has seated us: a "fill" clicked that early is dropped.
+    await expect(async () => {
+      await page.getByTestId('lobby-fill-bots-btn').click({ timeout: 2000 });
+      await expect(page.getByTestId('lobby-start-online-btn')).toBeEnabled({ timeout: 3000 });
+    }).toPass();
+    await page.getByTestId('lobby-start-online-btn').click();
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+    await hide(true);
+    const board = page.getByTestId('gm-announcement-overlay').or(page.getByTestId('night-death-cinematic-overlay'));
+    await expect(board.first()).toBeVisible({ timeout: 300_000 });
+    await hide(false); // back in time: the board stays
+    await expect(board.first()).toBeVisible();
+    await hide(true);
+    await page.waitForTimeout(14_000); // past the longest reading time of a dawn
+    await hide(false);
+    await expect(board).toHaveCount(0, { timeout: 1500 });
+    await expect(page.getByTestId('moon-dial')).toHaveAttribute('aria-label', /ngày/i);
+    await page.reload(); // arriving late by another road
+    await expect(page.getByTestId('moon-dial')).toHaveAttribute('aria-label', /ngày/i, { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    await expect(board).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // Seats sit 2px apart on a phone: nothing on one card (friend button and its hit area, corner badge) may take a
 // tap meant for the next one, or the wrong person gets a friend request.
 const tapsStolenByNeighbour = (page: Page) =>

@@ -24,7 +24,7 @@ const CHAT = {
   id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
 } satisfies Record<keyof RealtimeChatMessage, boolean>;
 const VIEW = {
-  matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, mayorId: true, elderSealActive: true,
+  matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, phaseStartedAt: true, mayorId: true, elderSealActive: true,
   wolfPupFrenzy: true, roleDeck: true, players: true, currentNightStep: true, nightScheduleSummary: true,
   nightStepIndex: true, isMyNightTurn: true, hasConfirmedNightStep: true, myNightSelection: true, wolfPackPicks: true,
   dyingWolfVictimIds: true, mySeerInspection: true, votes: true, dayReadyUserIds: true, dayReadyRequiredCount: true,

@@ -113,6 +113,7 @@ import {
 } from './game/rules';
 import {
   ANNOUNCEMENT_GRACE_MS,
+  dawnGraceMs,
   AgrouAvatarConfig,
   AgrouEmoteEvent,
   AgrouEmoteId,
@@ -700,6 +701,8 @@ export default function App() {
   const lastOnlineStepKeyRef = useRef<string>('');
   const lastSeenAnnouncementKeyRef = useRef<string>('');
   const lastSeenCinematicKeyRef = useRef<string>('');
+  /** Online: server time by which the dawn's film and poster should be over (0: no dawn on screen). */
+  const dawnReadUntilRef = useRef(0);
   const lastSeenGameOverMatchIdRef = useRef<number>(0);
   /** Match whose last dawn/dusk film + announcement already played, so its result screen may open. */
   const gameOverFilmDoneRef = useRef<number>(0);
@@ -3157,6 +3160,13 @@ export default function App() {
         }
       }
 
+      // Back too late for the dawn (background tab, reload): the day is running, so no film and no poster. Judged by the
+      // server's clock and the same on every machine, whatever its role. The news stays in the notebook and chat.
+      const dawn = view.announcement?.kind === 'dawn' ? view.announcement : null;
+      const readUntil = dawn && view.phase !== 'day_voting' ? view.phaseStartedAt + dawnGraceMs(dawn.victims.length) : 0;
+      const lateDawn = Boolean(dawn) && (view.phase === 'day_voting' || Date.now() + onlineClockOffsetRef.current > readUntil);
+      dawnReadUntilRef.current = readUntil;
+
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
       let gameOverAlreadyShown = false;
       try {
@@ -3168,6 +3178,7 @@ export default function App() {
       const keepEndFilm =
         view.phase === 'game_over' &&
         Boolean(view.announcement || view.deathCinematic) &&
+        !lateDawn &&
         !gameOverAlreadyShown &&
         gameOverFilmDoneRef.current !== view.matchId;
       if (view.phase !== 'day_discussion' && !keepEndFilm) {
@@ -3202,8 +3213,8 @@ export default function App() {
 
       const appendAnnouncementToNotebook = (ann: NonNullable<typeof view.announcement>) => {
         setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, announcementTimelineEvent(ann, curLang)));
-        // The dusk poster closes by itself: what it told only me stays readable.
-        const note = ann.kind === 'dusk' ? ann.privateNotice : null;
+        // A poster can close by itself or be skipped: what it told only me stays readable.
+        const note = ann.privateNotice;
         if (note) {
           setNotebook((prevNb) => appendNotebookTimelineEvent(prevNb, { ...announcementTimelineEvent(ann, curLang), text: note, tone: 'info' }));
         }
@@ -3211,22 +3222,24 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        setNightDeathCinematic(view.deathCinematic);
+        if (!lateDawn) setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
-          setPendingDawnAfterDeath(view.announcement);
           // Same moment as machines without a film; the cause of death is never audible.
           const ann = view.announcement;
-          onBeat(() =>
-            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
-          );
-          if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
-          appendAnnouncementToNotebook(view.announcement);
+          if (!lateDawn) {
+            setPendingDawnAfterDeath(ann);
+            onBeat(() =>
+              sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
+            );
+            if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
+          }
+          appendAnnouncementToNotebook(ann);
         }
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
         const ann = view.announcement;
-        if (!oldVerdict) {
+        if (!oldVerdict && !lateDawn) {
           setGmAnnouncement(ann);
           onBeat(() =>
             sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
@@ -3324,6 +3337,18 @@ export default function App() {
     applyOnlineMatchView(view, serverNow);
   }, [deferredGameOver, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, applyOnlineMatchView]);
 
+  // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
+  useEffect(() => {
+    const onBack = () => {
+      if (document.hidden || !dawnReadUntilRef.current || Date.now() + onlineClockOffsetRef.current <= dawnReadUntilRef.current) return;
+      setNightDeathCinematic(null);
+      setPendingDawnAfterDeath(null);
+      setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+    };
+    document.addEventListener('visibilitychange', onBack);
+    return () => document.removeEventListener('visibilitychange', onBack);
+  }, []);
+
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback(() => {
     setShowRoleList(false);
@@ -3346,6 +3371,7 @@ export default function App() {
     setGmAnnouncement(null);
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
+    dawnReadUntilRef.current = 0;
     setDeferredGameOver(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
