@@ -78,19 +78,16 @@ export function GmDay(props: GmDayProps) {
         lang={lang}
         state={(p) => (victims.some((v) => v.playerId === p.id) ? { marks: ['fallen'] } : {})}
         center={
-          victims.length === 0 ? (
-            <p className="text-center font-title text-name">{vi ? 'Đêm bình yên' : 'A quiet night'}</p>
-          ) : (
-            <ul className="space-y-1.5">
-              {victims.map((v) => (
-                <li key={v.playerId} data-phase="day" className="ui-panel p-2 flex items-center gap-1.5 font-title text-lead">
-                  <Skull className="w-5 h-5 text-danger shrink-0" aria-hidden />
-                  <span className="text-accent">#{players.findIndex((p) => p.id === v.playerId) + 1}</span>
-                  <span className="break-words min-w-0">{v.name}</span>
-                </li>
-              ))}
-            </ul>
-          )
+          <p className="text-center font-title text-name text-balance">
+            {victims.length === 0 ? (
+              vi ? 'Đêm bình yên' : 'A quiet night'
+            ) : (
+              <>
+                <Skull className="w-8 h-8 mx-auto mb-1 text-danger" aria-hidden />
+                {vi ? `${victims.length} người đã mất` : `${victims.length} ${victims.length === 1 ? 'player' : 'players'} died`}
+              </>
+            )}
+          </p>
         }
         read={
           <>
@@ -207,11 +204,19 @@ export function GmDay(props: GmDayProps) {
       center={
         <div className="space-y-2 text-center">
           <p role="status" className="font-title text-name leading-tight text-balance">
-            {target
-              ? vi ? `${target.name} dẫn đầu: ${lead.best} phiếu` : `${target.name} leads: ${lead.best}`
-              : lead.tie
-                ? vi ? `Hòa ${lead.best} phiếu` : `Tied at ${lead.best}`
-                : vi ? 'Mỗi phiếu, chạm một lần' : 'Tap once per vote'}
+            {target ? (
+              // The name keeps its own line; the count goes under it.
+              <>
+                <span className="block">{target.name}</span>
+                {vi ? `dẫn đầu: ${lead.best} phiếu` : `leads: ${lead.best}`}
+              </>
+            ) : lead.tie ? (
+              vi ? `Hòa ${lead.best} phiếu` : `Tied at ${lead.best}`
+            ) : vi ? (
+              'Mỗi phiếu, chạm một lần'
+            ) : (
+              'Tap once per vote'
+            )}
           </p>
           {votes.length > 0 && (
             <Button data-testid="gm-unvote-btn" onClick={() => props.onVotes(votes.slice(0, -1))} className="w-full !px-2 !text-sm">

@@ -67,8 +67,8 @@ export function GmSetup(props: GmSetupProps) {
       }}
       onPick={(p) => props.onSettings(seats.findIndex((s) => s.id === p.id))}
       center={
-        <div data-phase="day" className="ui-panel w-fit max-w-full mx-auto flex flex-col items-center gap-1 !p-1.5 text-center shadow-[0_6px_0_rgb(0_0_0/.45)]">
-          <p data-testid="gm-host-room-code" className="font-title text-title leading-tight tracking-[0.06em] text-accent">
+        <div data-phase="day" className="ui-panel !bg-none !bg-paper-2 w-fit max-w-full mx-auto flex flex-col items-center gap-1 !p-1.5 [@media(max-height:500px)]:gap-0 [@media(max-height:500px)]:!p-1 text-center shadow-[0_6px_0_rgb(0_0_0/.45)]">
+          <p data-testid="gm-host-room-code" className="font-title text-title [@media(max-height:500px)]:text-name leading-tight [@media(max-height:500px)]:leading-tight tracking-[0.06em] text-accent">
             {roomId}
           </p>
           <button
@@ -78,7 +78,7 @@ export function GmSetup(props: GmSetupProps) {
             aria-label={`${t.gmZoomQr.replace(/^🔍\s*/, '')} (${roomId})`}
             className="max-w-full bg-ivory p-1.5 border-[3px] border-ink rounded-cut cursor-pointer"
           >
-            <Qr url={props.joinUrl} label={`QR ${roomId}`} className="block max-w-full aspect-square h-auto w-44 lg:w-60 [@media(max-height:500px)]:w-32 [@media(max-height:700px)_and_(min-height:501px)]:w-36" />
+            <Qr url={props.joinUrl} label={`QR ${roomId}`} className="block max-w-full aspect-square h-auto w-44 lg:w-60 [@media(max-height:500px)]:w-28 [@media(max-height:700px)_and_(min-height:501px)]:w-36" />
           </button>
         </div>
       }

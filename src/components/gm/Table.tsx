@@ -17,7 +17,7 @@ export const useShape = () => useSyncExternalStore(onShape, shapeNow, (): TableS
 
 /** How many seats sit along the top and bottom edges; the rest go down the two sides. */
 export const rowFor = (n: number, shape: TableShape) =>
-  shape === 'tall' ? (n <= 10 ? 2 : n <= 14 ? 3 : 4) : n <= 6 ? 2 : n <= 8 ? 3 : n <= 12 ? 4 : n <= 16 ? 5 : 6;
+  shape === 'tall' ? (n <= 10 ? 2 : n <= 14 ? 3 : 4) : n <= 6 ? 2 : n <= 8 ? 3 : n <= 12 ? 4 : n <= 16 && shape === 'short' ? 5 : 6;
 
 export interface SeatPlace {
   edge: 'top' | 'right' | 'bottom' | 'left';
@@ -295,7 +295,8 @@ export function Stage({ sky, center, read, footer, testId, ...seats }: StageProp
     <>
       <div data-testid={testId} className="flex-1 min-h-0 overflow-y-auto">
         <div className="min-h-full flex flex-col px-2 pb-1">
-          {sky}
+          {/* Without the moon the top stamps still need room under the header. */}
+          {sky ?? <div aria-hidden className="h-3 shrink-0" />}
           {shape === 'wide' ? (
             <Table
               {...seats}

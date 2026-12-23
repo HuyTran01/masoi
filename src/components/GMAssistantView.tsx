@@ -16,7 +16,7 @@ import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 import { GmSettings, GmSetup, type GmSetupProps } from './gm/GmSetup';
-import { GmScene } from './gm/scene';
+import { GmEaves, GmScene } from './gm/scene';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -1061,7 +1061,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       <div className="absolute inset-0 -z-10">
         <GmScene />
       </div>
-      <header className="shrink-0 grid grid-cols-[minmax(5rem,1fr)_minmax(0,auto)_minmax(5rem,1fr)] items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))]">
+      <header className="relative shrink-0 grid grid-cols-[minmax(5rem,1fr)_minmax(0,auto)_minmax(5rem,1fr)] items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))]">
+        <GmEaves />
         {isGameStarted ? (
           <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)} className="justify-self-start self-start">
             <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
@@ -1075,7 +1076,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         )}
         <div className="min-w-0 text-center">
           <h1 className="text-name leading-tight [@media(max-height:500px)]:text-lead [@media(max-height:500px)]:leading-tight text-balance">{title}</h1>
-          <p className="text-sm text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
+          <p className="text-sm font-bold text-fg-muted tabular-nums" aria-live="polite">{subtitle}</p>
         </div>
         <Button
           data-testid="gm-privacy-shield-btn"

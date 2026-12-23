@@ -242,7 +242,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           >
             <div
               key={step.id}
-              className={`relative grow basis-0 lg:grow-0 lg:basis-auto lg:h-[clamp(9rem,30dvh,17rem)] [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'min-h-14 [@media(max-height:700px)]:min-h-10' : 'min-h-24 [@media(max-height:700px)]:min-h-16'}`}
+              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-28 min-h-14 [@media(max-height:700px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:700px)]:min-h-16'}`}
             >
               <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
             </div>
