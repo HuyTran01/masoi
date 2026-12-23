@@ -27,7 +27,7 @@ const EMOTE_ICON: Record<AgrouEmoteId, typeof Hand> = {
   dance: Music,
 };
 const PROP_ICON: Record<PropType, typeof Hand> = { tomato: Apple, egg: Egg, rose: Flower2, water: Droplets };
-const TILE = 'flex-col !gap-0.5 !px-0.5 !py-1 !min-h-14 !min-w-0 sm:max-lg:w-16 sm:max-lg:shrink-0 text-center';
+const TILE = 'flex-col !gap-0.5 !px-0.5 !py-1 !min-h-14 !min-w-0 sm:max-lg:flex-1 sm:max-lg:max-w-16 text-center';
 
 export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
   lang,
@@ -49,8 +49,8 @@ export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
         </p>
       ) : (
         // Two rows on a phone, one scrolling row on wider screens: the village stays in sight while choosing.
-        <div className="flex flex-col gap-1 sm:max-lg:flex-row sm:max-lg:overflow-x-auto">
-          <div role="group" aria-label={t.emotes3dLabel} className="grid grid-cols-6 gap-1 sm:max-lg:flex">
+        <div className="flex flex-col gap-1 sm:max-lg:flex-row">
+          <div role="group" aria-label={t.emotes3dLabel} className="grid grid-cols-6 gap-1 sm:max-lg:flex sm:max-lg:min-w-0 sm:max-lg:flex-[6]">
             {AGROU_EMOTES.map((em) => {
               const Icon = EMOTE_ICON[em.id];
               return (
@@ -73,9 +73,9 @@ export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
 
           {/* Second row: props by day, and on small screens the way off the stool. */}
           {(isDayPhase || onWalk) && (
-            <div className="flex gap-1 sm:max-lg:border-l-2 sm:max-lg:border-edge sm:max-lg:pl-1">
+            <div className="flex gap-1 sm:max-lg:min-w-0 sm:max-lg:flex-[5] sm:max-lg:border-l-2 sm:max-lg:border-edge sm:max-lg:pl-1">
               {isDayPhase && (
-                <div role="group" aria-label={t.funPropsLabel} className="grid flex-1 grid-cols-4 gap-1 sm:max-lg:flex">
+                <div role="group" aria-label={t.funPropsLabel} className="grid flex-1 grid-cols-4 gap-1 sm:max-lg:flex sm:max-lg:min-w-0">
                   {(Object.keys(PROP_ICON) as PropType[]).map((pType) => {
                     const Icon = PROP_ICON[pType];
                     const isActive = activePropTool === pType;
@@ -101,7 +101,7 @@ export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
                 </div>
               )}
               {onWalk && (
-                <Button data-testid="walk-toggle-btn" onClick={() => { onWalk(); onClose?.(); }} className={`${TILE} w-16 lg:hidden`}>
+                <Button data-testid="walk-toggle-btn" onClick={() => { onWalk(); onClose?.(); }} className={`${TILE} w-16 sm:max-lg:w-auto lg:hidden`}>
                   <Footprints className="w-5 h-5" aria-hidden />
                   <span className="text-[12px] leading-tight">{lang === 'vi' ? 'Đi lại' : 'Walk'}</span>
                 </Button>
