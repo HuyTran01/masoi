@@ -108,6 +108,7 @@ export function installVillageDebugHooks(
         const x = box.left + (head.x + 1) * 0.5 * box.width;
         const y = box.top + (-head.y + 1) * 0.5 * box.height;
         return [{
+          id: p.id,
           seat: i + 1,
           head: { x: x - size / 2, y: y - size / 2, w: size, h: size },
           body: { x: x - size * 0.55, y: y + size / 2, w: size * 1.1, h: size * 1.3 },

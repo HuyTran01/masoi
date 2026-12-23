@@ -30,13 +30,15 @@ export function createCoverReader() {
   return (voting: boolean, now: number, height: number) => {
     if (now - readAt > 250) {
       readAt = now;
-      if (voting) {
-        const board = document.querySelector('[data-testid="vote-prints"]')?.getBoundingClientRect();
+      const phone = window.innerWidth < window.innerHeight * 0.8 || window.innerHeight <= 500;
+      if (voting && !phone) {
+        // the desktop's hung prints; on a phone the vote sits in the dock rows below
+        const board = document.querySelector('[data-testid="vote-prints"]:not([data-tour-id])')?.getBoundingClientRect();
         const dock = document.querySelector('[data-tour-id="bottom-dock"]')?.getBoundingClientRect();
         cover = board ? { top: Math.round(board.bottom), bottom: dock ? Math.round(height - dock.top) : 0 } : NO_COVER;
       } else {
         // the seats only, not the dock: a potion or emote panel opening above must not move the camera
-        const rows = document.querySelector('[data-tour-id="seats"][data-stacked], [data-seats-tall]')?.getBoundingClientRect();
+        const rows = phone ? document.querySelector('[data-tour-id="seats"]')?.getBoundingClientRect() : undefined;
         cover = rows ? { top: 0, bottom: Math.round(height - rows.top) } : NO_COVER;
       }
     }
@@ -85,7 +87,7 @@ export function createRingFramer() {
     const safe = {
       top: Math.max(profile.safe.top + extra.top, under),
       // 28px: your seat ring
-      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (!rows ? 28 : sideways ? 12 : 100) /* 100: the thumbstick and its gap */, (!rows ? 0.22 : sideways ? 0.56 : 0.5) * p.height)),
+      bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (rows && sideways ? 12 : 28), (!rows ? 0.22 : sideways ? 0.56 : 0.5) * p.height)),
       left: Math.max(profile.safe.left, side) + extra.left,
       right: Math.max(profile.safe.right, side) + extra.right,
     };

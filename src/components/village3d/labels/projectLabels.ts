@@ -50,7 +50,7 @@ export function projectLabels(
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
   const items: PlateItem[] = [];
-  const faces: Rect[] = [];
+  const faces: Array<Rect & { id: string }> = [];
   const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
   let ownBubble: { el: HTMLDivElement; x: number; y: number } | null = null;
@@ -131,7 +131,7 @@ export function projectLabels(
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
       const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
-      faces.push({ x: hx - size / 2, y: hy - size / 2, w: size, h: size });
+      faces.push({ id, x: hx - size / 2, y: hy - size / 2, w: size, h: size });
       bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
   }

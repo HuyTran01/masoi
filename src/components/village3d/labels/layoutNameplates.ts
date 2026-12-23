@@ -83,8 +83,8 @@ export function layoutNameplates(
   prev: LayoutMemory = new Map(),
   /** Other players' bodies: avoided when there is room, never a reason to hide a plate. */
   bodies: ReadonlyArray<Rect & { id: string }> = [],
-  /** Faces: avoided like `blocked`, except by the last-resort seat number on your own head. */
-  faces: readonly Rect[] = []
+  /** Faces: avoided like `blocked`. Another player's face (one with an `id`) is never covered for lack of room. */
+  faces: ReadonlyArray<Rect & { id?: string }> = []
 ): { placed: Placed[]; memory: LayoutMemory } {
   const order = [...items].sort(
     (a, b) =>
@@ -132,7 +132,8 @@ export function layoutNameplates(
     const inside = (r: Rect) =>
       r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
     const clear = (r: Rect) => inside(r) && !placed.some((p) => overlaps(r, p, 3));
-    const open = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b));
+    const onOther = (r: Rect) => faces.some((f) => f.id !== undefined && f.id !== item.id && overlaps(r, f));
+    const open = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b)) && !onOther(r);
     const free = (r: Rect) => open(r) && !faces.some((b) => overlaps(r, b));
     const own = (r: Rect) => spines.every((s) => s.id === item.id || gap(r, s) > gap(r, spine(item)));
     const take = (offset: number, mode: PlateMode, w: number, h: number, bad = 0) => {
@@ -206,7 +207,7 @@ export function layoutNameplates(
     for (const [k, dx] of [0, ...(item.footY === undefined ? [] : [onBack]), 1].flatMap((k) => [0, -14, 14].map((dx) => [k, dx]))) {
       const r = box(k, PILL.w, PILL.h);
       r.x += dx;
-      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || ((k || dx) && !own(r))) continue;
+      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || onOther(r) || ((k || dx) && !own(r))) continue;
       placed.push({ id: item.id, mode: 'pill', leader: false, ...r });
       memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
       break;

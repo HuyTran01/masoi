@@ -38,7 +38,7 @@ export const overlaps = (page: Page): Promise<Overlaps> =>
     const walk = (el: Element, clip: Box) => {
       const s = getComputedStyle(el);
       if (s.display === 'none' || +s.opacity < 0.05) return;
-      if (el.matches('[data-testid="village-3d-canvas"], canvas.village, .sr-only, [aria-hidden="true"][data-decor]')) return;
+      if (el.matches('[data-testid="village-3d-canvas"], .sr-only, [aria-hidden="true"]')) return;
       const r = el.getBoundingClientRect();
       const x = Math.max(r.left, clip.x);
       const y = Math.max(r.top, clip.y);
@@ -46,7 +46,7 @@ export const overlaps = (page: Page): Promise<Overlaps> =>
       const shown = s.visibility !== 'hidden' && box.w > 2 && box.h > 2;
       const full = box.w * box.h > W * H * 0.6;
       // a full-screen layer that takes taps or hides the scene: from here only its own things count
-      if (shown && full && el !== document.body && el.id !== 'root' && (el.matches('[role="dialog"][aria-modal="true"]') || /blindfold-overlay|announcement-overlay/.test(el.getAttribute('data-testid') ?? '')))
+      if (shown && full && el !== document.body && el.id !== 'root' && (el.matches('[role="dialog"][aria-modal="true"]') || /blindfold-overlay|announcement-overlay|role-card-modal/.test(el.getAttribute('data-testid') ?? '')))
         cover = el;
       if (shown && !full && painted(el, s)) {
         if (!el.matches('canvas')) things.push({ ...box, el, name: nameOf(el) });
@@ -78,12 +78,13 @@ export const overlaps = (page: Page): Promise<Overlaps> =>
       }
 
     const covered: string[] = [];
-    const hook = (window as unknown as { __VILLAGE_DEBUG__?: { getBodies?: () => Array<{ seat: number; head: Box; body: Box }> } }).__VILLAGE_DEBUG__;
+    const hook = (window as unknown as { __VILLAGE_DEBUG__?: { getBodies?: () => Array<{ id: string; seat: number; head: Box; body: Box }> } }).__VILLAGE_DEBUG__;
     if (!top && hook?.getBodies) {
       for (const p of hook.getBodies()) {
         for (const t of seen) {
           // a name plate belongs right above its own head and over a body now and then; it may not sit on a face
-          const plate = Boolean(t.el.closest('[data-testid="player-nameplate"]'));
+          const plate = t.el.closest('[data-testid="player-nameplate"]');
+          if (plate?.getAttribute('data-player-id') === p.id) continue; // its own name on its own head
           for (const part of plate ? (['head'] as const) : (['head', 'body'] as const)) {
             const c = cross(t, p[part]);
             if (c.w > 3 && c.h > 3 && c.w * c.h > p[part].w * p[part].h * 0.12) covered.push(`${t.name} over ${part} of seat ${p.seat}`);

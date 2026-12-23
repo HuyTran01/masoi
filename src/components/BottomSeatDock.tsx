@@ -12,7 +12,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
 import { sound } from '../utils/sound';
 import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
-import { Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
+import { Crosshair, Eye, Footprints, Heart, ListChecks, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { Seal } from './ui/Seal';
@@ -109,6 +109,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
 
   const night = phase === 'night';
   const voting = phase === 'day_voting';
+  // Only the desktop hangs the prints over the village; on a phone they would cover it.
+  const hung = voting && kind === 'L';
   const stepKey = currentNightStep?.key;
   const myNightPick = night && me.isAlive && isPlayerAwakeAtNight;
   const throwing = Boolean(activePropTool) && (phase === 'day_discussion' || voting);
@@ -289,7 +291,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tile = (p: Player, idx: number, print: boolean) => {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
-    const smallCount = compact || prints.w < 100; // 20-seat prints are narrow on desktop too
+    const smallCount = compact || spec.w < 100; // 20-seat prints are narrow on desktop too
     // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const countSize =
@@ -370,7 +372,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             )}
           </>
         )}
-        {print && v.count > 0 && (
+        {voting && v.count > 0 && (
           // To look at only: a tap on it lands on the print (the seat's aria-label already says who voted).
           <span
             aria-hidden
@@ -451,38 +453,36 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
 
-      {showSeats && voting && (
+      {showSeats && hung && (
         // Vote: the seats leave the dock and hang as prints above the circle.
         <div
           data-testid="vote-prints"
           className="fixed left-0 z-10 flex flex-col items-center pointer-events-none mt-[env(safe-area-inset-top)]"
-          style={{ top: kind === 'S' ? 88 : kind === 'P' ? 178 : 198, right: w - screenW }}
+          style={{ top: 198, right: w - screenW }}
         >
           <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
-          {/* steps aside while the voice bar or the emotes are open: on a short phone it sat on their buttons */}
+          {/* steps aside while the voice bar or the emotes are open */}
           {activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
-            // Sideways the ring starts right under the board and plates have nowhere else to go: the button goes
-            // to the sky beside the dial, which no plate reaches.
             <Button
               data-testid="vote-tally-btn"
               onClick={() => setTallyOpen(true)}
-              className={`pointer-events-auto !min-h-11 !px-3 !py-0 ${kind === 'S' ? '!fixed' : 'mt-2'}`}
-              style={kind === 'S' ? { left: screenW / 2 + 44, top: 'calc(env(safe-area-inset-top) + 12px)' } : undefined}
+              className="pointer-events-auto !min-h-11 !px-3 !py-0 mt-2"
             >
               {h.whoVoted}
             </Button>
           )}
         </div>
       )}
-      {showSeats && !voting && (
+      {showSeats && !hung && (
         <div className={`[grid-area:seats] min-w-0 ${chips.stacked ? '-mx-2' : ''}`} data-seats-own-row={ownRow ? (night ? 'night' : 'day') : undefined}
           // sideways from 15 players the seats stand over the near side of the 3D ring: the camera makes room
           data-seats-tall={(kind === 'S' && players.length >= 15) || undefined}>
           <div
             ref={seatStripRef}
             data-tour-id="seats"
+            data-testid={voting ? 'vote-prints' : undefined}
             data-stacked={chips.stacked || undefined}
             className={
               chips.cols
@@ -500,6 +500,11 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       <div
         className={`[grid-area:tools] flex items-center gap-1 pointer-events-auto ${kind === 'L' && !voting ? 'justify-end' : ''}`}
       >
+        {voting && !hung && (entries.length > 0 || tally.abstainCount > 0) && (
+          <IconButton label={h.whoVoted} data-testid="vote-tally-btn" onClick={() => setTallyOpen(true)} className={tool}>
+            <ListChecks className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+          </IconButton>
+        )}
         <IconButton label={t.drawerChatTitle} aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>
           <MessageSquare className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           {unread > 0 && (
