@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { IdCard, Menu, Users, WifiOff } from 'lucide-react';
+import { Heart, IdCard, Menu, Users, WifiOff } from 'lucide-react';
 import { MoonDial } from './ui/MoonDial';
 import { IconButton } from './ui/Button';
 import type { Countdown } from './ui/countdown';
@@ -87,6 +87,13 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
       >
         <IdCard className="w-6 h-6 shrink-0" strokeWidth={2.5} aria-hidden />
         {wide && <span aria-hidden>{h.myCard}</span>}
+        {/* The Elder's lives, on their own screen only (the label says it too). */}
+        {myElderLives !== null && (
+          <span data-testid="hud-elder-lives" aria-hidden className="absolute -bottom-1.5 -right-1.5 flex items-center gap-px rounded-cut border border-ivory bg-ink px-0.5 text-[12px] leading-4 font-bold tabular-nums text-ivory">
+            <Heart className="w-3 h-3 fill-current text-danger" />
+            {myElderLives}
+          </span>
+        )}
       </IconButton>
       {!(onOpenRoleList && roleKindCount > 0) ? (
         // No role list to open (deck unknown): the alive count still shows, and opens the notebook.
