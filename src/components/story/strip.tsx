@@ -24,8 +24,8 @@ function symbolOf(art: StoryScene): string {
     case 'turn': return claws + part('M-10-26l4-14 8 12 8-12 4 14Z', SON, 2);
     case 'elder': return band('M-12-26L10 26', WOOD, 7) + heart(14, -14, 0.6);
     case 'guard': return `<g transform="scale(.52)">${shieldArt}</g>`;
-    case 'heal': return `<g transform="translate(0 12) scale(.5)">${gourdArt('#d8301f', '#ffb59a')}</g>` + fill([[18, -8, -30], [20, 8, 10], [-18, -6, 210]].map(([x, y, a]) => lens(x, y, 12, a, 5)).join(''), '#4f9a72');
-    case 'poison': return `<g transform="translate(-6 10) scale(.48)">${gourdArt('#1d1820', '#8d7f98')}</g>` + skull(14, -12, 0.65);
+    case 'heal': return `<g transform="translate(0 -4) scale(.34)">${gourdArt('#d8301f', '#ffb59a')}</g>` + fill([[18, -8, -30], [20, 8, 10], [-18, -6, 210]].map(([x, y, a]) => lens(x, y, 12, a, 5)).join(''), '#4f9a72');
+    case 'poison': return `<g transform="translate(-7 -4) scale(.34)">${gourdArt('#1d1820', '#8d7f98')}</g>` + skull(13, -10, 0.65);
     case 'shot': return gun;
     case 'grief': return thread('M-28 14Q0 30 28 14') + heart(0, -4, 1) + line('M2-16l-6 10 8 6-5 12', 3, IVORY);
     case 'cupid': return thread('M-30 8Q0 34 30 8') + heart(0, -4, 1);
