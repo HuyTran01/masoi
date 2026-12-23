@@ -28,7 +28,7 @@ interface RoleCardModalProps {
 export const ROLE_JOB: Record<RoleId, Record<Language, string>> = {
   villager: { vi: 'Tìm ra Sói rồi bỏ phiếu treo cổ.', en: 'Find the wolves and vote them out.' },
   werewolf: { vi: 'Mỗi đêm cùng bầy cắn một người.', en: 'Each night the pack bites one player.' },
-  seer: { vi: 'Mỗi đêm soi xem một người có phải Sói.', en: 'Each night check one player for wolf.' },
+  seer: { vi: 'Mỗi đêm soi một người có phải Sói không.', en: 'Each night check one player for wolf.' },
   bodyguard: { vi: 'Mỗi đêm che một người khỏi Sói.', en: 'Each night shield one player from wolves.' },
   witch: { vi: 'Một bình cứu người, một bình độc.', en: 'One potion saves, one poisons.' },
   hunter: { vi: 'Chết trong đêm thì bắn người đã ghim.', en: 'Die at night and your mark is shot.' },
@@ -36,7 +36,7 @@ export const ROLE_JOB: Record<RoleId, Record<Language, string>> = {
   wolf_pup: { vi: 'Bạn chết thì đêm sau bầy cắn hai người.', en: 'When you die the pack bites twice.' },
   tanner: { vi: 'Lừa cả làng treo cổ bạn là bạn thắng.', en: 'Get yourself hanged and you win.' },
   elder: { vi: 'Sói phải cắn hai lần mới hạ được bạn.', en: 'Wolves must bite you twice.' },
-  doppelganger: { vi: 'Đêm đầu chọn một người để thế vai.', en: 'First night, pick whose role to inherit.' },
+  doppelganger: { vi: 'Đêm đầu chọn một người, họ chết thì thế vai.', en: 'Pick a player. When they die, take their role.' },
   cursed: { vi: 'Bị Sói cắn thì bạn hóa Sói.', en: 'Bitten by wolves, you turn wolf.' },
   traitor: { vi: 'Che cho bầy Sói. Soi ra vẫn là Dân.', en: 'Cover the wolves. You read as villager.' },
 };

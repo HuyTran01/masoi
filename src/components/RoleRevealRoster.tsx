@@ -53,7 +53,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
       </p>
       {/* Outer cards sit on the edges, in line with the header above. */}
       <ul
-        className={`grid gap-1 justify-between ${
+        className={`grid gap-1 lg:gap-y-3 justify-between ${
           entries.length <= 8 ? 'grid-cols-[repeat(4,minmax(0,5.5rem))]' : 'grid-cols-[repeat(auto-fill,4.25rem)]'
         } ${scroll ? 'max-h-[40dvh] overflow-y-auto' : ''}`}
       >
