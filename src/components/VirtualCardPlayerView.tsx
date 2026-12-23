@@ -6,6 +6,7 @@ import { CardBack } from './art/CardBack';
 import { CARD_FRAME, RoleCardFace } from './RoleCardModal';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
+import { RoleListModal } from './RoleListModal';
 import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
@@ -101,6 +102,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const [statusNotice, setStatusNotice] = useState<string>('');
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
   const [turning, setTurning] = useState(false);
+  const [showDeck, setShowDeck] = useState(false);
   const flipTimer = useRef<number>(0);
   // Cover the card whenever the phone is put away or the app is switched.
   useEffect(() => {
@@ -702,6 +704,12 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                     </Button>
                   </>
                 )}
+                {/* The same for every player: which roles are in the match, never who holds them. */}
+                {playerView.roleDeck && (
+                  <Button variant="ghost" data-testid="gm-player-roles-btn" onClick={() => setShowDeck(true)}>
+                    {isVi ? 'Vai trong ván' : 'Roles in this game'}
+                  </Button>
+                )}
                 {myRoleDef && playerView.canSelfInputRole && (
                   <Button variant="ghost" data-testid="gm-edit-self-role-btn" onClick={editSelf}>
                     {isVi ? 'Đổi lá đã nhập' : 'Change my card'}
@@ -712,6 +720,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           )}
         </>
       )}
+      {showDeck && playerView?.roleDeck && <RoleListModal lang={lang} roleIds={playerView.roleDeck} onClose={() => setShowDeck(false)} />}
     </div>
   );
 };

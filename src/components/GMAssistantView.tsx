@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Eye, EyeOff, Link2, Menu, QrCode, RotateCcw, Settings, Smartphone, Undo2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Eye, EyeOff, Link2, Menu, QrCode, RotateCcw, Settings, Smartphone, Undo2, Users, X } from 'lucide-react';
 import { Player, RoleId, Language, NightActions, NightResult } from '../types/game';
 import {
   generateBalancedRoster,
@@ -21,6 +21,8 @@ import { GmEaves, GmScene } from './gm/scene';
 import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { Stage } from './gm/Table';
+import { RolesScreen, SeatRoles, type SeatRole } from './gm/Roles';
+import { calledSeats, roleSentence } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
@@ -128,6 +130,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [elderSealActive, setElderSealActive] = useState<boolean>(stored?.elderSealActive ?? false);
   const [lynchCascadeBanner, setLynchCascadeBanner] = useState<string | null>(stored?.lynchCascadeBanner ?? null);
   const [dayStage, setDayStage] = useState<DayStage>(stored?.dayStage ?? 'dawn');
+  // "Roles in this game": 'intro' once between the deal and Night 1, 'lookup' from the menu.
+  const [rolesView, setRolesView] = useState<'intro' | 'lookup' | null>(stored?.rolesView ?? null);
+  // Seat roles by day: hidden again every time the day or night turns, a neighbour could read them.
+  const [peekRoles, setPeekRoles] = useState(false);
+  useEffect(() => setPeekRoles(false), [currentPhase, roundNumber]);
+  useBack(rolesView === 'lookup', () => setRolesView(null));
   const [menuOpen, setMenuOpen] = useState(false);
   // The seat whose tap opened the drawer, if any.
   const [drawerSeat, setDrawerSeat] = useState<number | null>(null);
@@ -315,6 +323,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             round: roundNumber,
             phase: isGameStarted ? currentPhase : 'setup',
             seats: syncSeats,
+            // The deck as dealt: `seats` keeps it while `players` changes role mid-match.
+            deck: isGameStarted ? seats.map((s) => s.roleId) : undefined,
             resetMatch: shouldResetMatch,
             result: syncResult,
             resumed: resumedRef.current,
@@ -387,12 +397,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -431,6 +441,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   };
 
   const handleResetForNewMatch = () => {
+    setRolesView(null);
     sound.playCardFlip();
     if (gameResult?.isOver) {
       addMatchHistory({
@@ -653,7 +664,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
     setSetupWarning('');
     setLynchCascadeBanner(null);
-    sound.playNightBell();
+    setRolesView('intro');
     setDayStage('dawn');
     const initialPlayers: Player[] = seats.map((s) => ({
       id: s.id,
@@ -953,7 +964,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     : currentPhase === 'night'
       ? activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
-  const title = !isGameStarted
+  const dealt = seats.map((s) => s.roleId);
+  const title = rolesView
+    ? vi ? 'Vai trong ván này' : 'Roles in this game'
+    : !isGameStarted
     ? t.gmAssistant
     : over
       ? vi ? 'Hết ván' : 'Game over'
@@ -963,7 +977,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
   const aliveCount = players.filter((p) => p.isAlive).length;
   // What may be shown to anyone leaning in while the screen is covered.
-  const publicLine = !isGameStarted
+  const publicLine = rolesView
+    ? roleSentence(lang, dealt) || title
+    : !isGameStarted
     ? vi ? `Mã phòng ${roomId}` : `Room code ${roomId}`
     : over
       ? winTitle
@@ -979,6 +995,24 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     fn();
   };
   const undoButton = undoSnapshot && <UndoButton label={vi ? 'Hoàn tác' : 'Undo'} count={undoStack.length} onClick={handleUndoLastStep} />;
+
+  // By night every seat carries its role and the called ones light up; by day only on request.
+  const nightNow = currentPhase === 'night' && !lynchCascadeBanner;
+  const called = nightNow && activeNightStep ? calledSeats(activeNightStep.roleId, players) : null;
+  const seatRole = (p: Player): SeatRole | null =>
+    isGameStarted && !over && (nightNow || peekRoles)
+      ? { role: p.roleId, called: called?.has(p.id) ? (activeNightStep.isFakeCallout ? 'hollow' : 'live') : undefined }
+      : null;
+  const rolesButton = (
+    <Button
+      data-testid="gm-roles-btn"
+      onClick={closeMenuThen(() => setRolesView('lookup'))}
+      className="w-full"
+    >
+      <Users className="w-5 h-5" aria-hidden />
+      {vi ? 'Vai trong ván này' : 'Roles in this game'}
+    </Button>
+  );
 
   const setupProps: GmSetupProps = {
     lang,
@@ -1036,9 +1070,16 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       <header className="relative shrink-0 grid grid-cols-[minmax(5rem,1fr)_minmax(0,auto)_minmax(5rem,1fr)] items-center gap-2 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] [@media(max-height:500px)]:pb-1 [@media(max-height:500px)]:pt-[max(0.25rem,env(safe-area-inset-top))]">
         <GmEaves />
         {isGameStarted ? (
-          <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)} className="justify-self-start self-start">
-            <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
-          </IconButton>
+          <div className="justify-self-start self-start flex gap-1">
+            <IconButton label={vi ? 'Mở menu' : 'Open menu'} data-testid="gm-menu-btn" onClick={() => setMenuOpen(true)}>
+              <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+            </IconButton>
+            {!over && !nightNow && !rolesView && (
+              <IconButton label={vi ? 'Hiện vai trên ghế' : 'Show roles on seats'} data-testid="gm-peek-roles-btn" aria-pressed={peekRoles} onClick={() => setPeekRoles((v) => !v)} className={PRESSED}>
+                <Users className="w-6 h-6" strokeWidth={2.5} aria-hidden />
+              </IconButton>
+            )}
+          </div>
         ) : (
           // Before the match this is the drawer with everything that is set once.
           <Button data-testid="gm-menu-btn" onClick={() => setupProps.onSettings(null)} className="justify-self-start self-start min-h-12 !px-3 !text-sm">
@@ -1047,7 +1088,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           </Button>
         )}
         {/* Before the match the room code lies in the middle of the table: the header needs no words. */}
-        <h1 className={isGameStarted ? 'min-w-0 text-center self-center text-lead leading-tight sm:text-name sm:leading-tight [@media(max-height:500px)]:!text-lead text-balance' : 'sr-only'}>{title}</h1>
+        <h1 className={isGameStarted || rolesView ? 'min-w-0 text-center self-center text-lead leading-tight sm:text-name sm:leading-tight [@media(max-height:500px)]:!text-lead text-balance' : 'sr-only'}>{title}</h1>
         {/* Nothing is secret while phones are joining or once the match is over. */}
         {isGameStarted && !over && <Button
           data-testid="gm-privacy-shield-btn"
@@ -1056,6 +1097,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           onClick={() => {
             sound.playCardFlip();
             setCopyToast('');
+            setPeekRoles(false);
             setHideRolesForPrivacy((prev) => !prev);
           }}
           // Pinned to the corner: a title that wraps must not move it.
@@ -1082,6 +1124,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         </div>
       )}
 
+      <SeatRoles.Provider value={seatRole}>
       {hideRolesForPrivacy ? (
         <button
           type="button"
@@ -1093,6 +1136,29 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           <span className={`${READ_TEXT} max-w-xl first-letter:uppercase`}>{publicLine}</span>
           <span className="text-fg-muted underline underline-offset-4">{vi ? 'Đã che. Chạm để mở lại.' : 'Covered. Tap to show again.'}</span>
         </button>
+      ) : rolesView ? (
+        <RolesScreen
+          lang={lang}
+          deck={dealt}
+          seats={seats.length}
+          footer={
+            rolesView === 'intro' ? (
+              <PrimaryCta
+                data-testid="gm-enter-night-btn"
+                onClick={() => {
+                  sound.playNightBell();
+                  setRolesView(null);
+                }}
+              >
+                {vi ? 'Vào Đêm 1' : 'Start Night 1'}
+              </PrimaryCta>
+            ) : (
+              <PrimaryCta data-testid="gm-roles-close-btn" onClick={() => setRolesView(null)}>
+                {vi ? 'Quay lại bàn' : 'Back to the table'}
+              </PrimaryCta>
+            )
+          }
+        />
       ) : !isGameStarted ? (
         <GmSetup {...setupProps} />
       ) : over ? (
@@ -1184,9 +1250,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         />
       )}
 
+      </SeatRoles.Provider>
+
       {menuOpen && (
         <Sheet title={isGameStarted ? 'Menu' : vi ? 'Bày bàn' : 'Set the table'} closeLabel={ut.closeEsc} onClose={() => setMenuOpen(false)} data-testid="gm-menu">
           <div className="space-y-4">
+            {rolesView !== 'intro' && rolesButton}
             {!isGameStarted && <GmSettings {...setupProps} focusSeat={drawerSeat} />}
             {isGameStarted && (
               <p className="font-bold tabular-nums">

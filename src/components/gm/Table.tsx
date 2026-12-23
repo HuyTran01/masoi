@@ -1,9 +1,10 @@
-import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { Crosshair, Drama, Eye, FlaskConical, Heart, Shield, Skull } from 'lucide-react';
 import type { Language, Player } from '../../types/game';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { Seal } from '../ui/Seal';
 import { ScrollCue } from '../ui/ScrollCue';
+import { CALLED_SEAT, SeatRole, SeatRoles } from './Roles';
 
 /** tall: upright phone. short: phone on its side. wide: desktop and tablet. */
 export type TableShape = 'tall' | 'short' | 'wide';
@@ -136,6 +137,7 @@ const COLS = 60;
 
 function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsProps & { p: Player; i: number; n: number; shape: TableShape; edge: SeatPlace['edge'] }) {
   const s = state?.(p, i) ?? {};
+  const tag = useContext(SeatRoles)(p);
   const vi = lang === 'vi';
   const dead = !p.isAlive;
   const locked = dead || s.locked;
@@ -172,6 +174,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const size = snug ? 34 : marks.length > 1 ? (big ? 52 : 40) : big ? 64 : face ? 50 : 40;
   const number = (
     <span data-num className="font-title tabular-nums">
+      {tag && <SeatRole role={tag.role} lang={lang} size={snug ? 18 : 22} />}
       {dead && <Skull className="w-3.5 h-3.5 inline -mt-0.5 mr-0.5" aria-hidden />}
       {i + 1}
       {face ? '.' : ''}
@@ -188,7 +191,8 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
         shape === 'short' ? 'min-h-12' : face ? (big ? 'min-h-[6.5rem]' : 'min-h-20') : 'min-h-14'
       } ${shape === 'wide' ? 'py-1.5' : 'py-0.5'} ${snug ? 'px-0.5' : 'px-1'} flex flex-col items-center justify-center text-center border-[3px] shadow-[0_4px_0_rgb(0_0_0/.45)] ${
         face ? 'rounded-t-[26px] rounded-b-[6px]' : 'rounded-[10px]'
-      } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone}`}
+      } ${onPick && !locked ? 'ui-press cursor-pointer' : ''} ${tone} ${tag?.called ? CALLED_SEAT[tag.called] : ''}`}
+      data-called={tag?.called}
     >
       {face && (
         <PlayerPortrait
@@ -214,6 +218,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
       {face && note && <span className="text-caption font-bold leading-tight">{note}</span>}
       {quiet && <span className="sr-only">{deadWord}</span>}
       {s.status && <span className="sr-only">{s.status}</span>}
+      {tag?.called && <span className="sr-only">{vi ? 'đang được gọi' : 'being called'}</span>}
       {marks.map((m, k) => (
         <span key={m} data-mark={m} className="absolute pointer-events-none z-10" style={{ top: snug ? -10 : -size * 0.42, [k === 0 ? inner : inner === 'right' ? 'left' : 'right']: -12 }}>
           <Mark kind={m} size={size} />

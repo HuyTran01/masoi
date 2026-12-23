@@ -7,6 +7,7 @@ import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import type { OnlinePlayerMatchView } from './onlineMatchEngine.ts';
 import type { AutoGMNightStep } from '../game/autoGM.ts';
+import { GMRoomManager, type GMRoomPlayerView } from './gmRooms.ts';
 import type { Player, VoteRecord } from '../types/game.ts';
 
 // Every field of everything a client is sent, classified. A new one fails `npm run lint` here until somebody
@@ -43,6 +44,15 @@ const STEP = {
   key: true, roleId: true, stepIndex: true, totalSteps: true, title: true, gmNarration: true, playerInstruction: true,
   humanDurationSec: true, botDurationSec: true, hasLivingActor: true, isHumanTurn: true,
 } satisfies Record<keyof AutoGMNightStep, boolean>;
+
+// A Game Master room's phone: its own card, and the deck as counts once the match runs.
+const GM_PHONE = {
+  code: true, matchId: true, deckMode: true, status: true, round: true, phase: true, result: true, totalPlayers: true,
+  claimedCount: true, roleDeck: true, canSelfInputRole: true, mySeat: true, openSeats: true, updatedAt: true,
+} satisfies Record<keyof GMRoomPlayerView, boolean>;
+const GM_PHONE_SEAT = {
+  id: true, seatNumber: true, name: true, avatar: true, roleId: true, roleSource: true, isAlive: true,
+} satisfies Record<keyof NonNullable<GMRoomPlayerView['mySeat']>, boolean>;
 
 const allowed = (fields: Record<string, boolean>) => Object.keys(fields).filter((k) => fields[k]).sort();
 const onlyAllowed = (sent: object, fields: Record<string, boolean>, what: string) =>
@@ -134,4 +144,17 @@ test('the story of the match is not sent at all before game_over', () => {
   }
   match.phase = 'game_over';
   assert.ok(keys('v').includes('story'));
+});
+
+test('a Game Master room sends a phone only cleared fields, and no role of another seat', () => {
+  const mgr = new GMRoomManager();
+  const seats = (['werewolf', 'seer', 'witch', 'villager'] as const).map((roleId, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, roleId }));
+  mgr.syncFromHost('GM-9001', 'host', { status: 'setup', seats });
+  mgr.joinAsPlayer('GM-9001', { id: 'phone', name: 'Phone' });
+  mgr.syncFromHost('GM-9001', 'host', { status: 'in_match', seats: seats.map((s, i) => (i ? s : { ...s, name: 'Phone' })) });
+  const view = mgr.getPlayerView('GM-9001', 'phone')!;
+  onlyAllowed(view, GM_PHONE, 'the GM phone view');
+  onlyAllowed(view.mySeat!, GM_PHONE_SEAT, 'the GM phone seat');
+  for (const s of view.openSeats) assert.deepEqual(Object.keys(s).sort(), ['id', 'name', 'seatNumber']);
+  assert.equal(view.roleDeck?.length, 4);
 });

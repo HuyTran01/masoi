@@ -198,9 +198,16 @@ export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: 
         </summary>
         <div className="p-3 pt-0 space-y-3">
           {!virtual && (
-            <Button onClick={props.onFillVillagers} className="w-full">
-              {vi ? 'Ghế trống vai = Dân Làng' : 'Empty seats = Villager'}
-            </Button>
+            <>
+              <p data-testid="gm-balance-score" aria-live="polite" className="text-sm text-fg-muted">
+                {vi ? 'Cân bằng bộ vai: ' : 'Deck balance: '}
+                {verdict} ({score > 0 ? '+' : ''}
+                {score})
+              </p>
+              <Button onClick={props.onFillVillagers} className="w-full">
+                {vi ? 'Ghế trống vai = Dân Làng' : 'Empty seats = Villager'}
+              </Button>
+            </>
           )}
           <ul className="space-y-3">
             {seats.map((seat, i) => (

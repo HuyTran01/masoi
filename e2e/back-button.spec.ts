@@ -280,6 +280,7 @@ test('Game Master table: Back over setup, QR, night, day, the drop question and 
   await expect(page.getByTestId('gm-menu')).toHaveCount(0);
   await tap(page, 'gm-start-match-btn');
   await expect(page.getByTestId('gm-start-match-btn')).toHaveCount(0);
+  await tap(page, 'gm-enter-night-btn');
 
   await menuByBack(page, 'gm-menu-btn'); // night
   await expect(async () => {
