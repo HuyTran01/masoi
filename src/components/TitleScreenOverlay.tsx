@@ -24,7 +24,7 @@ import { getRoleBadge, ROLES } from '../game/roles';
 import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
-import { AGROU_BIOMES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
+import { AGROU_TITLES, AGROU_BIOMES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { UI_TEXT } from '../utils/i18n';
 import { MENU_TEXT } from '../utils/i18nMenu';
@@ -302,6 +302,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
     };
   };
   const paceName = { fast: t.presetFast, standard: t.presetStandard, relaxed: t.presetRelaxed };
+  const equippedTitle = AGROU_TITLES.find((ti) => ti.id === avatarConfig.titleId)?.label[lang];
   if (isTitleMenuMinimized) {
     return (
       <div className="fixed inset-x-0 bottom-0 z-[45] flex justify-center pointer-events-none pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -335,6 +336,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <span className="block truncate text-xs font-normal">
                   ELO {currentUser.elo}
                   {!isLoggedIn && <span data-testid="title-login-account-btn" className="font-bold text-accent"> · {t.signIn}</span>}
+                  {isLoggedIn && equippedTitle && <span data-testid="title-player-title"> · {equippedTitle}</span>}
                 </span>
               </span>
             </Button>

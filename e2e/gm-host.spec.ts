@@ -192,11 +192,14 @@ test('from the deal through Night 1: the deck to announce, roles on the seats by
   await expect(host.locator('[data-seat] [data-role]')).toHaveCount(8);
   await tap(host, 'gm-peek-roles-btn');
   await expect(host.locator('[data-seat] [data-role]')).toHaveCount(0);
+  await tap(host, 'gm-peek-roles-btn'); // peeked at dawn, then the village gathers round to talk
+  await tap(host, 'gm-to-talk-btn');
+  await expect(host.locator('[data-seat] [data-role]')).toHaveCount(0);
   await tap(host, 'gm-menu-btn');
   await tap(host, 'gm-roles-btn');
   await expect(host.getByTestId('gm-roles-screen')).toBeVisible();
   await tap(host, 'gm-roles-close-btn');
-  await expect(host.getByTestId('gm-to-talk-btn')).toBeVisible();
+  await expect(host.getByTestId('gm-to-vote-btn')).toBeVisible();
 
   await tap(phone, 'gm-player-roles-btn');
   await expect(phone.getByTestId('role-list-modal')).toContainText(/Ma Sói|Werewol/);

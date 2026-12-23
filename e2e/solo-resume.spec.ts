@@ -264,6 +264,11 @@ test('closing "roles in play" and "my role" from the keyboard returns focus to t
     const opener = page.getByTestId(button);
     await opener.focus();
     await page.keyboard.press('Enter');
+    if (button === 'hud-role-list-btn') {
+      await expect(page.getByTestId('agrou-notebook-drawer')).toBeVisible(); // the log comes first
+      await page.getByTestId('drawer-tab-roles').focus();
+      await page.keyboard.press('Enter');
+    }
     await expect(page.getByTestId(panel)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId(panel)).toBeHidden();

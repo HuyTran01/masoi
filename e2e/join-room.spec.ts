@@ -179,8 +179,7 @@ for (const wardrobe of [false, true]) {
 
 /** Opens the account screen from Home. */
 const account = async (page: Page) => {
-  await page.getByTestId('title-menu-btn').click();
-  await page.getByTestId('menu-account-btn').click();
+  await page.getByTestId('title-profile-btn').click();
   await expect(page.getByTestId('account-auth-modal')).toBeVisible();
 };
 

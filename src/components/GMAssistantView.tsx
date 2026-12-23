@@ -136,7 +136,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [rolesView, setRolesView] = useState<'intro' | 'lookup' | null>(stored?.rolesView ?? null);
   // Seat roles by day: hidden again every time the day or night turns, a neighbour could read them.
   const [peekRoles, setPeekRoles] = useState(false);
-  useEffect(() => setPeekRoles(false), [currentPhase, roundNumber]);
+  useEffect(() => setPeekRoles(false), [currentPhase, roundNumber, dayStage, lynchCascadeBanner]);
   useBack(rolesView === 'lookup', () => setRolesView(null));
   const [menuOpen, setMenuOpen] = useState(false);
   // The seat whose tap opened the drawer, if any.
