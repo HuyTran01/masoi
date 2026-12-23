@@ -623,6 +623,7 @@ async function selftest() {
     assert((await page.evaluate(scanDomInPage, domLeakArgs('me', truth))).length > 0, 'planted aria-label leak not caught');
     // The public "Calling the Seer" line under a row of seats names no one.
     await page.setContent('<div><div><button data-testid="dock-player-b">Bình</button><button data-testid="dock-player-me">Me</button></div><p>Đang gọi Tiên Tri</p></div>');
+    assert.deepStrictEqual(await page.evaluate(scanDomInPage, domLeakArgs('me', truth)), []);
     // Asleep the names are 3D plates beside the same public line; a plate that carries a role still counts.
     await page.setContent('<div><div data-player-id="b"><span>Bình</span></div><div data-player-id="me"><span>Me</span></div><p>Đang gọi Tiên Tri</p></div>');
     assert.deepStrictEqual(await page.evaluate(scanDomInPage, domLeakArgs('me', truth)), []);
