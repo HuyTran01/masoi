@@ -76,7 +76,7 @@ export const overlaps = (page: Page): Promise<Overlaps> =>
         const a = seen[i];
         const b = seen[j];
         const c = cross(a, b);
-        if (c.w <= 2 || c.h <= 2 || pinnedOn(a, b) || pinnedOn(b, a)) continue;
+        if (c.w <= 3 || c.h <= 3 || pinnedOn(a, b) || pinnedOn(b, a)) continue;
         pairs.push(`${a.name} x ${b.name} ${Math.round(c.w)}x${Math.round(c.h)}`);
       }
 

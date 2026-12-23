@@ -22,8 +22,6 @@ interface NightBlindfoldProps {
   gameMode: GameMode;
   preferredRole: RoleId | 'random';
   handleSwitchToActiveNightRole: () => void;
-  clearSkillCutscenes: () => void;
-  handleAdvanceNightStep: () => void;
   handleJumpToMyNightTurn: () => void;
   handleAdvancePhaseFast: () => void;
   onOpenChat: () => void;
@@ -47,8 +45,6 @@ export function NightBlindfold({
   gameMode,
   preferredRole,
   handleSwitchToActiveNightRole,
-  clearSkillCutscenes,
-  handleAdvanceNightStep,
   handleJumpToMyNightTurn,
   handleAdvancePhaseFast,
   onOpenChat,
@@ -77,7 +73,7 @@ export function NightBlindfold({
       {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{offline ? h.offlineBoard : (
         <>
           {h.asleep(role)}
-          {step && <span data-testid="night-step-count" className="whitespace-nowrap tabular-nums text-fg-muted"> · {step}</span>}
+          {step && <span data-testid="night-step-count" className="sr-only"> · {step}</span>}
         </>
       )}</HudBoard>}
 
@@ -104,16 +100,6 @@ export function NightBlindfold({
           {/* The screen says "close your eyes": the buttons stay quiet. */}
           {solo && (
             <>
-              <Button
-                data-testid="blindfold-skip-step-btn"
-                onClick={() => {
-                  clearSkillCutscenes();
-                  handleAdvanceNightStep();
-                }}
-                className={`pointer-events-auto !px-2 leading-tight ${wide}`}
-              >
-                {h.passTurn}
-              </Button>
               <Button
                 data-testid={turnAhead ? 'blindfold-jump-my-turn-btn' : 'blindfold-skip-night-btn'}
                 onClick={turnAhead ? handleJumpToMyNightTurn : handleAdvancePhaseFast}

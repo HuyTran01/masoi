@@ -222,6 +222,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       isMe && h.isYou,
       !p.isAlive && h.rDead,
       away && h.away,
+      gameMode === 'online' && p.isBot && 'Bot',
       selected && h.selected,
       reason && reason !== h.rDead && reason,
       speaking && h.speaking,
@@ -333,6 +334,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         disabled={v.disabled}
         dimmed={v.dimmed}
         away={v.away}
+        bot={gameMode === 'online' && p.isBot}
         badge={v.badge}
         strip={v.strip}
         seal={v.seal}
@@ -387,7 +389,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             data-testid={`vote-count-${p.id}`}
             // ends at the chin line: off the name, the vote seals and the neighbour's number
             className="pointer-events-none absolute right-0.5 z-10 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
-            style={{ top: chipVote ? spec.face : spec.face - countSize, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
+            style={{ top: spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
           >
             {v.count}
           </span>

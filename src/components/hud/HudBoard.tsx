@@ -39,6 +39,8 @@ export function HudBoard({ phaseName, children, onClick, clickLabel, clickTestId
   const cls = `ui-panel !bg-none block max-w-full px-4 py-1.5 font-semibold leading-snug ${
     kind === 'L' ? 'text-lead' : 'text-body'
   } ${kind === 'S' ? 'text-left !py-1' : 'text-center'}`;
+  // nothing to say: no empty plaque under the clock (short screens keep the phase name the small dial cannot hold)
+  if (!children && !corner && !testId && !onClick && !(kind === 'S' && phaseName)) return null;
   return (
     <div data-testid={testId} data-tour-id="action-console" className={`fixed z-20 flex flex-col w-fit pointer-events-none mt-[env(safe-area-inset-top)] ${pos}`}>
       {kind !== 'S' && (

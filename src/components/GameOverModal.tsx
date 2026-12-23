@@ -13,7 +13,7 @@ import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { tagMe } from '../utils/tagMe';
-import { BookOpen, MessageSquare, Play } from 'lucide-react';
+import { BookOpen, Check, MessageSquare, Minus, Play, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { ScrollCue } from './ui/ScrollCue';
@@ -22,7 +22,6 @@ import { StoryButton } from './story/StoryButton';
 const TEXT = {
   vi: {
     title: { werewolves: 'Phe Sói thắng', villagers: 'Dân làng thắng', lovers: 'Cặp đôi thắng', tanner: 'Kẻ Chán Đời thắng', draw: 'Hòa, cả làng không còn ai' },
-    seal: { won: 'THẮNG', lost: 'THUA', draw: 'HÒA' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
@@ -31,7 +30,6 @@ const TEXT = {
   },
   en: {
     title: { werewolves: 'The wolves win', villagers: 'The village wins', lovers: 'The lovers win', tanner: 'The Tanner wins', draw: 'Draw: nobody survived' },
-    seal: { won: 'WIN', lost: 'LOSS', draw: 'DRAW' },
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
@@ -127,13 +125,13 @@ export function GameOverModal({
         <ScrollCue className="p-4 pb-3 [@media(max-height:500px)]:p-2 flex flex-col gap-2 [@media(max-height:500px)]:gap-1.5">
           <div className="shrink-0 flex gap-3 sm:gap-4 items-center pb-2 [@media(max-height:500px)]:pb-0">
             {/* The winning side as a print, with the viewer's own verdict stamped on it once the panel is in. */}
-            <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-[4.5rem]">
+            <div className="relative shrink-0 w-20 sm:w-24 [@media(max-height:500px)]:!w-12">
               <div className="rounded-cut border-4 border-ink overflow-hidden">
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
               <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2 origin-bottom-left [@media(max-height:500px)]:scale-75">
                 <Seal size={64} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
-                  <span className="text-[1.1rem]">{tx.seal[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
+                  {personalResult.isDraw ? <Minus className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : personalResult.won ? <Check className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : <X className="w-8 h-8" strokeWidth={3.5} aria-hidden />}
                 </Seal>
               </div>
             </div>
@@ -144,7 +142,7 @@ export function GameOverModal({
                 <span data-testid="gameover-nights" className="ml-2 whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
               </h3>
               <p className={`text-body font-bold leading-snug ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
-              <p data-testid="gameover-reason" className="text-caption text-fg-muted text-balance">{reason}</p>
+              <p data-testid="gameover-reason" className="sr-only">{reason}</p>
               {gameResult.eloDelta !== null ? (
                 <p className={`font-title text-name tabular-nums ${gameResult.eloDelta >= 0 ? 'text-calm' : 'text-danger'}`}>
                   {gameResult.eloDelta >= 0 ? `+${gameResult.eloDelta}` : gameResult.eloDelta} ELO
@@ -163,7 +161,7 @@ export function GameOverModal({
 
           {keyMoments.length > 0 && (
             // Above the cards, newest first: the death that ended the match is the first line.
-            <section data-testid="gameover-moments" className="shrink-0 min-w-0 space-y-1 order-2">
+            <section data-testid="gameover-moments" className="shrink-0 min-w-0 space-y-1 order-2 [@media(max-height:500px)]:hidden">
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {keyMoments.map((ev) => (

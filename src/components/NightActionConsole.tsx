@@ -17,6 +17,8 @@ import { dialLabel } from './hud/phaseName';
 import { actionTargets, nbsp } from './hud/seatLogic';
 
 interface NightActionConsoleProps {
+  /** My own night scene is playing: its pill says what is happening. */
+  scenePlaying?: boolean;
   lang: Language;
   me: Player;
   players: Player[];
@@ -108,6 +110,7 @@ interface Action {
 
 export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   lang,
+  scenePlaying = false,
   me,
   players,
   round,
@@ -287,7 +290,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
           </IconButton>
         )}
       >
-        {quiet ? null : offline ? h.offlineBoard : board}
+        {offline ? h.offlineBoard : quiet || scenePlaying ? null : board}
       </HudBoard>
 
       {!confirmed && !seerInspectResult && <HudTip key="night" id="night" lang={lang} />}
