@@ -14,6 +14,7 @@ const VirtualCardPlayerView = lazyPanel(() => import('../VirtualCardPlayerView')
 interface MenuDrawerBodyProps {
   activeDrawer: DrawerTool;
   currentUser: UserProfileData;
+  onSignIn: () => void;
   gmDeckMode: GMDeckMode;
   lang: Language;
   roomId: string;
@@ -24,6 +25,7 @@ interface MenuDrawerBodyProps {
 export function MenuDrawerBody({
   activeDrawer,
   currentUser,
+  onSignIn,
   gmDeckMode,
   lang,
   roomId,
@@ -50,7 +52,7 @@ export function MenuDrawerBody({
         />
       )}
 
-      {activeDrawer === 'leaderboard' && <LeaderboardView lang={lang} currentUser={currentUser} />}
+      {activeDrawer === 'leaderboard' && <LeaderboardView lang={lang} currentUser={currentUser} onSignIn={onSignIn} />}
       {activeDrawer === 'history' && <MatchHistoryView lang={lang} currentUser={currentUser} />}
       {activeDrawer === 'encyclopedia' && <RoleEncyclopediaView lang={lang} />}
     </React.Suspense>

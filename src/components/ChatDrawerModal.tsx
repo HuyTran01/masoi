@@ -23,6 +23,7 @@ export interface ChatDrawerModalProps {
   chatNotice: string;
   chatTab: "ghost" | "main" | "wolf";
   currentUser: UserProfileData;
+  onSignIn: () => void;
   gameMode: GameMode;
   gmDeckMode: GMDeckMode;
   handleSendMessage: () => void;
@@ -55,6 +56,7 @@ export function ChatDrawerModal({
   chatNotice,
   chatTab,
   currentUser,
+  onSignIn,
   gameMode,
   gmDeckMode,
   handleSendMessage,
@@ -89,6 +91,7 @@ export function ChatDrawerModal({
     <MenuDrawerBody
       activeDrawer={activeDrawer}
       currentUser={currentUser}
+      onSignIn={onSignIn}
       gmDeckMode={gmDeckMode}
       lang={lang}
       roomId={roomId}
@@ -99,7 +102,7 @@ export function ChatDrawerModal({
   if (sheetTitle) {
     return (
       <Sheet title={sheetTitle} motif={<RoleEmblem roleId={MOTIF[activeDrawer as keyof typeof MOTIF]} />} closeLabel={MENU_TEXT[lang].close} onClose={() => setActiveDrawer('none')} data-testid="menu-sheet">
-        <div className="max-sm:min-h-[70dvh]">{body}</div>
+        <div className="max-sm:min-h-[70dvh] max-sm:has-[[data-testid=leaderboard-empty]]:min-h-0">{body}</div>
       </Sheet>
     );
   }
