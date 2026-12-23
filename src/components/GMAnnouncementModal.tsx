@@ -72,7 +72,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   const tx = TEXT[lang] || TEXT.en;
   const isDawn = announcement.kind === 'dawn';
   const { victims } = announcement;
-  const mine = (text: string) => tagMe(text, myName, lang);
+  const mine = (text: string) => tagMe(text, myName, lang, players.map((p) => p.name));
   const headline = !isDawn
     ? mine(announcement.headline)
     : victims.length === 0

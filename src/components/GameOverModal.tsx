@@ -178,7 +178,7 @@ export function GameOverModal({
                   // Phone, either way up: only the deciding line, so the roles stay in view.
                   <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
                     <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
-                    {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang)}
+                    {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang, players.map((p) => p.name))}
                   </li>
                 ))}
               </ul>
