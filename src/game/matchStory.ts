@@ -531,7 +531,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   const opening: StoryPage = {
     key: 'opening',
     title: tr('Mở màn', 'Overture'),
-    lines: [tr(`Làng có ${players.length} người, trăng vừa lên.`, `${players.length} villagers, and the moon is rising.`)],
+    lines: [tr(`Làng có ${players.length} người, trăng vừa lên.`, `${players.length} players, and the moon is rising.`)],
     verse: verses.open,
     art: { scene: 'opening', roles },
   };
@@ -541,7 +541,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   const dealt = dealtRoles(story, players);
   const cast: StoryPage = {
     key: 'cast',
-    title: tr('Người trong làng', 'The villagers'),
+    title: tr('Người trong làng', 'The players'),
     lines: crowd
       ? [all.map((i) => `${i + 1}. ${names[i]}: ${ROLES[dealt[i]].name[lang]}`).join(' · ')]
       : [tr('Ai là ai trong làng.', 'Who was who.')],
