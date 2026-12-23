@@ -63,7 +63,7 @@ export function GmSetup(props: GmSetupProps) {
           chosen: lit,
           dim: !lit,
           status: lit ? (vi ? 'đã vào bằng máy' : 'on their phone') : '',
-          note: duplicates.has(seat.name.trim().toLowerCase()) ? (vi ? 'Trùng tên' : 'Same name') : !virtual && !seat.roleId ? (vi ? 'Chưa có vai' : 'No role') : null,
+          note: duplicates.has(seat.name.trim().toLowerCase()) ? (vi ? 'Trùng tên' : 'Same name') : !virtual && !seat.roleId ? (vi ? 'Chưa vai' : 'No role') : null,
         };
       }}
       onPick={(p) => props.onSettings(seats.findIndex((s) => s.id === p.id))}

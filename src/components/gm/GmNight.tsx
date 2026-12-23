@@ -231,9 +231,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
   }
 
   if (fake) {
-    task = vi
-      ? 'Gọi giả: vai này đã mất hoặc hết phép. Vẫn đọc to, chờ 5 đến 10 giây rồi gọi tiếp.'
-      : 'Fake call: this role is gone or spent. Still read it, wait 5 to 10 seconds, then move on.';
+    task = crowded
+      ? vi ? 'Gọi giả: đọc to, chờ 5 đến 10 giây.' : 'Fake call: read it, wait 5 to 10 seconds.'
+      : vi
+        ? 'Gọi giả: vai này đã mất hoặc hết phép. Vẫn đọc to, chờ 5 đến 10 giây rồi gọi tiếp.'
+        : 'Fake call: this role is gone or spent. Still read it, wait 5 to 10 seconds, then move on.';
   }
 
   return (
@@ -258,7 +260,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           >
             <div
               key={step.id}
-              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-[clamp(8rem,20dvh,14rem)] min-h-14 [@media(max-height:760px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:760px)]:min-h-14'}`}
+              className={`relative grow basis-0 lg:grow-0 lg:basis-auto [@media(max-height:500px)]:min-h-10 transition-[opacity,translate] duration-300 ease-carve starting:opacity-0 starting:translate-y-6 motion-reduce:transition-none ${potions ? 'lg:h-[clamp(8rem,18dvh,14rem)] min-h-14 [@media(max-height:760px)]:min-h-10' : 'lg:h-[clamp(9rem,30dvh,17rem)] min-h-24 [@media(max-height:760px)]:min-h-14'}`}
             >
               <RoleArt role={step.roleId} className="absolute inset-0 block w-full h-full" />
             </div>
