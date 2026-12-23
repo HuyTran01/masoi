@@ -110,7 +110,7 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
         state === 'friends'
           ? 'bg-calm text-bg cursor-default'
           : state === 'sent'
-          ? 'bg-surface-2 text-fg cursor-default'
+          ? 'bg-fg-muted text-surface cursor-default' // darker than the name box right under it
           : state === 'incoming'
           ? 'bg-celadon text-ink cursor-pointer motion-safe:animate-pulse'
           : big

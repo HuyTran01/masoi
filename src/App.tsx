@@ -181,7 +181,7 @@ import { UI_TEXT } from './utils/i18n';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
 import { countOnlineResult, saveOutfitToAccount, syncOutfit } from './utils/account';
-import { newGuestId, rememberGuestName } from './utils/guestIdentity';
+import { keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
 
@@ -2083,7 +2083,7 @@ export default function App() {
       const headers: Record<string, string> = {};
       if (authToken) headers.authorization = `Bearer ${authToken}`;
       const res = await fetch(
-        `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}`,
+        `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}${keepsGuestCookie(currentUser.id) ? '&keep=1' : ''}`,
         { headers }
       );
       const data = await res.json();
@@ -2193,7 +2193,7 @@ export default function App() {
     const sendHttpHeartbeat = async () => {
       if (isWsConnected()) return;
       try {
-        await fetch('/api/presence/heartbeat', {
+        await fetch(`/api/presence/heartbeat${keepsGuestCookie(identity.userId) ? '?keep=1' : ''}`, {
           method: 'POST',
           // acc_ ids must prove ownership, otherwise the server answers 401
           headers: {

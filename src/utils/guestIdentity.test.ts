@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimGuestIdentity, forgetGuestIdentity, rememberGuestName } from './guestIdentity.ts';
+import { claimGuestIdentity, forgetGuestIdentity, keepsGuestCookie, rememberGuestName } from './guestIdentity.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -26,7 +26,13 @@ const locksFor = (tab: object) => ({
 });
 
 let cookieLost = new Set<string>();
-set('fetch', async (url: string) => ({ status: cookieLost.has(new URL(url, 'http://x').searchParams.get('userId')!) ? 403 : 200 }));
+let serverDelay = 0;
+const calls: Array<{ url: string; init?: RequestInit }> = [];
+set('fetch', async (url: string, init?: RequestInit) => {
+  calls.push({ url, init });
+  if (serverDelay) await new Promise((r) => setTimeout(r, serverDelay));
+  return { status: cookieLost.has(new URL(url, 'http://x').searchParams.get('userId')!) ? 403 : 200 };
+});
 
 /** Opens a tab: its own sessionStorage (or the one it had before a reload). */
 async function openTab(session = memory(), locks = true) {
@@ -84,4 +90,27 @@ test('a claimed guest is not reused, and without Web Locks nothing changes', asy
   assert.notEqual(next.id, tab.id);
   next.close();
   assert.equal((await openTab(memory(), false)).id, null, 'the app makes its own id, as before');
+});
+
+test('only an adopted id asks the server before the first render, and waits for it at most briefly', async () => {
+  const fresh = await openTab();
+  const id = fresh.id!;
+  assert.equal(keepsGuestCookie(id), true);
+  fresh.close();
+  calls.length = 0;
+  (await openTab(fresh.session)).close(); // reload
+  assert.equal(calls.length, 0, 'a new or playing tab renders without a request of its own');
+
+  serverDelay = 1500;
+  cookieLost = new Set([id]);
+  const started = Date.now();
+  const slow = await openTab();
+  assert.ok(Date.now() - started < 1000, 'did not wait for the slow server');
+  assert.equal(slow.id, id);
+  assert.deepEqual(calls.map((c) => c.init?.signal), [undefined], 'the request is left to finish');
+  await new Promise((r) => setTimeout(r, 1400));
+  assert.equal(keepsGuestCookie(id), false, 'the late 403 is not forgotten: the next load starts fresh');
+  slow.close();
+  serverDelay = 0;
+  cookieLost = new Set();
 });

@@ -31,18 +31,23 @@ const isFree = (locks: LockManager, id: string) => locks.request(lockName(id), {
 
 /**
  * False when the server says the guest id belongs to a cookie this browser no longer has. `keep=1` makes the
- * cookie outlive the browser session, so it lasts as long as the remembered id does.
+ * cookie outlive the browser session, so it lasts as long as the remembered id does. Never aborted: a slow
+ * answer still carries that cookie.
  */
 async function keepGuestCookie(id: string): Promise<boolean> {
   try {
-    const res = await fetch(`/api/social/overview?userId=${encodeURIComponent(id)}&keep=1`, {
-      signal: AbortSignal.timeout(2500),
-    });
+    const res = await fetch(`/api/social/overview?userId=${encodeURIComponent(id)}&keep=1`);
     return res.status !== 403;
   } catch {
-    return true; // offline or slow: keep the id, the next load asks again
+    return true; // offline: keep the id, the next load asks again
   }
 }
+
+/** The app's own requests for this guest add `keep=1` too, so whichever claims the id first sets the long cookie. */
+export const keepsGuestCookie = (id: string) => readLast()?.id === id;
+
+/** The longest the first paint waits to learn that an adopted id is still ours. */
+const ADOPT_WAIT_MS = 400;
 
 /**
  * Run once before the app renders: puts this tab's guest id in sessionStorage.
@@ -69,17 +74,21 @@ export async function claimGuestIdentity(): Promise<void> {
     }
     // The remembered guest stays remembered while its tab is open: a second tab does not replace it.
     const remember = !last || last.id === id || (await isFree(locks, last.id));
-    // Only an adopted id may be dropped. A tab that already plays as `id` keeps it even with cookies blocked,
-    // or a reload would cost it the seat.
-    if (remember && !(await keepGuestCookie(id)) && adopted) {
-      id = newGuestId();
-      name = null;
-      void hold(locks, id, { mode: 'shared' });
-      await keepGuestCookie(id);
-    }
     sessionStorage.setItem(UID_KEY, id);
     if (name) sessionStorage.setItem(NAME_KEY, name);
     if (remember) localStorage.setItem(LAST_KEY, JSON.stringify({ id, name: name ?? undefined }));
+
+    // Only an adopted id needs an answer before the first render. A new or already playing one gets its cookie
+    // from the app's own first request, so nothing waits for the network.
+    if (!adopted) return;
+    const answer = keepGuestCookie(id);
+    const timeout = new Promise<boolean>((resolve) => setTimeout(resolve, ADOPT_WAIT_MS, true));
+    if (!(await Promise.race([answer, timeout]))) {
+      forgetGuestIdentity();
+      return claimGuestIdentity(); // nothing remembered now: a new id
+    }
+    // Too late to swap the id under the running app: the next load starts fresh.
+    void answer.then((ok) => ok || forgetGuestIdentity());
   } catch {
     // storage blocked: the app makes a throwaway id as before
   }
@@ -99,6 +108,7 @@ export function forgetGuestIdentity(): void {
   try {
     const id = sessionStorage.getItem(UID_KEY);
     sessionStorage.removeItem(UID_KEY);
+    sessionStorage.removeItem(NAME_KEY);
     if (readLast()?.id === id) localStorage.removeItem(LAST_KEY);
   } catch {
     // storage blocked: the id was never persisted
