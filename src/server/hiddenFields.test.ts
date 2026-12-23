@@ -106,7 +106,7 @@ test('wolf and ghost lines move nothing a villager can count, and still reach th
   };
   post('h', { isWolf: true }, before[1]! + 1);
   post('x', { isGhost: true }, before[1]! + 2);
-  await new Promise((r) => setTimeout(r, 2600));
+  await new Promise((r) => setTimeout(r, 3200)); // bot lines land 1.2-3 s after the human one
   assert.deepEqual(seen(), before);
   assert.equal((await poll('v')).unchanged, true);
   const wolf = await poll('w2');
