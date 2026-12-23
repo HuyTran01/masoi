@@ -119,7 +119,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const screenW = w - (drawer ? drawerWidth(w, vh, drawer === 'chat') : 0);
   const micLocked = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   // Phone vote row (art bible 7.9): Solo keeps only chat and notebook so "lock vote" fits beside them.
-  const tightVote = voting && kind === 'P' && gameMode !== 'online';
+  const tightVote = voting && kind !== 'L' && gameMode !== 'online';
   const showEmotes = !night && me.isAlive && !tightVote;
   const showMic = !micLocked && !tightVote;
   // The chat drawer has its own voice bar, except on short screens where it hides it for the keyboard.
