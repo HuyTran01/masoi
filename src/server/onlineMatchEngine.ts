@@ -15,6 +15,7 @@ import type {
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
 import { canSeeWolfChat, namedPrey } from '../game/chatChannels.ts';
+import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import {
   applyDayLynch,
@@ -190,6 +191,8 @@ export interface OnlineMatchState {
   /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
   botGhostChat?: { round: number; n: number; lastId?: string };
   gameResult: OnlineGameResult | null;
+  /** The match as told afterwards. Every secret is in it: sent to clients only at game_over. Absent on rooms saved by an older build. */
+  story?: MatchStory;
   /** Which transition ended the match; the final dawn/dusk announcement and death film stay in the game_over view so clients play them before the result. */
   gameOverAfter?: 'dawn' | 'dusk';
   eloDeltasByPlayer?: Record<string, number>;
@@ -247,6 +250,8 @@ export interface OnlinePlayerMatchView {
     myEloDelta: number | null;
     myWon: boolean;
   } | null;
+  /** Present only at game_over (null before, and on rooms without a recorded story). */
+  story: MatchStory | null;
 }
 
 export interface MatchRoomBridge {
@@ -755,6 +760,7 @@ export function createOnlineMatchState(
     dayBotVotesComputed: false,
     gameResult: null,
     eloApplied: false,
+    story: emptyStory(),
   };
 
   // Role card modal opens on every client at match start; grace gives Night 1 step 0 breathing room.
@@ -1210,6 +1216,9 @@ function advanceNightStepOrResolveDawn(
   });
 
   match.players = updatedPlayers;
+  if (match.story) {
+    match.story = recordNight(match.story, { round: match.round, before: beforePlayers, after: updatedPlayers, actions: match.nightActions, result, frenzy: match.wolfPupFrenzy });
+  }
   // Bot privacy: remember which Cursed were bitten tonight (they meet the pack only from the next night).
   for (const b of beforePlayers) {
     if (b.roleId === 'cursed' && updatedPlayers.find((p) => p.id === b.id)?.roleId === 'werewolf') (match.cursedWolfSince ??= {})[b.id] = match.round;
@@ -1329,6 +1338,18 @@ function resolveDayVotingToDusk(
     if (lynchRes.wolfPupTriggeredNextNight) {
       match.wolfPupFrenzy = true;
     }
+  }
+  if (match.story) {
+    match.story = recordDay(match.story, {
+      round: match.round,
+      before: beforePlayers,
+      after: match.players,
+      votes: match.dayVotes,
+      lynchedId: tally.targetId,
+      counts: tally.counts,
+      isTie: tally.isTie,
+      elderPenalty: match.pendingDuskElderPenalty,
+    });
   }
 
   return finalizeDusk(match, ctx, now);
@@ -2253,5 +2274,7 @@ export function buildPlayerMatchView(
           myWon: match.wonByPlayer?.[viewerId] ?? false,
         }
       : null,
+    // ANTI-LEAK: keyed on the phase alone. Ghosts see roles early, but not this.
+    story: match.phase === 'game_over' ? (match.story ?? null) : null,
   };
 }

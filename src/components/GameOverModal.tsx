@@ -4,6 +4,7 @@ import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
+import type { MatchStory } from '../game/matchStory';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { UserProfileData } from './SocialLoginModal';
@@ -61,6 +62,8 @@ export interface GameOverModalProps {
   moments?: NotebookTimelineEvent[];
   players: Player[];
   turnedCursedIds?: string[];
+  /** The match as recorded night by night; null/undefined = nothing to tell (older room). */
+  story?: MatchStory | null;
   remotePlayerPosesRef: RefObject<Record<string, RealtimePlayerPose>>;
   resetMatchUiState: () => void;
   roomId: string;
