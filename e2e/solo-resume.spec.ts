@@ -219,6 +219,19 @@ test('pausing while the camera flies into the ring keeps the role card reachable
   await expect(page.getByTestId('role-card-modal')).toBeVisible();
 });
 
+test('closing "roles in play" and "my role" from the keyboard returns focus to the button', async ({ page }) => {
+  await startSolo(page);
+  for (const [button, panel] of [['hud-role-list-btn', 'role-list-modal'], ['hud-my-role-btn', 'role-card-modal']]) {
+    const opener = page.getByTestId(button);
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId(panel)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId(panel)).toBeHidden();
+    await expect(opener).toBeFocused();
+  }
+});
+
 test('reload on the final board opens the result and records the match exactly once', async ({ page }) => {
   await startSolo(page, 'villager', 4); // four players: the match is decided by the second morning
   const over = async () =>
