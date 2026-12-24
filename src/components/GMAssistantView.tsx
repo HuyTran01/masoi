@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Eye, EyeOff, Link2, Menu, QrCode, RotateCcw, Settings, Smartphone, Undo2, Users, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Eye, EyeOff, Link2, Mail, Menu, QrCode, RotateCcw, Settings, Smartphone, Undo2, Users, X } from 'lucide-react';
 import { Player, RoleId, Language, NightActions, NightResult } from '../types/game';
 import {
   generateBalancedRoster,
@@ -25,9 +25,13 @@ import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles
 import { FIND_ONLY, calledSeats, claimClash, deckProblem, fitDeck, pointOut, rememberDeck, roleSentence, savedDeck, withoutSelfTarget } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
+import { lazyPanel } from './lazyPanel';
+import { MENU_TEXT } from '../utils/i18nMenu';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
 import confetti from 'canvas-confetti';
 import { GM_GAME_KEY, defaultSeatName, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
+
+const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
 interface GMAssistantViewProps {
   lang: Language;
@@ -145,6 +149,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   useEffect(() => setPeekRoles(false), [currentPhase, roundNumber, dayStage, lynchCascadeBanner]);
   useBack(rolesView === 'lookup', () => setRolesView(null));
   const [menuOpen, setMenuOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   // The seat whose tap opened the drawer, if any.
   const [drawerSeat, setDrawerSeat] = useState<number | null>(null);
 
@@ -1345,6 +1350,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               </div>
             </details>
             {shellTools}
+            <Button data-testid="gm-feedback-btn" onClick={closeMenuThen(() => setFeedbackOpen(true))} className="w-full">
+              <Mail className="w-5 h-5" aria-hidden />
+              {MENU_TEXT[lang].feedback}
+            </Button>
             <div className="border-t-2 border-edge pt-3 space-y-2">
               {undoSnapshot && (
                 <Button onClick={closeMenuThen(handleUndoLastStep)} className="w-full">
@@ -1378,6 +1387,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </div>
           </div>
         </Sheet>
+      )}
+
+      {feedbackOpen && (
+        <React.Suspense fallback={null}>
+          <FeedbackSheet lang={lang} where="gm" onClose={() => setFeedbackOpen(false)} />
+        </React.Suspense>
       )}
 
       {showQrModal && (

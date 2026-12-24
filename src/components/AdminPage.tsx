@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, Mail, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button, IconButton } from './ui/Button';
+import { AdminFeedbackTab, FEEDBACK_TAB, useNewFeedback } from './AdminFeedbackTab';
 
 type AdminLang = 'vi' | 'en';
 
@@ -594,7 +595,8 @@ function Panel({
   onNewToken: (t: string) => void;
 }) {
   const t = ADMIN_TEXT[lang];
-  const [tab, setTab] = useState<'ai' | 'accounts'>('ai');
+  const [tab, setTab] = useState<'ai' | 'accounts' | 'feedback'>('ai');
+  const [newFeedback, setNewFeedback] = useNewFeedback(api, token);
   const [s, setS] = useState<PublicSettings | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [workersAi, setWorkersAi] = useState(true);
@@ -747,11 +749,12 @@ function Panel({
           </form>
         )}
 
-        <nav className="grid grid-cols-2 border-b-2 border-edge" role="tablist" aria-label={t.adminNavAria}>
+        <nav className="grid grid-cols-3 border-b-2 border-edge" role="tablist" aria-label={t.adminNavAria}>
           {(
             [
               ['ai', Bot, t.tabAi],
               ['accounts', Users, t.tabAccounts],
+              ['feedback', Mail, newFeedback > 0 ? `${FEEDBACK_TAB[lang]} (${newFeedback})` : FEEDBACK_TAB[lang]],
             ] as const
           ).map(([id, Icon, label]) => (
             <button
@@ -770,7 +773,9 @@ function Panel({
           ))}
         </nav>
 
-        {tab === 'accounts' ? (
+        {tab === 'feedback' ? (
+          <AdminFeedbackTab lang={lang} token={token} api={api} onLogout={onLogout} onNewCount={setNewFeedback} />
+        ) : tab === 'accounts' ? (
           <AccountsTab lang={lang} token={token} onLogout={onLogout} />
         ) : (
         <section className={card} aria-label="AI">

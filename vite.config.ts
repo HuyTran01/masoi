@@ -1,10 +1,21 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import {execSync} from 'child_process';
 import {defineConfig} from 'vite';
+
+// Sent along with feedback so a report can be tied to a build.
+const appVersion = () => {
+  try {
+    return execSync('git rev-parse --short HEAD', {stdio: ['ignore', 'pipe', 'ignore']}).toString().trim();
+  } catch {
+    return '';
+  }
+};
 
 export default defineConfig(() => {
   return {
+    define: {__APP_VERSION__: JSON.stringify(appVersion())},
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

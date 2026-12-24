@@ -123,6 +123,8 @@ export function createAdminApi(o: {
   onSessionsRevoked?: (userId: string, changedAt: number) => void | Promise<void>;
   /** The lock every other account write takes: on Netlify the whole list is one blob. */
   withAccountsLock: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** `/api/admin/feedback…`, reached only with an admin token. */
+  feedback?: (req: Request, pathname: string, method: string) => Promise<Response>;
 }) {
   const now = o.now ?? Date.now;
   const env = () => o.env?.() ?? {};
@@ -251,6 +253,7 @@ export function createAdminApi(o: {
 
     // ---- everything else needs an admin token ----
     if (!(await authed(req))) return json({ ok: false, code: 'UNAUTHORIZED', error: 'Cần đăng nhập admin.' }, 401);
+    if (o.feedback && pathname.startsWith('/api/admin/feedback')) return o.feedback(req, pathname, method);
 
     if (pathname === '/api/admin/password' && method === 'POST') {
       const body = await readJson(req);
