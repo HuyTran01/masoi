@@ -119,7 +119,7 @@ test('wolf and ghost lines move nothing a villager can count, and still reach th
     );
     return (await res.json()) as { unchanged?: boolean; room?: RealtimeRoomState };
   };
-  post('h', { isWolf: true }, before[1]! + 1);
+  post('h', { isWolf: true, text: 'ai đây?' }, before[1]! + 1); // two people in the pack: a bot answers at once only when asked
   post('x', { isGhost: true }, before[1]! + 2);
   await new Promise((r) => setTimeout(r, 3200)); // bot lines land 1.2-3 s after the human one
   assert.deepEqual(seen(), before);

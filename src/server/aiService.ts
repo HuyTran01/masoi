@@ -308,6 +308,8 @@ const PROBE_VIEW: BotAiView = {
   replyTo: { from: 'Bình', text: 'An ơi, tôi thấy bạn đáng ngờ đấy, sao đêm qua im thế?', toMe: true },
 };
 
+const CHAT_SHARE = 0.6;
+
 export function createAiService(o: {
   source: Pick<AiBudgetSource, 'claim' | 'reportError' | 'reportTokens' | 'reportCall'>;
   runWorkersAi?: WorkersAiRun;
@@ -447,6 +449,13 @@ export function createAiService(o: {
     acquire,
     complete,
     metrics,
+    /**
+     * Whether answering a player's chat may still cost this match a call. Answers share `perMatchLimit` with night moves,
+     * table talk and votes, so past CHAT_SHARE of it the canned lines answer and the rest stays for the game.
+     */
+    chatAllowed(matchKey: string): boolean {
+      return !(cfg && cfg.perMatchLimit > 0 && (perMatch.get(matchKey) ?? 0) >= cfg.perMatchLimit * CHAT_SHARE);
+    },
     /** Drops the cached config so the next call re-reads it (admin just saved new settings / a new match starts). */
     invalidate(): void {
       cfg = null;

@@ -4,7 +4,7 @@
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
-import { AI_REPLY_CAP, GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, channelOfMessage, scriptedAfterMatchReply, scriptedGhostReply, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
+import { AI_REPLY_CAP, GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
 import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
 import {
@@ -265,35 +265,50 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const lanes = new Map<string, ReplyLane>();
   const COUNTER = { main: 'botReply', wolf: 'botWolfChat', ghost: 'botGhostChat' } as const;
 
-  /** The newest line a person typed in this channel that is still open, or undefined. Bot lines never count. */
-  function lastHumanLine(room: RealtimeRoomState, match: OnlineMatchState, channel: ChatChannel): RealtimeChatMessage | undefined {
+  /** Who may write in this channel right now. */
+  const inChannel = (match: OnlineMatchState, channel: ChatChannel, p: Player): boolean =>
+    channel === 'wolf' ? canSeeWolfChat(p) && isInPack(match, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || match.phase === 'game_over';
+
+  /**
+   * The line in this channel a bot owes an answer to, if any. Alone in the channel, a person is owed one for their
+   * newest line. With other people there, a bot answers at once only what calls for one, and otherwise `hold`s back.
+   */
+  function owedLine(room: RealtimeRoomState, match: OnlineMatchState, channel: ChatChannel): { line: RealtimeChatMessage; newest: string; hold: boolean; many: boolean } | undefined {
     if (match.phase === 'lobby' || (match.phase === 'game_over' && channel !== 'main')) return undefined;
-    for (let i = room.chatMessages.length - 1; i >= 0; i--) {
+    const done = match[COUNTER[channel]]?.lastId;
+    const open: RealtimeChatMessage[] = [];
+    for (let i = room.chatMessages.length - 1; i >= 0 && room.chatMessages[i].id !== done; i--) {
       const m = room.chatMessages[i];
       if (m.isSystem || channelOfMessage(m) !== channel) continue;
       const p = match.players.find((x) => x.id === m.senderId);
-      if (!p || p.isBot) continue;
-      if (channel === 'wolf' ? canSeeWolfChat(p) && isInPack(match, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || match.phase === 'game_over') return m;
+      if (p && !p.isBot && inChannel(match, channel, p)) open.push(m);
     }
-    return undefined;
+    if (!open.length) return undefined;
+    const here = (id: string) => room.participants.find((x) => x.id === id)?.connected !== false;
+    const many = match.players.filter((p) => !p.isBot && here(p.id) && inChannel(match, channel, p)).length > 1;
+    const botNames = match.players.filter((p) => p.isBot && inChannel(match, channel, p)).map((p) => p.name);
+    const called = many ? open.find((m) => callsForBot(m.text, botNames)) : undefined;
+    return { line: called ?? open[0], newest: open[0].id, hold: many && !called, many };
   }
 
-  /** Bots that can answer there, the ones the line names first. */
-  function repliers(match: OnlineMatchState, channel: ChatChannel, text: string): Player[] {
-    const bots = match.players.filter(
-      (p) => p.isBot && (channel === 'wolf' ? canSeeWolfChat(p) && isInPack(match, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || match.phase === 'game_over')
-    );
+  /** Bots that can answer there, the ones the line names first. One at a time where people are talking to each other. */
+  function repliers(match: OnlineMatchState, channel: ChatChannel, text: string, many: boolean): Player[] {
+    const bots = match.players.filter((p) => p.isBot && inChannel(match, channel, p));
     const named = bots.filter((b) => mentionsName(text, b.name));
     const rest = bots.filter((b) => !named.includes(b)).sort(() => Math.random() - 0.5);
-    return [...named, ...rest].slice(0, channel === 'main' ? 1 : GHOST_REPLIERS);
+    return [...named, ...rest].slice(0, many || channel === 'main' ? 1 : GHOST_REPLIERS);
   }
 
-  /** A person typed in this channel: queue one answer to their newest line. */
+  /** A person typed in this channel: queue one answer. */
   function answerChat(code: string, channel: ChatChannel): void {
     let key = '';
+    let hold = false;
     rooms.withLive(code, (room, match) => {
-      const line = lastHumanLine(room, match, channel);
-      if (line && line.id !== match[COUNTER[channel]]?.lastId) key = `${match.matchId}:${line.id}`;
+      const owed = owedLine(room, match, channel);
+      if (owed) {
+        key = `${match.matchId}:${owed.line.id}`;
+        hold = owed.hold;
+      }
       return false;
     });
     if (!key) return;
@@ -303,24 +318,28 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (lanes.size > 600) lanes.clear();
       lanes.set(laneId, (lane = createReplyLane(o.replyQuietMs ?? 0, (fn, ms) => void setTimeout(fn, ms))));
     }
-    lane.push(key, () => replyTurn(code, channel));
+    // A held line has no longest wait: as long as the people keep talking, the bots keep out.
+    if (hold) lane.push(`${key}:hold`, () => replyTurn(code, channel), HOLD_MS, Infinity);
+    else lane.push(key, () => replyTurn(code, channel));
   }
 
   async function replyTurn(code: string, channel: ChatChannel): Promise<void> {
     type Job = { view: BotAiView | null; bot: Player; humanText: string; humanName: string; prey: Player | null; players: Player[]; expect: { matchId: number; round: number }; id: string };
     const jobs: Job[] = [];
     rooms.withLive(code, (room, match) => {
-      const last = lastHumanLine(room, match, channel);
+      const owed = owedLine(room, match, channel);
       const field = COUNTER[channel];
-      if (!last || last.id === match[field]?.lastId) return false;
+      if (!owed) return false;
+      const last = owed.line;
       // The count is per round; the last answered line is not, or a new round would answer yesterday's words again.
       const c = match[field]?.round === match.round ? match[field]! : (match[field] = { round: match.round, n: 0 });
-      c.lastId = last.id;
+      c.lastId = owed.newest;
+      // After the match people are all at one table again: with more than one of them there, the bots stay out.
+      if (match.phase === 'game_over' && room.participants.filter((x) => !x.isBot && x.connected !== false).length > 1) return true;
       const human = match.players.find((p) => p.id === last.senderId)!;
       const prey = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
-      for (const bot of repliers(match, channel, last.text)) {
-        // After the match the bots just banter: their in-match prompts know nothing of the result.
-        const useAi = ai.peek('online') === true && c.n < AI_REPLY_CAP && match.phase !== 'game_over';
+      for (const bot of repliers(match, channel, last.text, owed.many)) {
+        const useAi = ai.peek('online') === true && c.n < AI_REPLY_CAP && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`) !== false;
         c.n++;
         let view: BotAiView | null = null;
         if (useAi) {
@@ -385,7 +404,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       (room, m, bridge) => {
         // The phase may have turned while the bot was thinking: the answer is still owed, within the same match.
         if (m.matchId !== j.expect.matchId) return false;
-        const can = (p: Player) => (channel === 'wolf' ? canSeeWolfChat(p) && isInPack(m, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || m.phase === 'game_over');
+        const can = (p: Player) => inChannel(m, channel, p);
         if (channel !== 'main' && m.phase === 'game_over') return false; // the channel is gone
         const live = m.players.find((p) => p.id === j.bot.id && can(p)) ?? m.players.find((p) => p.isBot && can(p));
         if (!live) return false;

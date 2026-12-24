@@ -1,6 +1,7 @@
 // Chat channel rules (pure, shared by Solo client, server and bots).
 // main = day only · ghost = dead only · wolf = living wolves only, at night.
 import { mentionsPlayer } from './autoGM.ts';
+import { JOKE_RE, mentionsName } from './botAi.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
 
 /**
@@ -8,6 +9,18 @@ import type { Phase, Player, RoleId } from '../types/game.ts';
  * what one person types in a night or a day: it only keeps a runaway client from draining the match's AI budget.
  */
 export const AI_REPLY_CAP = 40;
+
+/** With two or more people in a channel, a line not meant for a bot waits this long for one of them to speak first. */
+export const HOLD_MS = 8000;
+
+const CALLS_BOT = /[?？]|\b(sói|ai|vote|bỏ phiếu|nghi)\b/i;
+
+/** Whether a line asks for a bot: it names one, or puts a question to the table. */
+export const callsForBot = (text: string, botNames: string[]): boolean =>
+  CALLS_BOT.test(text) || JOKE_RE.test(text) || botNames.some((n) => mentionsName(text, n));
+
+/** A village line answered after dark gets a canned line: by then a wolf bot's prompt would carry the night's secrets. */
+export const replyMayUseAi = (channel: ChatChannel, phase: Phase): boolean => phase !== 'game_over' && !(channel === 'main' && phase === 'night');
 
 export const isPackRole = (r: RoleId | undefined): boolean => r === 'werewolf' || r === 'wolf_pup';
 

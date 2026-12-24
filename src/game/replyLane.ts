@@ -6,8 +6,11 @@ export const REPLY_QUIET_MS = 1500;
 export const REPLY_MAX_WAIT_MS = 6000;
 
 export interface ReplyLane {
-  /** `key` names the line being answered: pushing the same key again changes nothing, a new one replaces the waiting job. */
-  push(key: string, job: () => unknown): void;
+  /**
+   * `key` names the line being answered: pushing the same key again changes nothing, a new one replaces the waiting job.
+   * maxWaitMs = Infinity: a newer line always restarts the wait.
+   */
+  push(key: string, job: () => unknown, quietMs?: number, maxWaitMs?: number): void;
   /** A job is waiting or running. */
   busy(): boolean;
 }
@@ -38,14 +41,14 @@ export function createReplyLane(quietMs: number, later: (fn: () => void, ms: num
     });
   };
   return {
-    push(key, job) {
+    push(key, job, quiet = quietMs, cap = maxWaitMs) {
       if (key === lastKey) return;
       lastKey = key;
       waiting = job;
       due = false;
-      since ||= Date.now();
+      since = cap === Infinity ? 0 : since || Date.now();
       const mine = ++turn;
-      const wait = Math.min(quietMs, since + maxWaitMs - Date.now());
+      const wait = Math.min(quiet, since ? since + cap - Date.now() : quiet);
       if (wait <= 0) fire();
       else later(() => void (mine === turn && fire()), wait);
     },
