@@ -237,7 +237,8 @@ test('a re-run resolution replaces its page instead of doubling it', () => {
 
 test('names are foreign data', () => {
   assert.equal(cleanName('<b>&"x\u0000\u202E\uD800'), '<b>&"x');
-  assert.equal([...cleanName('🐺'.repeat(40))].length, 24);
+  assert.equal([...cleanName('🐺'.repeat(60))].length, 48);
+  assert.equal(cleanName('Nguyễn Hoàng Thiên Bảo Ngọc Anh Thư'), 'Nguyễn Hoàng Thiên Bảo Ngọc Anh Thư'); // captions print a seat name whole
 });
 
 test('couplets are luc bat: 6 then 8 syllables, the 6th ones rhyme', () => {

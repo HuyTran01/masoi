@@ -13,7 +13,7 @@ const step = { id: 'witch', roleId: 'witch' as const, say: 'Phù Thủy dậy đ
 const render = (witch: Partial<Player>, sealed = false, round = 2, isFakeCallout = false) =>
   renderToStaticMarkup(
     <GmNight lang="vi" steps={[{ ...step, isFakeCallout }]} index={0} onStep={() => {}} players={[player('wit', 'witch', witch), player('w', 'werewolf'), player('v', 'villager')]}
-      actions={{ wolfTargetId: 'v' }} round={round} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}} onToast={() => {}}
+      actions={{ wolfTargetId: 'v' }} round={round} setActions={() => {}} frenzy={false} sealed={sealed} onPlayCallout={() => {}}
       onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
   );
 
@@ -34,7 +34,7 @@ describe('moderator night', () => {
     const button = (actions: object, isFakeCallout = false) =>
       renderToStaticMarkup(
         <GmNight lang="vi" round={1} steps={[{ id: 'seer', roleId: 'seer' as const, say: 's', note: 'n', isFakeCallout }]} index={0} onStep={() => {}} players={[player('v', 'villager')]}
-          actions={actions} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+          actions={actions} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
       ).match(/<button[^>]*gm-resolve-night-btn.*?<\/button>/)![0];
     assert.match(button({}), /Không soi ai, trời sáng/);
     assert.equal(button({}), button({}, true));
@@ -92,7 +92,7 @@ describe('first night with real cards', () => {
     renderToStaticMarkup(
       <GmNight lang="vi" round={1} steps={[{ id: roleId, roleId, say: 's', note: '', find }, { id: 'seer', roleId: 'seer' as const, say: 's', note: '' }]} index={0}
         onStep={() => {}} players={players} blind={players.map((p) => p.id)} actions={{}} setActions={() => {}} frenzy={false} onPlayCallout={() => {}}
-        onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+        onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
     );
 
   it('will not move on until every holder has been pointed out', () => {
@@ -129,7 +129,7 @@ describe("Cupid's call waits for the pair", () => {
     renderToStaticMarkup(
       <GmNight lang="vi" round={1} steps={[{ id: 'cupid', roleId: 'cupid', say: 's', note: '' }, { id: 'seer', roleId: 'seer', say: 's', note: '' }]} index={0}
         onStep={() => {}} players={players} actions={{ cupidLovers: lovers }} setActions={() => {}} frenzy={false} onPlayCallout={() => {}}
-        onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+        onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
     );
   const table = [player('a', 'cupid'), player('b', 'villager'), player('c', 'werewolf')];
   const move = (html: string) => html.match(/<button[^>]*gm-next-step-btn[^>]*>[^<]*/)![0];
@@ -153,7 +153,7 @@ describe('"Fix" after the seats of a call are pointed out', () => {
   const night = (players: Player[], find: number) =>
     renderToStaticMarkup(
       <GmNight lang="vi" round={1} steps={[{ id: 'werewolves', roleId: 'werewolf', say: 's', note: '', find }]} index={0} onStep={() => {}} players={players}
-        blind={players.map((p) => p.id)} actions={{}} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onToast={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+        blind={players.map((p) => p.id)} actions={{}} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
     );
 
   it('names who was taken, by seat, and offers the way back only once all are in', () => {
@@ -161,5 +161,38 @@ describe('"Fix" after the seats of a call are pointed out', () => {
     assert.match(all, /Ma Sói: 1\. An, 3\. Chi/);
     assert.match(all, /gm-redo-find-btn/);
     assert.doesNotMatch(night([player('An', 'werewolf'), player('Binh', 'villager'), player('Chi', 'villager')], 2), /gm-redo-find-btn/);
+  });
+});
+
+describe('nobody picks themselves where Online forbids it', () => {
+  const table = [player('wolf', 'werewolf'), player('cub', 'wolf_pup'), player('seer', 'seer'), player('hunter', 'hunter'), player('doppel', 'doppelganger'), player('witch', 'witch'), player('guard', 'bodyguard'), player('cupid', 'cupid')];
+  /** Which seats the step's call leaves untappable. */
+  const shut = (roleId: RoleId, extra: { actions?: object; isFakeCallout?: boolean; blind?: string[]; find?: number } = {}) => {
+    const html = renderToStaticMarkup(
+      <GmNight lang="vi" round={2} steps={[{ id: roleId, roleId, say: 's', note: '', isFakeCallout: extra.isFakeCallout, find: extra.find }]} index={0} onStep={() => {}} players={table}
+        blind={extra.blind} actions={extra.actions ?? {}} setActions={() => {}} frenzy={false} onPlayCallout={() => {}} onResolve={() => {}} undoCount={0} onUndo={() => {}} />,
+    );
+    const seats = [...html.matchAll(/<button[^>]*data-seat="(\d+)"[^>]*>/g)];
+    assert.equal(seats.length, table.length);
+    return seats.filter(([tag]) => tag.includes('disabled')).map((m) => table[Number(m[1]) - 1].id);
+  };
+
+  it('shuts the own seat for the Seer, Hunter, Doppelganger and Witch, and the whole pack for the wolves', () => {
+    assert.deepEqual(shut('seer'), ['seer']);
+    assert.deepEqual(shut('hunter'), ['hunter']);
+    assert.deepEqual(shut('doppelganger'), ['doppel']);
+    assert.deepEqual(shut('werewolf'), ['wolf', 'cub']);
+    assert.deepEqual(shut('witch'), ['witch']);
+  });
+
+  it('leaves the Bodyguard and Cupid free to pick themselves, and the bitten Witch free to heal herself', () => {
+    assert.deepEqual(shut('bodyguard'), []);
+    assert.deepEqual(shut('cupid'), []);
+    assert.deepEqual(shut('witch', { actions: { wolfTargetId: 'witch' } }), []);
+  });
+
+  it('mutes a fake call whole, so no seat stands out, and a seat found on this call can still be taken back', () => {
+    assert.equal(shut('seer', { isFakeCallout: true }).length, table.length);
+    assert.deepEqual(shut('seer', { blind: ['seer'], find: 1 }), []);
   });
 });

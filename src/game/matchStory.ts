@@ -249,7 +249,8 @@ export function cleanName(name: string): string {
     .replace(/\p{Surrogate}/gu, '')
     .trim();
   const chars = [...ok];
-  return chars.length > 24 ? `${chars.slice(0, 23).join('')}…` : ok;
+  // Seat names run to 40 letters, plus "số 12 " for a doubled one: the captions print them whole.
+  return chars.length > 48 ? `${chars.slice(0, 47).join('')}…` : ok;
 }
 
 /** Hand-written couplets: Vietnamese luc bat (6/8, the 6th syllables rhyme). No names inside. */

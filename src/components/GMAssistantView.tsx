@@ -1342,7 +1342,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             }}
             // The role lines of the night powers; a seat-finding call just reads its own sentence.
             onPlayCallout={(id) => (FIND_ONLY.includes(id) ? void sound.speakLocalized(activeNightStep.say, lang) : triggerRoleVoice(id))}
-            onToast={showToast}
             onResolve={handleResolveNight}
             undoCount={undoStack.length}
             onUndo={handleUndoLastStep}

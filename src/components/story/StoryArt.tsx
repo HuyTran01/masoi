@@ -6,7 +6,7 @@ import { emblemMarkup } from '../art/emblems.ts';
 import { band, circle, fill, HOE, INK, IVORY, lens, line, OUT, part, rays, shape, SKIN, SON, type Pt } from '../art/kit.ts';
 import type { StoryScene } from '../../game/matchStory';
 import type { Language } from '../../types/game';
-import { A, ART_H, ART_W, BODY_FONT, Bust, CLAWS, FINISH, FUR, Figure, LEAF, MIASMA, NameTag, Raw, TITLE_FONT, WOLF_SHADOW, WOOD, Wolf, at, backdrop, bamboo, banyan, burst, drum, gourdArt, handAt, heart, isBeast, lotus, moonDisc, robeColor, roof, shieldArt, skull, smoke, spotTilt, stele, thread, well, type FigureProps, type StoryPerson } from './puppet';
+import { A, ART_H, ART_W, BODY_FONT, Bust, CLAWS, FINISH, FUR, Figure, LEAF, MIASMA, NameTag, Raw, TITLE_FONT, WOLF_SHADOW, WOOD, Wolf, at, backdrop, bamboo, banyan, burst, drum, gourdArt, handAt, heart, isBeast, lotus, moonDisc, robeColor, roof, shieldArt, skull, smoke, spotTilt, stele, thread, well, type FigureProps, type StoryPerson, CastNames, handSkin } from './puppet';
 import { TannerWins, Winners } from './endings';
 import { Hanging, crowdBacks } from './lynch';
 import { Strip, STRIP_H } from './strip';
@@ -232,7 +232,7 @@ function Composition({ art, people, seats, lang }: { art: StoryScene; people: St
           {/* The mark of the role passes from the fallen one into living hands. */}
           {role && (
             <>
-              <Raw m={circle(200, 196, 38, IVORY, 4) + circle(161, 198, 8.5, SKIN, 2.6) + circle(239, 199, 8.5, SKIN, 2.6)} />
+              <Raw m={circle(200, 196, 38, IVORY, 4) + [161, 239].map((x, i) => circle(x, 198 + i, 8.5, by === undefined ? SKIN : handSkin(by), 2.6)).join('')} />
               <g transform="translate(174 170) scale(1.3)" dangerouslySetInnerHTML={{ __html: emblemMarkup(role) }} />
               <Raw m={line('M148 140q52-44 104 0', 6, SON) + fill('M264 150l-24-4 14-18Z', SON)} />
             </>
@@ -412,6 +412,7 @@ export function StoryArt({ art, extras, seats, people, title, label, lang = 'vi'
   const x = verdict && !corner ? 200 - w / 2 : 15;
   return (
     <svg viewBox={`0 0 ${ART_W} ${ART_H + (extras?.length ? STRIP_H : 0)}`} data-story-art={art.scene} role="img" aria-label={label} className="block w-full h-auto">
+      <CastNames.Provider value={people.map((p) => p.name)}>
       <g stroke={INK} strokeWidth={0} strokeLinecap="round" strokeLinejoin="round">
         <Composition art={art} people={people} seats={seats} lang={lang} />
         <Raw m={FINISH} />
@@ -422,6 +423,7 @@ export function StoryArt({ art, extras, seats, people, title, label, lang = 'vi'
           {title}
         </text>
       </g>
+      </CastNames.Provider>
     </svg>
   );
 }
