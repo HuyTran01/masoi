@@ -380,11 +380,11 @@ test('somebody already at the table cannot be sent an invite to it', async () =>
   core.closeAll();
 });
 
-test('a living player in a running online match is not interrupted by an invite', () => {
-  const at = (over: Partial<Parameters<typeof holdInvite>[0]>) => holdInvite({ online: true, shell: 'playing', phase: 'night', alive: true, ...over });
+test('an invite from somebody of this match waits until the living player reading it is out of it', () => {
+  const at = (over: Partial<Parameters<typeof holdInvite>[0]>) => holdInvite({ online: true, shell: 'playing', phase: 'night', alive: true, fromTable: true, ...over });
   assert.equal(at({}), true);
   assert.equal(at({ shell: 'paused', phase: 'day_voting' }), true);
-  for (const free of [{ alive: false }, { phase: 'game_over' }, { shell: 'title' }, { shell: 'gameover' }, { online: false }]) assert.equal(at(free), false, JSON.stringify(free));
+  for (const free of [{ fromTable: false }, { alive: false }, { phase: 'game_over' }, { shell: 'title' }, { shell: 'gameover' }, { online: false }]) assert.equal(at(free), false, JSON.stringify(free));
 });
 
 test('Cloudflare: a room object, which holds no guest cookies itself, asks the hub before it forwards an invite', async () => {

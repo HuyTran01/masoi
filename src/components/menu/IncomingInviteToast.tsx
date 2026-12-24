@@ -4,11 +4,11 @@ import { MENU_TEXT } from '../../utils/i18nMenu';
 import { Button, IconButton } from '../ui/Button';
 
 /**
- * A living player at an online table hears nothing from outside it: a friend's invite, whose name they pick, waits
- * until this one is dead or the match is over.
+ * An invite shows a name its sender picks. From somebody dealt into this match (a ghost who left and opened a room,
+ * say) it waits until the living player reading it is dead or the match is over; friends from outside come through.
  */
-export const holdInvite = (s: { online: boolean; shell: string; phase: string; alive: boolean }): boolean =>
-  s.online && s.alive && (s.shell === 'playing' || s.shell === 'paused') && s.phase !== 'game_over';
+export const holdInvite = (s: { online: boolean; shell: string; phase: string; alive: boolean; fromTable: boolean }): boolean =>
+  s.fromTable && s.online && s.alive && (s.shell === 'playing' || s.shell === 'paused') && s.phase !== 'game_over';
 
 interface IncomingInviteToastProps {
   lang: Language;

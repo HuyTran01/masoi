@@ -920,6 +920,7 @@ export default function App() {
   // The room this tab sat in before a reload (match or waiting room), taken back once on load.
   const [restoreRoomCode, setRestoreRoomCode] = useState<string | null>(() => readActiveOnlineRoomCode());
   const [incomingRoomInvite, setIncomingRoomInvite] = useState<{
+    fromUserId: string;
     fromName: string;
     fromAvatar: string;
     roomCode: string;
@@ -2454,6 +2455,7 @@ export default function App() {
       } else if (evt.type === 'friend:invite') {
         sound.playCardFlip();
         setIncomingRoomInvite({
+          fromUserId: evt.fromUserId,
           fromName: evt.fromName,
           fromAvatar: evt.fromAvatar,
           roomCode: evt.roomCode,
@@ -7216,7 +7218,7 @@ export default function App() {
       ? 'gameover'
       : 'day';
 
-  const inviteToast = incomingRoomInvite && !holdInvite({ online: gameMode === 'online', shell: shellState, phase, alive: me.isAlive }) && (
+  const inviteToast = incomingRoomInvite && !holdInvite({ online: gameMode === 'online', shell: shellState, phase, alive: me.isAlive, fromTable: players.some((p) => p.id === incomingRoomInvite.fromUserId) }) && (
     <IncomingInviteToast
       lang={lang}
       incomingRoomInvite={incomingRoomInvite}
