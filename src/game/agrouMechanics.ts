@@ -926,11 +926,51 @@ export function micSessionKey(
   shellState: string,
   roomId: string,
   matchId: number | undefined,
-  channel: ReturnType<typeof resolveClientVoiceChannel> | 'locked'
+  channel: VoicePlan['audience'] | 'wolf-night'
 ): string {
   if (shellState !== 'playing' && shellState !== 'paused' && shellState !== 'gameover') return '';
   const match = matchId ?? (prev.startsWith(`${roomId}:`) ? prev.slice(roomId.length + 1).split(':')[0] : '');
   return `${roomId}:${match}:${channel}${shellState === 'gameover' ? ':result' : ''}`;
+}
+
+/**
+ * A Wolf may hold the mic open from the village tab to the pack's (their own click), and from the pack tab into the
+ * night. Every other change of `micSessionKey` switches it off.
+ */
+export function keepsMic(prev: string, next: string): boolean {
+  if (prev === next) return true;
+  if (prev.endsWith(':living')) return next === `${prev.slice(0, -'living'.length)}wolf`;
+  return prev.endsWith(':wolf') && next === `${prev}-night`;
+}
+
+export interface VoicePlan {
+  /** What the main link joins (what every client had before the second link existed); null: none. */
+  main: 'living' | 'ghost' | 'wolf' | null;
+  /** The second link: the pack's own, or the village a ghost only listens to. */
+  side: 'wolf' | 'living' | null;
+  /** Who an open mic speaks to. */
+  audience: 'living' | 'ghost' | 'wolf' | 'locked';
+  /** Which link carries the mic; null: nowhere (never the village instead of the pack). */
+  mic: 'main' | 'side' | null;
+}
+
+/**
+ * `inPack` follows the pack chat (a Cursed turned last night is not in it yet). `packTab`: the chat is open on the
+ * pack's tab. `linked`: the server knows the second link.
+ */
+export function voicePlan(v: { isAlive: boolean; phase: Phase; inPack: boolean; packTab: boolean; linked: boolean }): VoicePlan {
+  if (v.phase === 'game_over' || v.phase === 'lobby') return { main: 'living', side: null, audience: 'living', mic: 'main' };
+  const night = v.phase === 'night';
+  if (!v.isAlive) return { main: 'ghost', side: v.linked && !night ? 'living' : null, audience: 'ghost', mic: 'main' };
+  if (!v.inPack) {
+    return night
+      ? { main: null, side: null, audience: 'locked', mic: null }
+      : { main: 'living', side: null, audience: 'living', mic: 'main' };
+  }
+  const audience = night || v.packTab ? 'wolf' : 'living';
+  if (v.linked) return { main: night ? null : 'living', side: 'wolf', audience, mic: audience === 'wolf' ? 'side' : 'main' };
+  // A server from before the second link: listen as before, but the mic never leaves for the pack.
+  return { main: night ? 'wolf' : 'living', side: null, audience, mic: audience === 'living' ? 'main' : null };
 }
 
 /** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */

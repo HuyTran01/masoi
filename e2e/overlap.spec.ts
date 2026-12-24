@@ -179,70 +179,63 @@ test('standing up to walk, 12 seats', async ({ page }) => {
   await check(page, 'walking');
 });
 
-// The pack tab by day looks like a pack mic. Short screens hide the voice bar that says otherwise, so turning the mic
-// on there says it; where the bar shows, the words are already beside the button and must not come twice.
-for (const [lang, heard] of [['vi', 'Cả làng nghe'], ['en', 'Whole village hears']] as const) {
-  test(`wolf by day turning the mic on at the pack tab is told the village hears it (${lang})`, async ({ page }) => {
+// By day the pack tab has the pack's own mic. A click there takes an open mic along; every way back to the village
+// shuts it.
+for (const lang of ['vi', 'en'] as const) {
+  test(`wolf by day: the mic follows the pack tab and shuts on the way back (${lang})`, async ({ page }) => {
     // a headless browser has no microphone: give it a silent one, or the mic switches itself off again
     await page.addInitScript(() => {
       navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
     });
     await open(page, 'werewolf', 8, '/', lang);
     for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click({ timeout: 60_000 });
-    const told = page.getByText(heard, { exact: true }).filter({ visible: true });
     const mic = () => page.getByTestId('hud-mic-toggle-btn').or(page.getByTestId('drawer-voice-mic-btn')).filter({ visible: true }).first();
+    const speaksTo = () => page.locator('[data-testid="hud-mic-toggle-btn"], [data-testid="drawer-voice-chat-panel"]').filter({ visible: true }).first();
+    const is = async (on: boolean, channel: 'living' | 'wolf', why: string) => {
+      await expect(mic(), why).toHaveAttribute('aria-pressed', String(on));
+      await expect(speaksTo(), why).toHaveAttribute('data-voice-channel', channel);
+    };
     const openPack = async () => {
       if (!(await has(page, 'chat-drawer'))) await page.getByTestId('hud-chat-btn').click();
       await page.getByTestId('chat-wolf-tab-btn').click();
     };
+    const closeChat = () => page.getByTestId('chat-drawer').getByRole('button', { name: lang === 'vi' ? 'Đóng' : 'Close', exact: true }).click();
 
     await myNightTurn(page);
     await page.setViewportSize({ width: 844, height: 390 });
     await openPack();
     await mic().click();
-    await page.waitForTimeout(500);
-    await expect(told, 'at night the mic is the pack\'s').toHaveCount(0);
+    await is(true, 'wolf', 'at night the mic is the pack\'s');
     await mic().click();
-    await page.getByTestId('chat-drawer').getByRole('button', { name: lang === 'vi' ? 'Đóng' : 'Close', exact: true }).click();
+    await closeChat();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click();
     await toDay(page, 'wolf', false);
 
     for (const [w, h] of [[844, 390], [667, 375], [390, 844], [1280, 800]] as const) {
+      const at = `${w}x${h}`;
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(800);
       await openPack();
-      const short = h <= 450;
-      await expect(told, `${w}x${h} mic off`).toHaveCount(short ? 0 : 1);
+      await is(false, 'wolf', `${at}: pack tab, mic off`);
       await mic().click();
-      await expect(mic()).toHaveAttribute('aria-pressed', 'true');
-      await expect(told, `${w}x${h} mic on`).toHaveCount(1);
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/mic-${lang}-${w}x${h}.png` });
+      await is(true, 'wolf', `${at}: pack tab, mic on`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/mic-${lang}-${at}.png` });
       await page.getByTestId('chat-main-tab-btn').click();
-      await expect(told, `${w}x${h} village tab`).toHaveCount(0);
+      await is(false, 'living', `${at}: back on the village tab it is off`);
+      await mic().click();
+      await is(true, 'living', `${at}: village mic`);
       await page.getByTestId('chat-wolf-tab-btn').click();
+      await is(true, 'wolf', `${at}: the click takes the open mic to the pack`);
+      await closeChat();
+      await is(false, 'living', `${at}: shutting the chat shuts the mic`);
       await mic().click();
-      await expect(mic()).toHaveAttribute('aria-pressed', 'false');
-      await expect(told, `${w}x${h} mic off again`).toHaveCount(short ? 0 : 1);
-      // opened at the village tab, then carried to the pack tab: the same sentence, once
-      await page.getByTestId('chat-main-tab-btn').click();
-      await mic().click();
-      await expect(mic()).toHaveAttribute('aria-pressed', 'true');
-      await expect(told, `${w}x${h} village tab, mic on`).toHaveCount(0);
-      await page.getByTestId('chat-wolf-tab-btn').click();
-      await expect(told, `${w}x${h} switched with the mic on`).toHaveCount(1);
-      await mic().click();
-      // the dock mic with the chat shut, then the chat: and it stays, past any toast
-      await page.getByTestId('chat-drawer').getByRole('button', { name: lang === 'vi' ? 'Đóng' : 'Close', exact: true }).click();
-      await page.getByTestId('hud-mic-toggle-btn').click();
-      await openPack();
-      await page.waitForTimeout(7000);
-      await expect(told, `${w}x${h} mic opened before the chat, 7s on`).toHaveCount(1);
-      if (short) {
-        const [line, input] = await Promise.all([page.getByTestId('chat-overheard').boundingBox(), page.getByTestId('chat-drawer').getByRole('textbox').boundingBox()]);
-        expect(line!.y + line!.height, `${w}x${h}: the line sits above the box`).toBeLessThanOrEqual(input!.y);
-      }
+      await is(true, 'living', `${at}: village mic, chat shut`);
+      await page.getByTestId('hud-chat-btn').click(); // the chat opens on the pack tab it was left on
+      await is(true, 'wolf', `${at}: opened at the pack tab`);
+      await expect(page.getByText(/Cả làng nghe|Whole village hears/)).toHaveCount(0);
       await mic().click();
     }
+    await closeChat();
   });
 }

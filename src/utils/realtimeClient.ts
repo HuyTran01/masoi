@@ -51,7 +51,7 @@ export type ServerWsEvent =
       channel: VoiceChannelKind;
       peers: Array<{ userId: string; name: string; hasAudio?: boolean; publishId?: string }>;
     }
-  | { type: 'room:voice_ice'; code: string; mode?: 'sfu' | 'mesh'; iceServers: RTCIceServer[] }
+  | { type: 'room:voice_ice'; code: string; mode?: 'sfu' | 'mesh'; iceServers: RTCIceServer[]; links?: number }
   | {
       type: 'room:sfu_result';
       code: string;
@@ -61,6 +61,7 @@ export type ServerWsEvent =
       sdp?: RTCSessionDescriptionInit;
       requiresImmediateRenegotiation?: boolean;
       tracks?: Array<{ userId: string; mid: string }>;
+      channel?: VoiceChannelKind;
     }
   | {
       type: 'room:voice_signal';
@@ -2194,24 +2195,26 @@ class WerewolfRealtimeClient {
     });
   }
 
-  joinVoiceChannel(code: string, channel: VoiceChannelKind) {
+  // `side`: the second link (the pack's, or a ghost's on the village). It has its own message types, and a
+  // reconnect never replays it: its owner builds a new one once the server says again that it knows them.
+  joinVoiceChannel(code: string, channel: VoiceChannelKind, side = false) {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode) return;
-    this.activeVoiceChannel = { code: cleanCode, channel };
+    if (!side) this.activeVoiceChannel = { code: cleanCode, channel };
     if (this.transportMode !== 'ws') return;
     const sock = this.getActiveRoomSocket(cleanCode);
     if (sock && sock.readyState === WebSocket.OPEN) {
-      sock.send(JSON.stringify({ type: 'room:voice_join', code: cleanCode, channel }));
+      sock.send(JSON.stringify({ type: side ? 'room:voice_side_join' : 'room:voice_join', code: cleanCode, channel }));
     }
   }
 
-  leaveVoiceChannel(code: string) {
+  leaveVoiceChannel(code: string, side = false) {
     const cleanCode = normalizeClientCode(code);
-    this.activeVoiceChannel = null;
+    if (!side) this.activeVoiceChannel = null;
     if (!cleanCode || this.transportMode !== 'ws') return;
     const sock = this.getActiveRoomSocket(cleanCode);
     if (sock && sock.readyState === WebSocket.OPEN) {
-      sock.send(JSON.stringify({ type: 'room:voice_leave', code: cleanCode }));
+      sock.send(JSON.stringify({ type: side ? 'room:voice_side_leave' : 'room:voice_leave', code: cleanCode }));
     }
   }
 
@@ -2241,11 +2244,12 @@ class WerewolfRealtimeClient {
       sdp?: RTCSessionDescriptionInit;
       mid?: string;
       userIds?: string[];
-    }
+    },
+    side = false
   ): boolean {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode) return false;
-    return this.sendWsIfConnected(cleanCode, { type: 'room:sfu', code: cleanCode, ...payload });
+    return this.sendWsIfConnected(cleanCode, { type: side ? 'room:sfu_side' : 'room:sfu', code: cleanCode, ...payload });
   }
 
   sendVoiceSignal(
@@ -2256,7 +2260,8 @@ class WerewolfRealtimeClient {
       kind: 'offer' | 'answer' | 'ice';
       sdp?: RTCSessionDescriptionInit;
       candidate?: RTCIceCandidateInit;
-    }
+    },
+    side = false
   ) {
     const cleanCode = normalizeClientCode(code);
     if (!cleanCode || !targetUserId || this.transportMode !== 'ws') return;
@@ -2264,7 +2269,7 @@ class WerewolfRealtimeClient {
     if (sock && sock.readyState === WebSocket.OPEN) {
       sock.send(
         JSON.stringify({
-          type: 'room:voice_signal',
+          type: side ? 'room:voice_side_signal' : 'room:voice_signal',
           code: cleanCode,
           channel,
           targetUserId,

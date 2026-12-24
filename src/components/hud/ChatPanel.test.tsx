@@ -62,29 +62,16 @@ describe('the pack channel by day', () => {
     assert.ok(panel(wolf, 'wolf', 'night').includes('voice-ptt-btn'), 'at night it goes to the pack');
   });
 
-  it('warns next to the mic while the pack tab is open by day: the whole village hears it', () => {
-    const heard = (tab: 'main' | 'wolf', phase: Phase) => panel(wolf, tab, phase).includes('Cả làng nghe');
-    assert.deepEqual([heard('wolf', 'day_discussion'), heard('wolf', 'day_voting'), heard('main', 'day_discussion'), heard('wolf', 'night')], [true, true, false, false]);
-    assert.ok(panel(wolf, 'wolf', 'day_discussion').includes('text-danger">'), 'in the warning colour');
-    assert.ok(panel(wolf, 'main', 'day_discussion').includes('text-accent sr-only'), 'the village tab is unchanged');
-  });
-
-  it('keeps the sentence under the lines for short screens while the mic is open there', () => {
-    const open = (tab: 'main' | 'wolf', phase: Phase, me: Player = wolf, isMicOn = true) =>
-      renderToStaticMarkup(
-        <ChatPanel
-          activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab={tab}
-          gameMode="ai_practice" handleSendMessage={() => {}} onRetryMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
-          isMicOn={isMicOn} lang="vi" me={me} messages={messages}
-          onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0 } as never}
-          phase={phase} players={[me, { ...mate, id: 'other' }]} roomId="" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
-        />,
-      ).includes('chat-overheard');
+  it('gives the pack tab the pack mic, by day too, and only to a Wolf the pack knows', () => {
+    const channel = (me: Player, tab: 'main' | 'wolf', phase: Phase) =>
+      /data-voice-channel="(\w+)"/.exec(panel(me, tab, phase))?.[1];
     assert.deepEqual(
-      [open('wolf', 'day_discussion'), open('wolf', 'day_voting'), open('main', 'day_discussion'), open('wolf', 'night'),
-        open('wolf', 'day_discussion', { ...wolf, isAlive: false }), open('wolf', 'day_discussion', wolf, false)],
-      [true, true, false, false, false, false]
+      [channel(wolf, 'wolf', 'day_discussion'), channel(wolf, 'wolf', 'day_voting'), channel(wolf, 'main', 'day_discussion'), channel(wolf, 'wolf', 'night')],
+      ['wolf', 'wolf', 'living', 'wolf']
     );
+    assert.equal(channel({ ...wolf, roleId: 'cursed' }, 'wolf', 'day_discussion'), 'living', 'turned last night: not in the pack yet');
+    assert.ok(!panel(wolf, 'wolf', 'day_discussion').includes('Cả làng nghe'));
+    assert.ok(panel(wolf, 'main', 'day_discussion').includes('text-accent sr-only'), 'the village tab is unchanged');
   });
 
   it('says nobody is here when no one else can answer', () => {

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Ghost, Loader2, MessageSquare, Mic, MicOff, Users, Volume2, VolumeX } from 'lucide-react';
 import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
-import { MENU_TEXT } from '../utils/i18nMenu';
 import { sound } from '../utils/sound';
 import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
 import type { VoiceChannelKind, VoicePeerInfo } from '../utils/ghostVoiceMesh';
@@ -19,8 +18,8 @@ interface VoiceChatBarProps {
   onToggleMic?: () => void;
   activeSpeakers?: string[];
   onTriggerUserSpeech?: (transcript: string) => void;
-  /** Name the channel even when it is the village: the screen around the bar is addressed elsewhere. */
-  nameChannel?: boolean;
+  /** The bar sits under the pack's tab, so a Wolf's mic speaks to the pack (see `voicePlan`). */
+  packTab?: boolean;
   onlineRoomCode?: string | null;
   voicePeers?: VoicePeerInfo[];
   micLevel?: number;
@@ -93,7 +92,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   onToggleMic,
   activeSpeakers = [],
   onTriggerUserSpeech,
-  nameChannel,
+  packTab,
   onlineRoomCode = null,
   voicePeers = [],
   micLevel = 0,
@@ -112,7 +111,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const userPlayer = players.find((p) => p.id === userPlayerId) || players[0];
   const isUserAlive = userPlayer?.isAlive ?? true;
   const isWolf = (p?: Player) => p?.roleId === 'werewolf' || p?.roleId === 'wolf_pup';
-  const voiceChannel: VoiceChannelKind = resolveClientVoiceChannel(isUserAlive, phase, userPlayer?.roleId);
+  const voiceChannel: VoiceChannelKind = packTab ? 'wolf' : resolveClientVoiceChannel(isUserAlive, phase, userPlayer?.roleId);
   const isGhostChannel = voiceChannel === 'ghost';
   // Living non-wolf players sleep at night; dead Ghosts and living wolves keep private channels open.
   const isNightMuted = isVoiceMicLockedAtNight(isUserAlive, phase, userPlayer?.roleId);
@@ -151,10 +150,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     onTriggerUserSpeech?.(pool[quickLineIdx % pool.length]);
   };
 
-  // The pack tab is open by day: the mic is not the pack's, so warn instead of naming the village.
-  const overheard = Boolean(nameChannel) && voiceChannel === 'living';
-  const channelName = overheard ? MENU_TEXT[lang].everyoneHears : tx.channel[voiceChannel];
-  const channelTone = isGhostChannel ? 'text-calm' : voiceChannel === 'wolf' || overheard ? 'text-danger' : 'text-accent';
+  const channelName = tx.channel[voiceChannel];
+  const channelTone = isGhostChannel ? 'text-calm' : voiceChannel === 'wolf' ? 'text-danger' : 'text-accent';
   const otherPeers = voicePeers.filter((p) => p.userId !== userPlayerId);
   const micLabel = isNightMuted ? tx.locked : isConnecting ? tx.connecting : isMicOn ? tx.on : tx.off;
 
@@ -197,7 +194,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         </Button>
 
         {/* The chat drawer already names the village channel; name it only in the popover or when it is private. */}
-        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' && !nameChannel ? 'sr-only' : ''}`}>
+        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' ? 'sr-only' : ''}`}>
           {isGhostChannel ? (
             <Ghost className="w-4 h-4" aria-hidden />
           ) : voiceChannel === 'wolf' ? (

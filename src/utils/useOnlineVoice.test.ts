@@ -146,7 +146,7 @@ async function mountVoice(t: TestContext) {
   const root = createRoot({ ...listeners, nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: globalThis.document } as unknown as Element);
   const hook = { connecting: false };
   const Probe = ({ isMicOn }: { isMicOn: boolean }) => {
-    hook.connecting = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn, isNightMuted: false }).isMicConnecting;
+    hook.connecting = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn }).isMicConnecting;
     return null;
   };
   const mic = async (isMicOn: boolean) => {
