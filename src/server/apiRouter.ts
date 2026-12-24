@@ -1060,7 +1060,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
 
       if (quotaCaps && !checkRateBucket(authRateMap, `new:${clientIp}`, NEW_ACCOUNTS_PER_IP_PER_DAY, 86_400_000)) {
-        return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Hôm nay đã tạo quá nhiều tài khoản từ mạng này.' }, 429);
+        return jsonResponse({ ok: false, code: 'TOO_MANY_ACCOUNTS', error: 'Hôm nay đã tạo quá nhiều tài khoản từ mạng này. Bạn vẫn chơi được bằng khách.' }, 429);
       }
 
       const passwordHash = await hashPasswordAsync(password);
