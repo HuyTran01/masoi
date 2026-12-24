@@ -813,13 +813,6 @@ export function createApiRouter(options: ApiRouterOptions) {
     return shown === safeName('') ? '' : shown; // the neutral stand-in for a refused name tells rooms apart no better
   }
 
-  /**
-   * An account id is public (friend search shows it): in a moderator room only its own session, or the token of its
-   * chair, may speak for it. The answer is the same whether the room exists or not.
-   */
-  const signInAgain = () =>
-    jsonResponse({ ok: false, code: 'SIGN_IN_AGAIN', error: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi vào phòng.' }, 401);
-
   // ---- Main Web Standard Request Handler ----
 
   const newGuestCookies = new WeakMap<Request, string>();
@@ -1668,8 +1661,6 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (body.action === 'ask' && !disableRateLimits && !checkRateBucket(socialRateMap, `ask:${clientIp}`, 20, 60_000)) {
         return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Thao tác quá nhanh. Vui lòng chờ giây lát.' }, 429);
       }
-      // Status and cancel carry the token that only a signed-in ask was given.
-      if (body.action === 'ask' && userId.startsWith('acc_') && !(await verifyActorUserId(req, userId)).ok) return signInAgain();
       const code = await codeOfGMRef(ref);
       if (!code) return jsonResponse({ ok: true, state: 'closed' });
       return runLockedRoute(`gm_${code}`, async () => {
@@ -1832,14 +1823,13 @@ export function createApiRouter(options: ApiRouterOptions) {
             ? body.playerToken.trim()
             : undefined);
         const { mgr } = await loadGMRoomManager(code);
-        // Cut the id here, as joinAsPlayer does: a space in front must not pass for a guest.
-        const userId = String(user.id || '').trim().slice(0, 64);
-        const chairToken = mgr.verifyPlayerToken(code, userId, playerToken);
-        const bySession = userId.startsWith('acc_') && !chairToken;
-        if (bySession && !(await verifyActorUserId(req, userId)).ok) return signInAgain();
+        const userId = String(user.id || '');
         // A signed-in account is its own chair's key, as in an Online room: a new device has no seat token.
-        const owner = bySession && Boolean(mgr.getHostState(code)?.seats.some((s) => s.claimedByUserId === userId));
-        const held = owner || chairToken;
+        const owner =
+          userId.startsWith('acc_') &&
+          Boolean(mgr.getHostState(code)?.seats.some((s) => s.claimedByUserId === userId)) &&
+          (await verifyActorUserId(req, userId)).ok;
+        const held = owner || mgr.verifyPlayerToken(code, userId, playerToken);
         if (!held && !(await mayTryCode(clientIp, mgr.getHostState(code) ? null : code))) {
           return codesLocked();
         }
@@ -1847,7 +1837,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         const result = mgr.joinAsPlayer(
           code,
           {
-            id: userId,
+            id: String(user.id || ''),
             name: String(user.name || ''),
             avatar: typeof user.avatar === 'string' ? user.avatar : undefined,
           },

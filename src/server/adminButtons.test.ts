@@ -200,47 +200,7 @@ test('while the game is closed, an account keeps its chair at a moderator table 
   assert.equal(again.status, 200, again.data.error);
   assert.ok(again.data.playerToken && again.data.view);
   assert.notEqual((await join({ id: holder.id })).status, 200, 'the id alone proves nothing');
-  assert.equal((await join({ id: holder.id, token: other.token })).data.code, 'SIGN_IN_AGAIN', "somebody else's session");
+  assert.equal((await join({ id: holder.id, token: other.token })).data.code, 'GAME_CLOSED', "somebody else's session");
   assert.equal((await join(other)).data.code, 'GAME_CLOSED', 'an account with no chair');
-  core.closeAll();
-});
-
-test('an account id is public: at a moderator table it needs its session, or the token of its chair', async () => {
-  const { api, register, writes, core } = await setup();
-  const victim = await register('lan_anh', 'Lan Anh');
-  const other = await register('binh_an', 'Binh An');
-  const table = (code: string, more: object = {}) =>
-    api(`/api/gm-rooms/${code}/sync`, { hostId: 'usr_gm', status: 'setup', seats: [{ seatNumber: 1, name: 'Mot' }, { seatNumber: 2, name: 'Hai' }], ...more });
-  const join = (code: string, id: string, token?: string, playerToken?: string) =>
-    api(`/api/gm-rooms/${code}/join`, { user: { id, name: 'X' }, ...(playerToken ? { playerToken } : {}) }, token);
-  const ask = (ref: string, id: string, token?: string) => api('/api/gm-rooms/ask', { action: 'ask', ref, user: { id, name: 'X' } }, token);
-  await table('GM-REAL');
-  const ref = (await api('/api/gm-rooms')).data.rooms[0].ref as string;
-
-  const mark = writes.length;
-  const refused = (await join('GM-REAL', victim.id)).data;
-  assert.equal(refused.code, 'SIGN_IN_AGAIN');
-  for (const [who, id, token] of [['no session', victim.id], ["another account's session", victim.id, other.token], ['a space before the id', ` ${victim.id}`], ['a space, and a stranger', `  ${victim.id}`, other.token]] as const) {
-    for (const [route, res] of [['join', await join('GM-REAL', id, token)], ['join, no such room', await join('GM-NONE', id, token)], ['ask', await ask(ref, id, token)], ['ask, no such room', await ask('nothing', id, token)]] as const) {
-      assert.deepEqual([res.status, res.data], [401, refused], `${route}: ${who}`);
-    }
-  }
-  assert.deepEqual(writes.slice(mark), [], 'no chair, no request, nothing counted');
-
-  // A table reopened after the server forgot it: the chair carries the account but no token.
-  await table('GM-BACK', { status: 'in_match', resumed: true, seats: [{ seatNumber: 1, name: 'Mot', claimedByUserId: victim.id }] });
-  assert.equal((await join('GM-BACK', victim.id)).status, 401, 'reopened mid-match');
-  assert.equal((await join('GM-BACK', ` ${victim.id}`)).status, 401);
-  assert.equal((await join('GM-BACK', victim.id, victim.token)).status, 200);
-
-  // The owner of the id: in, then on a second device, then with a session that ran out but the chair's token.
-  const first = await join('GM-REAL', victim.id, victim.token);
-  assert.equal(first.status, 200, first.data.error);
-  const second = await join('GM-REAL', victim.id, victim.token);
-  assert.deepEqual([second.status, second.data.playerToken], [200, first.data.playerToken], 'a new device keeps the chair');
-  assert.equal((await join('GM-REAL', victim.id, 'ran-out', first.data.playerToken)).status, 200);
-  assert.equal((await ask(ref, other.id, other.token)).data.state, 'pending', 'a signed-in account can ask');
-  assert.equal((await join('GM-REAL', 'usr_guest01')).status, 200, 'a guest joins as before');
-  assert.equal((await ask(ref, 'usr_guest02')).data.state, 'pending', 'and asks as before');
   core.closeAll();
 });
