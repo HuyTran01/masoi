@@ -1397,6 +1397,9 @@ export class RealtimeRoomManager {
       customRoles: options?.customRoles,
       rolePool: room.rolePool,
     });
+    // A rematch replaces the match, not the rating writes it still owes.
+    const owed = this.matchStates.get(code)?.owedRatings;
+    if (owed?.length) matchState.owedRatings = owed;
 
     // Counted once, at the start (a seat with no known network counts as its own): ratings need different networks.
     const nets = this.seatNets.get(code);
