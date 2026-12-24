@@ -864,7 +864,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (!human || !bot) return false;
         const st = replyState.get(code) ?? { busy: false };
         replyState.set(code, st);
-        if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
+        if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0, lastId: match.botReply?.lastId };
         const br = match.botReply;
         if (st.busy || br.n >= PROP_REACTIONS_PER_ROUND) return false;
         const pk = `${code}:${match.matchId}:${match.round}`;

@@ -239,3 +239,20 @@ test('chat answers stop at 60% of the per-match AI limit; night moves and votes 
   assert.equal(ai.chatAllowed('other'), true);
   assert.ok('c' in (await ai.acquire('online', 'm')), 'the rest of the limit is still there for the game');
 });
+
+withClock('a throw does not forget which line was answered: a restarted bot driver stays quiet about yesterday', async () => {
+  const t = setup('ok');
+  t.m().phase = 'day_discussion';
+  const id = t.say('u_v', `${t.m().players.find((p) => p.id === t.bv)!.name} nghĩ sao?`);
+  await t.run();
+  assert.equal(t.answers(id, 'main').length, 1);
+  t.m().round = 2;
+  t.mgr.botAi!.onProp!(t.mgr.getRoom('ANSWER')!.code, { id: 'p1', fromPlayerId: 'u_v', targetPlayerId: t.bv, propType: 'tomato', timestamp: Date.now() } as never);
+  await t.run();
+  const before = t.chat().length;
+  // the Durable Object wakes with nothing in memory
+  t.mgr.botAi = createOnlineBotAi({ ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: () => Promise.resolve({ kind: 'chat', vi: 'lại nữa', en: 'again' }) } as never, rooms: t.mgr, onChange() {} });
+  t.mgr.botAi.poke('ANSWER');
+  await t.run();
+  assert.deepEqual(t.chat().slice(before).filter((c) => c.text === 'lại nữa'), []);
+});
