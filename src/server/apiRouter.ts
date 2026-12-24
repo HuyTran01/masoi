@@ -773,7 +773,11 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
 
     if (method === 'POST' && pathname === '/api/feedback') {
-      return feedback.submit(req, clientIp, now);
+      // Nothing above catches, so a failed write would leave the Worker with Cloudflare's error page.
+      return feedback.submit(req, clientIp, now).catch((err) => {
+        console.error('feedback not saved', err);
+        return jsonResponse({ ok: false, code: 'INTERNAL' }, 500);
+      });
     }
 
     // 1. Health

@@ -284,6 +284,15 @@ test('sends at the same moment lose nothing, on one process and across Netlify l
   assert.equal(burst.filter((r) => r.status === 200).length, 3);
 });
 
+test('a store that will not write answers 500 as JSON', async () => {
+  const store = new MemoryStateStore();
+  store.setJSON = async () => {
+    throw new Error('disk full');
+  };
+  const r = await setup({ store }).send('mất không');
+  assert.deepEqual([r.status, r.ok], [500, false]);
+});
+
 test('the box survives a restart of the Express server', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'masoi-fb-'));
   try {
