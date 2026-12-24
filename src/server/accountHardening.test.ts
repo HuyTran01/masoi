@@ -1,7 +1,9 @@
 // One regression per account/social hardening fix.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createApiRouter } from './apiRouter.ts';
 import { GMRoomManager } from './gmRooms.ts';
+import { isReservedName } from './names.ts';
 import { checkGuestKey } from './guestKey.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
@@ -139,4 +141,43 @@ test('room invites reach friends only, from the seat that browser really holds',
   await core.deliverUserEvent(b, { type: 'friend:invite', fromUserId: a, roomCode: 'PARTY' });
   assert.equal(invites(friend).length, 2);
   core.closeAll();
+});
+
+test('names: look-alikes of the game master are refused, ordinary names are not', () => {
+  for (const n of ['Quản\u200bTrò', 'Quản Trò'.normalize('NFD'), 'Quản_Trị Viên', 'Admin', 'admin123', 'S\u0443stem', '\u3164\u3164\u3164', '\u200b\u200b', 'abc\u202Egnùh', 'Ｓｙｓｔｅｍ']) {
+    assert.equal(isReservedName(n), true, JSON.stringify(n));
+  }
+  for (const n of ['Lan Chi', 'Quân Trí', 'Badminton', 'Иван', 'Ivan Петров', '👨\u200d👩\u200d👧 Nhà Mèo', '❤️ Na', 'Nguyễn Văn An'.normalize('NFD')]) {
+    assert.equal(isReservedName(n), false, JSON.stringify(n));
+  }
+});
+
+test('names: a friend request is signed by the profile, not by the packet; GM joiners and Google names are filtered', async () => {
+  const store = new MemoryStateStore();
+  const router = createApiRouter({
+    store, isNetlify: false, persistRooms: false, disableRateLimits: true,
+    verifyGoogleToken: async (c) => ({ sub: c, name: 'Quản\u200bTrò', email: '' }) as never,
+  });
+  const call = async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const res = await router.handleRequest(new Request(`http://x${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined }));
+    return { data: (await res.json()) as any, cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' };
+  };
+  const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+  const reg = async (username: string, displayName: string) => (await call('/api/accounts/register', { username, password: 'kho-doan-7421', displayName })).data;
+  const [a, b] = [await reg('nguoigui', 'Ten That'), await reg('nguoinhan', 'Nan Nhan')];
+  const forged = { displayName: 'Hệ thống', avatar: '👑', elo: 99999, targetUserId: b.account.id };
+  await call('/api/social/friends/request', { userId: a.account.id, ...forged }, bearer(a.token));
+  const seen = async () => (await call(`/api/social/overview?userId=${b.account.id}`, undefined, bearer(b.token))).data.incomingRequests;
+  assert.deepEqual((await seen()).map((r: any) => [r.senderName, r.senderAvatar]), [['Ten That', a.account.avatar]]);
+
+  const cookie = (await call('/api/social/overview?userId=usr_khach')).cookie;
+  await call('/api/social/friends/request', { userId: 'usr_khach', ...forged }, { cookie });
+  assert.equal((await seen()).find((r: any) => r.senderId === 'usr_khach').senderName, 'Người chơi');
+
+  assert.equal((await call('/api/accounts/google', { credential: 'g1' })).data.account.displayName, 'Người chơi');
+
+  const gm = new GMRoomManager();
+  open(gm, 'NAMES');
+  gm.joinAsPlayer('NAMES', { id: 'phone', name: 'Quản Trò' });
+  assert.equal(gm.getHostState('NAMES')!.seats.find((s) => s.claimedByUserId === 'phone')!.name, 'Người chơi');
 });

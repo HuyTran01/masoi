@@ -45,7 +45,7 @@ import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv } from './stateStore.ts';
-import { isReservedName, parseClientJson } from './names.ts';
+import { isReservedName, parseClientJson, safeName } from './names.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -1170,7 +1170,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             id: newAccountId(),
             username,
             passwordHash: '',
-            displayName: name.length >= 2 ? name : 'Người chơi',
+            displayName: safeName(name.length >= 2 ? name : 'Người chơi'),
             avatar: '🐺',
             region: 'VN',
             elo: 1620,
@@ -1337,16 +1337,18 @@ export function createApiRouter(options: ApiRouterOptions) {
       const denied = await guestGate(req, actor.userId, now);
       if (denied) return denied;
 
+      // An account speaks as its stored profile; only a guest has nothing but what it sends.
+      const own = actor.userId.startsWith('acc_') ? await findAccountById(store, actor.userId) : null;
       const res = await sendFriendRequest(
         store,
         presenceTracker,
         {
           sender: {
             userId: actor.userId,
-            displayName: String(senderObj.displayName || body.displayName || 'Player').slice(0, 40),
-            avatar: String(senderObj.avatar || body.avatar || '🐺').slice(0, 16),
-            username: typeof senderObj.username === 'string' ? senderObj.username.slice(0, 32) : undefined,
-            elo: typeof senderObj.elo === 'number' ? senderObj.elo : undefined,
+            displayName: safeName(own?.displayName ?? String(senderObj.displayName || body.displayName || 'Player').slice(0, 40)),
+            avatar: own?.avatar ?? String(senderObj.avatar || body.avatar || '🐺').slice(0, 16),
+            username: own?.username,
+            elo: own?.elo,
           },
           targetUserId: typeof body.targetUserId === 'string' ? await claimedUserId(store, body.targetUserId.trim()) : undefined,
           targetUsername: typeof body.targetUsername === 'string' ? body.targetUsername : undefined,

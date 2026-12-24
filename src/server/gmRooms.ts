@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { RoleId } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
 import { generateBalancedRoster } from '../game/rules.ts';
+import { safeName } from './names.ts';
 import { normalizeRoomCode } from './realtimeRooms.ts';
 
 export type GMDeckMode = 'virtual_deck' | 'physical_cards';
@@ -605,7 +606,7 @@ export class GMRoomManager {
     }
 
     const cleanUserId = String(user.id || '').trim().slice(0, 64);
-    const cleanName = String(user.name || '').trim().slice(0, 40);
+    const cleanName = safeName(String(user.name || '').trim().slice(0, 40));
     const cleanAvatar = String(user.avatar || '🐺').trim().slice(0, 16) || '🐺';
 
     if (!cleanUserId || !cleanName) {
