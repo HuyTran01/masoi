@@ -506,7 +506,7 @@ function AskDialog({ ask, cancel, onClose }: { ask: Ask; cancel: string; onClose
           <Button disabled={busy} onClick={onClose} data-testid="admin-ask-cancel-btn">
             {cancel}
           </Button>
-          <Button type="submit" variant={ask.danger ? 'danger' : 'primary'} busy={busy} data-testid="admin-ask-confirm-btn">
+          <Button type="submit" variant={ask.danger ? 'danger' : undefined} busy={busy} data-testid="admin-ask-confirm-btn">
             {ask.confirm}
           </Button>
         </div>

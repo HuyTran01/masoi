@@ -1626,6 +1626,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 )}
               </div>
 
+              {!shutNote && (
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-body font-bold">{isOnline ? t.lbOpenOnlineRooms : t.lbOpenGMRooms}</span>
@@ -1667,6 +1668,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   </ul>
                 )}
               </div>
+              )}
             </>
           ) : compact ? (
             seatsBlock
@@ -1705,11 +1707,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 ))}
               </div>
               {sizePicker}
-              <p className="text-caption text-fg-muted">
-                {t.lbCompanionStep1(createdRoomId)}
-                <br />
-                {t.lbCompanionStep2(createdRoomId)}
-              </p>
+              {!shutNote && (
+                <p className="text-caption text-fg-muted">
+                  {t.lbCompanionStep1(createdRoomId)}
+                  <br />
+                  {t.lbCompanionStep2(createdRoomId)}
+                </p>
+              )}
             </>
           )}
         </ScrollCue>

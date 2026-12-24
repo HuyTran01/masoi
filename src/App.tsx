@@ -8093,7 +8093,7 @@ export default function App() {
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
-        roomStatusNotice={roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online' ? null : roomStatusNotice}
+        roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) ? null : roomStatusNotice}
         setRoomStatusNotice={(next) => {
           if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
           setRoomStatusNotice(next);
