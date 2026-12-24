@@ -126,6 +126,19 @@ test('virtual cards: the tale reaches every machine at the end only, follows an 
   for (const p of phones) expect(await readScroll(p.page)).toBe(told);
   // The wire check above can only mean something if the story does arrive this way.
   for (const p of phones) expect(p.heard.some((m) => m.includes('"tale"'))).toBe(true);
+  // Each phone has its own red paper with its own name; the moderator's machine has none.
+  await expect(host.getByTestId('gift-word-btn')).toHaveCount(0);
+  for (const [i, p] of phones.entries()) {
+    await tap(p.page, 'gift-word-btn');
+    await expect(p.page.locator('[data-testid="gift-sheet"] [data-word-art]')).toHaveAttribute('aria-label', new RegExp(PHONES[i]));
+    if (i === 0) {
+      const [file] = await Promise.all([p.page.waitForEvent('download'), tap(p.page, 'gift-send-btn')]);
+      expect(file.suggestedFilename()).toMatch(/\.png$/);
+      await p.page.screenshot({ path: test.info().outputPath('gift-phone.png') });
+    }
+    await tap(p.page, 'gift-close-btn');
+    await expect(p.page.getByTestId('gift-sheet')).toHaveCount(0);
+  }
 
   await host.reload();
   await phones[0].page.reload();
@@ -140,6 +153,7 @@ test('virtual cards: the tale reaches every machine at the end only, follows an 
   await tap(host, 'gm-undo-btn');
   await expect(phones[1].page.getByTestId('story-scroll')).toHaveCount(0);
   await noStory(phones, sent, 'undone');
+  for (const p of phones) await expect(p.page.getByTestId('gift-word-btn')).toHaveCount(0);
 
   // Decided differently: nobody hangs, one more night, then the wolf.
   await toVote(host);

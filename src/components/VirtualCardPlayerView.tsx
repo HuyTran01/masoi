@@ -7,7 +7,7 @@ import { CARD_FRAME, RoleCardFace } from './RoleCardModal';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { RoleListModal } from './RoleListModal';
-import { StoryButton } from './story/StoryButton';
+import { GiftButton, StoryButton } from './story/StoryButton';
 import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
@@ -829,13 +829,22 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
 
           {/* The moderator's undo takes the tale away, and the open scroll with it. */}
           {playerView.result && playerView.tale && (
-            <StoryButton
-              wide
-              story={playerView.tale.story}
-              players={playerView.tale.cast.map((c, i) => ({ ...c, id: `s${i}`, avatar: '' }))}
-              winner={playerView.result}
-              lang={lang}
-            />
+            <div className="flex items-center gap-2">
+              <GiftButton
+                story={playerView.tale.story}
+                players={playerView.tale.cast.map((c, i) => ({ ...c, id: `s${i}`, avatar: '' }))}
+                winner={playerView.result}
+                seat={(mySeat?.seatNumber ?? 0) - 1}
+                lang={lang}
+              />
+              <StoryButton
+                wide
+                story={playerView.tale.story}
+                players={playerView.tale.cast.map((c, i) => ({ ...c, id: `s${i}`, avatar: '' }))}
+                winner={playerView.result}
+                lang={lang}
+              />
+            </div>
           )}
 
           {showRoleInputUI ? (

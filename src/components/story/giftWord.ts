@@ -121,7 +121,7 @@ export const LINES: Record<string, Array<[string, string]>> = {
   LUON: [
     ['{n} làm Sói mà tới cuối vẫn trơn tuột.', '{n} was a wolf and stayed slippery to the very end.'],
     ['Làng soi tới soi lui, {n} vẫn lượn qua.', 'The village looked everywhere, and {n} slid right past.'],
-    ['Tàn ván, Sói {n} còn nguyên, không sứt mẻ.', 'Match over, and wolf {n} without a scratch.'],
+    ['Tàn ván, Sói {n} còn nguyên, không sứt mẻ.', 'Match over, and not a scratch on wolf {n}.'],
   ],
   PHAN: [
     ['{n} ngồi giữa làng mà lòng theo Sói. Thắng to!', '{n} sat among the villagers with a wolfish heart, and won.'],

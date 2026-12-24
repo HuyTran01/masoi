@@ -122,7 +122,7 @@ const RED =
   line('M14 22Q200 34 386 22', 2.4) +
   part('M40 24H360V214L300 208L250 216L200 209L150 216L100 208L40 214Z', SON, 3.4) +
   `<path d="M47 31H353V202H47Z" fill="none" stroke="${HOE}" stroke-width="1.6"/>` +
-  fill(specks(60, 31, 296, 160, 2.6).replace(/M([\d.]+) ([\d.]+)/g, (_, x, y) => `M${(+x + 52).toFixed(1)} ${(+y + 36).toFixed(1)}`), HOE) +
+  fill(specks(60, 31, 296, 132, 2.6).replace(/M([\d.]+) ([\d.]+)/g, (_, x, y) => `M${(+x + 52).toFixed(1)} ${(+y + 36).toFixed(1)}`), HOE) +
   part('M66 14h10v22h-10ZM324 14h10v22h-10Z', '#c8975a', 2.4);
 const MAT = part('M66 312H250L264 334H52Z', '#d8b25a', 2.8) + line('M62 320H254M57 328H258', 1.4, '#8a6a2e') + part('M156 318l62-3 8 14-66 2Z', '#d8402a', 2.4) + line('M176 323q14 5 32-2', 4) +
   part('M70 322h42l5 9H66Z', '#8a828f', 2.4) + fill('M78 323h24l2 6H76Z', INK);
@@ -140,6 +140,8 @@ export function WordPrint({ gift, person, seat, english, site, measure = estimat
   let size = 17.5;
   let lines = wrap(gift.line, 344, size, measure);
   if (lines.length > 3) lines = wrap(gift.line, 344, (size = 15.5), measure);
+  // Balanced: the narrowest column that needs no extra line, so no single word is left hanging.
+  for (let max = 334; max > 150 && wrap(gift.line, max, size, measure).length === lines.length; max -= 10) lines = wrap(gift.line, max, size, measure);
   const text = { textAnchor: 'middle' as const, stroke: 'none' };
   return (
     <svg
