@@ -1228,7 +1228,9 @@ function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: strin
   const to = seats.find((p) => p.id === vote?.to)?.name;
   // a changed vote's reason speaks of the player it goes to
   const standIns = [...(to ? [to] : []), ...[...free.slice(start), ...free.slice(0, start)].map((p) => p.name).filter((n) => n !== to)];
-  const steer = (x: string | null) => (x === null ? x : steerOffMates(from && to ? renamePlayer(x, from, to) : x, mates, standIns));
+  const others = seats.filter((p) => !mate(p.id)).map((p) => p.name);
+  const steer = (x: string | null) =>
+    x === null ? x : steerOffMates(from && to ? renamePlayer(x, from, to, others.filter((n) => n !== from.name)) : x, mates, standIns, others);
   return { vi: steer(vi), en: steer(en), dropped: false };
 }
 

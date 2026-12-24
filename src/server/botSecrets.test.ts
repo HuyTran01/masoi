@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, sanitizeChatLine, type BotAiView } from '../game/botAi.ts';
 import { buildSoloView } from '../game/soloAi.ts';
-import { steerOffMates } from '../game/wolfTell.ts';
+import { renamePlayer, steerOffMates } from '../game/wolfTell.ts';
 
 const view = (over: Partial<BotAiView> = {}): BotAiView => ({
   kind: 'chat',
@@ -247,4 +247,13 @@ test('the Solo view carries the roles at the table, never a prompt line', () => 
   const solo = buildSoloView('chat', { lang: 'vi', round: 1, bot: (players as never[])[0], players, messages: [] });
   assert.deepEqual(sanitizeBotAiView(JSON.parse(JSON.stringify(solo)))!.deck, ['werewolf', 'villager']);
   assert.equal(said({ ...solo, replyTo: { from: 'Chi', text: 'vai gì?', toMe: true } }, { say: 'Mình là Tiên Tri.' })?.vi, undefined);
+});
+
+test('a seated Villager whose name is part of a packmate\'s number-tagged name (or the other way) is not rewritten', () => {
+  const steer = (line: string, mate: string, villager: string) => steerOffMates(line, [{ name: mate, seat: 4 }], ['Bình'], [villager, 'Bình']);
+  assert.equal(steer('mình nghĩ Lan Chi là sói, treo Lan Chi đi', 'Lan Chi 2', 'Lan Chi'), 'mình nghĩ Lan Chi là sói, treo Lan Chi đi');
+  assert.equal(steer('Lan Chi 2 là sói đó', 'Lan Chi', 'Lan Chi 2'), 'Lan Chi 2 là sói đó');
+  assert.equal(steer('treo Lan Chi 2 trước, rồi mới tới Lan Chi', 'Lan Chi 2', 'Lan Chi'), 'treo Bình trước, rồi mới tới Lan Chi', 'the packmate alone is swapped');
+  assert.equal(steer('treo Lan Chi trước Lan Chi 2', 'Lan Chi', 'Lan Chi 2'), 'treo Bình trước Lan Chi 2');
+  assert.equal(renamePlayer('Lan Chi nói đúng, mình chuyển sang Lan Chi 2', { name: 'Lan Chi 2', seat: 4 }, 'Bình', ['Lan Chi', 'Bình']), 'Lan Chi nói đúng, mình chuyển sang Bình');
 });

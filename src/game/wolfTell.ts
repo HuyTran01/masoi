@@ -99,6 +99,22 @@ function finder({ name, seat }: Mate, line: string): (s: string, put: (hit: stri
   return (s, put) => passes.reduce((acc, p) => acc.replace(p, put), s);
 }
 
+/**
+ * Hides everybody who is no packmate, by their name as written: a Villager "Lan Chi" beside a packmate "Lan Chi 2"
+ * (numbered at the door), or the other way round, must not be rewritten. Longest names are claimed first.
+ */
+function shield(line: string, mates: Mate[], others: string[]): [string, (s: string) => string] {
+  const mine = new Set(mates.map((m) => m.name.trim().toLowerCase()));
+  const names = [...mates.map((m) => m.name), ...others].map((n) => n.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  const held: string[] = [];
+  const hidden = names.length
+    ? line.replace(wholeWords(names, 'giu'), (hit) =>
+        mine.has(hit.toLowerCase()) ? hit : String.fromCharCode(0xe000 + held.push(hit) - 1)
+      )
+    : line;
+  return [hidden, (s) => s.replace(/[\ue000-\uf8ff]/g, (c) => held[c.charCodeAt(0) - 0xe000] ?? c)];
+}
+
 const HANG = /\b(?:treo|vote|bo phieu|bo cho|loai|lynch|hang|eliminate|kick)\b/;
 const SPARING = /\b(?:dung|khoan|khong nen|khong|chua|cho|dont|don t|not)(?: \w+){0,2} (?:treo|vote|bo phieu|bo cho|loai|lynch|hang|eliminate|kick)\b/;
 const DENIAL = /\b(?:khong|chang|dau|cha)(?: co)?(?: phai)?(?: la)?(?: con| ma)? soi\b|\bnot (?:a |the )?(?:were)?wolf\b/g;
@@ -110,18 +126,19 @@ const LIST_WORDS = /\b(?:va|voi|cung|and|do|day|nhe|di|luon|ha|nha)\b/g;
  * A Wolf-side bot's line with each packmate that it would hang, call a wolf or merely list replaced by one of
  * `standIns` (in order). Anything else it says about a packmate (a greeting, a defence, a mild doubt) stays.
  */
-export function steerOffMates(line: string, mates: Mate[], standIns: string[]): string {
+export function steerOffMates(line: string, mates: Mate[], standIns: string[], others: string[] = []): string {
+  const [hidden, restore] = shield(line, mates, others);
   const patterns = mates.map((m) => finder(m, line));
   const nameless = (s: string) => patterns.reduce((out, p) => p(out, () => ' '), s);
   const named = (s: string) => nameless(s) !== s;
-  if (!named(line)) return line;
+  if (!named(hidden)) return line;
   const listOnly = (s: string) => named(s) && !plainWords(nameless(s)).replace(LIST_WORDS, '').trim();
-  const wholeList = listOnly(line);
+  const wholeList = listOnly(hidden);
   const free = standIns.filter((n) => !line.includes(n));
   const taken = new Map<number, string>();
   let previous = false;
   // Clause by clause: "Wendy ơi, mình nghĩ Chi là sói" greets the packmate and accuses somebody else.
-  return line
+  const steered = hidden
     .split(/([.,;!?…:]+(?=\s|$))/)
     .map((clause, i) => {
       if (i % 2 || !named(clause)) return clause;
@@ -141,10 +158,14 @@ export function steerOffMates(line: string, mates: Mate[], standIns: string[]): 
       );
     })
     .join('');
+  return restore(steered);
 }
 
 /** Every mention of one player turned into another: for a changed vote that was moved off a packmate. */
-export const renamePlayer = (line: string, from: Mate, to: string): string => finder(from, line)(line, () => to);
+export const renamePlayer = (line: string, from: Mate, to: string, others: string[] = []): string => {
+  const [hidden, restore] = shield(line, [from], others);
+  return restore(finder(from, line)(hidden, () => to));
+};
 
 /** "I am the Witch" when no Witch is at this table: a bluff that only shows the speaker is bluffing. */
 export function claimsAbsentRole(line: string, absent: string[]): boolean {
