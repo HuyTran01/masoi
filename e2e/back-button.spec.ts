@@ -12,6 +12,9 @@ const open = async (page: Page, url = '/') => {
 const back = async (page: Page) => {
   await page.waitForTimeout(250);
   await page.goBack();
+  // While something is open the app steps back onto its guard entry, and a Back before that leaves the page. A busy
+  // machine needs longer than a person's pause; where the app is not holding on, this just runs out.
+  await page.waitForFunction(() => Boolean(window.history.state?.masoiBack), undefined, { timeout: 2000 }).catch(() => {});
 };
 const tap = (page: Page, id: string) => page.getByTestId(id).click();
 const menu = async (page: Page, id: string) => {
