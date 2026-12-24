@@ -48,18 +48,18 @@ async function check(page: Page, state: string) {
   await page.waitForTimeout(400);
 }
 
-async function open(page: Page, role: string, size: number, url = '/') {
+async function open(page: Page, role: string, size: number, url = '/', lang = 'vi') {
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   await page.addInitScript(
-    ([r, n]) => {
-      localStorage.setItem('werewolf_lang', 'vi');
+    ([r, n, l]) => {
+      localStorage.setItem('werewolf_lang', l);
       localStorage.setItem('werewolf_3d_tour_done', '1');
       localStorage.setItem('masoi_tips_off', '1');
       localStorage.setItem('werewolf_pref_role', r);
       localStorage.setItem('werewolf_pref_village_size', n);
       localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 90, botStepSec: 3, dayDiscussSec: 180, dayVoteSec: 120 }));
     },
-    [role, String(size)]
+    [role, String(size), lang]
   );
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url);
@@ -178,3 +178,52 @@ test('standing up to walk, 12 seats', async ({ page }) => {
   await page.keyboard.up('w');
   await check(page, 'walking');
 });
+
+// The pack tab by day looks like a pack mic. Short screens hide the voice bar that says otherwise, so turning the mic
+// on there says it; where the bar shows, the words are already beside the button and must not come twice.
+for (const [lang, heard] of [['vi', 'Cả làng nghe'], ['en', 'Whole village hears']] as const) {
+  test(`wolf by day turning the mic on at the pack tab is told the village hears it (${lang})`, async ({ page }) => {
+    // a headless browser has no microphone: give it a silent one, or the mic switches itself off again
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+    });
+    await open(page, 'werewolf', 8, '/', lang);
+    for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click({ timeout: 60_000 });
+    const told = page.getByText(heard, { exact: true }).filter({ visible: true });
+    const mic = () => page.getByTestId('hud-mic-toggle-btn').or(page.getByTestId('drawer-voice-mic-btn')).filter({ visible: true }).first();
+    const openPack = async () => {
+      if (!(await has(page, 'chat-drawer'))) await page.getByTestId('hud-chat-btn').click();
+      await page.getByTestId('chat-wolf-tab-btn').click();
+    };
+
+    await myNightTurn(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openPack();
+    await mic().click();
+    await page.waitForTimeout(500);
+    await expect(told, 'at night the mic is the pack\'s').toHaveCount(0);
+    await mic().click();
+    await page.getByTestId('chat-drawer').getByRole('button', { name: lang === 'vi' ? 'Đóng' : 'Close', exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click();
+    await toDay(page, 'wolf', false);
+
+    for (const [w, h] of [[844, 390], [667, 375], [390, 844], [1280, 800]] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(800);
+      await openPack();
+      const short = h <= 450;
+      await expect(told, `${w}x${h} mic off`).toHaveCount(short ? 0 : 1);
+      await mic().click();
+      await expect(mic()).toHaveAttribute('aria-pressed', 'true');
+      await expect(told, `${w}x${h} mic on`).toHaveCount(1);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/mic-${lang}-${w}x${h}.png` });
+      await page.getByTestId('chat-main-tab-btn').click();
+      await expect(told, `${w}x${h} village tab`).toHaveCount(0);
+      await page.getByTestId('chat-wolf-tab-btn').click();
+      await mic().click();
+      await expect(mic()).toHaveAttribute('aria-pressed', 'false');
+      await expect(told, `${w}x${h} mic off again`).toHaveCount(short ? 0 : 1);
+    }
+  });
+}
