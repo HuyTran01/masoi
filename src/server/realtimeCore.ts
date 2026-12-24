@@ -2191,12 +2191,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           roomCode,
           sentAt: now,
         };
-        if (opts.onForwardUserEvent) {
-          opts.onForwardUserEvent(targetUserId, invitePayload);
-        } else {
-          return deliverUserEvent(targetUserId, invitePayload);
+        const forward = () =>
+          opts.onForwardUserEvent ? opts.onForwardUserEvent(targetUserId, invitePayload) : deliverUserEvent(targetUserId, invitePayload);
+        // A per-room object has no guest claims of its own (the check at binding passes anything), so it asks the hub.
+        if (opts.holdsGuest && !fromUserId.startsWith('acc_')) {
+          return opts.holdsGuest(fromUserId, meta.cookie).then((held) => (held ? forward() : undefined));
         }
-        return;
+        return forward();
       }
 
       const lockCode = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));

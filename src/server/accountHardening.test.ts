@@ -8,7 +8,7 @@ import { queryPublicAccounts } from './auth.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { GMRoomManager } from './gmRooms.ts';
 import { isReservedName } from './names.ts';
-import { checkGuestKey } from './guestKey.ts';
+import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
@@ -385,4 +385,31 @@ test('a living player in a running online match is not interrupted by an invite'
   assert.equal(at({}), true);
   assert.equal(at({ shell: 'paused', phase: 'day_voting' }), true);
   for (const free of [{ alive: false }, { phase: 'game_over' }, { shell: 'title' }, { shell: 'gameover' }, { online: false }]) assert.equal(at(free), false, JSON.stringify(free));
+});
+
+test('Cloudflare: a room object, which holds no guest cookies itself, asks the hub before it forwards an invite', async () => {
+  const main = await hub();
+  await main.store.setJSON('social/friendships', [{ id: makeFriendshipId('usr_pal', 'usr_me'), userIds: ['usr_me', 'usr_pal'], profiles: {}, createdAt: 0 }]);
+  const cookie = await claimed(main.store, 'usr_pal');
+  const inbox = main.socket(await claimed(main.store, 'usr_me'));
+  await inbox.send({ type: 'presence:identify', user: { userId: 'usr_me', displayName: 'Me', avatar: 'x' } });
+  const sendFrom = async (jar?: string) => {
+    const room = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      pinnedRoomCode: () => 'ROOM',
+      holdsGuest: (id, c) => holdsGuestKey(main.store, id, c),
+      onForwardUserEvent: (to, payload) => void main.core.deliverUserEvent(to, payload),
+    });
+    await room.ready;
+    const h = room.onConnection({ readyState: WS_OPEN, send: () => {}, close: () => {} }, '10.0.0.3', jar);
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'ROOM', user: { id: 'usr_pal', name: 'Pal' } }));
+    await h.onMessage(JSON.stringify({ type: 'friend:invite', targetUserId: 'usr_me', roomCode: 'ROOM' }));
+    await wait();
+    room.closeAll();
+    return invites(inbox).length;
+  };
+  assert.equal(await sendFrom(), 0, 'somebody else under the friend\'s public id');
+  assert.equal(await sendFrom(cookie), 1);
+  main.core.closeAll();
 });
