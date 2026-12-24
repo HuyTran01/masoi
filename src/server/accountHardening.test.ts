@@ -286,3 +286,25 @@ test('a huge offset is an empty page, not an error', async () => {
   assert.ok(seen.every((n) => Number.isSafeInteger(n)), String(seen));
 });
 
+test('with the SFU on, the server relays no peer-to-peer voice signal', async () => {
+  const relayed = async (sfu?: { appId: string; appSecret: string }) => {
+    const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, sfu });
+    await core.ready;
+    const [a, b] = ['usr_one', 'usr_two'].map((id) => {
+      const sent: Array<Record<string, any>> = [];
+      const h = core.onConnection({ readyState: WS_OPEN, send: (s) => void sent.push(JSON.parse(s)), close: () => {} }, '10.0.0.1');
+      return { id, sent, send: async (m: unknown) => void (await h.onMessage(JSON.stringify(m))) };
+    });
+    for (const s of [a, b]) {
+      await s.send({ type: 'room:join', code: 'VOIC', user: { id: s.id, name: s.id } });
+      await s.send({ type: 'room:voice_join', code: 'VOIC' });
+    }
+    await a.send({ type: 'room:voice_signal', code: 'VOIC', targetUserId: b.id, signal: { sdp: 'x' } });
+    await wait();
+    core.closeAll();
+    return b.sent.some((m) => m.type === 'room:voice_signal');
+  };
+  assert.equal(await relayed(), true, 'the mesh fallback still works');
+  assert.equal(await relayed({ appId: 'app', appSecret: 'secret' }), false);
+});
+

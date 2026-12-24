@@ -1718,6 +1718,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
 
       if (type === 'room:voice_signal') {
+        // Peer-to-peer signals are for the mesh fallback; with the SFU nobody needs another player's address.
+        if (opts.sfu?.appId && opts.sfu?.appSecret) return;
         const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
         const meta = socketMeta.get(ws);
         if (!meta || !meta.userId || meta.roomCode !== code || !meta.voiceChannel) return;
