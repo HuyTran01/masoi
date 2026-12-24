@@ -53,13 +53,19 @@ async function table(browser: Browser, device: typeof PHONE | typeof DESKTOP = P
   match.mayorId = null;
   /** Ends the running step at the next tick, with the bots kept out of the vote. */
   const due = () => Object.assign(match, { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() });
+  /** Ends the vote: the verdict is out and the table is at the night gate, still day. */
+  const verdict = async () => {
+    due();
+    await expect.poll(() => match.gate?.kind).toBe('night');
+  };
   Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {} }); // a quiet first night
   due();
   await expect.poll(() => match.phase).toBe('day_discussion');
   await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect.poll(() => match.gate).toBeFalsy(); // the talk has started
   // The dawn replaced the player objects: hand out the ones the match holds now.
   const now = (id: string) => match.players.find((p) => p.id === id)!;
-  return { page, match, me: now(me.id), wolf: now(wolf.id), due };
+  return { page, match, me: now(me.id), wolf: now(wolf.id), due, verdict };
 }
 
 /** Result on screen with nothing laid over it. */
@@ -72,12 +78,13 @@ const resultSeen = (page: Page) =>
   });
 
 test('bitten on the last night while reading the chat', async ({ browser }) => {
-  const { page, match, me, wolf, due } = await table(browser);
+  const { page, match, me, wolf, due, verdict } = await table(browser);
   await page.getByTestId('hud-chat-btn').tap();
   await page.getByTestId('chat-message-input').fill('đang gõ dở');
   due(); // to the vote
   await expect.poll(() => match.phase).toBe('day_voting');
-  due(); // nobody voted: night
+  await verdict(); // nobody voted
+  due(); // the gate runs out: night
   await expect.poll(() => match.phase).toBe('night');
   Object.assign(match, { nightActions: { wolfTargetId: me.id }, wolfPackPicks: { [wolf.id]: { primary: me.id } }, phaseEndsAt: Date.now() });
 
@@ -138,12 +145,12 @@ test('Solo: the vote is confirmed, the chat opened, and the match ends under it'
 
 // The news goes over the chat, not over what the player keeps above the chat.
 test('a role card held open stays above the dusk news', async ({ browser }) => {
-  const { page, match, due } = await table(browser);
+  const { page, match, due, verdict } = await table(browser);
   await page.getByTestId('hud-my-role-btn').click();
   await expect(page.getByTestId('role-card-modal')).toBeVisible();
   due();
   await expect.poll(() => match.phase).toBe('day_voting');
-  due();
+  await verdict();
   await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
   await page.getByTestId('role-card-enter-match-btn').click({ timeout: 3000 });
   await page.getByTestId('gm-announcement-continue-btn').click({ timeout: 3000 });
@@ -154,35 +161,37 @@ const focusInNews = (page: Page) =>
   page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="gm-announcement-overlay"], [data-testid="night-death-cinematic-overlay"]')));
 
 for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
-  test(`typing on a ${name} when night falls and locks the chat`, async ({ browser }) => {
-    const { page, match, due } = await table(browser, device);
+  test(`typing on a ${name} when the verdict comes, then night locks the chat`, async ({ browser }) => {
+    const { page, match, due, verdict } = await table(browser, device);
     await page.getByTestId('hud-chat-btn').click();
     await page.getByTestId('chat-message-input').fill('xin');
     due();
     await expect.poll(() => match.phase).toBe('day_voting');
     await expect(page.getByTestId('chat-message-input')).toBeFocused();
-    due(); // nobody is hanged: night, and the box goes away while the hands are still on the keys
+    await verdict(); // nobody is hanged: the news comes while the hands are on the keys, and it is still day
     await page.keyboard.type(' chao ca lang minh nghi la soi do ban oi nhe', { delay: 100 });
     await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible();
     expect(await focusInNews(page)).toBe(false);
-    // After a pause the keyboard works on the news as it always did.
-    await page.waitForTimeout(1700);
-    await page.keyboard.press('Space');
-    await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden({ timeout: 2000 });
+    await expect(page.getByTestId('chat-message-input')).toHaveValue('xin chao ca lang minh nghi la soi do ban oi nhe');
+    // The gate runs out: night takes the news away, and the box with it, while the hands are still on the keys.
+    due();
+    await page.keyboard.type(' them chut nua', { delay: 100 });
+    await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden({ timeout: 5000 });
+    await expect(page.getByTestId('chat-message-input')).toBeHidden();
   });
 
   test(`a Wolf typing to the pack on a ${name} when the kill film and the dawn come`, async ({ browser }) => {
-    const { page, match, me, wolf, due } = await table(browser, device);
+    const { page, match, me, wolf, due, verdict } = await table(browser, device);
     const [, , prey, other] = match.players.filter((p) => p !== me && p !== wolf);
     me.roleId = 'werewolf';
     wolf.roleId = 'villager';
     prey.isAlive = other.isAlive = true;
     due();
     await expect.poll(() => match.phase).toBe('day_voting');
-    due();
+    await verdict();
+    await page.getByTestId('gm-announcement-continue-btn').click(); // the only person: night starts
     await expect.poll(() => match.phase).toBe('night');
     match.phaseEndsAt = Date.now() + 60_000; // the pack takes its time
-    await page.getByTestId('gm-announcement-continue-btn').click();
     await page.getByTestId('hud-chat-btn').click();
     const input = page.getByTestId('chat-message-input');
     await expect(input).toHaveAttribute('data-channel', 'wolf');
@@ -203,47 +212,41 @@ for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) 
   });
 }
 
-// A sheet takes 180 ms to slide out. News that arrives in that time must not be closed by the old sheet's button.
-test('closing one news sheet never closes the one that came while it was sliding out', async ({ browser }) => {
-  const { page, match, due } = await table(browser);
+// A sheet takes 180 ms to slide out. News that arrives in that time must not be closed by the old sheet's button,
+// and that press must not count as "done reading" for the gate the new news holds.
+test('a press on one news sheet never closes, nor answers for, the one that came while it was sliding out', async ({ browser }) => {
+  const { page, match, due, verdict } = await table(browser);
   const sheet = page.getByTestId('gm-announcement-overlay');
   const go = page.getByTestId('gm-announcement-continue-btn');
-  const night = async () => {
-    due();
-    await expect.poll(() => match.phase).toBe('day_voting');
-    due();
-    await expect.poll(() => match.phase).toBe('night');
-    Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() + 60_000 });
-  };
   await expect(sheet).toBeHidden();
-  await night();
+  due();
+  await expect.poll(() => match.phase).toBe('day_voting');
+  await verdict();
   await expect(sheet).toHaveAttribute('data-kind', 'dusk');
   // Slow the slide so the server surely moves on during it.
   await page.evaluate(() => {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (this: Element, frames, options) {
-      return animate.call(this, frames, typeof options === 'object' && options.duration === 180 ? { ...options, duration: 1500 } : options);
+      return animate.call(this, frames, typeof options === 'object' && options.duration === 180 ? { ...options, duration: 3000 } : options);
     };
   });
 
-  // The dawn takes over the dusk sheet's own node.
+  // "Go to sleep" is still sliding out when the night has come and gone and the morning news holds the talk gate.
   await go.click();
   due();
-  await expect.poll(() => match.phase).toBe('day_discussion');
-  await page.waitForTimeout(2500);
+  await expect.poll(() => match.phase).toBe('night');
+  Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() });
+  await expect.poll(() => match.gate?.kind).toBe('talk');
+  await page.waitForTimeout(4500);
   await expect(sheet).toHaveAttribute('data-kind', 'dawn', { timeout: 1000 });
-
-  // The dawn's node is taken away (the vote starts) and the dusk brings a new one.
-  await go.click();
-  await night();
-  await page.waitForTimeout(2500);
-  await expect(sheet).toHaveAttribute('data-kind', 'dusk', { timeout: 1000 });
+  expect(match.gate?.ready).toEqual({});
 });
 
 // The sheet waits while somebody may still be on it. Neither of these two ends by itself, so both have a ceiling.
+// Read by a dead player: no gate waits for them, so the sheet is on its own clock.
 for (const what of ['a narrator stuck on "speaking"', 'a mouse pointer left resting on it'] as const) {
   test(`${what} does not hold the news sheet for ever`, async ({ browser }) => {
-    const { page, match, due } = await table(browser, DESKTOP);
+    const { page, match, me, wolf, due } = await table(browser, DESKTOP);
     const sheet = page.getByTestId('gm-announcement-overlay');
     await expect(sheet).toBeHidden();
     await page.mouse.move(1, 1);
@@ -251,6 +254,8 @@ for (const what of ['a narrator stuck on "speaking"', 'a mouse pointer left rest
     if (what.startsWith('a narrator')) await page.evaluate(() => Object.defineProperty(window.speechSynthesis, 'speaking', { get: () => true }));
     due();
     await expect.poll(() => match.phase).toBe('day_voting');
+    me.isAlive = false;
+    match.players.find((p) => p !== me && p !== wolf && !p.isAlive)!.isAlive = true; // no parity win yet
     due();
     await expect.poll(() => match.phase).toBe('night');
     Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() });

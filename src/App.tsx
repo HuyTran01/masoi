@@ -119,6 +119,7 @@ import {
   didPlayerWin,
 } from './game/rules';
 import {
+  ANNOUNCEMENT_GRACE_MS,
   dawnGraceMs,
   AgrouAvatarConfig,
   AgrouEmoteEvent,
@@ -5309,6 +5310,15 @@ export default function App() {
     }
     if (live()) handleResolveDayVotingRef.current(votesRef.current);
   }, [gameMode, me.id, me.isAlive]);
+
+  // A verdict no gate holds (the match ended on it) still folds by itself, whatever is going on: narration, a resting
+  // pointer, a private note (kept in the notebook). The result waits for it.
+  const verdictUngated = gameMode === 'online' && gmAnnouncement?.kind === 'dusk' && !onlineMatchView?.gate;
+  useEffect(() => {
+    if (!verdictUngated) return;
+    const id = window.setTimeout(() => setGmAnnouncement(null), ANNOUNCEMENT_GRACE_MS);
+    return () => window.clearTimeout(id);
+  }, [verdictUngated, gmAnnouncement?.id]);
 
   // Dismiss Active GM Announcement (and trigger pending transition to next Night if Dusk in local mode)
   const handleDismissGMAnnouncement = useCallback(() => {
