@@ -39,6 +39,8 @@ import {
   readDevice,
   refundAttempt,
   holdAttempt,
+  NEW_ACCOUNT_LIMITS,
+  newAccountsKey,
   SESSION_LIMITS,
   sessionFailsKey,
   takeAttempt,
@@ -210,7 +212,6 @@ const CHAT_RATE_WINDOW_MS = 10_000;
 const CHAT_RATE_LIMIT = 15;
 // Stored rows and table scans are what a day's free quota runs out of. ponytail: counted in the hub's memory, so an
 // eviction resets them; move to storage if abuse shows up.
-const NEW_ACCOUNTS_PER_IP_PER_DAY = 20;
 const GUEST_CLAIMS_PER_IP_PER_HOUR = 60;
 const ACCOUNT_SCANS_PER_IP_PER_MIN = 60;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
@@ -1066,38 +1067,45 @@ export function createApiRouter(options: ApiRouterOptions) {
       // Asked before the daily cap is charged: a taken name creates nothing.
       if (await findAccountByUsername(store, rawUsername)) return usernameTaken();
 
-      if (quotaCaps && !checkRateBucket(authRateMap, `new:${clientIp}`, NEW_ACCOUNTS_PER_IP_PER_DAY, 86_400_000)) {
+      // Counted in the store, not in memory: the hub forgets that whenever it sleeps. Stored only once an account is made.
+      const quota = quotaCaps ? await holdAttempt(store, newAccountsKey(clientIp), NEW_ACCOUNT_LIMITS, now, isNetlify) : null;
+      if (quota?.wait) {
         return jsonResponse({ ok: false, code: 'TOO_MANY_ACCOUNTS', error: 'Hôm nay đã tạo quá nhiều tài khoản từ mạng này. Bạn vẫn chơi được bằng khách.' }, 429);
       }
 
-      const passwordHash = await hashPasswordAsync(password);
-      const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 160) : '';
-      const avatarConfig = sanitizeAvatarConfig(body.avatarConfig);
-      const preferences = sanitizePreferences(body.preferences);
-      const customFields = sanitizeCustomFields(body.customFields);
+      let created: Awaited<ReturnType<typeof createAccountInStore>> = null;
+      try {
+        const passwordHash = await hashPasswordAsync(password);
+        const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 160) : '';
+        const avatarConfig = sanitizeAvatarConfig(body.avatarConfig);
+        const preferences = sanitizePreferences(body.preferences);
+        const customFields = sanitizeCustomFields(body.customFields);
 
-      const created = await withAccountsLock(() =>
-        createAccountInStore(store, {
-          id: newAccountId(),
-          username: rawUsername,
-          passwordHash,
-          displayName,
-          avatar,
-          region,
-          elo: 1620,
-          matchesPlayed: 0,
-          wins: 0,
-          schemaVersion: ACCOUNT_SCHEMA_VERSION,
-          bio,
-          avatarConfig,
-          stats: createDefaultAccountStats(),
-          preferences,
-          customFields,
-          lastSeenAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-      );
+        created = await withAccountsLock(() =>
+          createAccountInStore(store, {
+            id: newAccountId(),
+            username: rawUsername,
+            passwordHash,
+            displayName,
+            avatar,
+            region,
+            elo: 1620,
+            matchesPlayed: 0,
+            wins: 0,
+            schemaVersion: ACCOUNT_SCHEMA_VERSION,
+            bio,
+            avatarConfig,
+            stats: createDefaultAccountStats(),
+            preferences,
+            customFields,
+            lastSeenAt: now,
+            createdAt: now,
+            updatedAt: now,
+          })
+        );
+      } finally {
+        await quota?.settle(Boolean(created));
+      }
 
       if (!created) return usernameTaken();
 

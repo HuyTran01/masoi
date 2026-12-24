@@ -188,6 +188,10 @@ export const accountLimits = (net: string, device: string | null, code: boolean)
 export const netFailsKey = (net: string) => `auth/net/${netEntry(net).slice(2)}`;
 export const NET_LIMITS: Limit[] = [{ key: 'n', max: 60, windowMs: 60 * MINUTE }];
 
+/** New accounts from one network in a day. ponytail: one small row per network that ever made one, never swept. */
+export const newAccountsKey = (net: string) => `auth/new/${netEntry(net).slice(2)}`;
+export const NEW_ACCOUNT_LIMITS: Limit[] = [{ key: 'n', max: 20, windowMs: 24 * 60 * MINUTE }];
+
 /** The password was right: only the try just counted comes back, or one good account would buy a new budget. */
 export function returnAttempt(store: StateStore, rowKey: string, limits: Limit[]): Promise<void> {
   return runWithKeyLock(store, rowKey, async () => {

@@ -29,12 +29,26 @@ test('an overloaded object is not reported as the day being used up', () => {
 });
 
 test('one network gets a day of new accounts, then is told no before a password is hashed', async () => {
-  const api = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, quotaCaps: true });
+  const store = new MemoryStateStore();
+  const writes: string[] = [];
+  const put = store.setJSON.bind(store);
+  store.setJSON = async (k: string, v: unknown) => (writes.push(k), put(k, v));
+  const router = () => createApiRouter({ store, isNetlify: false, persistRooms: false, quotaCaps: true });
+  let api = router();
   const register = (i: number, ip: string) =>
     api.handleRequest(request('/api/accounts/register', { username: `cap_${i}`, password: 'password-123', displayName: `Cap ${i}` }), { clientIp: ip });
   for (let i = 0; i < 20; i++) assert.equal((await register(i, '1.1.1.1')).status, 200);
   assert.equal((await register(20, '1.1.1.1')).status, 429);
+
+  api = router(); // the hub slept: its memory is gone, its store is not
+  const mark = writes.length;
+  assert.equal((await register(20, '1.1.1.1')).status, 429);
+  assert.equal((await register(3, '1.1.1.1')).status, 409, 'a taken name');
+  assert.deepEqual(writes.slice(mark), [], 'only an account that is made gets written');
   assert.equal((await register(21, '2.2.2.2')).status, 200);
+
+  const rush = await Promise.all(Array.from({ length: 25 }, (_, i) => register(100 + i, '3.3.3.3')));
+  assert.deepEqual([200, 429].map((s) => rush.filter((r) => r.status === s).length), [20, 5], 'sent at once');
 });
 
 test('past the hourly cap a new guest still works but nothing is stored for it', async () => {
