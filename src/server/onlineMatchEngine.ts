@@ -259,6 +259,7 @@ export interface OnlinePlayerMatchView {
     turnedCursedIds?: string[];
     /** null = this match awards no ELO to the viewer (too few humans or networks, or they left): the UI must not show a number. */
     myEloDelta: number | null;
+    myCounted?: boolean;
     myWon: boolean;
     /** Server time the match ended. */
     endedAt: number;
@@ -809,12 +810,19 @@ export function buildOnlineMatchRecords(
         faction: f === 'villager' ? ('villagers' as const) : f === 'werewolf' ? ('werewolves' as const) : ('third_party' as const),
         won: e.won,
         eloDelta: e.delta,
+        ...(isRated(match) ? {} : { unrated: true }),
         rounds: match.gameResult?.rounds ?? match.round,
         playerCount: match.players.length,
         createdAt: now,
       },
     ];
   });
+}
+
+/** ELO points move only when enough people on different networks played. */
+function isRated(match: OnlineMatchState): boolean {
+  const humans = match.players.filter((p) => !p.isBot).length;
+  return Math.min(humans, match.humanNetworks ?? humans) >= ELO_MIN_HUMAN_PLAYERS;
 }
 
 function enterGameOver(
@@ -839,17 +847,18 @@ function enterGameOver(
   const eloDeltasByPlayer: Record<string, number> = {};
   const wonByPlayer: Record<string, boolean> = {};
   const eloUpdates: EloUpdateEntry[] = [];
-  const humans = match.players.filter((p) => !p.isBot).length;
-  const eloEligible = Math.min(humans, match.humanNetworks ?? humans) >= ELO_MIN_HUMAN_PLAYERS;
+  // Enough people: the match is counted and kept. Only the points also need them on different networks.
+  const counted = match.players.filter((p) => !p.isBot).length >= ELO_MIN_HUMAN_PLAYERS;
+  const rated = isRated(match);
   for (const p of match.players) {
     const won = didPlayerWin(p, winner);
     let delta = winner === 'draw' ? 0 : won ? (p.isAlive ? 24 : 16) : -14;
     // A human who left the room mid-match must not collect their faction's win.
     const left = !p.isBot && ctx.isPlayerPresent ? !ctx.isPlayerPresent(p.id) : false;
-    if (!eloEligible || (left && won)) delta = 0;
+    if (!rated || (left && won)) delta = 0;
     eloDeltasByPlayer[p.id] = delta;
     wonByPlayer[p.id] = won && !left;
-    if (!p.isBot && eloEligible && !(left && won)) {
+    if (!p.isBot && counted && !(left && won)) {
       eloUpdates.push({ userId: p.id, delta, won });
     }
   }
@@ -2308,9 +2317,10 @@ export function buildPlayerMatchView(
       ? {
           ...match.gameResult,
           ...(lang === 'en' && match.gameResult.winner ? { reason: WIN_REASON_EN[match.gameResult.winner] } : {}),
-          myEloDelta: match.eloEntries?.some((e) => e.userId === viewerId)
+          myEloDelta: isRated(match) && match.eloEntries?.some((e) => e.userId === viewerId)
             ? match.eloDeltasByPlayer?.[viewerId] ?? 0
             : null,
+          myCounted: Boolean(match.eloEntries?.some((e) => e.userId === viewerId)),
           myWon: match.wonByPlayer?.[viewerId] ?? false,
           endedAt: match.phaseStartedAt,
         }

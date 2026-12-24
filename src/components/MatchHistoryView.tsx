@@ -54,8 +54,8 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
             return (
               <li key={key} data-testid="match-history-row" className="py-2">
                 <div className="text-body font-bold">
-                  {s.won ? tx.youWon : s.eloDelta === 0 ? UI_TEXT[lang].winDraw : tx.youLost}
-                  {elo(s.eloDelta)}
+                  {s.won ? tx.youWon : s.eloDelta === 0 && !s.unrated ? UI_TEXT[lang].winDraw : tx.youLost}
+                  {!s.unrated && elo(s.eloDelta)}
                 </div>
                 <div className="text-caption text-fg-muted">
                   {fmtDate(s.createdAt)} · {s.rounds} {isVi ? 'đêm' : 'nights'} · {s.playerCount} {isVi ? 'người' : 'players'} · {s.roomCode}
@@ -78,7 +78,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
             <li key={key} data-testid="match-history-row" className="py-2">
               <div className="text-body font-bold">
                 {winnerText}
-                {server && elo(server.eloDelta)}
+                {server && !server.unrated && elo(server.eloDelta)}
               </div>
               <div className="text-caption text-fg-muted">
                 {/* A Solo table carries a made-up "ONL-…" code, so name the mode unless the game really was Online. */}

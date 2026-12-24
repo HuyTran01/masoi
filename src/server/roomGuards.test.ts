@@ -1,3 +1,6 @@
+import { countOnlineResult } from '../utils/account.ts';
+import { buildOnlineMatchRecords } from './onlineMatchEngine.ts';
+import { buildMatchHistoryEntry } from './socialStore.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiRouter } from './apiRouter.ts';
@@ -252,7 +255,14 @@ test('ELO: rated only when at least 4 human seats are on different networks', ()
   assert.ok(four.deltas.every((d) => typeof d === 'number' && d !== 0));
   const shared = playedMatch(['1.1.1.1', '2.2.2.2', '3.3.3.3', '3.3.3.3']);
   assert.deepEqual(shared.deltas, [null, null, null, null], 'no number, not +0');
-  assert.deepEqual(shared.match.eloEntries, []);
+  // Four people on one Wi-Fi still played a match: it is counted and kept, only the points stay where they were.
+  assert.deepEqual(shared.match.eloEntries!.map((e) => [e.userId, e.delta]), [['acc_p0', 0], ['acc_p1', 0], ['acc_p2', 0], ['acc_p3', 0]]);
+  assert.deepEqual(shared.match.eloEntries!.map((e) => e.won), shared.views.map((v) => v.gameResult!.myWon));
+  const rows = buildOnlineMatchRecords(shared.match, 'ELO2', shared.match.eloEntries!).map(buildMatchHistoryEntry);
+  assert.deepEqual(rows.map((r) => [r.eloDelta, r.unrated]), Array(4).fill([0, true]));
+  const counted = countOnlineResult({ elo: 1500, matchesPlayed: 2 }, shared.views[0].gameResult!);
+  assert.deepEqual([counted.elo, counted.matchesPlayed], [1500, 3], 'the device counts it as the server does');
+  assert.equal(buildOnlineMatchRecords(four.match, 'ELO2', four.match.eloEntries!)[0].unrated, undefined);
   assert.ok(playedMatch(['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4', '4.4.4.4']).deltas.every((d) => d !== null), 'a fifth person on a shared network changes nothing');
   assert.ok(!JSON.stringify(shared.views).includes('humanNetworks'), 'the count stays on the server');
 });

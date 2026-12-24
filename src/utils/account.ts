@@ -50,12 +50,12 @@ export function useApi<T extends { ok?: boolean }>(url: string) {
  */
 export function countOnlineResult<T extends { elo: number; matchesPlayed?: number; wins?: number }>(
   user: T,
-  result: { myEloDelta: number | null; myWon: boolean }
+  result: { myEloDelta: number | null; myCounted?: boolean; myWon: boolean }
 ): T {
-  if (result.myEloDelta === null) return user;
+  if (result.myEloDelta === null && !result.myCounted) return user;
   return {
     ...user,
-    elo: Math.max(0, Math.min(10000, user.elo + result.myEloDelta)), // same clamp as auth.ts
+    elo: Math.max(0, Math.min(10000, user.elo + (result.myEloDelta ?? 0))), // same clamp as auth.ts
     matchesPlayed: (user.matchesPlayed || 0) + 1,
     wins: (user.wins || 0) + (result.myWon ? 1 : 0),
   };

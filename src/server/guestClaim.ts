@@ -51,7 +51,7 @@ export async function claimGuestData(
       username: account.username,
       elo: account.elo,
     });
-    // Only the server writes mode 'online' (the record route refuses it), one row per ELO-rated game.
+    // Only the server writes mode 'online' (the record route refuses it), one row per counted game (an unrated one has delta 0).
     const rated = matches.filter((m) => m.mode === 'online').sort((a, b) => a.createdAt - b.createdAt);
     const updated = rated.length
       ? await updateAccountById(store, account.id, (acc) => {
