@@ -199,6 +199,8 @@ export function PauseModal({
                   <Button
                     key={view}
                     data-testid={`pause-view-${view}`}
+                    // the lit one carries a tick: less padding, so its name stays on one line on a small phone
+                    className="!px-1 !gap-1 whitespace-nowrap tracking-tight"
                     aria-pressed={on}
                     title={locks ? m.lockMouse : undefined}
                     onClick={thenResume(locks ? lockMouseLook : () => chooseCamera(view))}
