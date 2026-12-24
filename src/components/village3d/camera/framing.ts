@@ -1,8 +1,32 @@
 /** Caches `fitCameraToRing` for the current screen, seat count, map and preset. */
-import { fitCameraToRing, ringCameraProfile, type CameraViewPreset, type RingFraming, type ScreenSafeArea } from '../../../game/fpvCamera';
+import { fitCameraToRing, projectFromRingCamera, ringCameraProfile, seatAngle, type CameraViewPreset, type RingFraming, type ScreenSafeArea } from '../../../game/fpvCamera';
 
 const TITLE_POLAR = (18 * Math.PI) / 180;
 const OVERHEAD_POLAR = 1.12;
+const OVERHEAD_MIN_POLAR = 0.55;
+
+/**
+ * "From above": as steep as the free area allows without shrinking the village much. A short screen with rows of
+ * seats gets a flatter view rather than tiny puppets or far heads under the clock.
+ */
+export function fitOverhead(params: Omit<Parameters<typeof fitCameraToRing>[0], 'polar' | 'topLimit'>): RingFraming {
+  const { width, height, radius, seats, safe } = params;
+  const at = (polar: number) => fitCameraToRing({ ...params, polar, topLimit: safe.top });
+  // the fit gives up silently when no distance works: check the heads and feet ourselves
+  const clear = (f: RingFraming) =>
+    Array.from({ length: seats }, (_, i) => seatAngle(i, seats)).every((a) =>
+      [0, 2.15].every((y) => {
+        const s = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, { width, height, ...f });
+        return s.y >= safe.top - 1 && s.y <= height - safe.bottom + 1;
+      })
+    );
+  const smallness = (f: RingFraming) => f.dist * Math.tan((f.fov * Math.PI) / 360);
+  const limit = 1.4 * smallness(at(OVERHEAD_MIN_POLAR));
+  let polar = OVERHEAD_POLAR;
+  let fit = at(polar);
+  while (polar > OVERHEAD_MIN_POLAR && (smallness(fit) > limit || !clear(fit))) fit = at((polar = Math.max(OVERHEAD_MIN_POLAR, polar - 0.08)));
+  return fit;
+}
 
 /** Notch / home-indicator insets beyond what the profile's HUD margins already cover. */
 function readExtraInsets(): ScreenSafeArea {
@@ -18,6 +42,8 @@ function readExtraInsets(): ScreenSafeArea {
 }
 
 const NO_COVER = { top: 0, bottom: 0 };
+/** The clock and the one line or button that hangs under it. */
+const UNDER_CLOCK = '[data-testid="moon-dial"], [data-testid="hud-tip"], [data-testid="vote-tally-btn"]';
 
 /**
  * What the HUD covers beyond the profile's margins: the vote board (`vote-prints`) hung over the sky, or the
@@ -25,7 +51,7 @@ const NO_COVER = { top: 0, bottom: 0 };
  */
 export function createCoverReader() {
   let readAt = 0;
-  let cover = NO_COVER;
+  let cover: { top: number; bottom: number; clock?: number } = NO_COVER;
   return (voting: boolean, now: number, height: number) => {
     if (now - readAt > 250) {
       readAt = now;
@@ -46,6 +72,8 @@ export function createCoverReader() {
           : [];
         cover = tops.length ? { top: 0, bottom: Math.round(height - Math.min(...tops)) } : NO_COVER;
       }
+      const clock = Math.max(0, ...Array.from(document.querySelectorAll(UNDER_CLOCK), (el) => el.getBoundingClientRect().bottom));
+      cover = { ...cover, clock: Math.round(clock) };
     }
     return cover;
   };
@@ -65,11 +93,11 @@ export function createRingFramer() {
     biome: string;
     preset: CameraViewPreset;
     title: boolean;
-    cover?: { top: number; bottom: number };
+    cover?: { top: number; bottom: number; clock?: number };
   }): { framing: RingFraming; changed: boolean } => {
     const kind = p.title ? 'title' : p.preset === 'overhead' ? 'overhead' : 'ring';
-    const cover = p.cover ?? NO_COVER;
-    const next = `${p.width}|${p.height}|${p.radius}|${p.seats}|${p.biome}|${kind}|${cover.top}|${cover.bottom}`;
+    const cover: { top: number; bottom: number; clock?: number } = p.cover ?? NO_COVER;
+    const next = `${p.width}|${p.height}|${p.radius}|${p.seats}|${p.biome}|${kind}|${cover.top}|${cover.bottom}|${kind === 'overhead' ? cover.clock : 0}`;
     if (next === key) return { framing, changed: false };
     key = next;
     if (insetKey !== `${p.width}x${p.height}`) {
@@ -89,27 +117,33 @@ export function createRingFramer() {
     const rows = kind !== 'title' && !cover.top && cover.bottom > 0;
     // Sideways the thumbstick sits in the corners, clear of the ring, and every pixel of a short screen counts.
     const sideways = p.width > p.height;
+    // Seen from above the far seats climb the screen: clear of the clock and their name plates. Upright, the side
+    // seats step in far enough for their names on a small village.
+    const overhead = kind === 'overhead';
+    const sideRoom = overhead && !landscape && p.seats <= 10 ? 40 : 0;
     const safe = {
-      top: Math.max(profile.safe.top + extra.top, under),
+      top: Math.max(profile.safe.top + extra.top, under, overhead && cover.clock ? cover.clock + 24 : 0),
       // 28px: your seat ring
       bottom: Math.max(bottom + extra.bottom, Math.min(cover.bottom && cover.bottom + (rows && sideways ? 12 : 28), (!rows ? 0.22 : sideways ? 0.56 : 0.5) * p.height)),
-      left: Math.max(profile.safe.left, side) + extra.left,
-      right: Math.max(profile.safe.right, side) + extra.right,
+      left: Math.max(profile.safe.left, side, sideRoom) + extra.left,
+      right: Math.max(profile.safe.right, side, sideRoom) + extra.right,
     };
-    const fit = fitCameraToRing({
+    const ring = {
       width: p.width,
       height: p.height,
       radius: p.radius,
       seats: p.seats,
       safe,
       fov: profile.fov,
-      polar: kind === 'title' ? TITLE_POLAR : kind === 'overhead' ? OVERHEAD_POLAR : profile.polar,
+      maxDist: p.biome === 'son_doong' ? 31 : 48,
+    };
+    const fit = overhead ? fitOverhead({ ...ring, safe }) : fitCameraToRing({
+      ...ring,
+      polar: kind === 'title' ? TITLE_POLAR : profile.polar,
       topLimit:
-        kind === 'overhead' ? safe.top
-        : kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height
+        kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height
         : rows ? (sideways ? 0.22 * p.height : Math.max(0.27 * p.height, profile.topLimit - Math.max(0, safe.bottom - profile.safe.bottom)))
         : Math.max(profile.topLimit, under),
-      maxDist: p.biome === 'son_doong' ? 31 : 48,
     });
     framing = kind === 'title' ? { ...fit, dist: fit.dist * 1.05 } : fit;
     return { framing, changed: true };

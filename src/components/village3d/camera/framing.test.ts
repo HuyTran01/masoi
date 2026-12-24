@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { computeCampfireCircleRadius, projectFromRingCamera, ringCameraProfile, seatAngle } from '../../../game/fpvCamera';
+import { fitOverhead } from './framing';
+
+// "From above" keeps every seat between the clock and the rows of seats, whatever the screen.
+test('the overhead view fits 6 to 20 seats, steep where there is room and flatter on a short screen', () => {
+  // [width, height, under the clock, above the bottom HUD]
+  for (const [width, height, top, bottom] of [[390, 844, 120, 280], [844, 390, 102, 165], [1280, 800, 130, 104]]) {
+    for (let seats = 6; seats <= 20; seats++) {
+      const radius = computeCampfireCircleRadius(seats);
+      const safe = { top, bottom, left: 16, right: 16 };
+      const fit = fitOverhead({ width, height, radius, seats, safe, fov: ringCameraProfile(width, height).fov });
+      const at = `${width}x${height}, ${seats} seats, polar ${fit.polar.toFixed(2)}`;
+      for (let i = 0; i < seats; i++) {
+        const a = seatAngle(i, seats);
+        for (const y of [0, 2.15]) {
+          const s = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, { width, height, ...fit });
+          assert.ok(s.x >= 16 && s.x <= width - 16, `${at}: seat ${i + 1} off the side at ${s.x.toFixed(0)}`);
+          assert.ok(s.y >= top - 1 && s.y <= height - bottom + 1, `${at}: seat ${i + 1} under the HUD at y ${s.y.toFixed(0)}`);
+        }
+      }
+      assert.ok(fit.polar >= 0.55, at);
+      if (width < height) assert.equal(fit.polar, 1.12, `${at}: a tall screen has room to look straight down`);
+    }
+  }
+});
