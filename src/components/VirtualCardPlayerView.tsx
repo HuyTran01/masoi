@@ -107,12 +107,12 @@ function deviceId(): string {
 
 /** Why a request ended, in one line. */
 const ASK_END: Record<string, [string, string]> = {
-  declined: ['Chủ phòng chưa nhận. Vài phút nữa hãy xin lại.', 'The host said no. Ask again in a few minutes.'],
+  declined: ['Quản trò chưa nhận. Vài phút nữa hãy xin lại.', 'The Game Master said no. Ask again in a few minutes.'],
   full: ['Phòng đã đủ người.', 'The room is full.'],
   started: ['Ván đã bắt đầu.', 'The match has started.'],
   closed: ['Phòng đã đóng.', 'The room is closed.'],
   gone: ['Bạn đã xin từ một cửa sổ khác.', 'You asked again from another window.'],
-  expired: ['Chủ phòng chưa trả lời.', 'The host did not answer.'],
+  expired: ['Quản trò chưa trả lời.', 'The Game Master did not answer.'],
 };
 
 const GM_ERR_EN: Record<string, string> = {
@@ -473,7 +473,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
       setPicked(null);
       onAsked(room, data.token || '', data);
     } catch {
-      setErrorMsg(isVi ? 'Không thể kết nối máy chủ phòng Quản Trò. Vui lòng thử lại.' : 'Could not reach GM room server. Please try again.');
+      setErrorMsg(isVi ? 'Không thể kết nối máy chủ phòng Quản trò. Vui lòng thử lại.' : 'Could not reach GM room server. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -704,7 +704,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           {asking ? (
             <div data-testid="gm-ask-waiting" className="ui-panel p-4 [@media(max-height:500px)]:p-3 flex flex-col items-center gap-3 [@media(max-height:500px)]:gap-2 text-center max-w-md mx-auto">
               <Hourglass className="w-10 h-10 text-accent motion-safe:animate-pulse [@media(max-height:500px)]:hidden" aria-hidden />
-              <p role="status" className="font-title text-name">{isVi ? 'Đang chờ chủ phòng' : 'Waiting for the host'}</p>
+              <p role="status" className="font-title text-name">{isVi ? 'Đang chờ Quản trò' : 'Waiting for the Game Master'}</p>
               <p className="text-sm font-bold text-fg-muted break-words max-w-full">
                 {gmRoomOwner(asking, isVi)} · {deckName(asking.deckMode)} · {asking.claimedCount}/{asking.playerCount}
               </p>
