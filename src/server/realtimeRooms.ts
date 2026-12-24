@@ -1658,12 +1658,12 @@ export class RealtimeRoomManager {
       );
       const away =
         afkHost?.connected === false && now - (afkHost.disconnectedAt ?? now) >= this.lobbyHostGraceMs;
+      // No holder at all counts too, or the AFK time getNextTickAt asks for would stay in the past for ever.
       if (
-        afkHost &&
         othersConnected &&
-        (away || now - (room.hostLastActiveAt ?? room.updatedAt) >= this.hostAfkTransferMs)
+        (!afkHost || away || now - (room.hostLastActiveAt ?? room.updatedAt) >= this.hostAfkTransferMs)
       ) {
-        const promoted = this.promoteNextHost(room, afkHost.id, afkHost.name, away ? 'disconnected' : 'afk', now);
+        const promoted = this.promoteNextHost(room, room.hostId, afkHost?.name ?? 'Chủ phòng', !afkHost ? 'left' : away ? 'disconnected' : 'afk', now);
         if (promoted) {
           hostChanged = promoted;
           this.touchRoom(room, now);
