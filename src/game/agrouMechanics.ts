@@ -786,17 +786,24 @@ export function updateNotebookPlayerEntry(
   };
 }
 
+/**
+ * The number a vote row shows: its voters, the doubled ballot (`doubleVoterId`) counting twice. Never add to
+ * `entry.votes`, it may already be weighted; it stands only for a row without voters.
+ */
+function shownVotes(entry: { votes: number; voters?: { id: string }[] }, doubledId: string | null | undefined): number {
+  return entry.voters?.length ? entry.voters.length + (entry.voters.some((v) => v.id === doubledId) ? 1 : 0) : entry.votes;
+}
+
 /** "An (3: #1 Bình, #3 Chi) | Dũng (1: #2 An)"; the Mayor's extra vote counts in the shown total. Null without voters. */
 export function voteSummary(
   entries: { name: string; votes: number; voters?: { id: string; name: string; seatNumber: number }[] }[] | undefined,
-  mayorVoterId: string | null | undefined
+  doubledId: string | null | undefined
 ): string | null {
   if (!entries?.some((e) => e.voters && e.voters.length > 0)) return null;
   return entries
     .map((entry) => {
-      const voters = entry.voters || [];
-      const names = voters.map((v) => `#${v.seatNumber} ${v.name}${v.id === mayorVoterId ? ' (👑 x2)' : ''}`).join(', ');
-      const shown = entry.votes + (voters.some((v) => v.id === mayorVoterId) ? 1 : 0);
+      const names = (entry.voters || []).map((v) => `#${v.seatNumber} ${v.name}${v.id === doubledId ? ' (👑 x2)' : ''}`).join(', ');
+      const shown = shownVotes(entry, doubledId);
       return names ? `${entry.name} (${shown}: ${names})` : `${entry.name} (${shown})`;
     })
     .join(' | ');
@@ -825,9 +832,8 @@ export function announcementTimelineEvent(
     ? (ann.voteBreakdown ?? [])
         .filter((e) => e.voters?.length)
         .map((e) => {
-          const mayor = e.voters!.some((v) => v.id === ann.votingMayorId);
           const from = e.voters!.map((v) => `${v.seatNumber}${v.id === ann.votingMayorId ? '👑' : ''}`).join(', ');
-          return `${e.seatNumber ? `#${e.seatNumber} ` : ''}${e.name} (${e.votes + (mayor ? 1 : 0)}) ← ${from}`;
+          return `${e.seatNumber ? `#${e.seatNumber} ` : ''}${e.name} (${shownVotes(e, ann.votingMayorId)}) ← ${from}`;
         })
     : [];
   const detail = [...votes, ...(dusk ? ann.publicEvents ?? [] : [])].join('\n');

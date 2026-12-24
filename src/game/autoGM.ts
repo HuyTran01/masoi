@@ -1867,14 +1867,15 @@ export function enrichDuskAnnouncementVotes(
   }
   weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
   // The chat line was written before the blank row existed (Solo tallies only votes on people): write its detail again.
+  const doubled = doubleVoterId(allVotes, announcement.votingMayorId ?? currentMayorId);
   let { chatMessageText } = announcement;
   if (tally.abstainCount > 0) {
     const events = announcement.publicEvents.length ? ` ${announcement.publicEvents.join(' ')}` : '';
     const sentence = chatMessageText.split(' 🗳️')[0];
-    const detail = voteSummary(weightedEntries, beforePlayers.find((p) => p.isMayor)?.id);
+    const detail = voteSummary(weightedEntries, doubled);
     chatMessageText = `${sentence.endsWith(events) ? sentence.slice(0, sentence.length - events.length) : sentence} ${tr(curLang, BALLOTS)} ${detail}.${events}`;
   }
-  return { ...announcement, chatMessageText, voteBreakdown: weightedEntries, votingMayorId: doubleVoterId(allVotes, announcement.votingMayorId ?? currentMayorId) };
+  return { ...announcement, chatMessageText, voteBreakdown: weightedEntries, votingMayorId: doubled };
 }
 
 /**
@@ -2041,7 +2042,8 @@ export function buildDuskGMAnnouncement(params: {
     });
   }
 
-  const voterSummaryText = voteSummary(voteBreakdown, beforePlayers.find((p) => p.isMayor)?.id);
+  const doubled = doubleVoterId(votes ?? [], beforePlayers.find((p) => p.isMayor)?.id);
+  const voterSummaryText = voteSummary(voteBreakdown, doubled);
   if (voterSummaryText) {
     chatMessageText = `${chatMessageText} ${tr(lang, BALLOTS)} ${voterSummaryText}.`;
   }
@@ -2087,7 +2089,7 @@ export function buildDuskGMAnnouncement(params: {
     publicEvents,
     privateNotice,
     voteBreakdown,
-    votingMayorId: beforePlayers.find((p) => p.isMayor)?.id ?? null,
+    votingMayorId: doubled,
     aliveCount,
     totalCount,
     ctaLabel,
