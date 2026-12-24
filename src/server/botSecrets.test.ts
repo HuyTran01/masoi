@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeChatLine, type BotAiView } from '../game/botAi.ts';
+import { givesWolvesAway } from '../game/wolfTell.ts';
 
 const view = (over: Partial<BotAiView> = {}): BotAiView => ({
   kind: 'chat',
@@ -179,4 +180,14 @@ test('a bot never reads a link back, numbers and times stay', () => {
     assert.equal(clean(`vào ${link} nha`), 'vào nha', link);
   }
   for (const s of ['3.5 điểm nha', '20.30 rồi đó', 'tỉ lệ 1.5/3 thôi', 'mình nghĩ vậy. Ai đó nói đi', 'số 3, số 4... rồi sao', 'ok. Co gi dau']) assert.equal(clean(s), s);
+});
+
+test('a packmate whose name was numbered ("Lan Chi 2") is still caught by the name alone, both ways round', () => {
+  const numbered = [{ name: 'Lan Chi 2', seat: 4 }]; // the Villager at the table is "Lan Chi"
+  const plain = [{ name: 'Lan Chi', seat: 4 }]; // the Villager at the table is "Lan Chi 2"
+  for (const mates of [numbered, plain]) {
+    for (const line of ['mình với Lan Chi đã hẹn rồi', 'Chi không bao giờ là sói đâu', 'LC là sói thì mình đi luôn']) assert.ok(givesWolvesAway(line, mates), `${mates[0].name}: ${line}`);
+    assert.ok(!givesWolvesAway('mình thấy Bình hơi lạ', mates), 'a line about somebody else still passes');
+  }
+  assert.ok(givesWolvesAway('Lan Chi 2 và mình đã bàn rồi', numbered));
 });
