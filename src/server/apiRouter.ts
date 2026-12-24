@@ -1716,6 +1716,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           {
             seatId: typeof body.seatId === 'string' ? body.seatId : undefined,
             playerToken,
+            device: typeof body.device === 'string' ? body.device.slice(0, 64) : undefined,
             net: disableRateLimits || clientIp === 'unknown' ? undefined : clientIp,
           }
         );

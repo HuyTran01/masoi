@@ -119,7 +119,12 @@ test('a phone taken off its seat is told, also when it was offline, and can join
   await free();
   await expect(told).toBeVisible();
   await expect(phone.getByTestId('gm-player-join-btn')).toBeVisible();
-  await join('Huy');
+  // The code no longer seats a removed phone: it asks, and the moderator lets it back in.
+  await phone.getByTestId('gm-player-name-input').fill('Huy');
+  await phone.getByTestId('gm-player-join-btn').click();
+  await expect(phone.getByTestId('gm-ask-waiting')).toBeVisible();
+  await host.getByTestId('gm-request-accept').click();
+  await expect(phone.getByTestId('gm-card-face')).toBeVisible();
   await waitingFor(host, 7);
 
   await context.setOffline(true);

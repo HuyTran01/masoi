@@ -335,9 +335,17 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               avatar: currentUser.avatar || '🐺',
             },
             ...(existingToken ? { playerToken: existingToken } : {}),
+            device: deviceId(),
           }),
         });
         const data = await res.json();
+        // Taken off earlier: the code no longer seats this phone, the Game Master decides.
+        if (data?.code === 'NEEDS_HOST' && data.ask) {
+          setRoomIdInput('');
+          replaceUrl('?gm=ASK'); // a reload keeps waiting instead of joining again
+          askRoom(data.ask);
+          return;
+        }
         if (data?.code === 'SEAT_REMOVED') {
           removedByGM(code, data.seat);
           return;

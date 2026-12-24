@@ -657,9 +657,9 @@ test('GM room: a phone taken off its seat learns that seat, and nothing else, un
   mgr.syncFromHost('GM-R1', 'h', { seats: seats.slice(0, 4) });
   assert.equal(mgr.removedSeat('GM-R1', 'u5', five), 5);
 
-  // A fresh join clears the note.
-  assert.equal(join('u1', 'p_2').ok, true);
-  assert.equal(mgr.removedSeat('GM-R1', 'u1', one), null);
+  // The code alone no longer seats it, in the same tab or a new one of the same browser.
+  const again = mgr.joinAsPlayer('GM-R1', { id: 'u1', name: 'u1' }, { seatId: 'p_2' });
+  assert.equal(again.ok ? null : again.code, 'NEEDS_HOST');
 });
 
 test('GM room: a reloaded host that has not heard of a join cannot rename or unseat that phone', () => {

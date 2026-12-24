@@ -143,10 +143,12 @@ export interface StoredGMRoomSnapshot {
   requests?: GMJoinRequest[];
   /** Network each phone took its seat from. Never part of a host or player view. */
   claimNets?: Record<string, string>;
+  /** Browser each phone took its seat with, so a removed one is known again in a new tab. */
+  claimDevices?: Record<string, string>;
 }
 
 /** Only the phone that still holds the old token may learn which seat it lost. */
-type RemovedPhone = { token: string; seat: number };
+type RemovedPhone = { token: string; seat: number; device?: string };
 
 const VALID_ROLE_IDS = new Set<string>(Object.keys(ROLES));
 const SEAT_AVATARS = ['🙂', '😎', '🧑', '👩', '🧔', '👧', '👦', '🧓', '👱', '🧑‍🦰'];
@@ -230,16 +232,25 @@ export class GMRoomManager {
   private refs = new Map<string, string>();
   private requests = new Map<string, GMJoinRequest[]>();
   private claimNets = new Map<string, Map<string, string>>();
+  private claimDevices = new Map<string, Map<string, string>>();
 
-  private noteClaimNet(code: string, userId: string, net?: string) {
-    if (!net) return;
-    let map = this.claimNets.get(code);
-    if (!map) this.claimNets.set(code, (map = new Map()));
-    map.set(userId, net);
+  private noteClaim(code: string, userId: string, net?: string, device?: string) {
+    for (const [all, value] of [[this.claimNets, net], [this.claimDevices, device]] as const) {
+      if (!value) continue;
+      let map = all.get(code);
+      if (!map) all.set(code, (map = new Map()));
+      map.set(userId, value);
+    }
+  }
+
+  /** Taken off by the moderator and not let back in since. */
+  private wasRemoved(code: string, userId: string, device?: string): boolean {
+    return [...(this.removed.get(code) ?? [])].some(([id, e]) => id === userId || Boolean(device && e.device === device));
   }
 
   private deleteRoom(code: string) {
     this.claimNets.delete(code);
+    this.claimDevices.delete(code);
     this.refs.delete(code);
     this.requests.delete(code);
     this.nets.delete(code);
@@ -255,12 +266,7 @@ export class GMRoomManager {
     this.playerTokens.get(code)?.delete(userId);
     let map = this.removed.get(code);
     if (!map) this.removed.set(code, (map = new Map()));
-    map.set(userId, { token, seat });
-    const now = Date.now();
-    this.requests.set(code, [
-      ...this.liveRequests(code, now).filter((r) => r.userId !== userId),
-      { id: newRef(), userId, name: '', avatar: '', token, device: userId, state: 'declined', expiresAt: now + DECLINE_COOLDOWN_MS },
-    ]);
+    map.set(userId, { token, seat, device: this.claimDevices.get(code)?.get(userId) });
   }
 
   /** The seat number this phone was taken off, or null when the moderator did not remove it. */
@@ -480,8 +486,10 @@ export class GMRoomManager {
       if (accept) {
         const seated = room.seats.some((s) => s.claimedByUserId === request.userId);
         if (!seated && !this.takeOpenSeat(room, request.userId, request.name, request.avatar)) break;
-        this.removed.get(code)?.delete(request.userId);
-        this.noteClaimNet(code, request.userId, request.net);
+        for (const [id, e] of this.removed.get(code) ?? []) {
+          if (id === request.userId || e.device === request.device) this.removed.get(code)!.delete(id);
+        }
+        this.noteClaim(code, request.userId, request.net, request.device);
         let tokens = this.playerTokens.get(code);
         if (!tokens) this.playerTokens.set(code, (tokens = new Map()));
         tokens.set(request.userId, request.token);
@@ -544,6 +552,7 @@ export class GMRoomManager {
       ref: this.refs.get(code),
       requests: (this.requests.get(code) ?? []).map((r) => ({ ...r })),
       claimNets: Object.fromEntries(this.claimNets.get(code) ?? []),
+      claimDevices: Object.fromEntries(this.claimDevices.get(code) ?? []),
     };
   }
 
@@ -558,6 +567,7 @@ export class GMRoomManager {
     this.refs.set(code, snapshot.ref || newRef());
     this.requests.set(code, (snapshot.requests ?? []).map((r) => ({ ...r })));
     this.claimNets.set(code, new Map(Object.entries(snapshot.claimNets ?? {})));
+    this.claimDevices.set(code, new Map(Object.entries(snapshot.claimDevices ?? {})));
   }
 
   exportAllSnapshots(): StoredGMRoomSnapshot[] {
@@ -863,10 +873,10 @@ export class GMRoomManager {
   joinAsPlayer(
     rawCode: string,
     user: { id: string; name: string; avatar?: string },
-    options?: { seatId?: string; playerToken?: string; net?: string }
+    options?: { seatId?: string; playerToken?: string; net?: string; device?: string }
   ):
     | { ok: true; view: GMRoomPlayerView; room: GMRoomHostState; playerToken: string }
-    | { ok: false; error: string; code?: string; seat?: number } {
+    | { ok: false; error: string; code?: string; seat?: number; ask?: GMRoomSummary } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) {
@@ -938,6 +948,11 @@ export class GMRoomManager {
       return { ok: false, code: 'MATCH_STARTED', error: 'Ván đấu đã bắt đầu — không thể nhận ghế mới giữa trận.' };
     }
 
+    // Knowing the code is not enough for a phone the moderator took off: it asks, like a stranger from the list.
+    if (this.wasRemoved(code, cleanUserId, options?.device)) {
+      return { ok: false, code: 'NEEDS_HOST', error: 'Cần Quản trò nhận lại máy này.', ask: summaryOfGMRoom(room, this.refs.get(code)!) };
+    }
+
     const net = options?.net;
     if (net && net !== this.nets.get(code)) {
       const taken = room.seats.filter((s) => s.claimedByUserId && this.claimNets.get(code)?.get(s.claimedByUserId) === net).length;
@@ -946,7 +961,7 @@ export class GMRoomManager {
       }
     }
     const tookSeat = () => {
-      this.noteClaimNet(code, cleanUserId, net);
+      this.noteClaim(code, cleanUserId, net, options?.device);
       room.updatedAt = now;
       return okJoin();
     };

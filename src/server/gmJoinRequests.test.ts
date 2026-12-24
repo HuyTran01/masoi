@@ -138,14 +138,37 @@ test('a second tab of one browser replaces the first; one person waits on one ro
   assert.equal(mgr.ask(b.ref, { id: 'u_tab2', name: 'x' }, { device: 'thief' }).ok, false);
 });
 
-test('taken off a seat: asking again waits out the same while', () => {
+test('taken off a seat: the code only gets a request, and one yes seats it again', () => {
   const { mgr, code, ref } = room();
-  const { token } = ask(mgr, ref, 'u_an');
+  const join = (id: string, device: string) => mgr.joinAsPlayer(code, { id, name: id }, { device });
+  assert.ok(join('u_an', 'phone1').ok);
+  const free = () => {
+    const seats = mgr.getHostState(code)!.seats.map((s) => ({ ...s, releaseClaim: Boolean(s.claimedByUserId) }));
+    assert.ok(mgr.syncFromHost(code, 'host', { seats }).ok);
+  };
+  free();
+  for (const id of ['u_an', 'u_new_tab']) {
+    const back = join(id, 'phone1');
+    assert.ok(!back.ok && back.code === 'NEEDS_HOST' && back.ask?.ref === ref);
+  }
+  assert.equal(mgr.getHostState(code)!.seats.filter((s) => s.claimedByUserId).length, 0);
+  assert.ok(join('u_binh', 'phone2').ok, 'a phone never removed still walks in');
+
+  // Asking is allowed at once: a removal by mistake costs the host one tap.
+  const { token } = ask(mgr, ref, 'u_an', { device: 'phone1' });
   mgr.decide(code, ids(mgr, code), true);
-  const seats = mgr.getHostState(code)!.seats.map((s) => ({ ...s, releaseClaim: Boolean(s.claimedByUserId) }));
-  assert.ok(mgr.syncFromHost(code, 'host', { seats }).ok);
-  assert.equal(mgr.askStatus(ref, 'u_an', token!).state, 'declined');
-  assert.equal(ask(mgr, ref, 'u_an').status.state, 'declined');
+  assert.equal(mgr.askStatus(ref, 'u_an', token!).state, 'seated');
+  assert.ok(join('u_late', 'phone3').ok);
+
+  // Removed again and this time turned down: the usual wait applies, and it survives a sleep.
+  free();
+  ask(mgr, ref, 'u_an', { device: 'phone1' });
+  mgr.decide(code, ids(mgr, code), false);
+  assert.equal(ask(mgr, ref, 'u_an', { device: 'phone1' }).status.state, 'declined');
+  const woke = new GMRoomManager();
+  woke.importSnapshot(JSON.parse(JSON.stringify(mgr.exportSnapshot(code))));
+  const after = woke.joinAsPlayer(code, { id: 'u_tab3', name: 'x' }, { device: 'phone1' });
+  assert.equal(after.ok ? null : after.code, 'NEEDS_HOST');
 });
 
 test('caps: 20 waiting per room, 8 per network across rooms, 5 refusals per network', () => {
