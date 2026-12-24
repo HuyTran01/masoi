@@ -284,6 +284,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       return Boolean(account) && !tokenOutlived(account!, issuedAt);
     });
   const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
+  const usernameTaken = () =>
+    jsonResponse({ ok: false, code: 'USERNAME_TAKEN', error: 'Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập.' }, 409);
   const gameClosed = options.isClosed ?? (() => readClosed(store));
   // 423, not 403: the moderator's screen reads 403 as "that code is somebody else's" and draws another.
   const closedResponse = () => jsonResponse({ ok: false, code: GAME_CLOSED, error: GAME_CLOSED_TEXT }, 423);
@@ -1061,6 +1063,9 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      // Asked before the daily cap is charged: a taken name creates nothing.
+      if (await findAccountByUsername(store, rawUsername)) return usernameTaken();
+
       if (quotaCaps && !checkRateBucket(authRateMap, `new:${clientIp}`, NEW_ACCOUNTS_PER_IP_PER_DAY, 86_400_000)) {
         return jsonResponse({ ok: false, code: 'TOO_MANY_ACCOUNTS', error: 'Hôm nay đã tạo quá nhiều tài khoản từ mạng này. Bạn vẫn chơi được bằng khách.' }, 429);
       }
@@ -1094,16 +1099,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         })
       );
 
-      if (!created) {
-        return jsonResponse(
-          {
-            ok: false,
-            code: 'USERNAME_TAKEN',
-            error: 'Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập.',
-          },
-          409
-        );
-      }
+      if (!created) return usernameTaken();
 
       const claimed = await claimGuest(req, body, created, now);
       const secret = await getSessionSecret();

@@ -465,3 +465,12 @@ test('presence:identify over its cap is ignored: no close, no error, no write', 
   assert.ok(!last.closed() && !last.sent.some((m) => m.type === 'error'), 'silent');
   core.closeAll();
 });
+
+test('a taken username does not use up the network\'s daily sign-ups', async () => {
+  const router = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, quotaCaps: true });
+  const register = async (username: string) =>
+    (await router.handleRequest(new Request('http://x/api/accounts/register', { method: 'POST', body: JSON.stringify({ username, password: 'kho-doan-7421', displayName: 'Lan Anh' }) }), { clientIp: '192.0.2.9' })).status;
+  assert.equal(await register('lan_anh'), 200);
+  for (let i = 0; i < 24; i++) assert.equal(await register('lan_anh'), 409);
+  assert.equal(await register('binh_an'), 200);
+});
