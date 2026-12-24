@@ -31,6 +31,8 @@ interface RoleRevealRosterProps {
   turnedCursedIds?: string[];
   /** A button in the free middle of the header line; it must not make that line taller. */
   headerAction?: React.ReactNode;
+  /** A screen with no friend corner and no scrolling allowed (the moderator's): short pictures at any head count. */
+  compact?: boolean;
   /** Corner control on another real player's card (add friend). */
   renderAction?: (playerId: string) => React.ReactNode;
 }
@@ -43,11 +45,16 @@ const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 
 const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
 
 /** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
-export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds, headerAction, renderAction }) => {
+export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds, headerAction, renderAction, compact }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
   const hasWinner = Boolean(winner && winner !== 'draw');
   const vi = lang === 'vi';
+  const short = compact || entries.length <= 8;
+  // The thin print, shifted to keep the face, is for screens too short for two rows of the taller one.
+  const thin = compact
+    ? { box: '[@media(max-height:400px)]:!aspect-[300/110]', art: '[@media(max-height:400px)]:-mt-[26.67%]' }
+    : { box: '[@media(max-height:360px)]:!aspect-[300/110]', art: '[@media(max-height:360px)]:-mt-[26.67%]' };
   return (
     <div data-testid="role-reveal-roster" className="text-left space-y-3.5">
       <div className="flex items-center justify-between gap-2 text-caption font-bold text-fg-muted">
@@ -86,8 +93,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
               {/* clip, not hidden: focusing the corner button must not scroll the picture inside its box. min-h-0: a clip box
                   otherwise grows to the whole picture and the aspect ratio stops cropping it. */}
-              <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250] [@media(max-height:500px)]:aspect-[300/170] [@media(max-height:360px)]:!aspect-[300/110]' : 'aspect-[300/280]'}`}>
-                <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${entries.length <= 8 ? '[@media(max-height:360px)]:-mt-[26.67%]' : ''} ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
+              <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250]' : 'aspect-[300/280]'} ${short ? `[@media(max-height:500px)]:aspect-[300/170] ${thin.box}` : ''}`}>
+                <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${short ? thin.art : ''} ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>
                 </Seal>

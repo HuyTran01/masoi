@@ -4,6 +4,7 @@ import type { Language, Player, RoleId } from '../../types/game';
 import { ROLES } from '../../game/roles';
 import { generateQrMatrix } from '../../utils/qrSvg';
 import { Button, IconButton } from '../ui/Button';
+import { ScrollCue } from '../ui/ScrollCue';
 
 export const roleName = (id: RoleId, lang: Language) =>
   (ROLES[id].name[lang] || ROLES[id].name.vi).replace(/\s*\(.*\)$/, '');
@@ -28,9 +29,9 @@ export function nameList(lang: Language, names: string[]) {
 export function Screen({ children, footer, middle }: { children: React.ReactNode; footer?: React.ReactNode; middle?: boolean }) {
   return (
     <>
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <ScrollCue>
         <div className={`mx-auto w-full max-w-xl lg:max-w-5xl [@media(max-height:500px)]:max-w-5xl p-3 sm:p-5 [@media(max-height:500px)]:p-2 space-y-3 [@media(max-height:500px)]:space-y-2 ${middle ? 'min-h-full flex flex-col justify-center' : ''}`}>{children}</div>
-      </div>
+      </ScrollCue>
       {footer && (
         <div className="shrink-0 px-3 pt-2 [@media(max-height:500px)]:pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto w-full max-w-xl flex items-stretch gap-2">{footer}</div>

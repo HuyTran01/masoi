@@ -195,20 +195,37 @@ test('twelve cards are all above the bar at game over on a sideways phone', asyn
   await page.evaluate(() => {
     const key = Object.keys(sessionStorage).find((k) => k.startsWith('gm_host_game_'))!;
     const game = JSON.parse(sessionStorage.getItem(key)!);
-    sessionStorage.setItem(key, JSON.stringify({ ...game, rolesView: null, gameResult: { isOver: true, winner: 'villagers', reason: 'Hết Sói.' } }));
+    const reason = 'Toàn bộ Ma Sói đã bị tiêu diệt! Bình minh thực sự đã trở lại với Phe Dân Làng!';
+    sessionStorage.setItem(key, JSON.stringify({ ...game, rolesView: null, gameResult: { isOver: true, winner: 'villagers', reason } }));
   });
   await page.reload();
   const home = page.getByTestId('title-play-gm-btn');
   if (await home.isVisible()) await home.click();
   const cards = page.getByTestId('role-reveal-roster').locator('li');
   await expect(cards).toHaveCount(12);
-  const bar = (await page.getByTestId('gm-play-new-match-btn').boundingBox())!.y;
-  for (const card of await cards.all()) {
-    const box = (await card.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(bar);
+  // Every name and role readable without scrolling on a sideways phone from 342px high.
+  for (const [width, height] of [[844, 390], [750, 342], [667, 375], [932, 430]]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          page.getByTestId('gm-victory-modal').evaluate((modal) => {
+            const box = modal.closest('.overflow-y-auto')!;
+            const floor = box.getBoundingClientRect().bottom;
+            const cards = [...modal.querySelectorAll('[data-testid="role-reveal-roster"] li')];
+            const whole = cards.filter((c) => c.getBoundingClientRect().bottom <= floor + 1).length;
+            // Narrower cards must not cost a name its last letters.
+            const cut = cards.flatMap((li) => [...li.querySelectorAll('span')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis').map((el) => el.textContent));
+            return `${whole}/${cards.length} whole, scrolls ${box.scrollHeight - box.clientHeight > 4}, cut ${cut.join()}`;
+          }),
+        { message: `${width}x${height}` }
+      )
+      .toBe('12/12 whole, scrolls false, cut ');
+    await page.screenshot({ path: test.info().outputPath(`victory-${width}x${height}.png`) });
   }
-  // Narrower cards must not cost a name its last letters.
-  const cut = await cards.evaluateAll((list) => list.flatMap((li) => [...li.querySelectorAll('*')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis').map((el) => el.textContent)));
-  expect(cut).toEqual([]);
-  await page.screenshot({ path: test.info().outputPath('victory-844.png') });
+  // Too short for two rows, or a phone held upright: the arrow says there is more.
+  for (const [width, height] of [[750, 280], [360, 560]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByTestId('scroll-more'), `${width}x${height}`).toBeVisible();
+  }
 });

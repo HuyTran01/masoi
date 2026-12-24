@@ -1220,13 +1220,19 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </>
           }
         >
-          {/* A sideways phone: the twelfth card must not drop under the bar. */}
-          <div data-testid="gm-victory-modal" className={`space-y-3 text-center ${players.length > 8 ? '[@media(max-height:500px)]:[&_ul]:!grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] [@media(max-height:500px)]:[&_ul]:!gap-x-0.5' : ''}`}>
-            <h2 className="text-title">{winTitle}</h2>
-            <p className="text-fg-muted">{gameResult?.reason}</p>
+          {/* A sideways phone: every name and role without scrolling, so two rows of wide cards and short pictures. */}
+          <div
+            data-testid="gm-victory-modal"
+            style={{ '--cols': Math.ceil(players.length / 2) } as React.CSSProperties}
+            className={`space-y-3 [@media(max-height:500px)]:space-y-1 [@media(max-height:500px)]:[&_[data-testid=role-reveal-roster]]:space-y-1 [@media(max-height:400px)]:-my-1.5 text-center ${players.length > 8 ? '[@media(max-height:500px)]:[&_ul]:!grid-cols-[repeat(var(--cols),minmax(0,5.5rem))] [@media(max-height:500px)]:[&_ul]:!gap-x-1' : ''}`}
+          >
+            <div className="[@media(max-height:500px)]:flex flex-wrap items-baseline justify-center gap-x-2 [@media(max-height:400px)]:[&>*]:!leading-tight">
+              <h2 className="text-title [@media(max-height:500px)]:!text-name">{winTitle}</h2>
+              <p className="text-fg-muted [@media(max-height:500px)]:text-caption">{gameResult?.reason}</p>
+            </div>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
-            <RoleRevealRoster players={players} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} />
+            <RoleRevealRoster players={players} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact />
           </div>
         </Screen>
       ) : lynchCascadeBanner ? (
