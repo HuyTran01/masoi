@@ -9,6 +9,25 @@ Object.assign(globalThis, {
   getComputedStyle: () => ({}),
 });
 
+test('during a desktop vote the default view keeps a big village under the hung board, and only then moves', () => {
+  const frame = (width: number, height: number, seats: number, board: number) => {
+    const radius = computeCampfireCircleRadius(seats);
+    const cover = board ? { top: board, bottom: 102, clock: 128 } : { top: 0, bottom: 0 };
+    const { framing } = createRingFramer()({ width, height, radius, seats, biome: 'village', preset: 'campfire', title: false, cover });
+    const heads = Array.from({ length: seats }, (_, i) => seatAngle(i, seats)).map(
+      (a) => projectFromRingCamera({ x: Math.cos(a) * radius, y: 2.15, z: Math.sin(a) * radius }, { width, height, ...framing }).y
+    );
+    return { framing, top: Math.min(...heads) };
+  };
+  for (const [width, height, seats, board] of [[1280, 800, 16, 499], [1280, 800, 20, 499], [1440, 900, 20, 499], [1366, 768, 16, 533]])
+    assert.ok(frame(width, height, seats, board).top >= board - 6, `${width}x${height}, ${seats} seats behind the board`);
+  // Where the prints stay above the usual cap, or the screen is too short to clear them, the far heads stay where
+  // they were: 55% of the screen.
+  assert.ok(Math.abs(frame(1920, 1080, 20, 499).top - 529) < 2);
+  assert.ok(Math.abs(frame(1280, 800, 8, 390).top - 420) < 2);
+  assert.ok(Math.abs(frame(1280, 720, 20, 499).top - 396) < 2);
+});
+
 test('during a desktop vote the overhead view keeps every seat under the hung board', () => {
   // [width, height, bottom of the board (one or two rows of prints), seats]
   for (const [width, height, board, seats] of [[1280, 800, 390, 8], [1280, 800, 499, 20], [1440, 900, 499, 20]]) {
