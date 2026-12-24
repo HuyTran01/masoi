@@ -184,6 +184,28 @@ describe('Solo speaking light', () => {
   });
 });
 
+describe('a bot naming the player in Solo', () => {
+  const me = { ...player('v', 'villager'), name: 'Khách 286' };
+  const other = { ...player('b', 'villager'), name: 'Huy' };
+  const said = [{ id: 'l', senderId: 'b', senderName: 'Huy', text: 'Treo Khách 286 đi!', timestamp: 0 }];
+  const html = (gameMode: 'ai_practice' | 'online', list: ChatMessage[] = said) =>
+    renderToStaticMarkup(
+      <ChatPanel
+        activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab="main"
+        gameMode={gameMode} handleSendMessage={() => {}} onRetryMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
+        isMicOn={false} lang="vi" me={me} messages={list}
+        onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0 } as never}
+        phase="day_discussion" players={[me, other]} roomId="" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
+      />,
+    );
+
+  it('marks the name as the player, not in what the player typed and not Online', () => {
+    assert.ok(html('ai_practice').includes('Treo Khách 286 (bạn) đi!'));
+    assert.ok(html('online').includes('Treo Khách 286 đi!'));
+    assert.ok(html('ai_practice', [{ ...said[0], senderId: 'v' }]).includes('Treo Khách 286 đi!'));
+  });
+});
+
 describe('mic while voice is connecting', () => {
   const compact = (isMicOn: boolean) =>
     renderToStaticMarkup(

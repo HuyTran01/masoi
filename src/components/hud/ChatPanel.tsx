@@ -274,7 +274,8 @@ export function ChatPanel({
                     <span className={`min-w-0 truncate ${channel.text}`}>{tagMe(msg.senderName.replace(/^(👻|🎙️|\s)+/u, ''), own ? me.name : undefined, lang)}</span>
                     {spoken && <Mic className="w-3.5 h-3.5 shrink-0 text-fg-muted" role="img" aria-label={tx.voiced} />}
                   </p>
-                  <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{msg.text}</p>
+                  {/* Solo bots call the player by name while every other screen says "you": mark it. */}
+                  <p className="text-[0.9375rem] [@media(max-height:320px)]:text-[0.875rem] leading-snug whitespace-pre-line break-words">{own || gameMode === 'online' ? msg.text : tagMe(msg.text, me.name, lang, players.map((p) => p.name))}</p>
                   {msg.unsent &&
                     (canWriteTo(channelOfMessage(msg), me, phase) ? (
                       <button type="button" data-testid="chat-retry-btn" onClick={() => onRetryMessage(msg)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
