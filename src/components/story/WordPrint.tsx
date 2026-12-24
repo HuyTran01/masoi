@@ -78,11 +78,13 @@ export function layoutWord(word: string, measure: Measure) {
     const before = i ? narrowed(base.slice(0, i)) : 0;
     const centre = before + m(c.plain).width / 2 + (bowl.right - bowl.left) / 2;
     const top = -bowl.up - 10;
+    // Over an "i" the tone stays low and left: any higher and it runs into the crossbar of the capital before it.
+    const [dx, dy] = c.hat ? [10, -17] : c.plain === 'ı' ? [1, 4] : c.tone === '\u0300' ? [14, 2] : [9, -1];
     // The brush leans: above a letter its middle is further right, below it further left.
     return [
       ...(c.hat ? [{ mark: HAT, x: centre + 5, y: top }] : []),
       ...(c.dot ? [{ mark: 'dot', x: centre + 4, y: top + 2 }] : []),
-      ...(c.tone === '\u0323' ? [{ mark: c.tone, x: centre - 6, y: bowl.down + 9 }] : c.tone ? [{ mark: c.tone, x: centre + (c.hat ? 10 : c.tone === '\u0300' ? 14 : 9), y: top - (c.hat ? 17 : c.tone === '\u0300' ? -2 : 1) }] : []),
+      ...(c.tone === '\u0323' ? [{ mark: c.tone, x: centre - 6, y: bowl.down + 9 }] : c.tone ? [{ mark: c.tone, x: centre + dx, y: top + dy }] : []),
     ];
   });
   for (const { x, y } of marks) [left, right, up, down] = [Math.max(left, 22 - x), Math.max(right, x + 22), Math.max(up, 24 - y), Math.max(down, y + 10)];
