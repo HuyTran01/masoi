@@ -14,8 +14,8 @@ test('the overhead view fits 6 to 20 seats, steep where there is room and flatte
       const at = `${width}x${height}, ${seats} seats, polar ${fit.polar.toFixed(2)}`;
       for (let i = 0; i < seats; i++) {
         const a = seatAngle(i, seats);
-        for (const y of [0, 2.15]) {
-          const s = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, { width, height, ...fit });
+        for (const [y, dz] of [[0, -0.6], [0, 0.6], [2.15, 0]]) {
+          const s = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius + dz }, { width, height, ...fit });
           assert.ok(s.x >= 16 && s.x <= width - 16, `${at}: seat ${i + 1} off the side at ${s.x.toFixed(0)}`);
           assert.ok(s.y >= top - 1 && s.y <= height - bottom + 1, `${at}: seat ${i + 1} under the HUD at y ${s.y.toFixed(0)}`);
         }

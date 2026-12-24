@@ -128,13 +128,16 @@ export function fitCameraToRing(params: {
   safe: ScreenSafeArea;
   topLimit: number;
   maxDist?: number;
+  /** Ground each seat needs in front and behind (its stool and ring): it shows when the camera looks down. */
+  depth?: number;
 }): RingFraming {
-  const { width, height, radius, seats, polar, safe, topLimit, maxDist = 48 } = params;
+  const { width, height, radius, seats, polar, safe, topLimit, maxDist = 48, depth = 0 } = params;
   const points: Vec3Like[] = [];
   for (let i = 0; i < Math.max(1, seats); i++) {
     const a = seatAngle(i, seats);
     for (const dx of [-0.42, 0.42])
-      for (const y of [0, 1, 1.8, 2.15]) points.push({ x: Math.cos(a) * radius + dx, y, z: Math.sin(a) * radius });
+      for (const dz of depth ? [-depth, depth] : [0])
+        for (const y of [0, 1, 1.8, 2.15]) points.push({ x: Math.cos(a) * radius + dx, y, z: Math.sin(a) * radius + dz });
   }
   const measure = (dist: number, fov: number) => {
     let lo = -6;

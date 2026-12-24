@@ -4,6 +4,8 @@ import { fitCameraToRing, projectFromRingCamera, ringCameraProfile, seatAngle, t
 const TITLE_POLAR = (18 * Math.PI) / 180;
 const OVERHEAD_POLAR = 1.12;
 const OVERHEAD_MIN_POLAR = 0.55;
+/** Stool and ground ring, in front of and behind a seat. */
+const SEAT_DEPTH = 0.6;
 
 /**
  * "From above": as steep as the free area allows without shrinking the village much. A short screen with rows of
@@ -11,14 +13,16 @@ const OVERHEAD_MIN_POLAR = 0.55;
  */
 export function fitOverhead(params: Omit<Parameters<typeof fitCameraToRing>[0], 'polar' | 'topLimit'>): RingFraming {
   const { width, height, radius, seats, safe } = params;
-  const at = (polar: number) => fitCameraToRing({ ...params, polar, topLimit: safe.top });
+  const at = (polar: number) => fitCameraToRing({ ...params, polar, topLimit: safe.top, depth: SEAT_DEPTH });
   // the fit gives up silently when no distance works: check the heads and feet ourselves
   const clear = (f: RingFraming) =>
     Array.from({ length: seats }, (_, i) => seatAngle(i, seats)).every((a) =>
-      [0, 2.15].every((y) => {
-        const s = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, { width, height, ...f });
-        return s.y >= safe.top - 1 && s.y <= height - safe.bottom + 1;
-      })
+      [-SEAT_DEPTH, SEAT_DEPTH].every((dz) =>
+        [0, 2.15].every((y) => {
+          const s = projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius + dz }, { width, height, ...f });
+          return s.y >= safe.top - 1 && s.y <= height - safe.bottom + 1;
+        })
+      )
     );
   const smallness = (f: RingFraming) => f.dist * Math.tan((f.fov * Math.PI) / 360);
   const limit = 1.4 * smallness(at(OVERHEAD_MIN_POLAR));
