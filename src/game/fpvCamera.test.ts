@@ -355,12 +355,11 @@ test('getContextualInteractionPrompt returns exact phase/role/tool labels instea
   assert.equal(deadHunterPrompt?.icon, '👻');
 });
 
-test('getNextCameraPreset cycles through first_person, third_person, and other presets', () => {
+test('getNextCameraPreset goes round the four named views in menu order', () => {
   assert.equal(getNextCameraPreset('campfire'), 'first_person');
   assert.equal(getNextCameraPreset('first_person'), 'third_person');
   assert.equal(getNextCameraPreset('third_person'), 'overhead');
-  assert.equal(getNextCameraPreset('overhead'), 'dramatic');
-  assert.equal(getNextCameraPreset('dramatic'), 'campfire');
+  assert.equal(getNextCameraPreset('overhead'), 'campfire');
 });
 
 test('isDirectLookCameraPreset enables direct mouse-look for both first_person and third_person', () => {
@@ -368,7 +367,6 @@ test('isDirectLookCameraPreset enables direct mouse-look for both first_person a
   assert.equal(isDirectLookCameraPreset('third_person'), true);
   assert.equal(isDirectLookCameraPreset('campfire'), false);
   assert.equal(isDirectLookCameraPreset('overhead'), false);
-  assert.equal(isDirectLookCameraPreset('dramatic'), false);
 });
 
 test('computeThirdPersonCameraPose positions camera behind character, shares FPV forward ray, and clamps terrain clearance', () => {

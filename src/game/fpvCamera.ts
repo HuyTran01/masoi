@@ -1,12 +1,9 @@
 import { Language, Phase, Player, PropType, RoleId } from '../types/game';
 
-export type CameraViewPreset =
-  | 'orbit'
-  | 'campfire'
-  | 'overhead'
-  | 'dramatic'
-  | 'first_person'
-  | 'third_person';
+export type CameraViewPreset = 'campfire' | 'first_person' | 'third_person' | 'overhead';
+
+/** The four views, in the order of the menu buttons and of the B key. */
+export const CAMERA_VIEWS: readonly CameraViewPreset[] = ['campfire', 'first_person', 'third_person', 'overhead'];
 
 export function isDirectLookCameraPreset(preset: CameraViewPreset): boolean {
   return preset === 'first_person' || preset === 'third_person';
@@ -131,13 +128,16 @@ export function fitCameraToRing(params: {
   safe: ScreenSafeArea;
   topLimit: number;
   maxDist?: number;
+  /** Ground each seat needs in front and behind (its stool and ring): it shows when the camera looks down. */
+  depth?: number;
 }): RingFraming {
-  const { width, height, radius, seats, polar, safe, topLimit, maxDist = 48 } = params;
+  const { width, height, radius, seats, polar, safe, topLimit, maxDist = 48, depth = 0 } = params;
   const points: Vec3Like[] = [];
   for (let i = 0; i < Math.max(1, seats); i++) {
     const a = seatAngle(i, seats);
     for (const dx of [-0.42, 0.42])
-      for (const y of [0, 1, 1.8, 2.15]) points.push({ x: Math.cos(a) * radius + dx, y, z: Math.sin(a) * radius });
+      for (const dz of depth ? [-depth, depth] : [0])
+        for (const y of [0, 1, 1.8, 2.15]) points.push({ x: Math.cos(a) * radius + dx, y, z: Math.sin(a) * radius + dz });
   }
   const measure = (dist: number, fov: number) => {
     let lo = -6;
@@ -1007,20 +1007,8 @@ export function getContextualInteractionPrompt(params: {
   return null;
 }
 
-/**
- * Cycles through camera presets including First-Person mode.
- */
 export function getNextCameraPreset(current: CameraViewPreset): CameraViewPreset {
-  const order: CameraViewPreset[] = [
-    'campfire',
-    'first_person',
-    'third_person',
-    'overhead',
-    'dramatic',
-  ];
-  const idx = order.indexOf(current);
-  if (idx === -1) return 'first_person';
-  return order[(idx + 1) % order.length];
+  return CAMERA_VIEWS[(CAMERA_VIEWS.indexOf(current) + 1) % CAMERA_VIEWS.length];
 }
 
 export interface GhostFreeFlightResult {

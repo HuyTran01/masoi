@@ -8,9 +8,6 @@ export interface UITranslationSchema {
   nightPhaseTitle: (round: number) => string;
   dayDiscussTitle: (round: number) => string;
   dayVoteTitle: (round: number) => string;
-  freeLook360: string;
-  firstPersonShort: string;
-  switchCamera: string;
   toggleMic: string;
   toggleSound: string;
   pauseGame: string;
@@ -140,10 +137,6 @@ export interface UITranslationSchema {
   survivors: string;
   replayVoice: string;
   privateGmNotice: string;
-  behindCamBtn: string;
-  behindCamShort: string;
-  fpvShort: string;
-  freeLookTooltip: string;
   loneWolfTonight: string;
   phaseWaitTimersSec: string;
   guestPlayerPrefix: string;
@@ -176,9 +169,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     nightPhaseTitle: (r) => `ĐÊM THỨ ${r}`,
     dayDiscussTitle: (r) => `Ngày ${r}`,
     dayVoteTitle: (r) => `Bỏ phiếu · Ngày ${r}`,
-    freeLook360: '360°',
-    firstPersonShort: 'Góc Nhìn 1 [V]',
-    switchCamera: 'Đổi góc máy 3D',
     toggleMic: 'Bật/Tắt Mic',
     toggleSound: 'Bật/Tắt Âm Thanh [M]',
     pauseGame: 'Tạm Dừng & Menu [P]',
@@ -298,10 +288,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     survivors: 'Người sống sót',
     replayVoice: 'Đọc lại',
     privateGmNotice: 'Thông báo mật dành riêng cho bạn',
-    behindCamBtn: 'Sau lưng [B]',
-    behindCamShort: 'Sau lưng',
-    fpvShort: 'Góc 1',
-    freeLookTooltip: 'Khóa chuột xoay 360° không giới hạn (bấm Esc để mở khóa chuột)',
     loneWolfTonight: 'Bạn là Sói duy nhất đêm nay — hãy tự chọn mục tiêu.',
     phaseWaitTimersSec: 'Thời gian pha (s)',
     guestPlayerPrefix: 'Khách',
@@ -332,9 +318,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     nightPhaseTitle: (r) => `NIGHT ${r}`,
     dayDiscussTitle: (r) => `Day ${r}`,
     dayVoteTitle: (r) => `Vote · Day ${r}`,
-    freeLook360: '360°',
-    firstPersonShort: '1st Person [V]',
-    switchCamera: 'Switch 3D Camera',
     toggleMic: 'Toggle Mic',
     toggleSound: 'Toggle Sound [M]',
     pauseGame: 'Pause & Menu [P]',
@@ -454,10 +437,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     survivors: 'Survivors',
     replayVoice: 'Replay',
     privateGmNotice: 'Private GM Notice (Only You Can See)',
-    behindCamBtn: 'Behind [B]',
-    behindCamShort: '3rd',
-    fpvShort: 'FPV',
-    freeLookTooltip: 'Lock cursor for unlimited 360° look (press Esc to unlock)',
     loneWolfTonight: 'You are the lone Wolf tonight — choose your target.',
     phaseWaitTimersSec: 'Phase time (s)',
     guestPlayerPrefix: 'Guest',
