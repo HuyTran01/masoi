@@ -232,7 +232,7 @@ test('Folded waiting room: signing out gives the chair back', async ({ browser }
     await expect(guest.getByTestId('account-auth-modal')).toBeHidden();
     await expect(host.getByTitle('Ghế Ra').first()).toBeAttached();
     await account(guest);
-    await guest.getByRole('button', { name: 'Đăng Xuất' }).click();
+    await guest.getByRole('button', { name: 'Đăng Xuất', exact: true }).click();
     await expect(host.getByTestId('lobby-human-count')).toContainText('1');
     await expect(guest.getByTestId('title-room-seat')).toBeHidden();
     await expect(guest.getByTestId('title-play-online-btn')).toContainText('Chơi với bạn');
