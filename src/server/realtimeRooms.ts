@@ -932,6 +932,8 @@ export class RealtimeRoomManager {
       net?: string;
     }
   ): { ok: true; room: RealtimeRoomState; created: boolean } | { ok: false; error: string } {
+    // The seat's rating comes from the client and is only shown: keep it believable (0 falls back to 1500 below).
+    user = { ...user, elo: Math.max(0, Math.min(4000, Number(user.elo) || 0)) };
     const code = normalizeRoomCode(rawCode);
     if (code.length < 3) {
       return { ok: false, error: 'Mã phòng không hợp lệ (tối thiểu 3 ký tự).' };

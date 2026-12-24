@@ -217,3 +217,10 @@ test('seats: the guest limit does not cost a full-of-bots room a bot', () => {
   assert.equal(join('usr_9th', '2.2.2.2'), false);
   assert.equal(mgr.getRoom('SEAT1')!.participants.length, 10);
 });
+
+test('seats: the rating shown on a seat stays in a believable range', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('ELO1', { id: 'usr_a', name: 'a', avatar: '🐺', elo: 999999 });
+  mgr.createOrJoinRoom('ELO1', { id: 'usr_b', name: 'b', avatar: '🐺', elo: -5 });
+  assert.deepEqual(mgr.getRoom('ELO1')!.participants.map((p) => p.elo), [4000, 1500]);
+});
