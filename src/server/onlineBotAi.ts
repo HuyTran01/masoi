@@ -4,7 +4,7 @@
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, followsPack, packVoteWish, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
-import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
+import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
 import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
 import {
@@ -463,8 +463,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     }
     const said = d?.kind === 'chat' && d.vi ? d : null;
     // A canned line arrives after a moment, like somebody typing it.
-    // Words the Wolf-side net dropped still arrived from the model: the canned line must not come later than they would.
-    if (!d) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
+    // A dropped line is treated exactly like a model that failed: same canned line, same pace, whoever speaks.
+    if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
 
     let msg: RealtimeChatMessage | null = null;
     let speaker = j.bot;
@@ -629,12 +629,13 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     void ai
       .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
       .then((d) => {
-        if (d && d.kind === 'chat' && d.vi) {
-          postLine(code, j.expect, j.speaker, d.vi, d.en, false);
-          doAct(code, j.expect, j.speaker.senderId, d.act, d.vi);
-          // The voters hear the defence and may change their vote or abstain.
-          maybeRevote(code, { voterIds: j.voters });
-        }
+        // No words from the model (failed, or dropped): the defence is still made, the same way for any bot.
+        const own = d?.kind === 'chat' && d.vi ? d : null;
+        const say = own ?? scriptedDefence();
+        postLine(code, j.expect, j.speaker, say.vi!, say.en, false);
+        if (own) doAct(code, j.expect, j.speaker.senderId, own.act, say.vi!);
+        // The voters hear the defence and may change their vote or abstain.
+        maybeRevote(code, { voterIds: j.voters });
       })
       .finally(() => {
         const st = replyState.get(code);

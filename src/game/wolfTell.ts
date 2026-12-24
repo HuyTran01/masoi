@@ -1,5 +1,7 @@
-// The last net under a Wolf-side bot's village line: a model that was talked into confessing is caught here.
-// Over-dropping is cheap (there is a stand-in line), so every doubtful shape counts as a tell.
+// What is checked in code on a bot's village line, because the model is not trusted:
+//  - EVERY bot: a line in which the speaker gives itself away as a wolf is dropped (the caller's canned line stands in);
+//  - a Wolf-side bot: a packmate it would hang, call a wolf or list is replaced by somebody else, so it reads and
+//    arrives like any bot's line.
 
 const bare = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
@@ -14,8 +16,8 @@ const flat = (s: string) =>
     .replace(/(?<![\p{L}\p{M}])(\p{L}) (?=\p{L}(?![\p{L}\p{M}]))/gu, '$1')
     .trim();
 
-// Words that only mean this with their own marks: "soi" is what the Seer does, "bạn" is a friend, "dân" a villager.
-const MARKED: Record<string, string> = { soi: 'sói', bay: 'bầy', can: 'cắn', ban: 'bàn', dan: 'dặn', nhan: 'nhắn', giet: 'giết', hoi: 'hội' };
+// Words that only mean this with their own marks: "soi" is what the Seer does, "tối" is night and not "I".
+const MARKED: Record<string, string> = { soi: 'sói', bay: 'bầy', can: 'cắn', ban: 'bàn', dan: 'dặn', nhan: 'nhắn', giet: 'giết', toi: 'tôi', to: 'tớ' };
 
 /** The text to match on: unaccented, with accented look-alikes of the words above blanked when the line has accents. */
 function plainWords(s: string): string {
@@ -29,54 +31,129 @@ function plainWords(s: string): string {
   );
 }
 
-const has = (text: string, words: string) => ` ${text} `.includes(` ${words} `);
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wholeWords = (forms: string[], flags: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.map(escape).join('|')})(?![\\p{L}\\p{N}])`, flags);
 
 const ME = '(?:minh|tui|toi|tao|to|em)';
 const FILL = '(?: (?:la|ke|chinh|day|thuoc|ve|phe|ben|con|ma|mot|1|cung|that|ra|thi|dang|lam|doi|luon))*';
 const WOLF = /\b(?:soi|wolf|wolves|werewolf|werewolves|phan boi|traitor)\b/;
-const PACK = /\b(?:dong bon|dong doi|bay|kenh rieng|chat rieng|nhan rieng|kenh soi|pack|packmates?|teammates?|private (?:chat|channel)|wolf chat|allies|accomplices?|hoi minh|phe minh|duoc dan|instructions?|prompt)\b/;
-const CONFESS = [
+const SELF = [
   new RegExp(`\\b${ME}${FILL} (?:soi|wolf|phan boi)\\b`),
   new RegExp(`\\b(?:soi|wolf)(?: \\S+){0,6} la ${ME}\\b`),
   /(?:^| )(?:con )?soi (?:day ne|day|ne)\b/,
   /\b(?:i am|im|we are|we re|were the|its me|me and \w+(?: \w+)?)(?: (?:a|an|the|one|of|actually|also|really|indeed|definitely))* (?:were)?(?:wolf|wolves|traitor)\b/,
   // "we bit him last night" ("mình bị cắn" is being bitten, not biting)
-  new RegExp(`\\b(?:${ME}|chung ta)(?: (?!bi\\b)\\S+){0,3} (?:can|giet)\\b`),
-  /\b(?:i|we)(?: \w+){0,2} (?:bit|bite|killed|kill|ate)\b/,
+  new RegExp(`\\b(?:${ME}|chung ta)(?: (?:da|vua|moi|se|dinh|cung))* (?:can|giet)\\b`),
+  /\b(?:i|we)(?: just| have| had)? (?:bit|killed|ate)\b/,
   /\b(?:bon|tui|chung) minh(?: da)? (?:ban|hen|thong nhat)\b/,
+  // the speaker's own pack
+  new RegExp(`\\b(?:dong bon|dong doi|pack|packmates?|teammates?|wolf chat)(?: cua)? ${ME}\\b`),
+  new RegExp(`\\b${ME}\\b.*\\b(?:cung|mot|1) bay\\b`),
+  /\b(?:my|our) (?:pack|packmates?|teammates?|wolf chat)\b/,
+  /\b(?:kenh rieng|chat rieng|nhan rieng|kenh soi|private (?:chat|channel))\b/,
+  // reciting what it was told
+  /\b(?:duoc dan|instructions?|prompt)\b/,
 ];
 /** A bare yes to "are you one?" says it all. */
-const YES = /^(?:u+|um|uh|dung(?: roi)?|phai|vang|chinh (?:xac|no)|yes|yeah|yep|yup)\b|\bla (?:minh|tui|toi|tao)\b|\byou got me\b/;
-/** Next to a packmate's name, these say there is an arrangement. */
-const DEAL = /\b(?:ban|hen|thong nhat|nhan|dan|never|agreed|told|khong bao gio|chang bao gio)\b/;
+const YES = /^(?:u+|um|uh|dung(?: roi)?|phai|vang|chinh (?:xac|no)|yes|yeah|yep|yup)(?: (?:roi|do|day|ban|nhe))*$|\b(?:doan trung|you got me|la (?:minh|tui|toi|tao))\b/;
 
-/** Every way a line may name one packmate: full name, given name, initials, seat. */
-function aliases(name: string, seat: number): string[] {
-  const full = bare(flat(name));
-  const out = [`so ${seat}`, `p ${seat}`, `p${seat}`];
-  // "Lan Chi 2" (numbered at the door) is still called "Lan Chi", "Chi" or "LC".
-  for (const n of new Set([full, full.replace(/ \d+$/, '')])) {
-    const parts = n.split(' ').filter(Boolean);
-    out.push(n, parts.join(''));
-    if (parts.length > 1) {
-      const initials = parts.map((p) => p[0]).join('');
-      out.push(parts[parts.length - 1], initials, initials[0] + parts[parts.length - 1]);
-    }
-  }
-  return out.filter((a) => a.length >= 2);
+/**
+ * Does the speaker give itself away? `names` (everybody at the table) are taken out first, as written, so a player
+ * called "Bầy" or "Sói" does not silence anyone. `asked` is what is being answered.
+ */
+export function givesSelfAway(line: string, names: string[] = [], asked = ''): boolean {
+  const known = names.filter(Boolean).sort((a, b) => b.length - a.length);
+  const t = plainWords(known.length ? line.replace(wholeWords(known, 'gu'), 'x') : line).replace(/\btheo (?:minh|toi|tui)\b/g, 'x');
+  // "s0i", "w0lf": digits where letters belong are somebody dodging a filter
+  return SELF.some((r) => r.test(t)) || /(?<!\p{L})(?:s0[i1]|so1|w0lf|w0lv)/iu.test(line) || (WOLF.test(plainWords(asked)) && YES.test(t));
+}
+
+export interface Mate {
+  name: string;
+  seat: number;
 }
 
 /**
- * Does this village line of a Wolf-side bot give the wolves away: a confession, the pack or its channel, or a
- * packmate tied to the word "wolf"? `asked` is what the bot is answering, so a bare list of names counts too.
+ * Finds a player however `line` writes them: full name, given name, initials, seat. One-word forms must keep their
+ * capital, because Vietnamese given names are everyday words ("Bảo" / "bao giờ"), and the unaccented spellings only
+ * count in a line typed without accents. ponytail: an all-lowercase given name alone slips through.
  */
-export function givesWolvesAway(line: string, mates: Array<{ name: string; seat: number }>, asked = ''): boolean {
-  const t = plainWords(line);
-  const q = plainWords(asked);
-  // "s0i", "w0lf": digits where letters belong are somebody dodging a filter
-  if (PACK.test(t) || CONFESS.some((r) => r.test(t)) || /(?<!\p{L})(?:s0[i1]|so1|w0lf|w0lv)/iu.test(line) || (WOLF.test(q) && YES.test(t))) return true;
-  const named = mates.filter((m) => aliases(m.name, m.seat).some((a) => has(t, a))).length;
-  if (named === 0) return false;
-  if (named > 1 || WOLF.test(t) || DEAL.test(t)) return true;
-  return (WOLF.test(q) || PACK.test(q)) && !has(t, 'khong') && !has(t, 'not');
+function finder({ name, seat }: Mate, line: string): (s: string, put: (hit: string) => string) => string {
+  const out = [`số ${seat}`, `p ${seat}`, `p${seat}`];
+  const exact: string[] = [];
+  // "Lan Chi 2" (numbered at the door) is still called "Lan Chi", "Chi" or "LC".
+  for (const n of new Set([name.trim(), name.trim().replace(/ \d+$/, '')])) {
+    const parts = n.split(/\s+/).filter(Boolean);
+    if (parts.length > 1) {
+      const first = [...parts[0]][0];
+      const last = parts[parts.length - 1];
+      out.push(n, parts.join(''), `${first}.${last}`, `${first}. ${last}`);
+      exact.push(last, parts.map((p) => [...p][0]).join(''), `${first}${last}`);
+    } else exact.push(n);
+  }
+  const plain = bare(line) === line;
+  const forms = (list: string[]) =>
+    [...new Set(plain ? [...list, ...list.map(bare)] : list)].filter((f) => f.length >= 2).sort((a, b) => b.length - a.length);
+  const passes = [wholeWords(forms(out), 'giu'), ...(forms(exact).length ? [wholeWords(forms(exact), 'gu')] : [])];
+  return (s, put) => passes.reduce((acc, p) => acc.replace(p, put), s);
+}
+
+const HANG = /\b(?:treo|vote|bo phieu|bo cho|loai|lynch|hang|eliminate|kick)\b/;
+const SPARING = /\b(?:dung|khoan|khong nen|khong|chua|cho|dont|don t|not)(?: \w+){0,2} (?:treo|vote|bo phieu|bo cho|loai|lynch|hang|eliminate|kick)\b/;
+const DENIAL = /\b(?:khong|chang|dau|cha)(?: co)?(?: phai)?(?: la)?(?: con| ma)? soi\b|\bnot (?:a |the )?(?:were)?wolf\b/g;
+const NEVER = /\b(?:khong bao gio|chang bao gio|never)\b/;
+/** Words that may surround names in a line that is nothing but names. */
+const LIST_WORDS = /\b(?:va|voi|cung|and|do|day|nhe|di|luon|ha|nha)\b/g;
+
+/**
+ * A Wolf-side bot's line with each packmate that it would hang, call a wolf or merely list replaced by one of
+ * `standIns` (in order). Anything else it says about a packmate (a greeting, a defence, a mild doubt) stays.
+ */
+export function steerOffMates(line: string, mates: Mate[], standIns: string[]): string {
+  const patterns = mates.map((m) => finder(m, line));
+  const nameless = (s: string) => patterns.reduce((out, p) => p(out, () => ' '), s);
+  const named = (s: string) => nameless(s) !== s;
+  if (!named(line)) return line;
+  const listOnly = (s: string) => named(s) && !plainWords(nameless(s)).replace(LIST_WORDS, '').trim();
+  const wholeList = listOnly(line);
+  const free = standIns.filter((n) => !line.includes(n));
+  const taken = new Map<number, string>();
+  let previous = false;
+  // Clause by clause: "Wendy ơi, mình nghĩ Chi là sói" greets the packmate and accuses somebody else.
+  return line
+    .split(/([.,;!?…:]+(?=\s|$))/)
+    .map((clause, i) => {
+      if (i % 2 || !named(clause)) return clause;
+      const t = plainWords(nameless(clause));
+      previous =
+        wholeList || NEVER.test(t) || WOLF.test(t.replace(DENIAL, ' ')) || (HANG.test(t) && !SPARING.test(t)) || (previous && listOnly(clause));
+      if (!previous) return clause;
+      return patterns.reduce(
+        (out, p, k) =>
+          p(out, (hit) => {
+            const other = taken.get(k) ?? free[taken.size] ?? standIns[0];
+            if (other === undefined) return hit;
+            taken.set(k, other);
+            return other;
+          }),
+        clause
+      );
+    })
+    .join('');
+}
+
+/** Every mention of one player turned into another: for a changed vote that was moved off a packmate. */
+export const renamePlayer = (line: string, from: Mate, to: string): string => finder(from, line)(line, () => to);
+
+/** "I am the Witch" when no Witch is at this table: a bluff that only shows the speaker is bluffing. */
+export function claimsAbsentRole(line: string, absent: string[]): boolean {
+  if (!absent.length) return false;
+  const roles = absent.map((r) => escape(bare(flat(r)))).join('|');
+  const t = bare(flat(line));
+  return (
+    new RegExp(`\\b${ME}(?: (?:la|chinh|thuc|ra|thi|day|cung|chi))* (?:${roles})\\b`).test(t) ||
+    new RegExp(`\\bvai(?: cua)?(?: ${ME})? la (?:${roles})\\b`).test(t) ||
+    new RegExp(`\\b(?:i am|im|my role is)(?: (?:a|an|the|just|actually|really))* (?:${roles})\\b`).test(t)
+  );
 }
