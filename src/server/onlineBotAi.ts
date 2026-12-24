@@ -324,7 +324,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   /** Bots that can answer there, the ones the line names first. One at a time where people are talking to each other. */
   function repliers(match: OnlineMatchState, channel: ChatChannel, text: string, many: boolean): Player[] {
     const bots = match.players.filter((p) => p.isBot && inChannel(match, channel, p));
-    const named = bots.filter((b) => mentionsName(text, b.name));
+    const table = match.players.map((p) => p.name); // a word two players share calls neither
+    const named = bots.filter((b) => mentionsName(text, b.name, table));
     const rest = bots.filter((b) => !named.includes(b)).sort(() => Math.random() - 0.5);
     return [...named, ...rest].slice(0, many || channel === 'main' ? 1 : GHOST_REPLIERS);
   }
@@ -403,7 +404,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         let view: BotAiView | null = null;
         if (useAi) {
           view = channel === 'ghost' ? buildOnlineGhostView(room, match, bot) : buildOnlineBotView('chat', room, match, bot);
-          if (channel === 'main') view.replyTo = replyFrom(human.name, last.text, bot.name);
+          if (channel === 'main') view.replyTo = replyFrom(human.name, last.text, bot.name, match.players.map((p) => p.name));
           if (channel === 'wolf') {
             view.wolfChannel = true;
             view.wolfTalk = toWolfTalk(room.chatMessages);
@@ -540,7 +541,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           !(match.botVoteSwitch?.[p.id]?.round === match.round && Date.now() - match.botVoteSwitch[p.id].at < REVOTE_COOLDOWN_MS)
       );
       // Bots currently voting the arguing human are the ones the plea is aimed at: they reconsider first (as in Solo).
-      const named = voters.filter((b) => !only && last && (mentionsName(last.text, b.name) || match.dayVotes.some((v) => v.voterId === b.id && v.targetId === last.senderId)));
+      const named = voters.filter((b) => !only && last && (mentionsName(last.text, b.name, match.players.map((p) => p.name)) || match.dayVotes.some((v) => v.voterId === b.id && v.targetId === last.senderId)));
       const pool = pickRevoters(voters, named, 3);
       for (const bot of pool) {
         if (st.total >= 10) break;

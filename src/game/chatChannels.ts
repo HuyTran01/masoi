@@ -1,6 +1,6 @@
 // Chat channel rules (pure, shared by Solo client, server and bots).
 // main = day only · ghost = dead only · wolf = living wolves only, all match long.
-import { mentionsPlayer } from './autoGM.ts';
+import { namedSeats } from './autoGM.ts';
 import { JOKE_RE, mentionsName } from './botAi.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
 
@@ -31,8 +31,10 @@ export function filterWolfChat<T extends { isWolf?: boolean }>(msgs: T[], viewer
 export function namedPrey(text: string, players: Player[]): Player | null {
   // "đừng cắn X" / "don't bite X" names who to spare.
   // ponytail: only verb-negations up to the next punctuation; full intent parsing is the LLM's job.
-  text = text.replace(/(đừng|chớ|không(\s+nên)?|don'?t|do not|never)\s+(cắn|giết|bite|kill)\s+[^,.;!?]*/gi, '');
-  return players.find((p) => p.isAlive && !isPackRole(p.roleId) && p.name && mentionsPlayer(text, p.name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').trim())) ?? null;
+  text = text.replace(/(đừng|dung|chớ|(?:không|khong)(\s+n[êe]n)?|don'?t|do not|never)\s+(cắn|can|giết|giet|bite|kill)\s+[^,.;!?]*/gi, '');
+  // full names only: "anh" in passing must not send the pack after somebody
+  const { seats } = namedSeats(text, players.map((p) => p.name ?? ''), false);
+  return seats.map((i) => players[i]).find((p) => p.isAlive && !isPackRole(p.roleId)) ?? null;
 }
 
 export type ChatChannel = 'main' | 'ghost' | 'wolf';

@@ -3,7 +3,7 @@
 // INVARIANT: a view never carries another player's role. The only roles in it are the bot's own and what
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
 import { ROLES } from './roles.ts';
-import { mentionsPlayer } from './autoGM.ts';
+import { namedSeats } from './autoGM.ts';
 import { witchCanPoison } from './rules.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
@@ -163,16 +163,14 @@ export function toGhostTalk(
 }
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
-export function replyFrom(from: string, text: string, botName: string): BotAiView['replyTo'] {
-  return { from: clean(from, 24) || '?', text: clean(stripBotTag(text), 200), toMe: mentionsName(text, botName) };
+export function replyFrom(from: string, text: string, botName: string, table?: string[]): BotAiView['replyTo'] {
+  return { from: clean(from, 24) || '?', text: clean(stripBotTag(text), 200), toMe: mentionsName(text, botName, table) };
 }
 
-/** True when a chat line names this player (full name, or the last word of a name with 3+ letters). */
-export function mentionsName(text: string, name: string): boolean {
-  const t = text.toLowerCase();
-  const full = plainName(name).toLowerCase();
-  const last = full.split(/\s+/).pop() ?? '';
-  return Boolean(full) && (t.includes(full) || (last.length >= 3 && t.includes(last)));
+/** True when a chat line names this player. With `table` (everybody's names), a word two players share names neither. */
+export function mentionsName(text: string, name: string, table: string[] = [name]): boolean {
+  const me = plainName(name);
+  return namedSeats(text, table).seats.some((i) => plainName(table[i]) === me);
 }
 
 /** Knowledge shared by every builder: self, public player list, chat. Callers add the private fields. */
@@ -378,8 +376,8 @@ export interface PackWish {
   spare: string[];
 }
 
-const SPARE_RE = /(^|\s)(tha|đừng|chớ|không nên|khoan|don'?t|do not|never|spare)(\s|$)/i;
-const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|dồn|loại|bầu|lynch|hang)(\s|$)/i;
+const SPARE_RE = /(^|\s)(tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare)(\s|$)/i;
+const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|loại|loai|bầu|bau|lynch|hang)(\s|$)/i;
 
 /**
  * Who the human wolves asked to hang and to leave alone, latest word winning. A name or a seat number counts.
@@ -391,16 +389,14 @@ export function packVoteWish(lines: string[], players: Array<{ id: string; name:
   for (const line of lines) {
     for (const clause of line.split(/[,.;!?]| (?:mà|nhưng|but) /i)) {
       const seats = [...clause.matchAll(/(?:số|ghế|seat|number|#)\s*(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
-      const named = players.filter((p, i) => {
-        const full = plainName(p.name);
-        const last = full.split(/\s+/).pop() ?? '';
-        return p.isAlive && (seats.includes(i + 1) || mentionsPlayer(clause, full) || (last.length >= 3 && mentionsPlayer(clause, last)));
-      });
+      const said = namedSeats(clause, players.map((p) => p.name));
+      const named = players.filter((p, i) => p.isAlive && (seats.includes(i + 1) || said.seats.includes(i)));
       if (!named.length) continue;
-      if (SPARE_RE.test(clause)) {
+      // the verb is read off what is left, so a player called "Dung" is not read as "đừng"
+      if (SPARE_RE.test(said.rest)) {
         for (const p of named) spare.add(p.id);
         if (target && spare.has(target)) target = null;
-      } else if (HANG_RE.test(clause)) {
+      } else if (HANG_RE.test(said.rest)) {
         target = named[0].id;
         spare.delete(target);
       }

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { earlyVoteCloseAt } from './onlineMatchEngine.ts';
-import { ABSTAIN, buildBotAiPrompt, packBallot, packVoteWish, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
-import { canWriteTo, tabAtPhaseChange } from '../game/chatChannels.ts';
+import { ABSTAIN, buildBotAiPrompt, mentionsName, packBallot, packVoteWish, parseBotAiDecision, replyFrom, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { extractChatVoteSignals } from '../game/autoGM.ts';
+import { canWriteTo, namedPrey, tabAtPhaseChange } from '../game/chatChannels.ts';
 import type { Phase, Player } from '../types/game.ts';
 
 const MARK = 'PACKMARK';
@@ -391,4 +392,63 @@ withClock('a pack line drives nothing public: no held-back table line moves beca
   t.say('u_w', 'nghe không?');
   await flush();
   assert.equal(t.m().botDayLines?.length, 1);
+});
+
+// ---------- two players sharing a word of their names ----------
+const shared = ['Sói Người', 'Lan Anh', 'Đức Anh (Bot)', 'Gia Bảo', 'Bảo Trâm', 'Lan Chi', 'Lan Chi 2'].map((name, i) => ({ id: `p${i + 1}`, name, isAlive: true }));
+
+test('pack wish: a full name claims its words, so it never lands on a player who shares one', () => {
+  for (const [line, target, spare] of [
+    ['treo Đức Anh đi', 'p3', []],
+    ['treo Lan Anh', 'p2', []],
+    ['treo Bảo Trâm nhé', 'p5', []],
+    ['treo Gia Bảo', 'p4', []],
+    ['tha Bảo Trâm', null, ['p5']],
+    ['treo Lan Chi 2', 'p7', []],
+    ['treo Lan Chi', 'p6', []],
+    ['treo Trâm', 'p5', []],
+    ['treo số 4', 'p4', []],
+    ['treo số 3, tha Lan Anh', 'p3', ['p2']],
+    // typed without accents
+    ['treo duc anh', 'p3', []],
+    ['treo bao tram', 'p5', []],
+    ['tha bao tram', null, ['p5']],
+    ['dung treo Gia Bao', null, ['p4']],
+    ['treo Duc Anh đi', 'p3', []],
+    // two players answer to "Anh": nobody is named, the bot chooses as if the pack had said nothing
+    ['treo Anh đi', null, []],
+    ['tha Anh', null, []],
+    ['treo anh ay', null, []],
+    // "bao giờ" is not Bảo
+    ['bao giờ mới treo đây', null, []],
+  ] as Array<[string, string | null, string[]]>) assert.deepEqual(packVoteWish([line], shared), { target, spare }, line);
+  // a dead player's full name still claims it
+  const gone = shared.map((p) => ({ ...p, isAlive: p.id !== 'p3' }));
+  assert.deepEqual(packVoteWish(['treo Đức Anh'], gone), { target: null, spare: [] });
+});
+
+test('night prey, a bot called by name and the vote signals read names the same way', () => {
+  const table = ['Sói', 'Anh', 'Đức Anh', 'Lan Chi', 'Lan Chi 2', 'An'].map((name, i) => ({ id: `p${i + 1}`, name, isAlive: true, roleId: i ? 'villager' : 'werewolf' })) as never[];
+  const prey = (s: string) => (namedPrey(s, table) as { id: string } | null)?.id ?? null;
+  assert.equal(prey('cắn Đức Anh'), 'p3');
+  assert.equal(prey('can duc anh di'), 'p3');
+  assert.equal(prey('cắn Lan Chi 2'), 'p5');
+  assert.equal(prey('cắn Anh'), 'p2');
+  assert.equal(prey('dung can duc anh'), null);
+  assert.equal(prey('khong nen giet Lan Chi'), null);
+
+  const names = ['Lan Anh', 'Đức Anh (Bot)', 'Gia Bảo', 'Bảo Trâm', 'An'];
+  const called = (s: string) => names.filter((n) => mentionsName(s, n, names));
+  assert.deepEqual(called('Đức Anh ơi, sao im thế?'), ['Đức Anh (Bot)']);
+  assert.deepEqual(called('Bảo Trâm nghĩ sao?'), ['Bảo Trâm']);
+  assert.deepEqual(called('bao tram noi di'), ['Bảo Trâm']);
+  assert.deepEqual(called('Anh ơi, nói đi'), [], 'two answer to it');
+  assert.deepEqual(called('bạn nào cũng được'), [], '"An" is not inside "bạn"');
+  assert.deepEqual(called('An và Trâm đâu rồi'), ['Bảo Trâm', 'An']);
+  assert.equal(replyFrom('Chi', 'Bảo Trâm ơi', 'Gia Bảo', names)!.toMe, false);
+
+  const seats = names.map((name, i) => ({ id: `p${i + 1}`, name, isAlive: true, roleId: 'villager' })) as never[];
+  const signals = extractChatVoteSignals([{ senderId: 'p1', text: 'mình vote Đức Anh' }, { senderId: 'p3', text: 'vote Bảo Trâm' }], seats);
+  assert.deepEqual([...(signals.suspectsByVoter.p1 ?? [])], ['p2']);
+  assert.deepEqual([...(signals.suspectsByVoter.p3 ?? [])], ['p4']);
 });
