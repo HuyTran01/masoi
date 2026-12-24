@@ -220,6 +220,8 @@ const GAME_OVER_TTL_MS = 10 * 60 * 1000;
 const HOST_AFK_TRANSFER_MS = 5 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
 const MAX_CHAT_MESSAGES = 120;
+/** Guest seats one network may hold in a room; the host's own network (friends on one Wi-Fi) is not counted. */
+const MAX_GUEST_SEATS_PER_NET = 8;
 const MAX_RECENT_PROPS = 24;
 
 function safeSecretEqual(expected: string, provided?: string): boolean {
@@ -1080,6 +1082,11 @@ export class RealtimeRoomManager {
   private seatRefusal(room: RealtimeRoomState, userId: string, net: string | undefined): string | null {
     const ban = this.banned.get(room.code);
     if (ban?.ids.has(userId) || (net && ban?.nets.has(net))) return `Chủ phòng đã mời bạn ra khỏi phòng ${room.code}.`;
+    const nets = this.seatNets.get(room.code);
+    if (net && !userId.startsWith('acc_') && net !== nets?.get(room.hostId)) {
+      const guests = room.participants.filter((p) => !p.isBot && !p.id.startsWith('acc_') && nets?.get(p.id) === net).length;
+      if (guests >= MAX_GUEST_SEATS_PER_NET) return `Phòng ${room.code} đã đủ ${MAX_GUEST_SEATS_PER_NET} khách từ cùng một mạng.`;
+    }
     return null;
   }
 

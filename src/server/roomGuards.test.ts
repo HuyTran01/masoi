@@ -197,3 +197,23 @@ test('kick: the refusal reaches a fresh join over the socket and over HTTP', asy
   assert.equal(http.status, 400);
   core.closeAll();
 });
+
+test("seats: one network takes at most 8 guest seats, except the host's network", () => {
+  const { join } = table();
+  for (let i = 0; i < 8; i++) assert.ok(join(`usr_${i}`, '2.2.2.2'), `guest ${i}`);
+  assert.equal(join('usr_9th', '2.2.2.2'), false);
+  assert.ok(join('usr_0', '2.2.2.2'), 'a seat already held is kept');
+  assert.ok(join('acc_member_x', '2.2.2.2'), 'accounts are not guest seats');
+  assert.ok(join('usr_elsewhere', '3.3.3.3'));
+
+  const home = table();
+  for (let i = 0; i < 15; i++) assert.ok(home.join(`usr_${i}`, '1.1.1.1'), `friend ${i} on the host's Wi-Fi`);
+});
+
+test('seats: the guest limit does not cost a full-of-bots room a bot', () => {
+  const { mgr, join } = table(10);
+  for (let i = 0; i < 8; i++) join(`usr_${i}`, '2.2.2.2');
+  mgr.fillBots('SEAT1', 'usr_host');
+  assert.equal(join('usr_9th', '2.2.2.2'), false);
+  assert.equal(mgr.getRoom('SEAT1')!.participants.length, 10);
+});
