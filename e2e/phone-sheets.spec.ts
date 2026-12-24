@@ -122,3 +122,13 @@ test('menus on a phone: hold to change the table size, tap the code to copy, fri
   await expect.poll(count, { timeout: 25_000 }).toBeLessThanOrEqual(before);
   await page.context().close();
 });
+
+// A room notice takes the logo's place on a phone, held either way, rather than lying across it.
+test('the title logo steps aside for a room notice on a sideways phone too', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.setViewportSize({ width: 750, height: 342 });
+  await page.addInitScript(() => localStorage.setItem('werewolf_session_cut', '1')); // this device was signed out elsewhere
+  await page.goto('/');
+  await expect(page.getByTestId('room-status-notice')).toBeVisible();
+  await expect(page.locator('.title-logo')).toHaveCSS('opacity', '0');
+});

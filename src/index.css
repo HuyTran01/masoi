@@ -292,8 +292,8 @@ html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-p
     opacity: 0;
   }
 }
-/* Menu: a room notice takes the logo's place for as long as it shows, rather than lying across it. */
-@media (max-width: 639px) {
+/* Menu: a room notice takes the logo's place for as long as it shows, rather than lying across it (phones, held either way). */
+@media (max-width: 639px), (max-height: 500px) {
   body:has([data-testid='room-status-notice']) .title-logo {
     opacity: 0;
   }
