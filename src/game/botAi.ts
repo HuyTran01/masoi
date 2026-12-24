@@ -43,7 +43,7 @@ export interface BotAiView {
   /** The bot's OWN secret night actions (so it can justify them / reason about them in day talk). Never other players'. */
   mem?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued. temper = how easily THIS bot is swayed. */
-  revote?: { current: string; temper?: Temper; /** This bot switched its vote `agoSec` seconds ago (from -> to). */ switched?: { from: string; to: string; agoSec: number }; /** Online only: the switch is decided, the model writes the reason. */ to?: string };
+  revote?: { current: string; temper?: Temper; /** This bot switched its vote `agoSec` seconds ago (from -> to). */ switched?: { from: string; to: string; agoSec: number } };
   /** Structured PUBLIC facts (deaths, vote history, who spoke how much). Same for every viewer, never a role. */
   facts?: PublicFacts;
   /** While voting is open: THIS bot's own current vote (a player id, ABSTAIN, or null = not voted yet). It is on the public board; undefined = not voting. */
@@ -838,11 +838,7 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
         ? `You JUST changed your vote from ${sw.from === ABSTAIN ? 'abstain' : lbl(sw.from)} to ${sw.to === ABSTAIN ? 'abstain' : lbl(sw.to)} about ${sw.agoSec} seconds ago. Flipping back so soon looks fickle: only go back if the table gave a NEW reason that is clearly stronger than the one that moved you; otherwise keep your vote. `
         : '';
       const heard = `You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${argText && curName === arg.from ? argText : arg.text}")` : ''}. `;
-      // `to` = the switch is already decided: the model only has to say why, from what everybody saw.
-      const to = view.revote.to;
-      again = to
-        ? `${heard}You have decided to switch your vote to ${to === ABSTAIN ? 'abstain' : lbl(to)}. Your reason may only use what was said or done at the table. `
-        : `${swNote}${heard}${evNote}Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
+      again = `${swNote}${heard}${evNote}Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
     }
     const sayKey = view.lang === 'both' ? '"vi":"<spoken Vietnamese>","en":"<English>"' : `"say":"<spoken ${view.lang === 'vi' ? 'Vietnamese' : 'English'}>"`;
     const reply = view.revote

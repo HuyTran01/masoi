@@ -12,7 +12,6 @@ import {
   applyBotAiVote,
   getBotOnlyNightStep,
   isInPack,
-  packPick,
   packWishToday,
   type OnlineMatchState,
 } from './onlineMatchEngine.ts';
@@ -48,7 +47,7 @@ type AnswerJob = {
   id: string;
   opener?: boolean;
   /** The pack wants another name than this bot's ballot, which is already in: 'follow' = it would, if the village gave a reason. */
-  stuck?: 'follow' | 'keep';
+  stuck?: boolean;
   /** The ballot is in and fits what the pack asks: the canned line agrees. */
   voted?: boolean;
 };
@@ -390,12 +389,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const prey = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
       const wish = channel === 'wolf' && match.phase === 'day_voting' ? packWishToday(match, room.chatMessages) : null;
       for (const bot of repliers(match, channel, last.text, owed.many)) {
-        // A ballot already in cannot move on pack talk alone, so no model is asked: it might promise to.
+        // A ballot already in does not move on pack talk, so no model is asked: it might promise to.
         const current = wish ? match.dayVotes.find((v) => v.voterId === bot.id)?.targetId : undefined;
-        let stuck: AnswerJob['stuck'];
-        if (wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current))) {
-          stuck = ai.peek('online') === true && packPick(match, bot, current, wish) !== current ? 'follow' : 'keep';
-        }
+        const stuck = Boolean(wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current)));
         const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`, c.n) !== false;
         c.n++;
         let view: BotAiView | null = null;
@@ -437,7 +433,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   /** The canned line of the pack channel: about the bite at night, about the table by day. */
   function packLine(j: AnswerJob, bot: Player, phase: OnlineMatchState['phase'], avoid?: string): { vi: string; en: string } {
     if (j.opener) return scriptedPackOpener(avoid);
-    if (j.stuck) return scriptedPackVoted(j.stuck === 'follow', avoid);
+    if (j.stuck) return scriptedPackVoted(avoid);
     if (phase === 'night') return scriptedWolfReply(j.humanText, j.players, j.prey, Math.random, avoid);
     const wish = packVoteWish([j.humanText], j.players);
     const id = wish.target ?? wish.spare[0];
@@ -545,18 +541,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         st.per.set(bot.id, (st.per.get(bot.id) ?? 0) + 1);
         const current = match.dayVotes.find((v) => v.voterId === bot.id)!.targetId;
         const view = buildOnlineBotView('vote', room, match, bot);
-        // What is said out loud is written without the pack talk in sight. The pack's wish picks the target first, and
-        // only here, where any bot may switch: a change nobody at the table argued for would name the Wolf.
+        // A pack bot reconsiders exactly like a villager bot: from the table alone. Its pack's wish was for the first
+        // ballot only, since a vote that moves only when the pack talked names the Wolf.
         delete view.wolfTalk;
         const spokeLast = last ? match.players.find((p) => p.id === last.senderId) : undefined;
-        const wanted = packPick(match, bot, current, packWishToday(match, room.chatMessages));
-        const to = wanted !== current && wanted !== spokeLast?.id ? wanted : undefined;
         const lastSw = match.botVoteSwitch?.[bot.id];
         view.revote = {
           current,
           temper: temperOf(bot.id),
           ...(lastSw && lastSw.round === match.round ? { switched: { from: lastSw.from, to: lastSw.to, agoSec: Math.round((Date.now() - lastSw.at) / 1000) } } : {}),
-          ...(to ? { to } : {}),
         };
         jobs.push({ view, bot, current, expect: { matchId: match.matchId, round: match.round }, arguer: spokeLast ? plainName(spokeLast.name) : '' });
       }
@@ -568,12 +561,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
       const go = () => void ai
         .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
-        .then((decided) => {
-          if (!decided || decided.kind !== 'vote') return;
-          // A decided switch keeps the model's words only if they were written for that target.
-          const to = j.view.revote?.to;
-          const d = to && decided.target !== to ? { kind: 'vote' as const, target: to } : decided;
-          if (d.target === j.current) return;
+        .then((d) => {
+          if (!d || d.kind !== 'vote' || d.target === j.current) return;
           let hadVote = true;
           const changed = rooms.withLive(code, (_r, m, bridge) => {
             const prev = m.dayVotes.find((v) => v.voterId === j.bot.id && v.targetId)?.targetId;
