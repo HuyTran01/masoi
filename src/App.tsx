@@ -201,7 +201,8 @@ const RESERVE_NETLIFY_BADGE =
 
 const ACTIVE_MATCH_SNAPSHOT_KEY = 'werewolf_active_match_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
-const SESSION_CUT_KEY = 'werewolf_session_cut'; // the password changed under this device and it has not signed in since
+// The password changed under this device and it has not signed in since: "<account id> <room it was put out of>".
+const SESSION_CUT_KEY = 'werewolf_session_cut';
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
@@ -909,6 +910,10 @@ export default function App() {
   const [friendsOverview, setFriendsOverview] = useState<SocialOverviewResponse | null>(null);
   const lastFriendsFetchedUserIdRef = useRef<string | null>(null);
   const [lobbyJoinCode, setLobbyJoinCode] = useState<string | null>(() => readActiveOnlineRoomCode());
+  /** The seat a password change took this device off: Home offers it again, to that account only. */
+  const [rejoin, setRejoin] = useState<{ id: string; code: string } | null>(null);
+  /** The room this tab was in when it loaded, until `/api/accounts/me` says the session is good. */
+  const bootRoomRef = useRef(readActiveOnlineRoomCode());
   // The room this tab sat in before a reload (match or waiting room), taken back once on load.
   const [restoreRoomCode, setRestoreRoomCode] = useState<string | null>(() => readActiveOnlineRoomCode());
   const [incomingRoomInvite, setIncomingRoomInvite] = useState<{
@@ -1383,6 +1388,7 @@ export default function App() {
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data?.ok || !data?.account) return;
+        bootRoomRef.current = null;
         // Renewed session (the server slides it): the next run of this effect gets no token, so it ends there.
         if (typeof data.token === 'string') setAuthToken(data.token);
         const acc = data.account as {
@@ -2191,8 +2197,9 @@ export default function App() {
    * The sign-in is over: say so, and carry on as this tab's guest, from zero. `code` is why, from `/api/accounts/me`:
    * a changed password or a deleted account also ends whatever this device holds online.
    */
-  const expireSessionRef = useRef((_token: string, _code?: string) => {});
-  expireSessionRef.current = (token: string, code?: string) => {
+  const currentRoom = () => activeOnlineRoomCodeRef.current || lobbyRoomCode || bootRoomRef.current || '';
+  const expireSessionRef = useRef((_token: string, _code?: string, _room?: string) => {});
+  expireSessionRef.current = (token: string, code?: string, room = currentRoom()) => {
     if (passwordChange.busy) return;
     try {
       const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
@@ -2202,7 +2209,12 @@ export default function App() {
       }
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       // Kept until signed in or dismissed: a reload must not turn the owner into a guest without a word.
-      if (code === 'SESSION_REVOKED') localStorage.setItem(SESSION_CUT_KEY, '1');
+      if (code === 'SESSION_REVOKED') {
+        // Several hints may arrive: a later one, with the room already dropped, must not erase it.
+        const [id, had] = (localStorage.getItem(SESSION_CUT_KEY) || '-').split(' ');
+        const owner = currentUser.id.startsWith('acc_') ? currentUser.id : id;
+        localStorage.setItem(SESSION_CUT_KEY, [owner, room || (owner === id ? had : '')].filter(Boolean).join(' '));
+      }
     } catch {
       return;
     }
@@ -2236,14 +2248,15 @@ export default function App() {
   checkSessionRef.current = (refused?: string) => {
     const held = refused ?? authToken;
     if (!held || passwordChange.busy) return;
+    const room = currentRoom(); // read now: a refused re-join clears it before the answer is back
     const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
     if (stored && stored !== held) return setAuthToken(stored);
     fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
       .then(async (res) => {
         const gone = res.status === 401 || res.status === 404;
-        if (gone || refused) expireSessionRef.current(held, gone ? (await res.json().catch(() => null))?.code : undefined);
+        if (gone || refused) expireSessionRef.current(held, gone ? (await res.json().catch(() => null))?.code : undefined, room);
       })
-      .catch(() => refused && expireSessionRef.current(held));
+      .catch(() => refused && expireSessionRef.current(held, undefined, room));
   };
 
   useEffect(() => {
@@ -2267,9 +2280,20 @@ export default function App() {
   // Signed in again, by whichever button: the expiry line has done its job.
   useEffect(() => {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
-    if (authToken) localStorage.removeItem(SESSION_CUT_KEY);
-    if (authToken) realtimeClient.refreshAuthToken(authToken);
+    if (authToken) {
+      const [id, code] = (localStorage.getItem(SESSION_CUT_KEY) || '').split(' ');
+      localStorage.removeItem(SESSION_CUT_KEY);
+      // ponytail: held in memory, so a reload after signing in forgets the offer; the room code still works.
+      if (id) setRejoin(code && id === currentUser.id ? { id, code } : null);
+      realtimeClient.refreshAuthToken(authToken);
+    }
   }, [authToken]);
+
+  // In another room or match: the old seat is no longer the offer.
+  useEffect(() => {
+    if (lobbyRoomCode || shellState !== 'title') setRejoin(null);
+  }, [lobbyRoomCode, shellState]);
+  const rejoinCode = authToken && rejoin?.id === currentUser.id ? rejoin.code : null;
 
   // A screen that gets 401 for the stored token (see useApi) ends the session the same way the friends list does.
   useEffect(() => {
@@ -7371,11 +7395,21 @@ export default function App() {
             setShowFriendsModal(true);
           }}
           gmHeld={heldGmMark()}
-          roomSeat={lobbyRoomCode && lobbySeats ? { code: lobbyRoomCode, seats: lobbySeats } : null}
+          roomSeat={lobbyRoomCode && lobbySeats ? { code: lobbyRoomCode, seats: lobbySeats } : rejoinCode ? { code: rejoinCode } : null}
           onOpenLobbyModal={(mode) => {
             if (mode === 'gm') giveUpLobbySeat();
             // After the waiting room is left, or its match would pull the moderator off the table.
             if (mode === 'gm' && openHeldGmTable()) return;
+            if (mode === 'online' && rejoinCode) {
+              // The same road as after a reload: a fresh lobby that asks for the seat back, and says why if it cannot.
+              setRejoin(null);
+              leftRoomCodeRef.current = null;
+              setRestoreRoomCode(rejoinCode);
+              setLobbyJoinCode(rejoinCode);
+              setLobbyResetKey((k) => k + 1);
+              setLobbyModalState({ isOpen: true, mode });
+              return;
+            }
             setLobbyJoinCode(null);
             setLobbyModalState({ isOpen: true, mode });
           }}
@@ -7989,7 +8023,7 @@ export default function App() {
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={roomStatusNotice}
         setRoomStatusNotice={(next) => {
-          localStorage.removeItem(SESSION_CUT_KEY); // dismissed
+          if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
           setRoomStatusNotice(next);
         }}
       >

@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type APIRequestContext } from '@playwright/test';
+import { test, expect, type Browser, type APIRequestContext, type Page } from '@playwright/test';
 
 const OLD = 'mat-khau-123';
 const NEW = 'secret-pw-123';
@@ -196,3 +196,73 @@ for (const link of ['live socket', 'HTTP fallback, asleep while it happens'] as 
     }
   });
 }
+
+test('Signing back in offers the seat back to that account only: same seat, same role', async ({ browser, request }) => {
+  test.setTimeout(150_000);
+  const a = await register(request, 'veban');
+  const stranger = await register(request, 'kekhac');
+  const signIn = async (page: Page, username: string, password: string) => {
+    await page.getByTestId('room-status-action').click();
+    await page.getByTestId('login-username-input').fill(username);
+    await page.getByTestId('login-password-input').fill(password);
+    await page.getByTestId('login-submit-btn').click();
+    await expect(page.getByTestId('account-auth-modal')).toBeHidden();
+  };
+  let password = OLD;
+  let token = a.token;
+  for (const who of ['owner', 'stranger'] as const) {
+    const page = await device(browser, { ...a, token }, { width: 390, height: 844 });
+    // Which chair and which role this device was last told it has.
+    let mine: [number, string] | null = null;
+    page.on('websocket', (ws) =>
+      ws.on('framereceived', ({ payload }) => {
+        const players: { id: string; roleId?: string }[] | undefined = JSON.parse(String(payload)).view?.players;
+        const at = players?.findIndex((p) => p.id === a.id) ?? -1;
+        if (at >= 0) mine = [at, players![at].roleId!];
+      })
+    );
+    try {
+      await page.reload(); // the listener must see this page's socket
+      await page.getByTestId('title-play-online-btn').click();
+      await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+      await expect(async () => {
+        await page.getByTestId('lobby-fill-bots-btn').click({ timeout: 2000 });
+        await expect(page.getByTestId('lobby-start-online-btn')).toBeEnabled({ timeout: 3000 });
+      }).toPass();
+      await page.getByTestId('lobby-start-online-btn').click();
+      await expect(page.getByTestId('role-card')).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => mine).not.toBeNull();
+      const before = mine!;
+
+      const next = password === OLD ? NEW : OLD;
+      const res = await request.post('/api/accounts/password', { headers: { authorization: `Bearer ${token}` }, data: { currentPassword: password, newPassword: next } });
+      token = (await res.json()).token;
+      password = next;
+      await expect(page.getByTestId('room-status-notice')).toContainText(CUT);
+      const home = page.getByTestId('title-play-online-btn');
+      await expect(home, 'a guest holding the device is offered nothing').toHaveText('Chơi với bạn');
+      await page.reload();
+      await expect(page.getByTestId('room-status-notice')).toContainText(CUT);
+      await expect(home).toHaveText('Chơi với bạn');
+
+      if (who === 'stranger') {
+        await signIn(page, stranger.username, OLD);
+        await expect(page.getByTestId('title-profile-btn')).toContainText(stranger.name);
+        await expect(home).toHaveText('Chơi với bạn');
+      } else {
+        await signIn(page, a.username, password);
+        await expect(home).toHaveText('Về phòng');
+        await page.waitForTimeout(1000); // the sheet slides away
+        await page.screenshot({ path: 'test-results/password-back-to-room.png' });
+        mine = null;
+        await home.click();
+        // The same road as after a reload: the match comes back with the card face down.
+        await expect(page.getByTestId('role-card')).toBeVisible({ timeout: 30_000 });
+        await expect.poll(() => mine).toEqual(before);
+        await page.screenshot({ path: 'test-results/password-back-in-seat.png' });
+      }
+    } finally {
+      await page.context().close();
+    }
+  }
+});
