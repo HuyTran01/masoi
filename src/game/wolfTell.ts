@@ -53,11 +53,15 @@ const DEAL = /\b(?:ban|hen|thong nhat|nhan|dan|never|agreed|told|khong bao gio|c
 /** Every way a line may name one packmate: full name, given name, initials, seat. */
 function aliases(name: string, seat: number): string[] {
   const full = bare(flat(name));
-  const parts = full.split(' ').filter(Boolean);
-  const out = [full, parts.join(''), `so ${seat}`, `p ${seat}`, `p${seat}`];
-  if (parts.length > 1) {
-    const initials = parts.map((p) => p[0]).join('');
-    out.push(parts[parts.length - 1], initials, initials[0] + parts[parts.length - 1]);
+  const out = [`so ${seat}`, `p ${seat}`, `p${seat}`];
+  // "Lan Chi 2" (numbered at the door) is still called "Lan Chi", "Chi" or "LC".
+  for (const n of new Set([full, full.replace(/ \d+$/, '')])) {
+    const parts = n.split(' ').filter(Boolean);
+    out.push(n, parts.join(''));
+    if (parts.length > 1) {
+      const initials = parts.map((p) => p[0]).join('');
+      out.push(parts[parts.length - 1], initials, initials[0] + parts[parts.length - 1]);
+    }
   }
   return out.filter((a) => a.length >= 2);
 }
