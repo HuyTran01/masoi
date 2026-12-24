@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStateStore } from './stateStore.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
@@ -1554,6 +1554,51 @@ test('Hibernation snapshots: chat/props are flushed lazily by the alarm, structu
   assert.equal(await core.flushSnapshotsNow(true), true, 'alarm flush picks up the dirty chat');
   assert.equal(saves, 2);
   core.closeAll();
+});
+
+test('Hibernation snapshots: a line a bot says on its own timer is saved without any socket event or alarm', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let now = 0;
+    const saves: Array<{ at: number; text: string }> = [];
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      noSnapshotTimer: true,
+      saveSnapshot: (p) => void saves.push({ at: now, text: JSON.stringify(p.onlineRooms) }),
+    });
+    await core.ready;
+    const rooms = core.roomManager;
+    rooms.rng = () => 0;
+    for (const id of ['u_a', 'u_b']) rooms.createOrJoinRoom('IDLE1', { id, name: id, avatar: '🐺', elo: 1500 }, { villageSize: 6 });
+    rooms.fillBots('IDLE1', 'u_a');
+    assert.ok(rooms.startMatch('IDLE1', 'u_a').ok);
+    const match = rooms.getMatchState('IDLE1')!;
+    match.phase = 'day_discussion';
+    match.phaseEndsAt = Date.now() + 600_000;
+    for (const p of match.players) p.isAlive = true;
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 250) {
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        now += 250;
+        mock.timers.tick(250);
+      }
+    };
+    await run(20_000);
+    await core.flushSnapshotsNow(true);
+    saves.length = 0;
+
+    assert.ok(rooms.postChat('IDLE1', { id: 'h1', senderId: 'u_a', senderName: 'u_a', text: 'làng mình bình tĩnh nhé', timestamp: Date.now() }).ok);
+    await run(30_000); // nobody does anything: no message, no close, no alarm
+    const lines = rooms.getRoom('IDLE1')!.chatMessages;
+    const reply = lines.slice(lines.findIndex((c) => c.id === 'h1') + 1).find((c) => c.senderId.startsWith('bot_'));
+    assert.ok(reply, 'a bot answered');
+    assert.ok(saves.some((s) => s.text.includes(reply.id)), 'the answer reached storage');
+    for (let i = 1; i < saves.length; i++) assert.ok(saves[i].at - saves[i - 1].at >= 2000, `lines close together share one write: ${saves.map((s) => s.at)}`);
+    core.closeAll();
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 async function playToGameOver(
