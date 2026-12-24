@@ -267,6 +267,22 @@ test('an old client on the night pack channel and a new one on the second link h
   t.done();
 });
 
+test('mesh: an old Wolf client and a new one are one pack at night, list and signals', async () => {
+  const t = await table({ sfu: false });
+  await t.at('night');
+  await t.c.w1.send({ type: 'room:voice_join' }); // old client: the main link, filed as 'wolf'
+  await t.c.w2.send({ type: 'room:voice_side_join' });
+  assert.deepEqual(t.c.w1.peers('wolf')!.sort(), ['w1', 'w2']);
+  assert.deepEqual(t.c.w2.peers('wolf')!.sort(), ['w1', 'w2']);
+  const signal = { kind: 'offer', sdp: OFFER };
+  await t.c.w1.send({ type: 'room:voice_signal', targetUserId: 'w2', signal });
+  await t.c.w2.send({ type: 'room:voice_side_signal', targetUserId: 'w1', signal });
+  const from = (id: string) => t.c[id].got.filter((m) => m.type === 'room:voice_signal').map((m) => `${m.channel} ${m.fromUserId}`);
+  assert.deepEqual(from('w2'), ['wolf w1']);
+  assert.deepEqual(from('w1'), ['wolf w2']);
+  t.done();
+});
+
 test('a room that slept restores both links of a living player, each on its own channel', async () => {
   const t = await table();
   await t.at('day_discussion');

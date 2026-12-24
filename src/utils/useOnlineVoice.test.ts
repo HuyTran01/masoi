@@ -292,6 +292,28 @@ test('a click on the pack tab silences the village track at once, and the pack n
   await v.unmount();
 });
 
+test('the village stays low through the pauses of the private voice, then comes back', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  const v = await mountWolf(t);
+  let speaking: string[] = [];
+  const ducked: boolean[] = [];
+  t.mock.method(SfuVoice.prototype, 'heard', async () => speaking);
+  t.mock.method(SfuVoice.prototype, 'setDucked', (d: boolean) => void (ducked.at(-1) !== d && ducked.push(d)));
+  await v.answer(2);
+  const { act } = await import('react');
+  const pass = async (ms: number) => {
+    for (let i = 0; i < ms; i += 150) await act(async () => t.mock.timers.tick(150));
+  };
+  speaking = ['mate'];
+  await pass(300);
+  speaking = []; // a pause between words
+  await pass(900);
+  assert.deepEqual(ducked, [true]);
+  await pass(600);
+  assert.deepEqual(ducked, [true, false]);
+  await v.unmount();
+});
+
 test('a server from before the second link gets no second session', async (t) => {
   const v = await mountWolf(t);
   await v.answer(); // no `links`
