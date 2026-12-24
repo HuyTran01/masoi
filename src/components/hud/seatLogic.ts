@@ -41,6 +41,8 @@ export interface PrintSpec {
   cols: number;
   gap: number;
   named: boolean;
+  /** The face sits beside the name and the votes: a big desktop village, two rows that stay low over it. */
+  row?: boolean;
 }
 
 /** Voting prints: one row or a grid that never scrolls, 4 to 20 seats. */
@@ -63,10 +65,15 @@ export function printSpec(kind: HudKind, n: number, width: number): PrintSpec {
       ? { w: 124, h: 176, face: 100, cols: n, gap: 14, named: true }
       : n <= 10
       ? { w: 108, h: 164, face: 88, cols: n, gap: 8, named: true }
-      : { w: 84, h: 138, face: 66, cols: half, gap: 8, named: true };
+      : { w: 128, h: 52, face: 48, cols: half, gap: 6, named: true, row: true };
   // Narrow windows (tablet, open drawer): shrink to fit instead of overflowing.
   const max = Math.floor((width - 16 - (s.cols - 1) * s.gap) / s.cols);
   if (max >= s.w) return s;
+  // A row print needs room for a name beside the face: a third row before it gets narrower than that.
+  if (s.row && max < 104) {
+    const cols = Math.ceil(n / 3);
+    return { ...s, cols, w: Math.min(s.w, Math.floor((width - 16 - (cols - 1) * s.gap) / cols)) };
+  }
   const w = Math.max(44, max);
   return { ...s, w, face: Math.min(s.face, w - 6), named: s.named && w >= 64 };
 }

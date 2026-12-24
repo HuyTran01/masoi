@@ -69,6 +69,24 @@ describe('the pack channel by day', () => {
     assert.ok(panel(wolf, 'main', 'day_discussion').includes('text-accent sr-only'), 'the village tab is unchanged');
   });
 
+  it('keeps the sentence under the lines for short screens while the mic is open there', () => {
+    const open = (tab: 'main' | 'wolf', phase: Phase, me: Player = wolf, isMicOn = true) =>
+      renderToStaticMarkup(
+        <ChatPanel
+          activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab={tab}
+          gameMode="ai_practice" handleSendMessage={() => {}} onRetryMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
+          isMicOn={isMicOn} lang="vi" me={me} messages={messages}
+          onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0 } as never}
+          phase={phase} players={[me, { ...mate, id: 'other' }]} roomId="" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
+        />,
+      ).includes('chat-overheard');
+    assert.deepEqual(
+      [open('wolf', 'day_discussion'), open('wolf', 'day_voting'), open('main', 'day_discussion'), open('wolf', 'night'),
+        open('wolf', 'day_discussion', { ...wolf, isAlive: false }), open('wolf', 'day_discussion', wolf, false)],
+      [true, true, false, false, false, false]
+    );
+  });
+
   it('says nobody is here when no one else can answer', () => {
     const alone = render(wolf, 'wolf', 'day_discussion');
     assert.ok(alone.includes('Chưa có ai ở đây'));

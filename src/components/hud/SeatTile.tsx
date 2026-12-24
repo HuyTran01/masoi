@@ -67,6 +67,8 @@ export interface SeatTileProps {
   /** Accessible name: seat, name and every state of this seat. */
   label: string;
   variant: 'chip' | 'print';
+  /** Voting print of a big village: the face beside the name and the votes, so two rows stay low. */
+  row?: boolean;
   width: number;
   height?: number;
   face: number;
@@ -114,7 +116,7 @@ export interface SeatTileProps {
 }
 
 export function SeatTile({
-  player, seat, name, label, variant, width, height, face, named, compact, tight, isMe, selected, selectable,
+  player, seat, name, label, variant, row, width, height, face, named, compact, tight, isMe, selected, selectable,
   disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, nameBand, oneLine, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
@@ -130,15 +132,17 @@ export function SeatTile({
   const paper = player.isAlive ? 'bg-paper' : 'bg-paper-2';
   // Big seal on the lower left of the portrait, wholly inside this seat's tile (it must be clear whose it is),
   // never over the face, the seat number or the name.
-  const sealSize = nameBand ? Math.max(16, Math.min(20, Math.floor(width * 0.34))) : Math.max(30, Math.round(width * 0.42));
+  const sealSize = row ? 20 : nameBand ? Math.max(16, Math.min(20, Math.floor(width * 0.34))) : Math.max(30, Math.round(width * 0.42));
   const portrait = face - 4;
   const edge = (width - portrait) / 2;
   // Vote prints (the count hangs beside the face) and narrow tiles have no room beside it: the seal goes
   // under the chin, in space kept free while picking.
   const under = print || width < 56 || Boolean(nameBand);
+  // row print: my seal sits on the foot of the portrait, as on a phone card
+  const footSeal = nameBand || row;
   // prints: a strip under the face for my cross and the count, so neither covers it
-  const strip2 = print && (selectable || seal) ? sealSize + 2 : 0;
-  const sealTop = nameBand ? face - sealSize - 1 : print ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
+  const strip2 = print && !row && (selectable || seal) ? sealSize + 2 : 0;
+  const sealTop = footSeal ? face - sealSize - 1 : print ? face : under ? Math.round(3 + 0.78 * portrait) : Math.max(pill - 3, face + 4 - sealSize);
   // Named dock chips have their name right under the portrait: keep the seal's depth free while picking,
   // so the name is never covered and nothing jumps when it lands.
   const room = !nameBand && !print && (named || under) && (selectable || seal) ? Math.max(0, sealTop + sealSize - face + 4) : 0;
@@ -153,13 +157,26 @@ export function SeatTile({
     }
   }
   // what sits beside the seal moves clear of it
-  const clearOfSeal = seal && (print || !under) ? { paddingLeft: Math.max(0, sealSize - 3) } : undefined;
+  const clearOfSeal = seal && !row && (print || !under) ? { paddingLeft: Math.max(0, sealSize - 3) } : undefined;
 
   const frame = selected
     ? print
       ? `border-4 border-ink outline outline-4 outline-accent ${paper} text-ink`
       : 'border-4 border-accent outline outline-[3px] outline-ink bg-surface text-fg'
     : `${print ? `${paper} text-ink border-ink` : `bg-surface text-fg ${selectable ? 'border-accent' : 'border-edge'}`} border-2`;
+  // beside the face the name has its own width, and two lines
+  // (the corner badge takes a strip of that column)
+  const rowSize = Math.max(10, Math.min(12, (width - portrait - (badge ? 30 : 12)) / (longest * 0.6)));
+  const nameLine = (named || nameBand) && (
+    <span
+      data-seat-name
+      className={`block w-full overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
+      // under a phone card the name has a fixed two lines, so marks never move it
+      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 24 : undefined, marginTop: single ? -1 : undefined }}
+    >
+      {name}
+    </span>
+  );
   return (
     <div
       className={`relative flex pointer-events-auto ${lift} transition-transform ${print ? 'animate-print-drop' : ''} ${faded ? 'brightness-[.65]' : ''}`}
@@ -179,7 +196,7 @@ export function SeatTile({
           e.preventDefault();
           onContextMenu();
         }}
-        className={`relative flex w-full min-h-[44px] flex-col items-center justify-start rounded-cut p-0 ${frame} ${seal ? 'animate-print-shake' : ''} ${
+        className={`relative flex w-full min-h-[44px] items-center justify-start rounded-cut p-0 ${row ? 'flex-row gap-0.5' : 'flex-col'} ${frame} ${seal ? 'animate-print-shake' : ''} ${
           disabled ? 'cursor-default' : 'cursor-pointer motion-safe:hover:-translate-y-1'
         }`}
       >
@@ -195,7 +212,7 @@ export function SeatTile({
         </span>
         {badge && <span className={`absolute -top-1 z-[1] leading-none ${print ? '-right-1' : 'right-0.5'}`}>{badge}</span>}
         {side && <span className="absolute left-0.5 leading-none" style={{ top: face - 16 }}>{side}</span>}
-        <span data-seat-face className="relative mt-px block shrink-0 leading-[0] transition-transform duration-200" style={{ width: portrait, height: portrait, ...portraitStyle }}>
+        <span data-seat-face className={`relative block shrink-0 ${row ? '' : 'mt-px'} leading-[0] transition-transform duration-200`} style={{ width: portrait, height: portrait, ...portraitStyle }}>
           <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
@@ -214,7 +231,13 @@ export function SeatTile({
           )}
         </span>
         {strip2 > 0 && <span aria-hidden className="block w-full shrink-0" style={{ height: strip2 }} />}
-        {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={print ? undefined : { ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
+        {row && (
+          <span className="flex min-w-0 flex-1 flex-col items-center justify-center pr-0.5">
+            {nameLine}
+            <span className="flex h-5 w-full items-center justify-center gap-0.5 leading-none">{strip ? <span className="truncate text-[12px] font-semibold">{strip}</span> : seals}</span>
+          </span>
+        )}
+        {print && !row && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={print ? undefined : { ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
         {nameBand && strip && (
           // a reason or the pack's picks sit on the foot of the portrait, the name keeps its place;
           // on wide one-line cards the pack's numbers stack beside the face, not across it
@@ -222,21 +245,12 @@ export function SeatTile({
             {strip}
           </span>
         )}
-        {!nameBand && (strip || (room > 0 && !print)) && (
+        {!nameBand && !row && (strip || (room > 0 && !print)) && (
           <span className={`block w-full ${strip ? 'pb-[3px]' : ''}`} style={print ? undefined : { minHeight: room, paddingTop: strip && under ? room : undefined }}>
             {strip && <span className="block w-full overflow-hidden px-px text-center text-[12px] font-semibold leading-[13px] line-clamp-2" style={clearOfSeal}>{strip}</span>}
           </span>
         )}
-        {(named || nameBand) && (
-          <span
-            data-seat-name
-            className={`block w-full overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${width >= 80 ? 'px-0.5' : width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
-            // under a phone card the name has a fixed two lines, so marks never move it
-            style={{ fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 24 : undefined }}
-          >
-            {name}
-          </span>
-        )}
+        {!row && nameLine}
         <PickSeal icon={seal} locked={Boolean(locked)} size={sealSize} style={{ left: 1, top: sealTop }} />
       </button>
       {children}

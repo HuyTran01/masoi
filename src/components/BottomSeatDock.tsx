@@ -295,7 +295,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       disabled,
       dimmed: Boolean(reason) && p.isAlive,
       selectable: (picking || voting) && !disabled,
-      badge: badgeKind ? <Badge kind={badgeKind} size={compact ? 18 : 24} title={badgeTitle[badgeKind]} /> : null,
+      badge: badgeKind ? <Badge kind={badgeKind} size={compact || (hung && prints.row) ? 18 : 24} title={badgeTitle[badgeKind]} /> : null,
       strip,
       stripAt,
       count,
@@ -307,20 +307,39 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tile = (p: Player, idx: number, print: boolean) => {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
+    const row = print && Boolean(prints.row);
     const smallCount = compact || spec.w < 100; // 20-seat prints are narrow on desktop too
     // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const chipVote = voting && !print;
-    const countSize = chipVote ? Math.max(16, Math.min(20, Math.floor(spec.w * 0.34))) :
+    const countSize = row ? (v.leading ? 22 : 20) : chipVote ? Math.max(16, Math.min(20, Math.floor(spec.w * 0.34))) :
       baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
     // my own big seal takes the left of the seal row on the print I chose
     const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
-    const slots = sealSlots(v.voters.length, kind, prints.w - 2 - taken);
+    // Row print: one line beside the face, the count then as many 18px seals as fit (none: the count says it all).
+    const rowRoom = Math.max(0, Math.floor((prints.w - 56 - countSize) / 20));
+    const shownInRow = v.voters.length <= rowRoom ? v.voters.length : Math.max(0, rowRoom - 1);
+    const slots = row
+      ? { shown: shownInRow, more: shownInRow ? v.voters.length - shownInRow : 0 }
+      : sealSlots(v.voters.length, kind, prints.w - 2 - taken);
     // Own seal always first.
     const ordered = [...v.voters].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
-    const sealSize = !compact && v.voters.length <= 4 ? 28 : compact ? 20 : 24;
+    const sealSize = row ? 18 : !compact && v.voters.length <= 4 ? 28 : compact ? 20 : 24;
     const seal = (n: number) => (
       <Seal size={sealSize} className="[&>span]:!text-[12px]">{n}</Seal>
+    );
+    const count = voting && v.count > 0 && (
+      // To look at only: a tap on it lands on the print (the seat's aria-label already says who voted).
+      <span
+        aria-hidden
+        data-testid={`vote-count-${p.id}`}
+        // ends at the chin line: off the name, the vote seals and the neighbour's number
+        className={`pointer-events-none grid place-items-center rounded-full border-2 border-ink font-title tabular-nums leading-none ${row && v.leading ? 'bg-son text-ivory' : 'bg-hoe text-ink'} ${row ? 'shrink-0' : 'absolute right-0.5 z-10'}`}
+        // phone: the bottom-right corner of the portrait; desktop print: the strip under it, or first on the vote line
+        style={{ top: row ? undefined : chipVote ? spec.face - countSize - 1 : spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
+      >
+        {v.count}
+      </span>
     );
     return (
       <SeatTile
@@ -328,6 +347,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         player={p}
         seat={idx}
         variant={print ? 'print' : 'chip'}
+        row={row}
         width={spec.w}
         height={print ? prints.h : undefined}
         face={spec.face}
@@ -357,8 +377,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         // Ghost, voting: the role mark sits beside the portrait so prints keep their height.
         side={print && !me.isAlive ? <RoleEmblem roleId={p.roleId} className="w-4 h-4" /> : null}
         seals={
-          print && v.voters.length > 0 ? (
+          print && (v.voters.length > 0 || (row && count)) ? (
             <>
+              {row && count}
               {ordered.slice(0, slots.shown).map((voter) => (
                 <span
                   key={voter.id}
@@ -385,28 +406,16 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             {/* the string the print hangs from, and its peg (a bow when this seat leads) */}
             <span aria-hidden className="absolute -top-1 h-0.5 bg-hoe pointer-events-none" style={{ left: -prints.gap / 2, right: -prints.gap / 2 }} />
             {v.leading ? (
-              <svg data-leading aria-hidden viewBox="0 0 32 16" className="absolute -top-3 left-1/2 -translate-x-1/2 w-8 h-4 pointer-events-none">
+              <svg data-leading aria-hidden viewBox="0 0 32 16" className={`absolute left-1/2 -translate-x-1/2 w-8 pointer-events-none ${row ? '-top-2 h-3' : '-top-3 h-4'}`}>
                 <path d="M16 8L3 1v13zM16 8l13-7v13z" className="fill-hoe stroke-ink" strokeWidth="2" strokeLinejoin="round" />
                 <circle cx="16" cy="8" r="4" className="fill-son stroke-ink" strokeWidth="2" />
               </svg>
             ) : (
-              <span aria-hidden className="absolute -top-2 left-1/2 -translate-x-1/2 w-2 h-3 rounded-cut border border-ink bg-wood pointer-events-none" />
+              <span aria-hidden className={`absolute left-1/2 -translate-x-1/2 w-2 rounded-cut border border-ink bg-wood pointer-events-none ${row ? '-top-[5px] h-2' : '-top-2 h-3'}`} />
             )}
           </>
         )}
-        {voting && v.count > 0 && (
-          // To look at only: a tap on it lands on the print (the seat's aria-label already says who voted).
-          <span
-            aria-hidden
-            data-testid={`vote-count-${p.id}`}
-            // ends at the chin line: off the name, the vote seals and the neighbour's number
-            className="pointer-events-none absolute right-0.5 z-10 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none"
-            // phone: the bottom-right corner of the portrait; desktop print: the strip under it
-            style={{ top: chipVote ? spec.face - countSize - 1 : spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
-          >
-            {v.count}
-          </span>
-        )}
+        {!row && count}
         {!voting && !picking && !v.isMe && gameMode === 'online' && onlineVoice.voicePeers.some((v) => v.userId === p.id) && (activeSpeakers.includes(p.name) || onlineVoice.mutedPeerIds[p.id]) && (
           <button
             type="button"
@@ -476,9 +485,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         <div
           data-testid="vote-prints"
           className="fixed left-0 z-10 flex flex-col items-center pointer-events-none mt-[env(safe-area-inset-top)]"
-          style={{ top: 198, right: w - screenW }}
+          style={{ top: prints.row ? 193 : 198, right: w - screenW }}
         >
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: 14 }}>
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: prints.row ? 7 : 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
         </div>

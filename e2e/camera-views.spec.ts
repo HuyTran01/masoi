@@ -345,7 +345,7 @@ test('a refused mouse lock says so', async ({ page }) => {
   await expect(toast(page)).toContainText('Chưa khóa được chuột', { timeout: 4000 });
 });
 
-test('the result shot answers B and keeps your own puppet in every view', async ({ page }) => {
+test('the result shot ignores B and keeps your own puppet', async ({ page }) => {
   const players = Array.from({ length: 8 }, (_, i) => ({
     id: i ? `bot_${i}` : 'me', name: `P${i}`, avatar: '🦊', roleId: i ? 'villager' : 'werewolf', isAlive: !i, isBot: i > 0, isHost: !i,
   }));
@@ -355,9 +355,52 @@ test('the result shot answers B and keeps your own puppet in every view', async 
   await page.goto('/');
   await expect(page.getByTestId('game-over-modal')).toBeVisible();
   await expect.poll(async () => (await state(page))?.bodyVisible).toBe(true);
-  await bAnswers(page, 'result'); // first person next
-  await page.waitForTimeout(800);
+  await bIgnored(page, 'result'); // the game holds the camera on the winners
   expect((await state(page))?.bodyVisible).toBe(true);
+});
+
+/** B changes nothing and says nothing. */
+async function bIgnored(page: Page, where: string) {
+  await expect(toast(page)).toHaveCount(0);
+  const before = await view(page);
+  await page.keyboard.press('KeyB');
+  await page.waitForTimeout(600);
+  expect(await view(page), where).toBe(before);
+  await expect(toast(page), where).toHaveCount(0);
+}
+
+test('B does nothing over the bite film and the verdict board', async ({ page }) => {
+  await startSolo(page, 'werewolf');
+  const film = page.getByTestId('night-death-continue-btn');
+  // a night the bodyguard or the witch saves has no film: deal again
+  let bitten = false;
+  for (let deal = 0; deal < 6 && !bitten; deal++) {
+    if (deal) {
+      await page.evaluate(() => sessionStorage.clear());
+      await enterSolo(page);
+    }
+    await expect
+      .poll(async () => {
+        for (const id of ['blindfold-skip-night-btn', 'role-console-confirm-btn']) {
+          const b = page.getByTestId(id).first();
+          if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+        }
+        const seat = page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first();
+        if ((await page.getByTestId('role-console-confirm-btn').isVisible()) && (await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()) === 0)
+          await seat.click({ timeout: 800 }).catch(() => {});
+        bitten = await film.isVisible();
+        return bitten || page.getByTestId('gm-announcement-overlay').isVisible();
+      }, { timeout: 90_000, intervals: [400] })
+      .toBe(true);
+  }
+  expect(bitten, 'a bite film in six deals').toBe(true);
+  await bIgnored(page, 'bite film');
+  await toDay(page);
+  await page.getByTestId('day-console-go-vote-btn').click();
+  await page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first().click();
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible({ timeout: 90_000 });
+  await bIgnored(page, 'verdict board');
 });
 
 test('the 2D village has no view buttons', async ({ page }) => {

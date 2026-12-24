@@ -2109,12 +2109,6 @@ export default function App() {
     setActiveSpeakers(onlineSpeakerKey ? onlineSpeakerKey.split('\n') : []);
   }, [gameMode, shellState, onlineSpeakerKey]);
 
-  // By day the pack tab looks like a pack mic, and short screens hide the voice bar that says who really hears.
-  const packTabByDay = activeDrawer === 'chat' && phase !== 'night' && openChannel(chatTab, chatMe, phase) === 'wolf';
-  const overheardNote = MENU_TEXT[lang].everyoneHears;
-  // The warning leaves with what it warns about: the other tab, the night, death, the mic off.
-  const shownMicNote = micNote === overheardNote && !(packTabByDay && isMicOn) ? '' : micNote;
-
   const handleToggleMicSafe = useCallback(() => {
     onlineVoice.unlockAudio();
     // Turning the mic off always works; only a second turn-on waits for the connection.
@@ -2127,14 +2121,10 @@ export default function App() {
     // A server without live voice: say so beside the button, or the open mic looks like it works.
     if (!isMicOn && gameMode === 'online' && realtimeClient.getTransportMode() === 'http') {
       setMicNote(UI_TEXT[lang].voiceHttpUnavailable);
-    } else if (!isMicOn && packTabByDay && window.matchMedia('(max-height: 450px)').matches) {
-      // the height at which ChatPanel hides the voice bar; taller screens read it beside the button
-      setChatNotice('');
-      setMicNote(overheardNote);
     }
     // No toast otherwise: the mic button itself names the state and the channel.
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting, isMicOn, gameMode, lang, packTabByDay]);
+  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting, isMicOn, gameMode, lang]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(
@@ -6204,7 +6194,9 @@ export default function App() {
   }, []);
 
   // Only the player changes this. While the game holds the camera (sleep, death film, verdict, result) the 3D rig
-  // overrides the view, and the choice shows as soon as the game lets go.
+  // overrides the view, and the choice shows as soon as the game lets go. B is for sleep only: at the other three
+  // moments the key does nothing, or it would name a view nobody can see.
+  const cameraHeldRef = useRef(false);
   const chooseCamera = useCallback((view: CameraViewPreset) => {
     sound.playCardFlip();
     if (!isDirectLookCameraPreset(view) && document.pointerLockElement) document.exitPointerLock();
@@ -6372,7 +6364,7 @@ export default function App() {
 
       // Camera: also with chat, notes or the role card open, and while the game holds the view.
       if (e.code === 'KeyB') {
-        if (!e.repeat && shellState !== 'title' && !flatVillage && !showOnboardingTour && !showAvatarLocker && !showProfileModal && !lobbyModalState.isOpen) {
+        if (!e.repeat && shellState !== 'title' && !cameraHeldRef.current && !flatVillage && !showOnboardingTour && !showAvatarLocker && !showProfileModal && !lobbyModalState.isOpen) {
           chooseCamera(getNextCameraPreset(cameraPreset));
         }
         return;
@@ -7014,6 +7006,8 @@ export default function App() {
     !nightDeathCinematic &&
     !verdict;
   usePhaseFocus(`${phase}:${nightStepIndex}:${hudHidden}:${isNightBlindfolded}`);
+  // the result shot, the bite film, the verdict board (also under the pause menu)
+  cameraHeldRef.current = shellState === 'gameover' || Boolean(nightDeathCinematic) || gmAnnouncement?.kind === 'dusk';
 
   // Whatever right-hand drawer is open: the HUD steps left of it.
   const openDrawer = isNotebookOpen || showRoleList ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null;
@@ -7615,7 +7609,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock micNote={packTabByDay ? '' : shownMicNote} walking={walking} onReturnToSeat={isUserRoaming && me.isAlive && phase !== 'night' && shellState === 'playing' ? handleReturnToSeat : undefined} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock micNote={micNote} walking={walking} onReturnToSeat={isUserRoaming && me.isAlive && phase !== 'night' && shellState === 'playing' ? handleReturnToSeat : undefined} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} awayIds={awayIds} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
@@ -7736,7 +7730,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || shownMicNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}

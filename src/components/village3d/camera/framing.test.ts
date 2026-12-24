@@ -9,6 +9,30 @@ Object.assign(globalThis, {
   getComputedStyle: () => ({}),
 });
 
+// Two rows of low prints end about 304px down (BottomSeatDock): the default view must clear them and stay wide.
+test('during a desktop vote the default view clears two rows of prints and keeps its width', () => {
+  for (const [width, height] of [[1280, 800], [1366, 768], [1440, 900], [1280, 720], [1536, 730]]) {
+    for (const seats of [11, 15, 16, 20]) {
+      const radius = computeCampfireCircleRadius(seats);
+      const frame = (board: number) => {
+        const cover = board ? { top: board, bottom: 90 } : { top: 0, bottom: 0 };
+        const { framing } = createRingFramer()({ width, height, radius, seats, biome: 'village', preset: 'campfire', title: false, cover });
+        const view = { width, height, ...framing, dist: framing.dist * (board ? 0.94 : 1) }; // the vote leans in
+        const at = Array.from({ length: seats }, (_, i) => seatAngle(i, seats)).map((a) =>
+          [0, 2.15].map((y) => projectFromRingCamera({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }, view))
+        );
+        const xs = at.map(([foot]) => foot.x);
+        return { width: Math.max(...xs) - Math.min(...xs), top: Math.min(...at.map(([, head]) => head.y)) };
+      };
+      const day = frame(0);
+      const vote = frame(304);
+      const tag = `${width}x${height}, ${seats} seats`;
+      assert.ok(vote.top >= 304, `${tag}: far heads under the board at ${vote.top.toFixed(0)}`);
+      assert.ok(vote.width >= 0.8 * day.width, `${tag}: ring ${Math.round((100 * vote.width) / day.width)}% of the discussion`);
+    }
+  }
+});
+
 test('during a desktop vote the overhead view keeps every seat under the hung board', () => {
   // [width, height, bottom of the board (one or two rows of prints), seats]
   for (const [width, height, board, seats] of [[1280, 800, 390, 8], [1280, 800, 499, 20], [1440, 900, 499, 20]]) {
