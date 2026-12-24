@@ -180,7 +180,7 @@ export function recordDay(
 export type SceneKind =
   | 'opening' | 'cast' | 'memorial' | 'quiet' | 'spared'
   | 'fell' | 'kill' | 'guard' | 'heal' | 'turn' | 'elder' | 'poison' | 'shot' | 'grief' | 'cupid' | 'copy' | 'seer' | 'heir' | 'lynch'
-  | 'end_villagers' | 'end_werewolves' | 'end_lovers' | 'end_tanner' | 'end_draw';
+  | 'end_villagers' | 'end_werewolves' | 'end_lovers' | 'end_tanner' | 'end_draw' | 'end_quiet';
 
 /** What one picture shows: the scene, the player it happens to and the one who does it. */
 export interface StoryScene {
@@ -276,6 +276,10 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
       open: ['Làng kia một tối trăng lu,', 'Người người ngờ vực, mịt mù trước sau.'],
       end: ['Canh tàn tiếng trống im hơi,', 'Đình hoang, bếp lạnh, còn nơi không người.'],
     },
+    quiet: {
+      open: ['Làng kia một tối trăng lu,', 'Người người ngờ vực, mịt mù trước sau.'],
+      end: ['Ba đêm lặng ngắt như tờ,', 'Sói rình, làng thức, đôi bờ cầm chân.'],
+    },
   },
   en: {
     villagers: {
@@ -297,6 +301,10 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
     draw: {
       open: ['The moon hung dim, the lanes were blind,', 'and no one knew another’s mind.'],
       end: ['The drum is still, the fire is grey,', 'and not a soul has seen the day.'],
+    },
+    quiet: {
+      open: ['The moon hung dim, the lanes were blind,', 'and no one knew another’s mind.'],
+      end: ['Three nights went by without a sound,', 'the wolf and village held their ground.'],
     },
   },
 };
@@ -387,6 +395,7 @@ const WIN_LINE: Record<string, [string, string]> = {
   lovers: ['Cặp đôi thắng.', 'The lovers win.'],
   tanner: ['Kẻ Chán Đời thắng.', 'The Tanner wins.'],
   draw: ['Hòa: cả làng không còn ai.', 'A draw: nobody survived.'],
+  quiet: ['Hòa: ba ngày đêm liền không ai chết.', 'A draw: three days and nights in a row without a death.'],
 };
 
 /** Carved across the last picture: the one that gets sent to friends. */
@@ -396,6 +405,7 @@ const WIN_BANNER: Record<keyof typeof WIN_LINE, [string, string]> = {
   lovers: ['CẶP ĐÔI THẮNG', 'THE LOVERS WIN'],
   tanner: ['CHÁN ĐỜI THẮNG', 'THE TANNER WINS'],
   draw: ['HÒA: KHÔNG CÒN AI', 'A DRAW: NO ONE LEFT'],
+  quiet: ['HÒA: BA ĐÊM YÊN ẮNG', 'A DRAW: THREE QUIET NIGHTS'],
 };
 
 interface Draft {
@@ -538,7 +548,8 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
 
 export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: string, lang: Language): Scroll {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
-  const side = winner in WIN_LINE ? winner : 'draw';
+  // A draw with someone still standing is the quiet one: nobody fell for three days and nights.
+  const side = winner === 'draw' && players.some((p) => p.isAlive) ? 'quiet' : winner in WIN_LINE ? winner : 'draw';
   // A name never breaks across two lines of a caption.
   const names = players.map((p) => cleanName(p.name).replace(/ /g, '\u00a0'));
   const roles = players.map((p) => p.roleId);
@@ -600,7 +611,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
     verse: verses.end,
     // The Tanner's curtain shows the very people who did his bidding.
     art: { scene: `end_${side}` as SceneKind, roles, voters: side === 'tanner' ? (lastVotes?.votes ?? []).filter(([, t]) => t === winners[0]).map(([v]) => v) : undefined },
-    seats: side === 'draw' ? (lastHuman === undefined ? [] : [lastHuman]) : winners,
+    seats: side === 'draw' ? (lastHuman === undefined ? [] : [lastHuman]) : side === 'quiet' ? survivors : winners,
   };
 
   // Opening + cast + ending leave nine pages for the nights and days.

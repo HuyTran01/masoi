@@ -16,6 +16,8 @@ import {
   buildVoteTallyEntries,
   getDyingWolfVictimsForWitch,
   VoteTallyVoter,
+  checkWinCondition,
+  QUIET_DRAW_ROUNDS,
 } from './rules';
 import { CAMPFIRE_ABSTAIN_ID, doubleVoterId, tallyVotesWithMayor, voteSummary } from './agrouMechanics';
 import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, type SeerClaim } from './seerTrust';
@@ -1720,6 +1722,8 @@ export function buildDawnGMAnnouncement(params: {
   humanDeathReason?: string | null;
   humanPlayerId: string;
   lang: Language;
+  /** Last round somebody was seen to die (0 = never); omitted where no quiet draw applies (the moderator's table). */
+  lastDeathRound?: number;
 }): GMAnnouncementData {
   const {
     round,
@@ -1838,6 +1842,13 @@ export function buildDawnGMAnnouncement(params: {
     }
   }
 
+  // Two quiet days behind and a quiet night: say what today decides (not on a dawn that already ends the match).
+  if (params.lastDeathRound !== undefined && !victims.length && round - params.lastDeathRound >= QUIET_DRAW_ROUNDS && !checkWinCondition(afterPlayers).isOver) {
+    const warning = tr(lang, { vi: 'Hôm nay không ai chết thì ván hòa.', en: 'If nobody dies today, the match is a draw.' });
+    publicEvents.push(warning);
+    spokenNarration = `${spokenNarration} ${warning}`;
+  }
+
   if (publicEvents.length > 0) {
     chatMessageText = `${chatMessageText} ${publicEvents.join(' ')}`;
   }
@@ -1952,6 +1963,8 @@ export function buildDuskGMAnnouncement(params: {
   elderLynchedPenalty?: boolean;
   humanPlayerId: string;
   lang: Language;
+  /** As at dawn. */
+  lastDeathRound?: number;
 }): GMAnnouncementData {
   const {
     round,
@@ -2097,6 +2110,23 @@ export function buildDuskGMAnnouncement(params: {
       vi: `⚖️ [Hoàng Hôn Ngày ${round}] ${name} (#${seat}) nhận nhiều phiếu nhất (${count} phiếu) và bị treo cổ!`,
       en: `⚖️ [Day ${round} Dusk] ${name} (#${seat}) received the most votes (${count}) and was executed!`,
     });
+  }
+
+  const quiet = params.lastDeathRound === undefined || victims.length ? 0 : round - params.lastDeathRound;
+  if (quiet >= QUIET_DRAW_ROUNDS) {
+    // No night follows: nothing may send the village to sleep.
+    const end = tr(lang, { vi: 'Ba ngày đêm liền không ai chết, ván đấu hòa.', en: 'Three days and nights in a row without a death: the match is a draw.' });
+    const nobody = tr(lang, { vi: 'Không ai bị treo cổ hôm nay.', en: 'Nobody was executed today.' });
+    spokenNarration = `${tr(lang, { vi: 'Hết giờ bỏ phiếu!', en: 'Voting is closed!' })} ${nobody} ${end}`;
+    gmQuote = `“${spokenNarration}”`;
+    chatMessageText = `⚖️ [${tr(lang, { vi: 'Hoàng Hôn Ngày', en: 'Dusk, Day' })} ${round}] ${nobody} ${end}`;
+  } else if (quiet === QUIET_DRAW_ROUNDS - 1) {
+    const warning = tr(lang, {
+      vi: 'Hai ngày đêm liền chưa ai chết. Thêm một ngày đêm nữa là hòa.',
+      en: 'Two days and nights in a row without a death. One more and the match is a draw.',
+    });
+    publicEvents.push(warning);
+    spokenNarration = `${spokenNarration} ${warning}`;
   }
 
   const doubled = doubleVoterId(votes ?? [], beforePlayers.find((p) => p.isMayor)?.id);

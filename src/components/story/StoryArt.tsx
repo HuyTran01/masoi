@@ -381,6 +381,18 @@ function Composition({ art, people, seats, lang }: { art: StoryScene; people: St
     }
     case 'end_tanner':
       return <TannerWins art={art} seats={seats ?? []} people={people} />;
+    case 'end_quiet':
+      // Nobody fell: the beast and the village still face each other over a drum nobody beats.
+      return (
+        <>
+          <Raw m={backdrop('night', { moon: [200, 92] }) + roof(112, 157, 176, '#4a3a44') + banyan(40, 254, 0.8) + bamboo(372, 254, 110)} />
+          <Wolf x={74} y={230} s={0.56} />
+          <Raw m={drum(178, 232, 0.5)} />
+          {(seats ?? []).slice(0, 4).map((seat, i) => (
+            <F key={seat} seat={seat} x={242 + i * 40} y={264} s={0.6} gaze={-1} tag={false} />
+          ))}
+        </>
+      );
     case 'end_draw':
       return (
         <>

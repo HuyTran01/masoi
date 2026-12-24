@@ -94,6 +94,8 @@ export interface EloAccountUpdateEntry {
   userId: string;
   delta: number;
   won: boolean;
+  /** Neither a win nor a loss: the streak stays as it was. */
+  draw?: boolean;
   faction?: 'villagers' | 'werewolves' | 'third_party';
   roleId?: string;
 }
@@ -798,7 +800,7 @@ export function applyEloDeltaToAccount(
     if (upd.faction === 'werewolves') stats.wolfWins += 1;
     else if (upd.faction === 'third_party') stats.thirdPartyWins += 1;
     else stats.villageWins += 1;
-  } else {
+  } else if (!upd.draw) {
     stats.currentStreak = 0;
   }
   if (upd.roleId && /^[a-z0-9_]{1,32}$/i.test(upd.roleId)) {

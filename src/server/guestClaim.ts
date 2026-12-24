@@ -56,7 +56,7 @@ export async function claimGuestData(
     const updated = rated.length
       ? await updateAccountById(store, account.id, (acc) => {
           for (const m of rated) {
-            applyEloDeltaToAccount(acc, { userId: acc.id, delta: m.eloDelta, won: m.won, faction: m.faction, roleId: m.roleId }, now);
+            applyEloDeltaToAccount(acc, { userId: acc.id, delta: m.eloDelta, won: m.won, draw: m.draw, faction: m.faction, roleId: m.roleId }, now);
           }
           return acc;
         })

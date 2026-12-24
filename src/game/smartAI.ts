@@ -2144,8 +2144,8 @@ export function answerBeginnerQuestion(folded: string, lang: Language): string[]
   if (/(luat choi|luat the nao|cach choi|choi sao|choi nhu nao|how to play|rules?\b)/.test(folded)) {
     return [
       tr(lang, {
-        vi: 'Luật gọn: đêm Sói cắn 1 người, các vai đặc biệt dùng kỹ năng; ngày cả làng thảo luận rồi bỏ phiếu treo 1 người. Dân thắng khi hết Sói, Sói thắng khi đông bằng Dân.',
-        en: 'Quick rules: at night the Wolves kill one player and special roles act; by day everyone debates and votes to hang one. Villagers win when all Wolves die; Wolves win once they equal the Villagers.',
+        vi: 'Luật gọn: đêm Sói cắn 1 người, các vai đặc biệt dùng kỹ năng; ngày cả làng thảo luận rồi bỏ phiếu treo 1 người. Dân thắng khi hết Sói, Sói thắng khi đông bằng Dân. Ba ngày đêm liền không ai chết thì hòa.',
+        en: 'Quick rules: at night the Wolves kill one player and special roles act; by day everyone debates and votes to hang one. Villagers win when all Wolves die; Wolves win once they equal the Villagers. Three days and nights in a row without a death is a draw.',
       }),
     ];
   }

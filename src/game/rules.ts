@@ -979,6 +979,9 @@ export function computeFactionAliveCounts(players: Player[]): {
   return { wolves, villagers, thirdParty, hasThirdPartyInMatch };
 }
 
+/** This many days-and-nights in a row without a death end the match in a draw. */
+export const QUIET_DRAW_ROUNDS = 3;
+
 /**
  * Check win conditions for all factions
  * Note: Traitor ('traitor') is allied with Werewolves but cannot bite at night;
@@ -988,7 +991,8 @@ export function computeFactionAliveCounts(players: Player[]): {
 export function checkWinCondition(
   players: Player[],
   lastLynchedPlayerId?: string,
-  options?: { hasPendingDeathCascade?: boolean; lang?: Language }
+  /** `quietRounds`: days-and-nights in a row with nobody seen to die. Only the dusk of a match run by the game passes it. */
+  options?: { hasPendingDeathCascade?: boolean; lang?: Language; quietRounds?: number }
 ): {
   isOver: boolean;
   winner: 'villagers' | 'werewolves' | 'lovers' | 'tanner' | 'draw' | null;
@@ -1077,6 +1081,15 @@ export function checkWinCondition(
         reason: tr(`Bầy Ma Sói đã làm chủ hoàn toàn ngôi làng (${bitingWolves.length} Sói vs ${nonBitingPlayers.length} Dân). Phe Ma Sói thắng!`, `The Werewolves now control the village (${bitingWolves.length} wolves vs ${nonBitingPlayers.length} villagers). The Werewolves win!`),
       };
     }
+  }
+
+  // Looked at last: every other win comes first.
+  if ((options?.quietRounds ?? 0) >= QUIET_DRAW_ROUNDS) {
+    return {
+      isOver: true,
+      winner: 'draw',
+      reason: tr('Hòa: ba ngày đêm liền không ai chết', 'Draw: three days and nights in a row without a death'),
+    };
   }
 
   return {
