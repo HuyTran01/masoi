@@ -49,7 +49,7 @@ export function useShowCalled(step: string) {
       const max = Math.max(0, box.scrollHeight - box.clientHeight);
       // Upright phone: the sentence stays stuck to the top and covers what scrolls under it.
       const cover = box.querySelector<HTMLElement>('[data-read]')?.offsetHeight ?? 0;
-      // ScrollCue fades the last 3.5rem while there is more below.
+      // ScrollCue fades its last line while there is more below.
       const shown = (at: number) => spans.filter(([a, b]) => a >= at + (at ? cover : 0) && b <= at + box.clientHeight - (at < max ? 56 : 0)).length;
       const tries = [0, ...spans.flatMap(([a, b]) => [a - cover - 24, b + 56 - box.clientHeight]), max];
       const best = tries.map((t) => Math.min(max, Math.max(0, t))).sort((a, b) => shown(b) - shown(a) || a - b)[0];

@@ -132,3 +132,20 @@ test('the title logo steps aside for a room notice on a sideways phone too', asy
   await expect(page.getByTestId('room-status-notice')).toBeVisible();
   await expect(page.locator('.title-logo')).toHaveCSS('opacity', '0');
 });
+
+// An iPhone draws no scrollbar, so the arrow says there is more, from its own strip: it covers no picture or name.
+test('the more-below arrow sits under the box it speaks for, not on it', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.setViewportSize({ width: 750, height: 342 });
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('open-avatar-locker-btn').click();
+  const arrow = page.getByTestId('scroll-more');
+  await expect(arrow).toBeVisible();
+  const boxBottom = () => page.locator('.sheet-body').last().evaluate((el) => el.getBoundingClientRect().bottom);
+  await expect.poll(async () => (await arrow.boundingBox())!.y - (await boxBottom())).toBeGreaterThanOrEqual(0);
+  // at the end of the list it goes, and the list does not jump
+  await page.locator('.sheet-body').last().evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(arrow).toBeHidden();
+  expect(await page.locator('.sheet-body').last().evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+});
