@@ -47,7 +47,7 @@ export async function checkGuestKey(
   mayClaim = true,
   /** The browser remembers this id beyond its session (see utils/guestIdentity.ts): make the cookie last too. */
   keep = false
-): Promise<{ ok: boolean; setCookie?: string }> {
+): Promise<{ ok: boolean; setCookie?: string; claimed?: boolean }> {
   if (userId.startsWith('acc_')) return { ok: true }; // accounts are proven by their token
   const name = cookieName(userId);
   const sent = sentToken(cookieHeader, userId);
@@ -58,7 +58,7 @@ export async function checkGuestKey(
   if (!claim) {
     const token = randomBytes(18).toString('base64url');
     if (await store.setJSONIfNew(key, { h: hash(token), at: now })) {
-      return { ok: true, setCookie: cookie(token) };
+      return { ok: true, setCookie: cookie(token), claimed: true };
     }
     claim = await store.getJSON<{ h: string; at: number }>(key);
     if (!claim) return { ok: true };

@@ -102,6 +102,9 @@ const FRIENDSHIPS_KEY = 'social/friendships';
 const MATCH_HISTORY_KEY = 'matches/history';
 
 const MAX_FRIENDS_PER_USER = 200;
+/** Senders are free to make (guest ids), so what one player can be sent is capped. */
+export const MAX_PENDING_INCOMING = 50;
+export const FRIEND_REQUEST_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_STORED_REQUESTS = 2000;
 const MAX_STORED_MATCH_RECORDS = 1500;
 const PRESENCE_HEARTBEAT_TTL_MS = 45_000;
@@ -131,6 +134,8 @@ export function toPublicFriendRequest(r: FriendRequestRecord): FriendRequestReco
   const { senderUsername: _s, receiverUsername: _r, ...rest } = r;
   return rest;
 }
+
+export const MAX_PRESENCE_ENTRIES = 2000;
 
 export class PresenceTracker {
   private entries = new Map<
@@ -247,6 +252,11 @@ export class PresenceTracker {
       roomCode: user.roomCode || undefined,
       lastSeenAt: now,
     };
+    // Made-up ids must not grow the list without end (every search reads the accounts of whoever is on it).
+    if (!existing && this.entries.size >= MAX_PRESENCE_ENTRIES) {
+      for (const [id, e] of this.entries) if (!e.wsConnections && e.httpHeartbeatExpiresAt <= now) this.entries.delete(id);
+      if (this.entries.size >= MAX_PRESENCE_ENTRIES) return record;
+    }
     this.entries.set(user.userId, {
       record,
       wsConnections: existing?.wsConnections ?? 0,
@@ -588,6 +598,11 @@ export async function sendFriendRequest(
         await social.putFriendship(friendship);
         await social.putRequest(reverseIncoming);
         return { ok: true as const, status: 'accepted' as const, request: reverseIncoming, friendship };
+      }
+
+      const waiting = (await social.pendingFor(targetId)).filter((r) => r.receiverId === targetId);
+      if (waiting.length >= MAX_PENDING_INCOMING) {
+        return { ok: false as const, error: 'Người chơi này đang có quá nhiều lời mời chờ duyệt.' };
       }
 
       const newReq: FriendRequestRecord = {

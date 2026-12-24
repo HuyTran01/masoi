@@ -141,7 +141,8 @@ export function computeQuotaBackoffDelayMs(
 }
 const MSG = {
   full: ['Phòng hoặc máy chủ đã đầy, thử lại sau ít phút.', 'Room or server is full, try again in a few minutes.'],
-  quota: ['Máy chủ miễn phí đã hết lượt hôm nay, thử lại sau.', 'The free server quota is used up for today, try again later.'],
+  quota: ['Máy chủ miễn phí đã hết lượt hôm nay. Online mở lại lúc 7 giờ sáng (giờ Việt Nam). Chơi với máy vẫn được.', 'The free server is used up for today. Online is back at 07:00 Vietnam time (00:00 UTC). Playing against bots still works.'],
+  busy: ['Máy chủ đang bận, thử lại sau ít phút.', 'The server is busy, try again in a few minutes.'],
   join: ['Không thể tham gia phòng.', 'Could not join the room.'],
   conn: ['Lỗi kết nối máy chủ phòng chơi.', 'Room server connection error.'],
   kicked: ['Chủ phòng đã mời bạn ra khỏi phòng.', 'The host removed you from the room.'],
@@ -284,7 +285,8 @@ class WerewolfRealtimeClient {
   private gmPollTimer: number | null = null;
   private gmPollInFlight = false;
   private httpBackoffActive = false;
-  private quotaErrorEmitted = false;
+  /** Which back-off the player was last told about, so each is said once. */
+  private backoffNotice: 'quota' | 'busy' | null = null;
   private visibilityBound = false;
 
   getStatus() {
@@ -1290,8 +1292,18 @@ class WerewolfRealtimeClient {
     }
   }
 
-  private handleHttpQuotaResponse(status: number): boolean {
-    if (status === 429 || status === 503) {
+  /** The line to keep on screen while the day's free allowance is gone. */
+  quotaNotice(): string | null {
+    return this.backoffNotice === 'quota' ? this.msg('quota') : null;
+  }
+
+  private async handleHttpQuotaResponse(res: Response): Promise<boolean> {
+    if (res.status === 429 || res.status === 503) {
+      // Ours always says ok:false; Cloudflare's own "error 1027" page, served when the Worker's day is spent, does not.
+      const body = await (res.clone?.() ?? res).json().catch(() => null);
+      // A firewall rate-limit page (error 1015) is a 429 too, and passes in seconds.
+      const page = body ? '' : String((await res.text?.().catch(() => '')) ?? '');
+      const spent = body?.code === 'QUOTA_EXCEEDED' || (res.status === 429 && body?.ok !== false && !page.includes('1015'));
       this.quotaBackoffUntil = Date.now() + HTTP_QUOTA_BACKOFF_MS;
       const wasBackedOff = this.httpBackoffActive;
       this.httpBackoffActive = true;
@@ -1299,19 +1311,20 @@ class WerewolfRealtimeClient {
         if (this.roomPollTimer !== null) this.startRoomHttpPolling();
         if (this.gmPollTimer !== null) this.startGmHttpPolling(false);
       }
-      if (!this.quotaErrorEmitted) {
-        this.quotaErrorEmitted = true;
+      const notice = spent ? 'quota' : 'busy';
+      if (this.backoffNotice !== notice) {
+        this.backoffNotice = notice;
         this.emit({
           type: 'error',
-          code: 'QUOTA_EXCEEDED',
-          message: this.msg('quota'),
+          code: spent ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
+          message: spent ? this.msg('quota') : body?.error || this.msg('busy'),
         });
       }
       return true;
     }
-    if (status === 200) {
+    if (res.status === 200) {
       this.quotaBackoffUntil = 0;
-      this.quotaErrorEmitted = false;
+      this.backoffNotice = null;
       if (this.httpBackoffActive) {
         this.httpBackoffActive = false;
         if (this.roomPollTimer !== null) this.startRoomHttpPolling();
@@ -1451,7 +1464,7 @@ class WerewolfRealtimeClient {
           signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         });
         if (res.status >= 500) this.retryRoomByPolling(code, params.user.id);
-        if (this.handleHttpQuotaResponse(res.status)) return;
+        if ((await this.handleHttpQuotaResponse(res))) return;
         const data = await res.json();
         // Saved even if the user already left: the queued leave needs it.
         if (data?.ok && typeof data.playerSecret === 'string' && data.playerSecret) {
@@ -1526,7 +1539,7 @@ class WerewolfRealtimeClient {
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
       if (res.status >= 500 && this.isCurrentRoom(code)) this.setHttpRoomDown(true);
-      if (this.handleHttpQuotaResponse(res.status) || !this.isCurrentRoom(code)) return;
+      if ((await this.handleHttpQuotaResponse(res)) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
         this.setHttpRoomDown(false);
         // An account's secret is replaced when its password changes: ask for the seat once more, with the token.
@@ -1620,7 +1633,7 @@ class WerewolfRealtimeClient {
         body: JSON.stringify({ userId, action, ...extra }),
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
-      if (this.handleHttpQuotaResponse(res.status)) {
+      if ((await this.handleHttpQuotaResponse(res))) {
         if (chatId) lost(this.msg('send'));
         return failed();
       }
@@ -1663,7 +1676,7 @@ class WerewolfRealtimeClient {
     if (Date.now() < this.quotaBackoffUntil) return;
     try {
       const res = await fetch('/api/rooms');
-      if (this.handleHttpQuotaResponse(res.status)) return;
+      if ((await this.handleHttpQuotaResponse(res))) return;
       const data = await res.json();
       if (data?.ok && Array.isArray(data.rooms)) {
         this.emit({ type: 'room:list', rooms: data.rooms });
@@ -1701,7 +1714,7 @@ class WerewolfRealtimeClient {
         const headers: Record<string, string> = {};
         if (sub.hostSecret) headers['x-gm-host-secret'] = sub.hostSecret;
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(sub.code)}/host`, { headers });
-        if (this.handleHttpQuotaResponse(res.status)) return;
+        if ((await this.handleHttpQuotaResponse(res))) return;
         const data = await res.json();
         if (data?.ok && data.room) {
           this.emit({ type: 'gm:host_state', room: data.room });
@@ -1713,7 +1726,7 @@ class WerewolfRealtimeClient {
           `/api/gm-rooms/${encodeURIComponent(sub.code)}/player/${encodeURIComponent(sub.userId)}`,
           { headers }
         );
-        if (this.handleHttpQuotaResponse(res.status)) return;
+        if ((await this.handleHttpQuotaResponse(res))) return;
         const data = await res.json();
         if (data?.ok && data.view) {
           this.emit({ type: 'gm:player_state', view: data.view });

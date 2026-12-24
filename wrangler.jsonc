@@ -4,6 +4,7 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
+  "preview_urls": false,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -44,6 +45,11 @@
       "name": "RL_API",
       "namespace_id": "1002",
       "simple": { "limit": 600, "period": 60 }
+    },
+    {
+      "name": "RL_WS",
+      "namespace_id": "1003",
+      "simple": { "limit": 120, "period": 60 }
     }
   ]
 }

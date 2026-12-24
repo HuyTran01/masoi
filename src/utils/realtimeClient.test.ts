@@ -297,6 +297,31 @@ test('over HTTP a refused chat carries its id, and a refused restore is told apa
   realtimeClient.leaveRoom('HHHH', user.id);
 });
 
+test('Cloudflare\'s spent-day page reads as "back at 07:00", our own limiter does not', async () => {
+  const client = realtimeClient as any;
+  const said = () => events.filter((e) => e.type === 'error').map((e) => `${e.code}`);
+  await client.handleHttpQuotaResponse({ status: 200 }); // an earlier test left the client backed off
+  events.length = 0;
+  const ours = { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+  await client.handleHttpQuotaResponse(ours);
+  assert.deepEqual(said(), ['RATE_LIMITED']);
+  assert.equal(realtimeClient.quotaNotice(), null);
+
+  events.length = 0;
+  const spent = { status: 429, json: async () => { throw new SyntaxError('error code: 1027'); } };
+  await client.handleHttpQuotaResponse(spent);
+  await client.handleHttpQuotaResponse(spent);
+  assert.deepEqual(said(), ['QUOTA_EXCEEDED'], 'said once');
+  assert.match(realtimeClient.quotaNotice()!, /07:00/);
+
+  await client.handleHttpQuotaResponse({ status: 200 });
+  assert.equal(realtimeClient.quotaNotice(), null);
+
+  await client.handleHttpQuotaResponse({ status: 429, json: async () => { throw new SyntaxError(); }, text: async () => 'error code: 1015' });
+  assert.equal(realtimeClient.quotaNotice(), null, 'a firewall rate limit passes in seconds');
+  await client.handleHttpQuotaResponse({ status: 200 });
+});
+
 // "Match started" makes the app replace the chat with the server's, dropping the bubbles that were never sent.
 test('the first HTTP answer about a match already played over the socket does not start it again', () => {
   const client = realtimeClient as any;

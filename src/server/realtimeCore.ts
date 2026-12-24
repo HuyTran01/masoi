@@ -131,6 +131,7 @@ export interface RealtimeCoreOptions {
     hostAfkTransferMs?: number;
   };
   disableRateLimits?: boolean;
+  quotaCaps?: boolean;
   /** How long the first village voice lists after dawn are held back, to go out together (tests shorten it). */
   dawnVoiceHoldMs?: number;
   initialSnapshot?: Partial<DiskSnapshotPayload> | null;
@@ -1373,6 +1374,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     presenceTracker,
     withRoomLock,
     disableRateLimits: opts.disableRateLimits,
+    quotaCaps: opts.quotaCaps,
     resolveSessionSecret: opts.sessionSecretProvider,
     verifyAccountExists: checkAccountExists,
     holdsGuest,

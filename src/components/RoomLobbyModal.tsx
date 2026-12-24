@@ -267,6 +267,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
+  const [quotaNote, setQuotaNote] = useState<string | null>(null);
   const [armedSeat, setArmedSeat] = useState<string | null>(null);
   const sideways = useSideways();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -543,7 +544,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     };
 
     const unsubStatus = realtimeClient.subscribeStatus(setWsStatus);
+    setQuotaNote(realtimeClient.quotaNotice());
     const unsubEvents = realtimeClient.subscribe((evt) => {
+      setQuotaNote(realtimeClient.quotaNotice());
       // Reload restore that the server refuses for good: back to the title with one line of why.
       const restoring = restoringRef.current;
       if (restoring) {
@@ -1435,6 +1438,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       <RefreshCw className="w-5 h-5 animate-spin text-accent" strokeWidth={2.5} aria-hidden />
       {m.waitHost}
     </p>
+  ) : quotaNote && isHostSyncing ? (
+    // No room is coming today: a spinner would promise one.
+    <Button variant="primary" data-cta data-testid="lobby-quota-back-btn" onClick={onClose} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
+      {t.lbPlayBotsInstead}
+    </Button>
   ) : (
     <Button
       variant="primary"
@@ -1541,7 +1549,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               {t.lbGuestReadonly}
             </p>
           )}
-          {connectTimedOut && isHostSyncing && !isJoinTab && (
+          {isOnline && quotaNote && (
+            <p role="alert" data-testid="lobby-quota-banner" className="border-2 border-danger rounded-cut p-2 text-body font-bold text-danger">
+              {quotaNote}
+            </p>
+          )}
+          {connectTimedOut && !quotaNote && isHostSyncing && !isJoinTab && (
             <div role="alert" data-testid="lobby-connect-timeout-banner" className="flex flex-wrap items-center justify-between gap-2 border-2 border-danger rounded-cut p-2 text-body">
               <span className="text-danger">{t.lbConnectTimeout}</span>
               <Button onClick={handleRetryOnlineConnect}>
@@ -1550,7 +1563,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </Button>
             </div>
           )}
-          {lobbyNotice && !isJoinTab && (
+          {lobbyNotice && lobbyNotice !== quotaNote && !isJoinTab && (
             <p role="status" className="border-2 border-accent rounded-cut px-3 py-2 text-body font-bold">
               {lobbyNotice}
             </p>

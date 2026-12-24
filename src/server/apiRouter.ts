@@ -128,6 +128,9 @@ export interface ApiRouterOptions {
   hooks?: ApiRouterHooks;
   withRoomLock?: <T>(code: string, fn: () => Promise<T> | T) => Promise<T>;
   disableRateLimits?: boolean;
+  /** Cloudflare only: per-address daily caps and one shared leaderboard scan. Behind a proxy that hides client
+   * addresses (Express, Netlify) everyone would share one cap. */
+  quotaCaps?: boolean;
   /** Overrides session secret lookup (e.g., GameRoom RPC to GlobalHub). */
   resolveSessionSecret?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
@@ -200,6 +203,11 @@ const ROOM_CREATE_RATE_WINDOW_MS = 60_000;
 const ROOM_CREATE_RATE_LIMIT = 25;
 const CHAT_RATE_WINDOW_MS = 10_000;
 const CHAT_RATE_LIMIT = 15;
+// Stored rows and table scans are what a day's free quota runs out of. ponytail: counted in the hub's memory, so an
+// eviction resets them; move to storage if abuse shows up.
+const NEW_ACCOUNTS_PER_IP_PER_DAY = 20;
+const GUEST_CLAIMS_PER_IP_PER_HOUR = 60;
+const ACCOUNT_SCANS_PER_IP_PER_MIN = 60;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
 /** Ids travel to other players (rosters, search, friends), so they say nothing about the login name. */
@@ -254,7 +262,7 @@ export function createApiRateState() {
 const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export function createApiRouter(options: ApiRouterOptions) {
-  const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits, applyElo: applyEloHook, listExternalOpenRooms } = options;
+  const { store, isNetlify, persistRooms, hooks, withRoomLock, disableRateLimits, quotaCaps, applyElo: applyEloHook, listExternalOpenRooms } = options;
   const sharedRoomManager = options.roomManager ?? new RealtimeRoomManager();
   const sharedGMManager = options.gmRoomManager ?? new GMRoomManager();
   const presenceTracker = options.presenceTracker ?? new PresenceTracker();
@@ -409,6 +417,20 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
     entry.count += 1;
     return entry.count <= limit;
+  }
+
+  /** The public board is the same for everyone: one scan a minute serves all its readers. */
+  const boards = new Map<string, { at: number; result: Awaited<ReturnType<typeof queryPublicAccounts>> }>();
+  const BOARD_CACHE_MS = 60_000;
+  async function queryBoard(options: NonNullable<Parameters<typeof queryPublicAccounts>[1]>) {
+    if (!quotaCaps || options.q || options.offset) return queryPublicAccounts(store, options);
+    const key = JSON.stringify(options);
+    const hit = boards.get(key);
+    if (hit && Date.now() - hit.at < BOARD_CACHE_MS) return hit.result;
+    const result = await queryPublicAccounts(store, options);
+    if (boards.size >= 50) boards.clear();
+    boards.set(key, { at: Date.now(), result });
+    return result;
   }
 
   function checkAuthRateLimit(ip: string): Response | null {
@@ -769,9 +791,16 @@ export function createApiRouter(options: ApiRouterOptions) {
   const newGuestCookies = new WeakMap<Request, string>();
 
   /** 403 response when the caller does not hold the guest id's cookie; remembers a freshly issued one. */
+  const ipOf = new WeakMap<Request, string>();
+
   async function guestGate(req: Request, userId: string, now: number): Promise<Response | null> {
     const keep = new URL(req.url, 'http://localhost').searchParams.get('keep') === '1';
-    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now, true, keep);
+    const claimKey = `claim:${ipOf.get(req)}`;
+    const claims = socialRateMap.get(claimKey);
+    // Past the cap a new id stays unclaimed (nothing is written); it still works.
+    const mayClaim = !quotaCaps || !claims || Date.now() >= claims.resetAt || claims.count < GUEST_CLAIMS_PER_IP_PER_HOUR;
+    const res = await checkGuestKey(store, userId, readHeader(req, 'cookie'), now, mayClaim, keep);
+    if (quotaCaps && res.claimed) checkRateBucket(socialRateMap, claimKey, GUEST_CLAIMS_PER_IP_PER_HOUR, 3_600_000);
     if (res.setCookie) {
       const https = req.url.startsWith('https:') || readHeader(req, 'x-forwarded-proto') === 'https';
       // None+Partitioned keeps it working when the app runs inside a cross-site iframe (AI Studio preview).
@@ -842,6 +871,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           : undefined) ||
         'unknown'
     );
+    ipOf.set(req, clientIp);
     const now = meta?.now ?? Date.now();
 
     try {
@@ -864,6 +894,16 @@ export function createApiRouter(options: ApiRouterOptions) {
       });
     }
 
+    // Both read every account row.
+    if (
+      method === 'GET' &&
+      (pathname === '/api/accounts/list' || pathname === '/api/social/search') &&
+      quotaCaps &&
+      !checkRateBucket(socialRateMap, `scan:${clientIp}`, ACCOUNT_SCANS_PER_IP_PER_MIN, 60_000)
+    ) {
+      return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Thao tác quá nhanh. Vui lòng chờ giây lát.' }, 429);
+    }
+
     // 2. Accounts API
     if (method === 'GET' && pathname === '/api/accounts/list') {
       const q = url.searchParams.get('q') || undefined;
@@ -874,7 +914,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const sort = rawSort === 'wins' || rawSort === 'recent' ? rawSort : 'elo';
       const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : 100;
       const offset = url.searchParams.has('offset') ? Number(url.searchParams.get('offset')) : 0;
-      const result = await queryPublicAccounts(store, {
+      const result = await queryBoard({
         q,
         region,
         sort,
@@ -983,6 +1023,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           },
           400
         );
+      }
+
+      if (quotaCaps && !checkRateBucket(authRateMap, `new:${clientIp}`, NEW_ACCOUNTS_PER_IP_PER_DAY, 86_400_000)) {
+        return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Hôm nay đã tạo quá nhiều tài khoản từ mạng này.' }, 429);
       }
 
       const passwordHash = await hashPasswordAsync(password);

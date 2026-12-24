@@ -98,6 +98,7 @@ export interface UITranslationSchema {
   lbTimerVote: string;
   lbStarting: string;
   lbSyncingRoom: string;
+  lbPlayBotsInstead: string;
   lbNoPhysicalDeck: string;
   lbNoPhysicalDeckDesc: string;
   lbHavePhysicalDeck: string;
@@ -258,6 +259,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbTimerVote: 'Phiếu',
     lbStarting: 'Đang bắt đầu...',
     lbSyncingRoom: 'Đang đồng bộ...',
+    lbPlayBotsInstead: 'Về chơi với máy',
     lbNoPhysicalDeck: 'Chia bài qua máy',
     lbNoPhysicalDeckDesc: 'App tự chia vai riêng từng người.',
     lbHavePhysicalDeck: 'Có bộ bài thật',
@@ -414,6 +416,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbTimerVote: 'Vote',
     lbStarting: 'Starting...',
     lbSyncingRoom: 'Syncing...',
+    lbPlayBotsInstead: 'Play vs bots instead',
     lbNoPhysicalDeck: 'Deal to phones',
     lbNoPhysicalDeckDesc: 'App deals each player a private role.',
     lbHavePhysicalDeck: 'Real cards',

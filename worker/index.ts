@@ -29,6 +29,7 @@ import {
 } from '../src/server/realtimeCore.ts';
 import { guestCookies, holdsGuestKey } from '../src/server/guestKey.ts';
 import { redirectClaimed, withGuestClaimLock } from '../src/server/guestClaim.ts';
+import { isBusyError, isDailyQuotaError, MAX_API_BODY_BYTES, rejectEarly } from '../src/server/edgeGate.ts';
 import {
   DoHubDirectoryStore,
   DoRoomSnapshotStore,
@@ -63,10 +64,11 @@ export interface Env {
   ADMIN_RECOVERY_EMAIL?: string;
   RL_AUTH?: RateLimit;
   RL_API?: RateLimit;
+  RL_WS?: RateLimit;
 }
 
-const MAX_API_BODY_BYTES = 100_000;
 const ROOM_CODE_META_KEY = 'meta:room_code';
+const SESSION_SECRET_META_KEY = 'meta:session_secret';
 /** A bad % escape from a client must end in a 400 (empty code), not an uncaught URIError. */
 const safeDecode = (s: string): string => {
   try {
@@ -84,7 +86,6 @@ function envSessionSecret(env: Env): string | null {
 }
 const workersAiRunner = (env: Env) =>
   env.AI ? (model: string, input: Record<string, unknown>) => (env.AI as any).run(model, input) : undefined;
-const QUOTA_ERR_RE = /exceeded|quota|limit|overload/i;
 
 // A cross-site page must not be able to burn our free-tier quota through a browser's WebSocket.
 function isAllowedWsOrigin(origin: string, url: URL, extra?: string): boolean {
@@ -103,15 +104,18 @@ async function dispatchToDo(stub: { fetch(r: Request): Promise<Response> }, requ
   try {
     return await stub.fetch(request);
   } catch (err) {
-    if (err instanceof Error && QUOTA_ERR_RE.test(err.message)) {
+    if (err instanceof Error && isDailyQuotaError(err.message)) {
       return Response.json(
         {
           ok: false,
           code: 'QUOTA_EXCEEDED',
-          error: 'Máy chủ tạm hết hạn mức miễn phí trong ngày. Chế độ Solo với AI vẫn chơi bình thường.',
+          error: 'Máy chủ miễn phí đã hết lượt hôm nay. Online mở lại lúc 7 giờ sáng (giờ Việt Nam). Chơi với máy vẫn được.',
         },
         { status: 503 }
       );
+    }
+    if (err instanceof Error && isBusyError(err.message)) {
+      return Response.json({ ok: false, code: 'BUSY', error: 'Máy chủ đang bận, thử lại sau ít phút.' }, { status: 503 });
     }
     throw err;
   }
@@ -466,6 +470,7 @@ export class GameHub extends RealtimeDurableObject {
         return {
           store: this.doStore,
           maxConnections: 500,
+          quotaCaps: true,
           maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           isExternalRoomListed: (code) => Boolean(this.directory?.has(code)),
@@ -702,13 +707,13 @@ export class GameRoom extends RealtimeDurableObject {
             const envSecret = envSessionSecret(this.env);
             if (envSecret) return envSecret;
             if (!this.cachedSessionSecret) {
-              const stored = await this.ctx.storage.get<string>('meta:session_secret');
+              const stored = await this.ctx.storage.get<string>(SESSION_SECRET_META_KEY);
               if (stored) {
                 this.cachedSessionSecret = stored;
               } else {
                 const secret = await hubStub().getSessionSecret();
                 this.cachedSessionSecret = secret;
-                await this.ctx.storage.put('meta:session_secret', secret);
+                if (this.pinPersisted) await this.ctx.storage.put(SESSION_SECRET_META_KEY, secret);
               }
             }
             return this.cachedSessionSecret;
@@ -765,6 +770,7 @@ export class GameRoom extends RealtimeDurableObject {
     const exists = Boolean(this.core.roomManager.getRoom(code));
     if (exists && !this.pinPersisted) {
       await this.ctx.storage.put(ROOM_CODE_META_KEY, code);
+      if (this.cachedSessionSecret) await this.ctx.storage.put(SESSION_SECRET_META_KEY, this.cachedSessionSecret);
       this.pinPersisted = true;
     } else if (
       !exists &&
@@ -794,7 +800,15 @@ export default {
       if (isWsUpgrade && origin && !isAllowedWsOrigin(origin, url, env.ALLOWED_ORIGINS)) {
         return new Response('Forbidden origin', { status: 403 });
       }
+      if (isApi) {
+        const rejected = rejectEarly(pathname, request.headers.get('content-length'));
+        if (rejected) return Response.json({ ok: false, error: rejected === 404 ? 'API endpoint not found.' : 'Payload too large' }, { status: rejected });
+      }
       const clientIp = netKey(request.headers.get('CF-Connecting-IP') || 'unknown');
+      // Each socket costs stored rows, so opening them has a tighter budget than plain requests.
+      if (env.RL_WS && isWsUpgrade && !(await env.RL_WS.limit({ key: `ws:${clientIp}` })).success) {
+        return Response.json({ ok: false, code: 'RATE_LIMITED', error: 'Quá nhiều kết nối. Vui lòng thử lại sau ít phút.' }, { status: 429 });
+      }
       if (env.RL_AUTH && request.method.toUpperCase() === 'POST' && AUTH_RATE_RE.test(pathname)) {
         const { success } = await env.RL_AUTH.limit({ key: `auth:${clientIp}` });
         if (!success) {
@@ -804,7 +818,7 @@ export default {
           );
         }
       }
-      if (env.RL_API && pathname !== '/api/health' && pathname !== '/api/presence/heartbeat') {
+      if (env.RL_API) {
         const { success } = await env.RL_API.limit({ key: `api:${clientIp}` });
         if (!success) {
           return Response.json(
@@ -813,6 +827,8 @@ export default {
           );
         }
       }
+      // Answered here: a health check must not cost a Durable Object request.
+      if (pathname === '/api/health') return Response.json({ ok: true, runtime: 'node', wsSupported: true });
       const useRoomDo = env.ROOM_DO !== '0' && Boolean(env.ROOM);
       if (useRoomDo) {
         const rawCode = isWsUpgrade

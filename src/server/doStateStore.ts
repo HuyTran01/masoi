@@ -14,6 +14,7 @@ import type { DiskSnapshotPayload } from './realtimeCore.ts';
 import type { OpenRoomSummary, StoredOnlineRoomSnapshot } from './realtimeRooms.ts';
 import type { StoredGMRoomSnapshot } from './gmRooms.ts';
 import {
+  FRIEND_REQUEST_TTL_MS,
   MAX_MATCH_HISTORY_PER_USER,
   type FriendRequestRecord,
   type FriendshipRecord,
@@ -493,6 +494,7 @@ export class DoSqliteSocialStore implements SocialStore {
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS idx_requests_receiver ON friend_requests(receiver_id, status)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS idx_requests_sender ON friend_requests(sender_id, status)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS idx_requests_created ON friend_requests(created_at)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS match_history (
       id TEXT PRIMARY KEY,
       owner_id TEXT NOT NULL,
@@ -614,6 +616,7 @@ export class DoSqliteSocialStore implements SocialStore {
   }
 
   async putRequest(r: FriendRequestRecord) {
+    this.sql.exec('DELETE FROM friend_requests WHERE created_at < ?', r.updatedAt - FRIEND_REQUEST_TTL_MS);
     this.insertRequest(r);
   }
 
