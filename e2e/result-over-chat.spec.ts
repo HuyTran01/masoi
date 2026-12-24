@@ -1,0 +1,132 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { createRealtimeAppServer } from '../src/server/realtimeServer.ts';
+
+// A match that ends while the phone has a drawer open: the news and the result must still come up.
+// The spec runs its own server, so it can put the match one tick from its end instead of playing for it.
+
+const PORT = Number(process.env.E2E_PORT || 3000) + 57;
+let server: Awaited<ReturnType<typeof createRealtimeAppServer>>;
+
+test.beforeAll(async () => {
+  process.env.npm_lifecycle_event = 'dev'; // serve the source, never a leftover dist/
+  process.env.PORT = String(PORT); // Vite's socket port follows it
+  const data = mkdtempSync(join(tmpdir(), 'masoi-e2e-'));
+  server = await createRealtimeAppServer({
+    port: PORT, host: '127.0.0.1', attachVite: true, quiet: true, disableRateLimits: true, tickIntervalMs: 200,
+    accountsDbPath: join(data, 'accounts.json'), snapshotPath: join(data, 'rooms.json'),
+  });
+});
+test.afterAll(async () => server.close());
+
+/** A phone hosting a bot table, one wolf, on the first day. `alive` seats besides the wolf are villagers. */
+async function table(browser: Browser) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL: server.baseUrl });
+  await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await ctx.addInitScript(() => {
+    localStorage.setItem('werewolf_graphics_quality', 'low');
+    localStorage.setItem('werewolf_3d_tour_done', '1');
+  });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByTestId('title-play-online-btn').tap();
+  const code = (await page.getByTestId('lobby-room-code').first().innerText()).trim();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  await page.getByTestId('lobby-fill-bots-btn').first().tap();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(3);
+  await page.getByTestId('lobby-start-online-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+
+  const match = server.roomManager.getMatchState(code)!;
+  const me = match.players.find((p) => !p.isBot)!;
+  const [wolf, villager] = match.players.filter((p) => p.isBot);
+  for (const p of match.players) {
+    p.roleId = p === wolf ? 'werewolf' : 'villager';
+    p.isAlive = p === wolf || p === villager || p === me;
+  }
+  match.mayorId = null;
+  /** Ends the running step at the next tick, with the bots kept out of the vote. */
+  const due = () => Object.assign(match, { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() });
+  Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {} }); // a quiet first night
+  due();
+  await expect.poll(() => match.phase).toBe('day_discussion');
+  await page.getByTestId('gm-announcement-continue-btn').tap();
+  return { page, match, me, wolf, due };
+}
+
+/** Result on screen with nothing laid over it. */
+const resultSeen = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.querySelector('[data-testid="gameover-personal-result"]');
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
+
+test('bitten on the last night while reading the chat', async ({ browser }) => {
+  const { page, match, me, wolf, due } = await table(browser);
+  await page.getByTestId('hud-chat-btn').tap();
+  await page.getByTestId('chat-message-input').fill('đang gõ dở');
+  due(); // to the vote
+  await expect.poll(() => match.phase).toBe('day_voting');
+  due(); // nobody voted: night
+  await expect.poll(() => match.phase).toBe('night');
+  Object.assign(match, { nightActions: { wolfTargetId: me.id }, wolfPackPicks: { [wolf.id]: { primary: me.id } }, phaseEndsAt: Date.now() });
+
+  // Both are pressed where they are: a drawer on top of them would take the tap.
+  await page.getByTestId('night-death-continue-btn').tap({ timeout: 10_000 });
+  await page.getByTestId('gm-announcement-continue-btn').tap({ timeout: 10_000 });
+  await expect.poll(() => resultSeen(page), { timeout: 20_000 }).toBe(true);
+
+  // Nothing typed is lost.
+  await page.getByTestId('gameover-open-chat-btn').tap();
+  await expect(page.getByTestId('chat-message-input')).toHaveValue('đang gõ dở');
+});
+
+test('lynched at the end with the notebook open', async ({ browser }) => {
+  const { page, match, me, due } = await table(browser);
+  await page.getByTestId('hud-role-list-btn').tap(); // the head count: it opens the notebook
+  await expect(page.getByTestId('agrou-notebook-drawer')).toBeVisible();
+  due();
+  await expect.poll(() => match.phase).toBe('day_voting');
+  match.dayVotes = match.players.filter((p) => p.isAlive && p !== me).map((p) => ({ voterId: p.id, targetId: me.id }));
+  due();
+  // Nothing is touched: the dusk news closes itself.
+  await expect.poll(() => resultSeen(page), { timeout: 30_000 }).toBe(true);
+});
+
+test('Solo: the vote is confirmed, the chat opened, and the match ends under it', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL: server.baseUrl });
+  await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await ctx.addInitScript(() => localStorage.setItem('werewolf_3d_tour_done', '1'));
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+
+  // Two left in the saved match, on the vote: the player (Mayor, so no tie) and the Wolf.
+  const KEY = 'werewolf_active_match_v1';
+  await expect.poll(() => page.evaluate((k) => Boolean(sessionStorage.getItem(k)), KEY)).toBe(true);
+  const wolfId = await page.evaluate((k) => {
+    const snap = JSON.parse(sessionStorage.getItem(k)!);
+    const me = snap.players.find((p: { isBot?: boolean }) => !p.isBot);
+    const wolf = snap.players.find((p: { isBot?: boolean }) => p.isBot);
+    for (const p of snap.players) Object.assign(p, { isAlive: p === me || p === wolf, roleId: p === wolf ? 'werewolf' : 'villager' });
+    Object.assign(snap, { phase: 'day_voting', mayorId: me.id, votes: [] });
+    // Written again as the page unloads, after the app's own last save.
+    addEventListener('pagehide', () => sessionStorage.setItem(k, JSON.stringify(snap)));
+    return wolf.id as string;
+  }, KEY);
+  await page.reload();
+  await page.getByTestId('resume-match-btn').tap();
+  await page.getByTestId(`dock-player-${wolfId}`).tap();
+  const confirm = page.getByTestId('voting-console-confirm-btn');
+  if (await confirm.isVisible()) await confirm.tap();
+  await page.getByTestId('hud-chat-btn').tap({ timeout: 5000 });
+  await expect(page.getByTestId('chat-drawer')).toBeVisible();
+  await expect.poll(() => resultSeen(page), { timeout: 30_000 }).toBe(true);
+});

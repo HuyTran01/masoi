@@ -3654,6 +3654,13 @@ export default function App() {
     applyOnlineMatchView(view, serverNow);
   }, [deferredGameOver, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, applyOnlineMatchView]);
 
+  // The result must be seen: a chat or notebook left open would cover it. A half-typed line stays in `chatInput`.
+  useEffect(() => {
+    if (shellState !== 'gameover') return;
+    setActiveDrawer('none');
+    setIsNotebookOpen(false);
+  }, [shellState]);
+
   // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
   useEffect(() => {
     const onBack = () => {
