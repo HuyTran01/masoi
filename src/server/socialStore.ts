@@ -108,8 +108,6 @@ export const FRIEND_REQUEST_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_STORED_REQUESTS = 2000;
 const MAX_STORED_MATCH_RECORDS = 1500;
 const PRESENCE_HEARTBEAT_TTL_MS = 45_000;
-/** Heartbeats need no account, so the list is bounded. */
-const MAX_PRESENCE = 2000;
 
 export function isValidSocialUserId(userId: string): boolean {
   return typeof userId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(userId.trim());
@@ -147,9 +145,9 @@ export class PresenceTracker {
     }
   >();
 
-  /** Drops the record unheard from the longest; one with a live socket stays. */
+  /** A full list still takes a live socket: the record unheard from the longest goes, never one with a socket. */
   private makeRoom(userId: string): void {
-    if (this.entries.has(userId) || this.entries.size < MAX_PRESENCE) return;
+    if (this.entries.has(userId) || this.entries.size < MAX_PRESENCE_ENTRIES) return;
     let victim = '';
     let oldest = Infinity;
     for (const [id, e] of this.entries) {
@@ -241,7 +239,6 @@ export class PresenceTracker {
     },
     now = Date.now()
   ): PresenceRecord {
-    this.makeRoom(user.userId);
     const existing = this.entries.get(user.userId);
     const record: PresenceRecord = {
       userId: user.userId,
