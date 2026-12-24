@@ -2105,6 +2105,15 @@ export default function App() {
   // The warning leaves with what it warns about: the other tab, the night, death, the mic off.
   const shownMicNote = micNote === overheardNote && !(packTabByDay && isMicOn) ? '' : micNote;
 
+  // The mic opened at the pack tab, or already open when the player gets there.
+  useEffect(() => {
+    // the height at which ChatPanel hides the voice bar; taller screens read it beside the button
+    if (!packTabByDay || !isMicOn || !window.matchMedia('(max-height: 450px)').matches) return;
+    if (gameMode === 'online' && realtimeClient.getTransportMode() === 'http') return; // no live voice to overhear
+    setChatNotice('');
+    setMicNote(overheardNote);
+  }, [packTabByDay, isMicOn, overheardNote, gameMode]);
+
   const handleToggleMicSafe = useCallback(() => {
     onlineVoice.unlockAudio();
     // Turning the mic off always works; only a second turn-on waits for the connection.
@@ -2117,14 +2126,10 @@ export default function App() {
     // A server without live voice: say so beside the button, or the open mic looks like it works.
     if (!isMicOn && gameMode === 'online' && realtimeClient.getTransportMode() === 'http') {
       setMicNote(UI_TEXT[lang].voiceHttpUnavailable);
-    } else if (!isMicOn && packTabByDay && window.matchMedia('(max-height: 450px)').matches) {
-      // the height at which ChatPanel hides the voice bar; taller screens read it beside the button
-      setChatNotice('');
-      setMicNote(overheardNote);
     }
     // No toast otherwise: the mic button itself names the state and the channel.
     setIsMicOn((prev) => !prev);
-  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting, isMicOn, gameMode, lang, packTabByDay]);
+  }, [me.isAlive, phase, me.roleId, onlineVoice.unlockAudio, onlineVoice.isMicConnecting, isMicOn, gameMode, lang]);
 
   // Emit local 3D movement / crouch / jump / ghost-flight pose to online room peers
   const handleLocalPlayerPose = useCallback(

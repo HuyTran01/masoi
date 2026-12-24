@@ -224,6 +224,14 @@ for (const [lang, heard] of [['vi', 'Cả làng nghe'], ['en', 'Whole village he
       await mic().click();
       await expect(mic()).toHaveAttribute('aria-pressed', 'false');
       await expect(told, `${w}x${h} mic off again`).toHaveCount(short ? 0 : 1);
+      // opened at the village tab, then carried to the pack tab: the same sentence, once
+      await page.getByTestId('chat-main-tab-btn').click();
+      await mic().click();
+      await expect(mic()).toHaveAttribute('aria-pressed', 'true');
+      await expect(told, `${w}x${h} village tab, mic on`).toHaveCount(0);
+      await page.getByTestId('chat-wolf-tab-btn').click();
+      await expect(told, `${w}x${h} switched with the mic on`).toHaveCount(1);
+      await mic().click();
     }
   });
 }
