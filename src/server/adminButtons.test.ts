@@ -176,3 +176,13 @@ test('the suggestion box stays open to a locked player and while the game is clo
   assert.equal((await api('/api/admin/feedback', undefined, admin)).data.items[0].name, null, 'a dead session sends as a guest');
   core.closeAll();
 });
+
+test('a rename takes a string and nothing else', async () => {
+  const { api, register, admin, core } = await setup();
+  const player = await register('lan_anh', 'Lan Anh');
+  for (const displayName of [{ a: 1 }, ['Ten', 'Moi'], 12345, true]) {
+    assert.equal((await api(`/api/admin/accounts/${player.id}/rename`, { displayName }, admin)).status, 400, JSON.stringify(displayName));
+  }
+  assert.equal((await login(api, 'lan_anh')).data.account.displayName, 'Lan Anh');
+  core.closeAll();
+});
