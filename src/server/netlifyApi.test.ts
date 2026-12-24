@@ -51,7 +51,7 @@ test('Netlify Function /api/health and /api/accounts register, login, me, update
     req('/api/accounts/register', {
       body: {
         username: 'netlify_wolf',
-        password: 'password123',
+        password: 'secret-pw-123',
         displayName: 'Sói Netlify',
         avatar: '🐺',
         region: 'VN',
@@ -88,7 +88,7 @@ test('Netlify Function /api/health and /api/accounts register, login, me, update
 
   const goodLogin = await netlifyApiHandler(
     req('/api/accounts/login', {
-      body: { username: 'netlify_wolf', password: 'password123' },
+      body: { username: 'netlify_wolf', password: 'secret-pw-123' },
     })
   );
   assert.equal(goodLogin.status, 200);
@@ -748,7 +748,7 @@ test('Social and match-history GET routes require the owner token for account id
   resetNetlifyApiTestStore();
   const regRes = await netlifyApiHandler(
     req('/api/accounts/register', {
-      body: { username: 'priv_wolf', password: 'password123', displayName: 'Priv', avatar: '🐺', region: 'VN' },
+      body: { username: 'priv_wolf', password: 'secret-pw-123', displayName: 'Priv', avatar: '🐺', region: 'VN' },
     })
   );
   const reg = await regRes.json();
@@ -851,7 +851,7 @@ test('Public/social privacy: /api/rooms hides in_match, friend requests hide log
   const reg = async (username: string) => {
     const r = await (
       await netlifyApiHandler(
-        req('/api/accounts/register', { body: { username, password: 'password123', displayName: `Dn${username.length}`, avatar: '🐺', region: 'VN' } })
+        req('/api/accounts/register', { body: { username, password: 'secret-pw-123', displayName: `Dn${username.length}`, avatar: '🐺', region: 'VN' } })
       )
     ).json();
     return { id: r.account.id as string, auth: { authorization: `Bearer ${r.token}` } };

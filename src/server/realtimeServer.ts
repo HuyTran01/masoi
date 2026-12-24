@@ -1,4 +1,5 @@
 import express from 'express';
+import { netKey } from './loginLimits.ts';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -109,9 +110,9 @@ export function clientIpFrom(
       .filter(Boolean);
     const hops = Math.max(1, Number(env.TRUST_PROXY_HOPS) || 1);
     const ip = parts[Math.max(0, parts.length - hops)];
-    if (ip) return ip;
+    if (ip) return netKey(ip);
   }
-  return remoteAddress || 'unknown';
+  return netKey(remoteAddress || 'unknown');
 }
 
 /** Same rule as the Cloudflare Worker: own host, localhost for dev, or an explicit ALLOWED_ORIGINS entry. */

@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 
 const OLD = 'mat-khau-123';
 const NEW = 'secret-pw-123';
@@ -254,6 +254,18 @@ test('Signing back in offers the seat back to that account only: same seat, same
         await expect(home).toHaveText('Về phòng');
         await page.waitForTimeout(1000); // the sheet slides away
         await page.screenshot({ path: 'test-results/password-back-to-room.png' });
+        // a second change, made here, keeps the offer
+        const third = 'mat-khau-thu-ba-5';
+        await page.getByTestId('title-profile-btn').click();
+        await page.getByTestId('password-section').locator('summary').click();
+        await page.getByTestId('password-current-input').fill(password);
+        await page.getByTestId('password-new-input').fill(third);
+        await page.getByTestId('password-change-btn').click();
+        await expect(page.getByTestId('password-note')).toContainText('Đã đổi');
+        await page.keyboard.press('Escape');
+        await expect(home).toHaveText('Về phòng');
+        password = third;
+        token = (await page.evaluate(() => localStorage.getItem('werewolf_auth_token')))!;
         mine = null;
         await home.click();
         // The same road as after a reload: the match comes back with the card face down.
@@ -287,4 +299,95 @@ test('on a sideways phone the account footer keeps each button on one line', asy
   expect(lines).toBe(1);
   const spill = await save.evaluate((button) => button.parentElement!.scrollWidth - button.parentElement!.clientWidth);
   expect(spill).toBeLessThanOrEqual(1);
+});
+
+/** Sends `post` until the password itself is judged: the whole suite shares one address and its 30 calls a minute. */
+const judged = (post: () => Promise<APIResponse>, status: number) =>
+  expect(async () => expect((await post()).status()).toBe(status)).toPass({ timeout: 90_000, intervals: [5_000] });
+
+test('Too many wrong passwords: sign-in says how long to wait, in both languages', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const a = await register(request, 'saimk');
+  // From a context of its own: `request` holds the cookie registering gave it, which would make these a known browser's.
+  const stranger = await browser.newContext();
+  for (let i = 0; i < 8; i++) await judged(() => stranger.request.post('/api/accounts/login', { data: { username: a.username, password: `sai-${i}` } }), 401);
+  await stranger.close();
+  for (const [lang, line] of [
+    ['vi', 'Có quá nhiều lần nhập sai. Thử lại sau 15 phút, hoặc vào bằng máy đã từng đăng nhập.'],
+    ['en', 'Too many wrong tries. Try again in 15 min, or use a device that has signed in before.'],
+  ]) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await context.addInitScript((l) => localStorage.setItem('werewolf_lang', l), lang);
+    const page = await context.newPage();
+    try {
+      await page.goto('/');
+      await page.getByTestId('title-profile-btn').click();
+      await page.getByTestId('account-tab-login').click();
+      await page.getByTestId('login-username-input').fill(a.username);
+      await page.getByTestId('login-password-input').fill(OLD);
+      await page.getByTestId('login-submit-btn').click();
+      await expect(page.getByTestId('account-error-banner')).toHaveText(line);
+      await page.screenshot({ path: `test-results/password-wait-${lang}.png` });
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('Eight wrong current passwords sign this device out and say why', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const a = await register(request, 'dopha');
+  for (let i = 0; i < 7; i++) await judged(() => request.post('/api/accounts/password', { headers: { authorization: `Bearer ${a.token}` }, data: { currentPassword: `sai-${i}`, newPassword: NEW } }), 403);
+  const page = await device(browser, a, { width: 390, height: 844 });
+  try {
+    await page.getByTestId('title-profile-btn').click();
+    await page.getByTestId('password-section').locator('summary').click();
+    await page.getByTestId('password-current-input').fill('sai-lan-tam');
+    await page.getByTestId('password-new-input').fill(NEW);
+    await page.getByTestId('password-change-btn').click();
+    const notice = page.getByTestId('room-status-notice');
+    const line = 'Nhập sai mật khẩu quá nhiều lần nên đã đăng xuất. Đăng nhập lại để chơi tiếp.';
+    await expect(notice).toContainText(line);
+    await expect(page.getByTestId('account-auth-modal')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('werewolf_auth_token'))).toBeNull();
+    await page.reload();
+    await expect(notice).toContainText(line);
+    await page.screenshot({ path: 'test-results/password-closed.png' });
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('A refused password says why, in both languages', async ({ browser, request }) => {
+  const a = await register(request, 'saisai');
+  const lines = {
+    vi: ['Mật khẩu này quá dễ đoán hoặc có chứa tên đăng nhập, hãy chọn mật khẩu khác.', 'Tài khoản hoặc mật khẩu không chính xác.'],
+    en: ['That password is too easy to guess or contains your username. Choose another.', 'Wrong username or password.'],
+  };
+  for (const [lang, [weak, wrong]] of Object.entries(lines)) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await context.addInitScript((l) => localStorage.setItem('werewolf_lang', l), lang);
+    const page = await context.newPage();
+    try {
+      await page.goto('/');
+      await page.getByTestId('title-profile-btn').click();
+      await page.getByTestId('account-tab-register').click();
+      await page.getByTestId('register-username-input').fill(`yeu${lang}${Date.now() % 1e6}`);
+      await page.getByTestId('register-displayname-input').fill('Yeu Qua');
+      await page.getByTestId('register-password-input').fill('123456');
+      await page.getByTestId('register-confirm-input').fill('123456');
+      await page.getByTestId('register-submit-btn').click();
+      await expect(page.getByTestId('account-error-banner')).toHaveText(weak);
+      await page.screenshot({ path: `test-results/password-weak-${lang}.png` });
+      await page.getByTestId('account-tab-login').click();
+      await page.getByTestId('login-username-input').fill(a.username);
+      await page.getByTestId('login-password-input').fill('sai-mat-khau');
+      await page.getByTestId('login-submit-btn').click();
+      await expect(page.getByTestId('account-error-banner')).toHaveText(wrong);
+    } finally {
+      await context.close();
+    }
+  }
 });

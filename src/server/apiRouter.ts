@@ -23,7 +23,22 @@ import {
   verifySessionToken,
   tokenOutlived,
   validPassword,
+  weakPassword,
 } from './auth.ts';
+import {
+  accountFailsKey,
+  accountLimits,
+  deviceCookie,
+  NET_LIMITS,
+  netFailsKey,
+  netKey,
+  readDevice,
+  refundAttempt,
+  returnAttempt,
+  SESSION_LIMITS,
+  sessionFailsKey,
+  takeAttempt,
+} from './loginLimits.ts';
 import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { claimBrowserGuests, claimedUserId, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
@@ -397,6 +412,31 @@ export function createApiRouter(options: ApiRouterOptions) {
     return null;
   }
 
+  // Never "you got it wrong": it may have been somebody else. `otherDevice`: a browser known from before would get in.
+  const tooManyWrong = (wait: number, otherDevice: boolean) =>
+    jsonResponse(
+      {
+        ok: false,
+        code: 'TOO_MANY_ATTEMPTS',
+        error: `Có quá nhiều lần nhập sai. Thử lại sau ${Math.ceil(wait / 60_000)} phút${otherDevice ? ', hoặc vào bằng máy đã từng đăng nhập' : ''}.`,
+        retryAfterSec: Math.ceil(wait / 1000),
+        otherDevice,
+      },
+      429
+    );
+  /** A sign-in that proved the password makes this browser a known one for the account. */
+  const withKnownDevice = async (res: Response, req: Request, account: Pick<DatabaseAccountRecord, 'id' | 'passwordHash'>) => {
+    res.headers.append('set-cookie', deviceCookie(req, await getSessionSecret(), account.id, account.passwordHash, '/api/accounts'));
+    return res;
+  };
+  const signedOut = () =>
+    jsonResponse(
+      { ok: false, code: 'SESSION_CLOSED', error: 'Sai mật khẩu hiện tại quá nhiều lần nên đã đăng xuất. Hãy đăng nhập lại.' },
+      401
+    );
+  const weakPasswordResponse = () =>
+    jsonResponse({ ok: false, code: 'WEAK_PASSWORD', error: 'Mật khẩu này quá dễ đoán hoặc có chứa tên đăng nhập, hãy chọn mật khẩu khác.' }, 400);
+
   // ---- Persistent Room Helpers (Blobs / Store in serverless mode, shared manager in Node mode) ----
 
   function roomStateKey(code: string): string {
@@ -743,13 +783,14 @@ export function createApiRouter(options: ApiRouterOptions) {
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
     const method = req.method.toUpperCase();
-    const clientIp =
+    const clientIp = netKey(
       meta?.clientIp ||
-      readHeader(req, 'x-nf-client-connection-ip') ||
-      (isNetlify || process.env.TRUST_PROXY === '1'
-        ? readHeader(req, 'x-forwarded-for')?.split(',')[0]?.trim()
-        : undefined) ||
-      'unknown';
+        readHeader(req, 'x-nf-client-connection-ip') ||
+        (isNetlify || process.env.TRUST_PROXY === '1'
+          ? readHeader(req, 'x-forwarded-for')?.split(',')[0]?.trim()
+          : undefined) ||
+        'unknown'
+    );
     const now = meta?.now ?? Date.now();
 
     try {
@@ -835,7 +876,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
       // Signed by us but older than the password: only its holder gets this far, so it may be told why.
       if (tokenOutlived(found, session.iat)) {
-        return jsonResponse({ ok: false, code: 'SESSION_REVOKED', error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
+        const code = found.sessionsClosedAt === found.passwordChangedAt ? 'SESSION_CLOSED' : 'SESSION_REVOKED';
+        return jsonResponse({ ok: false, code, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
       }
       // The session slides: whoever opens the game once a week is never thrown out. The old token keeps its own expiry.
       const renewed = Date.now() - session.iat > SESSION_RENEW_AFTER_MS
@@ -879,6 +921,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           400
         );
       }
+      if (weakPassword(password, rawUsername)) return weakPasswordResponse();
       if (displayName.length < 2 || displayName.length > 40 || isReservedName(displayName)) {
         return jsonResponse(
           {
@@ -933,7 +976,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       const claimed = await claimGuest(req, body, created, now);
       const secret = await getSessionSecret();
       const token = signSessionToken({ userId: created.id, username: created.username }, secret);
-      return jsonResponse({ ok: true, token, account: toPublicAccount(claimed?.account ?? created), claimedGuest: Boolean(claimed), claimedLastGuest: Boolean(claimed?.claimedLast) });
+      const result = { ok: true, token, account: toPublicAccount(claimed?.account ?? created), claimedGuest: Boolean(claimed), claimedLastGuest: Boolean(claimed?.claimedLast) };
+      return withKnownDevice(jsonResponse(result), req, created);
     }
 
     if (method === 'POST' && pathname === '/api/accounts/login') {
@@ -961,12 +1005,33 @@ export function createApiRouter(options: ApiRouterOptions) {
       const loginResult = await (async () => {
         // Verify (slow scrypt) outside the accounts lock; lock only for the small write.
         const found = await findAccountByUsername(store, rawUsername);
-        if (!found || !(await verifyPasswordAsync(password, found.passwordResetHash ?? found.passwordHash))) return null;
+        // Counted only for a name that has a password: a made-up one writes nothing.
+        const hash = found && (found.passwordResetHash ?? found.passwordHash);
+        if (!found || !hash) return null;
+        const device = readDevice(readHeader(req, 'cookie'), await getSessionSecret(), found.id, found.passwordHash);
+        const code = Boolean(found.passwordResetHash);
+        const limits = accountLimits(clientIp, device, code);
+        // A browser not seen before also answers for its network, over all accounts. The account is only asked first
+        // so that a refused try writes nothing at all.
+        const stranger = !device && !code;
+        if (stranger) {
+          const held = await takeAttempt(store, accountFailsKey(found.id), limits, now, false);
+          if (held.wait) return { wait: held.wait, stranger };
+          const net = await takeAttempt(store, netFailsKey(clientIp), NET_LIMITS, now);
+          if (net.wait) return { wait: net.wait, stranger };
+        }
+        const { wait } = await takeAttempt(store, accountFailsKey(found.id), limits, now);
+        if (wait) return { wait, stranger };
+        if (!(await verifyPasswordAsync(password, hash))) return null;
+        await refundAttempt(store, accountFailsKey(found.id), limits);
+        if (stranger) await returnAttempt(store, netFailsKey(clientIp), NET_LIMITS);
+        await store.delete(sessionFailsKey(found.id));
         if (found.passwordResetHash) {
           // Signed in with the owner's one-time code: no session until the player has set their own.
           if (now > (found.passwordResetExpiresAt ?? 0)) return 'CODE_EXPIRED' as const;
           if (!newPassword) return 'PASSWORD_CHANGE_REQUIRED' as const;
           if (!validPassword(newPassword) || newPassword === password) return 'INVALID_PASSWORD' as const;
+          if (weakPassword(newPassword, found.username)) return 'WEAK_PASSWORD' as const;
           return replacePassword(found, await hashPasswordAsync(newPassword), now);
         }
         const newHash = needsPasswordRehash(found.passwordHash)
@@ -992,9 +1057,11 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (loginResult === 'PASSWORD_CHANGE_REQUIRED') {
         return jsonResponse({ ok: false, code: loginResult, error: 'Đặt mật khẩu mới để vào.' }, 403);
       }
+      if (loginResult === 'WEAK_PASSWORD') return weakPasswordResponse();
       if (loginResult === 'INVALID_PASSWORD') {
         return jsonResponse({ ok: false, code: loginResult, error: 'Mật khẩu mới cần ít nhất 6 ký tự và khác mã tạm.' }, 400);
       }
+      if (loginResult && 'wait' in loginResult) return tooManyWrong(loginResult.wait, loginResult.stranger);
       if (!loginResult) {
         return jsonResponse(
           {
@@ -1013,7 +1080,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         undefined,
         tokenDate(asOf, loginResult)
       );
-      return jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) });
+      return withKnownDevice(jsonResponse({ ok: true, token, account: toPublicAccount(loginResult) }), req, loginResult);
     }
 
     if (method === 'POST' && pathname === '/api/accounts/password') {
@@ -1033,20 +1100,36 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (!found.passwordHash) {
         return jsonResponse({ ok: false, code: 'NO_PASSWORD', error: 'Tài khoản này đăng nhập bằng Google.' }, 400);
       }
-      // 403, not 401: a mistyped password must not sign the player out.
+      const { wait, last } = await takeAttempt(store, sessionFailsKey(found.id), SESSION_LIMITS, now);
+      if (wait) return signedOut();
+      // 403, not 401: a mistyped password must not sign the player out, until there have been too many.
       if (currentPassword.length > 128 || !(await verifyPasswordAsync(currentPassword, found.passwordHash))) {
-        return jsonResponse({ ok: false, code: 'WRONG_PASSWORD', error: 'Mật khẩu hiện tại không đúng.' }, 403);
+        if (!last) return jsonResponse({ ok: false, code: 'WRONG_PASSWORD', error: 'Mật khẩu hiện tại không đúng.' }, 403);
+        const changedAt = Date.now(); // the clock tokens are signed with
+        await withAccountsLock(() =>
+          updateAccountById(store, found.id, (current) => {
+            current.passwordChangedAt = changedAt;
+            current.sessionsClosedAt = changedAt;
+            return current;
+          })
+        );
+        // The count stays full until somebody signs in: requests already past the session check get no new guesses.
+        await revokeSessions(found.id, changedAt);
+        return signedOut();
       }
+      await store.delete(sessionFailsKey(found.id));
       if (!validPassword(newPassword)) {
         return jsonResponse({ ok: false, code: 'INVALID_PASSWORD', error: 'Mật khẩu mới cần ít nhất 6 ký tự.' }, 400);
       }
+      if (weakPassword(newPassword, found.username)) return weakPasswordResponse();
       if (newPassword === currentPassword) {
         return jsonResponse({ ok: false, code: 'SAME_PASSWORD', error: 'Mật khẩu mới phải khác mật khẩu cũ.' }, 400);
       }
       const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
       if (!account) return jsonResponse({ ok: false, code: 'CONFLICT', error: 'Mật khẩu vừa được đổi ở nơi khác.' }, 409);
       await revokeSessions(account.id, account.passwordChangedAt!);
-      return jsonResponse({ ok: true, token: signSessionToken({ userId: account.id, username: account.username }, secret, undefined, account.passwordChangedAt) });
+      const next = signSessionToken({ userId: account.id, username: account.username }, secret, undefined, account.passwordChangedAt);
+      return withKnownDevice(jsonResponse({ ok: true, token: next }), req, account);
     }
 
     if (method === 'POST' && pathname === '/api/accounts/google') {

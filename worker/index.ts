@@ -5,6 +5,7 @@ import {
   tokenOutlived,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
+import { netKey } from '../src/server/loginLimits.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog } from '../src/server/aiService.ts';
@@ -323,7 +324,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
   protected async handleRealtimeFetch(request: Request): Promise<Response> {
     if (!this.useHibernation) this.ensureIntervals();
     const url = new URL(request.url);
-    const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const clientIp = netKey(request.headers.get('CF-Connecting-IP') || 'unknown');
     const cookie = request.headers.get('Cookie') ?? undefined;
 
     if (url.pathname === '/ws') {
@@ -779,7 +780,7 @@ export default {
       if (isWsUpgrade && origin && !isAllowedWsOrigin(origin, url, env.ALLOWED_ORIGINS)) {
         return new Response('Forbidden origin', { status: 403 });
       }
-      const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+      const clientIp = netKey(request.headers.get('CF-Connecting-IP') || 'unknown');
       if (env.RL_AUTH && request.method.toUpperCase() === 'POST' && AUTH_RATE_RE.test(pathname)) {
         const { success } = await env.RL_AUTH.limit({ key: `auth:${clientIp}` });
         if (!success) {
