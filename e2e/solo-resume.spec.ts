@@ -458,12 +458,42 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(900); // the layout and the seal settle
       expect(await stolenTaps(page), `${width}x${height}`).toEqual([]);
+      // A tap can land while the prints are still coming in: hold every animation there and measure again.
+      await page.evaluate(() => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 200; }));
+      expect(await stolenTaps(page), `${width}x${height}, prints still coming in`).toEqual([]);
+      await page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
     }
     // the tally has its own button, outside the prints
     await page.getByTestId('vote-tally-btn').click();
     await expect(page.getByTestId('live-vote-breakdown')).toBeVisible();
   });
 }
+
+// A picked seat lifts; in a table of two rows that lift must not reach over the seat above.
+test('a picked seat in the lower row leaves the one above whole (16 players, 900x700)', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await startSolo(page, 'werewolf', 16);
+  const lower = page.locator('[data-testid="dock-player-bot_15"]');
+  await expect
+    .poll(async () => {
+      for (const id of CLICK_THROUGH.filter((i) => i !== 'role-console-confirm-btn')) {
+        const b = page.getByTestId(id).first();
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      return lower.isEnabled();
+    }, { timeout: 60_000, intervals: [400] })
+    .toBe(true);
+  await lower.click();
+  await expect(lower).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(600); // the lift and the seal settle
+  const covered = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="dock-player-"]')].flatMap((t) => {
+      const r = t.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 1)?.closest('button');
+      return hit && hit !== t && hit.getAttribute('data-testid')?.startsWith('dock-player-') ? [`${t.getAttribute('data-testid')} <- ${hit.getAttribute('data-testid')}`] : [];
+    }));
+  expect(covered).toEqual([]);
+});
 
 // A sideways phone: one row of buttons under the result and both rows of 8 role cards whole, at every size people hold.
 // 320 high has no room for both rows: there the arrow must say there is more.

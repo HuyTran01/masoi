@@ -93,7 +93,10 @@
     82% { transform: rotate(.5deg); }
   }
   @keyframes print-drop {
-    from { opacity: 0; transform: translateY(-24px); }
+    /* Unrolls down from its string and never leaves its own box: a print that falls in from above lies, unseen,
+       over the row above and takes its taps. */
+    from { opacity: 0; transform: scaleY(.4); transform-origin: top; }
+    to { transform-origin: top; }
   }
   @keyframes dial-flip {
     from { transform: rotateY(90deg); }
