@@ -1617,7 +1617,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                           )}
                         </span>
                         {/* A moderator room has no code here: the card screen asks its host to let us in. */}
-                        <Button disabled={isJoining || ('ref' in r ? isFullGmRoom(r) : r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className="disabled:opacity-50">
+                        <Button disabled={isJoining || ('ref' in r ? isFullGmRoom(r) : r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className={`disabled:opacity-50 ${'ref' in r ? 'shrink-0 whitespace-nowrap' : ''}`}>
                           {'ref' in r ? (isFullGmRoom(r) ? (lang === 'vi' ? 'Đủ người' : 'Full') : lang === 'vi' ? 'Xin vào' : 'Ask to join') : t.lbJoin}
                         </Button>
                       </li>
