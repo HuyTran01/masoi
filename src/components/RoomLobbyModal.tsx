@@ -22,7 +22,7 @@ import {
   LogIn,
   Settings,
   Lock,
-  Trophy,
+  Hourglass,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
@@ -141,7 +141,7 @@ const AwayMark = ({ label, className }: { label: string; className: string }) =>
 /** Same spot as AwayMark: this player has not come back from the result screen yet. */
 const ReviewMark = ({ label, className }: { label: string; className: string }) => (
   <span role="img" aria-label={label} title={label} data-testid="lobby-seat-reviewing" className={`pointer-events-none relative z-[5] shrink-0 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink ${className}`}>
-    <Trophy width="62%" height="62%" strokeWidth={3} aria-hidden />
+    <Hourglass width="62%" height="62%" strokeWidth={3} aria-hidden />
   </span>
 );
 const subscribeSideways = (onChange: () => void) => {
@@ -1306,7 +1306,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {canKick && (
                     <button type="button" aria-label={peer.name} aria-expanded={armed} onClick={() => setArmedSeat(armed ? null : peer.id)} className="ui-press absolute inset-0 rounded-cut cursor-pointer" />
                   )}
-                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
+                  <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${peer.reviewing ? 'opacity-60' : ''} ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
                   {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
                   {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={seatMarkClass} />}
                   {peer.reviewing && !(peer.away && isLateAway(peer.id)) && <ReviewMark label={m.viewingResult(peer.name)} className={`${seatMarkClass} self-end`} />}
