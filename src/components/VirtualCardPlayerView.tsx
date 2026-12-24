@@ -125,6 +125,7 @@ const GM_ERR_EN: Record<string, string> = {
   SEAT_TAKEN: 'That seat is already taken.',
   SEAT_IN_USE: 'This seat is in use by another session.',
   ROOM_FULL: 'The room is full.',
+  SIGN_IN_AGAIN: 'Your sign-in has expired. Sign in again, then join the room.',
 };
 
 export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
@@ -190,6 +191,12 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const lastMatchIdRef = useRef<string | null>(null);
 
   const isVi = lang === 'vi';
+  /** An account id may only be spoken for by its own session. */
+  const sessionHeader = (): Record<string, string> => {
+    const token = playerUid.startsWith('acc_') ? localStorage.getItem('werewolf_auth_token') : null;
+    return token ? { authorization: `Bearer ${token}` } : {};
+  };
+
   const errText = (d: { error?: string; code?: string } | null, fb: string) =>
     isVi ? d?.error || fb : GM_ERR_EN[d?.code || ''] || fb;
 
@@ -325,9 +332,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         const existingToken = loadStoredGMPlayerToken(code, playerUid);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (existingToken) headers['x-gm-player-token'] = existingToken;
-        // The account's own chair is given back on any device that is signed in to it.
-        const session = playerUid.startsWith('acc_') ? localStorage.getItem('werewolf_auth_token') : null;
-        if (session) headers.authorization = `Bearer ${session}`;
+        Object.assign(headers, sessionHeader());
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(code)}/join`, {
           method: 'POST',
           headers,
@@ -410,7 +415,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const postAsk = async (body: Record<string, unknown>) => {
     const res = await fetch('/api/gm-rooms/ask', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...sessionHeader() },
       body: JSON.stringify({
         user: { id: playerUid, name: playerNameInput.trim(), avatar: currentUser.avatar || '🐺' },
         ...body,
