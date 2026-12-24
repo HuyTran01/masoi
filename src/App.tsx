@@ -7032,6 +7032,10 @@ export default function App() {
 
   // Whatever right-hand drawer is open: the HUD steps left of it.
   const openDrawer = isNotebookOpen || showRoleList ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null;
+  // Somebody reading does not want paper falling on the words.
+  useEffect(() => {
+    if (openDrawer) confetti.reset();
+  }, [openDrawer, shellState]);
   const isDirectLookCam = isDirectLookCameraPreset(cameraPreset);
 
   const isUiOverlayOpen =

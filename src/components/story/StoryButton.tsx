@@ -2,6 +2,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ScrollText } from 'lucide-react';
+import confetti from 'canvas-confetti';
 import type { MatchStory } from '../../game/matchStory';
 import type { Language, Player } from '../../types/game';
 import { lazyPanel } from '../lazyPanel';
@@ -23,6 +24,7 @@ export function StoryButton({ story, players, winner, lang }: { story?: MatchSto
         data-testid="gameover-story-btn"
         onClick={(e) => {
           button.current = e.currentTarget;
+          confetti.reset(); // no paper falling on the tale
           setOpen(true);
         }}
         className="!h-8 !min-h-8 -my-1 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
