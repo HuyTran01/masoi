@@ -1724,6 +1724,130 @@ test('ELO: a failed Hub RPC keeps the match unapplied and retries with a bounded
   }
 });
 
+const settle = () => new Promise((r) => setTimeout(r, 5));
+const FOUR = ['h1', 'h2', 'h3', 'h4'];
+async function quietly(run: () => Promise<void>) {
+  const origErr = console.error;
+  console.error = () => {};
+  try {
+    await run();
+  } finally {
+    console.error = origErr;
+  }
+}
+
+test('ELO: a rematch before the retry still writes the old match, and nothing stays due', () =>
+  quietly(async () => {
+    const calls: Array<{ key: string; ids: string[]; rounds: number[] }> = [];
+    let fail = 1;
+    let saved = '';
+    const opts = {
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      noSnapshotTimer: true,
+      saveSnapshot: (p: unknown) => void (saved = JSON.stringify(p)),
+      applyElo: async (_c: string, key: string, entries: Array<{ userId: string }>, records?: Array<{ rounds: number }>) => {
+        calls.push({ key, ids: entries.map((e) => e.userId), rounds: (records ?? []).map((r) => r.rounds) });
+        if (fail-- > 0) throw new Error('hub down');
+      },
+    };
+    const core = createRealtimeCore(opts);
+    await core.ready;
+    await playToGameOver(core, 'ELO-AGAIN', FOUR);
+    await settle();
+    assert.equal(core.roomManager.restartMatch('ELO-AGAIN', 'h1').ok, true);
+    await core.tick(Date.now() + 1000);
+    assert.equal(calls.length, 1, 'still inside the backoff');
+    assert.ok(core.getNextAlarmAt(Date.now() + 1000)! > Date.now() + 1000);
+    await core.flushSnapshotsNow();
+    core.closeAll();
+
+    // The object is reloaded from storage before the retry is due.
+    const woke = createRealtimeCore({ ...opts, initialSnapshot: JSON.parse(saved), preservePhaseClocks: true });
+    await woke.ready;
+    await woke.tick(Date.now() + 6000);
+    await settle();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], calls[0], 'the same match, with its own data');
+    assert.equal(woke.roomManager.getMatchState('ELO-AGAIN')!.owedRatings?.length, 0);
+    assert.notEqual(woke.roomManager.getMatchState('ELO-AGAIN')!.eloApplied, true, 'the new match is untouched');
+    await woke.tick(Date.now() + 100_000);
+    assert.equal(calls.length, 2);
+    woke.closeAll();
+  }));
+
+test('ELO: a write given up or still in flight never leaves the alarm in the past', () =>
+  quietly(async () => {
+    let n = 0;
+    let hang = false;
+    let saved = '';
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      noSnapshotTimer: true,
+      saveSnapshot: (p) => void (saved = JSON.stringify(p)),
+      applyElo: () => {
+        n += 1;
+        return hang ? new Promise<void>(() => {}) : Promise.reject(new Error('down'));
+      },
+    });
+    await core.ready;
+    await playToGameOver(core, 'ELO-GIVE', FOUR);
+    await settle();
+    assert.equal(core.roomManager.restartMatch('ELO-GIVE', 'h1').ok, true);
+    await core.flushSnapshotsNow(true);
+    for (let i = 1; n < 5 && i <= 8; i++) {
+      await core.tick(Date.now() + i * 100_000);
+      // What the Durable Object writes after an alarm: the try is counted there before its answer is known.
+      await core.flushSnapshotsNow(true);
+      const room = JSON.parse(saved).onlineRooms.find((r: { room: { code: string } }) => r.room.code === 'ELO-GIVE');
+      if (n < 5) assert.equal(room.matchState.owedRatings[0].attempts, n);
+      await settle();
+    }
+    assert.equal(n, 5);
+    assert.deepEqual(core.roomManager.getMatchState('ELO-GIVE')!.owedRatings, [], 'dropped with the fifth failure, no sixth wake');
+
+    hang = true;
+    await playToGameOver(core, 'ELO-HANG', ['k1', 'k2', 'k3', 'k4']);
+    const later = Date.now() + 3_600_000;
+    assert.equal(n, 6);
+    const owed = core.roomManager.getMatchState('ELO-HANG')!.owedRatings!;
+    assert.equal(owed.length, 1);
+    owed[0].nextAt = 0;
+    assert.ok(core.getNextAlarmAt(later)! !== 0, 'a write in flight asks for a later look');
+    core.closeAll();
+  }));
+
+test('ELO: each try is saved, and a match the HTTP path wrote meanwhile is not written again', () =>
+  quietly(async () => {
+    let n = 0;
+    let saved = '';
+    const core = createRealtimeCore({
+      store: new MemoryStateStore(),
+      disableRateLimits: true,
+      noSnapshotTimer: true,
+      saveSnapshot: (p) => void (saved = JSON.stringify(p)),
+      applyElo: async () => {
+        n += 1;
+        throw new Error('down');
+      },
+    });
+    await core.ready;
+    const m = await playToGameOver(core, 'ELO-HTTP', FOUR);
+    await settle();
+    await core.flushSnapshotsNow(true);
+    // A retry changes nothing else in the room, so it has to ask for the save itself, as the alarm handler flushes.
+    await core.tick(Date.now() + 6000);
+    await core.flushSnapshotsNow(true);
+    await settle();
+    assert.equal(JSON.parse(saved).onlineRooms[0].matchState.owedRatings[0].attempts, 2);
+    m.eloApplied = true;
+    await core.tick(Date.now() + 100_000);
+    assert.equal(n, 2);
+    assert.deepEqual(m.owedRatings, []);
+    core.closeAll();
+  }));
+
 test('Presence: broadcasts carry no record at all', async () => {
   const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
   await core.ready;
