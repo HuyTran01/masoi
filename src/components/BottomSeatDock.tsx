@@ -317,7 +317,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     // my own big seal takes the left of the seal row on the print I chose
     const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
     // Row print: one line beside the face, the count then as many 18px seals as fit (none: the count says it all).
-    const rowRoom = Math.max(0, Math.floor((prints.w - 56 - countSize - (v.voters.some((x) => x.id === mayorId) ? 8 : 0)) / 20));
+    const rowRoom = Math.max(0, Math.floor((prints.w - 56 - countSize) / 20));
     const shownInRow = v.voters.length <= rowRoom ? v.voters.length : Math.max(0, rowRoom - 1);
     const slots = row
       ? { shown: shownInRow, more: shownInRow ? v.voters.length - shownInRow : 0 }
@@ -406,12 +406,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             {/* the string the print hangs from, and its peg (a bow when this seat leads) */}
             <span aria-hidden className="absolute -top-1 h-0.5 bg-hoe pointer-events-none" style={{ left: -prints.gap / 2, right: -prints.gap / 2 }} />
             {v.leading ? (
-              <svg data-leading aria-hidden viewBox="0 0 32 16" className="absolute -top-3 left-1/2 -translate-x-1/2 w-8 h-4 pointer-events-none">
+              <svg data-leading aria-hidden viewBox="0 0 32 16" className={`absolute left-1/2 -translate-x-1/2 w-8 pointer-events-none ${row ? '-top-2 h-3' : '-top-3 h-4'}`}>
                 <path d="M16 8L3 1v13zM16 8l13-7v13z" className="fill-hoe stroke-ink" strokeWidth="2" strokeLinejoin="round" />
                 <circle cx="16" cy="8" r="4" className="fill-son stroke-ink" strokeWidth="2" />
               </svg>
             ) : (
-              <span aria-hidden className="absolute -top-2 left-1/2 -translate-x-1/2 w-2 h-3 rounded-cut border border-ink bg-wood pointer-events-none" />
+              <span aria-hidden className={`absolute left-1/2 -translate-x-1/2 w-2 rounded-cut border border-ink bg-wood pointer-events-none ${row ? '-top-[5px] h-2' : '-top-2 h-3'}`} />
             )}
           </>
         )}
@@ -485,9 +485,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         <div
           data-testid="vote-prints"
           className="fixed left-0 z-10 flex flex-col items-center pointer-events-none mt-[env(safe-area-inset-top)]"
-          style={{ top: prints.row ? 196 : 198, right: w - screenW }}
+          style={{ top: prints.row ? 193 : 198, right: w - screenW }}
         >
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: prints.row ? 8 : 14 }}>
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${prints.cols}, ${prints.w}px)`, columnGap: prints.gap, rowGap: prints.row ? 7 : 14 }}>
             {players.map((p, idx) => tile(p, idx, true))}
           </div>
         </div>

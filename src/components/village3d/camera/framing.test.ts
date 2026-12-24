@@ -9,7 +9,7 @@ Object.assign(globalThis, {
   getComputedStyle: () => ({}),
 });
 
-// Two rows of low prints end about 308px down (BottomSeatDock): the default view must clear them and stay wide.
+// Two rows of low prints end about 304px down (BottomSeatDock): the default view must clear them and stay wide.
 test('during a desktop vote the default view clears two rows of prints and keeps its width', () => {
   for (const [width, height] of [[1280, 800], [1366, 768], [1440, 900], [1280, 720], [1536, 730]]) {
     for (const seats of [11, 15, 16, 20]) {
@@ -25,9 +25,9 @@ test('during a desktop vote the default view clears two rows of prints and keeps
         return { width: Math.max(...xs) - Math.min(...xs), top: Math.min(...at.map(([, head]) => head.y)) };
       };
       const day = frame(0);
-      const vote = frame(308);
+      const vote = frame(304);
       const tag = `${width}x${height}, ${seats} seats`;
-      assert.ok(vote.top >= 308, `${tag}: far heads under the board at ${vote.top.toFixed(0)}`);
+      assert.ok(vote.top >= 304, `${tag}: far heads under the board at ${vote.top.toFixed(0)}`);
       assert.ok(vote.width >= 0.8 * day.width, `${tag}: ring ${Math.round((100 * vote.width) / day.width)}% of the discussion`);
     }
   }
