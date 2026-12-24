@@ -1,13 +1,17 @@
 // One regression per account/social hardening fix.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createApiRouter } from './apiRouter.ts';
+import { queryPublicAccounts } from './auth.ts';
+import { verifyGoogleIdToken } from './googleAuth.ts';
 import { GMRoomManager } from './gmRooms.ts';
 import { isReservedName } from './names.ts';
 import { checkGuestKey } from './guestKey.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
-import { PresenceTracker, respondToFriendRequest, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
+import { listMatchHistoryForUser, PresenceTracker, respondToFriendRequest, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
 
 const open = (m: GMRoomManager, code: string, net?: string, status: 'setup' | 'in_match' = 'setup') =>
   m.syncFromHost(code, 'host', { status, playerCount: 4 }, undefined, net);
@@ -265,3 +269,9 @@ test('sign out everywhere, by the player or by the owner, ends every token, Goog
   assert.equal(await me(again.token), 'SESSION_REVOKED');
   assert.deepEqual(revoked, [phone.account.id, phone.account.id]);
 });
+
+test('pages cannot be framed by another site', () => {
+  const all = readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8').split(/\n(?=\/)/).find((b) => b.startsWith('/*\n')) ?? '';
+  for (const h of ['X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Referrer-Policy: strict-origin-when-cross-origin']) assert.ok(all.includes(h), h);
+});
+
