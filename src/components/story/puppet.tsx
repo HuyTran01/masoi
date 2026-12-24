@@ -1,13 +1,13 @@
 // The wooden puppets, backdrops and props of the story prints. Pure SVG with presentation attributes only, so
 // the same markup can be serialised into the saved picture. ANTI-LEAK: only ever rendered at game_over.
 import React from 'react';
-import { PlayerPortrait } from '../PlayerPortrait';
+import { PlayerPortrait, portraitSkin } from '../PlayerPortrait';
 import { emblemMarkup } from '../art/emblems.ts';
 import {
   arm, band, carve, circle, cloud, comb, fill, hatch, HOE, INK, IVORY, lens, line, OUT, part, PAPER, rays, shape, SKIN, SON, type Pt,
 } from '../art/kit.ts';
 import { GOURD } from '../art/scenes/witch.ts';
-import { lacquer, mixHex, puppetCosmetics, type PuppetCosmetics } from '../village3d/puppet/puppetSpec';
+import { JADE, lacquer, mixHex, puppetCosmetics, type PuppetCosmetics } from '../village3d/puppet/puppetSpec';
 import { cleanName, type StoryScene } from '../../game/matchStory';
 import type { RoleId } from '../../types/game';
 
@@ -172,11 +172,11 @@ export const handAt = (side: 1 | -1, [e, w]: Arm): Pt => {
 };
 
 /** Sleeve, then the object, then the hand closed over it, then the sleeve mouth over the wrist: one piece. */
-export function limb(side: 1 | -1, arm_: Arm, col: string, held?: (hand: Pt) => string): string {
+export function limb(side: 1 | -1, arm_: Arm, col: string, held?: (hand: Pt) => string, skin: string = SKIN): string {
   const [e, w] = arm_.map(([x, y]): Pt => [x * side, y]);
   const a = arm([17 * side, 32], e, w, { col, carve: mixHex(col, IVORY, 0.45), w: [12, 10, 11] });
   const hand = handAt(side, arm_);
-  return a.sleeve + (held ? held(hand) : '') + circle(hand[0], hand[1], 8.5, SKIN, 2.6) + a.cuff;
+  return a.sleeve + (held ? held(hand) : '') + circle(hand[0], hand[1], 8.5, skin, 2.6) + a.cuff;
 }
 
 export type Mood = 'kind' | 'scared' | 'angry' | 'dead' | 'sad' | 'smug';
@@ -247,6 +247,9 @@ export const mute = (hex: string) => {
   return b > r * 1.05 && b > g ? mixHex(hex, '#8a6a45', 0.4) : hex;
 };
 
+/** The same colour as the face in the portrait, ghosts washed towards jade like it. */
+export const handSkin = (seat: number, dead = false) => (dead ? mixHex(mute(portraitSkin(seat)), JADE, 0.3) : mute(portraitSkin(seat)));
+
 /** Head and shoulders of one player, centred on the face: the same hat and beard wherever they appear. */
 export function Bust({ p, seat, mood, gaze = 0, dead = false, wolf }: { p: StoryPerson; seat: number; mood?: Mood; gaze?: number; dead?: boolean; wolf?: boolean }) {
   return (
@@ -265,6 +268,7 @@ export function Bust({ p, seat, mood, gaze = 0, dead = false, wolf }: { p: Story
 export function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, holds, dead = false, mood, gaze = 0, role, tag = true, tagY, head, dangle, wolf }: FigureProps) {
   const cloak = mixHex(mute(lacquer(puppetCosmetics(seat, p).cloakColor)), '#7a5a30', 0.18);
   const robe = dead ? mixHex(cloak, '#93c4ad', 0.45) : cloak;
+  const skin = handSkin(seat, dead);
   const [l, r] = arms ?? POSES[pose];
   return (
     <>
@@ -280,7 +284,7 @@ export function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, ho
           }
         />
         <Bust p={p} seat={seat} mood={mood} gaze={gaze} dead={dead} wolf={wolf} />
-        <Raw m={limb(-1, A[l], robe, holds?.[0]) + limb(1, A[r], robe, holds?.[1])} />
+        <Raw m={limb(-1, A[l], robe, holds?.[0], skin) + limb(1, A[r], robe, holds?.[1], skin)} />
         {head && <Raw m={head} />}
       </g>
       {tag && <NameTag x={x} y={tagY ?? Math.min(266, y + 4)} name={p.name} role={role} />}
@@ -288,18 +292,62 @@ export function Figure({ p, seat, x, y, s = 1, tilt = 0, pose = 'down', arms, ho
   );
 }
 
-export const clip = (name: string, n: number) => {
-  const c = [...cleanName(name)];
-  // Cut in the middle: "Player 4" and "Player 14" must stay apart.
-  const tail = Math.floor((n - 1) / 3);
-  return c.length > n ? `${c.slice(0, n - 1 - tail).join('')}…${c.slice(-tail).join('')}` : c.join('');
+const size = (s: string) => [...s].length;
+const same = (s: string) => s.normalize('NFC').toLowerCase();
+// The captions keep "(Bot)"; a tag has no room for it.
+const bare = (name: string) => cleanName(name).replace(/\s*\(Bot\)$/, '');
+/** A table with two of one name calls them "số 3 An" (calledName): the tag keeps the number as "#3". */
+const SEATED = /^(?:số|seat) (\d+) (.+)$/;
+
+/** The last whole words that fit: people here are called by the end of their name. */
+const lastWords = (words: string[], n: number) => {
+  for (let i = 0; i < words.length; i++) {
+    const t = words.slice(i).join(' ');
+    if (size(t) <= n) return t;
+  }
+  return null;
 };
+const initials = (words: string[], k: number) => words.slice(0, k).map((w) => `${[...w][0]}.`).join('');
+
+/** A shortening: `k` leading words kept as initials, then `end`, whole words from the back. */
+function* shortenings(words: string[], n: number): Generator<{ k: number; end: string }> {
+  const plain = lastWords(words, n);
+  // A number alone ("14" for "Player 14") is not a name.
+  if (plain && /\p{L}/u.test(plain)) yield { k: 0, end: plain };
+  const rest = words.length > 1 ? lastWords(words.slice(1), n - 3) : null;
+  if (rest) yield { k: 1, end: rest };
+  for (let k = 2; k < words.length; k++) {
+    const end = lastWords(words.slice(k), n - 2 * k - 1);
+    if (end) yield { k, end };
+  }
+}
+
+/** A name on a tag of `n` letters, told apart from everyone else at the table (`cast`). */
+export function shortName(name: string, n: number, cast: readonly string[] = []): string {
+  const full = bare(name);
+  if (size(full) <= n) return full;
+  const seated = SEATED.exec(full);
+  if (seated) return `#${seated[1]} ${shortName(seated[2], n - seated[1].length - 2, cast)}`;
+  const words = full.split(/\s+/);
+  const others = cast.map((o) => bare(o).replace(SEATED, '$2')).filter((o) => same(o) !== same(full));
+  for (const { k, end } of shortenings(words, n)) {
+    // Taken when somebody else could be called the same: their name ends that way, after the same initials.
+    const taken = others.some((o) => ` ${same(o)}`.endsWith(` ${same(end)}`) && same(initials(o.split(/\s+/), k)) === same(initials(words, k)));
+    if (!taken) return k ? `${initials(words, k)} ${end}` : end;
+  }
+  // One word too long for the tag: cut in the middle, so two that end differently stay apart.
+  const c = [...full];
+  const tail = Math.floor((n - 1) / 3);
+  return `${c.slice(0, n - 1 - tail).join('')}…${c.slice(-tail).join('')}`;
+}
+
+/** Every name in the match, so a tag can tell its own apart. */
+export const CastNames = React.createContext<readonly string[]>([]);
 
 export const TAG_H = 22;
 
 export function NameTag({ x, y, name, role, max = 18, fit = 118 }: { x: number; y: number; name: string; role?: RoleId; max?: number; fit?: number }) {
-  // The captions keep "(Bot)"; a tag has no room for it.
-  const text = clip(name.replace(/\s*\(Bot\)$/, ''), max);
+  const text = shortName(name, max, React.useContext(CastNames));
   const icon = role ? 22 : 0;
   const natural = [...text].length * 8.6;
   const room = Math.min(natural, fit);

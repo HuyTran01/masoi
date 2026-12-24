@@ -6,7 +6,7 @@ import { puppetCosmetics } from '../village3d/puppet/puppetSpec';
 import type { StoryScene } from '../../game/matchStory';
 import type { Language } from '../../types/game';
 import { backdrop, bamboo, banyan, drum, Figure, handAt, HOWL, A, NameTag, Raw, roof, slip, spot, type StoryPerson } from './puppet';
-import { HAT_TOP } from './lynch';
+import { crowdBacks, HAT_TOP } from './lynch';
 
 const petals = (spots: number[][], col: string) => fill(spots.map(([x, y, a]) => lens(x, y, 14, a, 5)).join(''), col);
 const PETALS = [[24, 84, 30], [62, 118, 150], [104, 74, 100], [136, 100, 40], [262, 96, 130], [298, 72, 60], [338, 120, 20], [376, 88, 110], [44, 160, 80], [356, 168, 140], [190, 76, 10], [222, 104, 160]];
@@ -107,6 +107,7 @@ export function TannerWins({ art, seats, people }: { art: StoryScene; seats: num
     <>
       <Raw m={backdrop('gold', { sun: false, clouds: false }) + roof(20, 198, 96) + roof(284, 198, 96) + petals(PETALS, SON)} />
       {/* The village that did his bidding stands stunned, slips still in hand. */}
+      {!crowd.length && <Raw m={crowdBacks('tanner')} />}
       {crowd.map((seat, i) => (
         <Figure key={seat} p={people[seat]} seat={seat} x={i < 3 ? 30 + i * 34 : 370 - (i - 3) * 34} y={286 - (i % 2) * 14} s={0.5} arms={i < 3 ? ['down', 'hold'] : ['hold', 'down']} holds={i < 3 ? [undefined, slip] : [slip, undefined]} mood="scared" gaze={i < 3 ? 1 : -1} tag={false} />
       ))}

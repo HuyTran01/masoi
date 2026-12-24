@@ -4,6 +4,7 @@ import { ROLES } from '../game/roles.ts';
 import { generateBalancedRoster } from '../game/rules.ts';
 import { safeName, faceOf } from './names.ts';
 import { normalizeRoomCode } from './realtimeRooms.ts';
+import { cleanTale, type GMTale } from './gmTale.ts';
 
 export type GMDeckMode = 'virtual_deck' | 'physical_cards';
 export type GMRoleSource = 'unassigned' | 'auto_dealt' | 'gm_assigned' | 'self_input';
@@ -39,6 +40,8 @@ export interface GMRoomHostState {
   round: number;
   phase: 'setup' | 'night' | 'day';
   result: GMResult;
+  /** The finished match's story. Present only while `result` is set. */
+  tale?: GMTale;
   seats: GMPlayerSeat[];
   /** Roles of the match as dealt, in role order. Frozen at the start: seat roles change mid-match. */
   roleDeck?: RoleId[];
@@ -58,6 +61,8 @@ export interface GMRoomPlayerView {
   round: number;
   phase: 'setup' | 'night' | 'day';
   result: GMResult;
+  /** ANTI-LEAK: every secret of the match. Only for a seated phone, and only once there is a result. */
+  tale?: GMTale;
   totalPlayers: number;
   claimedCount: number;
   /** Which roles are in the match and how many, never who holds them. Only once the match has started. */
@@ -699,6 +704,8 @@ export class GMRoomManager {
       /** A reloaded host's first sync: it may not have seen who joined meanwhile. */
       resumed?: boolean;
       result?: GMResult;
+      /** The story of the match, read only along with a result. */
+      tale?: unknown;
       /** Roles as dealt, from a host whose seats have since changed role. */
       deck?: Array<RoleId | null>;
       seats?: Array<{
@@ -910,6 +917,8 @@ export class GMRoomManager {
       round: isReset ? 1 : round,
       phase: isReset ? 'setup' : phase,
       result: nextResult,
+      // Gone the moment the result is taken back (undo, new match); a sync that says nothing of the result keeps it.
+      tale: nextResult && status === 'in_match' && !isReset ? cleanTale(payload.tale) ?? (payload.result === undefined ? existing?.tale : undefined) : undefined,
       seats: nextSeats,
       roleDeck:
         status === 'in_match' && !isReset
@@ -1170,6 +1179,7 @@ export class GMRoomManager {
       round: room.round,
       phase: room.phase,
       result: room.result ?? null,
+      ...(mySeat && room.status === 'in_match' && room.result && room.tale ? { tale: room.tale } : {}),
       totalPlayers: room.seats.length,
       claimedCount: room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
       roleDeck: room.status === 'in_match' ? room.roleDeck : undefined,

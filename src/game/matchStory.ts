@@ -20,7 +20,10 @@ export type StoryEvent =
   | { t: 'grief'; to: Seat; with: Seat }
   | { t: 'frenzy'; by: Seat }
   | { t: 'lynch'; to: Seat; votes: number }
-  | { t: 'spared'; tie: boolean }
+  /** `tied`: the two the vote could not split, when the table tallies votes without saying whose they were. */
+  | { t: 'spared'; tie: boolean; tied?: [Seat, Seat] }
+  /** Out of the game with no deed to tell: a death nothing above accounts for. */
+  | { t: 'fell'; to: Seat }
   | { t: 'sealed' };
 
 export interface StoryChapter {
@@ -67,6 +70,12 @@ function aftermath(before: Player[], after: Player[], seat: (id?: string | null)
     }
   });
   return ev;
+}
+
+/** Whoever died with no deed on record still gets a line, a neutral one. */
+function unexplained(before: Player[], after: Player[], ev: StoryEvent[]): StoryEvent[] {
+  const told = new Set(ev.flatMap((e) => (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : [])));
+  return before.flatMap((b, i): StoryEvent[] => (b.isAlive && after[i] && !after[i].isAlive && !told.has(i) ? [{ t: 'fell', to: i }] : []));
 }
 
 export function recordNight(
@@ -122,7 +131,7 @@ export function recordNight(
   for (const d of result.killedDetails ?? []) {
     if (d.causeType === 'cupid_lover') ev.push({ t: 'grief', to: seat(d.playerId), with: seat(d.killerId) });
   }
-  ev.push(...aftermath(before, after, seat));
+  ev.push(...unexplained(before, after, ev), ...aftermath(before, after, seat));
   return put(story, { k: 'night', r: round, ev, roles: before.map((p) => p.roleId) });
 }
 
@@ -149,12 +158,13 @@ export function recordDay(
     ev.push({ t: 'lynch', to: lynched, votes: d.counts[lynchedId!] ?? 0 });
     if (d.elderPenalty) ev.push({ t: 'sealed' });
     before.forEach((b, i) => {
-      if (i !== lynched && b.isAlive && !after[i].isAlive) ev.push({ t: 'grief', to: i, with: seat(b.loverId) });
+      if (i !== lynched && b.isAlive && !after[i].isAlive && seat(b.loverId) >= 0) ev.push({ t: 'grief', to: i, with: seat(b.loverId) });
     });
   } else {
-    ev.push({ t: 'spared', tie: Boolean(d.isTie) });
+    const [a, b] = Object.entries(d.counts).sort((x, y) => y[1] - x[1]).map(([id]) => seat(id));
+    ev.push({ t: 'spared', tie: Boolean(d.isTie), ...(d.isTie && !d.votes.length && a >= 0 && b >= 0 ? { tied: [a, b] as [Seat, Seat] } : {}) });
   }
-  ev.push(...aftermath(before, after, seat));
+  ev.push(...unexplained(before, after, ev), ...aftermath(before, after, seat));
   const votes = d.votes
     .map((v): [Seat, Seat] => [seat(v.voterId), seat(v.targetId)])
     .filter(([voter]) => voter >= 0);
@@ -169,7 +179,7 @@ export function recordDay(
 
 export type SceneKind =
   | 'opening' | 'cast' | 'memorial' | 'quiet' | 'spared'
-  | 'kill' | 'guard' | 'heal' | 'turn' | 'elder' | 'poison' | 'shot' | 'grief' | 'cupid' | 'copy' | 'seer' | 'heir' | 'lynch'
+  | 'fell' | 'kill' | 'guard' | 'heal' | 'turn' | 'elder' | 'poison' | 'shot' | 'grief' | 'cupid' | 'copy' | 'seer' | 'heir' | 'lynch'
   | 'end_villagers' | 'end_werewolves' | 'end_lovers' | 'end_tanner' | 'end_draw';
 
 /** What one picture shows: the scene, the player it happens to and the one who does it. */
@@ -239,7 +249,8 @@ export function cleanName(name: string): string {
     .replace(/\p{Surrogate}/gu, '')
     .trim();
   const chars = [...ok];
-  return chars.length > 24 ? `${chars.slice(0, 23).join('')}…` : ok;
+  // Seat names run to 40 letters, plus "số 12 " for a doubled one: the captions print them whole.
+  return chars.length > 48 ? `${chars.slice(0, 47).join('')}…` : ok;
 }
 
 /** Hand-written couplets: Vietnamese luc bat (6/8, the 6th syllables rhyme). No names inside. */
@@ -291,7 +302,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
 };
 
 const RANK: Record<string, number> = {
-  shot: 12, turn: 11, guard_bite: 10, dead: 9, heal: 8, poison: 7, elder: 6, lynch: 6, grief: 5.5, cupid: 5, heir: 4, seer: 2, copy: 1.5, watch: 1, spared: 1,
+  shot: 12, turn: 11, guard_bite: 10, dead: 9, fell: 8.5, heal: 8, poison: 7, elder: 6, lynch: 6, grief: 5.5, cupid: 5, heir: 4, seer: 2, copy: 1.5, watch: 1, spared: 1,
 };
 
 /** The pictures an event can become, most dramatic first. */
@@ -306,6 +317,7 @@ function sceneOf(e: StoryEvent, roles: RoleId[]): { rank: number; art: StoryScen
     case 'shot': return s('shot', RANK.shot, e.to, e.by);
     case 'poison': return s('poison', RANK.poison, e.to, e.by);
     case 'lynch': return s('lynch', RANK.lynch, e.to);
+    case 'fell': return s('fell', RANK.fell, e.to);
     case 'grief': return s('grief', RANK.grief, e.to, e.with);
     case 'cupid': return s('cupid', RANK.cupid, e.a, e.b);
     case 'copy': return s('copy', RANK.copy, e.to, e.by);
@@ -356,11 +368,13 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
     case 'frenzy': return tr('Sói Con chết, đêm sau bầy được cắn hai người.', 'The Wolf Pup died: the next night the pack may bite two.');
     case 'lynch': {
       const faction = ROLES[ch.roles[e.to]]?.faction;
-      const v = tr(`${e.votes} phiếu`, `${e.votes} ${e.votes === 1 ? 'vote' : 'votes'}`);
-      if (ch.roles[e.to] === 'tanner') return tr(`Làng treo ${who(e.to)}, đúng ý hắn, ${v}.`, `The village hanged ${who(e.to)}, just as planned, ${v}.`);
-      if (faction === 'werewolf') return tr(`Làng treo trúng ${who(e.to)}, ${v}.`, `The village rightly hanged ${who(e.to)}, ${v}.`);
-      return tr(`Làng treo nhầm ${who(e.to)}, ${v}.`, `The village wrongly hanged ${who(e.to)}, ${v}.`);
+      // A table that does not record votes has no number to print.
+      const v = e.votes ? tr(`, ${e.votes} phiếu`, `, ${e.votes} ${e.votes === 1 ? 'vote' : 'votes'}`) : '';
+      if (ch.roles[e.to] === 'tanner') return tr(`Làng treo ${who(e.to)}, đúng ý hắn${v}.`, `The village hanged ${who(e.to)}, just as planned${v}.`);
+      if (faction === 'werewolf') return tr(`Làng treo trúng ${who(e.to)}${v}.`, `The village rightly hanged ${who(e.to)}${v}.`);
+      return tr(`Làng treo nhầm ${who(e.to)}${v}.`, `The village wrongly hanged ${who(e.to)}${v}.`);
     }
+    case 'fell': return tr(`${who(e.to)} đã rời cuộc chơi.`, `${who(e.to)} is out of the game.`);
     case 'spared':
       return e.tie ? tr('Phiếu hòa, không ai bị treo.', 'The vote was tied: nobody hanged.') : tr('Cả làng không treo ai.', 'The village hanged nobody.');
     case 'sealed': return tr('Treo oan cụ Già Làng, cả làng mất hết phép.', 'Hanging the Elder cost the village all its powers.');
@@ -407,7 +421,7 @@ function chapterDraft(ch: StoryChapter, names: string[], lang: Language): Draft 
         // A tie weighs the two most voted, whoever they are.
         const count = new Map<Seat, number>();
         for (const [, t] of ch.votes ?? []) if (t >= 0) count.set(t, (count.get(t) ?? 0) + 1);
-        [made.art.to, made.art.by] = [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+        [made.art.to, made.art.by] = e.tied ?? [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
       }
       return [made];
     })
@@ -529,6 +543,9 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   const names = players.map((p) => cleanName(p.name).replace(/ /g, '\u00a0'));
   const roles = players.map((p) => p.roleId);
   const chapters = [...story.ch].sort((a, b) => a.r - b.r || (a.k === 'night' ? -1 : 1));
+  // The last chapter ended the match: there is no next night for a Wolf Pup's legacy to happen in.
+  const end = chapters.at(-1);
+  if (end) chapters[chapters.length - 1] = { ...end, ev: end.ev.filter((e) => e.t !== 'frenzy') };
   const all = players.map((_, i) => i);
   const fallen = all.filter((i) => !players[i].isAlive);
   const survivors = all.filter((i) => players[i].isAlive);
@@ -567,7 +584,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   // A draw has no winners: its print lays down the last one to die who was not a wolf.
   const lastHuman = story.ch
     .flatMap((c) => c.ev)
-    .flatMap((e) => (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : []))
+    .flatMap((e) => (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || e.t === 'fell' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : []))
     .filter((i) => ROLES[players[i].roleId].faction !== 'werewolf')
     .at(-1);
   const lastVotes = chapters.filter((c) => c.k === 'day').at(-1);

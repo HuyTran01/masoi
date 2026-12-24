@@ -7,6 +7,7 @@ import { CARD_FRAME, RoleCardFace } from './RoleCardModal';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button, IconButton } from './ui/Button';
 import { RoleListModal } from './RoleListModal';
+import { StoryButton } from './story/StoryButton';
 import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
@@ -825,6 +826,17 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             </p>
           )}
           {alert}
+
+          {/* The moderator's undo takes the tale away, and the open scroll with it. */}
+          {playerView.result && playerView.tale && (
+            <StoryButton
+              wide
+              story={playerView.tale.story}
+              players={playerView.tale.cast.map((c, i) => ({ ...c, id: `s${i}`, avatar: '' }))}
+              winner={playerView.result}
+              lang={lang}
+            />
+          )}
 
           {showRoleInputUI ? (
             <div data-testid="gm-self-role-input-panel" className="space-y-3">

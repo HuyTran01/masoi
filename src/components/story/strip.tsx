@@ -32,6 +32,7 @@ function symbolOf(art: StoryScene): string {
     case 'copy': return circle(0, 0, 20, '#cfe2da', 3) + line('M-10-6l13-7M-7 6l19-9', 2.6, IVORY);
     case 'heir': return circle(0, 0, 22, IVORY, 3) + `<g transform="translate(-20 -20) scale(.83)">${emblemMarkup(art.roles[art.to ?? 0] ?? 'villager')}</g>`;
     case 'lynch': return cross;
+    case 'fell': return skull(0, -6, 1.1);
     case 'spared': return balance;
     default: return '';
   }
@@ -51,7 +52,7 @@ function cast(art: StoryScene): { left?: number; wolves?: boolean; right?: numbe
     case 'cupid': return { left: to, right: by, arrow: false };
     case 'heir': return { left: to, leftDead: true, right: by, arrow: true };
     case 'spared': return { left: to, right: by, leftMood: 'scared', rightMood: 'scared', arrow: false };
-    case 'lynch': return { right: to, rightDead: true, arrow: false };
+    case 'lynch': case 'fell': return { right: to, rightDead: true, arrow: false };
     default: return { left: by, right: to, arrow: true };
   }
 }

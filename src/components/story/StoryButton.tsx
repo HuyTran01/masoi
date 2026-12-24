@@ -10,7 +10,8 @@ import { Button } from '../ui/Button';
 // Loaded only when asked for: the pictures and the picture maker stay out of the first load.
 const MatchScroll = lazyPanel(() => import('./MatchScroll').then((m) => m.default));
 
-export function StoryButton({ story, players, winner, lang }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language }) {
+/** `wide`: a full-width button of its own, for a screen with no roster to sit in. */
+export function StoryButton({ story, players, winner, lang, wide }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language; wide?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const button = React.useRef<HTMLButtonElement | null>(null);
   // Nothing recorded (an older room): no button.
@@ -25,7 +26,8 @@ export function StoryButton({ story, players, winner, lang }: { story?: MatchSto
           button.current = e.currentTarget;
           setOpen(true);
         }}
-        className="!h-8 !min-h-8 -my-1 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5"
+        variant={wide ? 'primary' : undefined}
+        className={wide ? 'w-full' : '!h-8 !min-h-8 -my-1 !px-2 !py-0 !gap-1 !text-caption !leading-4 whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-1.5'}
       >
         <ScrollText className="w-4 h-4 shrink-0" aria-hidden />
         {lang === 'en' ? 'See the tale' : 'Xem truyện ván này'}

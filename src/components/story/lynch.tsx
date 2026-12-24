@@ -2,7 +2,7 @@
 // that ends the wolves is printed larger. With the words covered: a wolf's shadow = the village was right,
 // falling white blossoms and a bowed head = it was wrong. Only ever drawn at game_over, so nothing leaks.
 import React from 'react';
-import { band, circle, comb, fill, hatch, HOE, INK, IVORY, lens, line, part, rays, SON, type Pt } from '../art/kit.ts';
+import { band, circle, comb, fill, hatch, HOE, INK, IVORY, lens, line, part, rays, SKIN, SON, type Pt } from '../art/kit.ts';
 import { puppetCosmetics } from '../village3d/puppet/puppetSpec';
 import type { StoryScene } from '../../game/matchStory';
 import {
@@ -37,9 +37,38 @@ const wolfShadow = (x: number, y: number, s: number) =>
 const longShadow = (x: number) =>
   `<g transform="translate(${x} 236) skewX(-26) scale(1 1.12)" opacity=".34">${circle(0, -128, 24, INK, 0)}${part('M-22-106L22-106L34-30L18-24L14 0H6L2-28H-6L-10 0H-18L-20-30L-34-34Z', INK, 0)}${line('M-22-92L-58-72M22-92L58-72', 9)}</g>`;
 
+/** A table that does not record votes (the moderator's) still has a village watching: backs of people, nobody in
+ *  particular and no slips, so no number is claimed. Heads bow after a wrong one, fists rise for a wolf. */
+export const crowdBacks = (verdict: Verdict) =>
+  [34, 76, 116, 284, 324, 366, 56, 98, 302, 344]
+    .map((x, i) => {
+      const front = i > 5;
+      const bowed = verdict === 'wrong';
+      const y = (front ? 282 : 268) + (bowed ? 5 : 0) - (i % 3) * 2;
+      const robe = [SON, '#2f5d62', WOOD, '#6a4a7a', '#4f7a3a', '#8a3b22'][i % 6];
+      const hx = x + (bowed ? (x < 200 ? 4 : -4) : 0);
+      const hy = y - 12 + (bowed ? 3 : 0);
+      // Ears and a neck are what make a dark round shape read as a head seen from behind.
+      const head =
+        part(`M${hx - 4} ${hy + 6}h8v8h-8Z`, SKIN, 1.8) +
+        [-11, 11].map((d) => circle(hx + d, hy + 1, 3.4, SKIN, 1.8)).join('') +
+        circle(hx, hy, 11, '#2b211d', 2.2) +
+        (i % 3 === 0 ? circle(hx, hy + 3, 4.6, INK, 1.4) : '') +
+        (i % 3 === 1 ? part(`M${hx - 19} ${hy - 2}L${hx} ${hy - 20}L${hx + 19} ${hy - 2}Q${hx} ${hy + 4} ${hx - 19} ${hy - 2}Z`, '#d9b57a', 2.4) + line(`M${hx} ${hy - 20}L${hx - 8} ${hy}M${hx} ${hy - 20}L${hx + 8} ${hy}`, 1) : '') +
+        (i % 3 === 2 ? band(`M${hx - 10} ${hy - 4}q10-5 20 0`, i % 2 ? HOE : SON, 4) : '');
+      return (
+        (verdict === 'wolf' && i % 3 === 0 ? band(`M${x + 12} ${y + 8}L${x + 20} ${y - 20}`, robe, 7) + circle(x + 21, y - 24, 5.5, SKIN, 2) : '') +
+        part(`M${x - 21} 297V${y + 12}Q${x - 19} ${y + 1} ${x - 6} ${y}H${x + 6}Q${x + 19} ${y + 1} ${x + 21} ${y + 12}V297Z`, robe, 2.6) +
+        line(`M${x} ${y + 6}V294`, 1.4) +
+        head
+      );
+    })
+    .join('');
+
 /** Every raised slip is a vote; the mayor holds two. Above six voters they stand as a crowd. */
 function Voters({ art, people, verdict, facing }: { art: StoryScene; people: StoryPerson[]; verdict: Verdict; facing: 'sides' | 'right' | 'bottom' }) {
   const voters = art.voters ?? [];
+  if (!voters.length) return <Raw m={crowdBacks(verdict)} />;
   const mood: Mood = verdict === 'wolf' ? 'kind' : verdict === 'tanner' ? 'scared' : 'angry';
   // After a wrong one, somebody cannot look.
   const mourner = verdict === 'wrong' && voters.length > 1 ? voters.find((v) => v !== art.mayor) : undefined;

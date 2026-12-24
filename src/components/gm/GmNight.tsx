@@ -36,7 +36,6 @@ interface GmNightProps {
   /** Seats that had no role at the start; only these can be pointed out or cleared. */
   blind?: string[];
   onPointOut?: (id: string) => void;
-  onToast: (msg: string) => void;
   onResolve: () => void;
   round?: number;
   undoCount: number;
@@ -69,7 +68,7 @@ const holdFor = (role: RoleId, need: number) =>
     ? need ? 'min-h-[calc(3lh+6px)] max-sm:min-h-[calc(4lh+6px)]' : 'min-h-[calc(2lh+6px)] max-sm:min-h-[calc(3lh+6px)]'
     : need ? 'min-h-[calc(3lh+6px)]' : '';
 
-export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onToast, onResolve, round = 1, undoCount, onUndo, blind = [], onPointOut = () => {} }: GmNightProps) {
+export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onResolve, round = 1, undoCount, onUndo, blind = [], onPointOut = () => {} }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
@@ -124,6 +123,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
     ? next ? (vi ? 'Tiếp' : 'Next') : vi ? 'Trời sáng' : 'Morning'
     : next ? skip[vi ? 0 : 1] : `${skip[vi ? 0 : 1]}, ${vi ? 'trời sáng' : 'morning'}`;
 
+  // Online never lets these pick themselves (the pack counts as itself); the Bodyguard and Cupid may. A seat
+  // identified on this very call stays tappable, so a second tap can still take it back.
+  const own = (p: Player) =>
+    !fake && !(need > 0 && mine(p)) && (step.roleId === 'werewolf' ? p.roleId === 'werewolf' || p.roleId === 'wolf_pup' : p.roleId === step.roleId);
+
   // Under the sentence only what it does not say already; the table itself is the thing to tap.
   let task = step.note;
   let onPick: (p: Player) => void = () => {};
@@ -142,14 +146,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         });
       break;
     case 'doppelganger':
-      seat = (p) => stamp('copy', () => actions.doppelgangerTargetId === p.id, p);
-      onPick = (p) =>
-        p.roleId === 'doppelganger'
-          ? onToast(vi ? 'Nhân Bản không thể chọn chính mình.' : 'The Doppelganger cannot pick themselves.')
-          : toggle('doppelgangerTargetId', p.id);
+      seat = (p) => ({ ...stamp('copy', () => actions.doppelgangerTargetId === p.id, p), locked: own(p) });
+      onPick = (p) => toggle('doppelgangerTargetId', p.id);
       break;
     case 'werewolf':
-      seat = (p) => stamp('bite', () => actions.wolfTargetId === p.id || actions.secondWolfTargetId === p.id, p);
+      seat = (p) => ({ ...stamp('bite', () => actions.wolfTargetId === p.id || actions.secondWolfTargetId === p.id, p), locked: own(p) });
       onPick = (p) =>
         setActions((prev) => {
           let wolf = prev.wolfTargetId;
@@ -208,7 +209,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         // A bitten seat is stamped but not yet chosen.
         return {
           marks,
-          locked: !bitten(p.id) && (poisonUsed || poisonBarred),
+          // Her own seat opens only to heal herself.
+          locked: !bitten(p.id) && (poisonUsed || poisonBarred || p.roleId === 'witch'),
           pressed: actions.witchHealTargetId === p.id || actions.witchPoisonTargetId === p.id,
         };
       };
@@ -224,8 +226,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         }
         if (poisonUsed || poisonBarred) return;
         const id = actions.witchPoisonTargetId === p.id ? null : p.id;
-        if (id && p.roleId === 'witch') onToast(vi ? 'Phù Thủy không thể tự đầu độc.' : 'The Witch cannot poison themselves.');
-        else setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
+        setActions((prev) => ({ ...prev, witchPoisonTargetId: id }));
       };
       break;
     }
@@ -238,7 +239,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
           ? vi ? `Chỉ ngón cái xuống: ${name} là Sói.` : `Thumbs down: ${name} is a Wolf.`
           : vi ? `Giơ ngón cái lên: ${name} không phải Sói.` : `Thumbs up: ${name} is not a Wolf.`;
       }
-      seat = (p) => stamp('see', () => actions.seerTargetId === p.id, p);
+      seat = (p) => ({ ...stamp('see', () => actions.seerTargetId === p.id, p), locked: own(p) });
       onPick = (p) => toggle('seerTargetId', p.id);
       break;
     }
@@ -250,11 +251,8 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
       onPick = (p) => toggle('guardTargetId', p.id);
       break;
     case 'hunter':
-      seat = (p) => stamp('aim', () => actions.hunterTargetId === p.id, p);
-      onPick = (p) =>
-        p.roleId === 'hunter'
-          ? onToast(vi ? 'Thợ Săn không thể ghim chính mình.' : 'The Hunter cannot mark themselves.')
-          : toggle('hunterTargetId', p.id);
+      seat = (p) => ({ ...stamp('aim', () => actions.hunterTargetId === p.id, p), locked: own(p) });
+      onPick = (p) => toggle('hunterTargetId', p.id);
       break;
   }
 

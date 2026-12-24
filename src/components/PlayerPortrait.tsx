@@ -29,6 +29,9 @@ export interface PlayerPortraitProps {
 /** A ghost keeps its own hair and robe colours, washed towards jade, so its seat stays recognisable. */
 const ghostInk = (hex: string) => mixHex(hex, JADE, 0.3);
 
+/** The seat's painted wood, lifted so ink features survive on dark wood. The story's hands use it too. */
+export const portraitSkin = (seat: number) => mixHex(SKINS[puppetLook(seat).skin], WHITE, 0.18);
+
 /** Mirrors a lathe profile into a closed front silhouette. SVG units are centimetres, y down. */
 const silhouette = (p: Profile, dy: number) =>
   `M${[...p.map(([r, y]) => [r * 100, dy - y * 100]), ...[...p].reverse().map(([r, y]) => [-r * 100, dy - y * 100])]
@@ -42,13 +45,14 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
   const { hat, cloakColor } = puppetCosmetics(seat, avatar);
   const build = BUILDS[look.build];
   const headPath = silhouette(HEADS[look.head], 0);
+  const crown = -Math.max(...HEADS[look.head].map(([, y]) => y)) * 100;
   const c = (hex: string) => {
     const tinted = tone ? tone(hex) : hex;
     return alive ? tinted : ghostInk(tinted);
   };
   const ink = c(INK);
   const cloak = c(lacquer(cloakColor));
-  const skin = c(mixHex(SKINS[look.skin], WHITE, 0.18)); // lifted so ink features survive on dark wood
+  const skin = c(portraitSkin(seat));
   const shape = (d: string, fill: string, extra?: React.SVGProps<SVGPathElement>) => (
     <path d={d} fill={fill} stroke={ink} strokeWidth={2.6} strokeLinejoin="round" {...extra} />
   );
@@ -114,7 +118,8 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
 
       {hat === 'none' && (
         <>
-          {look.hair !== 6 && <path d="M-23 -20Q-6 -41 23 -20Q9 -29 1 -28Q-10 -23 -23 -20Z" fill={ink} />}
+          {/* The hairline covers the crown of every head shape: a gap above it read as bald. */}
+          {look.hair !== 6 && <path d={`M-23 -20Q-22 ${crown - 5} 0 ${crown - 4}Q22 ${crown - 5} 23 -20Q9 -29 1 -28Q-10 -23 -23 -20Z`} fill={ink} />}
           {hair(true)}
         </>
       )}
