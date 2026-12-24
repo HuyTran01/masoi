@@ -40,6 +40,8 @@ export function wrap(text: string, max: number, size: number, measure: Measure):
 // from bare letters and every dot, hat and tone is painted on, thick and over its letter. Units: font size 100, y down.
 const TONE = /[\u0300\u0301\u0309\u0323]/;
 const HAT = '\u0302';
+// The tones above are what tell words apart (Phản/Phân, Cứu/Cưu): drawn larger than the dots and hats.
+const TONE_ABOVE = /[\u0300\u0301\u0309]/;
 const MARKS: Record<string, string> = {
   [HAT]: fill('M-15 5Q-8-2-2-10Q2-12 5-9Q9-2 16 3Q14 9 9 7Q4 1 1-3Q-4 3-9 9Q-15 11-15 5Z', 'currentColor'),
   '\u0301': fill('M-8 9Q-2-3 6-11Q13-14 13-7Q6 0-4 10Q-9 13-8 9Z', 'currentColor'),
@@ -83,7 +85,7 @@ export function layoutWord(word: string, measure: Measure) {
       ...(c.tone === '\u0323' ? [{ mark: c.tone, x: centre - 6, y: bowl.down + 9 }] : c.tone ? [{ mark: c.tone, x: centre + (c.hat ? 10 : c.tone === '\u0300' ? 14 : 9), y: top - (c.hat ? 17 : c.tone === '\u0300' ? -2 : 1) }] : []),
     ];
   });
-  for (const { x, y } of marks) [left, right, up, down] = [Math.max(left, 16 - x), Math.max(right, x + 16), Math.max(up, 12 - y), Math.max(down, y + 10)];
+  for (const { x, y } of marks) [left, right, up, down] = [Math.max(left, 22 - x), Math.max(right, x + 22), Math.max(up, 24 - y), Math.max(down, y + 10)];
   return { base, marks, left, right, up, down };
 }
 
@@ -97,7 +99,7 @@ export function BrushWord({ word, measure, x, y, w, h, max = Infinity }: { word:
         {l.base.split('n').flatMap((piece, i) => (i ? [<tspan key={i} fontSize={N_SIZE} dx={N_GAP}>n</tspan>, piece] : [piece]))}
       </text>
       {l.marks.map(({ mark, x: mx, y: my }, i) => (
-        <g key={i} transform={`translate(${mx} ${my})`}>
+        <g key={i} transform={TONE_ABOVE.test(mark) ? `translate(${mx} ${my - 4}) scale(1.35)` : `translate(${mx} ${my})`}>
           <Raw m={MARKS[mark]} />
         </g>
       ))}
