@@ -41,7 +41,7 @@ export const ROLE_JOB: Record<RoleId, Record<Language, string>> = {
   elder: { vi: 'Sói phải cắn hai lần mới hạ được bạn.', en: 'Wolves must bite you twice.' },
   doppelganger: { vi: 'Đêm đầu chọn một người, họ chết thì thế vai.', en: 'Pick a player. When they die, take their role.' },
   cursed: { vi: 'Bị Sói cắn thì bạn hóa Sói.', en: 'Bitten by wolves, you turn wolf.' },
-  traitor: { vi: 'Che cho bầy Sói. Soi ra vẫn là Dân.', en: 'Cover the wolves. You read as villager.' },
+  traitor: { vi: 'Che cho bầy Sói dù không biết là ai. Soi ra là Dân.', en: "Cover wolves you can't see. You read as villager." },
 };
 
 const TEXT = {

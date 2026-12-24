@@ -176,7 +176,6 @@ import {
   AIMatchBrain,
   ScheduledBotBeat,
   STORYLINE_CATALOG,
-  applyStorylineRoleSetup,
   createAIMatchBrain,
   recordBotSeerInspection,
   recordRoundPublicOutcome,
@@ -186,6 +185,7 @@ import {
   suggestWolfPackTargets,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
+import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
@@ -3959,11 +3959,10 @@ export default function App() {
       const roleChoice = forcedRole ?? preferredRole;
       // shortcut: preferredRole/storyline may add a role outside rolePool (explicit choice wins)
       setTutorialTips(Boolean(tutorialRoles));
-      const baseDeck = assignPreferredRoleToDeck(generateBalancedRoster(count, undefined, Math.random, tutorialRoles ?? rolePool), roleChoice);
       const deck =
         nextMode === 'online' || tutorialRoles
-          ? baseDeck
-          : applyStorylineRoleSetup(baseDeck, preferredStoryline, count, roleChoice);
+          ? assignPreferredRoleToDeck(generateBalancedRoster(count, undefined, Math.random, tutorialRoles ?? rolePool), roleChoice)
+          : dealSoloDeck(count, roleChoice, preferredStoryline, rolePool);
 
       const rawPlayers: Player[] =
         customParticipants && customParticipants.length >= 4

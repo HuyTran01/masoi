@@ -280,6 +280,12 @@ function pickWeightedTop<T>(
   return best.item;
 }
 
+/** The highest score, ties by chance: a plain sort would hand every tie to the lowest seat, which is the player's. */
+function pickTop<T>(items: T[], score: (item: T) => number, rng: () => number): T {
+  const top = Math.max(...items.map(score));
+  return pickFrom(items.filter((i) => score(i) === top), rng);
+}
+
 function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
   const dup = brain.publicClaims.some(
     (c) =>
@@ -853,25 +859,21 @@ export function computeSmartBotNightAction(
             !dyingSet.has(p.id)
         );
 
-        const scored = candidates
-          .map((p) => {
-            const susp = brain.publicSuspicion[p.id] ?? 0;
-            let score = susp;
-            if (seerAccusedWolves.has(p.id)) score += 50;
-            if (healedHistory.has(p.id)) score -= 50;
-            if (p.id === uncontestedSeerId) score -= 70;
-            return { item: p, score };
-          })
-          .sort((a, b) => b.score - a.score);
+        const scoreOf = (p: Player) =>
+          (brain.publicSuspicion[p.id] ?? 0) +
+          (seerAccusedWolves.has(p.id) ? 50 : 0) -
+          (healedHistory.has(p.id) ? 50 : 0) -
+          (p.id === uncontestedSeerId ? 70 : 0);
 
         const poisonThreshold =
           brain.activeStoryline === 'silent_night_paranoia' || alivePlayers.length <= 6
             ? 35
             : 42;
 
-        if (scored.length > 0 && scored[0].score >= poisonThreshold) {
-          updates.witchPoisonTargetId = scored[0].item.id;
-          brain.witchPoisonedByBot[botWitch.id] = scored[0].item.id;
+        const prime = candidates.length > 0 ? pickTop(candidates, scoreOf, rng) : null;
+        if (prime && scoreOf(prime) >= poisonThreshold) {
+          updates.witchPoisonTargetId = prime.id;
+          brain.witchPoisonedByBot[botWitch.id] = prime.id;
         }
       }
 
@@ -1566,7 +1568,8 @@ export function generateScheduledDiscussionBeats(
   // An impatient Wolf does not wait to be named: it claims first, before the real Seer has a word.
   if (earlyBluff && reservedBluffWolf && !usedSpeakers.has(reservedBluffWolf.id)) {
     const prey = alive.filter((p) => !isBitingWolf(p.roleId) && p.id !== reservedBluffWolf.loverId);
-    const frameTarget = prey.find((p) => p.id === brain.humanId) || (prey.length > 0 ? pickFrom(prey, rng) : null);
+    // No preference for the player's seat: a bluff frames anybody.
+    const frameTarget = prey.length > 0 ? pickFrom(prey, rng) : null;
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
@@ -1663,7 +1666,6 @@ export function generateScheduledDiscussionBeats(
     );
     const frameTarget =
       (realSeerClaimedId && nonWolfTargets.find((p) => p.id === realSeerClaimedId)) ||
-      nonWolfTargets.find((p) => p.id === brain.humanId) ||
       (nonWolfTargets.length > 0 ? pickFrom(nonWolfTargets, rng) : null);
 
     if (frameTarget) {
@@ -1735,13 +1737,11 @@ export function generateScheduledDiscussionBeats(
     let crossText = '';
 
     if (round >= 2 && prevSnapshot && prevSnapshot.votes.length > 0 && validTargets.length > 0) {
-      // Find a living target who cast a notable vote in the previous round
-      const prevVoteTarget =
-        validTargets.find((p) => {
-          const v = prevSnapshot.votes.find((rec) => rec.voterId === p.id);
-          if (!v) return false;
-          return Boolean(prevSnapshot.lynchedId && v.targetId === prevSnapshot.lynchedId);
-        }) || validTargets[0];
+      // Find a living target who cast a notable vote in the previous round (any of them: the first seat is the player's)
+      const onWagon = validTargets.filter(
+        (p) => prevSnapshot.lynchedId && prevSnapshot.votes.some((rec) => rec.voterId === p.id && rec.targetId === prevSnapshot.lynchedId)
+      );
+      const prevVoteTarget = pickFrom(onWagon.length > 0 ? onWagon : validTargets, rng);
 
       const prevVote = prevSnapshot.votes.find((rec) => rec.voterId === prevVoteTarget.id);
       const votedForObj = prevVote
@@ -1857,10 +1857,7 @@ export function generateScheduledDiscussionBeats(
           (!isWolfSpeaker || !isBitingWolf(p.roleId))
       );
       if (candidates.length > 0) {
-        const topSuspect =
-          [...candidates].sort(
-            (a, b) => (brain.publicSuspicion[b.id] ?? 0) - (brain.publicSuspicion[a.id] ?? 0)
-          )[0] || candidates[0];
+        const topSuspect = pickTop(candidates, (p) => brain.publicSuspicion[p.id] ?? 0, rng);
         const text = personaTagline(
           brain.personas[flavorBot.id] || 'observer',
           lang,
@@ -2412,7 +2409,7 @@ export function generateHumanChatResponses(
         claimedRole,
         round,
       });
-      adjustPublicSuspicion(brain, brain.humanId, 38);
+      // No extra suspicion on the player: a Wolf bot's false claim gets none either. The real Seer still says so.
       pushReply(
         realRoleHolder,
         claimedRole === 'seer'
