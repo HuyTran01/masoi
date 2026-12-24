@@ -224,3 +224,40 @@ test('seats: the rating shown on a seat stays in a believable range', () => {
   mgr.createOrJoinRoom('ELO1', { id: 'usr_b', name: 'b', avatar: '🐺', elo: -5 });
   assert.deepEqual(mgr.getRoom('ELO1')!.participants.map((p) => p.elo), [4000, 1500]);
 });
+
+/** A whole match of humans, one per entry of `nets`, in which the village lynches the only wolf. */
+function playedMatch(nets: string[], meanwhile?: (mgr: RealtimeRoomManager) => void) {
+  const mgr = new RealtimeRoomManager();
+  const ids = nets.map((_, i) => `acc_p${i}`);
+  ids.forEach((id, i) => mgr.createOrJoinRoom('ELO2', { id, name: id, avatar: '🐺', elo: 1500 }, { net: nets[i] }));
+  const started = mgr.startMatch('ELO2', ids[0], { customRoles: Object.fromEntries(ids.map((id, i) => [id, i ? 'villager' : 'werewolf'])) });
+  assert.ok(started.ok);
+  meanwhile?.(mgr);
+  const match = mgr.getMatchState('ELO2')!;
+  for (let i = 0; i < 20 && match.phase !== 'game_over'; i++) {
+    const at = match.phaseStartedAt + 100;
+    if (match.phase === 'day_discussion') for (const id of ids) mgr.submitDayReady('ELO2', id, true, at);
+    if (match.phase === 'day_voting') for (const id of ids.slice(1)) mgr.castVote('ELO2', id, ids[0], at);
+    mgr.tickRoom('ELO2', match.phaseEndsAt + 1);
+  }
+  assert.equal(match.phase, 'game_over');
+  const views = ids.map((id) => mgr.getMatchViewForUser('ELO2', id, match.phaseStartedAt + 1)!);
+  return { match, views, deltas: views.map((v) => v.gameResult!.myEloDelta) };
+}
+
+test('ELO: rated only when at least 4 human seats are on different networks', () => {
+  const four = playedMatch(['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4']);
+  assert.ok(four.deltas.every((d) => typeof d === 'number' && d !== 0));
+  const shared = playedMatch(['1.1.1.1', '2.2.2.2', '3.3.3.3', '3.3.3.3']);
+  assert.deepEqual(shared.deltas, [null, null, null, null], 'no number, not +0');
+  assert.deepEqual(shared.match.eloEntries, []);
+  assert.ok(playedMatch(['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4', '4.4.4.4']).deltas.every((d) => d !== null), 'a fifth person on a shared network changes nothing');
+  assert.ok(!JSON.stringify(shared.views).includes('humanNetworks'), 'the count stays on the server');
+});
+
+test('ELO: networks are counted when the match starts, not when it ends', () => {
+  const moved = playedMatch(['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4'], (mgr) => {
+    mgr.createOrJoinRoom('ELO2', { id: 'acc_p3', name: 'x', avatar: '🐺', elo: 1500 }, { net: '1.1.1.1' });
+  });
+  assert.ok(moved.deltas.every((d) => d !== null));
+});

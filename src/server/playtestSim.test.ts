@@ -7,6 +7,8 @@ import type { RealtimeChatMessage, RealtimeRoomState } from './realtimeRooms.ts'
 import { ROLES } from '../game/roles.ts';
 import type { RoleId } from '../types/game.ts';
 
+process.env.TRUST_PROXY = '1'; // the simulated people send their own address, as a proxy would
+
 type BotPersona = 'newbie' | 'debater' | 'reconnector' | 'griefer';
 
 interface ServerMsg {
@@ -39,6 +41,10 @@ class SimWsClient {
   rateLimitHits = 0;
   blockedIllegals = 0;
 
+  /** One network per person: ratings (and so the history rows the server writes) need them. */
+  private static networks = 0;
+  private readonly ip = `10.0.0.${++SimWsClient.networks}`;
+
   private waiters: Array<{ pred: (msg: ServerMsg) => boolean; resolve: (msg: ServerMsg) => void }> = [];
 
   constructor(userId: string, name: string, persona: BotPersona, lang: 'vi' | 'en') {
@@ -50,7 +56,7 @@ class SimWsClient {
 
   async connect(wsUrl: string): Promise<void> {
     await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(wsUrl);
+      const ws = new WebSocket(wsUrl, { headers: { 'x-forwarded-for': this.ip } });
       this.ws = ws;
       ws.once('open', () => resolve());
       ws.once('error', reject);

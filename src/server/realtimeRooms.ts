@@ -1362,6 +1362,10 @@ export class RealtimeRoomManager {
       rolePool: room.rolePool,
     });
 
+    // Counted once, at the start (a seat with no known network counts as its own): ratings need different networks.
+    const nets = this.seatNets.get(code);
+    matchState.humanNetworks = new Set(matchState.players.filter((p) => !p.isBot).map((p) => nets?.get(p.id) ?? p.id)).size;
+
     room.status = 'in_match';
     room.matchRoles = matchRoles;
     room.votes = {};

@@ -202,6 +202,8 @@ export interface OnlineMatchState {
   /** Real result per player (faction won and the human did not leave); independent of whether ELO was counted. */
   wonByPlayer?: Record<string, boolean>;
   eloApplied?: boolean;
+  /** How many different networks the human seats were on at the start. A count only, never sent to anybody. */
+  humanNetworks?: number;
   /** Entries to send to the Hub; fixed at game over so retries/ticks reuse exactly the same payload. */
   eloEntries?: EloUpdateEntry[];
 }
@@ -251,7 +253,7 @@ export interface OnlinePlayerMatchView {
     rounds: number;
     survivors: number;
     turnedCursedIds?: string[];
-    /** null = this match awards no ELO to the viewer (too few humans, or they left): the UI must not show a number. */
+    /** null = this match awards no ELO to the viewer (too few humans or networks, or they left): the UI must not show a number. */
     myEloDelta: number | null;
     myWon: boolean;
     /** Server time the match ended. */
@@ -281,7 +283,7 @@ export interface MatchRoomBridge {
   aiBusy?: () => boolean;
 }
 
-/** Online ELO only counts with enough real people; 1-3 humans + bots is trivially farmable. */
+/** Online ELO only counts with this many real people on different networks: fewer, or one machine, is farmable. */
 export const ELO_MIN_HUMAN_PLAYERS = 4;
 
 export interface EloUpdateEntry {
@@ -831,7 +833,8 @@ function enterGameOver(
   const eloDeltasByPlayer: Record<string, number> = {};
   const wonByPlayer: Record<string, boolean> = {};
   const eloUpdates: EloUpdateEntry[] = [];
-  const eloEligible = match.players.filter((p) => !p.isBot).length >= ELO_MIN_HUMAN_PLAYERS;
+  const humans = match.players.filter((p) => !p.isBot).length;
+  const eloEligible = Math.min(humans, match.humanNetworks ?? humans) >= ELO_MIN_HUMAN_PLAYERS;
   for (const p of match.players) {
     const won = didPlayerWin(p, winner);
     let delta = winner === 'draw' ? 0 : won ? (p.isAlive ? 24 : 16) : -14;
