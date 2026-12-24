@@ -413,3 +413,20 @@ test('Cloudflare: a room object, which holds no guest cookies itself, asks the h
   assert.equal(await sendFrom(cookie), 1);
   main.core.closeAll();
 });
+
+test('sign-in costs a name that does not exist as much as one that does', async () => {
+  const router = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const post = (path: string, body: unknown) => router.handleRequest(new Request(`http://x${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  await post('/api/accounts/register', { username: 'there_is', password: 'kho-doan-7421', displayName: 'There' });
+  const median = async (username: string) => {
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const at = performance.now();
+      assert.equal((await post('/api/accounts/login', { username, password: 'sai-mat-khau' })).status, 401);
+      times.push(performance.now() - at);
+    }
+    return times.sort((a, b) => a - b)[2];
+  };
+  const [real, unknown] = [await median('there_is'), await median('nobody_by_that')];
+  assert.ok(unknown > real / 3, `unknown ${unknown.toFixed(1)}ms, real ${real.toFixed(1)}ms`);
+});

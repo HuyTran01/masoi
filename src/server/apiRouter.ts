@@ -1009,7 +1009,10 @@ export function createApiRouter(options: ApiRouterOptions) {
         const found = await findAccountByUsername(store, rawUsername);
         // Counted only for a name that has a password: a made-up one writes nothing.
         const hash = found && (found.passwordResetHash ?? found.passwordHash);
-        if (!found || !hash) return null;
+        if (!found || !hash) {
+          await verifyPasswordAsync(password, `scrypt:none:${'0'.repeat(128)}`); // as slow as a real name
+          return null;
+        }
         const device = readDevice(readHeader(req, 'cookie'), await getSessionSecret(), found.id, found.passwordHash);
         const code = Boolean(found.passwordResetHash);
         const limits = accountLimits(clientIp, device, code);
