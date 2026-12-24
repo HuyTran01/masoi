@@ -140,7 +140,7 @@ test('Solo day: Back closes chat, then the notebook, never the match', async ({ 
       if (await page.getByTestId('day-discussion-console').isVisible()) return true;
       for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
         const b = page.getByTestId(id).first();
-        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
       const wolf = page.locator('[data-testid^="dock-player-"]:not([disabled])').last();
       if (await page.getByTestId('active-night-role-console').isVisible()) await wolf.click({ timeout: 800 }).catch(() => {});
@@ -334,7 +334,7 @@ test('result screen: Back closes the story scroll, then stays on the result', as
       if (await page.getByTestId('game-over-modal').isVisible()) return true;
       for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-step-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
         const b = page.getByTestId(id).first();
-        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
       return false;
     }, { timeout: 200_000, intervals: [500] })
@@ -381,7 +381,7 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
         for (const p of [page, guest]) {
           for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'day-ready-vote-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn', 'role-console-confirm-btn']) {
             const b = p.getByTestId(id).first();
-            if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+            if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
           }
           // A human wolf (or voter) who picks nobody can keep a match from ever ending: choose a seat once.
           if (!(await p.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))

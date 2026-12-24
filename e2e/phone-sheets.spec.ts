@@ -32,7 +32,7 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
       if (await page.getByTestId('day-discussion-console').isVisible()) return true;
       for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
         const b = page.getByTestId(id).first();
-        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
       if (await page.getByTestId('active-night-role-console').isVisible()) {
         await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});

@@ -43,7 +43,7 @@ async function clickThrough(page: Page, done: () => Promise<boolean>) {
       if (await done()) return true;
       for (const id of CLICK_THROUGH) {
         const b = page.getByTestId(id).first();
-        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
       return done();
     }, { timeout: 60_000, intervals: [400] })
@@ -302,7 +302,7 @@ async function toFinalBoard(page: Page) {
       for (const id of [...CLICK_THROUGH, 'gm-announcement-continue-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
         if (await over()) return true;
         const b = page.getByTestId(id).first();
-        if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
       if ((await seen(page, 'active-day-voting-console')) && (await print(page).isVisible()) && (await print(page).getAttribute('aria-pressed')) !== 'true') {
         await print(page).click({ timeout: 800 }).catch(() => {});
@@ -481,7 +481,7 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
           for (const page of [host, guest]) {
             for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn', 'day-ready-vote-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
               const b = page.getByTestId(id).first();
-              if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+              if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
             }
             // a human who picks nobody can keep a match from ever ending: choose a seat once
             if (!(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))

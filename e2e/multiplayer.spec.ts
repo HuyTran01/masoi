@@ -384,7 +384,7 @@ for (const size of [6, 8, 16, 20]) {
                 if (await night.isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
                 for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn']) {
                   const b = page.getByTestId(id).first();
-                  if ((await b.isVisible()) && (await b.isEnabled())) await b.click({ timeout: 800 }).catch(() => {});
+                  if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
                 }
               }
               return false;
