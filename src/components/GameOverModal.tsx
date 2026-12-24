@@ -3,7 +3,7 @@ import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
-import type { MatchStory } from '../game/matchStory';
+import { heirIds, type MatchStory } from '../game/matchStory';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
@@ -145,7 +145,7 @@ export function GameOverModal({
           </div>
 
           <div className="shrink-0 min-w-0 order-3 mt-1">
-            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} copiedIds={heirIds(story, players)} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
               headerAction={<StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />}
               renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />
           </div>

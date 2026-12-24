@@ -29,6 +29,8 @@ interface RoleRevealRosterProps {
   scroll?: boolean;
   /** Players who started as the Cursed and were bitten: their card says so. */
   turnedCursedIds?: string[];
+  /** Doppelgängers who took a dead player's role: their card says so, or the table seems to hold two of it. */
+  copiedIds?: string[];
   /** A button in the free middle of the header line; it must not make that line taller. */
   headerAction?: React.ReactNode;
   /** A screen with no friend corner and no scrolling allowed (the moderator's): short pictures at any head count. */
@@ -45,7 +47,7 @@ const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 
 const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
 
 /** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
-export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds, headerAction, renderAction, compact }) => {
+export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, lang, winner, scroll = true, turnedCursedIds, copiedIds, headerAction, renderAction, compact }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
   const hasWinner = Boolean(winner && winner !== 'draw');
@@ -80,6 +82,11 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           const roleName = role.name[lang] || role.name.vi;
           const isWolfSide = role.faction === 'werewolf';
           const addable = Boolean(renderAction && player.id && !isMe && !player.isBot);
+          // what this card was before the role it shows
+          const was = !player.id ? null
+            : copiedIds?.includes(player.id) ? (vi ? 'từng là Nhân\u00a0Bản' : 'was Doppelgänger')
+            : turnedCursedIds?.includes(player.id) ? (vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed')
+            : null;
           return (
             <li
               key={player.id || `${player.name}_${idx}`}
@@ -122,9 +129,9 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 {/* My card is framed; the word stays for screen readers only. */}
                 {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
                 <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
-                {player.id && turnedCursedIds?.includes(player.id) && (
-                  /* on a sideways phone a third line would push the second row away: one line over the picture's foot instead */
-                  <span className="block text-[13px] leading-tight text-fg-muted [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:!text-[11px] [@media(max-height:500px)]:whitespace-nowrap">{vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed'}</span>
+                {was && (
+                  /* a third line would push the second row off a sideways phone: one small line over the picture's foot, under the seat number */
+                  <span className="block text-[13px] leading-tight text-fg-muted text-balance [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:text-fg [@media(max-height:500px)]:!text-[length:min(10px,11.5cqw)] [@media(max-height:500px)]:!leading-[10px]">{was}</span>
                 )}
               </span>
             </li>

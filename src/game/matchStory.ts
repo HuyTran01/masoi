@@ -42,6 +42,10 @@ export interface MatchStory {
 
 export const emptyStory = (): MatchStory => ({ v: 1, ch: [] });
 
+/** The Doppelgängers who took a dead player's role, for the final board. The story only leaves the server at game over. */
+export const heirIds = (story: MatchStory | null | undefined, players: readonly { id: string }[]): string[] =>
+  story?.ch.flatMap((c) => c.ev.flatMap((e) => (e.t === 'heir' && players[e.by] ? [players[e.by].id] : []))) ?? [];
+
 const isWolf = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
 
 /** Replaces a chapter already written for the same night/day, so a re-run resolution never doubles a page. */

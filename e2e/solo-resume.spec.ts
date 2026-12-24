@@ -440,9 +440,11 @@ for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
         localStorage.setItem('werewolf_lang', l);
         sessionStorage.setItem('werewolf_finished_solo', done);
       },
-      [lang, JSON.stringify({ players, gameResult, story: null, timeline: [] })]
+      // seat 2 took a dead player's role: the card says it was the Doppelgänger
+      [lang, JSON.stringify({ players, gameResult, story: { v: 1, ch: [{ k: 'day', r: 1, roles: players.map((p) => p.roleId), ev: [{ t: 'heir', by: 1, role: 'villager' }] }] }, timeline: [] })]
     );
     await page.goto('/');
+    await expect(page.getByTestId('role-reveal-roster').locator('li').filter({ hasText: lang === 'vi' ? 'từng là Nhân Bản' : 'was Doppelgänger' })).toHaveCount(1);
     await sweepSidewaysResult(page, `Solo ${lang}`);
   });
 }

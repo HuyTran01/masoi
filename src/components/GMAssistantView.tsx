@@ -1232,7 +1232,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </div>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
-            <RoleRevealRoster players={players} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact />
+            <RoleRevealRoster players={players} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact copiedIds={players.filter((p) => p.roleId !== 'doppelganger' && seats.some((s) => s.id === p.id && s.roleId === 'doppelganger')).map((p) => p.id)} />
           </div>
         </Screen>
       ) : lynchCascadeBanner ? (

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StoryArt } from '../components/story/StoryArt.tsx';
 import assert from 'node:assert/strict';
 import { applyDayLynch, checkWinCondition, resolveNightActions, tallyVotes } from './rules.ts';
-import { awardsOf, buildScroll, cleanName, emptyStory, MAX_PAGES, type MatchStory, MIN_PAGES, recordDay, recordNight, VERSES } from './matchStory.ts';
+import { awardsOf, buildScroll, cleanName, emptyStory, heirIds, MAX_PAGES, type MatchStory, MIN_PAGES, recordDay, recordNight, VERSES } from './matchStory.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 
 const village = (...roles: RoleId[]): Player[] =>
@@ -250,4 +250,12 @@ test('couplets are luc bat: 6 then 8 syllables, the 6th ones rhyme', () => {
       assert.equal(rhyme(a[5]), rhyme(b[5]), `${six} / ${eight}`);
     }
   }
+});
+
+test('heirIds names the Doppelgängers who took a role, and nobody in an old match without a story', () => {
+  const players = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const story: MatchStory = { v: 1, ch: [{ k: 'day', r: 1, roles: [], ev: [{ t: 'copy', by: 0, to: 1 }, { t: 'heir', by: 2, role: 'seer', from: 1 }] }] };
+  assert.deepEqual(heirIds(story, players), ['c']);
+  assert.deepEqual(heirIds(null, players), []);
+  assert.deepEqual(heirIds(undefined, players), []);
 });

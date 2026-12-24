@@ -12,7 +12,7 @@ function seeded(t: TestContext) {
   t.mock.method(Math, 'random', () => (s = (s * 16807) % 2147483647) / 2147483647);
 }
 
-function setup() {
+function setup(roles: RoleId[] = ['villager', 'villager', 'werewolf', 'seer', 'witch', 'bodyguard', 'werewolf', 'villager']) {
   const mgr = new RealtimeRoomManager();
   const t0 = 1_700_000_000_000;
   // Eight seats, two wolves: a small table's one wolf can be hanged before anyone has watched as a ghost.
@@ -20,7 +20,6 @@ function setup() {
   mgr.createOrJoinRoom('STORY-1', { id: 'u_b', name: 'Bình', avatar: '🙂', elo: 1600 });
   mgr.fillBots('STORY-1', 'u_a');
   const ids = mgr.getRoom('STORY-1')!.participants.map((p) => p.id);
-  const roles: RoleId[] = ['villager', 'villager', 'werewolf', 'seer', 'witch', 'bodyguard', 'werewolf', 'villager'];
   const started = mgr.startMatch('STORY-1', 'u_a', { now: t0, customRoles: Object.fromEntries(ids.map((id, i) => [id, roles[i]])) });
   assert.equal(started.ok, true);
   return { mgr, ids, t0 };
@@ -84,4 +83,23 @@ test('a room saved before stories existed plays on and ends with no story', (t) 
   delete mgr.getMatchState('STORY-1')!.story;
   playToEnd(mgr, ids);
   assert.ok(!('story' in mgr.getMatchViewForUser('STORY-1', HUMANS[0])!));
+});
+
+test('online: that a Doppelgänger took a role reaches no viewer before game_over', (t) => {
+  seeded(t);
+  const { mgr, ids } = setup(['doppelganger', 'villager', 'werewolf', 'seer', 'witch', 'bodyguard', 'werewolf', 'villager']);
+  let heldBack = false;
+  for (let i = 0; i < 400; i++) {
+    const match = mgr.getMatchState('STORY-1')!;
+    if (match.phase === 'game_over') break;
+    // modelled on "any villager": the first one to die hands the role over
+    const doppel = match.players[0];
+    if (doppel.roleId === 'doppelganger') Object.assign(doppel, { targetPlayerId: undefined, targetRoleId: 'villager' });
+    else heldBack = true;
+    assertNoStory(mgr, ids, `${match.phase} round ${match.round}`);
+    for (const viewer of ids) assert.ok(!mgr.getMatchViewForUser('STORY-1', viewer)!.gameResult, `${match.phase}: ${viewer} has a result`);
+    mgr.tickRoom('STORY-1', match.phaseEndsAt + 1);
+  }
+  assert.ok(heldBack, 'the hand-over happened while the match was still running');
+  assert.ok(mgr.getMatchViewForUser('STORY-1', 'u_a')!.story!.ch.some((c) => c.ev.some((e) => e.t === 'heir' && e.by === 0)));
 });

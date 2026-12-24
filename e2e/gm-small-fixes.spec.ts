@@ -196,6 +196,9 @@ test('twelve cards are all above the bar at game over on a sideways phone', asyn
     const key = Object.keys(sessionStorage).find((k) => k.startsWith('gm_host_game_'))!;
     const game = JSON.parse(sessionStorage.getItem(key)!);
     const reason = 'Toàn bộ Ma Sói đã bị tiêu diệt! Bình minh thực sự đã trở lại với Phe Dân Làng!';
+    // seat 1 was dealt the Doppelgänger and holds the Seer's role by now
+    game.seats[0].roleId = 'doppelganger';
+    game.players[0].roleId = 'seer';
     sessionStorage.setItem(key, JSON.stringify({ ...game, rolesView: null, gameResult: { isOver: true, winner: 'villagers', reason } }));
   });
   await page.reload();
@@ -203,6 +206,7 @@ test('twelve cards are all above the bar at game over on a sideways phone', asyn
   if (await home.isVisible()) await home.click();
   const cards = page.getByTestId('role-reveal-roster').locator('li');
   await expect(cards).toHaveCount(12);
+  await expect(cards.filter({ hasText: 'từng là Nhân Bản' })).toHaveCount(1);
   // Every name and role readable without scrolling on a sideways phone from 342px high.
   for (const [width, height] of [[844, 390], [750, 342], [667, 375], [932, 430]]) {
     await page.setViewportSize({ width, height });
