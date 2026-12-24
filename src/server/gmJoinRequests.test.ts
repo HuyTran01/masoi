@@ -246,7 +246,7 @@ test('the list shows the host\'s profile name only when the sync proves the id i
   const open = async (code: string, hostId: string, headers: Record<string, string> = {}) => {
     assert.equal((await send(post(`/api/gm-rooms/${code}/sync`, { hostId, status: 'setup', playerCount: 6 }, headers))).status, 200);
     const rooms = (await call(new Request('http://localhost/api/gm-rooms'))).rooms;
-    assert.doesNotMatch(JSON.stringify(rooms), /acc_|usr_|hostId|GM-/);
+    assert.doesNotMatch(JSON.stringify(rooms).replace(/"ref":"[^"]*"/g, ''), /acc_|usr_|hostId|GM-/); // a random ref may spell "GM-"
     const { ref } = core.gmRoomManager.exportSnapshot(code)!;
     return rooms.find((r: { ref: string }) => r.ref === ref);
   };
