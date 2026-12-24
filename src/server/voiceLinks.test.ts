@@ -242,6 +242,21 @@ test('a Wolf who dies or is turned out loses the pack at once: pulled tracks are
   t.done();
 });
 
+test('no pulled track is ever forgotten: past the cap the session is closed whole', async () => {
+  const t = await table();
+  await t.at('day_discussion');
+  await t.c.w1.talk(true);
+  await t.c.w2.talk(true);
+  t.closed.length = 0;
+  let res: Frame = { ok: true };
+  let pulls = 0;
+  for (; res.ok && pulls < 600; pulls++) res = await t.c.w2.sfu(true, 'pull', { userIds: ['w1'] });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /Chưa có phiên SFU/, 'the client builds a new session on this');
+  assert.equal(t.closed.flatMap((x) => x.mids).length, pulls, 'every mid pulled (all but the refused call) and the one published');
+  t.done();
+});
+
 test('the result screen and the next deal keep no pack link', async () => {
   const t = await table();
   await t.at('day_discussion');

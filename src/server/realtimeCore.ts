@@ -2192,6 +2192,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 if (uniqueIds.length >= 25) break;
               }
 
+              // Every mid is remembered (a forgotten one would outlive the right to hear): past the cap, start over.
+              // 500 mids are under 4 KB of the socket attachment's 16.
+              if ((entry.pulled?.length ?? 0) > 500) {
+                dropSfuSession(code, userId, true, link);
+                sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+                return;
+              }
+
               const members = roomSockets.get(code);
               const validTargets: Array<{ userId: string; sessionId: string; trackName: string }> = [];
               if (members) {
@@ -2247,7 +2255,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               };
               const mids = (pullJson.tracks ?? []).flatMap((t) => (typeof t?.mid === 'string' && t.mid ? [t.mid] : []));
               if (sessionsOf(link).get(code)?.get(userId) === entry) {
-                entry.pulled = [...(entry.pulled ?? []), ...mids].slice(-40);
+                entry.pulled = [...(entry.pulled ?? []), ...mids];
                 syncSocketAttachment(ws);
               } else {
                 closeSfuTracks(entry.sessionId, mids); // lost the right to hear while Cloudflare was answering
