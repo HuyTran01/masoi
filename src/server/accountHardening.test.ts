@@ -308,3 +308,16 @@ test('with the SFU on, the server relays no peer-to-peer voice signal', async ()
   assert.equal(await relayed({ appId: 'app', appSecret: 'secret' }), false);
 });
 
+test('admin recovery needs a Google sign-in from the last five minutes', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwks = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] } as never;
+  const now = Date.now();
+  const token = (iat: number) => {
+    const body = [{ alg: 'RS256', kid: 'k1' }, { aud: 'me', iss: 'accounts.google.com', sub: '1', exp: now / 1000 + 3600, iat }].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.');
+    return `${body}.${sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')}`;
+  };
+  const check = (age: number, maxAgeSec?: number) => verifyGoogleIdToken(token(Math.floor(now / 1000) - age), 'me', now, async () => jwks, maxAgeSec);
+  assert.ok(await check(60, 300));
+  assert.equal(await check(600, 300), null);
+  assert.ok(await check(600), 'player sign-in keeps Google\'s own hour');
+});

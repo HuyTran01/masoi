@@ -265,7 +265,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     aiSource,
     ai: options.ai ?? createAiService({ source: aiSource }),
     workersAiAvailable: Boolean(options.workersAiAvailable),
-    verifyGoogleToken: options.verifyGoogleToken ?? verifyGoogleIdToken,
+    // Recovery takes over /admin, so a game sign-in token from earlier in the hour will not do.
+    verifyGoogleToken: options.verifyGoogleToken ?? ((t) => verifyGoogleIdToken(t, undefined, undefined, undefined, 300)),
     env: options.adminEnv ?? (() => ({ password: readEnv('ADMIN_PASSWORD'), recoveryEmail: readEnv('ADMIN_RECOVERY_EMAIL') })),
     presenceTracker,
     onSessionsRevoked: (userId, changedAt) => revokeSessions(userId, changedAt),

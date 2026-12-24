@@ -35,7 +35,9 @@ export async function verifyGoogleIdToken(
   idToken: string,
   clientId: string = GOOGLE_CLIENT_ID,
   now: number = Date.now(),
-  fetchJwks: () => Promise<Jwks> = defaultFetchJwks
+  fetchJwks: () => Promise<Jwks> = defaultFetchJwks,
+  /** Refuses a token issued longer ago than this. */
+  maxAgeSec?: number
 ): Promise<GoogleIdentity | null> {
   try {
     const parts = idToken.split('.');
@@ -62,6 +64,7 @@ export async function verifyGoogleIdToken(
     if (payload.iss !== 'accounts.google.com' && payload.iss !== 'https://accounts.google.com') return null;
     if (typeof payload.exp !== 'number' || payload.exp * 1000 <= now) return null;
     if (payload.email_verified === false) return null;
+    if (maxAgeSec !== undefined && !(typeof payload.iat === 'number' && now / 1000 - payload.iat <= maxAgeSec)) return null;
     if (typeof payload.sub !== 'string' || !payload.sub) return null;
 
     return {
