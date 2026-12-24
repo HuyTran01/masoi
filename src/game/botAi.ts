@@ -5,7 +5,7 @@
 import { ROLES } from './roles.ts';
 import { mentionsPlayer } from './autoGM.ts';
 import { witchCanPoison } from './rules.ts';
-import { claimsAbsentRole, givesSelfAway, renamePlayer, steerOffMates } from './wolfTell.ts';
+import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
 import type { Language, NightActions, Player, RoleId } from '../types/game.ts';
@@ -1207,10 +1207,10 @@ export function buildNightMemory(players: Player[], a: NightActions): Record<str
  * The words a chat or changed-vote answer may carry. A table line in which the speaker gives itself away (any bot's)
  * is dropped, and the caller says what it says for any bot; a Wolf-side bot's line is steered off its packmates.
  */
-function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: string; from?: string }): { vi: string | null; en: string | null; dropped: boolean } {
+function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: string }): { vi: string | null; en: string | null; dropped: boolean } {
   // Models drift between keys ("say"/"vi"/"en"/"message"/"text"): accept any of them for the one language in use.
-  const vi = sanitizeChatLine(view.lang === 'both' ? (o.vi ?? o.say ?? o.message ?? o.text) : (o.say ?? o[view.lang] ?? o.message ?? o.text), view);
-  const en = view.lang === 'both' ? sanitizeChatLine(o.en, view) : null;
+  let vi = sanitizeChatLine(view.lang === 'both' ? (o.vi ?? o.say ?? o.message ?? o.text) : (o.say ?? o[view.lang] ?? o.message ?? o.text), view);
+  let en = view.lang === 'both' ? sanitizeChatLine(o.en, view) : null;
   if (!aloud(view)) return { vi, en, dropped: false };
   const names = view.players.map((p) => p.name);
   const absent = view.deck
@@ -1224,14 +1224,12 @@ function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: strin
   const mates = seats.filter((p) => mate(p.id));
   const free = seats.filter((p) => p.alive && p.id !== view.self.id && !mate(p.id));
   const start = seeded(`${view.self.id}:${view.round}`, free.length);
-  const from = seats.find((p) => p.id === vote?.from);
   const to = seats.find((p) => p.id === vote?.to)?.name;
   // a changed vote's reason speaks of the player it goes to
   const standIns = [...(to ? [to] : []), ...[...free.slice(start), ...free.slice(0, start)].map((p) => p.name).filter((n) => n !== to)];
-  const others = seats.filter((p) => !mate(p.id)).map((p) => p.name);
-  const steer = (x: string | null) =>
-    x === null ? x : steerOffMates(from && to ? renamePlayer(x, from, to, others.filter((n) => n !== from.name)) : x, mates, standIns, others);
-  return { vi: steer(vi), en: steer(en), dropped: false };
+  const others = view.players.filter((p) => !mate(p.id)).map((p) => p.name);
+  [vi, en] = steerOffMates([vi, en], mates, standIns, { others, asked: view.replyTo?.text, vote: Boolean(vote) });
+  return { vi, en, dropped: false };
 }
 
 /** A stable index below `n` for one bot and round: both languages of a line, and a repeat of it, agree. */
@@ -1285,8 +1283,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   if (view.kind === 'vote') {
     // Only a CHANGED vote carries a spoken reason (the caller posts it); a wolf never lynches a packmate.
     // With pack talk in front of it, a model may repeat it: its spoken reason is dropped for a canned one.
-    const withSay = (target: string, from?: string): BotAiDecision => {
-      const { vi, en } = view.revote && !view.wolfTalk?.length ? spokenWords(view, o, { to: target, from }) : { vi: null, en: null };
+    const withSay = (target: string): BotAiDecision => {
+      const { vi, en } = view.revote && !view.wolfTalk?.length ? spokenWords(view, o, { to: target }) : { vi: null, en: null };
       if (!vi) return { kind: 'vote', target };
       if (view.lang === 'both') return { kind: 'vote', target, vi, en: en ?? vi };
       return { kind: 'vote', target, [view.lang]: vi };
@@ -1298,7 +1296,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     if (view.pack?.includes(me) && t && t !== me && view.pack.includes(t)) {
       if (!view.revote) return null;
       const to = offThePack(view);
-      return to === view.revote.current ? { kind: 'vote', target: to } : withSay(to, t);
+      return to === view.revote.current ? { kind: 'vote', target: to } : withSay(to);
     }
     return t && alive.has(t) && t !== me ? withSay(t) : null;
   }

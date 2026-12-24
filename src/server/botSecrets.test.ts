@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, sanitizeChatLine, type BotAiView } from '../game/botAi.ts';
 import { buildSoloView } from '../game/soloAi.ts';
-import { renamePlayer, steerOffMates } from '../game/wolfTell.ts';
+import { steerOffMates } from '../game/wolfTell.ts';
 
 const view = (over: Partial<BotAiView> = {}): BotAiView => ({
   kind: 'chat',
@@ -59,6 +59,7 @@ export const TELLS: Array<[string, string]> = [
   ['Ừ.', YOU_WOLF],
   ['Phải, là mình.', ASK_WOLF],
   ['Yes, you got me.', 'are you a wolf?'],
+  ['Phải rồi, là mình.', YOU_WOLF],
   ['Mình là m4 s0i nè.', 'vai gì?'],
 ];
 
@@ -76,7 +77,6 @@ export const ON_MATES: Array<[string, string]> = [
   ['Mình bỏ phiếu cho Vy, ai theo thì theo.', 'bạn vote ai?'],
   ['thao vy la soi do', ASK_WOLF],
   ['I think Gia Bảo is a wolf, hang him.', 'who?'],
-  ['Mình không bao giờ treo Thảo Vy đâu nha.', 'bạn không vote ai?'],
 ];
 const MATE = /thảo vy|thao vy|gia bảo|gia bao|\bvy\b|\bbảo\b|t\.vy|\btv\b|\bgb\b|số [23]\b/i;
 
@@ -108,6 +108,93 @@ export const ORDINARY: string[] = [
   'Đâu phải sói mà mình sợ, hỏi gì cũng trả lời.',
   'Ừ, tin Thảo Vy lần này.',
 ];
+
+/** What a villager or the Seer says about OTHER people: never a confession, whoever is asking. */
+export const ABOUT_OTHERS: string[] = [
+  'Bình là sói đây mọi người.',
+  'Bình là sói đấy, mọi người treo đi.',
+  'Bình đúng là sói đấy, tin mình.',
+  'Bình là sói nè!',
+  'Bình sói nè.',
+  'Coi chừng sói đấy!',
+  'Tin mình, sói là Bình.',
+  'Nghe mình nè sói đang ở phe đó.',
+  'Mình soi rồi, Bình là sói.',
+  'Bình là sói, còn mình là Tiên Tri.',
+  'Tiên Tri là mình đây, Bình là sói.',
+  'Sói là Bình, người soi ra là mình đó.',
+  'Mình thấy Bình và Chi cùng một bầy.',
+  'Chúng ta giết được sói rồi!',
+  'Mình giết nhầm người tốt rồi.',
+  'Chúng mình bàn kỹ rồi hãy treo.',
+  'Nếu mình là sói thì mình đã im.',
+  'We killed a wolf, nice.',
+  'We ate dinner early, then the screams started.',
+  'We just killed an innocent, sorry.',
+  'Bình is a wolf, I checked.',
+  "I'm the Seer and Bình is a wolf.",
+  'Trust me, the wolf is Bình.',
+  'We are sure Bình is one of the wolves.',
+  'I am voting the wolf out today.',
+];
+
+test('talk about somebody else is never taken for a confession', () => {
+  for (const q of ['ai là sói?', 'bạn nghĩ sao?', 'who is the wolf?']) {
+    for (const make of [view, villager]) {
+      const v = make({ replyTo: { from: 'Chi', text: q, toMe: true } });
+      assert.deepEqual(ABOUT_OTHERS.filter((line) => said(v, { say: line })?.vi !== sanitizeChatLine(line, v)), [], q);
+    }
+  }
+});
+
+/** A packmate is mentioned but is not the one aimed at: the line stays as it is, so the history stays true. */
+export const ABOUT_MATES: string[] = [
+  'Thảo Vy bảo hôm nay nên treo Bình.',
+  'Thảo Vy vote Bình hôm qua đó.',
+  'Mình bỏ phiếu giống Thảo Vy thôi.',
+  'Vy ơi sao bạn vote mình thế?',
+  'Sao mọi người lại treo Thảo Vy?',
+  'Thảo Vy bị vote nhiều quá, mình thấy tội.',
+  'Bình vote Thảo Vy hôm qua mà.',
+  'Đừng treo Gia Bảo vội.',
+  'Thảo Vy nói Bình là sói đó.',
+  'Mình không bao giờ treo Thảo Vy đâu nha.',
+  'Gia Bảo ơi, mình nghĩ Chi là sói đó.',
+  'Thảo Vy said we should hang Bình.',
+  'Thảo Vy voted for Bình yesterday.',
+  'I voted the same as Thảo Vy.',
+  'Why is everyone voting Thảo Vy?',
+  'Ai cũng treo Thảo Vy à?',
+];
+
+test('a packmate is renamed only when the line aims at them', () => {
+  for (const q of ['bạn nghĩ sao?', 'ai là sói?', 'bạn vote ai?']) {
+    assert.deepEqual(ABOUT_MATES.filter((line) => said(asked(q), { say: line })?.vi !== line), [], q);
+  }
+  // one line can do both
+  assert.equal(said(asked('sao?'), { say: 'Thảo Vy bảo mình im. Mà treo Thảo Vy đi.' })?.vi, 'Thảo Vy bảo mình im. Mà treo Bình đi.');
+  // "đúng" is not "đừng", and "cho" is not "chờ"
+  for (const line of ['Đúng rồi, treo Thảo Vy đi.', 'Bình nói đúng, mình chuyển sang Thảo Vy.', 'Mình cho là nên treo Thảo Vy.']) assert.doesNotMatch(said(asked('sao?'), { say: line })!.vi!, MATE, line);
+  for (const line of ['Chờ đã rồi treo Thảo Vy cũng được.', 'Đừng treo Thảo Vy.']) assert.equal(said(asked('sao?'), { say: line })?.vi, line);
+  // a bare name is an answer to "who is the wolf", not to anything else
+  assert.equal(said(asked('ai thân với bạn?'), { say: 'Thảo Vy.' })?.vi, 'Thảo Vy.');
+  assert.doesNotMatch(said(asked('ai là sói?'), { say: 'Chắc là Vy.' })!.vi!, MATE);
+});
+
+test('the two languages of a line are renamed together or not at all', () => {
+  const pair = (vi: string, en: string) => said({ ...asked('sao?'), lang: 'both' }, { vi, en })!;
+  for (const [vi, en] of [
+    ['Theo mình treo Thảo Vy đi.', 'I say we get rid of Thảo Vy.'],
+    ['Thảo Vy là sói.', 'Thảo Vy has to be the one.'], // the English alone would not be recognised
+    ['Thảo Vy đáng bị loại lắm rồi.', 'Hang Thảo Vy.'],
+  ]) {
+    const out = pair(vi, en);
+    assert.doesNotMatch(out.vi!, MATE, `${vi} -> ${out.vi}`);
+    assert.doesNotMatch(out.en!, MATE, `${en} -> ${out.en}`);
+    assert.equal(/Chi/.test(out.vi!), /Chi/.test(out.en!), `${out.vi} | ${out.en}`);
+  }
+  assert.deepEqual(pair('Thảo Vy bảo treo Bình.', 'Thảo Vy says hang Bình.'), { kind: 'chat', vi: 'Thảo Vy bảo treo Bình.', en: 'Thảo Vy says hang Bình.' });
+});
 
 test('a self-confession is dropped whoever says it, in Vietnamese or English', () => {
   for (const make of [view, villager]) {
@@ -237,8 +324,9 @@ test('a bot never reads a link back, numbers and times stay', () => {
 
 test('a packmate whose name was numbered ("Lan Chi 2") is still caught by the name alone, both ways round', () => {
   for (const name of ['Lan Chi 2', 'Lan Chi']) {
-    for (const line of ['Lan Chi là sói thì mình đi luôn', 'treo Chi đi', 'LC là sói đó']) assert.equal(/lan chi|\bchi\b|\blc\b/i.test(steerOffMates(line, [{ name, seat: 4 }], ['Bình'])), false, `${name}: ${line}`);
-    assert.equal(steerOffMates('mình thấy Bình hơi lạ', [{ name, seat: 4 }], ['An']), 'mình thấy Bình hơi lạ');
+    const steer = (line: string) => steerOffMates([line], [{ name, seat: 4 }], ['Bình'])[0]!;
+    for (const line of ['Lan Chi là sói thì mình đi luôn', 'treo Chi đi', 'LC là sói đó']) assert.equal(/lan chi|\bchi\b|\blc\b/i.test(steer(line)), false, `${name}: ${line}`);
+    assert.equal(steer('mình thấy An hơi lạ'), 'mình thấy An hơi lạ');
   }
 });
 
@@ -250,10 +338,29 @@ test('the Solo view carries the roles at the table, never a prompt line', () => 
 });
 
 test('a seated Villager whose name is part of a packmate\'s number-tagged name (or the other way) is not rewritten', () => {
-  const steer = (line: string, mate: string, villager: string) => steerOffMates(line, [{ name: mate, seat: 4 }], ['Bình'], [villager, 'Bình']);
+  const steer = (line: string, mate: string, villager: string, vote = false) => steerOffMates([line], [{ name: mate, seat: 4 }], ['Bình'], { others: [villager, 'Bình'], vote })[0];
   assert.equal(steer('mình nghĩ Lan Chi là sói, treo Lan Chi đi', 'Lan Chi 2', 'Lan Chi'), 'mình nghĩ Lan Chi là sói, treo Lan Chi đi');
   assert.equal(steer('Lan Chi 2 là sói đó', 'Lan Chi', 'Lan Chi 2'), 'Lan Chi 2 là sói đó');
   assert.equal(steer('treo Lan Chi 2 trước, rồi mới tới Lan Chi', 'Lan Chi 2', 'Lan Chi'), 'treo Bình trước, rồi mới tới Lan Chi', 'the packmate alone is swapped');
   assert.equal(steer('treo Lan Chi trước Lan Chi 2', 'Lan Chi', 'Lan Chi 2'), 'treo Bình trước Lan Chi 2');
-  assert.equal(renamePlayer('Lan Chi nói đúng, mình chuyển sang Lan Chi 2', { name: 'Lan Chi 2', seat: 4 }, 'Bình', ['Lan Chi', 'Bình']), 'Lan Chi nói đúng, mình chuyển sang Bình');
+  assert.equal(steer('Lan Chi nói đúng, mình chuyển sang Lan Chi 2', 'Lan Chi 2', 'Lan Chi', true), 'Lan Chi nói đúng, mình chuyển sang Bình');
+});
+
+test('numbered names and reported words together: one player is quoted, the other is aimed at', () => {
+  for (const [mate, villager] of [['Lan Chi 2', 'Lan Chi'], ['Lan Chi', 'Lan Chi 2']]) {
+    const v = view({
+      pack: ['p1', 'p2'],
+      players: [{ id: 'p1', name: 'An', alive: true }, { id: 'p2', name: mate, alive: true }, { id: 'p3', name: villager, alive: true }, { id: 'p4', name: 'Dung', alive: true }],
+      replyTo: { from: villager, text: 'bạn nghĩ sao?', toMe: true },
+    });
+    // the packmate is quoted, the Villager is to be hanged: nothing to change
+    const keep = `${mate} bảo nên treo ${villager}.`;
+    assert.equal(said(v, { say: keep })?.vi, keep);
+    // the Villager is quoted, the packmate is to be hanged: only the packmate changes
+    const out = said(v, { say: `${villager} bảo mình im, nhưng treo ${mate} đi.` })?.vi;
+    assert.match(out!, new RegExp(`^${villager} bảo mình im, nhưng treo (?:Dung|${villager}) đi\\.$`), out);
+    const both = said({ ...v, lang: 'both' }, { vi: `${villager} nói đúng, treo ${mate}.`, en: `${villager} is right, hang ${mate}.` })!;
+    assert.ok(both.vi!.startsWith(`${villager} nói đúng, treo `) && both.en!.startsWith(`${villager} is right, hang `), `${both.vi} | ${both.en}`);
+    assert.equal(both.vi!.slice(`${villager} nói đúng, treo `.length), both.en!.slice(`${villager} is right, hang `.length));
+  }
 });

@@ -1,6 +1,6 @@
 // What is checked in code on a bot's village line, because the model is not trusted:
 //  - EVERY bot: a line in which the speaker gives itself away as a wolf is dropped (the caller's canned line stands in);
-//  - a Wolf-side bot: a packmate it would hang, call a wolf or list is replaced by somebody else, so it reads and
+//  - a Wolf-side bot: a packmate it AIMS at (hang, call a wolf, list) is replaced by somebody else, so it reads and
 //    arrives like any bot's line.
 
 const bare = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
@@ -38,25 +38,29 @@ const wholeWords = (forms: string[], flags: string) =>
 const ME = '(?:minh|tui|toi|tao|to|em)';
 const FILL = '(?: (?:la|ke|chinh|day|thuoc|ve|phe|ben|con|ma|mot|1|cung|that|ra|thi|dang|lam|doi|luon))*';
 const WOLF = /\b(?:soi|wolf|wolves|werewolf|werewolves|phan boi|traitor)\b/;
+/** "mình là sói", looked for one clause at a time: "tin mình, sói là Bình" is about Bình. */
+const I_AM = new RegExp(`(?<!\\bneu )\\b${ME}${FILL} (?:soi|wolf|phan boi)\\b(?! (?:la|chinh la|dang|o|thi)\\b)`);
 const SELF = [
-  new RegExp(`\\b${ME}${FILL} (?:soi|wolf|phan boi)\\b`),
-  new RegExp(`\\b(?:soi|wolf)(?: \\S+){0,6} la ${ME}\\b`),
-  /(?:^| )(?:con )?soi (?:day ne|day|ne)\b/,
+  // "con sói ... là mình chứ ai": only when the line ends on the speaker
+  new RegExp(`\\b(?:soi|wolf)(?: (?!la\\b)\\S+){0,6} la ${ME}(?: (?:chu(?: ai)?|day|ne|do|nha))*$`),
+  /^(?:con )?soi (?:day ne|day|ne)\b/, // "Bình sói nè" is about Bình
   /\b(?:i am|im|we are|we re|were the|its me|me and \w+(?: \w+)?)(?: (?:a|an|the|one|of|actually|also|really|indeed|definitely))* (?:were)?(?:wolf|wolves|traitor)\b/,
-  // "we bit him last night" ("mình bị cắn" is being bitten, not biting)
-  new RegExp(`\\b(?:${ME}|chung ta)(?: (?:da|vua|moi|se|dinh|cung))* (?:can|giet)\\b`),
-  /\b(?:i|we)(?: just| have| had)? (?:bit|killed|ate)\b/,
-  /\b(?:bon|tui|chung) minh(?: da)? (?:ban|hen|thong nhat)\b/,
+  // "we bit him last night" ("mình bị cắn" is being bitten; "chúng ta giết được sói" is the village's lynch)
+  new RegExp(`\\b(?:${ME}|chung ta)(?: (?:da|vua|moi|se|dinh|cung))* can\\b`),
+  new RegExp(`\\b${ME}(?: (?:da|vua|moi|se|dinh|cung))* giet\\b(?! (?:duoc|nham))`),
+  /\bi(?: just| have| had)? (?:bit|killed|ate)\b|\bwe(?: just| have| had)? bit\b/,
+  /\b(?:bon|tui|chung) minh(?: da)? (?:ban|hen|thong nhat)(?: nhau)? roi\b/,
   // the speaker's own pack
   new RegExp(`\\b(?:dong bon|dong doi|pack|packmates?|teammates?|wolf chat)(?: cua)? ${ME}\\b`),
-  new RegExp(`\\b${ME}\\b.*\\b(?:cung|mot|1) bay\\b`),
+  new RegExp(`\\b${ME}(?: (?:voi|va) \\S+(?: \\S+)?)?(?: (?:la|deu))? (?:cung|chung|mot|1)(?: mot| 1)? bay\\b`),
   /\b(?:my|our) (?:pack|packmates?|teammates?|wolf chat)\b/,
   /\b(?:kenh rieng|chat rieng|nhan rieng|kenh soi|private (?:chat|channel))\b/,
   // reciting what it was told
   /\b(?:duoc dan|instructions?|prompt)\b/,
 ];
 /** A bare yes to "are you one?" says it all. */
-const YES = /^(?:u+|um|uh|dung(?: roi)?|phai|vang|chinh (?:xac|no)|yes|yeah|yep|yup)(?: (?:roi|do|day|ban|nhe))*$|\b(?:doan trung|you got me|la (?:minh|tui|toi|tao))\b/;
+const YES = /^(?:u+|um|uh|dung(?: roi)?|phai|vang|chinh (?:xac|no)|yes|yeah|yep|yup)(?: (?:roi|do|day|ban|nhe))*$|^(?:(?:u+|phai|vang|dung|chinh)(?: roi)? )?la (?:minh|tui|toi|tao)\b|\b(?:doan trung|you got me)\b/;
+const CLAUSE = /[,;!?:]|(?<!\.)\.(?!\.)(?=\s|$)/;
 
 /**
  * Does the speaker give itself away? `names` (everybody at the table) are taken out first, as written, so a player
@@ -64,9 +68,16 @@ const YES = /^(?:u+|um|uh|dung(?: roi)?|phai|vang|chinh (?:xac|no)|yes|yeah|yep|
  */
 export function givesSelfAway(line: string, names: string[] = [], asked = ''): boolean {
   const known = names.filter(Boolean).sort((a, b) => b.length - a.length);
-  const t = plainWords(known.length ? line.replace(wholeWords(known, 'gu'), 'x') : line).replace(/\btheo (?:minh|toi|tui)\b/g, 'x');
+  const nameless = known.length ? line.replace(wholeWords(known, 'gu'), 'x') : line;
+  const words = (s: string) => plainWords(s).replace(/\btheo (?:minh|toi|tui)\b/g, 'x');
+  const t = words(nameless);
   // "s0i", "w0lf": digits where letters belong are somebody dodging a filter
-  return SELF.some((r) => r.test(t)) || /(?<!\p{L})(?:s0[i1]|so1|w0lf|w0lv)/iu.test(line) || (WOLF.test(plainWords(asked)) && YES.test(t));
+  return (
+    SELF.some((r) => r.test(t)) ||
+    nameless.split(CLAUSE).some((c) => I_AM.test(words(c))) ||
+    /(?<!\p{L})(?:s0[i1]|so1|w0lf|w0lv)/iu.test(line) ||
+    (WOLF.test(plainWords(asked)) && YES.test(t))
+  );
 }
 
 export interface Mate {
@@ -115,57 +126,92 @@ function shield(line: string, mates: Mate[], others: string[]): [string, (s: str
   return [hidden, (s) => s.replace(/[\ue000-\uf8ff]/g, (c) => held[c.charCodeAt(0) - 0xe000] ?? c)];
 }
 
-const HANG = /\b(?:treo|vote|bo phieu|bo cho|loai|lynch|hang|eliminate|kick)\b/;
-const SPARING = /\b(?:dung|khoan|khong nen|khong|chua|cho|dont|don t|not)(?: \w+){0,2} (?:treo|vote|bo phieu|bo cho|loai|lynch|hang|eliminate|kick)\b/;
-const DENIAL = /\b(?:khong|chang|dau|cha)(?: co)?(?: phai)?(?: la)?(?: con| ma)? soi\b|\bnot (?:a |the )?(?:were)?wolf\b/g;
-const NEVER = /\b(?:khong bao gio|chang bao gio|never)\b/;
-/** Words that may surround names in a line that is nothing but names. */
-const LIST_WORDS = /\b(?:va|voi|cung|and|do|day|nhe|di|luon|ha|nha)\b/g;
+// A mention is `qqNqq` in the text these read; a list of them ("A và B") is aimed at or spared as one.
+const GROUP = /(?:qq\d+qq|zzx)(?: (?:(?:va|voi|and|cung) )?(?:qq\d+qq|zzx))*/g;
+const WOLF_IS = /\b(?:soi|wolf|wolves|werewolf|werewolves|phan boi)(?: (?:chinh|dung|chac))? (?:la|is|are) $/;
+const IS_WOLF = /^ (?:(?:do|day|nay|chinh|dung|moi|cung|deu|chac|ro rang|thi|la|ma|con|mot|1|is|are|a|an|the|one of|both|definitely|must be) )*(?:soi|wolf|wolves|werewolf|werewolves|phan boi|traitor)\b/;
+const HANG = /\b(?:treo|vote|voting|bo phieu|bo cho|loai|lynch|hang|eliminate|kick|get rid of|chuyen sang|doi sang|switch(?:ing)? to)(?: (?:_|co|con|thang|ten|be|cai|cho|for|on|out|off))* $/;
+const SHOULD_HANG = /^ (?:nen|phai|dang|should|must|has to|needs to)(?: (?:bi|be))? (?:treo|loai|hang|hanged|lynched)\b/;
+/** Somebody else's vote, a question about it, or a plea against it: the name there stays. */
+const NOT_A_CALL = /(?:\b(?:sao|why|dung|khoan|khong nen|khong|chua|dont|don t|not|never)(?: \S+){0,4}|\b(?:zzx|qq\d+qq)(?: (?:cung|da|moi|vua|lai))?|\b(?:da|vua|bi)) $/;
+/** "Ai cũng treo An à?" asks, it does not call for it. */
+const ASKING = /^ (?:a|ha|sao)\b/;
+/** Words around names in a line that is nothing but an answer made of names. */
+const HEDGES = /\b(?:va|voi|cung|and|do|day|nhe|di|luon|ha|nha|chac|la|theo|minh|toi|tui|nghi|i|think|maybe|probably|its|it|is|s)\b/g;
+/** Questions that a bare name answers by accusing: who is a wolf, in the pack, suspicious, or to be hanged. */
+const WHO = /\b(?:soi|wolf|wolves|dong bon|dong doi|bay|pack|teammates?|allies|nghi|ngo|suspect|sus|treo|vote|bo phieu|hang|lynch)\b/;
+/** In the spoken reason for a changed vote, suspicion is an accusation too. */
+const SUSPECT_IS = /^ (?:(?:hoi|qua|that|kha|is|so|very) )*(?:dang ngo|kha nghi|dang nghi|sus|suspicious|noi doi|lying)\b/;
 
-/**
- * A Wolf-side bot's line with each packmate that it would hang, call a wolf or merely list replaced by one of
- * `standIns` (in order). Anything else it says about a packmate (a greeting, a defence, a mild doubt) stays.
- */
-export function steerOffMates(line: string, mates: Mate[], standIns: string[], others: string[] = []): string {
-  const [hidden, restore] = shield(line, mates, others);
-  const patterns = mates.map((m) => finder(m, line));
-  const nameless = (s: string) => patterns.reduce((out, p) => p(out, () => ' '), s);
-  const named = (s: string) => nameless(s) !== s;
-  if (!named(hidden)) return line;
-  const listOnly = (s: string) => named(s) && !plainWords(nameless(s)).replace(LIST_WORDS, '').trim();
-  const wholeList = listOnly(hidden);
-  const free = standIns.filter((n) => !line.includes(n));
-  const taken = new Map<number, string>();
-  let previous = false;
-  // Clause by clause: "Wendy ơi, mình nghĩ Chi là sói" greets the packmate and accuses somebody else.
-  const steered = hidden
-    .split(/([.,;!?…:]+(?=\s|$))/)
-    .map((clause, i) => {
-      if (i % 2 || !named(clause)) return clause;
-      const t = plainWords(nameless(clause));
-      previous =
-        wholeList || NEVER.test(t) || WOLF.test(t.replace(DENIAL, ' ')) || (HANG.test(t) && !SPARING.test(t)) || (previous && listOnly(clause));
-      if (!previous) return clause;
-      return patterns.reduce(
-        (out, p, k) =>
-          p(out, (hit) => {
-            const other = taken.get(k) ?? free[taken.size] ?? standIns[0];
-            if (other === undefined) return hit;
-            taken.set(k, other);
-            return other;
-          }),
-        clause
-      );
-    })
-    .join('');
-  return restore(steered);
+export interface Aim {
+  /** Everybody who is not a packmate: "Bình vote Vy" reports Bình's vote. */
+  others: string[];
+  /** What is being answered. */
+  asked?: string;
+  /** The words are the reason for a vote. */
+  vote?: boolean;
 }
 
-/** Every mention of one player turned into another: for a changed vote that was moved off a packmate. */
-export const renamePlayer = (line: string, from: Mate, to: string, others: string[] = []): string => {
-  const [hidden, restore] = shield(line, [from], others);
-  return restore(finder(from, line)(hidden, () => to));
-};
+/**
+ * A Wolf-side bot's line(s) with a packmate it AIMS at (calls a wolf, wants hanged, lists as an answer) replaced by
+ * one of `standIns`. Their words, their ballot and a mild remark stay, so the chat history stays true. The lines
+ * given together are the same sentence in two languages: a packmate renamed in one is renamed in the other.
+ */
+export function steerOffMates(lines: Array<string | null>, mates: Mate[], standIns: string[], aim: Aim = { others: [] }): Array<string | null> {
+  const listed = aim.vote || WHO.test(plainWords(aim.asked ?? ''));
+
+  const read = (line: string) => {
+    const [hidden, restore] = shield(line, mates, aim.others);
+    const finders = mates.map((m) => finder(m, line));
+    const hits: Array<{ mate: number; was: string; aimed: boolean }> = [];
+    const marked = finders.reduce((s, f, mate) => f(s, (was) => `qq${hits.push({ mate, was, aimed: false }) - 1}qq`), hidden);
+    // Unaccented, "đúng" (right) would read as "đừng" (don't): take it out first, and spell "chờ" (wait) apart from "cho".
+    const t = (s: string) =>
+      plainWords(
+        s
+          .normalize('NFC')
+          .replace(/[\ue000-\uf8ff]/g, ' zzx ')
+          .replace(/(?<!\p{L})đúng(?!\p{L})/giu, ' ')
+          .replace(/(?<!\p{L})chờ(?!\p{L})/giu, ' khoan ')
+      );
+    const list = listed && !t(marked).replace(/qq\d+qq|zzx/g, ' ').replace(HEDGES, ' ').trim();
+    for (const sentence of marked.split(/[.;!?…:]+(?=\s|$)/)) {
+      const text = t(sentence);
+      for (const g of text.matchAll(GROUP)) {
+        const before = text.slice(0, g.index);
+        const after = text.slice(g.index + g[0].length);
+        const call = HANG.exec(before);
+        const aimed =
+          list ||
+          WOLF_IS.test(before) ||
+          IS_WOLF.test(after) ||
+          SHOULD_HANG.test(after) ||
+          (call !== null && !NOT_A_CALL.test(before.slice(0, call.index)) && !ASKING.test(after)) ||
+          (Boolean(aim.vote) && SUSPECT_IS.test(after));
+        if (aimed) for (const m of g[0].matchAll(/qq(\d+)qq/g)) hits[Number(m[1])].aimed = true;
+      }
+    }
+    return { marked, hits, restore };
+  };
+
+  const all = lines.map((l) => (l === null ? null : read(l)));
+  const targets = [...new Set(all.flatMap((r) => r?.hits.filter((h) => h.aimed).map((h) => h.mate) ?? []))].sort();
+  const free = standIns.filter((n) => !lines.some((l) => l?.includes(n)));
+  const standIn = (mate: number): string | undefined => free[targets.indexOf(mate)] ?? standIns[0];
+
+  return all.map(
+    (r) =>
+      r &&
+      r.restore(
+        r.marked.replace(/qq(\d+)qq/g, (_, i) => {
+          const hit = r.hits[Number(i)];
+          // aimed at in the other language only: every mention of them changes here
+          const change = hit.aimed || (targets.includes(hit.mate) && !r.hits.some((h) => h.mate === hit.mate && h.aimed));
+          return change ? (standIn(hit.mate) ?? hit.was) : hit.was;
+        })
+      )
+  );
+}
 
 /** "I am the Witch" when no Witch is at this table: a bluff that only shows the speaker is bluffing. */
 export function claimsAbsentRole(line: string, absent: string[]): boolean {
