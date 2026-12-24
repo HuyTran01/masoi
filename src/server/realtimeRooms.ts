@@ -193,19 +193,18 @@ const BOT_POOL: Array<{ name: string; avatar: string; elo: number }> = [
 ];
 
 /** Two names the table cannot tell apart. */
-const nameKey = (name: string) => name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+const nameKey = (name: string) => cleanText(name).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').toLowerCase();
 
-/** One name per seat of the largest room, so there is always one nobody at the table uses. */
-const freeBotName = (participants: ReadonlyArray<{ name: string }>) => {
-  const used = new Set(participants.map((p) => nameKey(p.name)));
-  return BOT_POOL.find((b) => !used.has(nameKey(b.name)))!;
+/** `name`, numbered until nobody in `taken` reads the same: logs, chat and AI picks go by name. */
+const numbered = (name: string, taken: Set<string>) => {
+  let out = name;
+  for (let n = 2; taken.has(nameKey(out)); n++) out = `${name.slice(0, 39 - String(n).length).trim()} ${n}`;
+  return out;
 };
 
-/** A bot always gives way to a person with its name: logs, chat and AI picks go by name. */
-function yieldBotNames(participants: Array<{ name: string; isBot?: boolean }>): void {
-  const people = new Set(participants.filter((p) => !p.isBot).map((p) => nameKey(p.name)));
-  for (const p of participants) if (p.isBot && people.has(nameKey(p.name))) p.name = freeBotName(participants).name;
-}
+/** The pool has a name per seat of the largest room; a pending rename can still use one up, hence the number. */
+const freeBotName = (taken: Set<string>) =>
+  BOT_POOL.find((b) => !taken.has(nameKey(b.name))) ?? { ...BOT_POOL[0], name: numbered(BOT_POOL[0].name, taken) };
 
 export function normalizeRoomCode(raw: string): string {
   return String(raw || '')
@@ -1021,8 +1020,12 @@ export class RealtimeRoomManager {
     }
     if (alreadyIdx !== -1) {
       const seat = existing.participants[alreadyIdx];
+      const wanted = safeName(user.name.slice(0, 40));
+      const held = this.nextProfiles.get(code)?.get(user.id)?.name ?? seat.name;
+      // Coming back under the same name keeps the number the seat was given.
+      const keeps = held !== wanted && nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted);
       const profile: Partial<RealtimeParticipant> = {
-        name: safeName(user.name.slice(0, 40)),
+        name: keeps ? held : numbered(wanted, this.takenNames(existing, user.id)),
         avatar: user.avatar.slice(0, 16) || seat.avatar,
         elo: Number(user.elo) || seat.elo,
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
@@ -1045,8 +1048,6 @@ export class RealtimeRoomManager {
       if (pending && pending.disconnectedHostId === user.id) {
         this.pendingHostTransfers.delete(code);
       }
-      // Nobody is renamed during a match.
-      if (!this.isActiveMatchInProgress(code, existing)) yieldBotNames(existing.participants);
       noteNet();
       this.touchRoom(existing, now);
       return { ok: true, room: this.cloneRoom(existing), created: false };
@@ -1074,7 +1075,7 @@ export class RealtimeRoomManager {
 
     existing.participants.push({
       id: user.id,
-      name: safeName(user.name.slice(0, 40)),
+      name: numbered(safeName(user.name.slice(0, 40)), this.takenNames(existing)),
       avatar: user.avatar.slice(0, 16) || '🐺',
       isHost: false,
       isBot: false,
@@ -1084,12 +1085,22 @@ export class RealtimeRoomManager {
       lang: resolvedLang,
       ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
     });
-    yieldBotNames(existing.participants);
     this.kickedSecrets.get(code)?.delete(user.id);
     this.lapsedSecrets.get(code)?.delete(user.id);
     noteNet();
     this.touchRoom(existing, now);
     return { ok: true, room: this.cloneRoom(existing), created: false };
+  }
+
+  /** Name keys in use here, names waiting for the next match included. */
+  private takenNames(room: RealtimeRoomState, exceptId?: string): Set<string> {
+    const pending = this.nextProfiles.get(room.code);
+    return new Set(
+      room.participants
+        .filter((p) => p.id !== exceptId)
+        .flatMap((p) => [p.name, pending?.get(p.id)?.name ?? p.name])
+        .map(nameKey)
+    );
   }
 
   /** Why this person may not take a new seat here, or null. */
@@ -1248,7 +1259,7 @@ export class RealtimeRoomManager {
       return { ok: false, error: 'Phòng đã đủ chỗ.' };
     }
 
-    const pick = freeBotName(room.participants);
+    const pick = freeBotName(this.takenNames(room));
 
     room.participants.push({
       id: `bot_lobby_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1367,8 +1378,6 @@ export class RealtimeRoomManager {
     const now = options?.now ?? Date.now();
     for (const p of room.participants) Object.assign(p, this.nextProfiles.get(code)?.get(p.id));
     this.nextProfiles.delete(code);
-    // A rematch: somebody may have come back under a bot's name while the last match was running.
-    yieldBotNames(room.participants);
     const prevMatchId = this.matchStates.get(code)?.matchId ?? 0;
     const bridge = this.createBridge(room);
     const { matchState, matchRoles } = createOnlineMatchState(room.participants, bridge, {

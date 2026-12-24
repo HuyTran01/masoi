@@ -897,26 +897,30 @@ function nameTable(villageSize = 8, host = 'Chủ') {
   return { mgr, names, bots, distinct };
 }
 
-test('a newcomer with a bot\'s name keeps it and the bot takes another', () => {
-  const t = nameTable();
-  t.mgr.addBot('NAME-1', 'h');
-  const bot = t.bots()[0];
-  const taken = bot.name;
-  const typed = `  ${taken.toUpperCase().normalize('NFD').replace(' ', '   ')} `;
-  assert.ok(t.mgr.createOrJoinRoom('NAME-1', person('u', typed)).ok);
-  assert.equal(t.names().at(-1), typed.replace(/\s+/g, ' ').trim(), 'spaces are collapsed, the name is theirs');
-  assert.notEqual(t.bots()[0].name, taken);
-  assert.equal(t.bots()[0].id, bot.id);
-  assert.ok(t.distinct());
-});
-
-test('coming back under a new name that a bot has renames the bot', () => {
+test('a newcomer with a bot\'s name is numbered; the bot keeps it', () => {
   const t = nameTable();
   t.mgr.addBot('NAME-1', 'h');
   const taken = t.bots()[0].name;
-  t.mgr.createOrJoinRoom('NAME-1', person('h', taken));
-  assert.equal(t.names()[0], taken);
-  assert.notEqual(t.bots()[0].name, taken);
+  const typed = `  ${taken.toUpperCase().normalize('NFD').replace(' ', '   ')} `;
+  assert.ok(t.mgr.createOrJoinRoom('NAME-1', person('u', typed)).ok);
+  assert.equal(t.names().at(-1), `${typed.replace(/\s+/g, ' ').trim()} 2`);
+  assert.equal(t.bots()[0].name, taken);
+  assert.ok(t.distinct());
+});
+
+test('a second person with a seated name is numbered, through invisible letters and capitals, and keeps the number', () => {
+  const t = nameTable(8, 'Lan Chi');
+  t.mgr.createOrJoinRoom('NAME-1', person('u', 'lan\u200B chi'));
+  t.mgr.createOrJoinRoom('NAME-1', person('v', 'LAN CHI'));
+  assert.deepEqual(t.names(), ['Lan Chi', 'lan chi 2', 'LAN CHI 3']);
+  // Coming back to the same room under the same name: the same seat name.
+  t.mgr.createOrJoinRoom('NAME-1', person('u', 'lan chi'));
+  t.mgr.createOrJoinRoom('NAME-1', person('h', 'Lan Chi'));
+  assert.deepEqual(t.names(), ['Lan Chi', 'lan chi 2', 'LAN CHI 3']);
+  // A real change of name is taken, numbered only if it must be.
+  t.mgr.createOrJoinRoom('NAME-1', person('u', 'Minh'));
+  t.mgr.createOrJoinRoom('NAME-1', person('v', 'minh'));
+  assert.deepEqual(t.names(), ['Lan Chi', 'Minh', 'minh 2']);
 });
 
 test('a new bot never takes a name a person has, whatever the case', () => {
@@ -939,7 +943,7 @@ test('twenty seats: every bot has its own name, also after one leaves and anothe
   assert.ok(t.distinct(), t.names().join(', '));
 });
 
-test('nobody is renamed during a match; the bot gives way once it is over', () => {
+test('nobody is renamed during a match; a name already taken gets a number at the next one', () => {
   const t = nameTable(4);
   t.mgr.fillBots('NAME-1', 'h');
   assert.ok(t.mgr.startMatch('NAME-1', 'h').ok);
@@ -948,7 +952,8 @@ test('nobody is renamed during a match; the bot gives way once it is over', () =
   assert.equal(t.bots()[0].name, taken);
   t.mgr.getMatchState('NAME-1')!.phase = 'game_over';
   assert.ok(t.mgr.restartMatch('NAME-1', 'h').ok);
-  assert.notEqual(t.bots()[0].name, taken);
+  assert.equal(t.bots()[0].name, taken);
+  assert.equal(t.names()[0], `${taken} 2`);
   assert.ok(t.distinct());
   assert.deepEqual(t.mgr.getMatchState('NAME-1')!.players.map((p) => p.name), t.names());
 });
