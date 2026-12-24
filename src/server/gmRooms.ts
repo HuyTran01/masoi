@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { RoleId } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
 import { generateBalancedRoster } from '../game/rules.ts';
-import { safeName } from './names.ts';
+import { safeName, faceOf } from './names.ts';
 import { normalizeRoomCode } from './realtimeRooms.ts';
 
 export type GMDeckMode = 'virtual_deck' | 'physical_cards';
@@ -209,12 +209,6 @@ const MAX_SEATS_PER_GUEST_NETWORK = 8;
 
 const newRef = () => `r_${crypto.randomBytes(9).toString('base64url')}`;
 const isFull = (room: GMRoomHostState) => room.seats.length >= MAX_SEATS && room.seats.every((s) => s.claimedByUserId);
-/** The face shown to the host: an emoji, never words (the name filter does not look here). */
-const faceOf = (avatar: unknown) => {
-  const face = String(avatar || '').trim().slice(0, 16);
-  return face && !/[\p{L}\p{N}]/u.test(face) ? face : '🐺';
-};
-
 function safeTokenEqual(expected: string, provided?: string): boolean {
   if (typeof provided !== 'string' || !provided) return false;
   const a = Buffer.from(expected, 'utf-8');
@@ -794,7 +788,7 @@ export class GMRoomManager {
           id: seatId,
           seatNumber: idx + 1,
           name: resolvedName.slice(0, 40),
-          avatar: String(incoming.avatar || prev?.avatar || SEAT_AVATARS[idx % SEAT_AVATARS.length]).slice(0, 16),
+          avatar: faceOf(incoming.avatar || prev?.avatar || SEAT_AVATARS[idx % SEAT_AVATARS.length]),
           roleId: safeRoleId,
           roleSource,
           isAlive: isReset ? true : incoming.isAlive !== undefined ? Boolean(incoming.isAlive) : prev?.isAlive ?? true,
@@ -911,7 +905,7 @@ export class GMRoomManager {
 
     const cleanUserId = String(user.id || '').trim().slice(0, 64);
     const cleanName = safeName(String(user.name || '').trim().slice(0, 40));
-    const cleanAvatar = String(user.avatar || '🐺').trim().slice(0, 16) || '🐺';
+    const cleanAvatar = faceOf(user.avatar);
 
     if (!cleanUserId || !cleanName) {
       return { ok: false, error: 'Vui lòng nhập tên của bạn trước khi vào phòng.' };

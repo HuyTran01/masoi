@@ -5,7 +5,7 @@ import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat, channelOfMessage } from '../game/chatChannels.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { netEntry } from './loginLimits.ts';
-import { cleanText, safeName } from './names.ts';
+import { cleanText, faceOf, safeName } from './names.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
 import {
   applyHostAdvancePhase,
@@ -989,7 +989,7 @@ export class RealtimeRoomManager {
           {
             id: user.id,
             name: safeName(user.name.slice(0, 40)),
-            avatar: user.avatar.slice(0, 16) || '🐺',
+            avatar: faceOf(user.avatar),
             isHost: true,
             isBot: false,
             elo: Number(user.elo) || 1500,
@@ -1026,7 +1026,7 @@ export class RealtimeRoomManager {
       const keeps = held !== wanted && nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted);
       const profile: Partial<RealtimeParticipant> = {
         name: keeps ? held : numbered(wanted, this.takenNames(existing, user.id)),
-        avatar: user.avatar.slice(0, 16) || seat.avatar,
+        avatar: user.avatar ? faceOf(user.avatar) : seat.avatar,
         elo: Number(user.elo) || seat.elo,
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
       };
@@ -1076,7 +1076,7 @@ export class RealtimeRoomManager {
     existing.participants.push({
       id: user.id,
       name: numbered(safeName(user.name.slice(0, 40)), this.takenNames(existing)),
-      avatar: user.avatar.slice(0, 16) || '🐺',
+      avatar: faceOf(user.avatar),
       isHost: false,
       isBot: false,
       elo: Number(user.elo) || 1500,

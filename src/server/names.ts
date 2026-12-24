@@ -40,3 +40,8 @@ export const safeName = (n: string, fallback = 'Người chơi'): string => {
   const clean = cleanText(n);
   return isReservedName(n) || isReservedName(clean) ? fallback : clean;
 };
+/** A face others see: an emoji, never words or direction marks (the name filter does not look here). */
+export const faceOf = (avatar: unknown): string => {
+  const face = cleanText(String(avatar || '')).slice(0, 16);
+  return face && !/[\p{L}\p{N}]/u.test(face) ? face : '🐺';
+};

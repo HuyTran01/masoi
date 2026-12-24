@@ -50,7 +50,7 @@ import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createFeedbackApi } from './feedback.ts';
 import { aiNetHash, createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv, runWithKeyLock } from './stateStore.ts';
-import { cleanText, displayNameFor, isReservedName, parseClientJson, safeName } from './names.ts';
+import { cleanText, displayNameFor, faceOf, isReservedName, parseClientJson, safeName } from './names.ts';
 import { GAME_CLOSED, GAME_CLOSED_TEXT, readClosed } from './gameClosed.ts';
 import {
   type HostChangeInfo,
@@ -1026,7 +1026,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const password = String(body.password || '');
       const rawName = String(body.displayName || '').trim();
       const displayName = cleanText(rawName);
-      const avatar = String(body.avatar || '🐺').trim().slice(0, 16) || '🐺';
+      const avatar = faceOf(body.avatar);
       const region: 'VN' | 'SEA' | 'GLOBAL' =
         body.region === 'SEA' ? 'SEA' : body.region === 'GLOBAL' ? 'GLOBAL' : 'VN';
 
@@ -1403,7 +1403,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             current.displayName = safeName(body.displayName, current.displayName).slice(0, 40);
           }
           if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
-            current.avatar = body.avatar.trim().slice(0, 16);
+            current.avatar = faceOf(body.avatar);
           }
           if (body.region === 'VN' || body.region === 'SEA' || body.region === 'GLOBAL') {
             current.region = body.region;

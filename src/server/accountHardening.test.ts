@@ -474,3 +474,46 @@ test('a taken username does not use up the network\'s daily sign-ups', async () 
   for (let i = 0; i < 24; i++) assert.equal(await register('lan_anh'), 409);
   assert.equal(await register('binh_an'), 200);
 });
+
+test('no door takes words or direction marks as a face', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore() });
+  await core.ready;
+  const api = async (path: string, body?: unknown, token?: string) =>
+    (await (await core.apiRouter.handleRequest(new Request(`http://x${path}`, { method: body ? 'POST' : 'GET', headers: token ? { authorization: `Bearer ${token}` } : {}, body: body ? JSON.stringify(body) : undefined }))).json()) as any;
+  let secret = '';
+  const sock = () => {
+    const h = core.onConnection({ readyState: WS_OPEN, send: (x: string) => void (secret = JSON.parse(x).playerSecret ?? secret), close: () => {} }, '192.0.2.1');
+    return (m: unknown) => h.onMessage(JSON.stringify(m)) as Promise<void>;
+  };
+  const WORDS = 'GAME MASTER';
+
+  const acc = await api('/api/accounts/register', { username: 'mat_la', password: 'kho-doan-7421', displayName: 'Mat La', avatar: WORDS });
+  assert.equal(acc.account.avatar, '🐺', 'sign-up');
+  assert.equal((await api('/api/accounts/update', { avatar: '🦊' }, acc.token)).account.avatar, '🦊');
+  assert.equal((await api('/api/accounts/update', { avatar: WORDS }, acc.token)).account.avatar, '🐺', 'profile');
+
+  await sock()({ type: 'room:join', code: 'FACE1', user: { id: 'usr_a', name: 'A', avatar: WORDS } });
+  const b = sock();
+  await b({ type: 'room:join', code: 'FACE1', user: { id: 'usr_b', name: 'B', avatar: '\u202E🦊' } });
+  const faces = () => core.roomManager.getRoom('FACE1')!.participants.map((p) => p.avatar);
+  assert.deepEqual(faces(), ['🐺', '🦊'], 'Online room');
+  await b({ type: 'room:join', code: 'FACE1', user: { id: 'usr_b', name: 'B', avatar: WORDS }, playerSecret: secret });
+  assert.deepEqual(faces(), ['🐺', '🐺'], 'Online room, coming back');
+
+  await sock()({ type: 'presence:identify', userId: 'usr_pres', displayName: 'P', avatar: WORDS });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(core.presenceTracker.getPresence('usr_pres')!.avatar, '🐺', 'presence');
+  await api('/api/presence/heartbeat', { userId: 'usr_beat', displayName: 'H', avatar: WORDS });
+  assert.equal(core.presenceTracker.getPresence('usr_beat')!.avatar, '🐺', 'heartbeat');
+
+  await api('/api/social/friends/request', { userId: 'usr_fren', targetUserId: acc.account.id, displayName: 'F', avatar: WORDS });
+  const seen = (await api(`/api/social/overview?userId=${acc.account.id}`, undefined, acc.token)).incomingRequests;
+  assert.deepEqual(seen.map((r: any) => r.senderAvatar), ['🐺'], 'friend request');
+
+  const gm = await api('/api/gm-rooms/GM-FACE/sync', { hostId: 'usr_gm', status: 'setup', seats: [{ seatNumber: 1, name: 'Mot', avatar: WORDS }] });
+  assert.equal(core.gmRoomManager.exportSnapshot('GM-FACE')!.room.seats[0].avatar, '🐺', 'moderator board');
+  const joined = await api('/api/gm-rooms/GM-FACE/join', { user: { id: 'usr_j', name: 'J', avatar: WORDS } });
+  assert.ok(gm.hostSecret && joined.ok !== undefined);
+  assert.ok(core.gmRoomManager.exportSnapshot('GM-FACE')!.room.seats.every((s) => !s.avatar.includes('GAME')), 'moderator join');
+  core.closeAll();
+});

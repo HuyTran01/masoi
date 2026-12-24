@@ -1,6 +1,6 @@
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
-import { safeName } from './names.ts';
+import { safeName, faceOf } from './names.ts';
 import {
   findAccountById,
   findAccountsByIds,
@@ -173,7 +173,7 @@ export class PresenceTracker {
     const record: PresenceRecord = {
       userId: user.userId,
       displayName: safeName(String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40)),
-      avatar: String(user.avatar || existing?.record.avatar || '🐺').slice(0, 16),
+      avatar: faceOf(user.avatar || existing?.record.avatar),
       elo: Number.isFinite(user.elo) ? Number(user.elo) : existing?.record.elo ?? 1500,
       status: user.status ?? (existing?.record.status === 'offline' ? 'online' : existing?.record.status ?? 'online'),
       roomCode: user.roomCode !== undefined ? user.roomCode : existing?.record.roomCode,
@@ -201,7 +201,7 @@ export class PresenceTracker {
     const entry = this.entries.get(userId);
     if (!entry) return null;
     if (patch.displayName) entry.record.displayName = safeName(patch.displayName.slice(0, 40));
-    if (patch.avatar) entry.record.avatar = patch.avatar.slice(0, 16);
+    if (patch.avatar) entry.record.avatar = faceOf(patch.avatar);
     if (typeof patch.elo === 'number' && Number.isFinite(patch.elo)) entry.record.elo = patch.elo;
     if (patch.roomCode === null) {
       delete entry.record.roomCode;
@@ -243,7 +243,7 @@ export class PresenceTracker {
     const record: PresenceRecord = {
       userId: user.userId,
       displayName: safeName(String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40)),
-      avatar: String(user.avatar || existing?.record.avatar || '🐺').slice(0, 16),
+      avatar: faceOf(user.avatar || existing?.record.avatar),
       elo: Number.isFinite(user.elo) ? Number(user.elo) : existing?.record.elo ?? 1500,
       status: user.status ?? 'online',
       roomCode: user.roomCode || undefined,
@@ -585,7 +585,7 @@ export async function sendFriendRequest(
           profiles: {
             [senderId]: {
               displayName: input.sender.displayName.slice(0, 40),
-              avatar: input.sender.avatar.slice(0, 16) || '🐺',
+              avatar: faceOf(input.sender.avatar),
               elo: Number(input.sender.elo) || 1500,
             },
             [targetId]: targetProfile!,
@@ -607,7 +607,7 @@ export async function sendFriendRequest(
         senderId,
         receiverId: targetId,
         senderName: input.sender.displayName.slice(0, 40),
-        senderAvatar: input.sender.avatar.slice(0, 16) || '🐺',
+        senderAvatar: faceOf(input.sender.avatar),
         receiverName: targetProfile!.displayName,
         receiverAvatar: targetProfile!.avatar,
         status: 'pending',
