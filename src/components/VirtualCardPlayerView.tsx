@@ -156,6 +156,12 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [statusNotice, setStatusNotice] = useState<string>('');
+  // News, not a state: it leaves by itself (and at once when the card is touched).
+  useEffect(() => {
+    if (!statusNotice) return;
+    const timer = window.setTimeout(() => setStatusNotice(''), 6000);
+    return () => window.clearTimeout(timer);
+  }, [statusNotice]);
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
   const [turning, setTurning] = useState(false);
   const [showDeck, setShowDeck] = useState(false);
@@ -672,6 +678,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const flip = () => {
     if (turning) return;
     sound.playCardReveal();
+    setStatusNotice(''); // they are at their card: the news has been read
     if (isRevealed || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setIsRevealed(!isRevealed);
       return;
