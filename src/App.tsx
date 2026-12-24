@@ -2165,7 +2165,7 @@ export default function App() {
       expired: true,
       // No name: a display name such as "Sói …" in the middle of a match reads as a role being told.
       text: {
-        changed: lang === 'vi' ? 'Mật khẩu của tài khoản này vừa đổi. Đăng nhập lại để chơi tiếp.' : "This account's password just changed. Sign in again to keep playing.",
+        changed: lang === 'vi' ? 'Tài khoản này vừa đổi mật khẩu hoặc đăng xuất mọi thiết bị. Đăng nhập lại để chơi tiếp.' : 'This account changed its password or signed out everywhere. Sign in again to keep playing.',
         closed: lang === 'vi' ? 'Nhập sai mật khẩu quá nhiều lần nên đã đăng xuất. Đăng nhập lại để chơi tiếp.' : 'Signed out after too many wrong passwords. Sign in again to keep playing.',
         expired: lang === 'vi' ? 'Phiên đăng nhập đã hết hạn.' : 'Your sign-in has expired.',
       }[why],

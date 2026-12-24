@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import {
   deleteAccountById,
+  endAccountSessions,
   extractBearerToken,
   hashPasswordAsync,
   loadAccountsFromStore,
@@ -337,6 +338,18 @@ export function createAdminApi(o: {
       await o.store.delete(sessionFailsKey(id));
       await o.onSessionsRevoked?.(id, changedAt);
       return json({ ok: true, code, expiresAt });
+    }
+
+    const signOut = method === 'POST' && /^\/api\/admin\/accounts\/([^/]+)\/sign-out$/.exec(pathname);
+    if (signOut) {
+      const id = signOut[1];
+      if (!isValidSocialUserId(id)) return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
+      const at = Date.now(); // the clock tokens are signed with
+      if (!(await o.withAccountsLock(() => endAccountSessions(o.store, id, at)))) {
+        return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
+      }
+      await o.onSessionsRevoked?.(id, at);
+      return json({ ok: true });
     }
 
     if (pathname.startsWith('/api/admin/accounts/') && method === 'DELETE') {

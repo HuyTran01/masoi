@@ -2,7 +2,7 @@ import { test, expect, type Browser, type APIRequestContext, type APIResponse, t
 
 const OLD = 'mat-khau-123';
 const NEW = 'secret-pw-123';
-const CUT = 'Mật khẩu của tài khoản này vừa đổi. Đăng nhập lại để chơi tiếp.';
+const CUT = 'Tài khoản này vừa đổi mật khẩu hoặc đăng xuất mọi thiết bị. Đăng nhập lại để chơi tiếp.';
 
 async function register(request: APIRequestContext, name: string) {
   const username = `${name}${Date.now().toString(36)}`;

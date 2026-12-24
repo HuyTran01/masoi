@@ -5,6 +5,7 @@ import {
   ACCOUNT_SCHEMA_VERSION,
   createAccountInStore,
   createDefaultAccountStats,
+  endAccountSessions,
   type DatabaseAccountRecord,
   extractBearerToken,
   findAccountById,
@@ -1130,6 +1131,20 @@ export function createApiRouter(options: ApiRouterOptions) {
       await revokeSessions(account.id, account.passwordChangedAt!);
       const next = signSessionToken({ userId: account.id, username: account.username }, secret, undefined, account.passwordChangedAt);
       return withKnownDevice(jsonResponse({ ok: true, token: next }), req, account);
+    }
+
+    if (method === 'POST' && pathname === '/api/accounts/logout-all') {
+      const limited = checkAuthRateLimit(clientIp);
+      if (limited) return limited;
+      const token = extractBearerToken(readHeader(req, 'authorization'));
+      const session = token ? verifySessionToken(token, await getSessionSecret()) : null;
+      if (!session || !(await checkAccountExists(session.userId, session.iat))) {
+        return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
+      }
+      const at = Date.now();
+      await withAccountsLock(() => endAccountSessions(store, session.userId, at));
+      await revokeSessions(session.userId, at);
+      return jsonResponse({ ok: true });
     }
 
     if (method === 'POST' && pathname === '/api/accounts/google') {

@@ -231,3 +231,37 @@ test('player search does not list offline accounts until two letters of a name',
   assert.deepEqual(await find('acc_'), [], 'part of an id finds nobody');
   assert.deepEqual(await find('acc_00ff1'), ['acc_00ff1'], 'a whole id still does');
 });
+
+test('sign out everywhere, by the player or by the owner, ends every token, Google accounts included', async (t) => {
+  const store = new MemoryStateStore();
+  const revoked: string[] = [];
+  const router = createApiRouter({
+    store, isNetlify: false, persistRooms: false, disableRateLimits: true,
+    adminEnv: () => ({ password: 'chu-tro-choi-4417' }),
+    verifyGoogleToken: async (c) => ({ sub: c, name: 'Nguoi Google', email: '' }) as never,
+    hooks: { onSessionsRevoked: (id) => void revoked.push(id) },
+  });
+  const call = async (path: string, body?: unknown, token?: string) => {
+    const res = await router.handleRequest(new Request(`http://x${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => ++now);
+  const signIn = () => call('/api/accounts/google', { credential: 'g1' });
+  const me = async (token: string) => (await call('/api/accounts/me', undefined, token)).data.code ?? 'ok';
+
+  const phone = (await signIn()).data;
+  const laptop = (await signIn()).data;
+  assert.equal((await call('/api/accounts/logout-all', {}, 'bad.token')).status, 401);
+  assert.equal((await call('/api/accounts/logout-all', {}, phone.token)).status, 200);
+  assert.deepEqual([await me(phone.token), await me(laptop.token)], ['SESSION_REVOKED', 'SESSION_REVOKED']);
+  const again = (await signIn()).data;
+  assert.equal(await me(again.token), 'ok', 'signing in again works');
+
+  const admin = (await call('/api/admin/login', { password: 'chu-tro-choi-4417' })).data.token;
+  assert.equal((await call(`/api/admin/accounts/${phone.account.id}/sign-out`, {}, again.token)).status, 401);
+  assert.equal((await call('/api/admin/accounts/acc_nobody/sign-out', {}, admin)).status, 404);
+  assert.equal((await call(`/api/admin/accounts/${phone.account.id}/sign-out`, {}, admin)).status, 200);
+  assert.equal(await me(again.token), 'SESSION_REVOKED');
+  assert.deepEqual(revoked, [phone.account.id, phone.account.id]);
+});

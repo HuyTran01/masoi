@@ -101,6 +101,7 @@ const ACCOUNT_I18N: Record<
     registerSubmitBtn: string;
     saveProfileBtn: string;
     signOutBtn: string;
+    signOutEverywhere: string;
     submittingText: string;
     errInvalidUsername: string;
     errInvalidPassword: string;
@@ -138,6 +139,7 @@ const ACCOUNT_I18N: Record<
     registerSubmitBtn: 'Tạo Tài Khoản',
     saveProfileBtn: 'Lưu Hồ Sơ',
     signOutBtn: 'Đăng Xuất',
+    signOutEverywhere: 'Đăng xuất mọi thiết bị',
     submittingText: 'Đang xác thực...',
     errInvalidUsername: 'Tên tài khoản phải từ 3–32 ký tự (chữ cái, số, _, ., - hoặc @).',
     errInvalidPassword: 'Mật khẩu phải có tối thiểu 6 ký tự.',
@@ -174,6 +176,7 @@ const ACCOUNT_I18N: Record<
     registerSubmitBtn: 'Create Account',
     saveProfileBtn: 'Save Profile',
     signOutBtn: 'Sign Out',
+    signOutEverywhere: 'Sign out everywhere',
     submittingText: 'Verifying...',
     errInvalidUsername: 'Username must be 3–32 characters (letters, numbers, _, ., - or @).',
     errInvalidPassword: 'Password must be at least 6 characters.',
@@ -621,6 +624,22 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     onClose();
   };
 
+  /** For a lost or shared device: the server refuses every session of this account, this one included. */
+  const handleSignOutEverywhere = async () => {
+    setValidationError('');
+    // Our own token dies on the way: a request still carrying it must not put up a "session over" notice.
+    passwordChange.busy = true;
+    try {
+      const res = await fetch('/api/accounts/logout-all', { method: 'POST', headers: { Authorization: `Bearer ${authToken}` } });
+      if (!res.ok) throw new Error(String(res.status));
+      await handleSignOut();
+    } catch {
+      setValidationError(st.errNetwork);
+    } finally {
+      passwordChange.busy = false;
+    }
+  };
+
   const handleSignOut = async () => {
     sound.playCardFlip();
     onSaveProfile(
@@ -821,6 +840,12 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
               </Button>
             </form>
           </details>
+        )}
+
+        {activeTab === 'profile' && isLoggedInAccount && (
+          <Button variant="ghost" onClick={() => void handleSignOutEverywhere()} data-testid="sign-out-everywhere-btn" className="w-full">
+            {st.signOutEverywhere}
+          </Button>
         )}
 
       </div>

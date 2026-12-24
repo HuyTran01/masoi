@@ -90,6 +90,9 @@ const ADMIN_TEXT = {
     cancelBtn: 'Hủy',
     deleteBtn: 'Xóa',
     resetAria: (name: string) => `Đặt lại mật khẩu ${name}`,
+    signOutAria: (name: string) => `Đăng xuất ${name} khỏi mọi thiết bị`,
+    signedOutNotice: (name: string) => `Đã đăng xuất ${name} khỏi mọi thiết bị.`,
+    signOutFailed: (status: number) => `Đăng xuất thất bại (${status}).`,
     resetTitle: 'Đặt lại mật khẩu?',
     resetCodeTitle: 'Mã tạm',
     resetNote: 'Mật khẩu cũ mất hiệu lực, mọi máy bị đăng xuất.',
@@ -170,6 +173,9 @@ const ADMIN_TEXT = {
     cancelBtn: 'Cancel',
     deleteBtn: 'Delete',
     resetAria: (name: string) => `Reset password for ${name}`,
+    signOutAria: (name: string) => `Sign ${name} out everywhere`,
+    signedOutNotice: (name: string) => `${name} is signed out everywhere.`,
+    signOutFailed: (status: number) => `Sign-out failed (${status}).`,
     resetTitle: 'Reset password?',
     resetCodeTitle: 'One-time code',
     resetNote: 'The old password stops working and every device is signed out.',
@@ -1007,6 +1013,15 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
     setReset({ target, code: String(r.data.code) });
   };
 
+  const signOutAccount = async (target: { id: string; displayName: string }) => {
+    setError('');
+    setNotice('');
+    const r = await api(`/api/admin/accounts/${encodeURIComponent(target.id)}/sign-out`, token, 'POST');
+    if (r.status === 401) return onLogout();
+    if (!r.data?.ok) return setError(r.data?.error || t.signOutFailed(r.status));
+    setNotice(t.signedOutNotice(target.displayName));
+  };
+
   const confirmDelete = async () => {
     if (!confirmTarget || deleting) return;
     setDeleting(true);
@@ -1111,6 +1126,9 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
                   <KeyRound className="h-5 w-5" aria-hidden />
                 </IconButton>
               )}
+              <IconButton label={t.signOutAria(acc.displayName)} onClick={() => void signOutAccount(acc)} data-testid={`admin-signout-btn-${acc.id}`}>
+                <LogOut className="h-5 w-5" aria-hidden />
+              </IconButton>
               <IconButton variant="danger" label={t.deleteAccountTitle(acc.displayName)} onClick={() => setConfirmTarget(acc)} data-testid={`admin-delete-btn-${acc.id}`}>
                 <Trash2 className="h-5 w-5" aria-hidden />
               </IconButton>

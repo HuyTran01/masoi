@@ -719,6 +719,15 @@ export function updateAccountById(
   return updateAccountWhere(store, (a) => a.id === id, updater);
 }
 
+/** Every session signed before `at` is refused from now on: the same mechanism a password change uses. */
+export function endAccountSessions(store: StateStore, id: string, at: number): Promise<DatabaseAccountRecord | null> {
+  return updateAccountById(store, id, (account) => {
+    account.passwordChangedAt = at;
+    account.updatedAt = at;
+    return account;
+  });
+}
+
 export async function deleteAccountById(store: StateStore, id: string): Promise<boolean> {
   if (store.accounts) return store.accounts.deleteById(id);
   return mutateAccountsLocked(store, async (accounts) => {
