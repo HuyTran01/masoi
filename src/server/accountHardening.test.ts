@@ -5,6 +5,7 @@ import { GMRoomManager } from './gmRooms.ts';
 import { checkGuestKey } from './guestKey.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { PresenceTracker, respondToFriendRequest, sendFriendRequest } from './socialStore.ts';
 
 const open = (m: GMRoomManager, code: string, net?: string, status: 'setup' | 'in_match' = 'setup') =>
   m.syncFromHost(code, 'host', { status, playerCount: 4 }, undefined, net);
@@ -90,5 +91,52 @@ test('presence: a public guest id cannot be renamed by someone else, and fake re
   for (let i = 0; i < 2500; i++) core.presenceTracker.recordHttpHeartbeat({ userId: `usr_fake${i}`, displayName: 'f', avatar: 'x' });
   assert.equal(core.presenceTracker.listOnline().length, 2000);
   assert.equal(name(), 'Người chơi', 'a live socket is never the one dropped');
+  core.closeAll();
+});
+
+const wait = () => new Promise((r) => setTimeout(r, 30));
+const invites = (s: { sent: Array<Record<string, any>> }) => s.sent.filter((m) => m.type === 'friend:invite');
+
+test('room invites reach friends only, from the seat that browser really holds', async () => {
+  const { store, core, api, socket } = await hub();
+  const [a, b, c] = ['usr_host', 'usr_friend', 'usr_stranger'];
+  const jar: Record<string, string> = {};
+  for (const id of [a, b, c]) jar[id] = await claimed(store, id);
+  const presence = new PresenceTracker();
+  presence.markWsConnected({ userId: b, displayName: 'B', avatar: 'x' });
+  const first = await sendFriendRequest(store, presence, { sender: { userId: a, displayName: 'A', avatar: 'x' }, targetUserId: b });
+  assert.ok(first.ok);
+  await respondToFriendRequest(store, { userId: b, requestId: first.ok ? first.request.id : '', decision: 'accept' });
+
+  const identify = async (id: string) => {
+    const s = socket(jar[id]);
+    await s.send({ type: 'presence:identify', user: { userId: id, displayName: id, avatar: 'x' } });
+    return s;
+  };
+  const friend = await identify(b);
+  await identify(c);
+  const host = socket(jar[a]);
+  await host.send({ type: 'room:join', code: 'PARTY', user: { id: a, name: 'A' } });
+  await host.send({ type: 'friend:invite', targetUserId: b, roomCode: 'PARTY' });
+  await wait();
+  assert.equal(invites(friend).length, 1);
+
+  const spam = socket(jar[c]);
+  await spam.send({ type: 'room:join', code: 'SPAM', user: { id: c, name: 'Vào đây' } });
+  await spam.send({ type: 'friend:invite', targetUserId: b, roomCode: 'SPAM' });
+  await wait();
+  assert.equal(invites(friend).length, 1, 'a stranger reaches nobody');
+
+  // The same stranger sits down under the friend-of-B's public id, without that browser's cookie.
+  const faker = socket();
+  await faker.send({ type: 'room:join', code: 'FAKE', user: { id: a, name: 'A' } });
+  await faker.send({ type: 'friend:invite', targetUserId: b, roomCode: 'FAKE' });
+  await wait();
+  assert.equal(invites(friend).length, 1, 'a borrowed id invites nobody');
+
+  // Cloudflare: the room forwards, the hub decides.
+  await core.deliverUserEvent(b, { type: 'friend:invite', fromUserId: c, roomCode: 'SPAM' });
+  await core.deliverUserEvent(b, { type: 'friend:invite', fromUserId: a, roomCode: 'PARTY' });
+  assert.equal(invites(friend).length, 2);
   core.closeAll();
 });

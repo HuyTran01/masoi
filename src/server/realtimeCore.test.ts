@@ -1195,7 +1195,7 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   await hubCore.ready;
   const hubSock = makeMockSocket();
   const hubH = hubCore.onConnection(hubSock.sock, '127.0.0.1');
-  await hubH.onMessage(JSON.stringify({ type: 'room:join', code: 'EXT1', user: { id: 'u1', name: 'A' } }));
+  await hubH.onMessage(JSON.stringify({ type: 'room:join', code: 'EXT1', user: { id: 'usr1', name: 'A' } }));
   assert.equal(hubSock.sent.at(-1)?.code, 'RELOAD_REQUIRED');
   await hubH.onMessage(JSON.stringify({ type: 'room:list' }));
   assert.equal((hubSock.sent.filter((m) => m.type === 'room:list').at(-1)?.rooms as Array<{ code: string }>).some((r) => r.code === 'EXT1'), true);
@@ -1220,10 +1220,10 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   await roomCore.ready;
   const rSock = makeMockSocket();
   const rH = roomCore.onConnection(rSock.sock, '127.0.0.1');
-  await rH.onMessage(JSON.stringify({ type: 'room:join', code: 'WRONG', user: { id: 'u1', name: 'A' } }));
+  await rH.onMessage(JSON.stringify({ type: 'room:join', code: 'WRONG', user: { id: 'usr1', name: 'A' } }));
   assert.equal(rSock.sent.at(-1)?.type, 'error');
 
-  await rH.onMessage(JSON.stringify({ type: 'room:join', code: 'PIN1', user: { id: 'u1', name: 'Host' } }));
+  await rH.onMessage(JSON.stringify({ type: 'room:join', code: 'PIN1', user: { id: 'usr1', name: 'Host' } }));
   assert.ok(dirEvents.some((e) => e.code === 'PIN1' && e.summary !== null));
 
   await rH.onMessage(JSON.stringify({ type: 'friend:invite', targetUserId: 'u_friend', roomCode: 'PIN1' }));
@@ -1234,8 +1234,8 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
   for (const id of ['u2', 'u3', 'u4']) {
     roomCore.roomManager.createOrJoinRoom('PIN1', { id, name: id, avatar: '🐺', elo: 1500 });
   }
-  roomCore.roomManager.fillBots('PIN1', 'u1');
-  roomCore.roomManager.startMatch('PIN1', 'u1');
+  roomCore.roomManager.fillBots('PIN1', 'usr1');
+  roomCore.roomManager.startMatch('PIN1', 'usr1');
   const m = roomCore.roomManager.getMatchState('PIN1')!;
   m.phase = 'day_voting';
   m.phaseEndsAt = Date.now() - 1;

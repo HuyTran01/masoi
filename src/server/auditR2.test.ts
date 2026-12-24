@@ -14,6 +14,7 @@ import { createRealtimeCore, WS_OPEN, type CoreSocket, type PersistedSocketAttac
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { makeFriendshipId } from './socialStore.ts';
 import { checkGuestKey, guestCookies } from './guestKey.ts';
 import { hideNewWolves } from '../game/botAi.ts';
 import { botEyes, restoreCursedWolfSince } from '../game/soloAi.ts';
@@ -137,8 +138,13 @@ test('the stored AI key is not reused for a different base URL', () => {
   assert.equal(typeof applyAiSettingsPatch(prev, { baseUrl: 'https://b.example/v1', apiKey: '' }), 'object');
 });
 
+/** Invites only travel between friends. */
+const befriend = (store: MemoryStateStore, a: string, b: string) =>
+  store.setJSON('social/friendships', [{ id: makeFriendshipId(a, b), userIds: [a, b].sort(), profiles: {}, createdAt: 0 }]);
+
 test('knowing a guest id is not enough to read their social data or receive their invites', async () => {
   const store = new MemoryStateStore();
+  await befriend(store, 'usr_friend', 'usr_victim');
   const core = createRealtimeCore({ store, disableRateLimits: true });
   await core.ready;
   const call = caller(core.apiRouter);
@@ -346,6 +352,7 @@ test("many earlier tabs' guest cookies do not push out the current tab's", async
   const longIds = Array.from({ length: 30 }, (_, i) => `mg_usr_${'x'.repeat(70)}${i}=${'t'.repeat(24)}`).join('; ');
   assert.ok(guestCookies(longIds)!.length < 1000 && guestCookies(longIds)!.split('; ').every((c) => longIds.includes(c + ';') || longIds.endsWith(c)));
 
+  await befriend(store, 'usr_friend', 'usr_mb1x9k2a_now');
   const owner = open(core, header);
   await owner.send({ type: 'presence:identify', user: { userId: 'usr_mb1x9k2a_now', displayName: 'N', avatar: 'x' } });
   const friend = open(core);
@@ -360,6 +367,7 @@ test("many earlier tabs' guest cookies do not push out the current tab's", async
 const SECRET = 'k'.repeat(40);
 const ME = 'usr_mb1x9k2a_tab';
 const inviteHarness = async (store: MemoryStateStore) => {
+  await befriend(store, 'usr_friend', ME);
   const core = createRealtimeCore({ store, disableRateLimits: true, sessionSecretProvider: async () => SECRET, verifyAccountExists: async () => true });
   await core.ready;
   const tab = (att?: PersistedSocketAttachment) => {

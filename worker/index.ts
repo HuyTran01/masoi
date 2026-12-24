@@ -620,7 +620,8 @@ export class GameHub extends RealtimeDurableObject {
   }
 
   async deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void> {
-    this.core.deliverUserEvent(targetUserId, payload);
+    await this.core.ready;
+    await this.core.deliverUserEvent(targetUserId, payload);
   }
 
   async fetch(request: Request): Promise<Response> {

@@ -30,7 +30,7 @@ import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
-import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
+import { areFriends, isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { type MatchHistoryRecord } from './socialStore.ts';
 import { recordOnlineResults } from './guestClaim.ts';
@@ -189,7 +189,7 @@ export interface RealtimeCoreHandle {
   /** urgentOnly: skip when only low-value changes (chat/props) are pending; the alarm flushes those later. */
   flushSnapshotsNow(onlyIfDirty?: boolean, urgentOnly?: boolean): Promise<boolean>;
   broadcastOpenRooms(changedCode?: string): void;
-  deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): void;
+  deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void>;
   /** Puts the account's older sessions out of every room this core holds. */
   revokeAccount(userId: string, changedAt: number): Promise<void>;
   closeAll(): void;
@@ -563,6 +563,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         sock.send(serialized);
       }
     }
+  }
+
+  /** A room invite pops up on the other screen, so it only travels between friends. */
+  async function deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void> {
+    if (payload.type === 'friend:invite' && !(await areFriends(opts.store, String(payload.fromUserId ?? ''), targetUserId))) return;
+    sendToUser(targetUserId, payload);
   }
 
   function syncSocketAttachment(ws: CoreSocket) {
@@ -2161,7 +2167,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
       if (type === 'friend:invite') {
         const meta = socketMeta.get(ws);
-        const fromUserId = meta?.presenceUserId || meta?.userId;
+        const fromUserId = meta?.presenceUserId; // bound only for an id this browser holds
         const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
         const roomCode = normalizeRoomCode(String(msg.roomCode || meta?.roomCode || ''));
         if (!fromUserId || !isValidSocialUserId(targetUserId) || roomCode.length < 3) return;
@@ -2184,7 +2190,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (opts.onForwardUserEvent) {
           opts.onForwardUserEvent(targetUserId, invitePayload);
         } else {
-          sendToUser(targetUserId, invitePayload);
+          return deliverUserEvent(targetUserId, invitePayload);
         }
         return;
       }
@@ -2993,7 +2999,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     heartbeat,
     flushSnapshotsNow,
     broadcastOpenRooms,
-    deliverUserEvent: sendToUser,
+    deliverUserEvent,
     closeAll,
     ready: sessionSecretReady.then(() => undefined),
   };
