@@ -138,6 +138,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const initialCode = linked === 'ASK' ? '' : linked;
   const [roomIdInput, setRoomIdInput] = useState<string>(initialCode);
   const [asking, setAsking] = useState<Asking | null>(() => (initialCode ? null : readStored<Asking>(ASK_KEY)));
+  const [hostAway, setHostAway] = useState(false);
   const [askUntil, setAskUntil] = useState(0);
   /** Tapped in a list while the name was still empty. */
   const [picked, setPicked] = useState<GMRoomSummary | null>(null);
@@ -430,8 +431,9 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   };
 
   /** One answer handler for the reply, the socket push and the fallback poll. */
-  const onAsked = (room: GMRoomSummary, token: string, answer: { state?: string; ttlMs?: number; view?: GMRoomPlayerView; playerToken?: string }) => {
+  const onAsked = (room: GMRoomSummary, token: string, answer: { state?: string; ttlMs?: number; away?: boolean; view?: GMRoomPlayerView; playerToken?: string }) => {
     if (answer.state === 'pending') {
+      setHostAway(Boolean(answer.away));
       const next: Asking = { ...room, token };
       writeStored(ASK_KEY, next);
       setAsking(next);
@@ -707,6 +709,10 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               <p role="status" className="font-title text-name">{isVi ? 'Đang chờ Quản trò' : 'Waiting for the Game Master'}</p>
               <p className="text-sm font-bold text-fg-muted break-words max-w-full">
                 {gmRoomOwner(asking, isVi)} · {deckName(asking.deckMode)} · {asking.claimedCount}/{asking.playerCount}
+              </p>
+              {/* Always in the tree, so a screen reader hears it appear */}
+              <p role="status" data-testid="gm-ask-host-away" className="text-sm font-bold text-accent empty:hidden">
+                {hostAway && (isVi ? 'Quản trò đang vắng, chưa ai nhận được bạn.' : 'The Game Master is away, so nobody can let you in yet.')}
               </p>
               <Button data-testid="gm-ask-cancel-btn" onClick={cancelAsk} className="w-full">
                 {isVi ? 'Hủy' : 'Cancel'}

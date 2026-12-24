@@ -84,6 +84,7 @@ import {
 import {
   GMRoomManager,
   summaryOfGMRoom,
+  isHostHere,
   type GMRoomSummary,
   type StoredGMRoomSnapshot,
 } from './gmRooms.ts';
@@ -111,6 +112,8 @@ export interface ApiRouterHooks {
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
   /** `onlyRequests`: the request list moved, the table did not. */
   onGMRoomMutated?: (code: string, onlyRequests?: boolean) => void;
+  /** The moderator's presence moved. `back`: the table is on the list again. */
+  onGMHostSeen?: (code: string, back: boolean) => Promise<void>;
   onSocialEvent?: (targetUserIds: string[], payload: Record<string, unknown>) => void;
   /** The account's older tokens just died: tell its connected devices, and put them out of its rooms. */
   onSessionsRevoked?: (userId: string, changedAt: number) => void;
@@ -783,7 +786,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     const now = Date.now();
     const snapshots = await Promise.all(keys.map((k) => store.getJSON<StoredGMRoomSnapshot>(k)));
     return snapshots
-      .filter((snap) => snap?.ref && snap.room.status === 'setup' && now - snap.room.updatedAt <= IDLE_ROOM_TTL_MS)
+      .filter((snap) => snap?.ref && snap.room.status === 'setup' && now - snap.room.updatedAt <= IDLE_ROOM_TTL_MS && isHostHere(snap.room, snap.hostSeenAt, now))
       .sort((a, b) => b!.room.updatedAt - a!.room.updatedAt)
       .slice(0, 30)
       .map((snap) => summaryOfGMRoom(snap!.room, snap!.ref!, snap!.hostName));
@@ -1727,6 +1730,12 @@ export function createApiRouter(options: ApiRouterOptions) {
             403
           );
         }
+        // A moderator on the HTTP fallback is around as long as it polls.
+        const seen = mgr.seeHost(code, Date.now());
+        if (seen.changed) {
+          await saveGMRoomManager(mgr, code);
+          await hooks?.onGMHostSeen?.(code, seen.back);
+        }
         return jsonResponse({ ok: true, room, requests: mgr.hostRequests(code) });
       }
 
@@ -1805,6 +1814,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!result.ok) {
           return jsonResponse(result, result.error.includes('Chỉ Quản Trò') ? 403 : 400);
         }
+        mgr.seeHost(code, Date.now());
         // Asked until there is one: a guest may get its name, or its cookie, after the room opened.
         if (!mgr.hasHostName(code)) mgr.setHostName(code, await provenHostName(req, result.room.hostId));
         await saveGMRoomManager(mgr, result.room.code);

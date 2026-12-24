@@ -94,6 +94,11 @@ export interface GMRoomSummary {
   openMin?: number;
 }
 
+/** A room saved before presence was kept counts from its last change. */
+export function isHostHere(room: GMRoomHostState, seenAt: number | undefined, now: number): boolean {
+  return now - (seenAt ?? room.updatedAt) <= HOST_AWAY_MS;
+}
+
 export function summaryOfGMRoom(room: GMRoomHostState, ref: string, hostName?: string, now = Date.now()): GMRoomSummary {
   return {
     ref,
@@ -130,7 +135,8 @@ export interface GMHostRequest {
 }
 
 export type GMAskStatus =
-  | { state: 'pending'; ttlMs: number }
+  /** `away`: the moderator has been gone a while, so nobody can answer for now. */
+  | { state: 'pending'; ttlMs: number; away?: boolean }
   | { state: 'seated'; view: GMRoomPlayerView; playerToken: string }
   | { state: 'declined'; ttlMs: number }
   | { state: 'started' | 'full' | 'closed' | 'gone' };
@@ -138,6 +144,8 @@ export type GMAskStatus =
 export interface StoredGMRoomSnapshot {
   room: GMRoomHostState;
   hostSecret: string;
+  /** When the moderator was last around, in HOST_SEEN_STEP_MS steps. */
+  hostSeenAt?: number;
   playerTokens: Record<string, string>;
   /** Phones the moderator took off their seat, until they join again. */
   removed?: Record<string, RemovedPhone>;
@@ -206,6 +214,10 @@ const MAX_PENDING_PER_NETWORK = 8;
 const MAX_DECLINES_PER_NETWORK = 5;
 /** Seats a network other than the host's may take by code, so one stranger cannot fill the table. */
 const MAX_SEATS_PER_GUEST_NETWORK = 8;
+/** A table stays on the public list this long after its moderator was last around (locked phone, dropped link). */
+export const HOST_AWAY_MS = 3 * 60_000;
+/** Presence is kept in steps of this, so a moderator polling over HTTP costs at most two writes a minute. */
+const HOST_SEEN_STEP_MS = 30_000;
 
 const newRef = () => `r_${crypto.randomBytes(9).toString('base64url')}`;
 const isFull = (room: GMRoomHostState) => room.seats.length >= MAX_SEATS && room.seats.every((s) => s.claimedByUserId);
@@ -231,6 +243,9 @@ export class GMRoomManager {
   private refs = new Map<string, string>();
   private hostNames = new Map<string, string>();
   private requests = new Map<string, GMJoinRequest[]>();
+  private hostSeen = new Map<string, number>();
+  /** Tables already announced as left, so each departure is told once. */
+  private toldAway = new Set<string>();
   private claimNets = new Map<string, Map<string, string>>();
   private claimDevices = new Map<string, Map<string, string>>();
 
@@ -254,6 +269,8 @@ export class GMRoomManager {
     this.refs.delete(code);
     this.hostNames.delete(code);
     this.requests.delete(code);
+    this.hostSeen.delete(code);
+    this.toldAway.delete(code);
     this.nets.delete(code);
     this.rooms.delete(code);
     this.hostSecrets.delete(code);
@@ -331,9 +348,45 @@ export class GMRoomManager {
     return token;
   }
 
-  listRooms(): GMRoomSummary[] {
+  // ---- Is the moderator around? Only the public list and the waiting screen care; the room and its code stay. ----
+
+  private hostHere(room: GMRoomHostState, now: number): boolean {
+    return isHostHere(room, this.hostSeen.get(room.code), now);
+  }
+
+  /** The moderator was around at `at`. `changed`: worth writing down. `back`: the table is listed again. */
+  seeHost(rawCode: string, at: number, now = Date.now()): { changed: boolean; back: boolean } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    const step = at - (at % HOST_SEEN_STEP_MS);
+    if (!room || room.status !== 'setup' || step <= (this.hostSeen.get(code) ?? 0)) return { changed: false, back: false };
+    const wasHere = this.hostHere(room, now);
+    this.hostSeen.set(code, step);
+    const back = !wasHere && this.hostHere(room, now);
+    if (back) this.toldAway.delete(code);
+    return { changed: true, back };
+  }
+
+  /** Waiting tables whose moderator has been gone too long and that were not reported yet. */
+  takeAway(now = Date.now()): string[] {
+    const gone = [...this.rooms.values()]
+      .filter((r) => r.status === 'setup' && !this.hostHere(r, now) && !this.toldAway.has(r.code))
+      .map((r) => r.code);
+    for (const code of gone) this.toldAway.add(code);
+    return gone;
+  }
+
+  /** When the next listed table falls off the list, if its moderator is not seen again. */
+  getNextAwayAt(now = Date.now()): number | null {
+    const due = [...this.rooms.values()]
+      .filter((r) => r.status === 'setup' && this.hostHere(r, now))
+      .map((r) => (this.hostSeen.get(r.code) ?? r.updatedAt) + HOST_AWAY_MS + 1);
+    return due.length ? Math.min(...due) : null;
+  }
+
+  listRooms(now = Date.now()): GMRoomSummary[] {
     const list: GMRoomSummary[] = [];
-    const open = [...this.rooms.values()].filter((r) => r.status === 'setup').sort((a, b) => b.updatedAt - a.updatedAt);
+    const open = [...this.rooms.values()].filter((r) => r.status === 'setup' && this.hostHere(r, now)).sort((a, b) => b.updatedAt - a.updatedAt);
     for (const room of open.slice(0, 30)) {
       const ref = this.refs.get(room.code);
       if (ref) list.push(this.summaryOf(room, ref));
@@ -392,7 +445,8 @@ export class GMRoomManager {
     if (mine?.state === 'declined') return { state: 'declined', ttlMs: mine.expiresAt - now };
     if (room.status !== 'setup') return { state: 'started' };
     if (isFull(room)) return { state: 'full' };
-    return mine ? { state: 'pending', ttlMs: mine.expiresAt - now } : { state: 'gone' };
+    if (!mine) return { state: 'gone' };
+    return { state: 'pending', ttlMs: mine.expiresAt - now, ...(this.hostHere(room, now) ? {} : { away: true }) };
   }
 
   /** `changed`: rooms whose request list moved (a person has one request at a time). */
@@ -432,7 +486,7 @@ export class GMRoomManager {
 
     const held = list.find((r) => r.userId === userId);
     if (held && safeTokenEqual(held.token, token) && held.device === device) {
-      return still({ state: 'pending', ttlMs: held.expiresAt - now }, token);
+      return still(this.askStatus(ref, userId, token, now), token);
     }
     if (held && held.device !== device && !safeTokenEqual(held.token, token)) return inUse;
 
@@ -468,7 +522,7 @@ export class GMRoomManager {
       expiresAt: now + REQUEST_TTL_MS,
     };
     this.requests.set(code, [...(this.requests.get(code) ?? []), request]);
-    return { ok: true, status: { state: 'pending', ttlMs: REQUEST_TTL_MS }, token: request.token, changed: [...changed] };
+    return { ok: true, status: this.askStatus(ref, userId, request.token, now), token: request.token, changed: [...changed] };
   }
 
   /** The code of the room the request was taken out of, or null when there was nothing to take. */
@@ -565,6 +619,7 @@ export class GMRoomManager {
       net: this.nets.get(code),
       ref: this.refs.get(code),
       hostName: this.hostNames.get(code),
+      hostSeenAt: this.hostSeen.get(code),
       requests: (this.requests.get(code) ?? []).map((r) => ({ ...r })),
       claimNets: Object.fromEntries(this.claimNets.get(code) ?? []),
       claimDevices: Object.fromEntries(this.claimDevices.get(code) ?? []),
@@ -581,6 +636,7 @@ export class GMRoomManager {
     if (snapshot.net) this.nets.set(code, snapshot.net);
     this.refs.set(code, snapshot.ref || newRef());
     if (snapshot.hostName) this.hostNames.set(code, snapshot.hostName);
+    if (snapshot.hostSeenAt) this.hostSeen.set(code, snapshot.hostSeenAt);
     this.requests.set(code, (snapshot.requests ?? []).map((r) => ({ ...r })));
     this.claimNets.set(code, new Map(Object.entries(snapshot.claimNets ?? {})));
     this.claimDevices.set(code, new Map(Object.entries(snapshot.claimDevices ?? {})));

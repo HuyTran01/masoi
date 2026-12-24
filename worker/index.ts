@@ -207,7 +207,9 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
 
   protected makeHibernatedCoreSocket(ws: WebSocket): CoreSocket {
     let closed = false;
+    const ctx = this.ctx;
     return {
+      lastPingAt: () => ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0,
       get readyState() {
         return closed || ws.readyState !== WS_OPEN ? 3 : WS_OPEN;
       },
@@ -432,7 +434,8 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
       const response = await this.core.apiRouter.handleRequest(apiRequest, { clientIp });
       // Mutating calls must be durable before the client sees success.
       // The suggestion box never touches rooms, and a refused message must not cost a storage write (alarm sync).
-      if (method !== 'GET' && method !== 'HEAD' && url.pathname.replace(/\/+$/, '') !== '/api/feedback') {
+      // A polled GET can still move an alarm (a moderator back on the HTTP fallback).
+      if (this.alarmDirty || (method !== 'GET' && method !== 'HEAD' && url.pathname.replace(/\/+$/, '') !== '/api/feedback')) {
         await this.core.flushSnapshotsNow(true);
         this.alarmDirty = false;
         await this.syncAlarm(false);

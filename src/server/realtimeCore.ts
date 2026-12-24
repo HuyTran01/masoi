@@ -78,6 +78,8 @@ export interface CoreSocket {
   close(code?: number, reason?: string): void;
   ping?(): void;
   terminate?(): void;
+  /** When a ping last came that the host answered by itself, without running us. */
+  lastPingAt?(): number;
   onAttachmentChange?(att: PersistedSocketAttachment): void;
 }
 
@@ -104,6 +106,8 @@ interface SocketMeta {
   lastInviteAt?: number;
   clientIp: string;
   connectedAt: number;
+  /** Last message from this socket; unset until one arrives. */
+  seenAt?: number;
   cookie?: string;
   /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
   /** Re-binding this id skips the check: the upgrade cookie may predate the one the id was claimed with. */
@@ -1252,8 +1256,23 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return Promise.resolve();
   }
 
+  const lastSeen = (sock: CoreSocket) => Math.max(socketMeta.get(sock)?.seenAt ?? 0, sock.lastPingAt?.() ?? 0);
+
+  /** Notes a moderator as around at `at`; tells the open lists and the waiting phones if that brought the table back. */
+  function seeGMHost(code: string, at: number) {
+    const { changed, back } = gmRoomManager.seeHost(code, at);
+    if (changed) scheduleSnapshotSave();
+    if (back) announceGMPresence([code]);
+  }
+
+  function announceGMPresence(codes: string[]) {
+    for (const code of codes) broadcastGMRoomUpdates(code, true);
+    broadcastOpenGMRooms();
+  }
+
   function detachSocketFromGMRoom(ws: CoreSocket) {
     const meta = socketMeta.get(ws);
+    for (const [code, set] of gmHostSockets) if (set.has(ws)) seeGMHost(code, lastSeen(ws));
     if (meta && (meta.gmHost || meta.gmPlayer)) {
       meta.gmHost = null;
       meta.gmPlayer = null;
@@ -1468,6 +1487,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       onRoomPose(code, pose) {
         broadcastPoseToRoom(code, pose);
       },
+      async onGMHostSeen(code, back) {
+        scheduleSnapshotSave();
+        if (back) announceGMPresence([code]);
+        await flushSnapshotsNow(); // a GET flushes nothing by itself
+      },
       onGMRoomMutated(code, onlyRequests) {
         scheduleSnapshotSave();
         broadcastGMRoomUpdates(code, onlyRequests);
@@ -1661,6 +1685,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         return;
       }
       currentMeta.isAlive = true;
+      currentMeta.seenAt = Date.now();
 
       if (!opts.disableRateLimits) {
         const t = Date.now();
@@ -2940,6 +2965,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               meta.gmHost = { code, hostSecret };
               syncSocketAttachment(ws);
             }
+            seeGMHost(code, Date.now());
             const hostState = gmRoomManager.getHostState(code);
             if (hostState) {
               sendJson(ws, { type: 'gm:host_state', room: hostState });
@@ -3051,6 +3077,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         scheduleSnapshotSave();
       })
     );
+    // A moderator's open socket counts by when it last spoke; a phone locked for long stops pinging.
+    for (const [code, set] of gmHostSockets) {
+      for (const sock of set) {
+        if (sock.readyState === WS_OPEN && gmRoomManager.verifyHostSecret(code, gmHostSecrets.get(sock))) seeGMHost(code, lastSeen(sock));
+      }
+    }
+    const gone = gmRoomManager.takeAway(now);
+    if (gone.length > 0) announceGMPresence(gone);
     const prunedGm = gmRoomManager.pruneIdleRooms(now);
     if (prunedGm.length > 0) {
       for (const code of prunedGm) broadcastGMRoomUpdates(code); // waiting phones hear the room closed
@@ -3068,7 +3102,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   function getNextAlarmAt(now = Date.now()): number | null {
     const roomAt = roomManager.getNextTickAt(now);
     const joinAt = idleSockets().map(([, m]) => m.connectedAt + WS_JOIN_DEADLINE_MS);
-    const candidates = [roomAt, ...joinAt, gmRoomManager.getNextIdleExpiryAt(), lazyFlushAt, ...Array.from(eloRetry.values(), (s) => (s.inFlight ? null : s.nextAt))].filter(
+    const candidates = [roomAt, ...joinAt, gmRoomManager.getNextIdleExpiryAt(), gmRoomManager.getNextAwayAt(now), lazyFlushAt, ...Array.from(eloRetry.values(), (s) => (s.inFlight ? null : s.nextAt))].filter(
       (t): t is number => t !== null
     );
     return candidates.length ? Math.min(...candidates) : null;

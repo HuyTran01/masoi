@@ -395,3 +395,108 @@ test('a taken chair opens only to its seat token, not to a signed-in session', a
   }
   core.closeAll();
 });
+
+// ---- A table whose moderator has left (browser closed, long lock) leaves the public list ----
+
+const listed = (mgr: GMRoomManager, now: number) => mgr.listRooms(now).map((r) => r.ref);
+
+test('a table is listed only while its moderator was around in the last 3 minutes; the code always works', () => {
+  const { mgr, code, ref } = room();
+  const t0 = Date.now();
+  mgr.seeHost(code, t0);
+  assert.deepEqual(listed(mgr, t0 + 2.4 * MIN), [ref], 'a locked phone or a dropped link is not leaving');
+  assert.deepEqual(listed(mgr, t0 + 3.1 * MIN), []);
+  const waiting = ask(mgr, ref, 'u_an', { now: t0 + 3.1 * MIN });
+  assert.deepEqual([waiting.status.state, (waiting.status as { away?: boolean }).away], ['pending', true]);
+  assert.ok(mgr.joinAsPlayer(code, { id: 'u_qr', name: 'QR' }).ok, 'the room is still there');
+
+  const woke = new GMRoomManager();
+  woke.importSnapshot(JSON.parse(JSON.stringify(mgr.exportSnapshot(code))));
+  assert.deepEqual(listed(woke, t0 + 3.1 * MIN), [], 'gone is remembered through a sleep');
+  assert.equal(mgr.seeHost(code, t0 + 3.2 * MIN, t0 + 3.2 * MIN).back, true);
+  assert.deepEqual(listed(mgr, t0 + 3.2 * MIN), [ref]);
+  const status = mgr.askStatus(ref, 'u_an', waiting.token!, t0 + 3.2 * MIN);
+  assert.deepEqual([status.state, 'away' in status], ['pending', false], 'the request is still good');
+});
+
+test('over the wire: closing the browser hides the table for open lists and waiting phones, coming back shows it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const call = async (req: Request) => (await core.apiRouter.handleRequest(req)).json() as Promise<any>;
+  const made = await call(post('/api/gm-rooms/GM-6100/sync', { hostId: 'host', status: 'setup', playerCount: 6 }));
+  const subscribe = JSON.stringify({ type: 'gm:subscribe_host', code: 'GM-6100', hostSecret: made.hostSecret });
+  const host = mockSocket();
+  const hostLink = core.onConnection(host.sock, '127.0.0.1');
+  await hostLink.onMessage(subscribe);
+
+  const viewer = mockSocket();
+  core.onConnection(viewer.sock, '127.0.0.2');
+  const rows = () => viewer.last('gm:room_list')?.rooms.length;
+  const { rooms } = await call(new Request('http://localhost/api/gm-rooms'));
+  const asked = await call(post('/api/gm-rooms/ask', { action: 'ask', ref: rooms[0].ref, user: { id: 'u_an', name: 'An' } }));
+  const phone = mockSocket();
+  await core.onConnection(phone.sock, '127.0.0.3').onMessage(JSON.stringify({ type: 'gm:subscribe_request', ref: rooms[0].ref, userId: 'u_an', token: asked.token }));
+
+  await hostLink.onClose();
+  assert.ok(core.getNextAlarmAt()! <= Date.now() + 3 * MIN + 1, 'a sleeping server is woken to take the table off');
+  t.mock.timers.tick(2 * MIN);
+  await core.tick(Date.now());
+  assert.equal((await call(new Request('http://localhost/api/gm-rooms'))).rooms.length, 1);
+  assert.equal(phone.last('gm:request_state').away, undefined);
+
+  t.mock.timers.tick(1.1 * MIN);
+  await core.tick(Date.now());
+  assert.equal(rows(), 0, 'pushed to a list already open');
+  assert.equal(phone.last('gm:request_state').away, true);
+  assert.equal((await call(new Request('http://localhost/api/gm-rooms'))).rooms.length, 0);
+
+  const back = mockSocket();
+  await core.onConnection(back.sock, '127.0.0.1').onMessage(subscribe);
+  assert.equal(rows(), 1);
+  assert.deepEqual([phone.last('gm:request_state').state, phone.last('gm:request_state').away], ['pending', undefined]);
+  core.closeAll();
+});
+
+test('a socket kept open counts by its last ping: a phone locked for long is away', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const made = (await (await core.apiRouter.handleRequest(post('/api/gm-rooms/GM-6200/sync', { hostId: 'host', status: 'setup', playerCount: 6 }))).json()) as any;
+  const host = mockSocket();
+  // Cloudflare answers pings itself; only the time of the last one is left for the sleeping object to read.
+  let pinged = 0;
+  (host.sock as CoreSocket).lastPingAt = () => pinged;
+  await core.onConnection(host.sock, '127.0.0.1').onMessage(JSON.stringify({ type: 'gm:subscribe_host', code: 'GM-6200', hostSecret: made.hostSecret }));
+  for (let i = 0; i < 20; i++) {
+    t.mock.timers.tick(MIN / 2);
+    pinged = Date.now();
+    await core.tick(Date.now());
+  }
+  assert.equal(core.gmRoomManager.listRooms().length, 1, 'ten quiet minutes with pings: still there');
+  t.mock.timers.tick(3.1 * MIN);
+  await core.tick(Date.now());
+  assert.equal(core.gmRoomManager.listRooms().length, 0);
+  core.closeAll();
+});
+
+test('Netlify: a polling moderator stays listed and is written down at most twice a minute', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  resetNetlifyApiTestStore();
+  const call = async (req: Request) => (await netlifyApiHandler(req)).json() as Promise<any>;
+  const made = await call(post('/api/gm-rooms/GM-7100/sync', { hostId: 'host', status: 'setup', playerCount: 6 }));
+  const writes = t.mock.method(MemoryStateStore.prototype, 'setJSON');
+  const poll = () => call(new Request('http://localhost/api/gm-rooms/GM-7100/host', { headers: { 'x-gm-host-secret': made.hostSecret } }));
+  for (let i = 0; i < 120; i++) {
+    t.mock.timers.tick(2500);
+    await poll();
+  }
+  const saved = writes.mock.calls.filter((c) => String(c.arguments[0]).startsWith('gm_rooms/')).length;
+  assert.ok(saved >= 9 && saved <= 11, `5 minutes of polling wrote ${saved} times`);
+  const list = async () => (await call(new Request('http://localhost/api/gm-rooms'))).rooms.length;
+  assert.equal(await list(), 1);
+  t.mock.timers.tick(3.1 * MIN);
+  assert.equal(await list(), 0);
+  await poll();
+  assert.equal(await list(), 1);
+});
