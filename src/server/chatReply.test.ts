@@ -6,6 +6,7 @@ import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createAiService, DEFAULT_AI_SETTINGS } from './aiService.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
 import type { BotAiView } from '../game/botAi.ts';
+import { startPast } from './testGate.ts';
 
 type Mode = 'off' | 'ok' | 'fail' | 'hang' | 'slow';
 const flush = async () => {
@@ -41,7 +42,7 @@ function setup(mode: Mode, roles: Partial<Record<'v', 'werewolf' | 'villager'>> 
   mgr.fillBots(code, 'u_w');
   const bots = mgr.getRoom(code)!.participants.filter((p) => p.isBot).map((p) => p.id);
   const [bw, bs, bv, bv2] = bots;
-  assert.ok(mgr.startMatch(code, 'u_w', { customRoles: { u_w: 'werewolf', u_v: roles.v ?? 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } }).ok);
+  assert.ok(startPast(mgr, code, 'u_w', { customRoles: { u_w: 'werewolf', u_v: roles.v ?? 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } }).ok);
   const m = () => mgr.getMatchState(code)!;
   m().botGrill = { round: 1, threads: 2, calls: 0 }; // bot-to-bot questions would add chat calls of their own
   m().botPackOpened = 1; // and so would the pack bot's opening line (packDay.test)

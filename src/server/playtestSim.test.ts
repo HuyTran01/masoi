@@ -83,6 +83,9 @@ class SimWsClient {
       this.view = msg.view;
       this.framesChecked += 1;
       this.assertZeroLeakFrame(msg.view);
+      // Like a player who reads fast: press on as soon as a gate waits for this seat.
+      const gate = msg.view.gate;
+      if (gate?.mine === false) this.send({ type: 'room:gate_ready', code: this.room?.code, gate: gate.kind, round: msg.view.round });
     }
     if (msg.type === 'room:chat' && msg.message && typeof msg.message === 'object') {
       const chat = msg.message as RealtimeChatMessage;
@@ -442,6 +445,12 @@ async function runFullOnlineMatch(options: {
       const activeHost = getCurrentHost(clients)!;
       view = activeHost.view || view;
       if (view.phase === 'game_over') break;
+
+      // Every client presses on by itself; wait for the gate to open before playing the phase.
+      if (view.gate) {
+        view = await waitForViewCondition(clients, (v) => v.matchId === expectedMatchId && !v.gate);
+        continue;
+      }
 
       if (view.phase === 'night') {
         const stepIdx = view.nightStepIndex;

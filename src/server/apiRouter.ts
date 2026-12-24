@@ -2433,6 +2433,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           const ready = body.ready !== false;
           const res = mgr.submitDayReady(code, userId, ready, now);
           if (!res.ok) return jsonResponse(res, 400);
+        } else if (action === 'gate_ready') {
+          const res = mgr.submitGateReady(code, userId, String(body.gate || ''), Number(body.round), now);
+          if (!res.ok) return jsonResponse(res, 400);
         } else if (action === 'night_action') {
           const actionType = String(body.actionType || '') as OnlineNightActionType;
           if (!VALID_NIGHT_ACTIONS.has(actionType)) {

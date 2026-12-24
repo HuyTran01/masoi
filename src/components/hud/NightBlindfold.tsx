@@ -28,6 +28,8 @@ interface NightBlindfoldProps {
   /** The role card is open on top: keep the dark, drop the board and buttons behind it. */
   covered?: boolean;
   offline?: boolean;
+  /** Online start gate: its button takes the bottom row. */
+  gateSlot?: React.ReactNode;
 }
 
 /**
@@ -50,6 +52,7 @@ export function NightBlindfold({
   onOpenChat,
   covered = false,
   offline = false,
+  gateSlot,
 }: NightBlindfoldProps) {
   const h = HUD[lang];
   const { kind } = useHud();
@@ -72,7 +75,7 @@ export function NightBlindfold({
       />
       {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{offline ? h.offlineBoard : (
         <>
-          {h.asleep(role)}
+          {gateSlot ? h.gateBoard : h.asleep(role)}
           {step && <span data-testid="night-step-count" className="sr-only"> · {step}</span>}
         </>
       )}</HudBoard>}
@@ -97,6 +100,7 @@ export function NightBlindfold({
           <IconButton label={t.drawerChatTitle} onClick={onOpenChat} className={tool}>
             <MessageSquare className="w-6 h-6" strokeWidth={2.5} aria-hidden />
           </IconButton>
+          {gateSlot}
           {/* The screen says "close your eyes": the buttons stay quiet. */}
           {solo && (
             <>

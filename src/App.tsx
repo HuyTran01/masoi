@@ -65,7 +65,7 @@ import { TitleScreenOverlay } from './components/TitleScreenOverlay';
 import { GameTopHud } from './components/GameTopHud';
 import { VirtualThumbstick } from './components/VirtualThumbstick';
 import { NightActionConsole } from './components/NightActionConsole';
-import { DayActionBar } from './components/DayActionBar';
+import { DayActionBar, GateButton } from './components/DayActionBar';
 import { GMAnnouncementModal } from './components/GMAnnouncementModal';
 import { FLIGHT, verdictHoldMs } from './components/village3d/deathTimeline';
 const AgrouAvatarLockerModal = lazyPanel(() => import('./components/AgrouAvatarLockerModal').then((m) => m.AgrouAvatarLockerModal));
@@ -119,7 +119,6 @@ import {
   didPlayerWin,
 } from './game/rules';
 import {
-  ANNOUNCEMENT_GRACE_MS,
   dawnGraceMs,
   AgrouAvatarConfig,
   AgrouEmoteEvent,
@@ -729,6 +728,8 @@ export default function App() {
   const lastOnlineMatchIdRef = useRef<number>(0);
   const lastRoleCardMatchIdRef = useRef<number>(0);
   const lastOnlinePhaseRef = useRef<Phase | null>(null);
+  /** The gate of the latest server view (null: none is waiting). */
+  const onlineGateRef = useRef<{ kind: 'start' | 'night' | 'talk'; mine: boolean | null; round: number } | null>(null);
   const lastOnlineStepKeyRef = useRef<string>('');
   const lastSeenAnnouncementKeyRef = useRef<string>('');
   const lastSeenCinematicKeyRef = useRef<string>('');
@@ -3172,6 +3173,12 @@ export default function App() {
     []
   );
 
+  /** "Done reading" for the open gate of this kind and day; a card or a sheet of another one says nothing. */
+  const pressGate = (kind: 'start' | 'night' | 'talk', ofRound = onlineGateRef.current?.round) => {
+    const g = onlineGateRef.current;
+    if (g?.kind === kind && g.round === ofRound && g.mine === false) realtimeClient.sendGateReady(activeOnlineRoomCodeRef.current || roomId, kind, g.round);
+  };
+
   // Authoritatively reconcile client 3D state from a server-sanitized OnlinePlayerMatchView
   const applyOnlineMatchView = useCallback(
     (view: OnlinePlayerMatchView, serverNow?: number) => {
@@ -3202,6 +3209,7 @@ export default function App() {
         lastSeenGameOverMatchIdRef.current = 0;
         lastOnlineStepKeyRef.current = '';
         lastOnlinePhaseRef.current = null;
+        onlineGateRef.current = null;
         lastNotebookSeerKeyRef.current = '';
         processedOnlineCutscenesRef.current.clear();
         playedLocalCutscenesRef.current.clear();
@@ -3256,6 +3264,22 @@ export default function App() {
       setPlayers(syncedPlayers);
       const viewer = syncedPlayers.find((p) => p.id === myId) || syncedPlayers[0];
 
+      const prevGate = onlineGateRef.current;
+      onlineGateRef.current = view.gate ? { kind: view.gate.kind, mine: view.gate.mine, round: view.round } : null;
+      // The gate opened: whatever it was holding folds away, read or not.
+      if (prevGate && !view.gate) {
+        if (prevGate.kind !== 'talk') {
+          // The night began.
+          setGmAnnouncement((a) => (a?.kind === 'dusk' ? null : a));
+          setShowMyRoleModal(false);
+          setIsRoleCardInitialOpen(false);
+        } else if (prevGate.mine !== null) {
+          // The talk began: the morning news too, also one still waiting behind a death film.
+          setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+          setPendingDawnAfterDeath(null);
+        }
+      }
+
       // Reliably open Role Card once per authoritative Online match start or rematch
       if (
         view.phase !== 'game_over' &&
@@ -3264,8 +3288,11 @@ export default function App() {
         (isRematch || (view.round === 1 && view.phase === 'night' && lastRoleCardMatchIdRef.current === 0))
       ) {
         lastRoleCardMatchIdRef.current = view.matchId;
-        setIsRoleCardInitialOpen(true);
-        setShowMyRoleModal(true);
+        // Reloaded after pressing on: the card was read, the waiting screen is the right one.
+        if (view.gate?.mine !== true) {
+          setIsRoleCardInitialOpen(true);
+          setShowMyRoleModal(true);
+        }
       }
 
       const prevPhase = lastOnlinePhaseRef.current;
@@ -3446,7 +3473,7 @@ export default function App() {
       if (stepChanged) {
         if (view.phase === 'night' && view.currentNightStep) {
           // The first night has no previous phase to change from.
-          const nightFalls = phaseChanged || (prevPhase === null && view.round === 1 && view.nightStepIndex === 0);
+          const nightFalls = phaseChanged || prevGate?.kind === 'start' || (prevPhase === null && view.round === 1 && view.nightStepIndex === 0);
           const calledRole = view.currentNightStep.roleId;
           onBeat(() => {
             if (nightFalls) sound.playNightBell();
@@ -3481,8 +3508,10 @@ export default function App() {
       // Back too late for the dawn (background tab, reload): the day is running, so no film and no poster. Judged by the
       // server's clock and the same on every machine, whatever its role. The news stays in the notebook and chat.
       const dawn = view.announcement?.kind === 'dawn' ? view.announcement : null;
-      const readUntil = dawn && view.phase !== 'day_voting' ? view.phaseStartedAt + dawnGraceMs(dawn.victims.length) : 0;
-      const lateDawn = Boolean(dawn) && (view.phase === 'day_voting' || Date.now() + onlineClockOffsetRef.current > readUntil);
+      // Not late while the talk gate still waits for this player, however long ago the dawn was.
+      const owed = view.gate?.mine === false;
+      const readUntil = dawn && view.phase !== 'day_voting' && !owed ? view.phaseStartedAt + dawnGraceMs(dawn.victims.length) : 0;
+      const lateDawn = Boolean(dawn) && !owed && (view.phase === 'day_voting' || Date.now() + onlineClockOffsetRef.current > readUntil);
       dawnReadUntilRef.current = readUntil;
 
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
@@ -3507,14 +3536,14 @@ export default function App() {
         if (!prev) return null;
         if (keepEndFilm) return prev;
         if (prev.kind === 'dawn' && view.phase !== 'day_discussion') return null;
-        if (prev.kind === 'dusk' && (view.phase === 'day_discussion' || view.phase === 'day_voting')) {
+        if (prev.kind === 'dusk' && view.gate?.kind !== 'night' && (view.phase === 'day_discussion' || view.phase === 'day_voting')) {
           return null;
         }
         return prev;
       });
 
       const annKey = view.announcement
-        ? `${view.matchId}:${view.round}:${view.announcement.kind}:${view.announcement.headline}`
+        ? `${view.matchId}:${view.announcement.round}:${view.announcement.kind}:${view.announcement.headline}`
         : '';
       const cinKey = view.deathCinematic
         ? `${view.matchId}:${view.round}:${view.deathCinematic.causeType}:${view.deathCinematic.victimName}`
@@ -3524,6 +3553,8 @@ export default function App() {
       // A page that has just loaded into the night saw this verdict before the reload: no poster, falling puppet or
       // sound over its turn, only the notebook line. By day and at the end the poster still opens.
       const oldVerdict = prevPhase === null && view.phase === 'night' && view.announcement?.kind === 'dusk';
+      // Reloaded behind a gate after pressing on: the news was read, only the waiting button comes back.
+      const readAlready = prevPhase === null && view.gate?.mine === true;
 
       if (view.announcement?.kind === 'dawn') {
         setLastDawnAnnouncement(view.announcement);
@@ -3540,12 +3571,12 @@ export default function App() {
 
       if (isNewCinematic && view.deathCinematic) {
         lastSeenCinematicKeyRef.current = cinKey;
-        if (!lateDawn) setNightDeathCinematic(view.deathCinematic);
+        if (!lateDawn && !readAlready) setNightDeathCinematic(view.deathCinematic);
         if (isNewAnnouncement && view.announcement) {
           lastSeenAnnouncementKeyRef.current = annKey;
           // Same moment as machines without a film; the cause of death is never audible.
           const ann = view.announcement;
-          if (!lateDawn) {
+          if (!lateDawn && !readAlready) {
             setPendingDawnAfterDeath(ann);
             onBeat(() =>
               sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
@@ -3557,7 +3588,7 @@ export default function App() {
       } else if (isNewAnnouncement && view.announcement) {
         lastSeenAnnouncementKeyRef.current = annKey;
         const ann = view.announcement;
-        if (!oldVerdict && !lateDawn) {
+        if (!oldVerdict && !lateDawn && !readAlready) {
           setGmAnnouncement(ann);
           onBeat(() =>
             sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
@@ -3696,6 +3727,7 @@ export default function App() {
     setNightDeathCinematic(null);
     setPendingDawnAfterDeath(null);
     dawnReadUntilRef.current = 0;
+    onlineGateRef.current = null;
     setDeferredGameOver(null);
     setActionWarningToast(null);
     setIsSeerInspectPending(false);
@@ -4975,7 +5007,7 @@ export default function App() {
 
   // Agrou-style Campfire Abstention Vote (Click 3D Campfire or DayActionBar button)
   const handleVoteCampfireAbstain = useCallback(() => {
-    if (phase !== 'day_voting' || !me.isAlive) return;
+    if (phase !== 'day_voting' || !me.isAlive || onlineGateRef.current) return;
     sound.playCardFlip();
     if (selectedTargetId === CAMPFIRE_ABSTAIN_ID) {
       setSelectedTargetId(null);
@@ -5279,25 +5311,16 @@ export default function App() {
   }, [gameMode, me.id, me.isAlive]);
 
   // Dismiss Active GM Announcement (and trigger pending transition to next Night if Dusk in local mode)
-  // Online the server only adds ANNOUNCEMENT_GRACE_MS to the first night role's time for the dusk poster, so it closes
-  // then, whatever is going on (narration, a resting pointer, a hidden tab). The same on every screen, so a closing
-  // poster says nothing about who has a turn. The voice keeps reading; a private note is kept in the notebook.
-  useEffect(() => {
-    if (gameMode !== 'online' || gmAnnouncement?.kind !== 'dusk') return;
-    const id = window.setTimeout(() => setGmAnnouncement(null), ANNOUNCEMENT_GRACE_MS);
-    return () => window.clearTimeout(id);
-  }, [gameMode, gmAnnouncement?.id, gmAnnouncement?.kind]);
-
   const handleDismissGMAnnouncement = useCallback(() => {
     setGmAnnouncement(null);
-    if (gameMode === 'online') return;
+    if (gameMode === 'online') return pressGate(gmAnnouncement?.kind === 'dusk' ? 'night' : 'talk', gmAnnouncement?.round);
     if (pendingNightTransition) {
       const { nextPlayers, nextRound, nextFrenzy } = pendingNightTransition;
       setPendingNightTransition(null);
       sound.playNightBell();
       beginNewNight(nextPlayers, nextRound, nextFrenzy);
     }
-  }, [gameMode, pendingNightTransition, beginNewNight]);
+  }, [gameMode, pendingNightTransition, beginNewNight, gmAnnouncement]);
 
   // Drain deferred Solo AI night step / night resolve once active skill cutscene queue empties
   useEffect(() => {
@@ -5345,7 +5368,7 @@ export default function App() {
       }
 
       if (!target.isAlive) return;
-      if (phase === 'day_voting' && voteLockKey === `${matchInstanceId}:${round}`) return;
+      if (phase === 'day_voting' && (onlineGateRef.current || voteLockKey === `${matchInstanceId}:${round}`)) return;
       // every pick is a stamp: the dock presses the seal in time with this thud
       if (phase === 'day_voting' || phase === 'night') sound.playSealStamp();
       else sound.playCardFlip();
@@ -6929,6 +6952,19 @@ export default function App() {
   const lobbySeatsRef = useRef<Array<string | null>>([]);
   useEffect(() => realtimeClient.subscribe((evt) => { if ('room' in evt && evt.room && 'participants' in evt.room) setLobbyRoom(evt.room); }), []);
   const awayIds = useAwaySeats(gameMode === 'online' && lobbyRoom?.code === roomId ? lobbyRoom : null, players);
+  /** Online: the gate's button or waiting note, where the phase keeps its one button. */
+  const onlineGate = gameMode === 'online' ? onlineMatchView?.gate : undefined;
+  const gateButton = (className: string) => onlineGate && (
+    <GateButton
+      gate={onlineGate}
+      countdown={countdown}
+      lang={lang}
+      offline={netDown}
+      className={`pointer-events-auto ${className}`}
+      waitingSeats={onlineGate.waitingIds?.map((id) => players.findIndex((p) => p.id === id) + 1).filter(Boolean)}
+      onReady={() => pressGate(onlineGate.kind)}
+    />
+  );
   const scenePlayers = useMemo(() => {
     const room = shellState === 'title' && lobbyModalState.isOpen && lobbyRoomCode === lobbyRoom?.code ? lobbyRoom : null;
     if (room) {
@@ -7390,6 +7426,7 @@ export default function App() {
           handleAdvancePhaseFast={handleAdvancePhaseFast}
           onOpenChat={() => toggleDrawerPanel('chat')}
           covered={showMyRoleModal}
+          gateSlot={gateButton('flex-1 sm:flex-none sm:w-[240px]')}
         />
       )}
 
@@ -7692,6 +7729,7 @@ export default function App() {
 
               return (
                 <DayActionBar
+                  gateSlot={gateButton('flex-1')}
                   lang={lang}
                   phase={phase}
                   round={round}
@@ -7907,6 +7945,7 @@ export default function App() {
           onClose={() => {
             setShowMyRoleModal(false);
             setIsRoleCardInitialOpen(false);
+            pressGate('start');
           }}
           onStartTour={() => {
             setShowMyRoleModal(false);
@@ -7931,6 +7970,8 @@ export default function App() {
           // The match is over: the button leads to the result screen, not to the next night.
           isMatchOver={Boolean(deferredGameOver || pendingSoloFinish)}
           announcement={gmAnnouncement}
+          // Never folds by itself while it holds the table (online gate) or the next night (Solo).
+          keepOpen={gameMode === 'ai_practice' ? !pendingSoloFinish : onlineMatchView?.gate?.mine === false && onlineMatchView.gate.kind === (gmAnnouncement.kind === 'dusk' ? 'night' : 'talk')}
           players={players}
           myName={me.name}
           held={verdictHeld}

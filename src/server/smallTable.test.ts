@@ -13,7 +13,7 @@ import {
 import { buildBotAiPrompt, hasNightChoice, parseBotAiDecision, sanitizeBotAiView } from '../game/botAi.ts';
 import { getContextualInteractionPrompt } from '../game/fpvCamera.ts';
 import { applyStorylineRoleSetup } from '../game/smartAI.ts';
-import { applyOnlineNightAction, createOnlineMatchState, tickOnlineMatchIfDue, type MatchRoomBridge } from './onlineMatchEngine.ts';
+import { applyOnlineNightAction, createOnlineMatchState, openGate, tickOnlineMatchIfDue, type MatchRoomBridge } from './onlineMatchEngine.ts';
 import type { RoleId } from '../types/game.ts';
 
 const isWolf = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
@@ -86,6 +86,7 @@ function witchTurn(n: number) {
   const customRoles = Object.fromEntries(seats(n).map((p) => [p.id, p.roleId]));
   const { matchState: m } = createOnlineMatchState(participants as never, ctx, { now: 0, customRoles });
   let now = 0;
+  openGate(m, ctx, now);
   for (let step = 0; m.nightSchedule[m.nightStepIndex]?.key !== 'witch'; step++) {
     if (step >= 10) assert.fail(`never reached the Witch's turn: phase ${m.phase}, step ${m.nightStepIndex}`);
     tickOnlineMatchIfDue(m, ctx, (now = m.phaseEndsAt));

@@ -14,6 +14,7 @@ import { MemoryStateStore } from './stateStore.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { holdInvite } from '../components/menu/IncomingInviteToast.tsx';
 import { listMatchHistoryForUser, makeFriendshipId, PresenceTracker, respondToFriendRequest, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
+import { startPast } from './testGate.ts';
 
 const open = (m: GMRoomManager, code: string, net?: string, status: 'setup' | 'in_match' = 'setup') =>
   m.syncFromHost(code, 'host', { status, playerCount: 4 }, undefined, net);
@@ -332,7 +333,7 @@ const sit = (m: RealtimeRoomManager, id: string, name: string, extra: { avatar?:
 test('a running match keeps every seat\'s name and look; a change waits for the next match', () => {
   const mgr = new RealtimeRoomManager();
   for (const id of ['usr_host', 'usr_b', 'usr_c', 'usr_d']) sit(mgr, id, id.toUpperCase());
-  assert.ok(mgr.startMatch('SEAT', 'usr_host').ok);
+  assert.ok(startPast(mgr, 'SEAT', 'usr_host').ok);
   const match = mgr.getMatchState('SEAT')!;
   match.players.find((p) => p.id === 'usr_host')!.isAlive = false;
   const look = () => {
@@ -362,7 +363,7 @@ test('a running match keeps every seat\'s name and look; a change waits for the 
 test('a name changed after the match ended applies at once', () => {
   const mgr = new RealtimeRoomManager();
   for (const id of ['usr_host', 'usr_b', 'usr_c', 'usr_d']) sit(mgr, id, id);
-  mgr.startMatch('SEAT', 'usr_host');
+  startPast(mgr, 'SEAT', 'usr_host');
   sit(mgr, 'usr_b', 'Giua Van');
   mgr.getMatchState('SEAT')!.phase = 'game_over';
   sit(mgr, 'usr_b', 'Sau Van');

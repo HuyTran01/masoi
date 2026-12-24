@@ -8,6 +8,7 @@ import { buildBotAiPrompt, sanitizeBotAiView, toViewChat, toWolfTalk, type BotAi
 import { canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
 import { extractChatVoteSignals } from '../game/autoGM.ts';
 import type { Player } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 const MARK = 'WOLFMARK-7';
 const settle = () => new Promise((r) => setTimeout(r, 8));
@@ -39,7 +40,7 @@ function setup(on: boolean) {
   mgr.fillBots(code, 'u_w');
   const bots = mgr.getRoom(code)!.participants.filter((p) => p.isBot).map((p) => p.id);
   const [bw, bs, bv, bv2] = bots;
-  const res = mgr.startMatch(code, 'u_w', { now: 1_700_000_000_000, customRoles: { u_w: 'werewolf', u_v: 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } });
+  const res = startPast(mgr, code, 'u_w', { now: 1_700_000_000_000, customRoles: { u_w: 'werewolf', u_v: 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } });
   assert.ok(res.ok);
   const m = () => mgr.getMatchState(code)!;
   const say = (id: string, text: string, extra: Partial<RealtimeChatMessage> = { isWolf: true }, sender = 'u_w') =>
@@ -204,7 +205,7 @@ test('WS fan-out: wolf chat frames go to living wolves only; room:state / reconn
   for (const c of cs) {
     await c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'WSWOLF', user: { id: c.id, name: c.id }, villageSize: 4 }));
   }
-  assert.ok(core.roomManager.startMatch('WSWOLF', 'w1', { now: Date.now(), customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'villager', g1: 'seer' } }).ok);
+  assert.ok(startPast(core.roomManager, 'WSWOLF', 'w1', { now: Date.now(), customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'villager', g1: 'seer' } }).ok);
   const match = core.roomManager.getMatchState('WSWOLF')!;
   match.players.find((p) => p.id === 'g1')!.isAlive = false;
   for (const c of cs) c.sent.length = 0;

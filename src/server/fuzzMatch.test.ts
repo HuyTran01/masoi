@@ -5,6 +5,7 @@ import { ROLES } from '../game/roles.ts';
 import { checkWinCondition } from '../game/rules.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import type { RoleId } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 const isWolfRole = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
 const MATCHES = 300;
@@ -41,7 +42,7 @@ function chaosStep(mgr: RealtimeRoomManager, code: string, humanIds: string[], p
   const ready = mgr.submitDayReady(code, actor, rnd() < 0.5, t);
   if (dead && ready.ok) fail(`dead/unknown ${actor} day-ready accepted`);
   if (mgr.advancePhase(code, pick(humanIds), t).ok) fail('host skip accepted online');
-  if (mgr.startMatch(code, 'h0', { now: t }).ok && m.phase !== 'game_over') fail('restart mid-match accepted');
+  if (startPast(mgr, code, 'h0', { now: t }).ok && m.phase !== 'game_over') fail('restart mid-match accepted');
   mgr.kickParticipant(code, 'h0', anyId());
   mgr.addBot(code, 'h0');
   mgr.fillBots(code, pick(humanIds));
@@ -116,7 +117,7 @@ function runMatchBody(seed: number, balanced = false, chaos = false): void {
   if (!balanced) for (const id of all) customRoles[id] = pick(ROLE_IDS);
   let t = 1_700_000_000_000;
   // balanced: no customRoles, so the engine deals with the real point-balanced generateBalancedRoster
-  const started = mgr.startMatch(code, 'h0', balanced ? { now: t } : { now: t, customRoles });
+  const started = startPast(mgr, code, 'h0', balanced ? { now: t } : { now: t, customRoles });
   if (!started.ok) fail(`start: ${started.error}`);
   let m = mgr.getMatchState(code)!;
   const deck = JSON.stringify(m.roleDeck);
@@ -191,7 +192,8 @@ function runMatchBody(seed: number, balanced = false, chaos = false): void {
       if (m.players.length !== n || JSON.stringify(m.roleDeck) !== deck) fail('seats or role deck changed');
       if (m.phaseEndsAt < m.phaseStartedAt) fail(`negative clock in ${m.phase}`);
       const living = new Set(m.players.filter((p) => p.isAlive).map((p) => p.id));
-      if (m.dayVotes.some((v) => !living.has(v.voterId))) fail('dead voter counted');
+      // Behind the night gate the verdict's ballots are still on the table, the hanged one's too.
+      if (m.gate?.kind !== 'night' && m.dayVotes.some((v) => !living.has(v.voterId))) fail('dead voter counted');
       checkViews(mgr, code, t, fail);
       const key = `${m.phase}:${m.round}:${m.nightStepIndex}`;
       if (key !== restoredKey) {

@@ -523,7 +523,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (ai.peek('online') !== true) return;
     const jobs: Array<{ view: BotAiView; bot: Player; current: string; expect: { matchId: number; round: number }; arguer: string }> = [];
     rooms.withLive(code, (room, match) => {
-      if (match.phase !== 'day_voting') return false;
+      if (match.phase !== 'day_voting' || match.gate) return false;
       const key = `${match.matchId}:${match.round}`;
       const last = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf);
       let st = revoteState.get(code);
@@ -600,7 +600,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (ai.peek('online') !== true) return;
     let job: { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number }; voters: string[] } | null = null;
     rooms.withLive(code, (room, match) => {
-      if (match.phase !== 'day_voting') return false;
+      if (match.phase !== 'day_voting' || match.gate) return false;
       const st = replyState.get(code) ?? { busy: false };
       replyState.set(code, st);
       if (st.busy) return false;
@@ -650,7 +650,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   /** Schedules this day's bot-to-bot questions at scattered moments (RAM timers; the per-round cap itself is persisted on the match). */
   function scheduleGrills(code: string, match: OnlineMatchState): void {
-    if (match.phase !== 'day_discussion' || ai.peek('online') !== true) return;
+    if (match.phase !== 'day_discussion' || match.gate || ai.peek('online') !== true) return;
     const key = `${match.matchId}:${match.round}`;
     if (grillSched.get(code) === key) return;
     if (grillSched.size > 200) grillSched.clear();

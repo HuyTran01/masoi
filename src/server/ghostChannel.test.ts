@@ -5,6 +5,7 @@ import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.t
 import { createOnlineBotAi, buildOnlineBotView, buildOnlineGhostView } from './onlineBotAi.ts';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, toViewChat, toWolfTalk, type BotAiView } from '../game/botAi.ts';
 import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, filterGhostChat, filterWolfChat, scriptedGhostReply } from '../game/chatChannels.ts';
+import { startPast } from './testGate.ts';
 
 const MARK = 'GHOSTMARK-9';
 const settle = (ms = 8) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +31,7 @@ function setup(on: boolean) {
   mgr.createOrJoinRoom(code, { id: 'u_x', name: 'Xavi', avatar: '🙂', elo: 1500 });
   mgr.fillBots(code, 'u_w');
   const [bw, bs, bv, bv2, bv3] = mgr.getRoom(code)!.participants.filter((p) => p.isBot).map((p) => p.id);
-  const res = mgr.startMatch(code, 'u_w', { now: 1_700_000_000_000, customRoles: { u_w: 'werewolf', u_v: 'villager', u_x: 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager', [bv3]: 'villager' } });
+  const res = startPast(mgr, code, 'u_w', { now: 1_700_000_000_000, customRoles: { u_w: 'werewolf', u_v: 'villager', u_x: 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager', [bv3]: 'villager' } });
   assert.ok(res.ok);
   const m = () => mgr.getMatchState(code)!;
   const kill = (...ids: string[]) => ids.forEach((id) => (m().players.find((p) => p.id === id)!.isAlive = false));

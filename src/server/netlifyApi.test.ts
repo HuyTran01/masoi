@@ -7,6 +7,7 @@ import netlifyApiHandler, {
 import { createApiRouter } from './apiRouter.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { MemoryStateStore, resolveNetlifyStoreMode } from './stateStore.ts';
+import { startPast } from './testGate.ts';
 
 function req(
   path: string,
@@ -476,7 +477,7 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
   const ghostSecret = seedMgr.getOrIssuePlayerSecret('NET-PROP', 'u_ghost');
 
   assert.equal(
-    seedMgr.startMatch('NET-PROP', 'u_host', {
+    startPast(seedMgr, 'NET-PROP', 'u_host', {
       now,
       customRoles: {
         u_host: 'villager',
@@ -642,7 +643,12 @@ test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-l
 
   // 5. Advance to Night 2 via lazy voting deadline tick: both dead Ghost and living player blocked from props (403),
   // AND Netlify HTTP /state serves omniscient ghostNightState ONLY to u_ghost (null to living u_host/u_seer/u_wolf)!
-  const tNight2 = voteStateCheck.matchView.phaseEndsAt + 10;
+  // The vote closes into the night gate; nobody presses on, so it opens on its own a minute later.
+  await router.handleRequest(
+    req('/api/rooms/NET-PROP/state?userId=u_host', { headers: { 'x-room-player-secret': hostSecret } }),
+    { now: voteStateCheck.matchView.phaseEndsAt + 10 }
+  );
+  const tNight2 = voteStateCheck.matchView.phaseEndsAt + 10 + 60_000;
   const night2State = await (
     await router.handleRequest(
       req('/api/rooms/NET-PROP/state?userId=u_host', {
@@ -798,7 +804,7 @@ test('GET /state with unconfirmed night shard returns unchanged on second poll (
   const hostSecret = seedMgr.getOrIssuePlayerSecret('NET-SHARD', 'u_host');
   const wolfSecret = seedMgr.getOrIssuePlayerSecret('NET-SHARD', 'u_wolf');
   assert.equal(
-    seedMgr.startMatch('NET-SHARD', 'u_host', {
+    startPast(seedMgr, 'NET-SHARD', 'u_host', {
       now,
       customRoles: { u_host: 'villager', u_wolf: 'werewolf', u_seer: 'seer', u_vil: 'villager' },
     }).ok,

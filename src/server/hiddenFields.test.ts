@@ -9,6 +9,7 @@ import type { OnlinePlayerMatchView } from './onlineMatchEngine.ts';
 import type { AutoGMNightStep } from '../game/autoGM.ts';
 import { GMRoomManager, type GMRoomPlayerView } from './gmRooms.ts';
 import type { Player, VoteRecord } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 // Every field of everything a client is sent, classified. A new one fails `npm run lint` here until somebody
 // decides whether the whole table may read it (true) or nobody may (false), and `npm test` once it is sent.
@@ -34,6 +35,8 @@ const VIEW = {
   story: false,
   // Only a freshly turned Wolf gets the key (see packDay.test): for a villager it must not exist.
   packLocked: false,
+  // Only while a gate waits (counts, and on the day gates who is still reading): see gates.test.ts.
+  gate: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;
 const PLAYER = {
   id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,
@@ -69,7 +72,7 @@ function nightTable() {
   mgr.fillBots('NIGHT', 'h');
   const [wolfBot, deadBot] = mgr.getRoom('NIGHT')!.participants.filter((p) => p.isBot).map((p) => p.id);
   const roles = Object.fromEntries(mgr.getRoom('NIGHT')!.participants.map((p) => [p.id, p.id === 'h' || p.id === 'w2' || p.id === wolfBot ? 'werewolf' : 'villager'] as const));
-  assert.ok(mgr.startMatch('NIGHT', 'h', { now: T0, customRoles: roles }).ok);
+  assert.ok(startPast(mgr, 'NIGHT', 'h', { now: T0, customRoles: roles }).ok);
   for (const p of mgr.getMatchState('NIGHT')!.players) if (p.id === 'x' || p.id === deadBot) p.isAlive = false;
   const post = (senderId: string, extra: Partial<RealtimeChatMessage>, at = Date.now()) =>
     assert.ok(mgr.postChat('NIGHT', { id: `m_${senderId}_${at}`, senderId, senderName: senderId, text: 'x', timestamp: at, ...extra }).ok);

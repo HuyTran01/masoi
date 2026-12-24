@@ -2,6 +2,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStateStore } from './stateStore.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
+import { startPast } from './testGate.ts';
 
 function makeMockSocket() {
   const sent: Array<Record<string, unknown>> = [];
@@ -307,7 +308,7 @@ test('room:sfu isolates channels, ignores spoofed sessionId, maps pulled tracks,
     }
 
     // Start match in Night phase with explicit customRoles (w1/w2 wolves, v1/g1 villagers) and kill g1 so g1 -> ghost
-    const started = core.roomManager.startMatch('SFU1', 'w1', {
+    const started = startPast(core.roomManager, 'SFU1', 'w1', {
       now: Date.now(),
       customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'seer', g1: 'villager' },
     });
@@ -701,7 +702,7 @@ test('C-1 Dusk->Night zero living voice_peers leak & night voice_join blocked; C
   }
 
   assert.equal(
-    core.roomManager.startMatch('LEAK1', 'w1', {
+    startPast(core.roomManager, 'LEAK1', 'w1', {
       now: Date.now(),
       customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'villager', s1: 'seer', g1: 'villager', v2: 'villager' },
     }).ok,
@@ -801,7 +802,7 @@ test('at dawn the village channel fills from empty, in one list by seat', async 
   const customRoles = Object.fromEntries(
     core.roomManager.getRoom('DAWNV')!.participants.map((p) => [p.id, p.id.startsWith('w') ? 'werewolf' : 'villager'])
   ) as Record<string, 'werewolf' | 'villager'>;
-  assert.equal(core.roomManager.startMatch('DAWNV', 'w1', { customRoles }).ok, true);
+  assert.equal(startPast(core.roomManager, 'DAWNV', 'w1', { customRoles }).ok, true);
   for (const c of clients) c.h.onMessage(JSON.stringify({ type: 'room:voice_join', code: 'DAWNV' }));
   await new Promise((r) => setTimeout(r, 20));
   for (const c of clients) c.sent.length = 0;
@@ -901,7 +902,7 @@ test('C-5 SFU async TOCTOU guard aborts and closes track if phase flips to night
       await waitForMessage(c.sent, (m) => m.type === 'room:joined');
     }
     assert.equal(
-      core.roomManager.startMatch('C5ROOM', 'v1', {
+      startPast(core.roomManager, 'C5ROOM', 'v1', {
         now: Date.now(),
         customRoles: { v1: 'villager', v2: 'villager', w1: 'werewolf', s1: 'seer' },
       }).ok,
@@ -1140,7 +1141,7 @@ test('Step 3 hibernation: getNextTickAt, preservePhaseClocks/disconnectedAt, and
   await h1.onMessage(JSON.stringify({ type: 'presence:identify', user: { id: 'u_reh', name: 'Host' } }));
   await h1.onMessage(JSON.stringify({ type: 'room:join', code: 'REHY1', user: { id: 'u_reh', name: 'Host' } }));
   core1.roomManager.fillBots('REHY1', 'u_reh');
-  core1.roomManager.startMatch('REHY1', 'u_reh');
+  startPast(core1.roomManager, 'REHY1', 'u_reh');
   const gmSync = core1.gmRoomManager.syncFromHost('GM-REH', 'gm_host', { deckMode: 'virtual_deck', playerCount: 4 });
   assert.equal(gmSync.ok, true);
   if (gmSync.ok) {
@@ -1235,7 +1236,7 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
     roomCore.roomManager.createOrJoinRoom('PIN1', { id, name: id, avatar: '🐺', elo: 1500 });
   }
   roomCore.roomManager.fillBots('PIN1', 'usr1');
-  roomCore.roomManager.startMatch('PIN1', 'usr1');
+  startPast(roomCore.roomManager, 'PIN1', 'usr1');
   const m = roomCore.roomManager.getMatchState('PIN1')!;
   m.phase = 'day_voting';
   m.phaseEndsAt = Date.now() - 1;
@@ -1344,7 +1345,7 @@ test('Wave 1: SFU session survives hibernation, directory RPC is memoized, game_
 
   mgr.createOrJoinRoom('OVER1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 });
   mgr.fillBots('OVER1', 'h');
-  mgr.startMatch('OVER1', 'h');
+  startPast(mgr, 'OVER1', 'h');
   const m = mgr.getMatchState('OVER1')!;
   m.phase = 'game_over';
   assert.equal(mgr.getOpenRoomSummary('OVER1'), null);
@@ -1431,7 +1432,7 @@ test('room:emote reaches other players for all 6 emotes, forces the real actor, 
 
   // anti-leak: no emotes at night, nor from ghosts
   core.roomManager.fillBots('EMO1', 'ua');
-  core.roomManager.startMatch('EMO1', 'ua');
+  startPast(core.roomManager, 'EMO1', 'ua');
   const m = core.roomManager.getMatchState('EMO1')!;
   assert.equal(m.phase, 'night');
   b.sent.length = 0;
@@ -1572,7 +1573,7 @@ test('Hibernation snapshots: a line a bot says on its own timer is saved without
     rooms.rng = () => 0;
     for (const id of ['u_a', 'u_b']) rooms.createOrJoinRoom('IDLE1', { id, name: id, avatar: '🐺', elo: 1500 }, { villageSize: 6 });
     rooms.fillBots('IDLE1', 'u_a');
-    assert.ok(rooms.startMatch('IDLE1', 'u_a').ok);
+    assert.ok(startPast(rooms, 'IDLE1', 'u_a').ok);
     const match = rooms.getMatchState('IDLE1')!;
     match.phase = 'day_discussion';
     match.phaseEndsAt = Date.now() + 600_000;
@@ -1609,7 +1610,7 @@ async function playToGameOver(
 ) {
   for (const id of humans) core.roomManager.createOrJoinRoom(code, { id, name: id, avatar: '🐺', elo: 1500 });
   if (opts?.bots) core.roomManager.fillBots(code, humans[0]);
-  assert.equal(core.roomManager.startMatch(code, humans[0]).ok, true);
+  assert.equal(startPast(core.roomManager, code, humans[0]).ok, true);
   const m = core.roomManager.getMatchState(code)!;
   opts?.beforeEnd?.(m);
   m.phase = 'day_voting';
@@ -1733,7 +1734,7 @@ test('Presence: broadcasts carry no record at all', async () => {
   const h = core.onConnection(m.sock, '4.4.4.2');
   await h.onMessage(JSON.stringify({ type: 'room:join', code: 'PRIV1', user: { id: 'g_priv', name: 'Priv' } }));
   core.roomManager.fillBots('PRIV1', 'g_priv');
-  core.roomManager.startMatch('PRIV1', 'g_priv'); // running match = not a public lobby anymore
+  startPast(core.roomManager, 'PRIV1', 'g_priv'); // running match = not a public lobby anymore
   watcher.sent.length = 0;
   await h.onMessage(
     JSON.stringify({ type: 'presence:identify', user: { userId: 'g_priv', username: 'secret_login', displayName: 'Priv', avatar: '🐺', status: 'in_match', roomCode: 'PRIV1' } })

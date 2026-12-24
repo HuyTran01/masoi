@@ -211,7 +211,7 @@ const WS_JOIN_DEADLINE_MS = 15_000;
 // Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
 const WS_ACT_BURST = 200;
 const WS_ACT_RATE_PER_SEC = 2;
-const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'friend:invite']);
+const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:gate_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'friend:invite']);
 /** presence:identify, a minute: a tab sends one on connect and on each change of screen. Over it, ignored. */
 export const WS_IDENTIFY_PER_SOCKET = 40;
 export const WS_IDENTIFY_PER_NET = 600;
@@ -2774,6 +2774,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             } else {
               broadcastMatchStateOnly(code);
             }
+            scheduleSnapshotSave();
+            return;
+          }
+
+          if (type === 'room:gate_ready') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta) return;
+            const res = roomManager.submitGateReady(code, meta.userId!, String(msg.gate || ''), Number(msg.round), Date.now());
+            if (!res.ok || !res.changed) return;
+            if (res.opened) broadcastRoomState(code, 'room:state');
+            else broadcastMatchStateOnly(code);
             scheduleSnapshotSave();
             return;
           }

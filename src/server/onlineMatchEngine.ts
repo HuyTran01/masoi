@@ -46,9 +46,7 @@ import {
   type NightStepKey,
 } from '../game/autoGM.ts';
 import {
-  ANNOUNCEMENT_GRACE_MS,
   CAMPFIRE_ABSTAIN_ID,
-  dawnGraceMs,
   electMayorForVillage,
   getBotCosmetics,
   resolveNextMayorIfNeeded,
@@ -93,6 +91,20 @@ export interface OnlineNightSelection {
   witchPoisonTargetId?: string | null;
   cupidLovers?: [string, string] | null;
   doppelgangerTargetId?: string | null;
+}
+
+/** A wait for the real players to press on: match start, after the lynch board, after the morning board. */
+export type GateKind = 'start' | 'night' | 'talk';
+export const GATE_MS: Record<GateKind, number> = { start: 30_000, night: 60_000, talk: 30_000 };
+
+export interface OnlineGateView {
+  kind: GateKind;
+  ready: number;
+  total: number;
+  /** false = the viewer still owes a press, true = pressed, null = the viewer is not waited for. */
+  mine: boolean | null;
+  /** Who is still reading: day gates only, never the start gate. */
+  waitingIds?: string[];
 }
 
 export interface OnlineGameResult {
@@ -152,6 +164,8 @@ export interface OnlineMatchState {
   deathCinematicByPlayer: Record<string, NightDeathCinematicState | null>;
   deathCinematicByPlayerByLang?: Partial<Record<Language, Record<string, NightDeathCinematicState | null>>>;
   dayReadyByPlayer: Record<string, boolean>;
+  /** Open gate, if any; its deadline is phaseEndsAt (so alarms and restart clock shifts cover it). */
+  gate?: { kind: GateKind; ready: Record<string, boolean> } | null;
   dayVotingBaseEndsAt?: number;
   dayVotes: VoteRecord[];
   dayBotVotesComputed?: boolean;
@@ -264,6 +278,8 @@ export interface OnlinePlayerMatchView {
     /** Server time the match ended. */
     endedAt: number;
   } | null;
+  /** The key exists only while a gate is waiting. */
+  gate?: OnlineGateView;
   /** The key exists only at game_over, and only on rooms that recorded a story. */
   story?: MatchStory;
   /** The key exists only for a Wolf that has not met its pack yet (a Cursed bitten last night): no pack channel today. */
@@ -298,8 +314,6 @@ export interface EloUpdateEntry {
   delta: number;
   won: boolean;
 }
-
-const MATCH_START_GRACE_MS = 10_000;
 
 function toCustomTimerConfig(cfg: RealtimeTimerConfig): CustomTimerConfig {
   const nightActionSec = Math.max(
@@ -634,8 +648,7 @@ function runBotActionsForCurrentNightStep(
 function setupCurrentNightStep(
   match: OnlineMatchState,
   ctx: MatchRoomBridge,
-  now: number,
-  graceMs = 0
+  now: number
 ): void {
   const step = match.nightSchedule[match.nightStepIndex] ?? null;
   match.stepConfirmedBy = {};
@@ -646,7 +659,7 @@ function setupCurrentNightStep(
   const durationSec = step.humanDurationSec;
 
   match.phaseStartedAt = now;
-  match.phaseEndsAt = now + durationSec * 1000 + graceMs;
+  match.phaseEndsAt = now + durationSec * 1000;
 
   if (livingHumans.length === 0) {
     runBotActionsForCurrentNightStep(match, ctx);
@@ -658,7 +671,7 @@ export function beginNewNight(
   ctx: MatchRoomBridge,
   round: number,
   now: number,
-  options?: { keepDuskAnnouncement?: boolean; graceMs?: number }
+  options?: { keepDuskAnnouncement?: boolean }
 ): void {
   const timers = toCustomTimerConfig(ctx.timerConfig);
   match.phase = 'night';
@@ -687,12 +700,7 @@ export function beginNewNight(
   ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
 
-  setupCurrentNightStep(
-    match,
-    ctx,
-    now,
-    options?.graceMs ?? (options?.keepDuskAnnouncement ? ANNOUNCEMENT_GRACE_MS : 0)
-  );
+  setupCurrentNightStep(match, ctx, now);
 }
 
 /**
@@ -780,8 +788,9 @@ export function createOnlineMatchState(
     story: emptyStory(),
   };
 
-  // Role card modal opens on every client at match start; grace gives Night 1 step 0 breathing room.
-  beginNewNight(matchState, ctx, 1, now, { graceMs: MATCH_START_GRACE_MS });
+  // Every client opens its role card now: night 1 is not called until they have all closed it.
+  matchState.nightSchedule = buildAutoGMNightSchedule(players, 1, toCustomTimerConfig(ctx.timerConfig));
+  enterGate(matchState, ctx, 'start', now);
   return { matchState, matchRoles };
 }
 
@@ -1028,18 +1037,16 @@ function finalizeDawn(
     for (const l of dayLines) ctx.appendChat({ ...l, isSystem: false, isGhost: false });
   }
 
-  const timers = toCustomTimerConfig(ctx.timerConfig);
-  const graceMs = dawnGraceMs(dawnAnn.victims.length);
   match.phase = 'day_discussion';
   match.phaseStartedAt = now;
   match.dayStartedAt = now;
-  match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + graceMs;
   match.dayReadyByPlayer = {};
   match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
   match.dayBotVotesComputed = false;
   ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
+  enterGate(match, ctx, 'talk', now);
   return undefined;
 }
 
@@ -1202,8 +1209,69 @@ function finalizeDusk(
     return enterGameOver(match, ctx, win.winner, win.reason, now);
   }
 
-  beginNewNight(match, ctx, match.round + 1, now, { keepDuskAnnouncement: true });
+  // Still day: the village reads the verdict and talks, the ballots are closed.
+  match.botVotePlan = [];
+  match.botDayLines = undefined;
+  enterGate(match, ctx, 'night', now);
   return undefined;
+}
+
+/** Real people a gate waits for: every one of them at the deal, the living ones later. */
+function gateWaiters(match: OnlineMatchState): Player[] {
+  return match.players.filter((p) => !p.isBot && p.isAlive);
+}
+
+/** When the open gate should open: now if nobody is left to wait for, never later than its deadline. */
+export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'disconnectedAt'>): number {
+  let hold = 0; // someone who just dropped is still waited for a little
+  for (const p of gateWaiters(match)) {
+    if (match.gate?.ready[p.id]) continue;
+    if (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true) return match.phaseEndsAt;
+    const since = ctx.disconnectedAt?.(p.id);
+    if (since !== undefined) hold = Math.max(hold, since + VOTE_DROP_GRACE_MS);
+  }
+  return Math.min(hold, match.phaseEndsAt);
+}
+
+function enterGate(match: OnlineMatchState, ctx: MatchRoomBridge, kind: GateKind, now: number): void {
+  match.gate = { kind, ready: {} };
+  match.phaseStartedAt = now;
+  match.phaseEndsAt = now + GATE_MS[kind];
+  if (now >= gateOpenAt(match, ctx)) openGate(match, ctx, now);
+}
+
+export function openGate(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): void {
+  const kind = match.gate?.kind;
+  if (!kind) return;
+  match.gate = null;
+  if (kind === 'start') {
+    match.phaseStartedAt = now;
+    setupCurrentNightStep(match, ctx, now);
+  } else if (kind === 'night') {
+    beginNewNight(match, ctx, match.round + 1, now, { keepDuskAnnouncement: true });
+  } else {
+    // phaseStartedAt stays the dawn: clients judge a late film by it.
+    match.phaseEndsAt = now + toCustomTimerConfig(ctx.timerConfig).dayDiscussSec * 1000;
+  }
+}
+
+/** A player is done reading. Anything stale, repeated or from someone not waited for changes nothing. */
+export function applyOnlineGateReady(
+  match: OnlineMatchState,
+  ctx: MatchRoomBridge,
+  userId: string,
+  kind: string,
+  round: number,
+  now: number
+): { changed: boolean; opened: boolean } {
+  const gate = match.gate;
+  if (!gate || gate.kind !== kind || match.round !== round || gate.ready[userId] || !gateWaiters(match).some((p) => p.id === userId)) {
+    return { changed: false, opened: false };
+  }
+  gate.ready[userId] = true;
+  if (now < gateOpenAt(match, ctx)) return { changed: true, opened: false };
+  openGate(match, ctx, now);
+  return { changed: true, opened: true };
 }
 
 function advanceNightStepOrResolveDawn(
@@ -1388,7 +1456,7 @@ function resolveDayVotingToDusk(
 
 /** The current night step when only bots wake for it (humans keep full control of their own step). */
 export function getBotOnlyNightStep(match: OnlineMatchState): { step: AutoGMNightStep; actors: Player[] } | null {
-  if (match.phase !== 'night') return null;
+  if (match.phase !== 'night' || match.gate) return null;
   const step = match.nightSchedule[match.nightStepIndex] ?? null;
   if (!step || getLivingHumanActorsForStep(match, step).length > 0) return null;
   const actors = getLivingBotActorsForStep(match, step);
@@ -1463,7 +1531,7 @@ export function applyBotAiVote(
   botId: string,
   targetId: string
 ): boolean {
-  if (match.phase !== 'day_voting' || match.matchId !== expect.matchId || match.round !== expect.round) return false;
+  if (match.phase !== 'day_voting' || match.gate || match.matchId !== expect.matchId || match.round !== expect.round) return false;
   const bot = match.players.find((p) => p.id === botId);
   if (!bot || !bot.isBot || !bot.isAlive) return false;
   if (targetId !== CAMPFIRE_ABSTAIN_ID && !match.players.some((p) => p.id === targetId && p.isAlive && p.id !== botId)) return false;
@@ -1484,7 +1552,7 @@ const VOTE_MAX_EXTENSIONS = 2;
 
 /** A living human talked while voting is open: remember it, and give the table a little more time to be persuaded (max 2 times). */
 export function noteVotingTalk(match: OnlineMatchState, now: number): void {
-  if (match.phase !== 'day_voting') return;
+  if (match.phase !== 'day_voting' || match.gate) return;
   match.voteTalkAt = now;
   if (match.phaseEndsAt - now < VOTE_TALK_MIN_LEFT_MS && (match.voteExtensions ?? 0) < VOTE_MAX_EXTENSIONS) {
     match.voteExtensions = (match.voteExtensions ?? 0) + 1;
@@ -1581,6 +1649,12 @@ export function tickOnlineMatchIfDue(
     return { changed: false };
   }
 
+  if (match.gate) {
+    if (now < gateOpenAt(match, ctx)) return { changed: false };
+    openGate(match, ctx, now);
+    return { changed: true };
+  }
+
   if (match.phase === 'day_discussion') {
     const readyMap = match.dayReadyByPlayer || {};
     if (Object.keys(readyMap).length > 0) {
@@ -1635,7 +1709,7 @@ export function applyOnlineNightAction(
   action: OnlineNightActionPayload,
   now: number
 ): { ok: true; eloUpdates?: EloUpdateEntry[] } | { ok: false; error: string } {
-  if (match.phase !== 'night') {
+  if (match.phase !== 'night' || match.gate) {
     return { ok: false, error: 'Hiện không phải pha Ban Đêm.' };
   }
   const currentStep = match.nightSchedule[match.nightStepIndex] ?? null;
@@ -1874,6 +1948,8 @@ export function applyOnlineDayReady(
       error: 'Chỉ người chơi còn sống mới có thể xác nhận sẵn sàng bỏ phiếu.',
     };
   }
+  // The talk has not started yet (a client without the gate button may still send this): nothing to record.
+  if (match.gate) return { ok: true, transitioned: false };
   match.dayReadyByPlayer ??= {};
   if (ready) {
     match.dayReadyByPlayer[userId] = true;
@@ -1900,6 +1976,9 @@ export function applyOnlineDayVote(
 ): { ok: true; votes: Record<string, string> } | { ok: false; error: string } {
   if (match.phase !== 'day_voting') {
     return { ok: false, error: 'Hiện chưa đến pha Bỏ Phiếu ban ngày.' };
+  }
+  if (match.gate) {
+    return { ok: false, error: 'Phiếu đã khóa.' };
   }
   const voter = match.players.find((p) => p.id === voterId);
   if (!voter || !voter.isAlive) {
@@ -1993,7 +2072,7 @@ function buildPersonalizedAnnouncement(
 
   const baseDusk = match.duskAnnouncementByLang?.[lang] ?? match.duskAnnouncement;
   if (
-    ((match.phase === 'night' && match.round > 1) || (match.phase === 'game_over' && match.gameOverAfter === 'dusk')) &&
+    ((match.phase === 'night' && match.round > 1) || match.gate?.kind === 'night' || (match.phase === 'game_over' && match.gameOverAfter === 'dusk')) &&
     baseDusk
   ) {
     let privateNotice: string | null = null;
@@ -2170,8 +2249,9 @@ export function buildPlayerMatchView(
     };
   });
 
+  // Behind the start gate no role has been called yet.
   const rawStep =
-    match.phase === 'night' ? (match.nightSchedule[match.nightStepIndex] ?? null) : null;
+    match.phase === 'night' && !match.gate ? (match.nightSchedule[match.nightStepIndex] ?? null) : null;
   const isMyNightTurn = Boolean(
     match.phase === 'night' &&
       rawStep &&
@@ -2285,7 +2365,21 @@ export function buildPlayerMatchView(
   );
   const dayVotedHumanCount = connectedLivingHumans.filter((h) => votedSet.has(h.id)).length;
 
+  let gate: OnlineGateView | undefined;
+  if (match.gate) {
+    const { kind, ready } = match.gate;
+    const waiters = gateWaiters(match).filter((p) => ready[p.id] || (connectedUserIds ? connectedUserIds.has(p.id) : true));
+    gate = {
+      kind,
+      ready: waiters.filter((p) => ready[p.id]).length,
+      total: waiters.length,
+      mine: gateWaiters(match).some((p) => p.id === viewerId) ? Boolean(ready[viewerId]) : null,
+      ...(kind === 'start' ? {} : { waitingIds: waiters.filter((p) => !ready[p.id]).map((p) => p.id) }),
+    };
+  }
+
   return {
+    ...(gate ? { gate } : {}),
     matchId: match.matchId,
     phase: match.phase,
     round: match.round,

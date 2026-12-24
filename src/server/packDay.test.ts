@@ -8,6 +8,7 @@ import { ABSTAIN, buildBotAiPrompt, mentionsName, packBallot, packVoteWish, pars
 import { extractChatVoteSignals } from '../game/autoGM.ts';
 import { canWriteTo, namedPrey, tabAtPhaseChange } from '../game/chatChannels.ts';
 import type { Phase, Player } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 const MARK = 'PACKMARK';
 const BITE = /cắn|giết|\bbite\b|\bkill/i;
@@ -38,11 +39,12 @@ function setup(mode: 'off' | 'ok' = 'off', roles: Partial<Record<'w' | 'v' | 'bw
   mgr.fillBots(code, 'u_w');
   const bots = mgr.getRoom(code)!.participants.filter((p) => p.isBot).map((p) => p.id);
   const [bw, bs, bv, bv2] = bots;
-  assert.ok(mgr.startMatch(code, 'u_w', { customRoles: { u_w: roles.w ?? 'werewolf', u_v: roles.v ?? 'villager', [bw]: roles.bw ?? 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } }).ok);
+  assert.ok(startPast(mgr, code, 'u_w', { customRoles: { u_w: roles.w ?? 'werewolf', u_v: roles.v ?? 'villager', [bw]: roles.bw ?? 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } }).ok);
   const m = () => mgr.getMatchState(code)!;
   const day = (phase: Phase = 'day_discussion') => {
     m().phase = phase;
     m().dayStartedAt = Date.now() - 1;
+    m().phaseEndsAt = Date.now() + 600_000; // the day must not time out under the test
   };
   let n = 0;
   const say = (sender: string, text: string, extra: Partial<RealtimeChatMessage> = { isWolf: true }) =>

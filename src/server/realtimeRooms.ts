@@ -10,6 +10,8 @@ import { sanitizeAvatarConfig } from './auth.ts';
 import {
   applyHostAdvancePhase,
   applyOnlineDayReady,
+  applyOnlineGateReady,
+  gateOpenAt,
   applyOnlineDayVote,
   applyOnlineNightAction,
   buildPlayerMatchView,
@@ -895,7 +897,9 @@ export class RealtimeRoomManager {
         const livingConnected = match.players.filter(
           (p) => !p.isBot && p.isAlive && room.participants.find((rp) => rp.id === p.id)?.connected !== false
         );
-        if (
+        if (match.gate) {
+          consider(gateOpenAt(match, this.createBridge(room)));
+        } else if (
           match.phase === 'day_discussion' &&
           Object.keys(match.dayReadyByPlayer || {}).length > 0 &&
           livingConnected.length > 0 &&
@@ -1491,6 +1495,23 @@ export class RealtimeRoomManager {
 
     this.touchRoom(room, now);
     return { ok: true, room: this.cloneRoom(room), transitioned: res.transitioned };
+  }
+
+  submitGateReady(
+    rawCode: string,
+    userId: string,
+    gate: string,
+    round: number,
+    now: number = Date.now()
+  ): { ok: true; room: RealtimeRoomState; changed: boolean; opened: boolean } | { ok: false; error: string } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    const match = this.matchStates.get(code);
+    if (!room || !match) return { ok: false, error: 'Phòng chưa vào ván đấu.' };
+
+    const res = applyOnlineGateReady(match, this.createBridge(room), userId, gate, round, now);
+    if (res.changed) this.touchRoom(room, now);
+    return { ok: true, room: this.cloneRoom(room), ...res };
   }
 
   advancePhase(

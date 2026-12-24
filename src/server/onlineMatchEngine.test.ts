@@ -8,6 +8,7 @@ import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createRealtimeAppServer } from './realtimeServer.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 import type { RoleId } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 function tickPhase(mgr: RealtimeRoomManager, code: string): number {
   const nextNow = mgr.getMatchState(code)!.phaseEndsAt + 1;
@@ -20,7 +21,7 @@ test('Dusk with blank votes on top and two votes on people: one ballot detail, b
   const ids = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
   for (const id of ids) mgr.createOrJoinRoom('BLANK-6', { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: 6 });
   const customRoles = Object.fromEntries(ids.map((id, i) => [id, (i === 0 ? 'werewolf' : 'villager') as RoleId]));
-  assert.equal(mgr.startMatch('BLANK-6', 'u1', { now: 1_702_000_000_000, customRoles }).ok, true);
+  assert.equal(startPast(mgr, 'BLANK-6', 'u1', { now: 1_702_000_000_000, customRoles }).ok, true);
   let now = tickPhase(mgr, 'BLANK-6'); // the wolf picks nobody: all six see the day
   assert.equal(mgr.getMatchState('BLANK-6')!.phase, 'day_discussion');
   for (const id of ids) mgr.submitDayReady('BLANK-6', id, true, now + 10);
@@ -46,7 +47,7 @@ test('OnlineMatchEngine enforces strict zero-leak per-viewer projections across 
   mgr.createOrJoinRoom('ZERO-01', { id: 'u_seer', name: 'Tiên Tri', avatar: '🔮', elo: 1600 });
   mgr.createOrJoinRoom('ZERO-01', { id: 'u_vil', name: 'Dân Làng', avatar: '🧑‍🌾', elo: 1600 });
 
-  const started = mgr.startMatch('ZERO-01', 'u_wolf1', {
+  const started = startPast(mgr, 'ZERO-01', 'u_wolf1', {
     now: t0,
     customRoles: {
       u_wolf1: 'werewolf',
@@ -228,7 +229,7 @@ test('Full multi-human progression: Night (Night-Aim Hunter) -> Dawn -> Day Voti
   mgr.createOrJoinRoom('FULL-02', { id: 'u_seer', name: 'Tiên Tri', avatar: '🔮', elo: 1600 });
   mgr.createOrJoinRoom('FULL-02', { id: 'u_witch', name: 'Phù Thủy', avatar: '🧪', elo: 1600 });
 
-  const started = mgr.startMatch('FULL-02', 'u_host', {
+  const started = startPast(mgr, 'FULL-02', 'u_host', {
     now: t0,
     customRoles: {
       u_host: 'villager',
@@ -392,7 +393,7 @@ test('Lazy deadline tick (tickRoom) advances phases deterministically without se
   mgr.fillBots('TICK-03', 'u_human');
   const botIds = mgr.getRoom('TICK-03')!.participants.filter((p) => p.isBot).map((p) => p.id);
 
-  const started = mgr.startMatch('TICK-03', 'u_human', {
+  const started = startPast(mgr, 'TICK-03', 'u_human', {
     now: clock,
     customRoles: {
       u_human: 'villager',
@@ -449,7 +450,7 @@ test('Cupid/Doppelganger projection privacy, Seer Traitor stealth, and Doppelgan
   mgr.createOrJoinRoom('EDGE-04', { id: 'u_traitor', name: 'Tay Sai', avatar: '🗡️', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('EDGE-04', 'u_doppel', {
+    startPast(mgr, 'EDGE-04', 'u_doppel', {
       now: t0,
       customRoles: {
         u_doppel: 'doppelganger',
@@ -519,7 +520,7 @@ test('Night-Aim Hunter online: mark pierces Bodyguard shield, hunterMarkId is pr
   mgr.createOrJoinRoom('HUNT-MARK', { id: 'u_seer', name: 'Tiên Tri', avatar: '🔮', elo: 1500 });
   mgr.createOrJoinRoom('HUNT-MARK', { id: 'u_vil', name: 'Dân 2', avatar: '🧑‍🌾', elo: 1500 });
   assert.equal(
-    mgr.startMatch('HUNT-MARK', 'u_host', {
+    startPast(mgr, 'HUNT-MARK', 'u_host', {
       now: t0,
       customRoles: {
         u_host: 'villager',
@@ -571,7 +572,7 @@ test('Night-Aim Hunter online: surviving Hunter mark is visible only to the Hunt
   mgr.createOrJoinRoom('HUNT-PRIV', { id: 'u_hunter', name: 'Thợ Săn', avatar: '🎯', elo: 1500 });
   mgr.createOrJoinRoom('HUNT-PRIV', { id: 'u_seer', name: 'Tiên Tri', avatar: '🔮', elo: 1500 });
   mgr.createOrJoinRoom('HUNT-PRIV', { id: 'u_vil', name: 'Dân 2', avatar: '🧑‍🌾', elo: 1500 });
-  mgr.startMatch('HUNT-PRIV', 'u_host', {
+  startPast(mgr, 'HUNT-PRIV', 'u_host', {
     now: t0,
     customRoles: { u_host: 'villager', u_wolf: 'werewolf', u_hunter: 'hunter', u_seer: 'seer', u_vil: 'villager' },
   });
@@ -608,7 +609,7 @@ test('Zero-Leak & Omniscient Ghost Night Projection: living/unknown get null, de
   mgr.createOrJoinRoom('GHOST-05', { id: 'u_vil', name: 'Dân Làng', avatar: '🧑‍🌾', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('GHOST-05', 'u_ghost', {
+    startPast(mgr, 'GHOST-05', 'u_ghost', {
       now: t0,
       customRoles: {
         u_ghost: 'villager',
@@ -774,7 +775,7 @@ test('Save-Preservation Invariant: werewolf skillCutscene NEVER overrides Bodygu
   mgr.createOrJoinRoom('SAVE-BG', { id: 'u_ghost', name: 'Hồn Ma', avatar: '👻', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('SAVE-BG', 'u_guard', {
+    startPast(mgr, 'SAVE-BG', 'u_guard', {
       now: t0,
       customRoles: {
         u_guard: 'bodyguard',
@@ -819,7 +820,7 @@ test('Save-Preservation Invariant: werewolf skillCutscene NEVER overrides Bodygu
   mgr.createOrJoinRoom('SAVE-WT', { id: 'u_ghost', name: 'Hồn Ma', avatar: '👻', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('SAVE-WT', 'u_wolf', {
+    startPast(mgr, 'SAVE-WT', 'u_wolf', {
       now: t0,
       customRoles: {
         u_wolf: 'werewolf',
@@ -868,7 +869,7 @@ test('Bot night steps emit deduplicated skillCutscenes and pending Hunter cannot
   const bots = mgr.getRoom('BOT-GHOST')!.participants.filter((p) => p.isBot).map((p) => p.id);
 
   assert.equal(
-    mgr.startMatch('BOT-GHOST', 'u_ghost', {
+    startPast(mgr, 'BOT-GHOST', 'u_ghost', {
       now: clock,
       customRoles: {
         u_ghost: 'villager',
@@ -950,7 +951,7 @@ test('U-2 & 2B: Host unilateral advancePhase is rejected in ALL phases and confi
   mgr.fillBots('HOST-WOLF', 'u_host');
   const bots = mgr.getRoom('HOST-WOLF')!.participants.filter((p) => p.isBot).map((p) => p.id);
 
-  const started = mgr.startMatch('HOST-WOLF', 'u_host', {
+  const started = startPast(mgr, 'HOST-WOLF', 'u_host', {
     now: t0,
     customRoles: {
       u_host: 'werewolf',
@@ -1017,7 +1018,7 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   const bots = mgr.getRoom('WAVE0-ONL')!.participants.filter((p) => p.isBot).map((p) => p.id);
 
   assert.equal(
-    mgr.startMatch('WAVE0-ONL', 'u_host', {
+    startPast(mgr, 'WAVE0-ONL', 'u_host', {
       now: clock,
       customRoles: {
         u_host: 'villager',
@@ -1034,9 +1035,9 @@ test('[Wave 0 Online] Hunter timeout at 0s sets hunterTargetId=null (no shot on 
   // Give Hunter a stale prior mark to prove 0s timeout clears it via hunterTargetId = null
   match.players.find((p) => p.id === 'u_hunter')!.hunterMarkId = 'u_host';
 
-  // Step 0: bot Bodyguard -> includes +10s Night 1 match-start role-card grace
+  // Step 0: bot Bodyguard -> the same length as any other step (the role cards were read behind the start gate)
   assert.equal(match.nightSchedule[match.nightStepIndex]?.key, 'bodyguard');
-  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000 + 10_000, 'Night 1 step 0 must include +10s match-start grace');
+  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 17_000, 'Night 1 step 0 gets no extra time');
 
   // Step 1: human Hunter -> duration must equal 17s; let it time out without sending hunter_mark
   clock = match.phaseEndsAt;
@@ -1134,7 +1135,7 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   const bots = mgr.getRoom('LANG-ROOM')!.participants.filter((p) => p.isBot).map((p) => p.id);
 
   assert.equal(
-    mgr.startMatch('LANG-ROOM', 'u_vi', {
+    startPast(mgr, 'LANG-ROOM', 'u_vi', {
       now: clock,
       customRoles: {
         u_vi: 'villager',
@@ -1160,12 +1161,8 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   assert.equal(mgr.tickRoom('LANG-ROOM', clock).changed, true);
   assert.equal(match.phase, 'day_discussion');
 
-  // Wave 4 Dawn grace: 40s dayDiscussSec + 8s ANNOUNCEMENT_GRACE_MS + 5s death cinematic grace = 53s
-  assert.equal(
-    match.phaseEndsAt - match.phaseStartedAt,
-    40_000 + 8_000 + 5_000,
-    'Dawn with victims must include +5000ms extra grace for death cinematic'
-  );
+  // The 40s of discussion start when the talk gate opens: no extra time for the news.
+  assert.equal(match.phaseEndsAt - clock, 40_000);
 
   // Wave 1 Per-viewer language: u_vi receives Vietnamese Dawn announcement, u_en receives English Dawn announcement & English death cinematic
   const viView = mgr.getMatchViewForUser('LANG-ROOM', 'u_vi', clock + 10)!;
@@ -1214,7 +1211,7 @@ test('[Wave 4] Peaceful Dawn without deaths does NOT add extra +5000ms death cin
   const bots = mgr.getRoom('PEACE-DAWN')!.participants.filter((p) => p.isBot).map((p) => p.id);
 
   assert.equal(
-    mgr.startMatch('PEACE-DAWN', 'u_host', {
+    startPast(mgr, 'PEACE-DAWN', 'u_host', {
       now: clock,
       customRoles: {
         u_host: 'bodyguard',
@@ -1238,7 +1235,7 @@ test('[Wave 4] Peaceful Dawn without deaths does NOT add extra +5000ms death cin
   assert.equal(mgr.tickRoom('PEACE-DAWN', clock).changed, true);
 
   assert.equal(match.phase, 'day_discussion');
-  assert.equal(match.phaseEndsAt - match.phaseStartedAt, 40_000 + 8_000, 'Peaceful Dawn gets standard 8000ms grace only');
+  assert.equal(match.phaseEndsAt - clock, 40_000, 'discussion gets its own time, no extra');
 });
 
 async function connectTestWs(wsUrl: string): Promise<{
@@ -1373,7 +1370,7 @@ test('[Wave 3] Real multi-client HTTP+WS Online match: Night -> Dawn -> Chat -> 
 
     // 3. Start match with deterministic custom roles via roomManager + WS play
     srv.roomManager.rng = () => 0; // Mayor = u1 (Mayor x2 weight decides the votes below)
-    const started = srv.roomManager.startMatch('W3LIVE', 'u1', {
+    const started = startPast(srv.roomManager, 'W3LIVE', 'u1', {
       customRoles: { u1: 'villager', u2: 'werewolf', u3: 'seer', u4: 'villager' },
     });
     assert.equal(started.ok, true);
@@ -1525,7 +1522,7 @@ test('[Wave 3] Two human Werewolves splitting targets resolve deterministically 
   mgr.createOrJoinRoom('WOLF-TIE', { id: 'v4', name: 'Seat 6', avatar: '🧑‍🌾', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('WOLF-TIE', 'w1', {
+    startPast(mgr, 'WOLF-TIE', 'w1', {
       now: t0,
       customRoles: { w1: 'werewolf', w2: 'werewolf', v1: 'villager', v2: 'villager', v3: 'seer', v4: 'villager' },
     }).ok,
@@ -1550,7 +1547,7 @@ test('Hunter step timing out at 0s becomes "no mark" (null) and the night moves 
     mgr.createOrJoinRoom('HT-0S', { id, name, avatar: '🙂', elo: 1600 });
   }
   assert.equal(
-    mgr.startMatch('HT-0S', 'u_host', {
+    startPast(mgr, 'HT-0S', 'u_host', {
       now: t0,
       customRoles: { u_host: 'villager', u_wolf: 'werewolf', u_hunter: 'hunter', u_seer: 'seer', u_witch: 'witch' },
     }).ok,
@@ -1571,7 +1568,7 @@ test('Server system and bot chat is delivered in each viewer language', () => {
   mgr.createOrJoinRoom('LANG-1', { id: 'u_vi', name: 'Viet', avatar: '🙂', elo: 1600 }, { villageSize: 6, lang: 'vi' });
   mgr.createOrJoinRoom('LANG-1', { id: 'u_en', name: 'Eng', avatar: '🙂', elo: 1600 }, { lang: 'en' });
   mgr.fillBots('LANG-1', 'u_vi');
-  assert.equal(mgr.startMatch('LANG-1', 'u_vi', { now: t0 }).ok, true);
+  assert.equal(startPast(mgr, 'LANG-1', 'u_vi', { now: t0 }).ok, true);
   mgr.getMatchState('LANG-1')!.phase = 'game_over'; // rematch is only allowed after game over
   assert.equal(mgr.restartMatch('LANG-1', 'u_vi', { now: t0 + 1000 }).ok, true);
   const find = (uid: string) =>
@@ -1599,7 +1596,7 @@ test('WS relay: a living player sitting still sends nothing to the table, so onl
       cl[i].send({ type: 'room:join', code: 'SIT', user: { id: ids[i], name: ids[i], avatar: '🙂', elo: 1500 }, villageSize: 4, createIfMissing: i === 0 });
       await cl[i].waitFor((m) => m.type === 'room:joined' && m.userId === ids[i]);
     }
-    assert.equal(srv.roomManager.startMatch('SIT', 'sa', { customRoles: { sa: 'werewolf', sb: 'villager', sc: 'villager', sd: 'seer' } }).ok, true);
+    assert.equal(startPast(srv.roomManager, 'SIT', 'sa', { customRoles: { sa: 'werewolf', sb: 'villager', sc: 'villager', sd: 'seer' } }).ok, true);
     const match = srv.roomManager.getMatchState('SIT')!;
     match.phase = 'day_discussion';
     match.phaseEndsAt = Date.now() + 60_000;
@@ -1649,7 +1646,7 @@ test('WS relay: living voice blocked at night, stop-moving pose is never throttl
       await cl[i].waitFor((m) => m.type === 'room:joined' && m.userId === ids[i]);
     }
     assert.equal(
-      srv.roomManager.startMatch('RELAY', 'ra', { customRoles: { ra: 'villager', rb: 'werewolf', rc: 'seer', rd: 'villager' } }).ok,
+      startPast(srv.roomManager, 'RELAY', 'ra', { customRoles: { ra: 'villager', rb: 'werewolf', rc: 'seer', rd: 'villager' } }).ok,
       true
     );
     const match = srv.roomManager.getMatchState('RELAY')!;
@@ -1728,7 +1725,7 @@ test('WS relay: living wolves share a private night voice channel; villagers hea
       await cl[i].waitFor((m) => m.type === 'room:joined' && m.userId === ids[i]);
     }
     assert.equal(
-      srv.roomManager.startMatch('WOLFVOX', 'wa', {
+      startPast(srv.roomManager, 'WOLFVOX', 'wa', {
         customRoles: { wa: 'werewolf', wb: 'werewolf', va: 'villager', vb: 'seer' },
       }).ok,
       true
@@ -1808,7 +1805,7 @@ test('wolfPupFrenzy is hidden from living villagers and Witch rejects self-poiso
   mgr.createOrJoinRoom('PUP-1', { id: 'u_seer', name: 'Tien', avatar: '🔮', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('PUP-1', 'u_vil', {
+    startPast(mgr, 'PUP-1', 'u_vil', {
       now: t0,
       customRoles: { u_vil: 'villager', u_wolf: 'werewolf', u_witch: 'witch', u_seer: 'seer' },
     }).ok,
@@ -1870,7 +1867,7 @@ test('dead bot Seer inspection does not leak wolf identity into knownWolfIdsByBo
   const botSeerId = mgr.getRoom('DSEER-1')!.participants.find((p) => p.isBot)!.id;
 
   assert.equal(
-    mgr.startMatch('DSEER-1', 'u_vil', {
+    startPast(mgr, 'DSEER-1', 'u_vil', {
       now: t0,
       customRoles: { u_vil: 'villager', u_wolf: 'werewolf', [botSeerId]: 'seer', u_vil2: 'villager' },
     }).ok,
@@ -1907,7 +1904,7 @@ test('C-3 Bodyguard protectedLastNight hidden from self, H-9 self-vote rejected,
   mgr.createOrJoinRoom('SEC-C3', { id: 'u_seer', name: 'Seer', avatar: '🔮', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('SEC-C3', 'u_guard', {
+    startPast(mgr, 'SEC-C3', 'u_guard', {
       now: t0,
       customRoles: {
         u_guard: 'bodyguard',
@@ -1981,7 +1978,7 @@ function rareRoom(code: string, roles: Record<string, string>, t0: number): Real
   ids.forEach((id, i) =>
     mgr.createOrJoinRoom(code, { id, name: id, avatar: '🙂', elo: 1500 }, i === 0 ? { villageSize: ids.length } : undefined)
   );
-  assert.equal(mgr.startMatch(code, ids[0], { now: t0, customRoles: roles as never }).ok, true);
+  assert.equal(startPast(mgr, code, ids[0], { now: t0, customRoles: roles as never }).ok, true);
   return mgr;
 }
 
@@ -2165,7 +2162,7 @@ test('[RolePool] only the host sets the room pool and the server deal respects i
   const pool = ['werewolf', 'villager', 'seer', 'hunter'];
   assert.equal(mgr.updateConfig('POOL-01', 'a', { rolePool: pool }).ok, false, 'non-host rejected');
   assert.equal(mgr.updateConfig('POOL-01', 'h', { rolePool: pool }).ok, true);
-  assert.equal(mgr.startMatch('POOL-01', 'h', { now: 1_703_000_000_000 }).ok, true);
+  assert.equal(startPast(mgr, 'POOL-01', 'h', { now: 1_703_000_000_000 }).ok, true);
   for (const p of mgr.getMatchState('POOL-01')!.players) {
     assert.ok(pool.includes(p.roleId), `${p.id} got ${p.roleId} outside the pool`);
   }
@@ -2183,7 +2180,7 @@ function makeRareRoleRoom(code: string, roles: Record<string, RoleId>, t0: numbe
   ids.forEach((id, i) =>
     mgr.createOrJoinRoom(code, { id, name: id, avatar: '🧑‍🌾', elo: 1500 }, i === 0 ? { villageSize: ids.length } : undefined)
   );
-  assert.equal(mgr.startMatch(code, ids[0], { now: t0, customRoles: roles }).ok, true);
+  assert.equal(startPast(mgr, code, ids[0], { now: t0, customRoles: roles }).ok, true);
   return { mgr, match: mgr.getMatchState(code)!, ids };
 }
 
@@ -2411,7 +2408,7 @@ test('match view exposes the public roleDeck: same for every viewer, seat-indepe
   for (const id of ids.slice(1)) mgr.createOrJoinRoom('DECK-01', { id, name: id, avatar: '🧑', elo: 1500 });
   const roles: RoleId[] = ['villager', 'werewolf', 'seer', 'villager', 'witch', 'wolf_pup'];
   const customRoles = Object.fromEntries(ids.map((id, i) => [id, roles[i]]));
-  assert.equal(mgr.startMatch('DECK-01', 'd1', { now: 1_700_000_000_000, customRoles }).ok, true);
+  assert.equal(startPast(mgr, 'DECK-01', 'd1', { now: 1_700_000_000_000, customRoles }).ok, true);
 
   const expected = ['villager', 'villager', 'werewolf', 'seer', 'witch', 'wolf_pup'].sort();
   const views = ids.map((id) => mgr.getMatchViewForUser('DECK-01', id)!);
@@ -2440,7 +2437,7 @@ test('Online room syncs sanitized avatarConfig (hat + cloakColor) into createOnl
     { avatarConfig: { hat: 'invalid_hat_hack', cloakColor: 0x654321 } }
   );
   mgr.fillBots('COS-01', 'h1');
-  assert.equal(mgr.startMatch('COS-01', 'h1', { now: 1_700_000_000_000 }).ok, true);
+  assert.equal(startPast(mgr, 'COS-01', 'h1', { now: 1_700_000_000_000 }).ok, true);
 
   const view = mgr.getMatchViewForUser('COS-01', 'g1')!;
   const hostP = view.players.find((p) => p.id === 'h1')!;
