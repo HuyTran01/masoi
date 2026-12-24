@@ -584,3 +584,24 @@ for (const how of ['letting the clock run out', 'choosing the blank myself'] as 
     await expect(blank.getByText('x2')).toHaveCount(own ? 1 : 0);
   });
 }
+
+test('sixteen seats sideways: the pack picks and my seal on the chosen card leave its face clear', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await startSolo(page, 'werewolf', 16);
+  await clickThrough(page, () => seen(page, 'active-night-role-console'));
+  const target = page.locator('[data-testid^="dock-player-"]:not([disabled])').last();
+  await target.click();
+  await expect(target.locator('[data-pack-pick]').first()).toBeVisible();
+  const covered = () =>
+    target.evaluate((button) => {
+      const face = button.querySelector('[data-seat-face]')!.getBoundingClientRect();
+      const marks = [...button.querySelectorAll('[data-pack-pick], [data-pick-seal]')].map((e) => e.getBoundingClientRect());
+      // share of the face's pixels under any mark
+      let hit = 0;
+      for (let x = face.left + 0.5; x < face.right; x++)
+        for (let y = face.top + 0.5; y < face.bottom; y++) if (marks.some((m) => x > m.left && x < m.right && y > m.top && y < m.bottom)) hit++;
+      return hit / (face.width * face.height);
+    });
+  await expect.poll(covered).toBeLessThan(0.15);
+  await page.screenshot({ path: test.info().outputPath('night16-667x375.png') });
+});

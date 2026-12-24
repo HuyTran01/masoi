@@ -195,7 +195,7 @@ export function SeatTile({
         </span>
         {badge && <span className={`absolute -top-1 z-[1] leading-none ${print ? '-right-1' : 'right-0.5'}`}>{badge}</span>}
         {side && <span className="absolute left-0.5 leading-none" style={{ top: face - 16 }}>{side}</span>}
-        <span className="relative mt-px block shrink-0 leading-[0] transition-transform duration-200" style={{ width: portrait, height: portrait, ...portraitStyle }}>
+        <span data-seat-face className="relative mt-px block shrink-0 leading-[0] transition-transform duration-200" style={{ width: portrait, height: portrait, ...portraitStyle }}>
           <span className={`block ${dimmed ? 'grayscale-[.75] brightness-[.55]' : ''}`}>
             {player.isAlive ? <PlayerPortrait seat={seat} avatar={player} size={face - 4} /> : <Tomb size={face - 4} />}
           </span>
@@ -216,8 +216,9 @@ export function SeatTile({
         {strip2 > 0 && <span aria-hidden className="block w-full shrink-0" style={{ height: strip2 }} />}
         {print && <span className={`flex min-h-[20px] w-full flex-1 content-center items-center justify-center gap-px leading-none ${compact ? '' : 'flex-wrap'}`} style={print ? undefined : { ...clearOfSeal, minHeight: room || undefined }}>{seals}</span>}
         {nameBand && strip && (
-          // a reason or the pack's picks sit on the foot of the portrait, the name keeps its place
-          <span className={`pointer-events-none absolute z-[1] rounded-cut text-center text-[12px] font-semibold leading-[12px] ${stripAt === 'full' ? 'inset-x-0 bg-ink/85 text-ivory' : `${stripAt === 'left' ? 'left-0' : 'right-0'} bg-surface/90 px-px`}`} style={{ bottom: 25 }}>
+          // a reason or the pack's picks sit on the foot of the portrait, the name keeps its place;
+          // on wide one-line cards the pack's numbers stack beside the face, not across it
+          <span className={`pointer-events-none absolute z-[1] rounded-cut text-center text-[12px] font-semibold leading-[12px] ${stripAt === 'full' ? 'inset-x-0 bg-ink/85 text-ivory' : `${stripAt === 'left' ? 'left-0' : 'right-0'} bg-surface/90 px-px`} ${single && stripAt === 'right' ? '[&>span]:!flex-col [&>span]:items-end' : ''}`} style={{ bottom: single && stripAt === 'right' ? 15 : 25 }}>
             {strip}
           </span>
         )}
