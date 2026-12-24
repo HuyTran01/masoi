@@ -321,7 +321,11 @@ test('voicePlan: who hears whom, by life, pack and phase', () => {
   }
   assert.equal(plan(true, 'night'), 'null null locked null');
   assert.equal(plan(true, 'night', true), 'null wolf wolf side');
-  assert.equal(plan(true, 'night', true, false, false), 'wolf null wolf null', 'old server: heard as before, not sent');
+  assert.equal(plan(true, 'night', true, false, false), 'wolf null wolf main', 'old server: its main link is the pack at night');
+  // An old server moves that main link to the village at dawn: the mic must be off by then, whatever tab is open.
+  const session = (phase: 'night' | 'day_discussion', packTab: boolean) =>
+    micSessionKey('', 'playing', 'ONL-1', 1, voicePlan({ isAlive: true, phase, inPack: true, packTab, linked: false }).session);
+  for (const packTab of [true, false]) assert.ok(!keepsMic(session('night', true), session('day_discussion', packTab)));
   assert.equal(plan(false, 'night'), 'ghost null ghost main');
   assert.equal(plan(true, 'day_discussion', false, true), 'living null living main', 'turned last night: not in the pack yet');
   for (const phase of ['game_over', 'lobby'] as const) {

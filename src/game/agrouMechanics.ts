@@ -969,8 +969,9 @@ export function voicePlan(v: { isAlive: boolean; phase: Phase; inPack: boolean; 
   if (!v.inPack) return night ? plan(null, null, 'locked', null) : plan('living', null, 'living', 'main');
   const audience = night || v.packTab ? 'wolf' : 'living';
   if (v.linked) return plan(night ? null : 'living', 'wolf', audience, audience === 'wolf' ? 'side' : 'main');
-  // A server from before the second link: listen as before, but the mic never leaves for the pack.
-  return plan(night ? 'wolf' : 'living', null, audience, audience === 'living' ? 'main' : null);
+  // A server from before the second link: by night its main link is the pack's, so the mic works as it always did;
+  // by day it is the village's, and the mic never leaves it for the pack.
+  return plan(night ? 'wolf' : 'living', null, audience, night || audience === 'living' ? 'main' : null);
 }
 
 /** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */
