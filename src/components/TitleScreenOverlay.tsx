@@ -172,7 +172,9 @@ const SOLO_BIOMES: AgrouMapBiome[] = ['san_dinh', 'cau_vang', 'ha_long', 'son_do
 
 const MENU_ITEM = '!justify-start !gap-1.5 !px-2.5 !min-h-[52px] [@media(max-height:500px)]:!min-h-[44px] [@media(max-height:500px)]:!px-1 [@media(max-height:500px)]:!gap-1 text-left'
   // the sheet is at its narrowest on small sideways phones (640-804px wide): slightly smaller words and icons, one line each
-  + ' [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:!text-[14px] [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:tracking-tight [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:[&>svg]:!w-4';
+  + ' [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:!text-[14px] [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:tracking-tight [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:[&>svg]:!w-4'
+  // Safari sets the same words a little wider: never break them
+  + ' [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:whitespace-nowrap';
 
 const PACES: { id: 'fast' | 'standard' | 'relaxed'; night: number; timers: CustomTimerConfig }[] = [
   { id: 'fast', night: 12, timers: { nightActionSec: 12, botStepSec: 3, dayDiscussSec: 20, dayVoteSec: 15 } },
