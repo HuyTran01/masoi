@@ -1447,7 +1447,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       </details>
     ) : null;
 
-  const footer = shutNote && !liveRoom ? (
+  // A player of a running match who reopened the browser still needs the code tab's button: the server knows the seat.
+  const footer = shutNote && !liveRoom && !(isJoinTab && gameClosed) ? (
     // No room is coming: a spinner or a join button would promise one.
     <Button variant="primary" data-cta data-testid="lobby-quota-back-btn" onClick={onClose} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
       {t.lbPlayBotsInstead}
