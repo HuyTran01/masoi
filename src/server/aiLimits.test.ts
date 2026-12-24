@@ -240,3 +240,13 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
   core.closeAll();
 });
 
+test('a claim made just as a settings read lands is not mistaken for an empty budget', async () => {
+  const t = await counted({});
+  for (let k = 0; k < 12; k++) {
+    const ai = createAiService({ source: t.source });
+    void ai.warm();
+    // arrive k microtasks later: one of these falls after the read set the settings and before it is cleared away
+    for (let j = 0; j < k; j++) await null;
+    assert.ok('c' in (await ai.acquire('solo')), `after ${k} steps`);
+  }
+});

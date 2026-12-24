@@ -434,7 +434,9 @@ export function createAiService(o: {
   /** Claims `want` units for one match (0 = just re-read the settings). Resolves to the limit that granted nothing. */
   function refresh(want: number, who?: AiWho): Promise<AiCap | undefined> {
     const key = who?.key ?? '';
-    const flying = inflight.get(key);
+    // A claim must not ride on a settings read in flight: it would come back with nothing and read as "budget gone".
+    const flight = `${want > 0 ? 'claim' : 'read'}:${key}`;
+    const flying = inflight.get(flight);
     if (flying) return flying;
     const tokens = pendingTokens;
     pendingTokens = { in: 0, out: 0 };
@@ -461,9 +463,9 @@ export function createAiService(o: {
         return undefined;
       })
       .finally(() => {
-        inflight.delete(key);
+        inflight.delete(flight);
       });
-    inflight.set(key, run);
+    inflight.set(flight, run);
     return run;
   }
 
