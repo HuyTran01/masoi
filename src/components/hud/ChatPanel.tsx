@@ -5,6 +5,7 @@ import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
 import { canSeeWolfChat, canWriteTo, channelHasCompany, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
+import { MENU_TEXT } from '../../utils/i18nMenu';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
 import { RoleEmblem } from '../icons/RoleEmblems';
 import { VoiceChatBar } from '../VoiceChatBar';
@@ -301,6 +302,14 @@ export function ChatPanel({
           </button>
         )}
       </div>
+
+      {/* By day the pack tab looks like a pack mic, and short screens hide the voice bar that says who hears: the
+          sentence stays there as long as the mic is open. In the flow, so it covers neither the box nor a line. */}
+      {isMicOn && chatTab === 'wolf' && me.isAlive && phase !== 'night' && phase !== 'game_over' && (
+        <p role="status" data-testid="chat-overheard" className="hidden [@media(max-height:450px)]:block shrink-0 text-caption font-bold text-danger">
+          {MENU_TEXT[lang].everyoneHears}
+        </p>
+      )}
 
       {chatNotice && (
         <p role="status" className="shrink-0 text-caption font-bold text-danger">
