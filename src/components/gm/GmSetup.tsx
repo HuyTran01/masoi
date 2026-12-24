@@ -11,6 +11,8 @@ import RolePoolPicker from '../RolePoolPicker';
 import { Button, IconButton } from '../ui/Button';
 import { NumericDraftInput, PrimaryCta, Qr, roleName } from './shared';
 import { Stage } from './Table';
+import { GmRequests } from './GmRequests';
+import type { GMHostRequest } from '../../server/gmRooms';
 
 export interface GmSetupProps {
   lang: Language;
@@ -41,6 +43,9 @@ export interface GmSetupProps {
   duplicateNames: string[];
   warning: string;
   onStart: () => void;
+  /** People from the public list waiting to be let in. */
+  requests?: GMHostRequest[];
+  onDecide?: (ids: string[], accept: boolean) => void;
 }
 
 const FIELD = 'min-h-12 w-full bg-bg border-2 border-fg-muted rounded-cut px-3 text-base text-fg';
@@ -95,6 +100,7 @@ export function GmSetup(props: GmSetupProps) {
       }
       read={
         <div className="text-center space-y-1.5">
+          <GmRequests lang={lang} requests={props.requests ?? []} onDecide={(ids, accept) => props.onDecide?.(ids, accept)} />
           {/* With real cards nobody is waited for: no count until a phone is in. */}
           {(virtual || joined > 0) && (
             <p data-testid={virtual && joined < seats.length ? 'gm-phones-waiting' : undefined} role="status" className={`font-title ${seats.length > 16 ? 'text-lead lg:text-name' : 'text-name'}`}>

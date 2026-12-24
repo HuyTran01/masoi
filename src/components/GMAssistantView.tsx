@@ -12,7 +12,7 @@ import { sound } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 import { addMatchHistory, removeMatchHistory } from '../utils/storage';
 import { realtimeClient } from '../utils/realtimeClient';
-import type { GMDeckMode, GMPlayerSeat, GMRoleSource } from '../server/gmRooms';
+import type { GMDeckMode, GMPlayerSeat, GMRoleSource, GMHostRequest } from '../server/gmRooms';
 import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
@@ -259,6 +259,44 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     }
   }, []);
 
+  // People asking to be let in. `until`: a request lapses here by itself, no message needed.
+  const [requests, setRequests] = useState<Array<GMHostRequest & { until: number }>>([]);
+  const takeRequests = React.useCallback((list: GMHostRequest[] | undefined) => {
+    setRequests((list ?? []).map((r) => ({ ...r, until: Date.now() + r.ttlMs })));
+  }, []);
+  useEffect(() => setRequests([]), [roomId]);
+  useEffect(() => {
+    if (!requests.length) return;
+    const wait = Math.max(0, Math.min(...requests.map((r) => r.until)) - Date.now()) + 50;
+    const timer = window.setTimeout(() => setRequests((list) => list.filter((r) => r.until > Date.now())), wait);
+    return () => window.clearTimeout(timer);
+  }, [requests]);
+
+  /** In line with the syncs, so no older table is written back over the seats this fills. */
+  const decideRequests = (ids: string[], accept: boolean) => {
+    const cleanCode = roomId.trim().toUpperCase();
+    setRequests((list) => list.filter((r) => !ids.includes(r.id)));
+    const run = async () => {
+      syncInFlightCountRef.current += 1;
+      try {
+        const res = await fetch(`/api/gm-rooms/${encodeURIComponent(cleanCode)}/requests`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-gm-host-secret': hostSecretRef.current },
+          body: JSON.stringify({ ids, accept }),
+        });
+        const data = await res.json();
+        if (!data?.ok) throw new Error(data?.error);
+        takeRequests(data.requests);
+        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats);
+      } catch {
+        setSyncError(lang === 'vi' ? 'Chưa gửi được câu trả lời.' : 'Your answer did not get through.');
+      } finally {
+        syncInFlightCountRef.current = Math.max(0, syncInFlightCountRef.current - 1);
+      }
+    };
+    syncQueueRef.current = syncQueueRef.current.then(run, run);
+  };
+
   // Subscribe to real-time updates + resilient 2.5s HTTP polling fallback AFTER hostSecret is available (BUG-05)
   useEffect(() => {
     const cleanCode = roomId.trim().toUpperCase();
@@ -267,6 +305,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     if (!activeSecret) return;
 
     const unsub = realtimeClient.subscribe((evt) => {
+      if (evt.type === 'gm:host_requests' && evt.code === cleanCode) takeRequests(evt.requests);
       if (evt.type === 'gm:host_state' && evt.room.code === cleanCode) {
         if (syncInFlightCountRef.current > 0) return;
         applyIncomingHostSeats(evt.room.seats);
@@ -288,6 +327,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         });
         const data = await res.json();
         if (syncInFlightCountRef.current === 0 && data?.ok && data.room?.seats) {
+          takeRequests(data.requests);
           applyIncomingHostSeats(data.room.seats);
         }
       } catch {
@@ -1105,6 +1145,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     duplicateNames,
     warning: setupWarning,
     onStart: handleStartGame,
+    requests,
+    onDecide: decideRequests,
   };
 
   return (
