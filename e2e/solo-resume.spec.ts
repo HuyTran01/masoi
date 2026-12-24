@@ -398,7 +398,8 @@ test('the scholar gives my word on the result screen: open, send, close, and it 
     await count.evaluate((el) => (el.textContent = '12/16 sống sót'));
     expect(await button.evaluate((b) => { const h = b.closest('[data-testid="role-reveal-roster"]')!.firstElementChild as HTMLElement; return h.scrollWidth - h.clientWidth; }), `${width}: a 16-seat count`).toBeLessThanOrEqual(0);
     await count.evaluate((el, text) => (el.textContent = text), real);
-    expect((await button.boundingBox())!.width, 'the paper is the same size for every word').toBeLessThanOrEqual(52);
+    // offsetWidth: the laid-out size, whatever the one shake is doing at this moment.
+    expect(await button.evaluate((b) => (b as HTMLElement).offsetWidth), 'the paper is the same size for every word').toBeLessThanOrEqual(52);
     await page.screenshot({ path: test.info().outputPath(`result-${width}.png`) });
   }
   await button.click();
