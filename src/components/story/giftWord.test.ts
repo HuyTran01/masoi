@@ -84,6 +84,13 @@ test('each wording only asks for what its word knows', () => {
   }
 });
 
+test('a record without everyone\'s role gives no paper instead of breaking the result screen', () => {
+  const { story, players } = build(CASES.find((c) => c.key === 'THO')!);
+  for (const roles of [[], story.ch[0].roles.slice(0, -1)]) {
+    assert.equal(giftFor({ v: 1, ch: [{ ...story.ch[0], roles }] }, players, 'villagers', 5, 'vi'), null);
+  }
+});
+
 test('a hit is told before a miss', () => {
   const both = (ev: StoryEvent[]) => build({ key: 'TRAT', seat: 3, winner: 'villagers', ch: [['night', 2, ev]] });
   for (const [t, key] of [['shot', 'TRUNG'], ['poison', 'DOC']] as const) {

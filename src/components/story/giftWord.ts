@@ -320,7 +320,8 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
 
 export function giftFor(story: MatchStory, players: StoryPlayer[], winner: string, seat: number, lang: Language): Gift | null {
   const me = players[seat];
-  if (!me || !story.ch.length) return null;
+  // This runs while the result screen is drawn: a record that does not say everyone's role gives no paper, never a crash.
+  if (!me || !story.ch.length || story.ch.some((c) => players.some((_, i) => !ROLES[c.roles[i]]))) return null;
   const chapters = [...story.ch].sort((a, b) => a.r - b.r || (a.k === 'night' ? -1 : 1));
   const dealt = dealtRoles(story, players);
   const { key, fact } = pick(chapters, players, dealt, winner, seat);
