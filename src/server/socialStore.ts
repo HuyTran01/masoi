@@ -730,8 +730,13 @@ export async function getSocialOverview(
   const friendIds = friendships
     .map((f) => (f.userIds[0] === userId ? f.userIds[1] : f.userIds[0]));
   const accMap = new Map<string, PublicAccountRecord>(
-    (await findAccountsByIds(store, friendIds)).map((a) => [a.id, toPublicAccount(a)])
+    (await findAccountsByIds(store, [...friendIds, ...requests.flatMap((r) => [r.senderId, r.receiverId])])).map((a) => [a.id, toPublicAccount(a)])
   );
+  const named = (r: FriendRequestRecord) => ({
+    ...toPublicFriendRequest(r),
+    senderName: accMap.get(r.senderId)?.displayName ?? r.senderName,
+    receiverName: accMap.get(r.receiverId)?.displayName ?? r.receiverName,
+  });
 
   const friends: FriendWithPresence[] = [];
   for (const f of friendships) {
@@ -743,7 +748,7 @@ export async function getSocialOverview(
     const status: PresenceStatus = live?.status ?? 'offline';
     friends.push({
       userId: otherId,
-      displayName: live?.displayName ?? acc?.displayName ?? storedProfile?.displayName ?? 'Player',
+      displayName: acc?.displayName ?? live?.displayName ?? storedProfile?.displayName ?? 'Player',
       avatar: live?.avatar ?? acc?.avatar ?? storedProfile?.avatar ?? '🐺',
       elo: acc?.elo ?? live?.elo ?? storedProfile?.elo ?? 1500,
       status,
@@ -777,8 +782,8 @@ export async function getSocialOverview(
 
   return {
     friends,
-    incomingRequests: incomingRequests.map(toPublicFriendRequest),
-    outgoingRequests: outgoingRequests.map(toPublicFriendRequest),
+    incomingRequests: incomingRequests.map(named),
+    outgoingRequests: outgoingRequests.map(named),
     onlineFriendCount,
     totalOnlineCount: onlinePlayers.length,
   };

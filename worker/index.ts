@@ -6,6 +6,7 @@ import {
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
 import { netKey, takeCodeTry, takeRoomCreate } from '../src/server/loginLimits.ts';
+import { readClosed } from '../src/server/gameClosed.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog } from '../src/server/aiService.ts';
@@ -496,6 +497,16 @@ export class GameHub extends RealtimeDurableObject {
     return holdsGuestKey(this.doStore, userId, cookie);
   }
 
+  async isClosed(): Promise<boolean> {
+    await this.core.ready;
+    return readClosed(this.doStore);
+  }
+
+  async profileName(userId: string): Promise<string | undefined> {
+    await this.core.ready;
+    return (await findAccountById(this.doStore, userId))?.displayName;
+  }
+
   /** `roomCode`: the room about to seat this account, noted so that a password change can reach it. */
   async hasAccount(userId: string, issuedAt: number, roomCode?: string | null): Promise<boolean> {
     await this.core.ready;
@@ -701,6 +712,8 @@ export class GameRoom extends RealtimeDurableObject {
           pinnedRoomCode: () => this.pinnedRoomCode,
           verifyAccountExists: async (userId, issuedAt) => hubStub().hasAccount(userId, issuedAt, this.pinnedRoomCode),
           holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
+          isClosed: async () => hubStub().isClosed(),
+          profileName: async (userId) => hubStub().profileName(userId),
           roomCreateGate: async (net) => hubStub().takeRoomCreate(net),
           codeGate: async (net, wrong) => hubStub().takeCodeTry(net, wrong),
           sessionSecretProvider: async () => {

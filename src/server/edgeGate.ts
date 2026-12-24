@@ -2,7 +2,7 @@
 
 export const MAX_API_BODY_BYTES = 100_000;
 
-const API_AREA_RE = /^\/api\/(?:health|accounts|social|presence|matches|gm-rooms|rooms|ai|admin)(?:\/|$)/;
+const API_AREA_RE = /^\/api\/(?:health|status|accounts|social|presence|matches|gm-rooms|rooms|ai|admin)(?:\/|$)/;
 
 /** An /api request no server route could ever want: answered in the Worker. */
 export function rejectEarly(pathname: string, contentLength: string | null): 404 | 413 | null {

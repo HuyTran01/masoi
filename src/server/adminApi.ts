@@ -31,7 +31,8 @@ import {
 import { safeEqual } from './safeEqual.ts';
 import type { verifyGoogleIdToken } from './googleAuth.ts';
 import { sanitizeBotAiView } from '../game/botAi.ts';
-import { parseClientJson } from './names.ts';
+import { displayNameFor, parseClientJson } from './names.ts';
+import { readClosed, writeClosed } from './gameClosed.ts';
 import {
   applyAiSettingsPatch,
   type AiService,
@@ -107,6 +108,7 @@ export function toAdminAccount(acc: DatabaseAccountRecord) {
     wins: acc.wins,
     createdAt: acc.createdAt,
     lastSeenAt: acc.lastSeenAt ?? acc.updatedAt,
+    locked: Boolean(acc.lockedAt),
     hasGoogle: acc.username.startsWith('g_') && !acc.passwordHash,
   };
 }
@@ -123,6 +125,7 @@ export function createAdminApi(o: {
   now?: () => number;
   presenceTracker?: PresenceTracker;
   onSessionsRevoked?: (userId: string, changedAt: number) => void | Promise<void>;
+  onAccountRenamed?: (userId: string) => void;
   /** The lock every other account write takes: on Netlify the whole list is one blob. */
   withAccountsLock: <T>(fn: () => Promise<T>) => Promise<T>;
 }) {
@@ -338,6 +341,40 @@ export function createAdminApi(o: {
       await o.store.delete(sessionFailsKey(id));
       await o.onSessionsRevoked?.(id, changedAt);
       return json({ ok: true, code, expiresAt });
+    }
+
+    if (pathname === '/api/admin/game' && method === 'GET') return json({ ok: true, closed: await readClosed(o.store) });
+    if (pathname === '/api/admin/game' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body || typeof body.closed !== 'boolean') return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      await writeClosed(o.store, body.closed);
+      return json({ ok: true, closed: body.closed });
+    }
+
+    const edit = method === 'POST' && /^\/api\/admin\/accounts\/([^/]+)\/(lock|rename)$/.exec(pathname);
+    if (edit) {
+      const [, id, what] = edit;
+      if (!isValidSocialUserId(id)) return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
+      const body = await readJson(req);
+      if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      const name = what === 'rename' ? displayNameFor(String(body.displayName ?? '')) : null;
+      if (what === 'rename' && !name) return json({ ok: false, code: 'INVALID_NAME', error: 'Tên này không dùng được (2 đến 40 ký tự).' }, 400);
+      if (what === 'lock' && typeof body.locked !== 'boolean') return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      const at = Date.now(); // the clock tokens are signed with
+      const account = await o.withAccountsLock(() => updateAccountById(o.store, id, (current) => {
+        if (name) current.displayName = name;
+        else if (body.locked) {
+          current.lockedAt = at;
+          current.passwordChangedAt = at; // the sessions signed before stay dead after an unlock
+        } else delete current.lockedAt;
+        current.updatedAt = at;
+        return current;
+      }));
+      if (!account) return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
+      if (name) o.onAccountRenamed?.(id);
+      // Seats go the way a dropped link does: the match carries on by its own rules.
+      else if (body.locked) await o.onSessionsRevoked?.(id, at);
+      return json({ ok: true, account: toAdminAccount(account) });
     }
 
     const signOut = method === 'POST' && /^\/api\/admin\/accounts\/([^/]+)\/sign-out$/.exec(pathname);

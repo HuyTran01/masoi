@@ -4,6 +4,7 @@ import {
   verifySessionToken,
   tokenOutlived,
 } from './auth.ts';
+import { GAME_CLOSED, GAME_CLOSED_TEXT, readClosed } from './gameClosed.ts';
 import { CODE_TAKEN, CODES_LOCKED, netKey, takeCodeTry } from './loginLimits.ts';
 import {
   type HostChangeInfo,
@@ -154,6 +155,8 @@ export interface RealtimeCoreOptions {
   /** Is this code on a directory held elsewhere (per-room DOs)? Friends are only told listed codes. */
   isExternalRoomListed?: (code: string) => boolean;
   sessionSecretProvider?: () => Promise<string>;
+  isClosed?: () => Promise<boolean>;
+  profileName?: (userId: string) => Promise<string | undefined>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
   /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
@@ -1328,6 +1331,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const checkAccountExists = async (userId: string, issuedAt: number) =>
     (await readAccount(userId, issuedAt)) && !(issuedAt < (revokedAt.get(userId) ?? 0));
 
+  const gameClosed = opts.isClosed ?? (() => readClosed(opts.store));
+  const profileName = opts.profileName ?? (async (userId: string) => (await findAccountById(opts.store, userId))?.displayName);
   const holdsGuest =
     opts.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(opts.store, userId, cookie));
 
@@ -1378,6 +1383,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     resolveSessionSecret: opts.sessionSecretProvider,
     verifyAccountExists: checkAccountExists,
     holdsGuest,
+    isClosed: gameClosed,
+    profileName,
     roomCreateGate: opts.roomCreateGate,
     codeGate: opts.codeGate,
     isExternalRoomListed: opts.isExternalRoomListed,
@@ -2364,6 +2371,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const seated =
               alreadyParticipant &&
               (roomManager.verifyPlayerSecret(code, cleanUserId, providedSecret) || verifiedAccountUserId === cleanUserId || cookieProof);
+            if (!seated && (await gameClosed())) {
+              sendJson(ws, { type: 'error', code: GAME_CLOSED, message: GAME_CLOSED_TEXT });
+              return;
+            }
             // A room open to all answers anybody; the limit is on finding the others by their code.
             if (!seated && (!existingRoom || existingRoom.isPrivate)) {
               // A private room asked for as if to create it counts as a wrong code, or that would be a way to probe.
@@ -2451,7 +2462,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               code,
               {
                 id: cleanUserId,
-                name: String(user.name).slice(0, 40),
+                // An account sits under its profile name: the owner may have just changed it.
+                name: ((verifiedAccountUserId && (await profileName(verifiedAccountUserId))) || String(user.name)).slice(0, 40),
                 avatar: String(user.avatar || '🐺').slice(0, 16),
                 elo: Number(user.elo) || 1500,
               },

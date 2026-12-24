@@ -45,6 +45,8 @@ export interface DatabaseAccountRecord {
   passwordChangedAt?: number;
   /** Equal to `passwordChangedAt` when sessions were closed without a new password (too many wrong ones). */
   sessionsClosedAt?: number;
+  /** The owner locked the account: no sign-in, and every token is dead, until it is unlocked. */
+  lockedAt?: number;
   /**
    * The owner's one-time code, while unused: signing in with it must set a new password. Kept apart from
    * `passwordHash` (locked meanwhile) so that a build which ignores these fields never takes the code for good.
@@ -365,8 +367,8 @@ export function weakPassword(password: string, username: string): boolean {
 }
 
 /** A token signed before the account's last password change or reset is refused everywhere. */
-export const tokenOutlived = (account: Pick<DatabaseAccountRecord, 'passwordChangedAt'>, issuedAt: number) =>
-  issuedAt < (account.passwordChangedAt ?? 0);
+export const tokenOutlived = (account: Pick<DatabaseAccountRecord, 'passwordChangedAt' | 'lockedAt'>, issuedAt: number) =>
+  Boolean(account.lockedAt) || issuedAt < (account.passwordChangedAt ?? 0);
 
 const RESET_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // nothing that reads like something else
 /** The owner's one-time code: typed once on a phone, about 59 bits. */

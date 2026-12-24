@@ -49,7 +49,8 @@ import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv } from './stateStore.ts';
-import { cleanText, isReservedName, parseClientJson, safeName } from './names.ts';
+import { cleanText, displayNameFor, isReservedName, parseClientJson, safeName } from './names.ts';
+import { GAME_CLOSED, GAME_CLOSED_TEXT, readClosed } from './gameClosed.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -133,6 +134,9 @@ export interface ApiRouterOptions {
   quotaCaps?: boolean;
   /** Overrides session secret lookup (e.g., GameRoom RPC to GlobalHub). */
   resolveSessionSecret?: () => Promise<string>;
+  /** Overrides the closed switch and the profile name (per-room DOs: both live in GlobalHub). */
+  isClosed?: () => Promise<boolean>;
+  profileName?: (userId: string) => Promise<string | undefined>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   /** Is this account still there, and was the token (signed at `issuedAt`) signed after its last password change? */
   verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
@@ -277,6 +281,10 @@ export function createApiRouter(options: ApiRouterOptions) {
       return Boolean(account) && !tokenOutlived(account!, issuedAt);
     });
   const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
+  const gameClosed = options.isClosed ?? (() => readClosed(store));
+  const closedResponse = () => jsonResponse({ ok: false, code: GAME_CLOSED, error: GAME_CLOSED_TEXT }, 403);
+  const lockedAccount = () => jsonResponse({ ok: false, code: 'ACCOUNT_LOCKED', error: 'Tài khoản đang bị khóa.' }, 403);
+  const profileName = options.profileName ?? (async (userId: string) => (await findAccountById(store, userId))?.displayName);
   const aiSource = options.aiSource ?? createLocalAiSource(store);
   const admin = createAdminApi({
     store,
@@ -289,6 +297,10 @@ export function createApiRouter(options: ApiRouterOptions) {
     env: options.adminEnv ?? (() => ({ password: readEnv('ADMIN_PASSWORD'), recoveryEmail: readEnv('ADMIN_RECOVERY_EMAIL') })),
     presenceTracker,
     onSessionsRevoked: (userId, changedAt) => revokeSessions(userId, changedAt),
+    onAccountRenamed: (userId) => {
+      boards.clear();
+      hooks?.onSocialEvent?.([userId], { type: 'friend:updated', reason: 'profile' });
+    },
     withAccountsLock: (fn) => withAccountsLock(fn), // declared below
   });
 
@@ -894,6 +906,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       });
     }
 
+    if (method === 'GET' && pathname === '/api/status') return jsonResponse({ ok: true, closed: await gameClosed() });
+
     // Both read every account row.
     if (
       method === 'GET' &&
@@ -965,6 +979,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           404
         );
       }
+      if (found.lockedAt) return jsonResponse({ ok: false, code: 'ACCOUNT_LOCKED', error: 'Tài khoản đang bị khóa.' }, 401);
       // Signed by us but older than the password: only its holder gets this far, so it may be told why.
       if (tokenOutlived(found, session.iat)) {
         const code = found.sessionsClosedAt === found.passwordChangedAt ? 'SESSION_CLOSED' : 'SESSION_REVOKED';
@@ -980,6 +995,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (method === 'POST' && pathname === '/api/accounts/register') {
       const limited = checkAuthRateLimit(clientIp);
       if (limited) return limited;
+      if (await gameClosed()) return closedResponse();
       const parsed = await parseJsonBody(req);
       if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
 
@@ -1014,7 +1030,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
       if (weakPassword(password, rawUsername)) return weakPasswordResponse();
-      if (displayName.length < 2 || displayName.length > 40 || isReservedName(rawName) || isReservedName(displayName)) {
+      if (!displayNameFor(rawName)) {
         return jsonResponse(
           {
             ok: false,
@@ -1172,6 +1188,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      // Said only to whoever has the password.
+      if (loginResult.lockedAt) return lockedAccount();
       const secret = await getSessionSecret();
       const token = signSessionToken(
         { userId: loginResult.id, username: loginResult.username },
@@ -1268,6 +1286,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       let account = await findAccountByUsername(store, username);
       let claimedGuest = false;
       let claimedLastGuest = false;
+      if (account?.lockedAt) return lockedAccount();
+      if (!account && (await gameClosed())) return closedResponse();
       if (account) {
         account = await withAccountsLock(() =>
           updateAccountById(store, account!.id, (acc) => {
@@ -1619,6 +1639,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           }
           return jsonResponse({ ok: true });
         }
+        if (await gameClosed()) return closedResponse();
         const result = mgr.ask(
           ref,
           { id: userId, name: str(user.name), avatar: str(user.avatar) },
@@ -1684,6 +1705,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
         const ids = Array.isArray(parsed.body.ids) ? parsed.body.ids.slice(0, 20).map(String) : [];
         const accept = parsed.body.accept === true;
+        if (accept && (await gameClosed())) return closedResponse();
         if (mgr.decide(code, ids, accept)) {
           await saveGMRoomManager(mgr, code);
           hooks?.onGMRoomMutated?.(code, !accept);
@@ -1703,6 +1725,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr, existed } = await loadGMRoomManager(code);
+        if (!existed && (await gameClosed())) return closedResponse();
         // Somebody else's code answers differently from a free one, so it counts as a wrong code.
         const foreign = existed && !mgr.verifyHostSecret(code, hostSecret);
         if ((foreign || !existed) && !(await mayTryCode(clientIp, foreign ? code : null))) return codesLocked();
@@ -1769,6 +1792,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!mgr.verifyPlayerToken(code, String(user.id || ''), playerToken) && !(await mayTryCode(clientIp, mgr.getHostState(code) ? null : code))) {
           return codesLocked();
         }
+        if (!mgr.verifyPlayerToken(code, String(user.id || ''), playerToken) && (await gameClosed())) return closedResponse();
         const result = mgr.joinAsPlayer(
           code,
           {
@@ -1933,6 +1957,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, readHeader(req, 'cookie')));
         const seated =
           alreadyInRoom && (mgr.verifyPlayerSecret(code, cleanUserId, providedSecret) || verifiedAccountUserId === cleanUserId || holdsCookie);
+        if (!seated && (await gameClosed())) return closedResponse();
         if (!seated && (!existingRoom || existingRoom.isPrivate)) {
           // Same rule as the socket path (realtimeCore.ts).
           const taken = body.createIfMissing !== false && Boolean(existingRoom);
@@ -1964,7 +1989,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           code,
           {
             id: cleanUserId,
-            name: cleanName,
+            name: ((verifiedAccountUserId && (await profileName(verifiedAccountUserId))) || cleanName).slice(0, 40),
             avatar: String(user.avatar || '🐺').slice(0, 16),
             elo: Number(user.elo) || 1500,
           },

@@ -30,6 +30,11 @@ export const cleanText = (s: string): string =>
  */
 export const parseClientJson = (raw: string): unknown =>
   JSON.parse(raw, (k, v) => (k === 'toString' || k === 'valueOf' ? undefined : v));
+/** A display name somebody types for an account, as it will be kept, or null when it may not be used. */
+export const displayNameFor = (raw: string): string | null => {
+  const name = cleanText(raw);
+  return name.length < 2 || name.length > 40 || isReservedName(raw) || isReservedName(name) ? null : name;
+};
 /** Joined names are never rejected mid-flow: a reserved one is swapped for a neutral label. */
 export const safeName = (n: string, fallback = 'Người chơi'): string => {
   const clean = cleanText(n);
