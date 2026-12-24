@@ -806,6 +806,7 @@ export class RealtimeRoomManager {
         match.phaseEndsAt += downtime;
         // Everything scheduled inside the phase moves with it, or all bots would vote on the first tick.
         if (match.dayVotingBaseEndsAt) match.dayVotingBaseEndsAt += downtime;
+        if (match.gate?.hushUntil) match.gate.hushUntil += downtime;
         if (match.voteTalkAt) match.voteTalkAt += downtime;
         for (const slot of match.botVotePlan ?? []) {
           slot.at += downtime;
@@ -1503,14 +1504,15 @@ export class RealtimeRoomManager {
     gate: string,
     round: number,
     now: number = Date.now()
-  ): { ok: true; room: RealtimeRoomState; changed: boolean; opened: boolean } | { ok: false; error: string } {
+  ): { ok: true; room: RealtimeRoomState; changed: boolean; opened: boolean; hushed?: boolean } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     const match = this.matchStates.get(code);
     if (!room || !match) return { ok: false, error: 'Phòng chưa vào ván đấu.' };
 
     const res = applyOnlineGateReady(match, this.createBridge(room), userId, gate, round, now);
-    if (res.changed) this.touchRoom(room, now);
+    // A press during the hush moves nothing anybody else can see, not even the room version.
+    if (res.changed && !res.hushed) this.touchRoom(room, now);
     return { ok: true, room: this.cloneRoom(room), ...res };
   }
 

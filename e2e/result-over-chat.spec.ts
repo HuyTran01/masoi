@@ -62,6 +62,7 @@ async function table(browser: Browser, device: typeof PHONE | typeof DESKTOP = P
   due();
   await expect.poll(() => match.phase).toBe('day_discussion');
   await page.getByTestId('gm-announcement-continue-btn').click();
+  match.gate!.hushUntil = Date.now(); // no need to sit out the hush here
   await expect.poll(() => match.gate).toBeFalsy(); // the talk has started
   // The dawn replaced the player objects: hand out the ones the match holds now.
   const now = (id: string) => match.players.find((p) => p.id === id)!;
@@ -260,6 +261,7 @@ for (const what of ['a narrator stuck on "speaking"', 'a mouse pointer left rest
     await expect.poll(() => match.phase).toBe('night');
     Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() });
     await expect.poll(() => match.phase).toBe('day_discussion');
+    await expect.poll(() => match.gate, { timeout: 20_000 }).toBeFalsy(); // nobody to wait for: the hush ends it
     match.phaseEndsAt = Date.now() + 120_000; // the vote must not be what takes the sheet away
     await expect(sheet).toHaveAttribute('data-kind', 'dawn');
     if (what.startsWith('a mouse')) await page.getByTestId('gm-announcement-headline').hover();

@@ -2317,6 +2317,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           return jsonResponse({ ok: true, pose: res.pose, serverNow: now });
         }
 
+        let hushedGatePress = false;
         let hookKind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' = 'state';
         let hookExtra: Parameters<NonNullable<ApiRouterHooks['onRoomMutated']>>[2];
         let eloUpdates: EloUpdateEntry[] | undefined;
@@ -2436,6 +2437,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         } else if (action === 'gate_ready') {
           const res = mgr.submitGateReady(code, userId, String(body.gate || ''), Number(body.round), now);
           if (!res.ok) return jsonResponse(res, 400);
+          hushedGatePress = Boolean(res.hushed);
         } else if (action === 'night_action') {
           const actionType = String(body.actionType || '') as OnlineNightActionType;
           if (!VALID_NIGHT_ACTIONS.has(actionType)) {
@@ -2531,7 +2533,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           beforePhase === 'night' &&
           afterMatch?.phase === 'night' &&
           afterMatch.nightStepIndex === beforeStep;
-        if (!isSilentMidStepNightAction) {
+        if (!isSilentMidStepNightAction && !hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
         }
 

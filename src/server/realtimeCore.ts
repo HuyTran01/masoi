@@ -2784,7 +2784,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (!meta) return;
             const res = roomManager.submitGateReady(code, meta.userId!, String(msg.gate || ''), Number(msg.round), Date.now());
             if (!res.ok || !res.changed) return;
-            if (res.opened) broadcastRoomState(code, 'room:state');
+            // Hushed: only the presser hears back, or the timing of the frames would show who had a film to watch.
+            if (res.hushed) sendJson(ws, { type: 'room:match_state', code, view: roomManager.getMatchViewForUser(code, meta.userId!, Date.now()), serverNow: Date.now() });
+            else if (res.opened) broadcastRoomState(code, 'room:state');
             else broadcastMatchStateOnly(code);
             scheduleSnapshotSave();
             return;

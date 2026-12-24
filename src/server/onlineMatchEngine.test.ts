@@ -9,6 +9,7 @@ import { createRealtimeAppServer } from './realtimeServer.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 import type { RoleId } from '../types/game.ts';
 import { startPast } from './testGate.ts';
+import { GATE_HUSH_MS } from './onlineMatchEngine.ts';
 
 function tickPhase(mgr: RealtimeRoomManager, code: string): number {
   const nextNow = mgr.getMatchState(code)!.phaseEndsAt + 1;
@@ -1161,8 +1162,8 @@ test('[Wave 1 + Wave 4] Online per-viewer vi/en announcements & death cinematics
   assert.equal(mgr.tickRoom('LANG-ROOM', clock).changed, true);
   assert.equal(match.phase, 'day_discussion');
 
-  // The 40s of discussion start when the talk gate opens: no extra time for the news.
-  assert.equal(match.phaseEndsAt - clock, 40_000);
+  // The 40s of discussion start when the talk gate opens (after its hush): no extra time for the news.
+  assert.equal(match.phaseEndsAt - clock, GATE_HUSH_MS + 40_000);
 
   // Wave 1 Per-viewer language: u_vi receives Vietnamese Dawn announcement, u_en receives English Dawn announcement & English death cinematic
   const viView = mgr.getMatchViewForUser('LANG-ROOM', 'u_vi', clock + 10)!;
@@ -1235,7 +1236,7 @@ test('[Wave 4] Peaceful Dawn without deaths does NOT add extra +5000ms death cin
   assert.equal(mgr.tickRoom('PEACE-DAWN', clock).changed, true);
 
   assert.equal(match.phase, 'day_discussion');
-  assert.equal(match.phaseEndsAt - clock, 40_000, 'discussion gets its own time, no extra');
+  assert.equal(match.phaseEndsAt - clock, GATE_HUSH_MS + 40_000, 'discussion gets its own time, no extra');
 });
 
 async function connectTestWs(wsUrl: string): Promise<{

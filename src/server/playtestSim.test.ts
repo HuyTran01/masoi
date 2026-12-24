@@ -328,6 +328,12 @@ async function runFullOnlineMatch(options: {
 }> {
   const { server, roomCode, totalPlayers, humanCount, testMidGameHostDisconnect, testRematch } =
     options;
+  // A hushed gate would sit for 12 s of real time: end its hush, as the other timers here are cut short.
+  const cutHush = setInterval(() => {
+    const gate = server.roomManager.getMatchState(roomCode)?.gate;
+    if (gate?.hushUntil) gate.hushUntil = Date.now();
+  }, 100);
+  cutHush.unref();
   const personas: BotPersona[] = ['debater', 'newbie', 'reconnector', 'griefer'];
   const clients: SimWsClient[] = [];
 

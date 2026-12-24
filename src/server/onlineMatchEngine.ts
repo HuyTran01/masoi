@@ -96,14 +96,21 @@ export interface OnlineNightSelection {
 /** A wait for the real players to press on: match start, after the lynch board, after the morning board. */
 export type GateKind = 'start' | 'night' | 'talk';
 export const GATE_MS: Record<GateKind, number> = { start: 30_000, night: 60_000, talk: 30_000 };
+/**
+ * A day gate whose news is read longer on some screens than on others (the Wolves' bite film at dawn: 3.3 s; the
+ * Doppelganger's private line at dusk) says nothing about who has pressed, and stays shut, for this long. It covers the
+ * film and then the board (ANNOUNCEMENT_GRACE_MS), and is the same every time, whatever happened.
+ */
+export const GATE_HUSH_MS = 12_000;
 
 export interface OnlineGateView {
   kind: GateKind;
-  ready: number;
-  total: number;
+  /** Both absent while the gate is hushed (see GATE_HUSH_MS). */
+  ready?: number;
+  total?: number;
   /** false = the viewer still owes a press, true = pressed, null = the viewer is not waited for. */
   mine: boolean | null;
-  /** Who is still reading: day gates only, never the start gate. */
+  /** Who is still reading: the night gate only (seats would name the Wolves after a bite film). */
   waitingIds?: string[];
 }
 
@@ -165,7 +172,7 @@ export interface OnlineMatchState {
   deathCinematicByPlayerByLang?: Partial<Record<Language, Record<string, NightDeathCinematicState | null>>>;
   dayReadyByPlayer: Record<string, boolean>;
   /** Open gate, if any; its deadline is phaseEndsAt (so alarms and restart clock shifts cover it). */
-  gate?: { kind: GateKind; ready: Record<string, boolean> } | null;
+  gate?: { kind: GateKind; ready: Record<string, boolean>; hushUntil?: number } | null;
   dayVotingBaseEndsAt?: number;
   dayVotes: VoteRecord[];
   dayBotVotesComputed?: boolean;
@@ -1224,6 +1231,7 @@ function gateWaiters(match: OnlineMatchState): Player[] {
 
 /** When the open gate should open: now if nobody is left to wait for, never later than its deadline. */
 export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'disconnectedAt'>): number {
+  if (match.gate?.hushUntil !== undefined) return match.gate.hushUntil; // nothing happens before this
   let hold = 0; // someone who just dropped is still waited for a little
   for (const p of gateWaiters(match)) {
     if (match.gate?.ready[p.id]) continue;
@@ -1235,10 +1243,19 @@ export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, '
 }
 
 function enterGate(match: OnlineMatchState, ctx: MatchRoomBridge, kind: GateKind, now: number): void {
-  match.gate = { kind, ready: {} };
+  // roleDeck is public, so hushing a dusk only when a Doppelganger was dealt tells nothing.
+  const hush = kind === 'talk' || (kind === 'night' && match.roleDeck?.includes('doppelganger'));
+  match.gate = { kind, ready: {}, ...(hush ? { hushUntil: now + GATE_HUSH_MS } : {}) };
   match.phaseStartedAt = now;
   match.phaseEndsAt = now + GATE_MS[kind];
   if (now >= gateOpenAt(match, ctx)) openGate(match, ctx, now);
+}
+
+/** The hush is over: from here the counts show and the gate may open. True when this call ended it. */
+function endGateHush(match: OnlineMatchState, now: number): boolean {
+  if (match.gate?.hushUntil === undefined || now < match.gate.hushUntil) return false;
+  delete match.gate.hushUntil;
+  return true;
 }
 
 export function openGate(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): void {
@@ -1264,12 +1281,14 @@ export function applyOnlineGateReady(
   kind: string,
   round: number,
   now: number
-): { changed: boolean; opened: boolean } {
+): { changed: boolean; opened: boolean; hushed?: boolean } {
+  endGateHush(match, now);
   const gate = match.gate;
   if (!gate || gate.kind !== kind || match.round !== round || gate.ready[userId] || !gateWaiters(match).some((p) => p.id === userId)) {
     return { changed: false, opened: false };
   }
   gate.ready[userId] = true;
+  if (gate.hushUntil !== undefined) return { changed: true, opened: false, hushed: true };
   if (now < gateOpenAt(match, ctx)) return { changed: true, opened: false };
   openGate(match, ctx, now);
   return { changed: true, opened: true };
@@ -1651,7 +1670,8 @@ export function tickOnlineMatchIfDue(
   }
 
   if (match.gate) {
-    if (now < gateOpenAt(match, ctx)) return { changed: false };
+    const revealed = endGateHush(match, now);
+    if (now < gateOpenAt(match, ctx)) return { changed: revealed };
     openGate(match, ctx, now);
     return { changed: true };
   }
@@ -2372,10 +2392,10 @@ export function buildPlayerMatchView(
     const waiters = gateWaiters(match).filter((p) => ready[p.id] || (connectedUserIds ? connectedUserIds.has(p.id) : true));
     gate = {
       kind,
-      ready: waiters.filter((p) => ready[p.id]).length,
-      total: waiters.length,
       mine: gateWaiters(match).some((p) => p.id === viewerId) ? Boolean(ready[viewerId]) : null,
-      ...(kind === 'start' ? {} : { waitingIds: waiters.filter((p) => !ready[p.id]).map((p) => p.id) }),
+      ...(match.gate.hushUntil !== undefined ? {} : { ready: waiters.filter((p) => ready[p.id]).length, total: waiters.length }),
+      // Seats are named only after the lynch board, and not even there when somebody may be reading a private line.
+      ...(kind === 'night' && !match.roleDeck?.includes('doppelganger') ? { waitingIds: waiters.filter((p) => !ready[p.id]).map((p) => p.id) } : {}),
     };
   }
 

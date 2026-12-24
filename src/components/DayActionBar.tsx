@@ -33,7 +33,7 @@ export const GateButton: React.FC<{
     </Button>
   ) : (
     <p role="status" data-testid="gate-waiting" className={`ui-panel !bg-none pointer-events-auto flex min-h-[50px] min-w-0 flex-col items-center justify-center px-3 text-center text-body font-bold leading-tight tabular-nums ${className}`}>
-      <span>{h.gateWait(gate.ready, gate.total)} · {seconds}s</span>
+      <span>{gate.ready === undefined ? h.gateAll : h.gateWait(gate.ready, gate.total!)} · {seconds}s</span>
       {waitingSeats.length > 0 && <span data-testid="gate-waiting-seats" className="text-[12px] text-fg-muted">{h.gateLeft(waitingSeats.map((n) => `#${n}`).join(' '))}</span>}
     </p>
   );
