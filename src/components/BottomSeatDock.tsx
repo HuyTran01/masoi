@@ -361,7 +361,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         named={spec.named}
         // short phones: the smaller number pill lets the seal sit higher, so rows stay low
         compact={compact || (!print && window.innerHeight < 700)}
-        tight={!print && chips.stacked}
+        // two rows and more: a lifted card would lie over the one above it and take its taps
+        tight={!print && (chips.stacked || (chips.cols > 0 && chips.cols < players.length))}
         name={v.name}
         label={v.label}
         isMe={v.isMe}

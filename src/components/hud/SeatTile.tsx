@@ -74,7 +74,7 @@ export interface SeatTileProps {
   face: number;
   named: boolean;
   compact: boolean;
-  /** Rows packed 1px apart: nothing may hang over the neighbour or lift onto the row above. */
+  /** More than one row: nothing may hang over the neighbour or lift onto the row above. */
   tight?: boolean;
   isMe?: boolean;
   selected?: boolean;
@@ -199,7 +199,7 @@ export function SeatTile({
           onContextMenu();
         }}
         className={`relative flex w-full min-h-[44px] items-center justify-start rounded-cut p-0 ${row ? 'flex-row gap-0.5' : 'flex-col'} ${frame} ${seal ? 'animate-print-shake' : ''} ${
-          disabled ? 'cursor-default' : 'cursor-pointer motion-safe:hover:-translate-y-1'
+          disabled ? 'cursor-default' : tight ? 'cursor-pointer' : 'cursor-pointer motion-safe:hover:-translate-y-1'
         }`}
       >
         {/* number and badge sit on the tile corners, away from the face */}
