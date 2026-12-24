@@ -7,7 +7,7 @@ import { ROLES } from '../game/roles';
 import { UI_TEXT } from '../utils/i18n';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { useApi } from '../utils/account';
-import { mergeHistory } from '../utils/matchHistory';
+import { mergeHistory, sideResult } from '../utils/matchHistory';
 import type { MatchHistoryRecord } from '../server/socialStore';
 import type { UserProfileData } from './SocialLoginModal';
 import { Button } from './ui/Button';
@@ -54,7 +54,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
             return (
               <li key={key} data-testid="match-history-row" className="py-2">
                 <div className="text-body font-bold">
-                  {s.won ? tx.youWon : s.eloDelta === 0 && !s.unrated ? UI_TEXT[lang].winDraw : tx.youLost}
+                  {{ won: tx.youWon, draw: UI_TEXT[lang].winDraw, lost: tx.youLost }[sideResult(s)]}
                   {!s.unrated && elo(s.eloDelta)}
                 </div>
                 <div className="text-caption text-fg-muted">

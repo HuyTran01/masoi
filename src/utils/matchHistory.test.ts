@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeHistory } from './matchHistory.ts';
+import { mergeHistory, sideResult } from './matchHistory.ts';
+import { buildOnlineMatchRecords } from '../server/onlineMatchEngine.ts';
+import { buildMatchHistoryEntry } from '../server/socialStore.ts';
 import { countOnlineResult, syncOutfit } from './account.ts';
 import { DEFAULT_AGROU_AVATAR } from '../game/agrouMechanics.ts';
 import type { GameHistoryRecord } from '../types/game.ts';
@@ -50,4 +52,14 @@ test('outfit follows the account; an empty account takes a chosen outfit once', 
   assert.deepEqual(syncOutfit(chosen, { hat: 'pirate', cloakColor: 1, titleId: 't' }).apply, {
     ...chosen, hat: 'pirate', cloakColor: 1, titleId: 't',
   });
+});
+
+test('a draw with no points at stake reads as a draw, not as a loss', () => {
+  const match = { round: 2, players: [{ id: 'acc_a', roleId: 'villager' }], humanNetworks: 1, eloDeltasByPlayer: {}, gameResult: { winner: 'draw', rounds: 2 } };
+  const [row] = buildOnlineMatchRecords(match as never, 'ONL-1', [{ userId: 'acc_a', delta: 0, won: false }]).map(buildMatchHistoryEntry);
+  assert.deepEqual([row.draw, row.unrated, sideResult(row)], [true, true, 'draw']);
+  assert.equal(sideResult({ won: false, eloDelta: 0, unrated: true }), 'lost', 'an unrated loss');
+  assert.equal(sideResult({ won: false, eloDelta: 0 }), 'draw', 'a rated draw written before the flag');
+  assert.equal(sideResult({ won: false, eloDelta: -14 }), 'lost');
+  assert.equal(sideResult({ won: true, eloDelta: 0, unrated: true }), 'won');
 });

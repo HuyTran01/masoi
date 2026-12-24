@@ -58,6 +58,8 @@ export interface MatchHistoryRecord {
   eloDelta: number;
   /** Counted, but no points were at stake: a 0 here is not a draw. */
   unrated?: boolean;
+  /** Nobody won: without points, `won` and `eloDelta` cannot say this. */
+  draw?: boolean;
   rounds: number;
   playerCount: number;
   createdAt: number;
@@ -933,6 +935,7 @@ export function buildMatchHistoryEntry(
     won: Boolean(record.won),
     eloDelta: Math.max(-100, Math.min(100, Math.round(Number(record.eloDelta) || 0))),
     ...(record.unrated ? { unrated: true } : {}),
+    ...(record.draw ? { draw: true } : {}),
     rounds: Math.max(1, Math.min(50, Math.round(Number(record.rounds) || 1))),
     playerCount: Math.max(4, Math.min(20, Math.round(Number(record.playerCount) || 8))),
     createdAt: now,
