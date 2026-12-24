@@ -11,6 +11,8 @@ import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips, tutorialTipsOn } from './components/hud/HudBoard';
 import { replaceUrl, useBack } from './hooks/useBack';
+import { useJoinLink } from './hooks/useJoinLink';
+import { openedFromLink } from './utils/joinLink';
 import { lazyPanel } from './components/lazyPanel';
 import { HUD } from './utils/i18nHud';
 import { Subtitle } from './components/hud/Subtitle';
@@ -3756,6 +3758,14 @@ export default function App() {
     setLobbyModalState({ isOpen: true, mode: 'online' });
   };
 
+  const joinLinkFlow = useJoinLink({
+    lang,
+    roomHere: () => activeOnlineRoomCodeRef.current || lobbyRoomCode,
+    restoring: restoreRoomCode,
+    join: (code) => void joinRoomByCode(code),
+    say: (text, action) => setRoomStatusNotice(text === null ? null : { tone: 'host', text, action }),
+  });
+
   // Ensure Cupid & pre-simulated human lovers get accurate Dawn private notices (BUG-07)
   const enrichDawnCupidNotices = useCallback(
     (
@@ -6186,8 +6196,8 @@ export default function App() {
 
   // A decided match has nothing to offer on the title screen: open its result at once.
   useEffect(() => {
-    // Not over an Online match that this reload is about to rejoin.
-    if (savedMatchSnapshot?.finished && !readActiveOnlineRoomCode()) handleResumeSavedMatch();
+    // Not over an Online match that this reload is about to rejoin, nor over an invite link.
+    if (savedMatchSnapshot?.finished && !readActiveOnlineRoomCode() && !openedFromLink()) handleResumeSavedMatch();
   }, []);
 
   const handleDismissSavedMatch = useCallback(() => {
@@ -7780,6 +7790,7 @@ export default function App() {
         onLiveRoomCodeChange={(code, seats) => {
           setLobbyRoomCode(code);
           setLobbySeats(seats);
+          if (code) joinLinkFlow.seated();
         }}
         restoreRoomCode={restoreRoomCode}
         onRestoreFailed={(why, reason) => {
@@ -7788,6 +7799,7 @@ export default function App() {
           setLobbyJoinCode(null);
           setLobbyModalState({ isOpen: false, mode: 'online' });
           setLobbyResetKey((k) => k + 1);
+          if (joinLinkFlow.takeOver()) return;
           setRoomStatusNotice({
             tone: 'closed',
             text:
@@ -8095,7 +8107,7 @@ export default function App() {
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
-        roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) ? null : roomStatusNotice}
+        roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) || (roomStatusNotice?.tone === 'host' && roomStatusNotice.action && showMyRoleModal) ? null : roomStatusNotice}
         setRoomStatusNotice={(next) => {
           if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
           setRoomStatusNotice(next);

@@ -1,4 +1,6 @@
 // One browser keeps one guest across closed tabs, while two tabs open at once stay two different people.
+import { openedFromLink } from './joinLink.ts';
+
 const UID_KEY = 'werewolf_client_uid'; // sessionStorage: this tab
 const NAME_KEY = 'werewolf_guest_name'; // sessionStorage: this tab
 const LAST_KEY = 'werewolf_last_guest'; // localStorage: { id, name } for the next tab
@@ -62,8 +64,9 @@ export const keepsGuestCookie = (id: string) => readLast()?.id === id;
 
 /** A reload costs nothing before the first paint, or on the title screen with no room (or other dialog) open. */
 const nothingToLose = () =>
-  !document.getElementById('root')?.firstChild ||
-  Boolean(document.querySelector('[data-testid="title-command-dock"]') && !document.querySelector('[role="dialog"]'));
+  !openedFromLink() && // a reload would drop the invite already taken out of the address bar
+  (!document.getElementById('root')?.firstChild ||
+  Boolean(document.querySelector('[data-testid="title-command-dock"]') && !document.querySelector('[role="dialog"]')));
 
 /**
  * Run once before the app renders: puts this tab's guest id in sessionStorage.
