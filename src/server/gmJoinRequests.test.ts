@@ -374,3 +374,24 @@ test('Netlify: the list, asking by ref, and the answer work from the store alone
   assert.equal(status.state, 'seated');
   assert.equal((await call(post('/api/gm-rooms/ask', { action: 'ask', ref: 'r_nothing', user: { id: 'u_b', name: 'B' } }))).state, 'closed');
 });
+
+test('a taken chair opens only to its seat token, not to a signed-in session', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const call = async (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    (await core.apiRouter.handleRequest(post(path, body, headers))).json() as Promise<any>;
+  const account = await call('/api/accounts/register', { username: 'lan_anh', password: 'mat-khau-rat-dai-9', displayName: 'Lan Anh' });
+  await call('/api/gm-rooms/GM-SEAT/sync', { hostId: 'usr_gm', status: 'setup', playerCount: 6 });
+  const session = { authorization: `Bearer ${account.token}` };
+  for (const id of ['gmp_tab1', account.account.id]) {
+    const join = (headers: Record<string, string>) => call('/api/gm-rooms/GM-SEAT/join', { user: { id, name: 'X' } }, headers);
+    const seated = await join({});
+    assert.ok(seated.playerToken);
+    const tries: Record<string, string>[] = [{}, session, { 'x-gm-player-token': 'wrong' }, { ...session, 'x-gm-player-token': 'wrong' }];
+    for (const headers of tries) {
+      assert.equal((await join(headers)).code, 'SEAT_IN_USE', `${id} ${Object.keys(headers)}`);
+    }
+    assert.equal((await join({ 'x-gm-player-token': seated.playerToken })).ok, true);
+  }
+  core.closeAll();
+});
