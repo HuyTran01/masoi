@@ -187,6 +187,8 @@ export interface OnlineMatchState {
   botNightMemory?: Record<string, string[]>;
   /** Chat-reply budget of the LLM bots for the current round (persisted so DO hibernation cannot reset the cap). */
   botReply?: { round: number; n: number; lastId?: string };
+  /** Server only: whose AI budget this match spends (a key of its own, and a hash of its starter's network). */
+  aiRef?: { key: string; net?: string };
   /** Bots that already defended themselves while leading the lynch vote this round (persisted: DO hibernation must not repeat it). */
   botDefend?: { round: number; ids: string[] };
   /** Wolf-channel replies by bots this night (persisted: DO hibernation must not reset the per-night cap). */

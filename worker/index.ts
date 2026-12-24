@@ -7,7 +7,7 @@ import {
 } from '../src/server/auth.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
-import type { AiCallLog } from '../src/server/aiService.ts';
+import type { AiCallLog, AiWho } from '../src/server/aiService.ts';
 import {
   buildMatchHistoryEntry,
   recordMatchHistory,
@@ -541,9 +541,9 @@ export class GameHub extends RealtimeDurableObject {
   }
 
   /** Per-room DOs claim AI call budget in chunks (one SQLite write per claim) and read the shared settings here. */
-  async aiClaim(want: number, tokens: { in: number; out: number }) {
+  async aiClaim(want: number, tokens: { in: number; out: number }, who?: AiWho) {
     await this.core.ready;
-    const r = await this.core.aiSource.claim(want, tokens);
+    const r = await this.core.aiSource.claim(want, tokens, who);
     return JSON.parse(JSON.stringify(r)) as typeof r;
   }
 
@@ -656,7 +656,7 @@ export class GameRoom extends RealtimeDurableObject {
           ai: {
             runWorkersAi: this.env.AI ? (model, input) => hubStub().aiRun(model, input) : undefined,
             source: {
-              claim: (want, tokens) => hubStub().aiClaim(want, tokens),
+              claim: (want, tokens, who) => hubStub().aiClaim(want, tokens, who),
               reportError: (msg) => {
                 try {
                   this.ctx.waitUntil(hubStub().aiReportError(msg).catch(() => undefined));

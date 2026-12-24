@@ -28,7 +28,7 @@ import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { claimBrowserGuests, claimedUserId, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
-import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
+import { aiNetHash, createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv } from './stateStore.ts';
 import { isReservedName, parseClientJson } from './names.ts';
 import {
@@ -235,6 +235,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     options.rateState ?? createApiRateState();
   const getSessionSecret = () =>
     options.resolveSessionSecret ? options.resolveSessionSecret() : resolveClusterSessionSecret(store);
+  /** The starter's network as the AI budget counts it; an unknown address is not lumped into one shared network. */
+  const aiNet = async (ip: string): Promise<string | undefined> => (ip && ip !== 'unknown' ? aiNetHash(ip, await getSessionSecret()) : undefined);
   const checkAccountExists =
     options.verifyAccountExists ??
     (async (userId: string, issuedAt: number) => {
@@ -1993,11 +1995,11 @@ export function createApiRouter(options: ApiRouterOptions) {
           const res = mgr.updateConfig(code, userId, cfg);
           if (!res.ok) return jsonResponse(res, 400);
         } else if (action === 'start') {
-          const res = mgr.startMatch(code, userId, { now });
+          const res = mgr.startMatch(code, userId, { now, net: await aiNet(clientIp) });
           if (!res.ok) return jsonResponse(res, 400);
           hookKind = 'match_started';
         } else if (action === 'restart') {
-          const res = mgr.restartMatch(code, userId, { now });
+          const res = mgr.restartMatch(code, userId, { now, net: await aiNet(clientIp) });
           if (!res.ok) return jsonResponse(res, 400);
           hookKind = 'match_started';
         } else if (action === 'chat') {

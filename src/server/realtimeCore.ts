@@ -27,7 +27,7 @@ import { createApiRouter } from './apiRouter.ts';
 import { checkGuestKey, guestCookies, holdsGuestKey } from './guestKey.ts';
 import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
-import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
+import { aiNetHash, createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { REPLY_QUIET_MS } from '../game/replyLane.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
@@ -388,6 +388,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     sessionSecret = secret;
     return secret;
   });
+  /** The starter's network as the AI budget counts it; an unknown address is not lumped into one shared network. */
+  const aiNet = async (ip: string): Promise<string | undefined> =>
+    ip && ip !== 'unknown' ? aiNetHash(ip, await sessionSecretReady) : undefined;
 
   // Per-room serialized execution queue: prevents concurrent WS/HTTP mutations and 1s tick from interleaving
   const roomLocks = new Map<string, Promise<void>>();
@@ -2555,7 +2558,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const code = normalizeRoomCode(String(msg.code || ''));
             const meta = requireBoundSocket(ws, code);
             if (!meta) return;
-            const res = roomManager.startMatch(code, meta.userId!);
+            const res = roomManager.startMatch(code, meta.userId!, { net: await aiNet(meta.clientIp) });
             if (!res.ok) {
               sendJson(ws, { type: 'error', message: res.error });
               return;
@@ -2571,7 +2574,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const code = normalizeRoomCode(String(msg.code || ''));
             const meta = requireBoundSocket(ws, code);
             if (!meta) return;
-            const res = roomManager.restartMatch(code, meta.userId!);
+            const res = roomManager.restartMatch(code, meta.userId!, { net: await aiNet(meta.clientIp) });
             if (!res.ok) {
               sendJson(ws, { type: 'error', message: res.error });
               return;

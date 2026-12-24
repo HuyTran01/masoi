@@ -1,7 +1,8 @@
 // The four AI caps of /admin: stored with the settings, 0 = no limit, every cap hit named in the call log.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAiSettingsPatch, createAiService, createLocalAiSource, DEFAULT_AI_SETTINGS, type AiSettings } from './aiService.ts';
+import { aiNetHash, applyAiSettingsPatch, createAiService, createLocalAiSource, DEFAULT_AI_SETTINGS, type AiSettings, type AiWho } from './aiService.ts';
+import { createRealtimeCore, WS_OPEN } from './realtimeCore.ts';
 import { createAdminApi } from './adminApi.ts';
 import { MemoryStateStore } from './stateStore.ts';
 
@@ -117,3 +118,125 @@ test('without a login the caps can be neither read nor changed', async () => {
   assert.equal((await t.aiSource.getSettings()).soloIpDailyLimit, 400);
   assert.deepEqual(Object.keys((await t.req('GET', '/api/ai/status')).body), ['ok', 'solo']);
 });
+
+// ---------- one network cannot spend the whole day (Online) ----------
+
+/** A room as in production: its own service, the counters in the shared store. Returns how many calls it got. */
+async function room(source: ReturnType<typeof createLocalAiSource>, who: AiWho, asks: number) {
+  const ai = createAiService({ source });
+  let got = 0;
+  for (let i = 0; i < asks; i++) if ('c' in (await ai.acquire('online', who))) got++;
+  return { ai, got };
+}
+async function counted(settings: Partial<AiSettings>) {
+  const store = new MemoryStateStore();
+  await store.setJSON('admin/ai', { ...ON, ...settings });
+  return { store, source: createLocalAiSource(store) };
+}
+const tenRooms = async (source: ReturnType<typeof createLocalAiSource>, net?: string) => {
+  const got = await Promise.all(Array.from({ length: 10 }, (_, i) => room(source, { key: `R${i}:1`, ...(net ? { net } : {}) }, 30)));
+  return got.reduce((n, r) => n + r.got, 0);
+};
+
+test('ten rooms from one network stop at a third of the day by default, and another network still plays', async () => {
+  const before = await counted({ dailyLimit: 240 });
+  assert.equal(await tenRooms(before.source), 240, 'with no network named, one person drains the day');
+  const t = await counted({ dailyLimit: 240 });
+  assert.equal(await tenRooms(t.source, 'netA'), 80);
+  assert.equal((await room(t.source, { key: 'other:1', net: 'netB' }, 30)).got, 30);
+  const u = await t.source.getUsage();
+  assert.deepEqual(u.nets, { netA: 80, netB: 30 });
+  await flush();
+  assert.ok((u.log ?? []).some((r) => r.cap === 'net') === false, 'acquire alone logs nothing; decide() does');
+});
+
+test('the network cap: unset is a third, 0 is none, a number is itself', async () => {
+  for (const [netDailyLimit, want] of [[undefined, 80], [0, 240], [25, 25]] as const) {
+    const t = await counted({ dailyLimit: 240, ...(netDailyLimit === undefined ? {} : { netDailyLimit }) });
+    assert.equal(await tenRooms(t.source, 'netA'), want, String(netDailyLimit));
+  }
+  const prev = { ...ON, netDailyLimit: 30 };
+  for (const bad of ['', '0', false, -1, NaN, [], {}]) assert.equal((applyAiSettingsPatch(prev, { netDailyLimit: bad }) as AiSettings).netDailyLimit, 30, String(bad));
+  assert.equal((applyAiSettingsPatch(prev, { netDailyLimit: 0 }) as AiSettings).netDailyLimit, 0);
+  assert.equal('netDailyLimit' in (applyAiSettingsPatch(prev, { netDailyLimit: null }) as AiSettings), false, 'null = back to a third');
+  assert.equal('netDailyLimit' in DEFAULT_AI_SETTINGS, false);
+});
+
+test('the counts live in the usage row: a room or the hub waking up does not start over, and it is one write per claim', async () => {
+  const t = await counted({ dailyLimit: 600, netDailyLimit: 40, perMatchLimit: 20 });
+  assert.equal((await room(t.source, { key: 'A:1', net: 'n' }, 25)).got, 20, 'per match');
+  assert.equal((await room(t.source, { key: 'A:1', net: 'n' }, 25)).got, 0, 'the room woke: the match is still spent');
+  const woken = createLocalAiSource(t.store);
+  assert.equal((await room(woken, { key: 'B:1', net: 'n' }, 25)).got, 20);
+  assert.equal((await room(woken, { key: 'C:1', net: 'n' }, 25)).got, 0, 'the hub woke: the network is still spent');
+  const writes = async (who: AiWho) => {
+    const c = await counted({ dailyLimit: 600 });
+    let n = 0;
+    const set = c.store.setJSON.bind(c.store);
+    c.store.setJSON = ((k: string, v: unknown) => (n++, set(k, v))) as typeof c.store.setJSON;
+    await room(c.source, who, 12);
+    return n;
+  };
+  assert.equal(await writes({ key: 'X:1', net: 'n' }), await writes({}));
+});
+
+test('the chat share of a match is remembered across a wake-up too', async () => {
+  const t = await counted({ perMatchLimit: 20 });
+  assert.equal((await room(t.source, { key: 'A:1' }, 12)).got, 12);
+  const woke = await room(t.source, { key: 'A:1' }, 1);
+  assert.equal(woke.ai.chatAllowed('A:1'), false);
+});
+
+test('a full list of networks drops the quietest one, never the lot (Online and Solo)', async () => {
+  const t = await counted({ dailyLimit: 0, netDailyLimit: 100 });
+  const ai = createAiService({ source: t.source });
+  for (let i = 0; i < 100; i++) await ai.acquire('online', { key: 'heavy:1', net: 'heavy' });
+  for (let i = 0; i < 2100; i++) await t.source.claim(1, { in: 0, out: 0 }, { net: `n${i}`, key: `m${i}` });
+  const u = await t.source.getUsage();
+  assert.ok(Object.keys(u.nets!).length <= 2000 && Object.keys(u.matches!).length <= 2000);
+  assert.equal(u.nets!.heavy, 100);
+  assert.equal((await t.source.claim(5, { in: 0, out: 0 }, { net: 'heavy', key: 'again:1' })).granted, 0);
+  for (let i = 0; i < 100; i++) await t.source.countSolo('solo-heavy');
+  for (let i = 0; i < 2100; i++) await t.source.countSolo(`s${i}`);
+  assert.equal(await t.source.countSolo('solo-heavy'), 101);
+});
+
+test('Solo per network is counted in the same row, without the address', async () => {
+  const t = await setup({ soloIpDailyLimit: 3 });
+  for (let i = 0; i < 3; i++) assert.equal((await t.req('POST', '/api/ai/solo', {}, '203.0.113.77')).status, 400);
+  assert.equal((await t.req('POST', '/api/ai/solo', {}, '203.0.113.77')).status, 429);
+  const u = await t.aiSource.getUsage();
+  assert.deepEqual(Object.values(u.solo!), [4]);
+  assert.doesNotMatch(JSON.stringify(u), /203\.0\.113/);
+});
+
+test('Online: the match keeps a hash of its starter\'s network, and every call is counted on it', async () => {
+  const store = new MemoryStateStore();
+  await store.setJSON('admin/ai', { ...ON, netDailyLimit: 2 });
+  const core = createRealtimeCore({ store, disableRateLimits: true, ai: { runWorkersAi: async () => ({ response: '{}' }) } });
+  await core.ready;
+  const sock = { readyState: WS_OPEN, send() {}, close() {} };
+  const h = core.onConnection(sock, '198.51.100.9');
+  const send = (o: Record<string, unknown>) => h.onMessage(JSON.stringify({ code: 'NET1', ...o }));
+  await send({ type: 'room:join', user: { id: 'usr_host', name: 'Host' } });
+  await send({ type: 'room:fill_bots' });
+  mock.timers.enable({ apis: ['setTimeout'] }); // the bots think for seconds before they ask
+  await send({ type: 'room:start' });
+  const match = core.roomManager.getMatchState('NET1')!;
+  assert.ok(match.aiRef?.net);
+  assert.doesNotMatch(JSON.stringify(core.roomManager.exportAllSnapshots()), /198\.51\.100/);
+  assert.notEqual(match.aiRef!.net, aiNetHash('198.51.100.9', 'another secret'));
+  assert.doesNotMatch(JSON.stringify(core.roomManager.getMatchViewForUser('NET1', 'usr_host')), new RegExp(match.aiRef!.net!));
+  for (let i = 0; i < 120; i++) {
+    for (let j = 0; j < 4; j++) await flush();
+    mock.timers.tick(500);
+    if (i % 10 === 5) await send({ type: 'room:chat', message: { id: `c${i}`, text: `ai là sói vậy ${i}?` } });
+    if (i % 20 === 19) await core.tick(core.roomManager.getMatchState('NET1')!.phaseEndsAt + 1);
+  }
+  mock.timers.reset();
+  const u = await core.aiSource.getUsage();
+  assert.equal(u.nets?.[match.aiRef!.net!], 2);
+  assert.ok((u.log ?? []).some((r) => r.cap === 'net'), JSON.stringify(u.log));
+  core.closeAll();
+});
+
