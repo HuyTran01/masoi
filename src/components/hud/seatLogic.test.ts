@@ -45,6 +45,21 @@ test('names stay on one line inside a sentence; every voting print has room for 
   }
 });
 
+test('a big village on a desktop hangs low prints: face beside the name, two rows while the window allows', () => {
+  for (let n = 11; n <= 20; n++) {
+    for (const width of [1280, 1366, 1440, 1536, 1920]) {
+      const p = printSpec('L', n, width);
+      assert.ok(p.row && p.h === 52 && p.cols === Math.ceil(n / 2) && p.w >= 104, `${n} at ${width}: ${p.cols}x${p.w}`);
+    }
+    // a narrow window or an open drawer: a third row before the names are squeezed out
+    for (const width of [864, 1008]) {
+      const p = printSpec('L', n, width);
+      assert.ok(p.w >= 104 && p.cols * p.w + (p.cols - 1) * p.gap <= width, `${n} at ${width}: ${p.cols}x${p.w}`);
+    }
+  }
+  assert.ok(!printSpec('L', 10, 1280).row && !printSpec('S', 16, 844).row && !printSpec('P', 16, 390).row);
+});
+
 test('only the pack button names the second bite', () => {
   assert.deepEqual(actionTargets('werewolf', 'a', 'b'), ['a', 'b']);
   assert.deepEqual(actionTargets('hunter', 'a', 'b'), ['a']);

@@ -119,12 +119,7 @@ export function createRingFramer() {
     const bottom = kind !== 'title' ? profile.safe.bottom : landscape ? (p.height < 560 ? 12 : 30) : 0.23 * p.height;
     // 30px for the nameplates above the far heads. Capped so the ring never shrinks to nothing.
     // From above the far seats stand high: they clear the whole board, however flat that makes the view.
-    // A big village hangs two rows of prints, past the usual cap on a laptop: the default view then clears them
-    // too. Gated on the screen's height, not the board's: prints grow as votes land and the camera must not jump
-    // back. Under 760px there is no room to clear them at all.
-    const tallBoard = p.seats >= 16 && cover.top > 0.55 * p.height && p.height >= 760;
-    const cap = kind === 'overhead' ? 0.68 : tallBoard ? 0.7 : 0.55;
-    const under = !cover.top ? 0 : Math.min(cover.top + (kind === 'overhead' ? 20 : 30), cap * p.height);
+    const under = !cover.top ? 0 : kind === 'overhead' ? Math.min(cover.top + 20, 0.68 * p.height) : Math.min(cover.top + 30, 0.55 * p.height);
     // Rows of seats and no vote board: the ring moves up into the sky, clear of the rows and, where there is
     // room, of the thumbstick that rides on them.
     const rows = kind !== 'title' && !cover.top && cover.bottom > 0;
