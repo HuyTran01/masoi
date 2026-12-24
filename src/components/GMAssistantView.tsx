@@ -369,6 +369,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             roleId: discovering ? prevSeat?.roleId ?? null : p.roleId,
             roleSource: (prevSeat?.roleSource || 'gm_assigned') as GMRoleSource,
             isAlive: p.isAlive,
+            fellWith: p.fellWith,
             claimedByUserId: prevSeat?.claimedByUserId ?? null,
             ...(releaseSeatIdsRef.current.has(p.id) ? { releaseClaim: true } : {}),
           };
@@ -966,9 +967,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     }
 
     // Public cue for the narrator: who else fell with the lynched player (Hunter bullet / Lover). Cause stays secret.
-    const alsoFallen = updatedPlayers
-      .filter((p) => !p.isAlive && p.id !== target.id && players.find((b) => b.id === p.id)?.isAlive)
-      .map((p) => p.name);
+    const fallen = updatedPlayers.filter((p) => !p.isAlive && p.id !== target.id && players.find((b) => b.id === p.id)?.isAlive);
+    for (const p of fallen) p.fellWith = target.name; // their phones may say what is read out below, and no more
+    const alsoFallen = fallen.map((p) => p.name);
     const cascadeNotice =
       [
         alsoFallen.length > 0

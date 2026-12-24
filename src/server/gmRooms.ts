@@ -28,6 +28,8 @@ export interface GMPlayerSeat {
   isAlive: boolean;
   claimedByUserId: string | null;
   elderLives?: number;
+  /** Dead seats only: who this one fell with, as the moderator read it out. */
+  fellWith?: string;
 }
 
 export interface GMRoomHostState {
@@ -71,6 +73,7 @@ export interface GMRoomPlayerView {
     roleId: RoleId | null;
     roleSource: GMRoleSource;
     isAlive: boolean;
+    fellWith?: string;
   } | null;
   openSeats: Array<{
     id: string;
@@ -655,6 +658,7 @@ export class GMRoomManager {
         claimedByUserId?: string | null;
         releaseClaim?: boolean;
         elderLives?: number;
+        fellWith?: string;
       }>;
       playerCount?: number;
     },
@@ -802,6 +806,7 @@ export class GMRoomManager {
                 : prev?.elderLives ?? 2
               : undefined,
         };
+        if (!seat.isAlive && typeof incoming.fellWith === 'string') seat.fellWith = incoming.fellWith.slice(0, 40);
         if (incoming.releaseClaim) wipeSelfInput(seat);
         return seat;
       });
@@ -812,6 +817,7 @@ export class GMRoomManager {
           ...s,
           seatNumber: idx + 1,
           isAlive: isReset ? true : s.isAlive,
+          fellWith: isReset ? undefined : s.fellWith,
           roleId: nextRole,
           roleSource: isReset && deckMode === 'physical_cards' ? 'unassigned' : s.roleSource,
           elderLives: nextRole === 'elder' ? (isReset ? 2 : s.elderLives ?? 2) : undefined,
@@ -1127,6 +1133,7 @@ export class GMRoomManager {
             roleId: shouldRevealRole ? mySeat.roleId : null,
             roleSource: shouldRevealRole ? mySeat.roleSource : 'unassigned',
             isAlive: mySeat.isAlive,
+            fellWith: mySeat.fellWith,
           }
         : null,
       openSeats,
