@@ -1679,7 +1679,7 @@ test('ELO: a failed Hub RPC keeps the match unapplied and retries with a bounded
   }
 });
 
-test('Presence: broadcasts carry no username and hide private room codes', async () => {
+test('Presence: broadcasts carry no record at all', async () => {
   const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
   await core.ready;
   const watcher = makeMockSocket();
@@ -1695,11 +1695,7 @@ test('Presence: broadcasts carry no username and hide private room codes', async
   );
   const pushed = watcher.sent.filter((x) => x.type === 'presence:update');
   assert.ok(pushed.length >= 1);
-  for (const p of pushed) {
-    const rec = p.presence as Record<string, unknown>;
-    assert.equal('username' in rec, false);
-    assert.equal(rec.roomCode, undefined);
-  }
+  for (const p of pushed) assert.deepEqual(p, { type: 'presence:update' });
   core.closeAll();
 });
 

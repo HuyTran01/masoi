@@ -6,7 +6,6 @@ import {
   getSocialOverview,
   listMatchHistoryForUser,
   recordMatchHistory,
-  redactPresence,
   removeFriend,
   respondToFriendRequest,
   searchSocialPlayers,
@@ -190,7 +189,7 @@ test('match history records and paginates accurately under concurrent locked wri
   assert.equal(await store.getJSON<number>('counter/test'), 20);
 });
 
-test('presence privacy: redactPresence keeps room codes of public lobbies only; strangers never see private rooms or @handles', async () => {
+test('presence privacy: strangers never see private rooms or @handles', async () => {
   const store = new MemoryStateStore();
   const presence = new PresenceTracker();
   const t0 = 1_700_200_000_000;
@@ -200,8 +199,6 @@ test('presence privacy: redactPresence keeps room codes of public lobbies only; 
 
   const rec = presence.getPresence('u_priv', t0)!;
   assert.equal('username' in rec, false);
-  assert.equal(redactPresence(rec, new Set()).roomCode, undefined);
-  assert.equal(redactPresence(rec, new Set(['PRV-1'])).roomCode, 'PRV-1');
 
   const found = await searchSocialPlayers(store, presence, 'u_me', 'p', 10, t0, new Set(['PUB-1']));
   const byId = Object.fromEntries(found.map((c) => [c.userId, c]));

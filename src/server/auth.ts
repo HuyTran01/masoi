@@ -102,8 +102,6 @@ export interface AccountQueryOptions {
   sort?: 'elo' | 'wins' | 'recent';
   limit?: number;
   offset?: number;
-  /** Search mode: match `q` inside the account id too (social search) instead of exact id only. */
-  matchIdSubstring?: boolean;
   /** Leaderboard: only accounts with at least one ELO match (a brand new 1620 must not outrank real players). */
   playedOnly?: boolean;
 }
@@ -743,7 +741,7 @@ export async function queryPublicAccounts(
   let page: DatabaseAccountRecord[];
   let total: number;
   if (store.accounts) {
-    const res = await store.accounts.query({ q: query, region, sort, limit, offset, matchIdSubstring: options.matchIdSubstring, playedOnly: options.playedOnly });
+    const res = await store.accounts.query({ q: query, region, sort, limit, offset, playedOnly: options.playedOnly });
     page = res.accounts;
     total = res.total;
   } else {
@@ -754,7 +752,7 @@ export async function queryPublicAccounts(
       filtered = filtered.filter(
         (a) =>
           a.displayName.toLowerCase().includes(query) ||
-          (options.matchIdSubstring ? a.id.toLowerCase().includes(query) : a.id.toLowerCase() === query)
+          a.id.toLowerCase() === query
       );
     }
     filtered.sort((a, b) => {

@@ -30,7 +30,7 @@ import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
-import { areFriends, isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
+import { areFriends, isValidSocialUserId, PresenceTracker } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { type MatchHistoryRecord } from './socialStore.ts';
 import { recordOnlineResults } from './guestClaim.ts';
@@ -653,7 +653,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         })
       : presenceTracker.markWsConnected(user);
     if (updated) {
-      broadcastPresence(updated);
+      broadcastPresence();
     }
   }
 
@@ -671,7 +671,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
     const updated = presenceTracker.markWsDisconnected(prevUid);
     if (updated) {
-      broadcastPresence(updated);
+      broadcastPresence();
     }
   }
 
@@ -683,7 +683,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (p.isBot || ![...(userSockets.get(p.id) ?? [])].some((s) => socketMeta.get(s)?.roomCode === code)) continue;
       const updated = presenceTracker.updateUserStatus(p.id, { status, roomCode: code });
       if (updated) {
-        broadcastPresence(updated);
+        broadcastPresence();
       }
     }
   }
@@ -911,7 +911,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             roomCode: null,
           });
           if (updatedPresence) {
-            broadcastPresence(updatedPresence);
+            broadcastPresence();
           }
         }
       }
@@ -1047,10 +1047,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  // Presence goes to every socket: keep room codes of public lobbies only (friends read theirs via /api/social/overview).
-  function broadcastPresence(rec: PresenceRecord) {
-    const codes = publicRoomCodes(listAllOpenRooms());
-    broadcastToAll({ type: 'presence:update', presence: redactPresence(rec, codes) });
+  // Goes to every socket, signed in or not, so it only says "ask again": who came or went is for
+  // /api/social/overview to answer, for friends.
+  function broadcastPresence() {
+    broadcastToAll({ type: 'presence:update' });
   }
 
   function listAllOpenRooms(): OpenRoomSummary[] {
@@ -1115,7 +1115,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       roomCode: null,
     });
     if (updatedPresence) {
-      broadcastPresence(updatedPresence);
+      broadcastPresence();
     }
   }
 
@@ -1157,7 +1157,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           roomCode: null,
         });
         if (updatedPresence) {
-          broadcastPresence(updatedPresence);
+          broadcastPresence();
         }
       }
       return withRoomLock(prevCode, () => {

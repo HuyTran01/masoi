@@ -7,7 +7,7 @@ import { isReservedName } from './names.ts';
 import { checkGuestKey } from './guestKey.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
-import { PresenceTracker, respondToFriendRequest, sendFriendRequest } from './socialStore.ts';
+import { PresenceTracker, respondToFriendRequest, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
 
 const open = (m: GMRoomManager, code: string, net?: string, status: 'setup' | 'in_match' = 'setup') =>
   m.syncFromHost(code, 'host', { status, playerCount: 4 }, undefined, net);
@@ -202,4 +202,32 @@ test('login names never reach another player, and nobody can be looked up by one
     assert.equal(overview.friends.length, 1);
     assert.equal(JSON.stringify(overview).includes('bimat_'), false);
   }
+});
+
+test('presence pushes say nothing about who came or went', async () => {
+  const { core, socket } = await hub();
+  const spy = socket();
+  const player = socket();
+  await player.send({ type: 'presence:identify', user: { userId: 'usr_someone', displayName: 'S', avatar: 'x' } });
+  await player.close();
+  const pushed = spy.sent.filter((m) => m.type === 'presence:update');
+  assert.equal(pushed.length, 2);
+  for (const p of pushed) assert.deepEqual(p, { type: 'presence:update' });
+  core.closeAll();
+});
+
+test('player search does not list offline accounts until two letters of a name', async () => {
+  const store = new MemoryStateStore();
+  const now = Date.now();
+  await store.setJSON('accounts/list', ['Lan Chi', 'Minh Anh'].map((displayName, i) => ({
+    id: `acc_00ff${i}`, username: `u${i}x`, passwordHash: 'x', displayName, avatar: 'x', region: 'VN', elo: 1500, matchesPlayed: 0, wins: 0, createdAt: now, updatedAt: now,
+  })));
+  const presence = new PresenceTracker();
+  presence.markWsConnected({ userId: 'usr_online', displayName: 'Dang Choi', avatar: 'x' });
+  const find = async (q: string) => (await searchSocialPlayers(store, presence, 'usr_me', q)).map((p) => p.userId);
+  for (const q of ['', ' ', 'a', '@']) assert.deepEqual((await find(q)).filter((id) => id.startsWith('acc_')), [], JSON.stringify(q));
+  assert.deepEqual(await find(''), ['usr_online']);
+  assert.deepEqual(await find('lan'), ['acc_00ff0']);
+  assert.deepEqual(await find('acc_'), [], 'part of an id finds nobody');
+  assert.deepEqual(await find('acc_00ff1'), ['acc_00ff1'], 'a whole id still does');
 });

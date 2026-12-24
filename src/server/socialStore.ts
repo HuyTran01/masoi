@@ -126,13 +126,6 @@ export function publicRoomCodes(rooms: ReadonlyArray<{ code: string; status?: st
   return new Set(rooms.filter((r) => r.status === 'waiting').map((r) => r.code));
 }
 
-/** Public view of a presence record: the room code is only kept for public (open) lobbies. */
-export function redactPresence(rec: PresenceRecord, publicRoomCodes: ReadonlySet<string>): PresenceRecord {
-  if (!rec.roomCode || publicRoomCodes.has(rec.roomCode)) return rec;
-  const { roomCode: _r, ...rest } = rec;
-  return rest;
-}
-
 /** Strips login handles from a friend request before it leaves the server (usernames stay in storage for accept). */
 export function toPublicFriendRequest(r: FriendRequestRecord): FriendRequestRecord {
   const { senderUsername: _s, receiverUsername: _r, ...rest } = r;
@@ -811,13 +804,16 @@ export async function searchSocialPlayers(
 
   // Top matches plus whoever is online (online players are always listed first); never the whole table.
   const onlineNow = presence.listOnline(now);
-  const matched = await queryPublicAccounts(store, {
-    q,
-    sort: 'elo',
-    limit: cappedLimit + 2, // +2: viewer and one spare are filtered out below
-    offset: 0,
-    matchIdSubstring: true,
-  });
+  // Offline accounts only answer to two letters or more: an empty search must not hand out the whole table.
+  const matched =
+    q.length < 2
+      ? { accounts: [] }
+      : await queryPublicAccounts(store, {
+          q,
+          sort: 'elo',
+          limit: cappedLimit + 2, // +2: viewer and one spare are filtered out below
+          offset: 0,
+        });
   const onlineAccounts = (
     await findAccountsByIds(
       store,
@@ -865,7 +861,7 @@ export async function searchSocialPlayers(
     candidates = candidates.filter(
       (c) =>
         c.displayName.toLowerCase().includes(q) ||
-        c.userId.toLowerCase().includes(q)
+        c.userId.toLowerCase() === q
     );
   }
 

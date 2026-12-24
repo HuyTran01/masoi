@@ -9,7 +9,6 @@ import type {
 } from '../server/realtimeRooms';
 import { passwordChange } from './account';
 import { keepsGuestCookie, tabGuestId } from './guestIdentity';
-import type { PresenceRecord } from '../server/socialStore';
 import type { GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import type {
   OnlineNightActionType,
@@ -74,7 +73,7 @@ export type ServerWsEvent =
         candidate?: RTCIceCandidateInit;
       };
     }
-  | { type: 'presence:update'; presence: PresenceRecord }
+  | { type: 'presence:update' }
   | { type: 'friend:updated'; reason?: string }
   /** The server refused this device's account session: ask `/api/accounts/me` why. */
   | { type: 'session:revoked' }
