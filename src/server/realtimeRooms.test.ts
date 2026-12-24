@@ -483,6 +483,11 @@ test('host migration updates match.players.isHost and disconnect grace tick prom
   mgr.leaveRoom('MIG-1', 'h1', { isDisconnect: true, now: t0 + 1000 });
   assert.equal(mgr.getRoom('MIG-1')?.hostId, 'h1');
 
+  // In a running night nothing moves: a new crown would say that somebody's phone went dark.
+  mgr.tickRoom('MIG-1', t0 + 17_000);
+  assert.equal(mgr.getRoom('MIG-1')?.hostId, 'h1');
+  Object.assign(mgr.getMatchState('MIG-1')!, { phase: 'day_discussion', phaseEndsAt: t0 + 600_000 });
+
   // Tick past host disconnect grace (15s) -> promotes h2 and syncs match.players isHost!
   const tick1 = mgr.tickRoom('MIG-1', t0 + 25_000);
   assert.equal(tick1.changed, true);

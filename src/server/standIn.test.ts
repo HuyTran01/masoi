@@ -1,0 +1,286 @@
+// People who leave or drop mid-match: a bot plays the seat, the village hears of it by day only.
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
+import { MemoryStateStore } from './stateStore.ts';
+import { startPast } from './testGate.ts';
+import type { RoleId } from '../types/game.ts';
+
+const T0 = 1_800_000_000_000;
+
+/** `humans` people (p1 hosts) and bots up to `size`; roles by id, everybody else a villager. */
+function table(roles: Record<string, RoleId>, humans = 4, size = 8, seed = () => 0.5) {
+  const mgr = new RealtimeRoomManager();
+  mgr.rng = seed;
+  const ids = Array.from({ length: humans }, (_, i) => `p${i + 1}`);
+  for (const id of ids) mgr.createOrJoinRoom('OUT', { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: size, net: `10.0.0.${ids.indexOf(id)}`, timerConfig: { nightActionSec: 20, dayDiscussSec: 40, dayVoteSec: 30 } });
+  mgr.fillBots('OUT', 'p1');
+  const bots = mgr.getRoom('OUT')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  const named = Object.fromEntries(Object.entries(roles).map(([id, r]) => [id.startsWith('bot') ? bots[Number(id.slice(3))] : id, r]));
+  const customRoles = Object.fromEntries([...ids, ...bots].map((id) => [id, named[id] ?? 'villager'] as [string, RoleId]));
+  assert.ok(startPast(mgr, 'OUT', 'p1', { now: T0, customRoles }).ok);
+  const m = () => mgr.getMatchState('OUT')!;
+  const p = (id: string) => m().players.find((x) => x.id === id)!;
+  const notices = () => mgr.getRoom('OUT')!.chatMessages.filter((c) => c.isNotice).map((c) => c.text);
+  const at = () => m().phaseStartedAt + 1000;
+  const drop = (id: string, now = at()) => mgr.leaveRoom('OUT', id, { isDisconnect: true, now });
+  const leave = (id: string, now = at()) => mgr.leaveRoom('OUT', id, { now });
+  const rejoin = (id: string, now: number) => mgr.createOrJoinRoom('OUT', { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { now });
+  /** Runs the clock out until `done`; gates are passed by the helper startPast installed. */
+  const until = (done: () => boolean) => {
+    for (let i = 0; i < 60 && !done(); i++) mgr.tickRoom('OUT', m().phaseEndsAt + 1);
+    assert.ok(done(), `stuck in ${m().phase}`);
+  };
+  const toStep = (key: string) => until(() => m().phase === 'night' && m().nightSchedule[m().nightStepIndex]?.key === key);
+  return { mgr, m, p, bots, notices, drop, leave, rejoin, until, toStep };
+}
+
+test('a leaver by day: told at once, a bot plays on, isBot and the rating head count stay', () => {
+  const { mgr, m, p, notices, leave, until } = table({ p1: 'werewolf' });
+  until(() => m().phase === 'day_discussion');
+  const who = ['p2', 'p3', 'p4'].find((id) => p(id).isAlive)!;
+  leave(who);
+  assert.equal(m().standIn?.[who], 'left');
+  assert.equal(p(who).isBot, false);
+  assert.deepEqual(notices(), [`${who.toUpperCase()} đã rời ván, máy chơi hộ.`]);
+  assert.deepEqual(mgr.getMatchViewForUser('OUT', 'p1')!.outs, { [who]: 'left' });
+  until(() => m().phase === 'day_voting');
+  assert.ok(m().botVotePlan!.some((e) => e.botId === who), 'it votes like a bot');
+});
+
+test('dropped: a reload says nothing; 15 s names it; 60 s a bot covers; back again it takes its seat', () => {
+  const { mgr, m, notices, drop, rejoin, until } = table({ p1: 'werewolf' });
+  until(() => m().phase === 'day_discussion');
+  Object.assign(m(), { phaseEndsAt: T0 + 3_600_000 });
+  const t = m().phaseStartedAt + 1000;
+  drop('p2', t);
+  mgr.tickRoom('OUT', t + 5000);
+  assert.ok(rejoin('p2', t + 6000).ok);
+  mgr.tickRoom('OUT', t + 20_000);
+  assert.deepEqual(notices(), [], 'a reload');
+
+  drop('p2', t + 30_000);
+  assert.ok(mgr.getNextTickAt(t + 30_000)! <= t + 45_000, 'the alarm comes for it');
+  mgr.tickRoom('OUT', t + 45_000);
+  assert.deepEqual(notices(), ['P2 mất mạng.']);
+  assert.equal(m().standIn?.p2, undefined);
+  mgr.tickRoom('OUT', t + 90_000);
+  assert.equal(m().standIn?.p2, 'away');
+  assert.deepEqual(m().shownOut, { p2: 'away' });
+  assert.deepEqual(notices(), ['P2 mất mạng.'], 'covering is the icon, not a second line');
+
+  assert.ok(rejoin('p2', t + 95_000).ok);
+  assert.equal(m().standIn?.p2, undefined);
+  assert.deepEqual(m().shownOut, {});
+  assert.deepEqual(notices(), ['P2 mất mạng.', 'P2 đã vào lại.']);
+});
+
+test('gone by night: nobody hears until morning, then in seat order', () => {
+  const { mgr, m, notices, drop, leave, toStep, until } = table({ p1: 'werewolf', p2: 'seer' });
+  toStep('seer');
+  const room = () => JSON.stringify(mgr.getSanitizedRoomForUser('OUT', 'p1'));
+  const view = () => JSON.stringify({ ...mgr.getMatchViewForUser('OUT', 'p1', T0), serverNow: 0 });
+  const before = [room(), view()];
+  const t = m().phaseStartedAt + 100;
+  assert.equal(leave('p4', t).hushed, true);
+  assert.equal(drop('p3', t).hushed, true);
+  assert.equal(m().standIn?.p4, 'left', 'covered at once');
+  assert.deepEqual([room(), view()], before);
+  assert.deepEqual(notices(), []);
+  until(() => m().phase !== 'night');
+  if (m().phase === 'game_over') return;
+  assert.deepEqual(notices(), ['P3 mất mạng.', 'P4 đã rời ván, máy chơi hộ.'].filter((l) => !l.startsWith('P3') || m().shownOut?.p3));
+});
+
+test('the dead who leave need no bot and get no line', () => {
+  const { m, p, notices, leave, until } = table({ p1: 'werewolf' });
+  until(() => m().phase === 'day_discussion');
+  p('p2').isAlive = false;
+  leave('p2');
+  assert.equal(m().standIn?.p2, undefined);
+  assert.deepEqual(notices(), []);
+});
+
+const NIGHT: Array<[RoleId, string, (a: ReturnType<ReturnType<typeof table>['m']>['nightActions']) => unknown]> = [
+  ['werewolf', 'werewolf', (a) => a.wolfTargetId],
+  ['seer', 'seer', (a) => a.seerTargetId],
+  ['bodyguard', 'bodyguard', (a) => a.guardTargetId],
+  ['hunter', 'hunter', (a) => a.hunterTargetId],
+  ['cupid', 'cupid', (a) => a.cupidLovers],
+  ['doppelganger', 'doppelganger', (a) => a.doppelgangerTargetId],
+];
+
+for (const [role, step, pick] of NIGHT) {
+  test(`a ${role} who leaves during its step: a bot plays it, the step keeps its length`, () => {
+    const { m, leave, toStep } = table({ p2: role, ...(role === 'werewolf' ? {} : { p1: 'werewolf' as RoleId }) });
+    toStep(step);
+    const ends = m().phaseEndsAt;
+    leave('p2', m().phaseStartedAt + 100);
+    assert.notEqual(pick(m().nightActions), undefined);
+    assert.equal(m().stepConfirmedBy.p2, true);
+    assert.equal(m().phaseEndsAt, ends);
+  });
+}
+
+test('a Witch who leaves during her step: the bot takes the turn over', () => {
+  const { m, leave, toStep } = table({ p1: 'werewolf', p2: 'witch' });
+  toStep('witch');
+  leave('p2', m().phaseStartedAt + 100);
+  assert.equal(m().botWitchActedTonight, true);
+  assert.equal(m().stepConfirmedBy.p2, true);
+});
+
+test('a turn already played is left as it was; the returning owner cannot play it twice', () => {
+  const { mgr, m, bots, drop, rejoin, toStep } = table({ p1: 'werewolf', p2: 'bodyguard' });
+  toStep('bodyguard');
+  const t = m().phaseStartedAt + 100;
+  assert.ok(mgr.submitNightAction('OUT', 'p2', { actionType: 'guard', targetId: bots[1] }, t).ok);
+  Object.assign(m(), { phaseEndsAt: t + 200_000 });
+  drop('p2', t);
+  mgr.tickRoom('OUT', t + 61_000);
+  assert.equal(m().standIn?.p2, 'away');
+  assert.equal(m().nightActions.guardTargetId, bots[1]);
+  assert.ok(rejoin('p2', t + 62_000).ok);
+  assert.equal(mgr.submitNightAction('OUT', 'p2', { actionType: 'guard', targetId: bots[0] }, t + 63_000).ok, false);
+});
+
+test('a covered Seer: the bot knows what the seat was told, and the owner reads what the bot saw', () => {
+  const { mgr, m, bots, drop, rejoin, toStep, until } = table({ p1: 'werewolf', p2: 'seer' });
+  m().seerInspectionsByPlayer.p2 = { playerId: 'p1', roleId: 'werewolf', isWerewolf: true, round: 0 };
+  toStep('seer');
+  Object.assign(m(), { phaseEndsAt: m().phaseStartedAt + 200_000 });
+  const t = m().phaseStartedAt + 100;
+  drop('p2', t);
+  mgr.tickRoom('OUT', t + 61_000);
+  assert.ok(m().knownWolfIdsByBotSeer.includes('p1'));
+  const looked = m().nightActions.seerTargetId;
+  assert.ok(looked && looked !== 'p1' && bots.concat('p3', 'p4').includes(looked));
+  until(() => m().phase !== 'night');
+  if (m().phase === 'game_over' || !rejoin('p2', m().phaseStartedAt + 1).ok) return;
+  assert.equal(mgr.getMatchViewForUser('OUT', 'p2')!.mySeerInspection?.playerId ?? m().seerInspectionsByPlayer.p2.playerId, looked);
+});
+
+test('gone in the middle of a vote: the bot votes; back again the vote can still be changed', () => {
+  const { mgr, m, p, bots, drop, rejoin, until } = table({ p1: 'werewolf' });
+  until(() => m().phase === 'day_voting');
+  const who = ['p2', 'p3', 'p4'].find((id) => p(id).isAlive)!;
+  const t = m().phaseStartedAt + 100;
+  Object.assign(m(), { phaseEndsAt: t + 500_000, botVotePlan: [] });
+  drop(who, t);
+  mgr.tickRoom('OUT', t + 61_000);
+  assert.equal(m().botVotePlan!.filter((e) => e.botId === who).length, 1);
+  mgr.tickRoom('OUT', m().botVotePlan!.find((e) => e.botId === who)!.at);
+  assert.ok(m().dayVotes.some((v) => v.voterId === who && v.targetId), 'voted');
+  assert.ok(rejoin(who, t + 100_000).ok);
+  const target = bots.find((b) => p(b).isAlive)!;
+  assert.ok(mgr.castVote('OUT', who, target, t + 101_000).ok);
+  assert.equal(m().dayVotes.find((v) => v.voterId === who)!.targetId, target);
+});
+
+test('the last Wolf leaves: the pack is still played and the match goes on to an end', () => {
+  const { m, leave, toStep, until } = table({ p2: 'werewolf' });
+  toStep('werewolf');
+  leave('p2', m().phaseStartedAt + 100);
+  assert.ok(m().nightActions.wolfTargetId);
+  until(() => m().phase === 'game_over');
+});
+
+for (const humans of [4, 8]) {
+  test(`ratings with ${humans} people and one gone: still rated, only the leaver's win is withheld`, () => {
+    const run = (quit: boolean) => {
+      const { m, leave, until } = table({ p1: 'werewolf', p2: 'seer' }, humans, 8);
+      if (quit) leave('p2', m().phaseStartedAt + 100);
+      // Decide the match at will: only the Wolf is left to hang.
+      until(() => m().phase === 'day_voting');
+      for (const x of m().players) x.isAlive = x.id === 'p1' || x.id === 'p3';
+      m().dayVotes = [{ voterId: 'p3', targetId: 'p1' }];
+      m().botVotePlan = [];
+      m().mayorId = 'p3';
+      until(() => m().phase === 'game_over');
+      return m();
+    };
+    const stayed = run(false);
+    const left = run(true);
+    assert.equal(stayed.gameResult?.winner, 'villagers');
+    assert.equal(left.eloDeltasByPlayer!.p1, stayed.eloDeltasByPlayer!.p1);
+    assert.notEqual(left.eloDeltasByPlayer!.p1, 0, 'the loser does not get the match voided');
+    assert.equal(left.eloDeltasByPlayer!.p3, stayed.eloDeltasByPlayer!.p3);
+    assert.equal(left.eloDeltasByPlayer!.p2, 0);
+    assert.equal(left.standIn, undefined, 'nothing about who was out carries on');
+    assert.equal(left.shownOut, undefined);
+  });
+}
+
+/** Everything a villager's socket gets through night 1, with or without somebody dropping and somebody leaving. */
+async function nightFrames(troubles: boolean) {
+  mock.timers.enable({ apis: ['Date'], now: T0 });
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const flush = () => new Promise((r) => setTimeout(r, 15));
+  const got: string[] = [];
+  let recording = false;
+  const ids = ['v1', 'w1', 'x1', 'x2'];
+  const send: Record<string, (msg: object) => Promise<unknown>> = {};
+  const gone: Record<string, () => Promise<unknown>> = {};
+  for (const [i, id] of ids.entries()) {
+    const sock: CoreSocket = {
+      readyState: WS_OPEN,
+      close() {},
+      send(raw: string) {
+        const msg = JSON.parse(raw);
+        // Ids, stamps and random bot names differ between two tables; the shape and the rest must not.
+        if (id === 'v1' && recording) got.push(raw.replace(/"(serverNow|createdAt|updatedAt|joinedAt|timestamp)":\d+/g, '').replace(/bot_lobby_\w+/g, 'bot').replace(/"(name|key|matchId)":"[^"]*"/g, '').replace(/1\d{12}/g, 't') + msg.type);
+      },
+    };
+    const h = core.onConnection(sock, `10.0.0.${i + 1}`);
+    send[id] = async (msg) => {
+      await h.onMessage(JSON.stringify({ code: 'NIGHT', ...msg }));
+      await flush();
+    };
+    gone[id] = async () => {
+      sock.readyState = 3;
+      await h.onClose();
+      await flush();
+    };
+    await send[id]({ type: 'room:join', user: { id, name: id, avatar: '🙂' }, villageSize: 8 });
+  }
+  const mgr = core.roomManager;
+  mgr.rng = () => 0.5;
+  mgr.fillBots('NIGHT', 'v1');
+  const bots = mgr.getRoom('NIGHT')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  const customRoles = Object.fromEntries([...ids, ...bots].map((id) => [id, id === 'w1' ? 'werewolf' : 'villager'] as [string, RoleId]));
+  const random = Math.random;
+  Math.random = () => 0.5;
+  try {
+    assert.ok(mgr.startMatch('NIGHT', 'v1', { now: T0, customRoles }).ok);
+    const m = () => mgr.getMatchState('NIGHT')!;
+    for (const id of ids) await send[id]({ type: 'room:gate_ready', gate: 'start', round: 1 });
+    recording = true;
+    let at = T0;
+    for (let step = 0; step < 10 && m().phase === 'night'; step++) {
+      if (step === 0 && troubles) {
+        await gone.x1();
+        await send.x2({ type: 'room:leave' });
+      }
+      // Past the point where the dropped one is covered, inside the same night.
+      at = m().phaseEndsAt + 1;
+      mock.timers.setTime(at);
+      if (m().nightStepIndex === m().nightSchedule.length - 1) recording = false; // the dawn itself may tell
+      await core.tick(at);
+      await flush();
+    }
+    assert.notEqual(m().phase, 'night');
+  } finally {
+    Math.random = random;
+    mock.timers.reset();
+    core.closeAll();
+  }
+  return got;
+}
+
+test('on the wire: a night with a drop and a leaver sends a villager the same frames as a quiet one', async () => {
+  const quiet = await nightFrames(false);
+  const noisy = await nightFrames(true);
+  assert.deepEqual(noisy, quiet);
+});

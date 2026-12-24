@@ -975,10 +975,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   function broadcastRoomState(
     code: string,
     type: 'room:state' | 'room:match_started',
-    includeMatchView = true
+    includeMatchView = true,
+    only?: CoreSocket
   ) {
     syncVoiceChannelsWithMatchState(code);
-    const members = roomSockets.get(code);
+    const members = only ? [only] : roomSockets.get(code);
     if (!members) return;
     const now = Date.now();
     for (const sock of members) {
@@ -1080,8 +1081,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function broadcastToAll(payload: Record<string, unknown>) {
     const serialized = JSON.stringify(payload);
-    for (const sock of socketMeta.keys()) {
-      if (sock.readyState === WS_OPEN) {
+    for (const [sock, m] of socketMeta) {
+      // These are only "look again" hints (who is online, open rooms): a table in its night hears none, or their
+      // timing would say a phone at it went dark.
+      if (sock.readyState === WS_OPEN && !(m.roomCode && roomManager.isHushed(m.roomCode))) {
         sock.send(serialized);
       }
     }
@@ -1238,11 +1241,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               prevCode,
               left.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
             );
-          } else if (left.room) {
+          } else if (left.room && !left.hushed) {
             if (left.hostChanged) {
               broadcastHostChanged(prevCode, left.hostChanged);
             }
-            broadcastRoomState(prevCode, 'room:state', Boolean(left.hostChanged));
+            // In a match a leaver also changes the view: gate counts, who is out.
+            broadcastRoomState(prevCode, 'room:state', Boolean(left.hostChanged) || left.room.status === 'in_match');
           }
           broadcastOpenRooms(prevCode);
           scheduleSnapshotSave();
@@ -2566,7 +2570,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               status: result.room.status === 'in_match' ? 'in_match' : 'in_lobby',
               roomCode: result.room.code,
             });
-            broadcastRoomState(result.room.code, 'room:state');
+            // Back during the night: only this phone hears of it.
+            broadcastRoomState(result.room.code, 'room:state', true, result.hushed ? ws : undefined);
             broadcastOpenRooms(result.room.code);
             scheduleSnapshotSave();
             return;
@@ -3044,6 +3049,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       withRoomLock(code, () => {
         const res = roomManager.tickRoom(code, now);
         if (!res.changed) {
+          if (res.quiet) scheduleSnapshotSave();
           applyEloIfNeeded(code, undefined, now);
           return;
         }

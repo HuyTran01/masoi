@@ -10,7 +10,10 @@ import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
   applyBotAiVote,
+  asPlayed,
   getBotOnlyNightStep,
+  isAuto,
+  speaksFor,
   isInPack,
   packWishToday,
   type OnlineMatchState,
@@ -70,7 +73,8 @@ export function buildOnlineBotView(
   step?: BotAiView['step']
 ): BotAiView {
   const chat = toViewChat(room.chatMessages);
-  const view = buildBaseView(kind, 'both', match.round, bot, match.players, chat, match.mayorId);
+  const table = asPlayed(match);
+  const view = buildBaseView(kind, 'both', match.round, table.find((p) => p.id === bot.id) ?? bot, table, chat, match.mayorId);
   if (step) view.step = step;
   const wolfSince = match.cursedWolfSince?.[bot.id];
   view.pack = packFor(bot, match.players, wolfSince, match.round);
@@ -221,7 +225,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     rooms.withLive(code, (r, m) => {
       if (m.phase !== 'day_voting' || m.matchId !== expect.matchId || m.round !== expect.round) return false;
       const ent = m.botVotePlan?.find((x) => x.botId === botId);
-      const bot = m.players.find((p) => p.id === botId && p.isBot && p.isAlive);
+      const bot = m.players.find((p) => p.id === botId && isAuto(m, p) && p.isAlive);
       if (!ent || ent.asked || !bot) return false;
       ent.asked = true;
       view = buildOnlineBotView('vote', r, m, bot);
@@ -311,19 +315,19 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const m = room.chatMessages[i];
       if (m.isSystem || channelOfMessage(m) !== channel) continue;
       const p = match.players.find((x) => x.id === m.senderId);
-      if (p && !p.isBot && inChannel(match, channel, p)) open.push(m);
+      if (p && !isAuto(match, p) && inChannel(match, channel, p)) open.push(m);
     }
     if (!open.length) return undefined;
     const here = (id: string) => room.participants.find((x) => x.id === id)?.connected !== false;
-    const many = match.players.filter((p) => !p.isBot && here(p.id) && inChannel(match, channel, p)).length > 1;
-    const botNames = match.players.filter((p) => p.isBot && inChannel(match, channel, p)).map((p) => p.name);
+    const many = match.players.filter((p) => !isAuto(match, p) && here(p.id) && inChannel(match, channel, p)).length > 1;
+    const botNames = match.players.filter((p) => speaksFor(match, p) && inChannel(match, channel, p)).map((p) => p.name);
     const called = many ? open.find((m) => callsForBot(m.text, botNames)) : undefined;
     return { line: called ?? open[0], newest: open[0].id, hold: many && !called, many };
   }
 
   /** Bots that can answer there, the ones the line names first. One at a time where people are talking to each other. */
   function repliers(match: OnlineMatchState, channel: ChatChannel, text: string, many: boolean): Player[] {
-    const bots = match.players.filter((p) => p.isBot && inChannel(match, channel, p));
+    const bots = match.players.filter((p) => speaksFor(match, p) && inChannel(match, channel, p));
     const table = match.players.map((p) => p.name); // a word two players share calls neither
     const named = bots.filter((b) => mentionsName(text, b.name, table));
     const rest = bots.filter((b) => !named.includes(b)).sort(() => Math.random() - 0.5);
@@ -358,7 +362,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   function openPack(code: string, match: OnlineMatchState): void {
     if ((match.phase !== 'day_discussion' && match.phase !== 'day_voting') || match.botPackOpened === match.round) return;
     const pack = match.players.filter((p) => canSeeWolfChat(p) && isInPack(match, p));
-    if (!pack.some((p) => !p.isBot) || !pack.some((p) => p.isBot)) return;
+    if (!pack.some((p) => !isAuto(match, p)) || !pack.some((p) => speaksFor(match, p))) return;
     match.botPackOpened = match.round;
     const expect = { matchId: match.matchId, round: match.round };
     setTimeout(() => {
@@ -477,7 +481,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (m.matchId !== j.expect.matchId) return false;
         const can = (p: Player) => inChannel(m, channel, p);
         if (channel !== 'main' && m.phase === 'game_over') return false; // the channel is gone
-        const live = m.players.find((p) => p.id === j.bot.id && can(p)) ?? m.players.find((p) => p.isBot && can(p));
+        const live = m.players.find((p) => p.id === j.bot.id && can(p)) ?? m.players.find((p) => speaksFor(m, p) && can(p));
         if (!live) return false;
         const lastBot = [...room.chatMessages].reverse().find((c) => c.senderId.startsWith('bot_') && channelOfMessage(c) === channel)?.text;
         const own = said && live.id === j.bot.id ? said : null;
@@ -532,11 +536,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (!only) {
         if (!last || last.id === st.lastId) return false;
         st.lastId = last.id;
-        if (!match.players.some((p) => p.id === last.senderId && !p.isBot && p.isAlive)) return false;
+        if (!match.players.some((p) => p.id === last.senderId && !isAuto(match, p) && p.isAlive)) return false;
       }
       const voters = match.players.filter(
         (p) =>
-          p.isBot && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id) && (!only || only.voterIds.includes(p.id)) &&
+          isAuto(match, p) && p.isAlive && (st!.per.get(p.id) ?? 0) < 2 && match.dayVotes.some((v) => v.voterId === p.id) && (!only || only.voterIds.includes(p.id)) &&
           // a bot that just changed its vote holds it for a while (no flip-flopping within seconds)
           !(match.botVoteSwitch?.[p.id]?.round === match.round && Date.now() - match.botVoteSwitch[p.id].at < REVOTE_COOLDOWN_MS)
       );
@@ -609,7 +613,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const tally = new Map<string, string[]>();
       for (const v of match.dayVotes) if (v.targetId !== ABSTAIN) tally.set(v.targetId, [...(tally.get(v.targetId) ?? []), v.voterId]);
       const lead = [...tally.entries()]
-        .filter(([id, by]) => by.length >= 2 && !done.includes(id) && match.players.some((p) => p.id === id && p.isBot && p.isAlive))
+        .filter(([id, by]) => by.length >= 2 && !done.includes(id) && match.players.some((p) => p.id === id && isAuto(match, p) && p.isAlive))
         .sort((a, b) => b[1].length - a[1].length)[0];
       if (!lead) return false;
       const bot = match.players.find((p) => p.id === lead[0])!;
@@ -668,21 +672,21 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   /** One short thread: bot A questions someone, a bot target answers from its own role, A may react. Humans keep priority. */
   function runGrill(code: string, expect: { matchId: number; round: number }, tries: number): void {
     if (ai.peek('online') !== true) return;
-    type Job = { view: BotAiView; asker: Player; target: Player; n: number };
+    type Job = { view: BotAiView; asker: Player; target: Player; n: number; targetSpeaks: boolean };
     let job: Job | null = null;
     let retry = false;
     rooms.withLive(code, (room, match) => {
       if (match.phase !== 'day_discussion' || match.matchId !== expect.matchId || match.round !== expect.round) return false;
       const g = match.botGrill?.round === match.round ? match.botGrill : (match.botGrill = { round: match.round, threads: 0, calls: 0 });
       if (g.threads >= GRILL_THREADS) return false;
-      const lastHuman = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf && match.players.some((p) => p.id === m.senderId && !p.isBot));
+      const lastHuman = [...room.chatMessages].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf && match.players.some((p) => p.id === m.senderId && !isAuto(match, p)));
       // Humans first: while someone is being answered or just spoke, wait a little (max 3 tries, then skip this thread).
       if (grillBusy.has(code) || replyState.get(code)?.busy || (lastHuman && Date.now() - lastHuman.timestamp < 8000)) {
         retry = tries < 3;
         return false;
       }
       const facts = onlineFacts(room, match);
-      const bots = match.players.filter((p) => p.isBot && p.isAlive);
+      const bots = match.players.filter((p) => speaksFor(match, p) && p.isAlive);
       if (bots.length === 0) return false;
       // The asker is a bot that has said little so far.
       const said = new Map(facts.said.map((x) => [x.id, x.n]));
@@ -697,12 +701,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       g.threads++;
       g.calls++;
       grillBusy.add(code);
-      job = { view: view0, asker, target, n: g.threads };
+      job = { view: view0, asker, target, n: g.threads, targetSpeaks: speaksFor(match, target) };
       return false;
     });
     if (retry) return void setTimeout(() => runGrill(code, expect, tries + 1), 6000 + Math.floor(Math.random() * 3000));
     if (!job) return;
-    const { view, asker, target, n } = job as Job;
+    const { view, asker, target, n, targetSpeaks } = job as Job;
     const done = () => grillBusy.delete(code);
     const mk = (tag: string, bot: Player) => ({ id: `bot_${tag}_${expect.matchId}_${expect.round}_${n}_${bot.id}`, senderId: bot.id, senderName: bot.name });
     void ai
@@ -716,7 +720,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           return false;
         });
         doAct(code, expect, asker.id, q.act, q.vi);
-        if (!target.isBot) return done(); // a human answers for themselves (and bots reply to humans through answerChat)
+        if (!targetSpeaks) return done(); // a human answers for themselves (and bots reply to humans through answerChat)
         // The questioned bot answers from its own role, a few seconds later.
         setTimeout(() => {
           let ansView: BotAiView | null = null;
@@ -769,6 +773,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     let view: BotAiView | null = null;
     let expect = { matchId: 0, round: 0 };
     rooms.withLive(code, (room, match) => {
+      // A held line of a seat whose owner is back is theirs to say, or not.
+      match.botDayLines = match.botDayLines?.filter((l) => match.players.some((p) => p.id === l.senderId && isAuto(match, p)));
       const line = match.phase === 'day_discussion' ? match.botDayLines?.[0] : undefined;
       if (!line) {
         match.botDayLines = undefined;
@@ -867,8 +873,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       let job: { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } } | null = null;
       rooms.withLive(code, (room, match) => {
         if (match.phase !== 'day_discussion' && match.phase !== 'day_voting') return false;
-        const human = match.players.find((p) => p.id === ev.fromPlayerId && !p.isBot && p.isAlive);
-        const bot = match.players.find((p) => p.id === ev.targetPlayerId && p.isBot && p.isAlive);
+        const human = match.players.find((p) => p.id === ev.fromPlayerId && !isAuto(match, p) && p.isAlive);
+        const bot = match.players.find((p) => p.id === ev.targetPlayerId && speaksFor(match, p) && p.isAlive);
           if (!human || !bot) return false;
         const st = replyState.get(code) ?? { busy: false };
         replyState.set(code, st);

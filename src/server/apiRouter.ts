@@ -2053,7 +2053,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
         await saveOnlineRoomManager(mgr, joinRes.room.code, { eloUpdates: tickRes.eloUpdates });
-        hooks?.onRoomMutated?.(joinRes.room.code, 'state');
+        if (!joinRes.hushed) hooks?.onRoomMutated?.(joinRes.room.code, 'state');
 
         const rawJoinPoses = mgr.getPlayerPoses(joinRes.room.code, now);
         const joinMatch = mgr.getMatchState(joinRes.room.code);
@@ -2151,7 +2151,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           );
         }
 
-        if (shardsMerged || tickRes.changed || touched) {
+        if (shardsMerged || tickRes.changed || tickRes.quiet || touched) {
           await saveOnlineRoomManager(mgr, code, {
             clearVoteShards: Boolean(beforePhase === 'day_voting' && afterMatch?.phase !== 'day_voting'),
             clearNightShards: Boolean(
@@ -2162,7 +2162,8 @@ export function createApiRouter(options: ApiRouterOptions) {
             ),
             eloUpdates: tickRes.eloUpdates,
           });
-          hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
+          // In a running night a poller coming or going is saved, not announced.
+          if (shardsMerged || tickRes.changed || !mgr.isHushed(code)) hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
         }
 
         const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId);
@@ -2278,10 +2279,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           const left = mgr.leaveRoom(code, userId);
           presenceTracker.updateUserStatus(userId, { status: 'online', roomCode: null }, now);
           await saveOnlineRoomManager(mgr, code);
-          hooks?.onRoomMutated?.(code, left.deleted ? 'deleted' : 'state', {
-            hostChanged: left.hostChanged,
-            closedReason: left.closedReason,
-          });
+          if (left.deleted || !left.hushed) {
+            hooks?.onRoomMutated?.(code, left.deleted ? 'deleted' : 'state', {
+              hostChanged: left.hostChanged,
+              closedReason: left.closedReason,
+            });
+          }
           return jsonResponse({
             ok: true,
             left: true,

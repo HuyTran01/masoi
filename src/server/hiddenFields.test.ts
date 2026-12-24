@@ -24,6 +24,7 @@ const PARTICIPANT = {
 } satisfies Record<keyof RealtimeParticipant, boolean>;
 const CHAT = {
   id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
+  isNotice: true,
 } satisfies Record<keyof RealtimeChatMessage, boolean>;
 const VIEW = {
   matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, phaseStartedAt: true, mayorId: true, elderSealActive: true,
@@ -35,8 +36,10 @@ const VIEW = {
   story: false,
   // Only a freshly turned Wolf gets the key (see packDay.test): for a villager it must not exist.
   packLocked: false,
-  // Only while a gate waits (counts, and on the day gates who is still reading): see gates.test.ts.
+  // Only while a gate waits (counts, and after a lynch who is still reading): see gates.test.ts.
   gate: false,
+  // Only once somebody is out, as told by day: see standIn.test.ts.
+  outs: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;
 const PLAYER = {
   id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,

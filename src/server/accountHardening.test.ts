@@ -348,6 +348,7 @@ test('a running match keeps every seat\'s name and look; a change waits for the 
   const woken = new RealtimeRoomManager();
   woken.importSnapshot(mgr.exportSnapshot('SEAT')!);
 
+  mgr.getMatchState('SEAT')!.phase = 'day_discussion'; // by night the crown waits for morning
   mgr.leaveRoom('SEAT', 'usr_host');
   const lines = mgr.getRoom('SEAT')!.chatMessages.map((m) => m.text).join('\n');
   assert.match(lines, /USR_HOST/);

@@ -222,6 +222,7 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
   await send({ type: 'room:fill_bots' });
   mock.timers.enable({ apis: ['setTimeout'] }); // the bots think for seconds before they ask
   await send({ type: 'room:start' });
+  await send({ type: 'room:gate_ready', gate: 'start', round: 1 });
   const match = core.roomManager.getMatchState('NET1')!;
   assert.ok(match.aiRef?.net);
   assert.doesNotMatch(JSON.stringify(core.roomManager.exportAllSnapshots()), /198\.51\.100/);
