@@ -7,6 +7,7 @@ import { DoHubDirectoryStore } from './doStateStore.ts';
 import { createSqliteStorage } from './testSqliteStorage.ts';
 import { takeRoomCreate } from './loginLimits.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { cleanText, safeName } from './names.ts';
 
 type Msg = Record<string, unknown>;
 
@@ -106,5 +107,37 @@ test('chat: the message limit stays with the person across a reconnect', async (
   await again.join('TALK1', 'usr_talk', { playerSecret });
   assert.equal(await say(again, 1), 1);
   assert.equal(await say(host, 1), 0, 'others are not held back');
+  core.closeAll();
+});
+
+test('text: Vietnamese (composed or decomposed) and joined emoji come through untouched', () => {
+  const vi = 'Đặng Thị Thuỳ Dương ơi, mình nghĩ người số 7 là Sói đấy nhé? Ữ ỵ ẳ';
+  const emoji = '👨‍👩‍👧‍👦 👩🏽‍⚕️ 🏳️‍🌈 ❤️‍🔥 1️⃣ 🇻🇳 🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} 👍🏿 ☝️';
+  for (const s of [vi.normalize('NFC'), vi.normalize('NFD'), emoji]) {
+    assert.equal(cleanText(s), s);
+    assert.equal(safeName(s), s);
+  }
+});
+
+test('text: one line, nothing invisible, no piled-up marks', () => {
+  assert.equal(cleanText('  a\n\n\tb\u2028c\u0085d \u3000 e  '), 'a b c d e');
+  assert.equal(cleanText('a\u200bb\u200dc\u202ed\u0007e\u3164f\u2800g\u{E0041}h\ufe0fi\u00ad'), 'abcdefghi');
+  assert.equal(cleanText('\u200b\u200b \u2060\u2800'), '');
+  assert.equal(cleanText('z' + '\u0336\u031b\u0301'.repeat(25)), 'z\u0336\u031b');
+  assert.equal(cleanText('e\u0323\u200b\u0302\u034f\u0301'), 'e\u0323\u0302');
+  assert.equal(safeName('Lan\nAnh'), 'Lan Anh');
+  assert.equal(safeName('x\ngm'), 'Người chơi', 'judged as it will be shown');
+  assert.equal(safeName('\u200b\u200b'), 'Người chơi');
+});
+
+test('chat: a sent line is stored cleaned, and an invisible one is not a message', async () => {
+  const core = await newCore();
+  const c = connect(core);
+  await c.send({ type: 'room:join', code: 'CLEAN1', user: { id: 'usr_c', name: 'Lan\n\nAnh' } });
+  await c.send({ type: 'room:chat', code: 'CLEAN1', message: { id: 'a', text: 'một\n\n\nhai\u200b' } });
+  await c.send({ type: 'room:chat', code: 'CLEAN1', message: { id: 'b', text: '\u200b\u200b\u200b' } });
+  const r = core.roomManager.getRoom('CLEAN1')!;
+  assert.equal(r.participants[0].name, 'Lan Anh');
+  assert.deepEqual(r.chatMessages.map((m) => m.text), ['một hai']);
   core.closeAll();
 });

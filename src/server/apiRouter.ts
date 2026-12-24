@@ -46,7 +46,7 @@ import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv } from './stateStore.ts';
-import { isReservedName, parseClientJson, safeName } from './names.ts';
+import { cleanText, isReservedName, parseClientJson, safeName } from './names.ts';
 import {
   type HostChangeInfo,
   mergeOpenRoomSummaries,
@@ -901,7 +901,8 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const rawUsername = String(body.username || '').trim().toLowerCase();
       const password = String(body.password || '');
-      const displayName = String(body.displayName || '').trim();
+      const rawName = String(body.displayName || '').trim();
+      const displayName = cleanText(rawName);
       const avatar = String(body.avatar || '🐺').trim().slice(0, 16) || '🐺';
       const region: 'VN' | 'SEA' | 'GLOBAL' =
         body.region === 'SEA' ? 'SEA' : body.region === 'GLOBAL' ? 'GLOBAL' : 'VN';
@@ -928,7 +929,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
       if (weakPassword(password, rawUsername)) return weakPasswordResponse();
-      if (displayName.length < 2 || displayName.length > 40 || isReservedName(displayName)) {
+      if (displayName.length < 2 || displayName.length > 40 || isReservedName(rawName) || isReservedName(displayName)) {
         return jsonResponse(
           {
             ok: false,
@@ -1264,7 +1265,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const updatedAccount = await withAccountsLock(() =>
         updateAccountById(store, session.userId, (current) => {
           if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2 && !isReservedName(body.displayName)) {
-            current.displayName = body.displayName.trim().slice(0, 40);
+            current.displayName = safeName(body.displayName, current.displayName).slice(0, 40);
           }
           if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
             current.avatar = body.avatar.trim().slice(0, 16);

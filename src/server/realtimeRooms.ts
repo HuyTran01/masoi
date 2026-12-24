@@ -4,7 +4,7 @@ import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
-import { safeName } from './names.ts';
+import { cleanText, safeName } from './names.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
 import {
   applyHostAdvancePhase,
@@ -1631,8 +1631,8 @@ export class RealtimeRoomManager {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Phòng không tồn tại.' };
-    const cleanText = String(msg.text || '').trim().slice(0, 400);
-    if (!cleanText) return { ok: false, error: 'Nội dung tin nhắn trống.' };
+    const text = cleanText(String(msg.text || '')).slice(0, 400).trim();
+    if (!text) return { ok: false, error: 'Nội dung tin nhắn trống.' };
 
     const existing = room.chatMessages.find((m) => m.id === msg.id);
     const match = this.matchStates.get(code);
@@ -1684,7 +1684,7 @@ export class RealtimeRoomManager {
       id: String(msg.id || `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
       senderId: String(msg.senderId || 'anon').slice(0, 64),
       senderName,
-      text: cleanText,
+      text,
       timestamp: typeof msg.timestamp === 'number' ? msg.timestamp : Date.now(),
       isGhost,
       ...(isWolfIn ? { isWolf: true } : {}),

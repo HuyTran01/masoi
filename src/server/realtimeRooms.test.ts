@@ -904,7 +904,7 @@ test('a newcomer with a bot\'s name keeps it and the bot takes another', () => {
   const taken = bot.name;
   const typed = `  ${taken.toUpperCase().normalize('NFD').replace(' ', '   ')} `;
   assert.ok(t.mgr.createOrJoinRoom('NAME-1', person('u', typed)).ok);
-  assert.equal(t.names().at(-1), typed);
+  assert.equal(t.names().at(-1), typed.replace(/\s+/g, ' ').trim(), 'spaces are collapsed, the name is theirs');
   assert.notEqual(t.bots()[0].name, taken);
   assert.equal(t.bots()[0].id, bot.id);
   assert.ok(t.distinct());

@@ -10,10 +10,28 @@ export const isReservedName = (n: string): boolean => {
   const seen = n.normalize('NFKC').replace(UNSEEN, '').trim();
   return !seen || REORDERS.test(n) || RESERVED.test(seen) || seen.split(/\s+/).some(mixed);
 };
+// Invisible characters that are part of an emoji: the joiner between two pictures, the "show as emoji" selector and
+// the letters of a regional flag.
+const EMOJI_GLUE = String.raw`(?<=\p{Emoji})\uFE0F|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic})|(?<=\u{1F3F4}[\u{E0020}-\u{E007E}]{0,6})[\u{E0020}-\u{E007F}]`;
+const HIDDEN = new RegExp(String.raw`(${EMOJI_GLUE})|[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]`, 'gu');
+/**
+ * What a player typed, as one plain line: no line breaks, invisible or control characters, and at most two marks on a
+ * letter (all Vietnamese needs, typed either way).
+ */
+export const cleanText = (s: string): string =>
+  s
+    .replace(/[\s\u0085]+/gu, ' ')
+    .replace(HIDDEN, (_, glue?: string) => glue ?? '')
+    .replace(/(\p{M}{2})\p{M}+/gu, '$1')
+    .replace(/ {2,}/g, ' ')
+    .trim();
 /**
  * JSON.parse for client input. A client object like {"toString":1} makes String()/Number() throw, so those keys are dropped.
  */
 export const parseClientJson = (raw: string): unknown =>
   JSON.parse(raw, (k, v) => (k === 'toString' || k === 'valueOf' ? undefined : v));
 /** Joined names are never rejected mid-flow: a reserved one is swapped for a neutral label. */
-export const safeName = (n: string, fallback = 'Người chơi'): string => (isReservedName(n) ? fallback : n);
+export const safeName = (n: string, fallback = 'Người chơi'): string => {
+  const clean = cleanText(n);
+  return isReservedName(n) || isReservedName(clean) ? fallback : clean;
+};
