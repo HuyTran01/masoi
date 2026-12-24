@@ -10,7 +10,7 @@ import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
   applyBotAiVote,
-  asPlayed,
+  asPlayed, botSeerMemory,
   getBotOnlyNightStep,
   isAuto,
   speaksFor,
@@ -82,9 +82,10 @@ export function buildOnlineBotView(
   if (bot.loverId) view.lover = bot.loverId;
   if (kind !== 'night' && match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
   if (bot.roleId === 'seer') {
-    const wolves = new Set(match.knownWolfIdsByBotSeer);
+    const memory = botSeerMemory(match, bot.id);
+    const wolves = new Set(memory.wolves);
     const seen = new Map<string, boolean>();
-    for (const id of match.checkedIdsByBotSeer ?? []) seen.set(id, wolves.has(id));
+    for (const id of memory.checked) seen.set(id, wolves.has(id));
     for (const id of wolves) seen.set(id, true);
     view.seen = [...seen].map(([id, wolf]) => ({ id, wolf }));
   }

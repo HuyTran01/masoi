@@ -42,7 +42,7 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){.story-track{animation:none}}
 `;
 
-export default function MatchScroll({ story, players, winner, lang, onClose }: { story: MatchStory; players: Player[]; winner: string; lang: Language; onClose: () => void }) {
+export default function MatchScroll({ story, players, winner, lang, coveredId, onClose }: { story: MatchStory; players: Player[]; winner: string; lang: Language; coveredId?: string; onClose: () => void }) {
   const tx = TEXT[lang === 'en' ? 'en' : 'vi'];
   const dialogRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -52,7 +52,7 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
   useFocusTrap(true, dialogRef);
   useBack(true, onClose);
 
-  const scroll = useMemo(() => buildScroll(story, players, winner, lang), [story, players, winner, lang]);
+  const scroll = useMemo(() => buildScroll(story, players, winner, lang, players.findIndex((p) => p.id === coveredId)), [story, players, winner, lang, coveredId]);
   const dealt = useMemo(() => dealtRoles(story, players), [story, players]);
   const people = useMemo(() => players.map((p, i) => ({ name: p.name, hat: p.hat, cloakColor: p.cloakColor, alive: p.isAlive, roleName: ROLES[dealt[i]].name[lang], beard: dealt[i] === 'elder' })), [players, lang, dealt]);
 

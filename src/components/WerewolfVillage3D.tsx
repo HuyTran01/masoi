@@ -48,6 +48,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   players,
   userPlayerId,
   phase,
+  votingClosed,
   round = 1,
   lang,
   isTitleScreen,
@@ -597,7 +598,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       <Village2DFallback
         players={players.filter((p) => !isEmptySeat(p.id))}
         userPlayerId={userPlayerId}
-        phase={phase}
+        phase={votingClosed && phase === 'day_voting' ? 'day_discussion' : phase}
         lang={lang}
         isTitleScreen={isTitleScreen}
         isPlayerAwakeAtNight={isPlayerAwakeAtNight}

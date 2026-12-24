@@ -18,6 +18,7 @@ import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { ScrollCue } from './ui/ScrollCue';
 import { GiftButton, StoryButton } from './story/StoryButton';
+import { giftWinner } from './story/giftWord';
 
 const TEXT = {
   vi: {
@@ -27,6 +28,7 @@ const TEXT = {
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
     notes: 'Sổ tay',
+    covered: 'Máy chơi hộ tới hết ván: không tính thắng',
   },
   en: {
     title: { werewolves: 'The wolves win: they are half the village', villagers: 'The village wins: no wolves left', lovers: 'The lovers win: only the two remain', tanner: 'The Tanner wins: hanged by the village', draw: 'Draw: nobody survived', quiet: 'Draw: three days and nights in a row without a death' },
@@ -35,6 +37,7 @@ const TEXT = {
     moments: 'Key moments',
     chat: 'Chat',
     notes: 'Notes',
+    covered: 'A bot played to the end: not your win',
   },
 } as const;
 
@@ -53,7 +56,7 @@ export interface GameOverModalProps {
   /** Mounted but unseen while the farewell plays. */
   held?: boolean;
   gameMode: GameMode;
-  gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number; };
+  gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number; covered?: boolean; };
   handleStartMatch: (customCount?: number | undefined, forcedRole?: "random" | RoleId | undefined, modeOverride?: GameMode | undefined, customRoomId?: string | undefined, customParticipants?: LobbyParticipant[] | undefined, serverMatchRoles?: Record<string, RoleId> | undefined, serverTimerConfig?: RealtimeTimerConfig | undefined, autoOpenRoleCard?: boolean, initialMatchView?: OnlinePlayerMatchView | undefined, initialServerNow?: number | undefined, initialChatMessages?: RealtimeChatMessage[] | undefined) => void;
   lang: Language;
   me: Player;
@@ -101,7 +104,8 @@ export function GameOverModal({
   const tx = TEXT[lang] || TEXT.en;
   const winner = (gameResult.winner === 'draw' && gameResult.survivors > 0 ? 'quiet' : gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
   const art = WINNER_ART[winner];
-  const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
+  const eloNote = gameResult.covered ? tx.covered : gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
+  const coveredId = gameResult.covered ? me.id : undefined;
   const waitingHost = gameMode === 'online' && !me.isHost && !onBackToRoom;
 
   return (
@@ -148,11 +152,11 @@ export function GameOverModal({
           </div>
 
           <div className="shrink-0 min-w-0 order-3 mt-1">
-            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} copiedIds={heirIds(story, players)} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
+            <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} copiedIds={heirIds(story, players)} meId={me.id} noWinId={coveredId} lang={lang} winner={gameResult.winner} scroll={false}
               headerAction={
                 <span className="flex items-center gap-1">
-                  <StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />
-                  <GiftButton story={story} players={players} winner={gameResult.winner} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />
+                  <StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} coveredId={coveredId} />
+                  <GiftButton story={story} players={players} winner={giftWinner(gameResult.winner, Boolean(coveredId))} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />
                 </span>
               }
               renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />

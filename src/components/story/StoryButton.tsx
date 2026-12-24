@@ -23,7 +23,7 @@ export function GiftButton(props: { story?: MatchStory | null; players: Player[]
 }
 
 /** `wide`: a full-width button of its own, for a screen with no roster to sit in. */
-export function StoryButton({ story, players, winner, lang, wide }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language; wide?: boolean }) {
+export function StoryButton({ story, players, winner, lang, wide, coveredId }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language; wide?: boolean; coveredId?: string }) {
   const [open, setOpen] = React.useState(false);
   const button = React.useRef<HTMLButtonElement | null>(null);
   // Nothing recorded (an older room): no button.
@@ -52,6 +52,7 @@ export function StoryButton({ story, players, winner, lang, wide }: { story?: Ma
               story={story}
               players={players}
               winner={winner}
+              coveredId={coveredId}
               lang={lang}
               onClose={() => {
                 setOpen(false);

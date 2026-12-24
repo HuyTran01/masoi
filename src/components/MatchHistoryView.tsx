@@ -81,6 +81,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
                 {winnerText}
                 {server && !server.unrated && elo(server.eloDelta)}
               </div>
+              {record.covered && <div className="text-caption text-fg-muted">{isVi ? 'Máy chơi hộ tới hết ván: không tính thắng' : 'A bot played to the end: not your win'}</div>}
               <div className="text-caption text-fg-muted">
                 {/* A Solo table carries a made-up "ONL-…" code, so name the mode unless the game really was Online. */}
                 {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} ·{' '}

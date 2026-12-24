@@ -33,7 +33,18 @@ export const GateButton: React.FC<{
     </Button>
   ) : (
     <p role="status" data-testid="gate-waiting" className={`ui-panel !bg-none pointer-events-auto flex min-h-[50px] min-w-0 flex-col items-center justify-center px-3 text-center text-body font-bold leading-tight tabular-nums ${className}`}>
-      <span>{gate.ready === undefined ? h.gateAll : h.gateWait(gate.ready, gate.total!)} · {seconds}s</span>
+      {gate.ready === undefined ? (
+        <span>{h.gateAll} · {seconds}s</span>
+      ) : (
+        <>
+          {/* the seconds stay out of the spoken line: a live region would read every tick */}
+          <span className="sr-only">{h.gateSaid(gate.ready, gate.total!)}</span>
+          <span aria-hidden className="flex items-center gap-1">
+            <Check className="w-4 h-4" strokeWidth={3} />
+            {gate.ready}/{gate.total} · {seconds}s
+          </span>
+        </>
+      )}
       {waitingSeats.length > 0 && <span data-testid="gate-waiting-seats" className="text-[12px] text-fg-muted">{h.gateLeft(waitingSeats.map((n) => `#${n}`).join(' '))}</span>}
     </p>
   );
@@ -69,6 +80,7 @@ interface DayActionBarProps {
   offline?: boolean;
   /** An open gate: it takes the place of every other button of the phase. */
   gateSlot?: React.ReactNode;
+  gateKind?: OnlineGateView['kind'];
 }
 
 /** Day and vote: the board line plus the one button of the screen. */
@@ -99,11 +111,12 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   onOpenChat,
   offline = false,
   gateSlot,
+  gateKind,
 }) => {
   const t = UI_TEXT[lang];
   const h = HUD[lang];
   const { kind } = useHud();
-  const phaseName = dialLabel(phase, round, lang);
+  const phaseName = dialLabel(phase, round, lang, gateKind);
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
   const note = 'ui-panel !bg-none grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';

@@ -204,3 +204,79 @@ test('on the wire: a newcomer after a match gets what a newcomer to a fresh room
   assert.deepEqual(room(after).votes, {});
   assert.ok(room(after).chatMessages.every((c) => !(c as { past?: boolean }).past));
 });
+
+/** Night 1, one Wolf (p2) and the host left alive: whatever happens to p1, the dawn ends the match. */
+function lastNight() {
+  const mgr = new RealtimeRoomManager();
+  for (const [i, id] of ['p1', 'p2', 'p3'].entries()) mgr.createOrJoinRoom('CROWN', { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: 6, now: T0, net: `10.0.0.${i}` });
+  mgr.fillBots('CROWN', 'p1');
+  const all = mgr.getRoom('CROWN')!.participants.map((p) => p.id);
+  assert.ok(startPast(mgr, 'CROWN', 'p1', { now: T0, customRoles: Object.fromEntries(all.map((id) => [id, id === 'p2' ? 'werewolf' : 'villager'] as [string, RoleId])) }).ok);
+  const m = () => mgr.getMatchState('CROWN')!;
+  for (const x of m().players) x.isAlive = x.id === 'p1' || x.id === 'p2';
+  assert.equal(m().phase, 'night');
+  const finish = (on = mgr) => {
+    const s = () => on.getMatchState('CROWN')!;
+    for (let i = 0; i < 60 && s().phase !== 'game_over'; i++) on.tickRoom('CROWN', s().phaseEndsAt + 1);
+    assert.equal(s().phase, 'game_over');
+  };
+  return { mgr, m, finish };
+}
+
+/** The one rule: whoever holds the crown sits in the room. */
+function crowned(mgr: RealtimeRoomManager, code = 'CROWN') {
+  const room = mgr.getRoom(code)!;
+  assert.ok(room.participants.some((p) => !p.isBot && p.id === room.hostId), `${room.hostId} holds the crown from outside`);
+  assert.deepEqual(room.participants.filter((p) => p.isHost).map((p) => p.id), [room.hostId]);
+  return room.hostId;
+}
+
+test('the host leaves in the night and that night ends the match: the lobby has a host at once', () => {
+  const { mgr, m, finish } = lastNight();
+  mgr.leaveRoom('CROWN', 'p1', { now: T0 + 100 });
+  assert.equal(mgr.getRoom('CROWN')!.hostId, 'p1', 'not a word of it in the night');
+  finish();
+  assert.equal(mgr.getRoom('CROWN')!.status, 'waiting');
+  const host = crowned(mgr);
+  assert.ok(mgr.startMatch('CROWN', host, { now: m().phaseStartedAt + 2000 }).ok);
+});
+
+test('the host leaves in the night and the room sleeps before the crown moved', () => {
+  const { mgr, finish } = lastNight();
+  mgr.leaveRoom('CROWN', 'p1', { now: T0 + 100 });
+  const woke = new RealtimeRoomManager();
+  woke.importAllSnapshots(JSON.parse(JSON.stringify(mgr.exportAllSnapshots())), T0 + 500, T0 + 200, { preservePhaseClocks: true });
+  assert.equal(woke.getRoom('CROWN')!.hostId, 'p1', 'the night still runs');
+  finish(woke);
+  crowned(woke);
+});
+
+test('a room saved with nobody wearing the crown gets a host on loading, in the lobby too', () => {
+  const { mgr, finish } = lastNight();
+  finish();
+  const saved = JSON.parse(JSON.stringify(mgr.exportAllSnapshots()));
+  saved[0].room.hostId = 'gone';
+  for (const load of ['all', 'one'] as const) {
+    const woke = new RealtimeRoomManager();
+    if (load === 'all') woke.importAllSnapshots(saved, T0 + 500_000, T0 + 500_000, { preservePhaseClocks: true });
+    else {
+      woke.importSnapshot(saved[0]);
+      woke.tickRoom('CROWN', saved[0].room.updatedAt + 1000);
+    }
+    crowned(woke);
+  }
+});
+
+test('the host only dropped when the match ended: the crown waits out the lobby rules', () => {
+  const { mgr, m, finish } = lastNight();
+  mgr.leaveRoom('CROWN', 'p1', { isDisconnect: true, now: T0 + 100 });
+  finish();
+  mgr.tickRoom('CROWN', m().phaseStartedAt + 500);
+  assert.equal(mgr.getRoom('CROWN')!.hostId, 'p1');
+});
+
+test('the last person leaving still closes the room', () => {
+  const { mgr } = lastNight();
+  for (const id of ['p2', 'p3', 'p1']) mgr.leaveRoom('CROWN', id, { now: T0 + 100 });
+  assert.equal(mgr.getRoom('CROWN'), null);
+});

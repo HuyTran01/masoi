@@ -163,6 +163,8 @@ export interface OnlineMatchState {
   botWitchActedTonight: boolean;
   botComputedStepKey?: string | null;
   knownWolfIdsByBotSeer: string[];
+  /** Whose memory the two Seer lists are: see botSeerMemory. */
+  botSeerId?: string;
   /** Cursed player id -> night (round) of the bite that turned them into a Wolf (server-only, used for bot prompts). */
   cursedWolfSince?: Record<string, number>;
   checkedIdsByBotSeer?: string[];
@@ -306,6 +308,8 @@ export interface OnlinePlayerMatchView {
     myEloDelta: number | null;
     myCounted?: boolean;
     myWon: boolean;
+    /** The viewer's side won, but their seat was covered to the end: not counted as their win. */
+    myCovered?: boolean;
     /** Server time the match ended. */
     endedAt: number;
   } | null;
@@ -642,8 +646,8 @@ function runBotActionsForCurrentNightStep(
     round: match.round,
     wolfPupFrenzy: match.wolfPupFrenzy,
     humanPlayerId: '__SERVER_NO_HUMAN__',
-    knownWolfIdsByBotSeer: match.knownWolfIdsByBotSeer,
-    checkedIdsByBotSeer: match.checkedIdsByBotSeer,
+    knownWolfIdsByBotSeer: botSeerMemory(match, livingBotSeerId(match)).wolves,
+    checkedIdsByBotSeer: botSeerMemory(match, livingBotSeerId(match)).checked,
     suspectedIds,
     seerClaimerIds: chatSignals.seerClaims?.map((c) => c.by),
   });
@@ -881,6 +885,7 @@ function enterGameOver(
   match.phase = 'game_over';
   match.phaseStartedAt = now;
   match.phaseEndsAt = now;
+  const held = match.standIn; // read before it is cleared
   delete match.standIn;
   delete match.shownOut;
   delete match.face;
@@ -901,8 +906,9 @@ function enterGameOver(
   for (const p of match.players) {
     const won = didPlayerWin(p, winner);
     let delta = winner === 'draw' ? 0 : won ? (p.isAlive ? 24 : 16) : -14;
-    // A human who left the room mid-match must not collect their faction's win.
-    const left = !p.isBot && ctx.isPlayerPresent ? !ctx.isPlayerPresent(p.id) : false;
+    // A human who left mid-match, or whose seat the server still holds (and so was playing), must not collect the
+    // faction's win: otherwise closing the app lets a bot earn points. Back before the end is a normal player (every game over runs on a tick, after syncStandIns).
+    const left = !p.isBot && (Boolean(held?.[p.id]) || (ctx.isPlayerPresent ? !ctx.isPlayerPresent(p.id) : false));
     if (!rated || (left && won)) delta = 0;
     eloDeltasByPlayer[p.id] = delta;
     wonByPlayer[p.id] = won && !left;
@@ -1060,10 +1066,10 @@ function finalizeDawn(
   const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
   // Same seed => same speakers/order in both languages, so each line pairs with its English twin.
   const botLines = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round, match.knownWolfIdsByBotSeer)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'vi', botSeerClue, match.round, botSeerMemory(match, livingBotSeerId(match)).wolves)
   );
   const botLinesEn = withSeededRandom(match.round * 7919 + now, () =>
-    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round, match.knownWolfIdsByBotSeer)
+    buildBotDayDiscussionLines(hideNewWolves(botArgs[0], match.cursedWolfSince, match.round), botArgs[1], 'en', botSeerClue, match.round, botSeerMemory(match, livingBotSeerId(match)).wolves)
   );
   const dayLines = botLines.map((line, idx) => {
     const en = botLinesEn[idx];
@@ -1382,6 +1388,7 @@ function advanceNightStepOrResolveDawn(
     }
   }
   const botSeer = keepBotSeerKnowledge(match, beforePlayers);
+  if (botSeer) claimBotSeerMemory(match, botSeer.id);
   if (botSeer && result.seerInspection) {
     (match.checkedIdsByBotSeer ??= []).push(result.seerInspection.playerId);
     const found = result.seerInspection.playerId;
@@ -1407,7 +1414,7 @@ function keepBotSeerKnowledge(match: OnlineMatchState, before: Player[]): Player
   return undefined;
 }
 
-function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge): Player[] {
+export function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge): Player[] {
   return match.players.filter(
     (p) =>
       p.isAlive &&
@@ -1535,6 +1542,23 @@ function takeOverNightStep(match: OnlineMatchState, ctx: MatchRoomBridge, userId
   match.stepConfirmedBy[userId] = true;
 }
 
+/** The server-played Seer's memory belongs to one seat: an heir (Doppelganger) reads none of it. */
+export function botSeerMemory(match: OnlineMatchState, seatId: string | undefined): { wolves: string[]; checked: string[] } {
+  if (!seatId || match.botSeerId !== seatId) return { wolves: [], checked: [] };
+  return { wolves: match.knownWolfIdsByBotSeer, checked: match.checkedIdsByBotSeer ?? [] };
+}
+
+/** Call before writing: another seat's memory is dropped first. */
+function claimBotSeerMemory(match: OnlineMatchState, seatId: string): void {
+  if (match.botSeerId === seatId) return;
+  match.botSeerId = seatId;
+  match.knownWolfIdsByBotSeer = [];
+  match.checkedIdsByBotSeer = [];
+}
+
+const livingBotSeerId = (match: OnlineMatchState): string | undefined =>
+  match.players.find((p) => isAuto(match, p) && p.isAlive && p.roleId === 'seer')?.id;
+
 /** Put the server on a living person's seat. */
 export function standInFor(match: OnlineMatchState, ctx: MatchRoomBridge, userId: string, why: 'left' | 'away', now: number): boolean {
   const p = match.players.find((x) => x.id === userId);
@@ -1545,6 +1569,7 @@ export function standInFor(match: OnlineMatchState, ctx: MatchRoomBridge, userId
   delete match.dayReadyByPlayer[userId];
   // The bot knows what this seat was told, no more.
   const seen = p.roleId === 'seer' ? match.seerInspectionsByPlayer[userId] : undefined;
+  if (p.roleId === 'seer') claimBotSeerMemory(match, userId);
   if (seen && !(match.checkedIdsByBotSeer ?? []).includes(seen.playerId)) {
     (match.checkedIdsByBotSeer ??= []).push(seen.playerId);
     if (seen.isWerewolf && !match.knownWolfIdsByBotSeer.includes(seen.playerId)) match.knownWolfIdsByBotSeer.push(seen.playerId);
@@ -1587,7 +1612,15 @@ export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: 
     let out: OutKind | undefined;
     if (match.standIn?.[p.id] === 'left') out = 'left';
     else if (!(ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)) {
-      // No time of drop: no seat left to watch (a dead player who walked out). A reload is not worth a line.
+      // Walked out dead: no seat left to mark, and no bot to speak of.
+      if (ctx.isPlayerPresent && !ctx.isPlayerPresent(p.id)) {
+        if (was) {
+          delete match.shownOut![p.id];
+          changed = true;
+        }
+        continue;
+      }
+      // A reload is not worth a line.
       const since = ctx.disconnectedAt?.(p.id);
       if (since === undefined || now - since < OUT_SHOWN_MS || !(p.isAlive || was)) continue;
       out = match.standIn?.[p.id] ? 'away' : 'offline';
@@ -1777,7 +1810,7 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
     // asked per slot: two bots due on the same tick must see each other's ballot
     const pick = computeSmartBotDayVotes(
       hideNewWolves(asPlayed(match), match.cursedWolfSince, match.round),
-      match.players.some((p) => isAuto(match, p) && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
+      botSeerMemory(match, livingBotSeerId(match)).wolves,
       null,
       chatSignals,
       null,
@@ -2592,6 +2625,8 @@ export function buildPlayerMatchView(
             : null,
           myCounted: Boolean(match.eloEntries?.some((e) => e.userId === viewerId)),
           myWon: match.wonByPlayer?.[viewerId] ?? false,
+          // Their side won but the win was withheld: the screens must say why.
+          ...(viewer && match.wonByPlayer?.[viewerId] === false && didPlayerWin(viewer, match.gameResult.winner) ? { myCovered: true } : {}),
           endedAt: match.phaseStartedAt,
         }
       : null,

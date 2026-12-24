@@ -12,6 +12,8 @@ export interface WerewolfVillage3DProps {
   players: Player[];
   userPlayerId: string;
   phase: Phase;
+  /** The vote is over though the phase has not moved: the flat fallback offers no ballot. */
+  votingClosed?: boolean;
   /** Public night/day number; drives the blood moon. */
   round?: number;
   lang: Language;
