@@ -709,3 +709,22 @@ test('a phone gets the deck as dealt: counts in role order, frozen at the start,
   mgr.syncFromHost('GM-7002', 'host', { status: 'in_match', seats: later, deck: dealt });
   assert.deepEqual([...mgr.getHostState('GM-7002')!.roleDeck!].sort(), sorted);
 });
+
+test('by code, a network other than the host\'s holds 8 seats at most; the host\'s own is not counted', () => {
+  const mgr = new GMRoomManager();
+  const code = 'GM-5001';
+  assert.ok(mgr.syncFromHost(code, 'host', { deckMode: 'virtual_deck', status: 'setup', playerCount: 6 }, undefined, 'home').ok);
+  const join = (id: string, net: string, playerToken?: string) => mgr.joinAsPlayer(code, { id, name: id }, { net, playerToken });
+  const first = join('s0', 'stranger');
+  for (let i = 1; i < 8; i++) assert.ok(join(`s${i}`, 'stranger').ok);
+  const ninth = join('s8', 'stranger');
+  assert.ok(!ninth.ok && ninth.code === 'NETWORK_SEATS');
+  assert.equal(mgr.getHostState(code)!.seats.length, 8, 'the table grew to 8 and stopped');
+  assert.ok(first.ok && join('s0', 'stranger', first.playerToken).ok, 'coming back to a held seat is not a new one');
+  for (let i = 0; i < 10; i++) assert.ok(join(`h${i}`, 'home').ok);
+
+  const woke = new GMRoomManager();
+  woke.importSnapshot(JSON.parse(JSON.stringify(mgr.exportSnapshot(code))));
+  assert.equal(woke.joinAsPlayer(code, { id: 's9', name: 's9' }, { net: 'stranger' }).ok, false);
+  assert.doesNotMatch(JSON.stringify(woke.getHostState(code)), /stranger|home/, 'the host is never shown a network');
+});

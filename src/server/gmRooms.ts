@@ -98,6 +98,8 @@ export interface StoredGMRoomSnapshot {
   removed?: Record<string, RemovedPhone>;
   /** Network that opened the room, for the per-network cap. */
   net?: string;
+  /** Network each phone took its seat from. Never part of a host or player view. */
+  claimNets?: Record<string, string>;
 }
 
 /** Only the phone that still holds the old token may learn which seat it lost. */
@@ -143,6 +145,8 @@ const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
 /** One network can never hold more, so it takes many of them to fill the table. */
 const MAX_ROOMS_PER_NETWORK = 20;
+/** Seats a network other than the host's may take by code, so one stranger cannot fill the table. */
+const MAX_SEATS_PER_GUEST_NETWORK = 8;
 
 function safeTokenEqual(expected: string, provided?: string): boolean {
   if (typeof provided !== 'string' || !provided) return false;
@@ -163,8 +167,17 @@ export class GMRoomManager {
   private playerTokens = new Map<string, Map<string, string>>();
   private removed = new Map<string, Map<string, RemovedPhone>>();
   private nets = new Map<string, string>();
+  private claimNets = new Map<string, Map<string, string>>();
+
+  private noteClaimNet(code: string, userId: string, net?: string) {
+    if (!net) return;
+    let map = this.claimNets.get(code);
+    if (!map) this.claimNets.set(code, (map = new Map()));
+    map.set(userId, net);
+  }
 
   private deleteRoom(code: string) {
+    this.claimNets.delete(code);
     this.nets.delete(code);
     this.rooms.delete(code);
     this.hostSecrets.delete(code);
@@ -277,6 +290,7 @@ export class GMRoomManager {
       playerTokens: tokens ? Object.fromEntries(tokens.entries()) : {},
       removed: Object.fromEntries(this.removed.get(code) ?? []),
       net: this.nets.get(code),
+      claimNets: Object.fromEntries(this.claimNets.get(code) ?? []),
     };
   }
 
@@ -288,6 +302,7 @@ export class GMRoomManager {
     this.playerTokens.set(code, new Map(Object.entries(snapshot.playerTokens || {})));
     this.removed.set(code, new Map(Object.entries(snapshot.removed || {})));
     if (snapshot.net) this.nets.set(code, snapshot.net);
+    this.claimNets.set(code, new Map(Object.entries(snapshot.claimNets ?? {})));
   }
 
   exportAllSnapshots(): StoredGMRoomSnapshot[] {
@@ -591,7 +606,7 @@ export class GMRoomManager {
   joinAsPlayer(
     rawCode: string,
     user: { id: string; name: string; avatar?: string },
-    options?: { seatId?: string; playerToken?: string }
+    options?: { seatId?: string; playerToken?: string; net?: string }
   ):
     | { ok: true; view: GMRoomPlayerView; room: GMRoomHostState; playerToken: string }
     | { ok: false; error: string; code?: string; seat?: number } {
@@ -661,6 +676,19 @@ export class GMRoomManager {
       return { ok: false, code: 'MATCH_STARTED', error: 'Ván đấu đã bắt đầu — không thể nhận ghế mới giữa trận.' };
     }
 
+    const net = options?.net;
+    if (net && net !== this.nets.get(code)) {
+      const taken = room.seats.filter((s) => s.claimedByUserId && this.claimNets.get(code)?.get(s.claimedByUserId) === net).length;
+      if (taken >= MAX_SEATS_PER_GUEST_NETWORK) {
+        return { ok: false, code: 'NETWORK_SEATS', error: `Mạng này đã giữ ${taken} ghế trong phòng.` };
+      }
+    }
+    const tookSeat = () => {
+      this.noteClaimNet(code, cleanUserId, net);
+      room.updatedAt = now;
+      return okJoin();
+    };
+
     // 2. Claim explicitly requested seat if open
     if (options?.seatId) {
       const requested = room.seats.find((s) => s.id === options.seatId);
@@ -673,8 +701,7 @@ export class GMRoomManager {
       requested.claimedByUserId = cleanUserId;
       requested.name = cleanName;
       requested.avatar = cleanAvatar;
-      room.updatedAt = now;
-      return okJoin();
+      return tookSeat();
     }
 
     // 3. Match an unclaimed seat with identical name first (case-insensitive)
@@ -684,8 +711,7 @@ export class GMRoomManager {
     if (nameMatch) {
       nameMatch.claimedByUserId = cleanUserId;
       nameMatch.avatar = cleanAvatar;
-      room.updatedAt = now;
-      return okJoin();
+      return tookSeat();
     }
 
     // 4. Otherwise claim the first open unclaimed seat
@@ -694,8 +720,7 @@ export class GMRoomManager {
       firstOpen.claimedByUserId = cleanUserId;
       firstOpen.name = cleanName;
       firstOpen.avatar = cleanAvatar;
-      room.updatedAt = now;
-      return okJoin();
+      return tookSeat();
     }
 
     // 5. If all seats are claimed and room is still in setup with < 20 players, append a new seat
@@ -712,8 +737,7 @@ export class GMRoomManager {
         claimedByUserId: cleanUserId,
       };
       room.seats.push(newSeat);
-      room.updatedAt = now;
-      return okJoin();
+      return tookSeat();
     }
 
     return {

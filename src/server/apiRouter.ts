@@ -1657,7 +1657,11 @@ export function createApiRouter(options: ApiRouterOptions) {
             name: String(user.name || ''),
             avatar: typeof user.avatar === 'string' ? user.avatar : undefined,
           },
-          { seatId: typeof body.seatId === 'string' ? body.seatId : undefined, playerToken }
+          {
+            seatId: typeof body.seatId === 'string' ? body.seatId : undefined,
+            playerToken,
+            net: disableRateLimits || clientIp === 'unknown' ? undefined : clientIp,
+          }
         );
         if (!result.ok) return jsonResponse(result, 400);
         await saveGMRoomManager(mgr, code);

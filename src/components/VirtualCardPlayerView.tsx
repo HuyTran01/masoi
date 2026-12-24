@@ -74,6 +74,7 @@ const GM_ERR_EN: Record<string, string> = {
   SEAT_TAKEN: 'That seat is already taken.',
   SEAT_IN_USE: 'This seat is in use by another session.',
   ROOM_FULL: 'The room is full.',
+  NETWORK_SEATS: 'This network already holds too many seats here.',
 };
 
 export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
