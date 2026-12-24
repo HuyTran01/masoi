@@ -157,11 +157,9 @@ function table(villageSize = 20) {
 test('kick: the player stays out until the room closes, by id and by network', () => {
   const { mgr, join, kick } = table();
   assert.ok(join('usr_bad', '2.2.2.2'));
-  assert.ok(join('usr_housemate', '2.2.2.2'));
   kick('usr_bad');
   assert.equal(join('usr_bad', '3.3.3.3'), false, 'same id, other network');
   assert.equal(join('usr_new', '2.2.2.2'), false, 'new id, same network');
-  assert.ok(join('usr_housemate', '2.2.2.2'), 'a seat already held is not lost');
   assert.ok(join('usr_else', '3.3.3.3'));
 
   assert.ok(!JSON.stringify(mgr.exportSnapshot('SEAT1')).includes('2.2.2.2'), 'networks are kept hashed');
@@ -171,7 +169,7 @@ test('kick: the player stays out until the room closes, by id and by network', (
   woken.importSnapshot(JSON.parse(JSON.stringify(mgr.exportSnapshot('SEAT1'))));
   assert.equal(woken.createOrJoinRoom('SEAT1', { id: 'usr_new', name: 'n', avatar: '🐺', elo: 1500 }, { net: '2.2.2.2' }).ok, false);
 
-  for (const id of ['usr_housemate', 'usr_else', 'usr_host']) mgr.leaveRoom('SEAT1', id);
+  for (const id of ['usr_else', 'usr_host']) mgr.leaveRoom('SEAT1', id);
   assert.ok(join('usr_bad', '2.2.2.2'), 'the room closed: the code is free again');
 });
 
@@ -389,11 +387,20 @@ test('kick: the network ban holds guests only; an account is out only when itsel
   };
   assert.ok(join('usr_bad', '2.2.2.2'));
   assert.ok(join('acc_bad', '2.2.2.2'));
-  kick('usr_bad');
-  assert.ok(join('acc_neighbour', '2.2.2.2'), 'same café, own account');
   kick('acc_bad');
+  kick('usr_bad'); // the last seat from that network: now it is held
+  assert.ok(join('acc_neighbour', '2.2.2.2'), 'same café, own account');
   assert.equal(join('acc_bad', '3.3.3.3'), false, 'the removed account stays out');
+  mgr.leaveRoom('SEAT1', 'acc_neighbour');
   assert.match(refusal('usr_stranger'), /Đăng nhập/);
   assert.doesNotMatch(refusal('usr_stranger'), /mời bạn ra/, 'somebody who was never in is not told they were removed');
   assert.match(refusal('usr_bad'), /mời bạn ra/);
+});
+
+test('kick: a network that still has another person seated is not banned', () => {
+  const { join, kick } = table();
+  for (const id of ['usr_an', 'usr_an_tab2', 'usr_binh']) assert.ok(join(id, '2.2.2.2'));
+  kick('usr_an_tab2'); // the host, on another network, clears an extra tab
+  assert.ok(join('usr_chi', '2.2.2.2'), 'the rest of the house still gets in');
+  assert.equal(join('usr_an_tab2', '2.2.2.2'), false, 'the removed seat itself stays out');
 });
