@@ -11,7 +11,7 @@ import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips, tutorialTipsOn } from './components/hud/HudBoard';
 import { replaceUrl, useBack } from './hooks/useBack';
-import { useJoinLink } from './hooks/useJoinLink';
+import { useJoinLink, type SeatedAsk } from './hooks/useJoinLink';
 import { openedFromLink } from './utils/joinLink';
 import { lazyPanel } from './components/lazyPanel';
 import { HUD } from './utils/i18nHud';
@@ -963,6 +963,8 @@ export default function App() {
     expired?: boolean;
     /** A server limit: the Online lobby says it in its own panel, so it does not float over that. */
     limit?: boolean;
+    /** An invite link met a held seat: the wording for a room that is only waiting. */
+    ask?: SeatedAsk;
   };
   const [roomStatusNotice, setNotice] = useState<RoomNotice | null>(null);
   const setRoomStatusNotice = useCallback((next: React.SetStateAction<RoomNotice | null>) => {
@@ -3764,7 +3766,7 @@ export default function App() {
     roomHere: () => activeOnlineRoomCodeRef.current || lobbyRoomCode,
     restoring: restoreRoomCode,
     join: (code) => void joinRoomByCode(code),
-    say: (text, action) => setRoomStatusNotice(text === null ? null : { tone: 'host', text, action }),
+    say: (text, action, ask) => setRoomStatusNotice(text === null ? null : { tone: 'host', text, action, ask }),
   });
 
   // Ensure Cupid & pre-simulated human lovers get accurate Dawn private notices (BUG-07)
@@ -8109,7 +8111,7 @@ export default function App() {
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
-        roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) || (roomStatusNotice?.tone === 'host' && roomStatusNotice.action && showMyRoleModal) ? null : roomStatusNotice}
+        roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) || (roomStatusNotice?.tone === 'host' && roomStatusNotice.action && showMyRoleModal) ? null : roomStatusNotice?.ask && (roomStatusNotice.ask.held === lobbyRoomCode || shellState === 'gameover') ? { ...roomStatusNotice, text: roomStatusNotice.ask.lobbyText } : roomStatusNotice}
         setRoomStatusNotice={(next) => {
           if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
           setRoomStatusNotice(next);
