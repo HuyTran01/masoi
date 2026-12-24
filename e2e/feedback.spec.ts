@@ -176,6 +176,39 @@ test('players send from the title and from a match; the admin reads, approves an
 
 const SIZES = [[390, 844], [390, 664], [844, 390], [667, 375], [1280, 800]];
 
+test('sideways with the keyboard up, the note under the box is seen whole or not at all', async ({ browser }) => {
+  const { page, context } = await open(browser, 667, 375);
+  await page.goto('/');
+  await openBox(page);
+  const wholeOrGone = async (width: number, heights: number[]) => {
+    for (const height of heights) {
+      await page.setViewportSize({ width, height });
+      await soft
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const body = document.querySelector('[data-testid="feedback-sheet"] .sheet-body')!;
+              const note = body.querySelector('p.text-fg-muted')!.getBoundingClientRect();
+              const edge = body.getBoundingClientRect().bottom;
+              return note.height === 0 || note.bottom <= edge + 1 || note.top >= edge;
+            }),
+          { message: `${width}x${height}` }
+        )
+        .toBe(true);
+    }
+  };
+  await wholeOrGone(667, [175, 185, 195, 200, 240, 375]);
+  await wholeOrGone(568, [175, 180, 200, 320]);
+  // a failed send puts its own line above the note
+  await page.route('**/api/feedback', (route) => route.abort());
+  await page.getByTestId('feedback-text').fill('x');
+  await page.getByTestId('feedback-send').click();
+  await expect(page.getByTestId('feedback-error')).toBeVisible();
+  await wholeOrGone(667, [200, 220, 240, 259, 260, 280, 375]);
+  await wholeOrGone(568, [200, 220, 240, 320]);
+  await context.close();
+});
+
 test('both menus, the box and the donation sheet fit every screen, in both languages', async ({ browser }) => {
   test.setTimeout(240_000);
   for (const lang of ['vi', 'en']) {

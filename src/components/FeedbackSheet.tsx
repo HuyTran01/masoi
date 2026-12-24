@@ -148,7 +148,8 @@ export function FeedbackSheet({ lang, where, onClose }: { lang: Language; where:
               {error}
             </p>
           )}
-          <p className="text-caption text-fg-muted">{t.attached}</p>
+          {/* Seen whole or not at all: on a sideways phone with the keyboard up it would be cut by the bottom edge. */}
+          <p className={`text-caption text-fg-muted ${error ? '[@media(max-height:259px)]:hidden' : '[@media(max-height:199px)]:hidden'}`}>{t.attached}</p>
         </div>
       )}
     </Sheet>
