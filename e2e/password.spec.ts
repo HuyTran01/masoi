@@ -46,6 +46,8 @@ async function playMatch(base: string, players: Account[]) {
         const v = host.view;
         const alive: string[] = v.players.filter((x: any) => x.isAlive).map((x: any) => x.id);
         for (const s of seats) {
+          // The gates wait for every living person: press them, or they run out their own clocks.
+          if (s.view.gate?.mine === false) s.send({ type: 'room:gate_ready', code, gate: s.view.gate.kind, round: s.view.round });
           if (!alive.includes(s.p.id)) continue;
           const other = alive.find((id) => id !== wolf.p.id);
           if (v.phase === 'night' && s === wolf && s.view.isMyNightTurn && !s.view.hasConfirmedNightStep) {
