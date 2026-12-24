@@ -8,7 +8,7 @@ import type { StoryScene } from '../../game/matchStory';
 import type { Language } from '../../types/game';
 import { A, ART_H, ART_W, BODY_FONT, Bust, CLAWS, FINISH, FUR, Figure, LEAF, MIASMA, NameTag, Raw, TITLE_FONT, WOLF_SHADOW, WOOD, Wolf, at, backdrop, bamboo, banyan, burst, drum, gourdArt, handAt, heart, isBeast, lotus, moonDisc, robeColor, roof, shieldArt, skull, smoke, spotTilt, stele, thread, well, type FigureProps, type StoryPerson } from './puppet';
 import { TannerWins, Winners } from './endings';
-import { Hanging } from './lynch';
+import { Hanging, crowdBacks } from './lynch';
 import { Strip, STRIP_H } from './strip';
 
 export type { StoryPerson } from './puppet';
@@ -260,6 +260,8 @@ function Composition({ art, people, seats, lang }: { art: StoryScene; people: St
           />
           <F seat={to} x={60} y={262} s={0.82} mood="scared" gaze={1} />
           <F seat={by} x={340} y={262} s={0.82} mood="scared" gaze={-1} />
+          {/* Nobody to weigh (a table that records no ballots): the village stands by. */}
+          {to === undefined && <Raw m={crowdBacks('tanner')} />}
         </>
       );
     case 'quiet':
