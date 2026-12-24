@@ -86,8 +86,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               {/* Feet trimmed so the village fits above the key moments. Faction = border + role colour. */}
               {/* clip, not hidden: focusing the corner button must not scroll the picture inside its box. min-h-0: a clip box
                   otherwise grows to the whole picture and the aspect ratio stops cropping it. */}
-              <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250] [@media(max-height:500px)]:aspect-[300/170] [@media(max-height:400px)]:!aspect-[300/110]' : 'aspect-[300/280]'}`}>
-                <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
+              <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250] [@media(max-height:500px)]:aspect-[300/170] [@media(max-height:360px)]:!aspect-[300/110]' : 'aspect-[300/280]'}`}>
+                <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${entries.length <= 8 ? '[@media(max-height:360px)]:-mt-[26.67%]' : ''} ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
                 <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
                   <span className="text-[12px]">{idx + 1}</span>
                 </Seal>
