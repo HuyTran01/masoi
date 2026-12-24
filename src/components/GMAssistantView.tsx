@@ -30,7 +30,8 @@ import { lazyPanel } from './lazyPanel';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
 import confetti from 'canvas-confetti';
-import { GM_GAME_KEY, defaultSeatName, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
+import { drawVillageNames, rollVillageName } from '../game/villageNames';
+import { GM_GAME_KEY, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
 
 const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
@@ -65,15 +66,16 @@ function saveStoredGMHostSecret(code: string, secret: string): void {
   }
 }
 
-function buildInitialSeats(count: number, mode: GMDeckMode, lang: Language = 'vi'): GMPlayerSeat[] {
+function buildInitialSeats(count: number, mode: GMDeckMode): GMPlayerSeat[] {
   const clamped = Math.max(4, Math.min(20, count));
   const roles = mode === 'virtual_deck' ? generateBalancedRoster(clamped) : [];
+  const names = drawVillageNames(clamped);
   return Array.from({ length: clamped }).map((_, i) => {
     const roleId: RoleId | null = mode === 'virtual_deck' ? roles[i] || 'villager' : null;
     return {
       id: `p_${i + 1}`,
       seatNumber: i + 1,
-      name: defaultSeatName(i, lang),
+      name: names[i],
       avatar: SEAT_AVATARS[i % SEAT_AVATARS.length],
       roleId,
       roleSource: roleId ? 'auto_dealt' : 'unassigned',
@@ -107,7 +109,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // Until one sync succeeds, a restored host may be behind: the server's names and claims win.
   const resumedRef = React.useRef<boolean>(stored !== null);
   const [seats, setSeats] = useState<GMPlayerSeat[]>(() =>
-    stored?.seats ?? buildInitialSeats(initialPlayerCount, initialDeckMode, lang)
+    stored?.seats ?? buildInitialSeats(initialPlayerCount, initialDeckMode)
   );
   const [setupWarning, setSetupWarning] = useState<string>('');
   // Real cards: the deck is counted, not seated. Seats with no role at the start are found out on Night 1.
@@ -592,7 +594,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         next.push({
           id: `p_${Date.now().toString(36)}_${idx + 1}`,
           seatNumber: idx + 1,
-          name: defaultSeatName(idx, lang),
+          name: rollVillageName(next.map((s) => s.name)),
           avatar: SEAT_AVATARS[idx % SEAT_AVATARS.length],
           roleId: null,
           roleSource: 'unassigned',
@@ -721,7 +723,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setDayStage('dawn');
     const initialPlayers: Player[] = seats.map((s) => ({
       id: s.id,
-      name: s.name.trim() || (lang === 'vi' ? `Người Chơi #${s.seatNumber}` : `Player #${s.seatNumber}`),
+      name: s.name.trim() || rollVillageName(seats.map((other) => other.name)),
       avatar: s.avatar,
       roleId: s.roleId || 'villager',
       isAlive: true,

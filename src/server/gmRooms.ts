@@ -3,6 +3,7 @@ import type { RoleId } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
 import { generateBalancedRoster } from '../game/rules.ts';
 import { safeName, faceOf } from './names.ts';
+import { drawVillageNames, isVillageName, readsAlike, rollVillageName } from '../game/villageNames.ts';
 import { normalizeRoomCode } from './realtimeRooms.ts';
 
 export type GMDeckMode = 'virtual_deck' | 'physical_cards';
@@ -161,29 +162,6 @@ type RemovedPhone = { token: string; seat: number; device?: string };
 const VALID_ROLE_IDS = new Set<string>(Object.keys(ROLES));
 const SEAT_AVATARS = ['🙂', '😎', '🧑', '👩', '🧔', '👧', '👦', '🧓', '👱', '🧑‍🦰'];
 
-const DEFAULT_SEAT_NAMES = [
-  'Bảo An',
-  'Tuấn Kiệt',
-  'Minh Hoàng',
-  'Thảo My',
-  'Hữu Phước',
-  'Kim Ngân',
-  'Đức Huy',
-  'Quỳnh Anh',
-  'Gia Bảo',
-  'Phương Linh',
-  'Hải Đăng',
-  'Thanh Trúc',
-  'Khánh Duy',
-  'Ngọc Ánh',
-  'Hoàng Nam',
-  'Trúc Lam',
-  'Nhật Minh',
-  'Thiên Kim',
-  'Anh Tuấn',
-  'Bích Ngọc',
-];
-
 /** Sorted by role, so the list says nothing about seats. */
 function deckOf(roles: unknown[]): RoleId[] {
   const valid = roles.slice(0, 20).filter(isValidRoleId);
@@ -219,6 +197,14 @@ function safeTokenEqual(expected: string, provided?: string): boolean {
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
+
+/** A village name another seat already has is not given twice: the seat keeps its own, or draws one. Typed names stay. */
+const seatName = (room: GMRoomHostState, seat: GMPlayerSeat | null, wanted: string): string => {
+  const others = room.seats.filter((s) => s !== seat).map((s) => s.name);
+  const clashes = (name: string) => others.some((o) => readsAlike(o, name));
+  if (!isVillageName(wanted) || !clashes(wanted)) return wanted;
+  return seat && isVillageName(seat.name) && !clashes(seat.name) ? seat.name : rollVillageName(others);
+};
 
 /**
  * Server-authoritative real-life Game Master room manager.
@@ -529,7 +515,7 @@ export class GMRoomManager {
     const seat = named ?? room.seats.find((s) => !s.claimedByUserId);
     if (seat) {
       seat.claimedByUserId = userId;
-      if (!named) seat.name = name;
+      if (!named) seat.name = seatName(room, seat, name);
       seat.avatar = avatar;
       return true;
     }
@@ -538,7 +524,7 @@ export class GMRoomManager {
     room.seats.push({
       id: `p_${Date.now().toString(36)}_${nextNum}`,
       seatNumber: nextNum,
-      name,
+      name: seatName(room, null, name),
       avatar,
       roleId: room.deckMode === 'virtual_deck' ? 'villager' : null,
       roleSource: room.deckMode === 'virtual_deck' ? 'auto_dealt' : 'unassigned',
@@ -786,7 +772,7 @@ export class GMRoomManager {
         const resolvedName =
           prev?.claimedByUserId && prev.name && (payload.resumed || isDefaultPlaceholder)
             ? prev.name
-            : incomingName || DEFAULT_SEAT_NAMES[idx] || `Người Chơi #${idx + 1}`;
+            : incomingName || prev?.name || rollVillageName(payload.seats!.map((s) => String(s.name || '')));
 
         const seat: GMPlayerSeat = {
           id: seatId,
@@ -826,12 +812,13 @@ export class GMRoomManager {
     } else {
       const count = Math.max(4, Math.min(20, Math.round(payload.playerCount ?? 8)));
       const autoRoles = deckMode === 'virtual_deck' ? generateBalancedRoster(count) : [];
+      const names = drawVillageNames(count);
       nextSeats = Array.from({ length: count }).map((_, idx) => {
         const roleId = deckMode === 'virtual_deck' ? autoRoles[idx] || 'villager' : null;
         return {
           id: `p_${idx + 1}`,
           seatNumber: idx + 1,
-          name: DEFAULT_SEAT_NAMES[idx] || `Người Chơi #${idx + 1}`,
+          name: names[idx],
           avatar: SEAT_AVATARS[idx % SEAT_AVATARS.length],
           roleId,
           roleSource: roleId ? 'auto_dealt' : 'unassigned',
@@ -954,11 +941,11 @@ export class GMRoomManager {
           existingSeat.claimedByUserId = null;
           wipeSelfInput(existingSeat);
           target.claimedByUserId = cleanUserId;
-          target.name = cleanName;
+          target.name = seatName(room, target, cleanName);
           target.avatar = cleanAvatar;
         }
       } else {
-        existingSeat.name = cleanName;
+        existingSeat.name = seatName(room, existingSeat, cleanName);
         existingSeat.avatar = cleanAvatar;
       }
       room.updatedAt = now;
@@ -998,7 +985,7 @@ export class GMRoomManager {
         return { ok: false, code: 'SEAT_TAKEN', error: 'Ghế này đã có người khác nhận rồi.' };
       }
       requested.claimedByUserId = cleanUserId;
-      requested.name = cleanName;
+      requested.name = seatName(room, requested, cleanName);
       requested.avatar = cleanAvatar;
       return tookSeat();
     }

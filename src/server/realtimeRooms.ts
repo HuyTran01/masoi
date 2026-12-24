@@ -6,6 +6,7 @@ import { canSeeWolfChat, channelOfMessage } from '../game/chatChannels.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { netEntry } from './loginLimits.ts';
 import { cleanText, faceOf, safeName } from './names.ts';
+import { isVillageName, readsAlike, rollVillageName } from '../game/villageNames.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
 import {
   applyHostAdvancePhase,
@@ -197,6 +198,8 @@ const nameKey = (name: string) => cleanText(name).normalize('NFKC').replace(/\p{
 
 /** `name`, numbered until nobody in `taken` reads the same: logs, chat and AI picks go by name. */
 const numbered = (name: string, taken: Set<string>) => {
+  // A village name is drawn again instead: "Cu Tèo 2" would read as part of "Cu Tèo".
+  if (isVillageName(name) && [...taken].some((t) => readsAlike(t, name))) return rollVillageName(taken);
   let out = name;
   for (let n = 2; taken.has(nameKey(out)); n++) out = `${name.slice(0, 39 - String(n).length).trim()} ${n}`;
   return out;
@@ -1027,10 +1030,12 @@ export class RealtimeRoomManager {
       const seat = existing.participants[alreadyIdx];
       const wanted = safeName(user.name.slice(0, 40));
       const held = this.nextProfiles.get(code)?.get(user.id)?.name ?? seat.name;
-      // Coming back under the same name keeps the number the seat was given.
-      const keeps = held !== wanted && nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted);
+      const taken = this.takenNames(existing, user.id);
+      // Coming back under the same name keeps the number the seat was given, or the name drawn in its place.
+      const keeps = held !== wanted && (nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted) ||
+        (isVillageName(wanted) && isVillageName(held) && [...taken].some((t) => readsAlike(t, wanted))));
       const profile: Partial<RealtimeParticipant> = {
-        name: keeps ? held : numbered(wanted, this.takenNames(existing, user.id)),
+        name: keeps ? held : numbered(wanted, taken),
         avatar: user.avatar ? faceOf(user.avatar) : seat.avatar,
         elo: Number(user.elo) || seat.elo,
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),

@@ -12,6 +12,7 @@ import { useNetDown } from './components/hud/useNetDown';
 import { setTutorialTips, tutorialTipsOn } from './components/hud/HudBoard';
 import { replaceUrl, useBack } from './hooks/useBack';
 import { useJoinLink, type SeatedAsk } from './hooks/useJoinLink';
+import { isOldMachineName, isVillageName, rollVillageName } from './game/villageNames';
 import { openedFromLink } from './utils/joinLink';
 import { lazyPanel } from './components/lazyPanel';
 import { HUD } from './utils/i18nHud';
@@ -140,7 +141,6 @@ import {
   isVoiceMicLockedAtNight,
   loadAgrouAvatarConfig,
   localizeAutoGuestName,
-  AUTO_GUEST_NAME,
   micSessionKey,
   resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
@@ -371,7 +371,6 @@ const BOT_AVATARS = [
 
 /** `leavingAccount`: signing out or an expired sign-in, where a guest id an account took must not be handed back. */
 function getOrCreateTabGuestIdentity(leavingAccount = false): { id: string; defaultName: string } {
-  const randomSuffix = () => Math.floor(100 + Math.random() * 900);
   try {
     if (leavingAccount) dropClaimedTabGuest();
     let uid = sessionStorage.getItem('werewolf_client_uid');
@@ -379,21 +378,15 @@ function getOrCreateTabGuestIdentity(leavingAccount = false): { id: string; defa
       uid = newGuestId();
       sessionStorage.setItem('werewolf_client_uid', uid);
     }
-    const savedLang = localStorage.getItem('werewolf_lang') as Language | null;
-    const prefix = UI_TEXT[savedLang && UI_TEXT[savedLang] ? savedLang : 'vi'].guestPlayerPrefix;
     let guestName = sessionStorage.getItem('werewolf_guest_name');
-    if (!guestName || guestName === 'Thợ Săn Đêm' || /^Thợ Săn #\d+$/.test(guestName)) {
-      guestName = `${prefix} ${randomSuffix()}`;
+    if (!guestName || isOldMachineName(guestName)) {
+      guestName = rollVillageName();
       sessionStorage.setItem('werewolf_guest_name', guestName);
     }
     rememberGuestName(uid, guestName);
-    return { id: uid, defaultName: localizeAutoGuestName(guestName, savedLang === 'en' ? 'en' : 'vi') };
+    return { id: uid, defaultName: guestName };
   } catch {
-    const suf = randomSuffix();
-    return {
-      id: `usr_${Date.now().toString(36)}_${suf}`,
-      defaultName: `${UI_TEXT.vi.guestPlayerPrefix} ${suf}`,
-    };
+    return { id: newGuestId(), defaultName: rollVillageName() };
   }
 }
 
@@ -577,11 +570,8 @@ export default function App() {
               ? parsed.id.trim()
               : `acc_${parsed.handle.trim().toLowerCase()}`
             : tabGuest.id;
-          const isAutoGuestName =
-            typeof parsed.name === 'string' &&
-            (parsed.name.trim() === 'Thợ Săn Đêm' ||
-              /^Thợ Săn #\d+$/.test(parsed.name.trim()) ||
-              AUTO_GUEST_NAME.test(parsed.name.trim()));
+          // A name the app made up: this tab's own stands in, so two tabs stay two people.
+          const isAutoGuestName = typeof parsed.name === 'string' && (isOldMachineName(parsed.name) || isVillageName(parsed.name));
           const resolvedName =
             typeof parsed.name === 'string' &&
             parsed.name.trim() &&
@@ -8019,6 +8009,11 @@ export default function App() {
             };
             setCurrentUser(nextUser);
             try {
+              // A guest who rolled (or typed) a pool name keeps it: it is this tab's name from now on.
+              if (!isSignedIn && isVillageName(nextUser.name)) {
+                sessionStorage.setItem('werewolf_guest_name', nextUser.name);
+                rememberGuestName(nextId, nextUser.name);
+              }
               localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
             } catch {
               // storage full or blocked: keep the profile in memory

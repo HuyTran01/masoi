@@ -12,6 +12,8 @@ import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import { replaceUrl } from '../hooks/useBack';
 import { GM_PICK_KEY, gmRoomOwner, isFullGmRoom } from '../utils/gmTable';
+import { rollVillageName } from '../game/villageNames';
+import { RollNameButton } from './RollNameButton';
 
 interface VirtualCardPlayerViewProps {
   initialRoomId?: string;
@@ -148,7 +150,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     } catch {
       // ignore
     }
-    return '';
+    return currentUser.name; // somebody who never named themselves already has a village name
   });
 
   const [playerView, setPlayerView] = useState<GMRoomPlayerView | null>(null);
@@ -726,6 +728,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
             <label htmlFor="gm-player-name-input" className="block text-sm font-bold">
               {isVi ? 'Tên của bạn' : 'Your name'}
             </label>
+            <div className="relative">
             <input
               ref={nameInputRef}
               id="gm-player-name-input"
@@ -736,8 +739,10 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               onChange={(e) => setPlayerNameInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && !isLoading && submit()}
               placeholder={isVi ? 'VD: Đức Huy' : 'e.g. Alex'}
-              className={FIELD}
+              className={`${FIELD} !pr-12`}
             />
+            <RollNameButton lang={isVi ? 'vi' : 'en'} onRoll={() => setPlayerNameInput(rollVillageName([playerNameInput]))} />
+            </div>
           </div>
           <div className="space-y-1">
             <label htmlFor="gm-player-room-code-input" className="block text-sm font-bold">
