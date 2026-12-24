@@ -696,7 +696,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
             </Button>
           )}
           {!(passwordOpen && isLoggedInAccount && activeTab === 'profile') && (
-            <Button variant="primary" data-cta type="submit" form="account-form" busy={isSubmitting} data-testid={submitTestId} className="flex-1 [@media(max-height:500px)]:!min-h-[48px]">
+            <Button variant="primary" data-cta type="submit" form="account-form" busy={isSubmitting} data-testid={submitTestId} className="flex-1 whitespace-nowrap [@media(max-height:500px)]:!min-h-[48px] [@media(max-height:500px)]:!px-2">
               {isSubmitting ? st.submittingText : submitLabel}
             </Button>
           )}

@@ -266,3 +266,25 @@ test('Signing back in offers the seat back to that account only: same seat, same
     }
   }
 });
+
+test('on a sideways phone the account footer keeps each button on one line', async ({ page, request }) => {
+  const a = await register(request, 'ngang');
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.addInitScript(({ token, id, name, avatar, username }) => {
+    localStorage.setItem('werewolf_auth_token', token);
+    localStorage.setItem('werewolf_user', JSON.stringify({ id, name, avatar, elo: 1620, provider: 'account', handle: username }));
+  }, a);
+  await page.setViewportSize({ width: 750, height: 342 });
+  await page.goto('/');
+  await page.getByTestId('title-profile-btn').click();
+  const save = page.getByTestId('profile-save-btn');
+  await expect(save).toBeVisible();
+  const lines = await save.evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    return new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top / 12))).size;
+  });
+  expect(lines).toBe(1);
+  const spill = await save.evaluate((button) => button.parentElement!.scrollWidth - button.parentElement!.clientWidth);
+  expect(spill).toBeLessThanOrEqual(1);
+});
