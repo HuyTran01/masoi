@@ -118,7 +118,9 @@ test('prompt carries only the bot\'s own role and what that role legitimately kn
       if (!isWolf) assert.equal(view.pack, undefined, `${botRole} got a pack`);
       if (botRole !== 'seer') assert.equal(view.seen, undefined);
       if (view.step !== 'witch') assert.equal(view.witch, undefined);
-      assert.ok(text.includes(ROLES[botRole].name.en), 'own role is present');
+      // speaking to the village, a Wolf-side bot is asked as a villager (botSecrets.test)
+      const asVillager = ROLES[botRole].faction === 'werewolf' && (view.kind === 'chat' || (view.kind === 'vote' && view.revote));
+      assert.ok(text.includes(ROLES[asVillager ? 'villager' : botRole].name.en), 'own role is present');
     }
   }
 });
@@ -1245,9 +1247,11 @@ test('prompt privacy with the new facts/grill/revote prompts: no other role, no 
     for (const v of views) {
       const u = buildBotAiPrompt(v).user;
       // only a wolf's ballot weighs what the pack said today (packDay.test); nothing it says to the village does
-      assert.equal(u.includes('WOLFSECRET'), isWolf && v.kind === 'vote', `${botRole}/${v.kind}: wolf-channel text`);
+      // (and not even that once the ballot is being re-thought out loud)
+      assert.equal(u.includes('WOLFSECRET'), isWolf && v.kind === 'vote' && !v.revote, `${botRole}/${v.kind}: wolf-channel text`);
       assert.equal((JSON.stringify(v).match(/roleId/g) ?? []).length, 1);
-      if (!isWolf) for (const r of others) if (r !== botRole) assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
+      const askedAs = botRole === 'traitor' && (v.kind === 'chat' || v.revote) ? 'villager' : botRole;
+      if (!isWolf) for (const r of others) if (r !== botRole && r !== askedAs) assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
       assert.ok(!/\(Bot\)/.test(u));
     }
   }

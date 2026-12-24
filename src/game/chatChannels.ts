@@ -271,6 +271,19 @@ export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree
   return freshLine(pool, rng, avoid);
 }
 
+/** A bot leading the vote with no line from the model still answers for itself. */
+export function scriptedDefence(avoid?: string, rng: () => number = Math.random): Line {
+  return freshLine(
+    [
+      { vi: 'Khoan đã, treo mình thì phí một phiếu. Xem lại ai đang im đi.', en: 'Wait, hanging me wastes the vote. Look at who has been quiet.' },
+      { vi: 'Mình không làm gì mờ ám cả, mọi người nghĩ kỹ rồi hãy bỏ phiếu.', en: 'I have done nothing shady, think before you vote.' },
+      { vi: 'Dồn vào mình nhanh quá đấy. Ai khởi xướng thì nên xem lại người đó.', en: 'You piled on me very fast. Look at whoever started it.' },
+    ],
+    rng,
+    avoid
+  );
+}
+
 /** A pack bot whose ballot is already in, asked for another name: it says it is keeping it. */
 export function scriptedPackVoted(avoid?: string, rng: () => number = Math.random): Line {
   return freshLine(
