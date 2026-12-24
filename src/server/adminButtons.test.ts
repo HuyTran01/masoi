@@ -176,3 +176,31 @@ test('the suggestion box stays open to a locked player and while the game is clo
   assert.equal((await api('/api/admin/feedback', undefined, admin)).data.items[0].name, null, 'a dead session sends as a guest');
   core.closeAll();
 });
+
+test('a rename takes a string and nothing else', async () => {
+  const { api, register, admin, core } = await setup();
+  const player = await register('lan_anh', 'Lan Anh');
+  for (const displayName of [{ a: 1 }, ['Ten', 'Moi'], 12345, true]) {
+    assert.equal((await api(`/api/admin/accounts/${player.id}/rename`, { displayName }, admin)).status, 400, JSON.stringify(displayName));
+  }
+  assert.equal((await login(api, 'lan_anh')).data.account.displayName, 'Lan Anh');
+  core.closeAll();
+});
+
+test('while the game is closed, an account keeps its chair at a moderator table from another device', async () => {
+  const { api, register, admin, core } = await setup();
+  const holder = await register('lan_anh', 'Lan Anh');
+  const other = await register('binh_an', 'Binh An');
+  const gm = await api('/api/gm-rooms/GM-SEAT/sync', { hostId: 'usr_gm', status: 'setup', seats: [{ seatNumber: 1, name: 'Mot' }, { seatNumber: 2, name: 'Hai' }] });
+  assert.equal(gm.status, 200);
+  const join = (who: { id: string; token?: string }) => api('/api/gm-rooms/GM-SEAT/join', { user: { id: who.id, name: 'X' } }, who.token);
+  assert.equal((await join(holder)).status, 200);
+  await api('/api/admin/game', { closed: true }, admin);
+  const again = await join(holder);
+  assert.equal(again.status, 200, again.data.error);
+  assert.ok(again.data.playerToken && again.data.view);
+  assert.notEqual((await join({ id: holder.id })).status, 200, 'the id alone proves nothing');
+  assert.equal((await join({ id: holder.id, token: other.token })).data.code, 'GAME_CLOSED', "somebody else's session");
+  assert.equal((await join(other)).data.code, 'GAME_CLOSED', 'an account with no chair');
+  core.closeAll();
+});

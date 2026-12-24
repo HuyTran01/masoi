@@ -889,7 +889,7 @@ export class GMRoomManager {
   joinAsPlayer(
     rawCode: string,
     user: { id: string; name: string; avatar?: string },
-    options?: { seatId?: string; playerToken?: string; net?: string; device?: string }
+    options?: { seatId?: string; playerToken?: string; net?: string; device?: string; owner?: boolean }
   ):
     | { ok: true; view: GMRoomPlayerView; room: GMRoomHostState; playerToken: string }
     | { ok: false; error: string; code?: string; seat?: number; ask?: GMRoomSummary } {
@@ -935,6 +935,7 @@ export class GMRoomManager {
     const existingSeat = room.seats.find((s) => s.claimedByUserId === cleanUserId);
     if (existingSeat) {
       if (
+        !options?.owner &&
         this.hasPlayerToken(code, cleanUserId) &&
         !this.verifyPlayerToken(code, cleanUserId, options?.playerToken)
       ) {

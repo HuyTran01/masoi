@@ -1815,10 +1815,17 @@ export function createApiRouter(options: ApiRouterOptions) {
             ? body.playerToken.trim()
             : undefined);
         const { mgr } = await loadGMRoomManager(code);
-        if (!mgr.verifyPlayerToken(code, String(user.id || ''), playerToken) && !(await mayTryCode(clientIp, mgr.getHostState(code) ? null : code))) {
+        const userId = String(user.id || '');
+        // A signed-in account is its own chair's key, as in an Online room: a new device has no seat token.
+        const owner =
+          userId.startsWith('acc_') &&
+          Boolean(mgr.getHostState(code)?.seats.some((s) => s.claimedByUserId === userId)) &&
+          (await verifyActorUserId(req, userId)).ok;
+        const held = owner || mgr.verifyPlayerToken(code, userId, playerToken);
+        if (!held && !(await mayTryCode(clientIp, mgr.getHostState(code) ? null : code))) {
           return codesLocked();
         }
-        if (!mgr.verifyPlayerToken(code, String(user.id || ''), playerToken) && (await gameClosed())) return closedResponse();
+        if (!held && (await gameClosed())) return closedResponse();
         const result = mgr.joinAsPlayer(
           code,
           {
@@ -1829,6 +1836,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           {
             seatId: typeof body.seatId === 'string' ? body.seatId : undefined,
             playerToken,
+            owner,
             device: typeof body.device === 'string' ? body.device.slice(0, 64) : undefined,
             net: disableRateLimits || clientIp === 'unknown' ? undefined : clientIp,
           }
