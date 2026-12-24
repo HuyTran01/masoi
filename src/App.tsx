@@ -26,6 +26,7 @@ import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
 import { useFarewell } from './hooks/useFarewell';
+import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
@@ -6416,13 +6417,13 @@ export default function App() {
 
       if (shellState === 'playing' && nightDeathCinematic && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
-        handleDismissNightDeathCinematic();
+        if (!midTyping()) handleDismissNightDeathCinematic();
         return;
       }
 
       if (shellState === 'playing' && gmAnnouncement && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
-        if (!verdictHeldRef.current) handleDismissGMAnnouncement();
+        if (!verdictHeldRef.current && !midTyping()) handleDismissGMAnnouncement();
         return;
       }
 

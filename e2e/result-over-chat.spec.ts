@@ -21,9 +21,12 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => server.close());
 
-/** A phone hosting a bot table, one wolf, on the first day. `alive` seats besides the wolf are villagers. */
-async function table(browser: Browser) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL: server.baseUrl });
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const DESKTOP = { viewport: { width: 1280, height: 800 } };
+
+/** One player hosting a bot table, on the first day: the player, the Wolf and one villager are alive. */
+async function table(browser: Browser, device: typeof PHONE | typeof DESKTOP = PHONE) {
+  const ctx = await browser.newContext({ ...device, baseURL: server.baseUrl });
   await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   await ctx.addInitScript(() => {
     localStorage.setItem('werewolf_graphics_quality', 'low');
@@ -31,14 +34,14 @@ async function table(browser: Browser) {
   });
   const page = await ctx.newPage();
   await page.goto('/');
-  await page.getByTestId('title-play-online-btn').tap();
+  await page.getByTestId('title-play-online-btn').click();
   const code = (await page.getByTestId('lobby-room-code').first().innerText()).trim();
   await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
-  await page.getByTestId('lobby-fill-bots-btn').first().tap();
+  await page.getByTestId('lobby-fill-bots-btn').first().click();
   await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(3);
-  await page.getByTestId('lobby-start-online-btn').tap();
-  await page.getByTestId('role-card').tap();
-  await page.getByTestId('role-card-enter-match-btn').tap();
+  await page.getByTestId('lobby-start-online-btn').click();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
 
   const match = server.roomManager.getMatchState(code)!;
   const me = match.players.find((p) => !p.isBot)!;
@@ -53,8 +56,10 @@ async function table(browser: Browser) {
   Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {} }); // a quiet first night
   due();
   await expect.poll(() => match.phase).toBe('day_discussion');
-  await page.getByTestId('gm-announcement-continue-btn').tap();
-  return { page, match, me, wolf, due };
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  // The dawn replaced the player objects: hand out the ones the match holds now.
+  const now = (id: string) => match.players.find((p) => p.id === id)!;
+  return { page, match, me: now(me.id), wolf: now(wolf.id), due };
 }
 
 /** Result on screen with nothing laid over it. */
@@ -130,3 +135,57 @@ test('Solo: the vote is confirmed, the chat opened, and the match ends under it'
   await expect(page.getByTestId('chat-drawer')).toBeVisible();
   await expect.poll(() => resultSeen(page), { timeout: 30_000 }).toBe(true);
 });
+
+// News that nobody asked for must not take the keyboard: the next space would press its button, unread.
+const focusInNews = (page: Page) =>
+  page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="gm-announcement-overlay"], [data-testid="night-death-cinematic-overlay"]')));
+
+for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
+  test(`typing on a ${name} when night falls and locks the chat`, async ({ browser }) => {
+    const { page, match, due } = await table(browser, device);
+    await page.getByTestId('hud-chat-btn').click();
+    await page.getByTestId('chat-message-input').fill('xin');
+    due();
+    await expect.poll(() => match.phase).toBe('day_voting');
+    await expect(page.getByTestId('chat-message-input')).toBeFocused();
+    due(); // nobody is hanged: night, and the box goes away while the hands are still on the keys
+    await page.keyboard.type(' chao ca lang minh nghi la soi do ban oi nhe', { delay: 100 });
+    await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible();
+    expect(await focusInNews(page)).toBe(false);
+    // After a pause the keyboard works on the news as it always did.
+    await page.waitForTimeout(1700);
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden({ timeout: 2000 });
+  });
+
+  test(`a Wolf typing to the pack on a ${name} when the kill film and the dawn come`, async ({ browser }) => {
+    const { page, match, me, wolf, due } = await table(browser, device);
+    const [, , prey, other] = match.players.filter((p) => p !== me && p !== wolf);
+    me.roleId = 'werewolf';
+    wolf.roleId = 'villager';
+    prey.isAlive = other.isAlive = true;
+    due();
+    await expect.poll(() => match.phase).toBe('day_voting');
+    due();
+    await expect.poll(() => match.phase).toBe('night');
+    match.phaseEndsAt = Date.now() + 60_000; // the pack takes its time
+    await page.getByTestId('gm-announcement-continue-btn').click();
+    await page.getByTestId('hud-chat-btn').click();
+    const input = page.getByTestId('chat-message-input');
+    await expect(input).toHaveAttribute('data-channel', 'wolf');
+    await input.fill('can');
+    Object.assign(match, { nightActions: { wolfTargetId: prey.id }, wolfPackPicks: { [me.id]: { primary: prey.id } }, stepConfirmedBy: {}, phaseEndsAt: Date.now() });
+    await expect(page.getByTestId('night-death-cinematic-overlay')).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.keyboard.type(' ai day');
+    await expect(input).toHaveValue('can ai day');
+    await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(400);
+    await page.keyboard.type(' nhe');
+    await expect(input).toHaveValue('can ai day nhe');
+    await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
+    // The keyboard can still walk into it.
+    await page.keyboard.press('Tab');
+    expect(await focusInNews(page)).toBe(true);
+  });
+}

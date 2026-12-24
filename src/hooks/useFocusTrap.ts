@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { midTyping } from '../utils/midTyping';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -66,10 +67,13 @@ export function activeTrap(traps: TrapRef[], active: HTMLElement | null): TrapRe
 /**
  * Traps Tab/Shift+Tab focus inside a modal container while open,
  * and restores focus to the triggering element when closed.
+ * `yieldToTyping` is for dialogs nobody asked for: they leave the keyboard with someone who is typing, or the
+ * next space would press their button. Tab still walks into them.
  */
 export function useFocusTrap(
   isOpen: boolean,
-  containerRef: RefObject<HTMLElement | null>
+  containerRef: RefObject<HTMLElement | null>,
+  { yieldToTyping = false } = {}
 ): void {
   const previousActiveRef = useRef<HTMLElement | null>(null);
 
@@ -81,6 +85,7 @@ export function useFocusTrap(
       const container = containerRef.current;
       if (!container) return;
       if (container.contains(document.activeElement) && document.activeElement !== container) return;
+      if (yieldToTyping && midTyping()) return;
       const focusables = getFocusableElements(container);
       if (focusables.length > 0) {
         focusables[0].focus();
@@ -106,5 +111,5 @@ export function useFocusTrap(
       previousActiveRef.current = null;
       restorePreviousFocus(prev);
     };
-  }, [isOpen, containerRef]);
+  }, [isOpen, containerRef, yieldToTyping]);
 }

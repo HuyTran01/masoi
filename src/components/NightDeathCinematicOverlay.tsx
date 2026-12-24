@@ -38,7 +38,7 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
   const [what, who] = (cinematic.reasonText || (isWolfKillFilm ? '' : t.unknown)).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '').split('\n');
 
   const dialogRef = React.useRef<HTMLDivElement>(null);
-  useFocusTrap(true, dialogRef);
+  useFocusTrap(true, dialogRef, { yieldToTyping: true });
 
   // The bite film ends by itself once the wolf has gone (the 3D stage says when; 2D keeps the button).
   React.useEffect(() => {

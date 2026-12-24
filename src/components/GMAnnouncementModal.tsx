@@ -86,7 +86,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   // Folds away by itself unless the reader is on it, the narrator is still talking, or there is a private message.
   const busy = useRef({ hover: false, focus: false });
   const panelRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(!held, panelRef);
+  useFocusTrap(!held, panelRef, { yieldToTyping: true });
   // Leaves as it came (art bible 5.4: in 260 ms, out 180 ms); a second tap jumps to the end.
   const leaving = useRef(false);
   const leave = () => {
