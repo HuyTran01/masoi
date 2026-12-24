@@ -1298,6 +1298,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (socketMeta.get(sock)?.userId !== userId) continue;
             changed = true;
             void detachSocketFromRoom(sock, { isDisconnect: true }); // not awaited: it queues on the lock we hold
+            sendJson(sock, { type: 'session:revoked' }); // the screen drops the table it is showing
             sock.close();
           }
         })
@@ -2146,7 +2147,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             const session = verifySessionToken(rawToken, secret);
             if (!session || session.userId !== uid) return;
-            if (!(await checkAccountExists(session.userId, session.iat))) return;
+            // A device that slept through the change learns of it here; `/api/accounts/me` tells it why.
+            if (!(await checkAccountExists(session.userId, session.iat))) return void sendJson(ws, { type: 'session:revoked' });
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
             bindSocketPresence(ws, presencePayload);
           };
@@ -2255,6 +2257,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 return;
               }
               if (!(await checkAccountExists(session.userId, session.iat))) {
+                sendJson(ws, { type: 'session:revoked' });
                 sendJson(ws, {
                   type: 'error',
                   code: 'ACCOUNT_NOT_FOUND',

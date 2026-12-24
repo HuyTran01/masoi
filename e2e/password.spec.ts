@@ -2,6 +2,7 @@ import { test, expect, type Browser, type APIRequestContext } from '@playwright/
 
 const OLD = 'mat-khau-123';
 const NEW = 'secret-pw-123';
+const CUT = 'Mật khẩu của tài khoản này vừa đổi. Đăng nhập lại để chơi tiếp.';
 
 async function register(request: APIRequestContext, name: string) {
   const username = `${name}${Date.now().toString(36)}`;
@@ -69,8 +70,9 @@ async function playMatch(base: string, players: Account[]) {
   }
 }
 
-async function device(browser: Browser, a: Account, viewport: { width: number; height: number }) {
+async function device(browser: Browser, a: Account, viewport: { width: number; height: number }, httpOnly = false) {
   const context = await browser.newContext({ viewport });
+  if (httpOnly) await context.routeWebSocket(/\/ws/, (ws) => ws.close()); // the client falls back to HTTP polling
   await context.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   // Seeded once: a reload must show what the game itself stored.
   await context.addInitScript(({ token, id, name, avatar, username }) => {
@@ -102,7 +104,7 @@ test('A new password on one device signs the other out; ELO, history and friends
   const before = await read(a.token);
   expect([before.matches, before.history, before.friends]).toEqual([1, 1, [pal.id]]);
 
-  const changing = await device(browser, a, { width: 1280, height: 800 });
+  const changing = await device(browser, a, { width: 390, height: 844 });
   const other = await device(browser, a, { width: 390, height: 844 });
   try {
     await expect(other.getByTestId('title-profile-btn')).toContainText(a.name);
@@ -116,14 +118,34 @@ test('A new password on one device signs the other out; ELO, history and friends
     await changing.getByTestId('password-new-input').fill(NEW);
     await changing.getByTestId('password-change-btn').click();
     await expect(changing.getByTestId('password-note')).toContainText('Mật khẩu hiện tại không đúng');
+    await expect.soft(changing.getByTestId('password-current-input')).toHaveAttribute('aria-invalid', 'true');
+    // nothing lies over the button, and there is no "Save profile" beside it to press by mistake
+    await expect.soft(changing.getByTestId('profile-save-btn')).toHaveCount(0);
+    await expect.soft.poll(() => changing.getByTestId('password-change-btn').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2));
+    })).toBe(true);
+    await changing.screenshot({ path: 'test-results/password-wrong.png' });
     await changing.getByTestId('password-current-input').fill(OLD);
+    await changing.getByTestId('password-new-input').fill(OLD);
+    await changing.getByTestId('password-change-btn').click();
+    await expect.soft(changing.getByTestId('password-note')).toContainText('Mật khẩu mới phải khác mật khẩu cũ');
+    await changing.getByTestId('password-new-input').fill(NEW);
     await changing.getByTestId('password-change-btn').click();
     await expect(changing.getByTestId('password-note')).toContainText('Đã đổi');
 
-    await expect(other.getByTestId('room-status-notice')).toContainText('đã hết hạn');
+    await expect(other.getByTestId('room-status-notice')).toContainText(CUT);
     expect(await other.evaluate(() => localStorage.getItem('werewolf_auth_token'))).toBeNull();
+    await expect(other.getByTestId('lobby-room-code'), 'no room panel left behind').toHaveCount(0);
     await expect(other.getByText(held), 'out of the room it held').toHaveCount(0);
-    await other.screenshot({ path: 'test-results/password-other-device.png' });
+    await other.screenshot({ path: 'test-results/password-cut-lobby.png' });
+    // and a reload does not turn the owner into a guest without a word
+    await other.reload();
+    await expect(other.getByTestId('room-status-notice')).toContainText(CUT);
+    await expect(other.getByTestId('lobby-room-code')).toHaveCount(0);
+    await other.screenshot({ path: 'test-results/password-cut-reload.png' });
+    await other.getByTestId('room-status-action').click();
+    await expect(other.getByTestId('login-username-input')).toBeVisible();
 
     // the device that changed it is still signed in, also after a reload
     await changing.reload();
@@ -139,3 +161,38 @@ test('A new password on one device signs the other out; ELO, history and friends
     await other.context().close();
   }
 });
+
+for (const link of ['live socket', 'HTTP fallback, asleep while it happens'] as const) {
+  test(`A device cut off mid-match goes home and says why (${link})`, async ({ browser, request }) => {
+    test.setTimeout(120_000);
+    const a = await register(request, 'soi');
+    const httpOnly = link !== 'live socket';
+    const page = await device(browser, a, { width: 390, height: 844 }, httpOnly);
+    try {
+      await page.getByTestId('title-play-online-btn').click();
+      await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+      await expect(async () => {
+        await page.getByTestId('lobby-fill-bots-btn').click({ timeout: 2000 });
+        await expect(page.getByTestId('lobby-start-online-btn')).toBeEnabled({ timeout: 3000 });
+      }).toPass();
+      await page.getByTestId('lobby-start-online-btn').click();
+      await expect(page.getByTestId('role-card')).toBeVisible({ timeout: 30_000 });
+      if (httpOnly) await page.context().setOffline(true);
+      const res = await request.post('/api/accounts/password', { headers: { authorization: `Bearer ${a.token}` }, data: { currentPassword: OLD, newPassword: NEW } });
+      expect(res.ok()).toBe(true);
+      if (httpOnly) {
+        await page.waitForTimeout(4000);
+        await page.context().setOffline(false);
+      }
+      const notice = page.getByTestId('room-status-notice');
+      await expect(notice).toContainText(CUT, { timeout: 40_000 });
+      await expect(notice).not.toContainText(a.name);
+      await expect(page.getByTestId('title-profile-btn')).toContainText('Khách');
+      await expect(page.getByTestId('role-card')).toHaveCount(0);
+      await expect(page.getByTestId('hud-pause-btn')).toHaveCount(0);
+      await page.screenshot({ path: `test-results/password-cut-match-${httpOnly ? 'http' : 'ws'}.png` });
+    } finally {
+      await page.context().close();
+    }
+  });
+}

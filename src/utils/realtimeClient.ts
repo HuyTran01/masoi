@@ -76,6 +76,8 @@ export type ServerWsEvent =
     }
   | { type: 'presence:update'; presence: PresenceRecord }
   | { type: 'friend:updated'; reason?: string }
+  /** The server refused this device's account session: ask `/api/accounts/me` why. */
+  | { type: 'session:revoked' }
   | {
       type: 'friend:invite';
       fromUserId: string;
@@ -1460,6 +1462,7 @@ class WerewolfRealtimeClient {
             this.emit({ type: 'room:kicked', code, targetId: params.user.id, reason: data.error });
             return;
           }
+          if (data?.code === 'SESSION_REVOKED') this.emit({ type: 'session:revoked' });
           const rejected = res.status >= 400 && res.status < 500;
           this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}) });
           return;
@@ -1899,6 +1902,20 @@ class WerewolfRealtimeClient {
     this.stopRoomHttpPolling();
     this.closeRoomSocket(); // also empties the queue a not-yet-sent join sits in
     if (back) this.createOrJoinRoom({ ...back, createIfMissing: false, isReconnect: true });
+  }
+
+  /**
+   * This device was put out (password changed, account gone): forget every seat it holds or waits for. Nothing is
+   * sent: the seat is the owner's, and his other device takes it back.
+   */
+  forgetSeat() {
+    this.activeRoomJoin = null;
+    this.previousSeat = null;
+    this.supersededJoin = null;
+    this.seatedCode = null;
+    this.activeVoiceChannel = null;
+    this.stopRoomHttpPolling();
+    this.closeRoomSocket();
   }
 
   /** Give back a lobby chair in a room whose socket is already closed, or its host could deal us into a match. */

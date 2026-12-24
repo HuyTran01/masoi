@@ -201,6 +201,7 @@ const RESERVE_NETLIFY_BADGE =
 
 const ACTIVE_MATCH_SNAPSHOT_KEY = 'werewolf_active_match_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
+const SESSION_CUT_KEY = 'werewolf_session_cut'; // the password changed under this device and it has not signed in since
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
@@ -1376,7 +1377,7 @@ export default function App() {
         // Signed out (or switched account) while this was in flight: the answer is about an old session.
         if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
         if (res.status === 401 || res.status === 404) {
-          expireSessionRef.current(token);
+          expireSessionRef.current(token, (await res.json().catch(() => null))?.code);
           return;
         }
         if (!res.ok) return;
@@ -2095,7 +2096,7 @@ export default function App() {
         `/api/social/overview?userId=${encodeURIComponent(currentUser.id)}${keepsGuestCookie(currentUser.id) ? '&keep=1' : ''}`,
         { headers }
       );
-      if (res.status === 401 && authToken) expireSessionRef.current(authToken);
+      if (res.status === 401 && authToken) checkSessionRef.current(authToken);
       const data = await res.json();
       if (data?.ok) {
         setFriendsOverview({
@@ -2149,21 +2150,67 @@ export default function App() {
     storedLobbyCodeRef.current = Boolean(code);
   }, [lobbyModalState.isOpen, lobbyModalState.mode, lobbyRoomCode]);
 
-  /** The 7-day sign-in ran out (or the account is gone): say so, and carry on as this tab's guest, from zero. */
-  const expireSessionRef = useRef((_token: string) => {});
-  expireSessionRef.current = (token: string) => {
+  const showSessionNotice = (passwordChanged: boolean) =>
+    setRoomStatusNotice({
+      tone: 'closed',
+      expired: true,
+      // No name: a display name such as "Sói …" in the middle of a match reads as a role being told.
+      text: passwordChanged
+        ? lang === 'vi' ? 'Mật khẩu của tài khoản này vừa đổi. Đăng nhập lại để chơi tiếp.' : "This account's password just changed. Sign in again to keep playing."
+        : lang === 'vi' ? 'Phiên đăng nhập đã hết hạn.' : 'Your sign-in has expired.',
+      action: {
+        label: lang === 'vi' ? 'Đăng nhập' : 'Sign in',
+        run: () => {
+          setRoomStatusNotice(null);
+          setInitialAccountTab('login');
+          setShowProfileModal(true);
+        },
+      },
+    });
+
+  /** The account was taken back from this device: drop the room, the table and the seat it would rejoin. */
+  const dropOnlineSeat = () => {
+    leftRoomCodeRef.current = activeOnlineRoomCodeRef.current || roomId;
+    realtimeClient.forgetSeat();
+    setActiveOnlineRoomCode(null);
+    setRestoreRoomCode(null);
+    setLobbyJoinCode(null);
+    setLobbyRoomCode(null);
+    setLobbyModalState((s) => (s.mode === 'online' ? { ...s, isOpen: false } : s));
+    setLobbyResetKey((k) => k + 1);
+    if (gameMode !== 'online' || shellState === 'title') return;
+    lastRoleCardMatchIdRef.current = 0;
+    remotePlayerPosesRef.current = {};
+    setOnlineMatchView(null);
+    setActiveDrawer('none');
+    resetMatchUiState();
+    setShellState('title');
+  };
+
+  /**
+   * The sign-in is over: say so, and carry on as this tab's guest, from zero. `code` is why, from `/api/accounts/me`:
+   * a changed password or a deleted account also ends whatever this device holds online.
+   */
+  const expireSessionRef = useRef((_token: string, _code?: string) => {});
+  expireSessionRef.current = (token: string, code?: string) => {
     if (passwordChange.busy) return;
     try {
       const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-      if (stored !== token) {
-        if (stored) setAuthToken(stored); // renewed or signed in again in another tab: carry on with that one
+      if (stored && stored !== token) {
+        setAuthToken(stored); // renewed or signed in again in another tab: carry on with that one
         return;
       }
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      // Kept until signed in or dismissed: a reload must not turn the owner into a guest without a word.
+      if (code === 'SESSION_REVOKED') localStorage.setItem(SESSION_CUT_KEY, '1');
     } catch {
       return;
     }
-    giveUpLobbySeat();
+    if (code === 'SESSION_REVOKED' || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
+    else if (lobbyRoomCode) {
+      giveUpLobbySeat();
+      setLobbyModalState((s) => ({ ...s, isOpen: false })); // left open, it would seat the guest as a new host
+    }
     setAuthToken(null);
     // Without a token the server rejects the account id, so fall back to this tab's guest identity.
     const guest = getOrCreateTabGuestIdentity(true);
@@ -2176,22 +2223,36 @@ export default function App() {
         // ignore
       }
       setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
-      setRoomStatusNotice({
-        tone: 'closed',
-        expired: true,
-        text: lang === 'vi' ? `Phiên đăng nhập của ${prev.name} đã hết hạn.` : `${prev.name}'s sign-in has expired.`,
-        action: {
-          label: lang === 'vi' ? 'Đăng nhập' : 'Sign in',
-          run: () => {
-            setRoomStatusNotice(null);
-            setInitialAccountTab('login');
-            setShowProfileModal(true);
-          },
-        },
-      });
       return nextUser;
     });
+    showSessionNotice(code === 'SESSION_REVOKED');
   };
+
+  /**
+   * `refused`: the token a request got 401 for, which ends the session whatever else is true. Without it the server
+   * only hinted (our own password change hints too), so nothing ends unless `/api/accounts/me` agrees.
+   */
+  const checkSessionRef = useRef((_refused?: string) => {});
+  checkSessionRef.current = (refused?: string) => {
+    const held = refused ?? authToken;
+    if (!held || passwordChange.busy) return;
+    const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (stored && stored !== held) return setAuthToken(stored);
+    fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
+      .then(async (res) => {
+        const gone = res.status === 401 || res.status === 404;
+        if (gone || refused) expireSessionRef.current(held, gone ? (await res.json().catch(() => null))?.code : undefined);
+      })
+      .catch(() => refused && expireSessionRef.current(held));
+  };
+
+  useEffect(() => {
+    try {
+      if (!authToken && localStorage.getItem(SESSION_CUT_KEY)) showSessionNotice(true);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   /** Playing anything else gives the waiting-room chair back first, or its host could deal us into a match. */
   const giveUpLobbySeat = () => {
@@ -2206,12 +2267,13 @@ export default function App() {
   // Signed in again, by whichever button: the expiry line has done its job.
   useEffect(() => {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
+    if (authToken) localStorage.removeItem(SESSION_CUT_KEY);
     if (authToken) realtimeClient.refreshAuthToken(authToken);
   }, [authToken]);
 
   // A screen that gets 401 for the stored token (see useApi) ends the session the same way the friends list does.
   useEffect(() => {
-    const onUnauthorized = (e: Event) => expireSessionRef.current((e as CustomEvent<string>).detail);
+    const onUnauthorized = (e: Event) => checkSessionRef.current((e as CustomEvent<string>).detail);
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
@@ -2354,7 +2416,9 @@ export default function App() {
     };
 
     const unsub = realtimeClient.subscribe((evt) => {
-      if (evt.type === 'presence:update' || evt.type === 'friend:updated') {
+      if (evt.type === 'session:revoked') {
+        checkSessionRef.current();
+      } else if (evt.type === 'presence:update' || evt.type === 'friend:updated') {
         scheduleRefresh();
       } else if (evt.type === 'friend:invite') {
         sound.playCardFlip();
@@ -7924,7 +7988,10 @@ export default function App() {
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={roomStatusNotice}
-        setRoomStatusNotice={setRoomStatusNotice}
+        setRoomStatusNotice={(next) => {
+          localStorage.removeItem(SESSION_CUT_KEY); // dismissed
+          setRoomStatusNotice(next);
+        }}
       >
         {shellState === 'gameover' && inviteToast}
       </RoomNotices>

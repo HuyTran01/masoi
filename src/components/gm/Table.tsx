@@ -153,9 +153,9 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
   const tone = marks.includes('fallen')
     ? 'border-ivory bg-son text-ivory outline outline-[3px] outline-ink'
     : healed
-      ? 'border-ink bg-celadon text-ink outline outline-4 outline-ivory'
+      ? 'border-ink bg-celadon text-ink outline outline-4 outline-son'
       : poisoned
-        ? 'border-ink bg-mystic-400 text-ink outline outline-4 outline-ivory'
+        ? 'border-ink bg-mystic-400 text-ink outline outline-4 outline-son'
         : picked
         ? `border-ink bg-hoe text-ink outline outline-4 ${marks.length ? 'outline-son' : 'outline-ivory'}`
         : locked || s.dim

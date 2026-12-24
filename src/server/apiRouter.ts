@@ -833,8 +833,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           404
         );
       }
+      // Signed by us but older than the password: only its holder gets this far, so it may be told why.
       if (tokenOutlived(found, session.iat)) {
-        return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
+        return jsonResponse({ ok: false, code: 'SESSION_REVOKED', error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' }, 401);
       }
       // The session slides: whoever opens the game once a week is never thrown out. The old token keeps its own expiry.
       const renewed = Date.now() - session.iat > SESSION_RENEW_AFTER_MS
@@ -1038,6 +1039,9 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
       if (!validPassword(newPassword)) {
         return jsonResponse({ ok: false, code: 'INVALID_PASSWORD', error: 'Mật khẩu mới cần ít nhất 6 ký tự.' }, 400);
+      }
+      if (newPassword === currentPassword) {
+        return jsonResponse({ ok: false, code: 'SAME_PASSWORD', error: 'Mật khẩu mới phải khác mật khẩu cũ.' }, 400);
       }
       const account = await replacePassword(found, await hashPasswordAsync(newPassword), now);
       if (!account) return jsonResponse({ ok: false, code: 'CONFLICT', error: 'Mật khẩu vừa được đổi ở nơi khác.' }, 409);
@@ -1619,7 +1623,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             return jsonResponse({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' }, 401);
           }
           if (!(await checkAccountExists(session.userId, session.iat))) {
-            return jsonResponse({ ok: false, error: 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.' }, 401);
+            return jsonResponse({ ok: false, code: 'SESSION_REVOKED', error: 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.' }, 401);
           }
           verifiedAccountUserId = session.userId;
         }
