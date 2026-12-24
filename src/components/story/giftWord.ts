@@ -15,15 +15,19 @@ export const WORDS = {
   OAN: { text: 'Oan', en: 'Wronged', mood: 'sad' },
   TRAT: { text: 'Trật', en: 'Missed', mood: 'scared' },
   DOC: { text: 'Độc', en: 'Deadly dose', mood: 'smug' },
+  TRUNG: { text: 'Trúng', en: 'Bullseye', mood: 'happy' },
   CUU: { text: 'Cứu', en: 'Saviour', mood: 'happy' },
   KHIEN: { text: 'Khiên', en: 'Shield', mood: 'happy' },
   LUON: { text: 'Lươn', en: 'Slippery as an eel', mood: 'smug' },
   PHAN: { text: 'Phản', en: 'Turncoat', mood: 'smug' },
-  NGU: { text: 'Ngủ', en: 'Fast asleep', mood: 'sleepy' },
+  // Not "Ngủ": shrunk, its thin hook drops and reads as an insult.
+  KHO: { text: 'Khò', en: 'Snoring', mood: 'sleepy' },
   TINH: { text: 'Tinh', en: 'Sharp-eyed', mood: 'smug' },
+  LI: { text: 'Lì', en: 'Too tough to die', mood: 'smug' },
   PHUC: { text: 'Phúc', en: 'Blessed', mood: 'happy' },
   LO: { text: 'Lộ', en: 'Found out', mood: 'scared' },
   HUT: { text: 'Hụt', en: 'Near miss', mood: 'sad' },
+  DUYEN: { text: 'Duyên', en: 'Matchmaker', mood: 'happy' },
   HUE: { text: 'Huề', en: 'Even', mood: 'sleepy' },
   THO: { text: 'Thọ', en: 'Long life', mood: 'happy' },
   NHO: { text: 'Nhớ', en: 'Missed by all', mood: 'sad' },
@@ -39,6 +43,8 @@ export interface GiftFact {
   r?: number;
   /** The other player of that moment. */
   other?: number;
+  /** The third one of that moment. */
+  third?: number;
   /** Slips against the hanged, or how often a voter named a wolf. */
   count?: number;
   /** Which wording of the word fits what happened. */
@@ -56,7 +62,7 @@ export interface Gift {
   fact: GiftFact;
 }
 
-/** One wording per line: [Vietnamese, English]. {n} me, {o} the other, {t}/{d} which night or day, {c} a count. */
+/** One wording per line: [Vietnamese, English]. {n} me, {o} and {p} the others, {t}/{d} which night or day, {c} a count. */
 export const LINES: Record<string, Array<[string, string]>> = {
   TOAI: [
     ['Ngày {d}, làng treo {n}. Đúng ý rồi còn gì!', 'Day {d}: the village hanged {n}. Exactly as planned!'],
@@ -128,10 +134,30 @@ export const LINES: Record<string, Array<[string, string]>> = {
     ['Không cắn ai, {n} vẫn thắng cùng bầy Sói.', '{n} bit no one and still won with the pack.'],
     ['Phe Sói thắng, {n} cười thầm trong bụng.', 'The wolves won, and {n} is grinning inside.'],
   ],
-  NGU: [
+  KHO: [
     ['Gà chưa gáy lần đầu, {n} đã yên giấc.', 'Before the first cockcrow, {n} was fast asleep.'],
     ['Đêm đầu tiên {n} ngủ một mạch tới hết ván.', 'On the first night {n} dozed off until the end of the match.'],
     ['{n} chưa kịp nghi ai thì đã hết phần mình.', '{n} had no time to suspect anyone at all.'],
+  ],
+  TRUNG: [
+    ['Đêm {d}, {n} ngã xuống còn kéo theo Sói {o}.', 'Night {d}: {n} fell and took wolf {o} along.'],
+    ['{n} ngắm kỹ lắm: đêm {d}, Sói {o} đi cùng.', '{n} aimed well: on night {d}, wolf {o} went along.'],
+    ['Phát đạn cuối của {n} đêm {d} tìm đúng Sói {o}.', "{n}'s last shot on night {d} found wolf {o}."],
+  ],
+  LI: [
+    ['Đêm {d}, Sói cắn {n} mà {n} không chịu đi.', 'Night {d}: the wolves bit {n}, and {n} refused to go.'],
+    ['Đêm {d} có con Sói mẻ răng vì cắn {n}.', 'On night {d} a wolf chipped a tooth on {n}.'],
+    ['{n} bị cắn đêm {d}, sáng ra vẫn nhai trầu.', 'Bitten on night {d}, {n} was chewing betel by morning.'],
+  ],
+  DUYEN: [
+    ['{n} se {o} với {p}, mát tay ghê.', '{n} tied {o} to {p}. Nice work.'],
+    ['Đêm {d}, sợi chỉ đỏ của {n} buộc {o} vào {p}.', "Night {d}: {n}'s red thread tied {o} to {p}."],
+    ['{o} với {p} thành đôi là nhờ {n}.', '{o} and {p} are a pair thanks to {n}.'],
+  ],
+  DUYEN_SELF: [
+    ['Đêm {d}, {n} se luôn mình với {o}.', 'Night {d}: {n} tied their own thread to {o}.'],
+    ['Làm mối mà giữ luôn phần: {n} với {o}.', 'A matchmaker who kept the match: {n} and {o}.'],
+    ['{n} giương cung, chọn {o} cho chính mình.', '{n} drew the bow and picked {o} for themself.'],
   ],
   TINH_SEER: [
     ['Đêm {d}, {n} nhìn thấu {o} là Sói.', 'Night {d}: {n} saw right through {o}. A wolf.'],
@@ -168,6 +194,18 @@ export const LINES: Record<string, Array<[string, string]>> = {
     ['Không ai thắng thì {n} cũng chẳng thua.', 'Nobody won, so {n} did not lose.'],
     ['Đình vắng tanh, chẳng ai ăn mừng với {n}.', 'The hall is empty: nobody left to celebrate with {n}.'],
   ],
+  // A draw with the village still standing.
+  HUE_ALIVE: [
+    ['Không ai thắng mà làng còn đó, {n} huề cả làng.', 'Nobody won and the village still stands: {n} calls it even.'],
+    ['Ván tàn mà chưa ngã ngũ, {n} đi pha trà.', 'No winner yet the match is over; {n} goes to make tea.'],
+    ['Sói chưa no, làng chưa thắng, {n} xin huề.', 'The wolves are not full, the village has not won: {n} offers a truce.'],
+  ],
+  // ...and only when the record shows three days and nights in which nobody died.
+  HUE_QUIET: [
+    ['Ba ngày liền chẳng ai đi đâu, {n} huề cả làng.', 'Three days and nobody left: {n} calls it even.'],
+    ['Ba đêm yên ắng, Sói cũng ngán, {n} về ngủ.', 'Three quiet nights, even the wolves got bored; {n} went home.'],
+    ['Ba ngày không ai ngã, {n} với làng bắt tay huề.', 'Three days without a fall: {n} shakes hands on a draw.'],
+  ],
   THO: [
     ['{n} sống tới giây cuối của ván.', '{n} lived to the last second of the match.'],
     ['Sói đi qua đi lại, {n} vẫn trơ trơ.', 'The wolves came and went; {n} is still here.'],
@@ -197,16 +235,23 @@ function hash(text: string): number {
 const isBiting = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
 const side = (r: RoleId) => ROLES[r].faction;
 
+const kills = (e: StoryEvent) => (e.t === 'bite' && e.out === 'dead') || e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || e.t === 'fell';
+
 /** Which night or day, and the event, that took this seat out of the game. */
 function deathOf(chapters: StoryChapter[], seat: number): { c: StoryChapter; e: StoryEvent } | null {
   for (const c of chapters) {
     for (const e of c.ev) {
-      const dies = (e.t === 'bite' && e.out === 'dead') || e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || e.t === 'fell';
-      if (dies && e.to === seat) return { c, e };
+      if (kills(e) && 'to' in e && e.to === seat) return { c, e };
     }
   }
   return null;
 }
+
+/** Nobody died in the last three days and nights on record. */
+const quiet = (chapters: StoryChapter[]) => {
+  const rounds = [...new Set(chapters.map((c) => c.r))].slice(-3);
+  return rounds.length === 3 && !chapters.some((c) => rounds.includes(c.r) && c.ev.some(kills));
+};
 
 /**
  * The word for one seat. The checks run from the tale most worth telling to the plainest one, so this function is
@@ -238,13 +283,15 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   }
   // Hanged by the village without being of the Wolf side.
   if ((f = first((e, c) => (e.t === 'lynch' && e.to === seat && side(c.roles[seat]) !== 'werewolf' && c.roles[seat] !== 'tanner' ? { count: e.votes, how: e.votes > 1 ? 'VOTES' : undefined } : null)))) return { key: 'OAN', fact: f };
-  if ((f = first((e, c) => ((e.t === 'shot' || e.t === 'poison') && e.by === seat && side(c.roles[e.to]) === 'villager' ? { other: e.to } : null)))) return { key: 'TRAT', fact: f };
+  // A hit is told before a miss.
   if ((f = first((e, c) => (e.t === 'poison' && e.by === seat && isBiting(c.roles[e.to]) ? { other: e.to } : null)))) return { key: 'DOC', fact: f };
+  if ((f = first((e, c) => (e.t === 'shot' && e.by === seat && isBiting(c.roles[e.to]) ? { other: e.to } : null)))) return { key: 'TRUNG', fact: f };
+  if ((f = first((e, c) => ((e.t === 'shot' || e.t === 'poison') && e.by === seat && side(c.roles[e.to]) === 'villager' ? { other: e.to } : null)))) return { key: 'TRAT', fact: f };
   if ((f = first((e) => (e.t === 'bite' && e.out === 'heal' && e.by === seat ? { other: e.to, how: e.to === seat ? 'SELF' : undefined } : null)))) return { key: 'CUU', fact: f };
   if ((f = first((e) => (e.t === 'bite' && e.out === 'guard' && e.by === seat ? { other: e.to, how: e.to === seat ? 'SELF' : undefined } : null)))) return { key: 'KHIEN', fact: f };
   if (winner === 'werewolves' && me.isAlive && isBiting(me.roleId)) return { key: 'LUON', fact: {} };
   if (winner === 'werewolves' && me.roleId === 'traitor') return { key: 'PHAN', fact: {} };
-  if (death && death.c.k === 'night' && death.c.r === 1) return { key: 'NGU', fact: at(death.c) };
+  if (death && death.c.k === 'night' && death.c.r === 1) return { key: 'KHO', fact: at(death.c) };
 
   if ((f = first((e) => (e.t === 'seer' && e.by === seat && e.wolf ? { other: e.to, how: 'SEER' } : null)))) return { key: 'TINH', fact: f };
   const hits = players.map(() => 0);
@@ -256,10 +303,16 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   // One lucky slip is not an eye.
   if (hits[seat] >= 2 && hits[seat] === Math.max(...hits)) return { key: 'TINH', fact: { count: hits[seat], how: 'VOTES' } };
 
+  if ((f = first((e) => (e.t === 'bite' && e.out === 'elder' && e.to === seat ? {} : null)))) return { key: 'LI', fact: f };
   if ((f = first((e) => (e.t === 'bite' && (e.out === 'guard' || e.out === 'heal') && e.to === seat ? { how: e.out === 'guard' ? 'GUARD' : 'HEAL' } : null)))) return { key: 'PHUC', fact: f };
   if (death && wolfSide) return { key: 'LO', fact: at(death.c) };
   if (me.roleId === 'tanner' && !first((e) => (e.t === 'lynch' && e.to === seat ? {} : null))) return { key: 'HUT', fact: {} };
-  if (winner === 'draw') return { key: 'HUE', fact: {} };
+  f = first((e) => {
+    if (e.t !== 'cupid' || e.by !== seat || e.a === e.b) return null;
+    return e.a === seat || e.b === seat ? { other: e.a === seat ? e.b : e.a, how: 'SELF' } : { other: e.a, third: e.b };
+  });
+  if (f) return { key: 'DUYEN', fact: f };
+  if (winner === 'draw') return { key: 'HUE', fact: players.some((p) => p.isAlive) ? { how: quiet(chapters) ? 'QUIET' : 'ALIVE' } : {} };
   if (me.isAlive && side(dealt[seat]) === 'villager' && !wolfSide) return { key: 'THO', fact: {} };
   if (death && !wolfSide) return { key: 'NHO', fact: at(death.c) };
   return { key: 'VUI', fact: {} };
@@ -275,10 +328,13 @@ export function giftFor(story: MatchStory, players: StoryPlayer[], winner: strin
   const pool = LINES[fact.how ? `${key}_${fact.how}` : key];
   const [vi, en] = pool[hash(`${JSON.stringify(story.ch)}|${seat}`) % pool.length];
   const name = cleanName(me.name);
+  // A name in the sentence is never broken across two lines.
+  const whole = (i: number | undefined) => (i !== undefined && players[i] ? cleanName(players[i].name).replace(/ /g, '\u00a0') : '');
   const when = fact.k ? WHEN[fact.k][l] : '';
   const values: Record<string, string> = {
-    n: name,
-    o: fact.other !== undefined && players[fact.other] ? cleanName(players[fact.other].name) : '',
+    n: whole(seat),
+    o: whole(fact.other),
+    p: whole(fact.third),
     t: when,
     d: String(fact.r ?? ''),
     c: String(fact.count ?? ''),

@@ -23,7 +23,10 @@ const CASES: Case[] = [
   { key: 'KHIEN', seat: 2, winner: 'villagers', ch: [['night', 2, [{ t: 'bite', to: 1, out: 'guard', by: 2 }]]] },
   { key: 'LUON', seat: 0, winner: 'werewolves', ch: [['night', 1, []]] },
   { key: 'PHAN', seat: 5, winner: 'werewolves', roles: { 5: 'traitor' }, ch: [['night', 1, []]] },
-  { key: 'NGU', seat: 6, winner: 'villagers', ch: [['night', 1, [{ t: 'bite', to: 6, out: 'dead' }]]], dead: [6] },
+  { key: 'KHO', seat: 6, winner: 'villagers', ch: [['night', 1, [{ t: 'bite', to: 6, out: 'dead' }]]], dead: [6] },
+  { key: 'TRUNG', seat: 4, winner: 'villagers', ch: [['night', 2, [{ t: 'bite', to: 4, out: 'dead' }, { t: 'shot', by: 4, to: 0 }]]], dead: [4, 0] },
+  { key: 'LI', seat: 5, winner: 'villagers', roles: { 5: 'elder' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'elder' }]]] },
+  { key: 'DUYEN', seat: 5, winner: 'villagers', roles: { 5: 'cupid' }, ch: [['night', 1, [{ t: 'cupid', by: 5, a: 1, b: 2 }]]] },
   { key: 'TINH', seat: 1, winner: 'villagers', ch: [['night', 2, [{ t: 'seer', by: 1, to: 0, wolf: true }]]] },
   { key: 'PHUC', seat: 6, winner: 'villagers', ch: [['night', 2, [{ t: 'bite', to: 6, out: 'guard', by: 2 }]]] },
   { key: 'LO', seat: 0, winner: 'villagers', ch: [['day', 2, [{ t: 'lynch', to: 0, votes: 5 }]]], dead: [0] },
@@ -49,7 +52,7 @@ test('one case per word, and every word has a case', () => {
     for (const lang of ['vi', 'en'] as const) {
       const gift = giftFor(story, players, c.winner, c.seat, lang)!;
       assert.equal(gift.key, c.key, `${c.key}: got ${gift.key}`);
-      assert.ok(gift.line.includes(NAMES[c.seat]), `${c.key}: ${gift.line}`);
+      assert.ok(gift.line.replace(/\u00a0/g, ' ').includes(NAMES[c.seat]), `${c.key}: ${gift.line}`);
       assert.doesNotMatch(gift.line, /[{}]|undefined|\s{2}/, c.key);
     }
   }
@@ -68,8 +71,8 @@ test('the same match always reads the same; another match may word it differentl
 
 test('each wording only asks for what its word knows', () => {
   const needs: Record<string, string> = {
-    TOAI: 'nd', HOA: 'nd', TINH_YEU_GRIEF: 'notd', TINH_YEU_WIN: 'no', OAN: 'nd', OAN_VOTES: 'ndc', TRAT: 'notd', DOC: 'nod', CUU: 'nod', CUU_SELF: 'nd',
-    KHIEN: 'nod', KHIEN_SELF: 'nd', LUON: 'n', PHAN: 'n', NGU: 'n', TINH_SEER: 'nod', TINH_VOTES: 'nc', PHUC_GUARD: 'nd', PHUC_HEAL: 'nd', LO: 'ntd',
+    TOAI: 'nd', HOA: 'nd', TRUNG: 'nod', LI: 'nd', DUYEN: 'nopd', DUYEN_SELF: 'nod', HUE_ALIVE: 'n', HUE_QUIET: 'n', TINH_YEU_GRIEF: 'notd', TINH_YEU_WIN: 'no', OAN: 'nd', OAN_VOTES: 'ndc', TRAT: 'notd', DOC: 'nod', CUU: 'nod', CUU_SELF: 'nd',
+    KHIEN: 'nod', KHIEN_SELF: 'nd', LUON: 'n', PHAN: 'n', KHO: 'n', TINH_SEER: 'nod', TINH_VOTES: 'nc', PHUC_GUARD: 'nd', PHUC_HEAL: 'nd', LO: 'ntd',
     HUT: 'n', HUE: 'n', THO: 'n', NHO: 'ntd', VUI: 'n',
   };
   assert.deepEqual(Object.keys(LINES).sort(), Object.keys(needs).sort());
@@ -79,6 +82,26 @@ test('each wording only asks for what its word knows', () => {
       for (const [, k] of line.matchAll(/\{(\w)\}/g)) assert.ok(needs[pool].includes(k), `${pool} has no {${k}}: ${line}`);
     }
   }
+});
+
+test('a hit is told before a miss', () => {
+  const both = (ev: StoryEvent[]) => build({ key: 'TRAT', seat: 3, winner: 'villagers', ch: [['night', 2, ev]] });
+  for (const [t, key] of [['shot', 'TRUNG'], ['poison', 'DOC']] as const) {
+    const { story, players } = both([{ t, by: 3, to: 5 }, { t, by: 3, to: 0 }]);
+    assert.equal(giftFor(story, players, 'villagers', 3, 'vi')!.key, key);
+  }
+});
+
+test('a draw: the sentence knows whether anyone is left, and whether it really was three quiet days', () => {
+  const draw = (rounds: number[], dead: number[]) => {
+    const { story, players } = build({ key: 'HUE', seat: 5, winner: 'draw', ch: rounds.map((r) => ['night', r, []]), dead });
+    return giftFor(story, players, 'draw', 5, 'vi')!;
+  };
+  assert.equal(draw([1, 2, 3], []).fact.how, 'QUIET');
+  assert.match(draw([1, 2, 3], []).line, /Ba (ngày|đêm)/);
+  assert.equal(draw([1, 2], []).fact.how, 'ALIVE');
+  assert.doesNotMatch(draw([1, 2], []).line, /Ba (ngày|đêm)|vắng|cùng nằm/);
+  assert.equal(draw([1, 2], [0, 1, 2, 3, 4, 5, 6]).fact.how, undefined);
 });
 
 test('the alive check: a surviving villager is long-lived only if they really are alive', () => {
@@ -140,7 +163,8 @@ function playMatch(seed: number) {
 /** Says why the word or its sentence is not backed by the record, or null. Reads the story independently. */
 function lie(story: MatchStory, players: Player[], winner: string, seat: number): string | null {
   const gift = giftFor(story, players, winner, seat, 'vi')!;
-  const { key, fact, line } = gift;
+  const { key, fact } = gift;
+  const line = gift.line.replace(/\u00a0/g, ' ');
   const me = players[seat];
   const all = story.ch.flatMap((c) => c.ev.map((e) => ({ c, e })));
   const then = all.filter(({ c }) => c.k === fact.k && c.r === fact.r);
@@ -155,16 +179,19 @@ function lie(story: MatchStory, players: Player[], winner: string, seat: number)
     OAN: () => has((e, c) => e.t === 'lynch' && e.to === seat && !wolf(seat, c) && (!fact.how || e.votes === fact.count)),
     TRAT: () => has((e, c) => (e.t === 'shot' || e.t === 'poison') && e.by === seat && e.to === o && ROLES[c.roles[e.to]].faction === 'villager'),
     DOC: () => has((e, c) => e.t === 'poison' && e.by === seat && e.to === o && wolf(e.to, c)),
+    TRUNG: () => has((e, c) => e.t === 'shot' && e.by === seat && e.to === o && wolf(e.to, c)),
+    LI: () => has((e) => e.t === 'bite' && e.out === 'elder' && e.to === seat),
+    DUYEN: () => has((e) => e.t === 'cupid' && e.by === seat && [e.a, e.b].sort().join() === [fact.how === 'SELF' ? seat : fact.third, o].sort().join()),
     CUU: () => has((e) => e.t === 'bite' && e.out === 'heal' && e.by === seat && e.to === o),
     KHIEN: () => has((e) => e.t === 'bite' && e.out === 'guard' && e.by === seat && e.to === o),
     LUON: () => winner === 'werewolves' && me.isAlive && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup'),
     PHAN: () => winner === 'werewolves' && me.roleId === 'traitor',
-    NGU: () => fact.k === 'night' && fact.r === 1 && has(dies),
+    KHO: () => fact.k === 'night' && fact.r === 1 && has(dies),
     TINH: () => (fact.how === 'SEER' ? has((e) => e.t === 'seer' && e.by === seat && e.to === o && e.wolf) : story.ch.flatMap((c) => (c.votes ?? []).filter(([who, t]) => who === seat && t >= 0 && wolf(t, c))).length >= fact.count!),
     PHUC: () => has((e) => e.t === 'bite' && e.out === (fact.how === 'GUARD' ? 'guard' : 'heal') && e.to === seat),
     LO: () => ROLES[me.roleId].faction === 'werewolf' && has(dies),
     HUT: () => me.roleId === 'tanner' && !has((e) => e.t === 'lynch' && e.to === seat, all),
-    HUE: () => winner === 'draw',
+    HUE: () => winner === 'draw' && (fact.how ? players.some((p) => p.isAlive) : players.every((p) => !p.isAlive)),
     THO: () => me.isAlive,
     NHO: () => !me.isAlive && has(dies),
     VUI: () => true,
@@ -172,7 +199,7 @@ function lie(story: MatchStory, players: Player[], winner: string, seat: number)
   if (!ok[key]()) return `${key} is not on record for seat ${seat}: ${line}`;
   // Only the two of them are named, and only the night, day or count of that moment is printed.
   const named = line.match(/N\d+/g) ?? [];
-  if (named.some((x) => x !== `N${seat}` && x !== `N${o}`)) return `${key} names someone else: ${line}`;
+  if (named.some((x) => x !== `N${seat}` && x !== `N${o}` && x !== `N${fact.third}`)) return `${key} names someone else: ${line}`;
   const numbers = line.replace(/N\d+/g, '').match(/\d+/g) ?? [];
   if (numbers.some((x) => +x !== fact.r && +x !== fact.count)) return `${key} prints a number from nowhere: ${line}`;
   if (/[{}]|undefined|\s{2}/.test(line)) return `${key} is unfilled: ${line}`;

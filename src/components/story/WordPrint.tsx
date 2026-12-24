@@ -11,7 +11,7 @@ import { mixHex } from '../village3d/puppet/puppetSpec';
 
 export const WORD_FONT = "'Splash', 'Protest Strike', cursive";
 export const PRINT_W = 400;
-export const PRINT_H = 500;
+export const PRINT_H = 530;
 
 /** Width and ink box of a line of text, anchored at its middle on the baseline. The default is an estimate. */
 export type Measure = (text: string, size: number, font: string, weight?: number) => { width: number; left: number; right: number; up: number; down: number };
@@ -34,25 +34,103 @@ export function wrap(text: string, max: number, size: number, measure: Measure):
   return lines;
 }
 
+// ---------------------------------------------------------------- the brushed word
+
+// The font's own marks are hairlines that drift off their vowel: shrunk, "Tình" read as "Tinh". The word is set
+// from bare letters and every dot, hat and tone is painted on, thick and over its letter. Units: font size 100, y down.
+const TONE = /[\u0300\u0301\u0309\u0323]/;
+const HAT = '\u0302';
+const MARKS: Record<string, string> = {
+  [HAT]: fill('M-15 5Q-8-2-2-10Q2-12 5-9Q9-2 16 3Q14 9 9 7Q4 1 1-3Q-4 3-9 9Q-15 11-15 5Z', 'currentColor'),
+  '\u0301': fill('M-8 9Q-2-3 6-11Q13-14 13-7Q6 0-4 10Q-9 13-8 9Z', 'currentColor'),
+  '\u0300': fill('M8 9Q2-3-6-11Q-13-14-13-7Q-6 0 4 10Q9 13 8 9Z', 'currentColor'),
+  '\u0309': '<path d="M-7-10Q0-19 7-12Q11-5 2-1Q-1 2 0 10" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>',
+  '\u0323': fill('M-7-3Q0-10 6-5Q10 2 2 7Q-8 9-7-3Z', 'currentColor'),
+  dot: fill('M-6-3Q0-9 6-4Q9 2 2 6Q-7 7-6-3Z', 'currentColor'),
+};
+// The brush's "n" starts as tall as an "h": smaller and set apart, it reads as an "n".
+const N_SIZE = 80;
+const N_GAP = 4;
+
+/** Where the letters and the painted marks of a word go, and the box of all its ink, from the start of its baseline. */
+export function layoutWord(word: string, measure: Measure) {
+  const chars = [...word].map((char) => {
+    const parts = char.normalize('NFD');
+    const tone = parts.match(TONE)?.[0];
+    let plain = parts.replace(TONE, '').replace(HAT, '').normalize('NFC');
+    // The dot of an "i" is painted too, and a tone above takes its place.
+    const bare = plain === 'i' && tone !== '\u0323';
+    if (bare) plain = 'ı';
+    return { plain, tone, hat: parts.includes(HAT), dot: bare && !tone };
+  });
+  const base = chars.map((c) => c.plain).join('');
+  const m = (text: string) => measure(text, 100, WORD_FONT);
+  const whole = m(base);
+  const narrower = m('n').width * (1 - N_SIZE / 100) - N_GAP;
+  const narrowed = (text: string) => m(text).width - (text.split('n').length - 1) * narrower;
+  let [left, right, up, down] = [whole.left - whole.width / 2, whole.width / 2 + whole.right - (whole.width - narrowed(base)), whole.up, whole.down];
+  const marks = chars.flatMap((c, i) => {
+    if (!c.tone && !c.hat && !c.dot) return [];
+    // The horn (ơ, ư) reaches high to one side: the mark sits over the bowl under it.
+    const bowl = m(c.plain.normalize('NFD').replace('\u031b', '').normalize('NFC'));
+    const before = i ? narrowed(base.slice(0, i)) : 0;
+    const centre = before + m(c.plain).width / 2 + (bowl.right - bowl.left) / 2;
+    const top = -bowl.up - 10;
+    // The brush leans: above a letter its middle is further right, below it further left.
+    return [
+      ...(c.hat ? [{ mark: HAT, x: centre + 5, y: top }] : []),
+      ...(c.dot ? [{ mark: 'dot', x: centre + 4, y: top + 2 }] : []),
+      ...(c.tone === '\u0323' ? [{ mark: c.tone, x: centre - 6, y: bowl.down + 9 }] : c.tone ? [{ mark: c.tone, x: centre + (c.hat ? 10 : c.tone === '\u0300' ? 14 : 9), y: top - (c.hat ? 17 : c.tone === '\u0300' ? -2 : 1) }] : []),
+    ];
+  });
+  for (const { x, y } of marks) [left, right, up, down] = [Math.max(left, 16 - x), Math.max(right, x + 16), Math.max(up, 12 - y), Math.max(down, y + 10)];
+  return { base, marks, left, right, up, down };
+}
+
+/** The word, fitted and centred into a box. */
+export function BrushWord({ word, measure, x, y, w, h, max = Infinity }: { word: string; measure: Measure; x: number; y: number; w: number; h: number; max?: number }) {
+  const l = layoutWord(word, measure);
+  const k = Math.min(max, w / (l.left + l.right), h / (l.up + l.down));
+  return (
+    <g transform={`translate(${x + (w - (l.right - l.left) * k) / 2} ${y + (h + (l.up - l.down) * k) / 2}) scale(${k})`} color={INK} data-brush={word}>
+      <text textAnchor="start" stroke="none" fontFamily={WORD_FONT} fontSize={100} fill={INK}>
+        {l.base.split('n').flatMap((piece, i) => (i ? [<tspan key={i} fontSize={N_SIZE} dx={N_GAP}>n</tspan>, piece] : [piece]))}
+      </text>
+      {l.marks.map(({ mark, x: mx, y: my }, i) => (
+        <g key={i} transform={`translate(${mx} ${my})`}>
+          <Raw m={MARKS[mark]} />
+        </g>
+      ))}
+    </g>
+  );
+}
+
 // ---------------------------------------------------------------- the two puppets
 
 const MOUTH = '#7d1a12';
-const blush = `<g opacity=".55">${circle(-18, 3, 4.6, '#d9786a')}${circle(18, 3, 4.6, '#d9786a')}</g>`;
+function blush() {
+  return `<g opacity=".55">${circle(-18, 3, 4.6, '#d9786a')}${circle(18, 3, 4.6, '#d9786a')}</g>`;
+}
 const HAPPY =
-  line('M-18-19q8-6 14 0M4-19q6-6 14 0', 2.4) + line('M-17-8q7-9 14 0M3-8q7-9 14 0', 3.4) + blush +
+  line('M-18-19q8-6 14 0M4-19q6-6 14 0', 2.4) + line('M-17-8q7-9 14 0M3-8q7-9 14 0', 3.4) + blush() +
   part('M-15 3Q0 7 15 3Q13 24 0 24Q-13 24-15 3Z', MOUTH, 2.6) + fill('M-11 5.5Q0 8 11 5.5L10 10Q0 12-10 10Z', IVORY);
 const SLEEP =
-  line('M-17-9q7 7 14 0M3-9q7 7 14 0', 3) + line('M-17-18q7-3 13 0M4-18q6-3 13 0', 2) + blush +
+  line('M-17-9q7 7 14 0M3-9q7 7 14 0', 3) + line('M-17-18q7-3 13 0M4-18q6-3 13 0', 2) + blush() +
   `<ellipse cx="0" cy="13" rx="4.6" ry="5.4" fill="${MOUTH}" stroke-width="2"/>`;
 const faceFor = (mood: Mood) => (mood === 'happy' ? HAPPY : mood === 'sleepy' ? SLEEP : faceArt(mood, -1));
 
-/** The scholar's wound turban and white brows, over the seat's long hair. */
-const TURBAN =
-  part('M-31-14Q-35-46 0-47Q35-46 31-14Q16-29 0-24Q-16-29-31-14Z', '#23303f', 2.8) +
-  line('M-28-28Q0-42 28-28M-22-39Q0-50 22-39M-12-27l12-7 12 7', 1.8, '#5d7f8c') +
-  line('M-19-16q8-6 15 0M4-16q7-6 15 0', 4.6, '#f4efe2');
-const SCHOLAR_FACE = line('M-17-7q7-7 14 0M3-7q7-7 14 0', 3) + line('M-9 9q9 6 18 0', 3, MOUTH) + blush;
-/** The scholar has no seat at the table: a fixed look (long hair), in a black gown. */
+/** The scholar is drawn whole here (no seat at the table): grey hair in a bun, wound turban, long pointed beard. */
+const GREY = '#e6e1d4';
+const SCHOLAR_HEAD =
+  circle(0, -46, 9, GREY, 2.6) + part('M-25-12Q-33 6-28 20L-18 8ZM25-12Q33 6 28 20L18 8Z', GREY, 2.4);
+const SCHOLAR_TOP =
+  part('M-30-14Q-32-42 0-43Q32-42 30-14Q16-28 0-23Q-16-28-30-14Z', '#23303f', 2.8) +
+  line('M-27-27Q0-40 27-27M-12-26l12-7 12 7', 1.8, '#5d7f8c') +
+  line('M-19-14q8-6 15 0M4-14q7-6 15 0', 4.6, GREY) +
+  line('M-17-6q7-7 14 0M3-6q7-7 14 0', 3) + blush() +
+  part('M-19 13Q-19 40-9 62L0 90L9 62Q19 40 19 13Q9 24 0 17Q-9 24-19 13Z', GREY, 2.6) +
+  line('M-8 34q-1 18 6 36M8 34q1 14-4 28M0 26v24', 1.5) +
+  part('M0 10Q-10 6-16 14Q-21 22-27 20Q-20 30-10 21Q-5 16 0 16Q5 16 10 21Q20 30 27 20Q21 22 16 14Q10 6 0 10Z', GREY, 2.2);
 const SCHOLAR_SEAT = 3;
 
 const Head = ({ p, seat, face }: { p: StoryPerson; seat: number; face: string }) => (
@@ -63,8 +141,7 @@ const Head = ({ p, seat, face }: { p: StoryPerson; seat: number; face: string })
 
 /** Cross-legged on the mat, brush raised over the sheet he has just written. Hem at (x, y). */
 function Scholar({ x, y, s }: { x: number; y: number; s: number }) {
-  const p: StoryPerson = { name: '', roleName: '', hat: 'none', cloakColor: 0x2a1c22 };
-  const robe = robeColor(p, SCHOLAR_SEAT);
+  const robe = robeColor({ name: '', roleName: '', hat: 'none', cloakColor: 0x2a1c22 }, SCHOLAR_SEAT);
   const skin = handSkin(SCHOLAR_SEAT);
   const fold = mixHex(robe, IVORY, 0.5);
   const paint: Arm = [[54, 48], [62, 34]];
@@ -79,8 +156,7 @@ function Scholar({ x, y, s }: { x: number; y: number; s: number }) {
         shape('M62 90Q60 68 32 72Q8 78-8 92Q20 102 46 100Q62 98 62 90Z', robe) +
         line('M-48 82q18 0 34 12M48 82q-18 0-34 12M-54 90q14 0 24 6M54 90q-14 0-24 6', 2.2, fold)
       } />
-      <Head p={p} seat={SCHOLAR_SEAT} face={SCHOLAR_FACE} />
-      <Raw m={BEARD + TURBAN + limb(-1, [[36, 58], [18, 66]], robe, undefined, skin) + limb(1, paint, robe, brush, skin) + line('M58 30h10M57 35h12M58 40h11', 1.8)} />
+      <Raw m={SCHOLAR_HEAD + part('M-22-14Q-25 24 0 30Q25 24 22-14Q0-34-22-14Z', skin, 2.6) + SCHOLAR_TOP + limb(-1, [[36, 58], [18, 66]], robe, undefined, skin) + limb(1, paint, robe, brush, skin) + line('M58 30h10M57 35h12M58 40h11', 1.8)} />
     </g>
   );
 }
@@ -100,7 +176,7 @@ function Receiver({ person, seat, mood, x, y, s }: { person: StoryPerson; seat: 
       {person.beard && <Raw m={BEARD} />}
       <Raw m={limb(-1, A.down, robe, undefined, skin)} />
       <Raw m={limb(1, hold, robe, undefined, skin) + part('M-8 40h30l3 40h-30Z', SON, 2.6) + line('M-2 48h18M0 56h16M2 64h15', 2.2) + circle(20, 57, 8.5, skin, 2.6)} />
-      {mood === 'sleepy' && <text x="40" y="-30" fontFamily={TITLE_FONT} fontSize="30" fill={INK} stroke="none">z z</text>}
+      {mood === 'sleepy' && <text x="50" y="-46" fontFamily={TITLE_FONT} fontSize="30" fill={INK} stroke="none">z z</text>}
     </g>
   );
 }
@@ -115,9 +191,11 @@ const specks = (n: number, seed: number, w: number, h: number, size: number) => 
 const PAGE =
   fill(`M0 0H${PRINT_W}V${PRINT_H}H0Z`, PAPER) + fill(specks(150, 101, PRINT_W, PRINT_H, 2), IVORY, ' opacity=".6"') +
   fill(specks(120, 7919, PRINT_W, PRINT_H, 1.6), '#5a3a1e', ' opacity=".2"') +
-  line('M9 9C130 12 280 8 391 10C389 160 393 340 390 490C260 493 120 488 10 491C12 340 7 150 9 9Z', 3.4) +
-  line('M3 3C130 5 280 2 397 3C396 160 398 340 396 497C260 498 120 496 3 497C5 340 2 150 3 3Z', 1.6);
+  line(`M9 9C130 12 280 8 391 10C389 160 393 340 390 ${PRINT_H - 10}C260 ${PRINT_H - 7} 120 ${PRINT_H - 12} 10 ${PRINT_H - 9}C12 340 7 150 9 9Z`, 3.4) +
+  line(`M3 3C130 5 280 2 397 3C396 160 398 340 396 ${PRINT_H - 3}C260 ${PRINT_H - 2} 120 ${PRINT_H - 4} 3 ${PRINT_H - 3}C5 340 2 150 3 3Z`, 1.6);
 /** The red sheet hung on its cord, with the gold flecks of festival paper. */
+const WOLF_SEAL =
+  part('M-12-12H12V12H-12Z', SON, 2) + fill('M-9-9L-3-3H3L9-9L8 2L0 10L-8 2Z', IVORY) + fill('M-5-1l4 2-3 2ZM5-1l-4 2 3 2ZM-2 6h4l-2 3Z', SON);
 const RED =
   line('M14 22Q200 34 386 22', 2.4) +
   part('M40 24H360V214L300 208L250 216L200 209L150 216L100 208L40 214Z', SON, 3.4) +
@@ -131,11 +209,8 @@ export function WordPrint({ gift, person, seat, english, site, measure = estimat
   gift: Gift; person: StoryPerson; seat: number; english: boolean; site: string; measure?: Measure;
 }) {
   const fit = (text: string, size: number, font: string, max: number, weight?: number) => Math.min(size, (size * max) / Math.max(1, measure(text, size, font, weight).width));
-  // The brush throws tails and marks far past the type's own box: fit and centre the ink inside the gold frame.
-  const room = { w: 280, top: 38, bottom: english ? 176 : 196 };
-  const ink = measure(gift.word, 100, WORD_FONT);
-  const k = Math.min(1.4, room.w / (ink.left + ink.right), (room.bottom - room.top) / (ink.up + ink.down));
-  const word = { size: 100 * k, x: 200 + ((ink.left - ink.right) * k) / 2, y: (room.top + room.bottom + (ink.up - ink.down) * k) / 2 };
+  const brand = 'Ma Sói 3D';
+  const brandX = 200 - (24 + 8 + measure(brand, 21, TITLE_FONT).width) / 2;
   const nameSize = fit(gift.name, 30, TITLE_FONT, 350);
   let size = 17.5;
   let lines = wrap(gift.line, 344, size, measure);
@@ -153,20 +228,22 @@ export function WordPrint({ gift, person, seat, english, site, measure = estimat
     >
       <g stroke={INK} strokeWidth={0} strokeLinecap="round" strokeLinejoin="round">
         <Raw m={PAGE + RED} />
-        <text x={word.x} y={word.y} {...text} fontFamily={WORD_FONT} fontSize={word.size} fill={INK}>
-          {/* The brush's "n" starts as tall as an "h": smaller and set apart, it reads as an "n". */}
-          {gift.word.split('n').flatMap((part_, i) => (i ? [<tspan key={i} fontSize={word.size * 0.8} dx={word.size * 0.04}>n</tspan>, part_] : [part_]))}
-        </text>
+        {/* The brush throws tails and marks far past the type's own box: the ink itself is fitted inside the gold frame. */}
+        <BrushWord word={gift.word} measure={measure} x={60} y={38} w={280} h={english ? 138 : 158} max={1.4} />
         {english && <text x={200} y={192} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={16} fill={IVORY}>{gift.meaning}</text>}
         <Raw m={MAT} />
         <Scholar x={132} y={321} s={0.72} />
         <Receiver person={person} seat={seat} mood={gift.mood} x={312} y={332} s={0.7} />
-        <text x={200} y={364} {...text} fontFamily={TITLE_FONT} fontSize={nameSize} fill={INK}>{gift.name}</text>
-        <text x={200} y={384} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={14.5} fill={SON}>{gift.role}</text>
+        <text x={200} y={370} {...text} fontFamily={TITLE_FONT} fontSize={nameSize} fill={INK}>{gift.name}</text>
+        <text x={200} y={390} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={14.5} fill={SON}>{gift.role}</text>
         {lines.map((l, i) => (
-          <text key={i} x={200} y={410 + i * size * 1.34} {...text} fontFamily={BODY_FONT} fontWeight={600} fontSize={size} fill={INK}>{l}</text>
+          <text key={i} x={200} y={414 + i * size * 1.34} {...text} fontFamily={BODY_FONT} fontWeight={600} fontSize={size} fill={INK}>{l}</text>
         ))}
-        <text x={200} y={480} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={11.5} fill="#6b4a32">{`Ma Sói 3D · ${site}`}</text>
+        <g transform={`translate(${brandX + 12} 488)`}>
+          <Raw m={WOLF_SEAL} />
+        </g>
+        <text x={brandX + 32} y={496} fontFamily={TITLE_FONT} fontSize={21} fill={INK} stroke="none">{brand}</text>
+        <text x={200} y={512} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={12.5} fill="#6b4a32">{site}</text>
       </g>
     </svg>
   );

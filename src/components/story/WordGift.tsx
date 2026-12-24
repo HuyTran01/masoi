@@ -12,7 +12,7 @@ import { Button } from '../ui/Button';
 import { deliverPng, fontFaces, svgToPng } from './exportPng';
 import { giftFor, type Gift } from './giftWord';
 import { BODY_FONT, type StoryPerson } from './puppet';
-import { PRINT_H, PRINT_W, WordPrint, WORD_FONT, type Measure } from './WordPrint';
+import { BrushWord, layoutWord, PRINT_H, PRINT_W, WordPrint, WORD_FONT, type Measure } from './WordPrint';
 
 const TEXT = {
   vi: { button: 'Tờ chữ của bạn', title: 'Ông đồ cho chữ', send: 'Gửi bạn bè', close: 'Đóng', saved: 'Đã lưu ảnh.', again: 'Ảnh đã xong, bấm lần nữa để gửi.', failed: 'Không vẽ được ảnh, thử lại.' },
@@ -46,7 +46,9 @@ export default function WordGift({ story, players, winner, seat, lang }: { story
   const gift = useMemo(() => giftFor(story, players, winner, seat, lang), [story, players, winner, seat, lang]);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
+  const measure = useMeasure(gift);
   if (!gift) return null;
+  const mini = measure && layoutWord(gift.word, measure);
   const person: StoryPerson = { name: gift.name, roleName: gift.role, hat: players[seat].hat, cloakColor: players[seat].cloakColor, beard: dealtRoles(story, players)[seat] === 'elder' };
   return (
     <>
@@ -59,14 +61,19 @@ export default function WordGift({ story, players, winner, seat, lang }: { story
         data-word={gift.key}
         aria-label={`${tx.button}: ${gift.word}`}
         onClick={() => setOpen(true)}
-        className="relative shrink-0 min-w-11 h-8 -my-1 px-1.5 rounded-cut border-2 border-ink cursor-pointer text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-hoe after:absolute after:inset-x-0 after:-inset-y-1.5"
-        style={{ background: SON, fontFamily: WORD_FONT, fontSize: 22, lineHeight: 1 }}
+        className="relative shrink-0 min-w-11 h-8 -my-1 px-1 rounded-cut border-2 border-ink cursor-pointer text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-hoe after:absolute after:inset-x-0 after:-inset-y-1.5"
+        style={{ background: SON }}
       >
-        <span aria-hidden>{gift.word}</span>
+        {mini && (
+          <svg aria-hidden className="block mx-auto" height={26} width={(26 * (mini.left + mini.right)) / (mini.up + mini.down)} viewBox={`0 0 ${mini.left + mini.right} ${mini.up + mini.down}`}>
+            <BrushWord word={gift.word} measure={measure!} x={0} y={0} w={mini.left + mini.right} h={mini.up + mini.down} />
+          </svg>
+        )}
       </button>
       {open &&
         createPortal(
           <Sheet
+            measure={measure}
             gift={gift}
             person={person}
             seat={seat}
@@ -82,25 +89,29 @@ export default function WordGift({ story, players, winner, seat, lang }: { story
   );
 }
 
-function Sheet({ gift, person, seat, lang, onClose }: { gift: Gift; person: StoryPerson; seat: number; lang: Language; onClose: () => void }) {
-  const tx = TEXT[lang === 'en' ? 'en' : 'vi'];
-  const dialog = useRef<HTMLDivElement>(null);
-  const paper = useRef<HTMLDivElement>(null);
-  const png = useRef<Promise<Blob> | null>(null);
+/** Undefined until the fonts are in: the word and the lines are set by their real shapes. */
+function useMeasure(gift: Gift | null): Measure | undefined {
   const [measure, setMeasure] = useState<Measure | undefined>();
-  const [status, setStatus] = useState<'idle' | 'again' | 'saved' | 'failed'>('idle');
-  useFocusTrap(true, dialog);
-  useBack(true, onClose);
-
-  // Lines are broken with the real fonts once they are in.
   useEffect(() => {
+    if (!gift) return;
     let live = true;
     const done = () => live && setMeasure(() => canvasMeasure());
-    Promise.all([document.fonts.load(`40px ${WORD_FONT}`, gift.word), document.fonts.load(`40px 'Protest Strike'`, gift.name), document.fonts.load(`600 20px ${BODY_FONT}`, gift.line)]).then(done, done);
+    Promise.all([document.fonts.load(`40px ${WORD_FONT}`, gift.word.normalize('NFD') + 'ıơư'), document.fonts.load(`40px 'Protest Strike'`, gift.name), document.fonts.load(`600 20px ${BODY_FONT}`, gift.line)]).then(done, done);
     return () => {
       live = false;
     };
   }, [gift]);
+  return measure;
+}
+
+function Sheet({ gift, person, seat, lang, measure, onClose }: { gift: Gift; person: StoryPerson; seat: number; lang: Language; measure?: Measure; onClose: () => void }) {
+  const tx = TEXT[lang === 'en' ? 'en' : 'vi'];
+  const dialog = useRef<HTMLDivElement>(null);
+  const paper = useRef<HTMLDivElement>(null);
+  const png = useRef<Promise<Blob> | null>(null);
+  const [status, setStatus] = useState<'idle' | 'again' | 'saved' | 'failed'>('idle');
+  useFocusTrap(true, dialog);
+  useBack(true, onClose);
 
   const draw = () =>
     (png.current ??= (async () => {
@@ -123,7 +134,8 @@ function Sheet({ gift, person, seat, lang, onClose }: { gift: Gift; person: Stor
 
   const send = async () => {
     try {
-      const how = await deliverPng(await draw(), tx.title);
+      // The address again as text: the one inside the picture cannot be tapped.
+      const how = await deliverPng(await draw(), tx.title, `${tx.title} · Ma Sói 3D https://${site()}`);
       setStatus(how === 'again' || how === 'saved' ? how : 'idle');
     } catch (e) {
       console.error('gift picture failed', e);
@@ -149,8 +161,8 @@ function Sheet({ gift, person, seat, lang, onClose }: { gift: Gift; person: Stor
       }}
       className="fixed inset-0 z-[60] flex flex-col landscape:flex-row items-center justify-center gap-3 bg-ink/95 pointer-events-auto p-3 landscape:p-2 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
-      {/* The sheet takes the height (or width) left over and keeps its 4:5 shape. */}
-      <div className="flex-1 min-h-0 min-w-0 self-stretch [container-type:size] grid place-items-center">
+      {/* The sheet takes the height (or width) left over and keeps its 4:5 shape; sideways, the buttons stay beside it. */}
+      <div className="flex-1 min-h-0 min-w-0 self-stretch landscape:flex-none landscape:aspect-[4/5] [container-type:size] grid place-items-center">
         <div ref={paper} className="gift-sheet" style={{ width: `min(100cqw, ${(100 * PRINT_W) / PRINT_H}cqh)`, aspectRatio: `${PRINT_W} / ${PRINT_H}` }}>
           <WordPrint gift={gift} person={person} seat={seat} english={lang === 'en'} site={site()} measure={measure} />
         </div>
@@ -163,10 +175,11 @@ function Sheet({ gift, person, seat, lang, onClose }: { gift: Gift; person: Stor
         <Button data-testid="gift-close-btn" aria-label={tx.close} title={tx.close} onClick={onClose} className="!min-h-11 !min-w-11 !px-0">
           <X className="w-5 h-5" aria-hidden />
         </Button>
-        <p role="status" className={`text-caption text-ivory text-center max-w-40 ${status === 'idle' ? 'sr-only' : ''}`}>
-          {status === 'again' ? tx.again : status === 'saved' ? tx.saved : status === 'failed' ? tx.failed : ''}
-        </p>
       </div>
+      {/* Over the top edge, so the buttons do not move when it speaks. */}
+      <p role="status" className={status === 'idle' ? 'sr-only' : 'absolute inset-x-0 top-[max(0.25rem,env(safe-area-inset-top))] mx-auto w-fit max-w-[90%] px-2 py-1 rounded-cut bg-surface text-fg text-caption text-center'}>
+        {status === 'again' ? tx.again : status === 'saved' ? tx.saved : status === 'failed' ? tx.failed : ''}
+      </p>
     </div>
   );
 }

@@ -376,7 +376,18 @@ test('the scholar gives my word on the result screen: open, send, close, and it 
   await expect(button).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('gift-sheet')).toHaveCount(0); // never opens by itself
   const key = await button.getAttribute('data-word');
-  await page.screenshot({ path: test.info().outputPath('result.png') });
+  // The title line holds both buttons on one row, down to a 360 px phone.
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: width === 360 ? 640 : 844 });
+    await page.waitForTimeout(600);
+    const line = await button.evaluate((b) => {
+      const header = b.closest('[data-testid="role-reveal-roster"]')!.firstElementChild as HTMLElement;
+      return { height: header.getBoundingClientRect().height, over: header.scrollWidth - header.clientWidth };
+    });
+    expect(line.height, `${width}: one line`).toBeLessThanOrEqual(36);
+    expect(line.over, `${width}: nothing past the edge`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath(`result-${width}.png`) });
+  }
   await button.click();
   const art = page.locator('[data-testid="gift-sheet"] [data-word-art]');
   await expect(art).toBeVisible();

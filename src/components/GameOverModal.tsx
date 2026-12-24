@@ -147,7 +147,7 @@ export function GameOverModal({
           <div className="shrink-0 min-w-0 order-3 mt-1">
             <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} copiedIds={heirIds(story, players)} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
               headerAction={
-                <span className="flex items-center gap-2">
+                <span className="flex items-center gap-1">
                   <StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />
                   <GiftButton story={story} players={players} winner={gameResult.winner} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />
                 </span>

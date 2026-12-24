@@ -98,12 +98,12 @@ export async function renderStoryPng(root: HTMLElement, data: { pages: StoryPage
 }
 
 /** Share sheet where the browser can share a file, otherwise a download. 'again' = the tap went stale: tap once more. */
-export async function deliverPng(blob: Blob, title: string): Promise<'shared' | 'saved' | 'again' | 'cancelled'> {
+export async function deliverPng(blob: Blob, title: string, text?: string): Promise<'shared' | 'saved' | 'again' | 'cancelled'> {
   const name = `ma-soi-${new Date().toISOString().slice(0, 10)}.png`;
   const file = new File([blob], name, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title });
+      await navigator.share({ files: [file], title, ...(text ? { text } : {}) });
       return 'shared';
     } catch (e) {
       const why = (e as Error).name;

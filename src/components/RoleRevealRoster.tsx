@@ -60,9 +60,10 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
   return (
     <div data-testid="role-reveal-roster" className="text-left space-y-3.5">
       <div className="flex items-center justify-between gap-2 text-caption font-bold text-fg-muted">
-        <span>{UI_TEXT[lang].roleRevealRosterTitle}</span>
+        {/* A narrow phone has no room for the title beside two buttons: the cards say it themselves. */}
+        <span className={headerAction ? 'whitespace-nowrap max-[430px]:sr-only' : ''}>{UI_TEXT[lang].roleRevealRosterTitle}</span>
         {headerAction}
-        <span className="tabular-nums">
+        <span className="tabular-nums whitespace-nowrap">
           {entries.filter((p) => p.isAlive).length}/{entries.length} {UI_TEXT[lang].aliveSuffix}
         </span>
       </div>
