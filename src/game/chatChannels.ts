@@ -271,6 +271,23 @@ export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree
   return freshLine(pool, rng, avoid);
 }
 
+/** A pack bot whose ballot is already in, asked for another name: it says so and promises nothing it will not do. */
+export function scriptedPackVoted(follow: boolean, avoid?: string, rng: () => number = Math.random): Line {
+  return freshLine(
+    follow
+      ? [
+          { vi: 'Mình lỡ bỏ phiếu rồi, đổi lúc này lộ lắm. Ngoài làng có ai cãi thì mình tìm cớ hùa theo.', en: 'My vote is already in; changing now would show. If someone argues out there, I may go along.' },
+          { vi: 'Phiếu mình bỏ rồi, tự đổi là lộ. Để có người cãi đã rồi mình theo.', en: 'I have voted already, switching on my own gives us away. Let someone argue first.' },
+        ]
+      : [
+          { vi: 'Mình bỏ phiếu rồi, giờ đổi là dân để ý. Mình giữ nguyên.', en: 'I have voted; switching now would be noticed. I am keeping it.' },
+          { vi: 'Phiếu mình bỏ rồi, để yên cho đỡ lộ.', en: 'My vote is in, better leave it so nobody looks at us.' },
+        ],
+    rng,
+    avoid
+  );
+}
+
 /** The pack bot's one opening line of the day. */
 export function scriptedPackOpener(avoid?: string, rng: () => number = Math.random): Line {
   return freshLine(

@@ -1520,7 +1520,7 @@ export function packWishToday(match: OnlineMatchState, chat: RealtimeChatMessage
 /** A bot's scripted ballot; a wolf bot takes the pack's wish into account. */
 export function packPick(match: OnlineMatchState, bot: Player, pick: string, wish: PackWish): string {
   if (!isInPack(match, bot)) return pick;
-  return packBallot(bot.id, match.round, pick, wish, match.players.filter((p) => p.isAlive && !isInPack(match, p)).map((p) => p.id));
+  return packBallot(bot.id, match.round, pick, wish, match.players.filter((p) => p.isAlive && !isInPack(match, p)).map((p) => p.id), match.dayVotes);
 }
 
 /** Scripted fallback votes whose moment has come (bots the LLM did not answer for, or AI off). */

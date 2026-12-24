@@ -217,29 +217,98 @@ test('a bot wolf usually follows the wish and sometimes argues; it never votes i
   assert.equal(packBallot('p2', 1, 'p1', { target: 'p2', spare: [] }, cands), 'p1');
 });
 
-withClock('a bot wolf\'s ballot takes the pack wish in (AI off), at its slot and after it has already voted', async () => {
-  for (const voted of [false, true]) {
-    let moved = 0;
-    for (let i = 0; i < 24; i++) {
-      const t = setup('off');
-      t.day('day_voting');
-      t.m().botPackOpened = t.m().round;
-      t.m().round = i + 1;
-      const target = t.bot(t.bv);
-      if (voted) {
-        t.m().botVotePlan = [];
-        t.m().dayVotes = [{ voterId: t.bw, targetId: t.bs }];
-      } else {
-        t.m().dayVotes = [];
-        t.m().botVotePlan = [{ botId: t.bw, askAt: Date.now() + 60_000, at: Date.now() + 60_000 }];
-      }
-      t.say('u_w', `dồn phiếu ${target.name} nhé`);
-      await t.run(5000);
-      if (!voted) t.mgr.tickRoom(t.code, Date.now() + 60_000);
-      if (t.m().dayVotes.find((v) => v.voterId === t.bw)?.targetId === t.bv) moved++;
-    }
-    assert.ok(moved >= 10, `${voted ? 're-think' : 'first vote'}: ${moved}/24`);
+withClock('a bot wolf\'s first ballot takes the pack wish in (AI off)', async () => {
+  let moved = 0;
+  for (let i = 0; i < 24; i++) {
+    const t = setup('off');
+    t.day('day_voting');
+    t.m().botPackOpened = t.m().round;
+    t.m().round = i + 1;
+    t.m().dayVotes = [];
+    t.m().botVotePlan = [{ botId: t.bw, askAt: Date.now() + 60_000, at: Date.now() + 60_000 }];
+    t.say('u_w', `dồn phiếu ${t.bot(t.bv).name} nhé`);
+    await t.run(5000);
+    t.mgr.tickRoom(t.code, Date.now() + 60_000);
+    if (t.m().dayVotes.find((v) => v.voterId === t.bw)?.targetId === t.bv) moved++;
   }
+  assert.ok(moved >= 10, `${moved}/24`);
+});
+
+/** Voting is open and the bot wolf has already voted the seer. */
+function voted(mode: 'off' | 'ok', round = 1) {
+  const t = setup(mode);
+  t.day('day_voting');
+  t.m().botPackOpened = t.m().round = round;
+  t.m().botVotePlan = [];
+  t.m().dayVotes = [{ voterId: t.bw, targetId: t.bs }];
+  return t;
+}
+
+withClock('after a bot wolf has voted, pack talk with a silent village moves nothing, and the pack hears why', async () => {
+  for (const mode of ['off', 'ok'] as const) {
+    for (let round = 1; round <= 8; round++) {
+      const t = voted(mode, round);
+      t.mgr.botAi!.poke(t.code);
+      await t.run(1000);
+      const villageSees = () => JSON.stringify([t.mgr.getSanitizedRoomForUser(t.code, 'u_v'), t.m().dayVotes]);
+      const before = villageSees();
+      t.say('u_w', `dồn phiếu ${t.bot(t.bv).name} nhé`);
+      await t.run(30_000);
+      assert.equal(villageSees(), before, `${mode} round ${round}`);
+      assert.match(t.pack().at(-1)!.text, /(Mình|Phiếu mình).*(bỏ|giữ)/, `${mode} round ${round}: ${t.pack().at(-1)!.text}`);
+      if (mode === 'off') assert.doesNotMatch(t.pack().at(-1)!.text, /hùa|theo/);
+    }
+  }
+});
+
+withClock('a bot wolf that already voted what the pack asks for says yes, never argues against its own ballot', async () => {
+  for (let round = 1; round <= 12; round++) {
+    const t = voted('off', round);
+    t.say('u_w', `dồn phiếu ${t.bot(t.bs).name} nhé`);
+    await t.run(8000);
+    assert.doesNotMatch(t.pack().at(-1)!.text, /Khoan|Mình ngại|lỡ bỏ|bỏ rồi/, `round ${round}`);
+  }
+});
+
+withClock('a switch the pack wanted looks exactly like a switch a person argued for: same ids, same lines', async () => {
+  for (const say of [undefined, 'Nghe cũng phải, mình đổi ý.']) {
+    let compared = 0;
+    for (let round = 1; round <= 16 && compared < 3; round++) {
+      const results: Array<Array<{ id: string; text: string }>> = [];
+      for (const viaPack of [true, false]) {
+        const t = voted('ok', round);
+        const want = t.bv;
+        t.reply((view) => {
+          if (view.kind !== 'vote' || !view.revote) return { kind: 'chat', vi: 'ừ', en: 'ok' };
+          assert.equal(view.wolfTalk, undefined, 'the spoken reason is written without the pack talk in sight');
+          if (view.self.id !== t.bw) return { kind: 'vote', target: view.revote.current };
+          const target = view.revote.to ?? (viaPack ? view.revote.current : want);
+          return { kind: 'vote', target, ...(say ? { vi: say, en: 'fair enough' } : {}) };
+        });
+        t.mgr.botAi!.poke(t.code);
+        await t.run(1000);
+        if (viaPack) t.say('u_w', `dồn phiếu ${t.bot(want).name} nhé`);
+        await t.run(8000);
+        t.say('u_v', `${t.bot(t.bw).name} xem lại phiếu đi`, {});
+        await t.run(20_000);
+        const lines = t.mgr.getSanitizedRoomForUser(t.code, 'u_v')!.chatMessages.filter((c) => /^bot_[pr]v_/.test(c.id));
+        results.push(lines.map((c) => ({ id: c.id.replace(t.bw, 'BOT').replace(/\d+/g, 'N'), text: c.text })));
+      }
+      if (!results[0].length) continue; // this bot argued back this round: nothing public happened
+      compared++;
+      assert.deepEqual(results[0], results[1]);
+    }
+    assert.ok(compared >= 3, `only ${compared} pack-driven switches seen`);
+  }
+});
+
+test('a spared name sends the wolf to the most voted player outside the pack, ties split between bots', () => {
+  const cands = ['p1', 'p2', 'p3', 'p4'];
+  const wish = { target: null, spare: ['p1'] };
+  const picks = (votes: Array<{ targetId: string }>) =>
+    Array.from({ length: 200 }, (_, i) => packBallot(`bot_${i}`, 1, 'p1', wish, cands, votes)).filter((t) => t !== 'p1');
+  assert.deepEqual([...new Set(picks([{ targetId: 'p3' }, { targetId: 'p3' }, { targetId: 'p2' }, { targetId: 'p1' }]))], ['p3']);
+  assert.deepEqual([...new Set(picks([]))].sort(), ['p2', 'p3', 'p4']);
 });
 
 withClock('AI on: the vote prompt carries today\'s pack talk for a wolf only, and nothing said aloud may come from it', async () => {

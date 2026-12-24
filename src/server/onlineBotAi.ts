@@ -3,8 +3,8 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, followsPack, packSwitchLine, packVoteWish, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
-import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
+import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, followsPack, packVoteWish, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
 import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
 import {
@@ -47,6 +47,10 @@ type AnswerJob = {
   expect: { matchId: number; round: number };
   id: string;
   opener?: boolean;
+  /** The pack wants another name than this bot's ballot, which is already in: 'follow' = it would, if the village gave a reason. */
+  stuck?: 'follow' | 'keep';
+  /** The ballot is in and fits what the pack asks: the canned line agrees. */
+  voted?: boolean;
 };
 
 /** The AI service caps its own call; this only frees the channel if something before the call hangs. */
@@ -344,57 +348,6 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     else lane.push(key, () => replyTurn(code, channel));
   }
 
-  const packTries = new Map<string, number>();
-  /**
-   * A living human wolf spoke while the vote is open: pack bots that already voted against the pack's wish think again.
-   * Nothing here counts towards `busy`: an early vote close must not wait for talk the village cannot see.
-   */
-  async function packRethink(code: string): Promise<void> {
-    type Job = { view: BotAiView | null; bot: Player; want: string; expect: { matchId: number; round: number } };
-    const jobs: Job[] = [];
-    rooms.withLive(code, (room, match) => {
-      if (match.phase !== 'day_voting') return false;
-      const wish = packWishToday(match, room.chatMessages);
-      for (const bot of match.players.filter((p) => p.isBot && p.isAlive && isInPack(match, p))) {
-        const current = match.dayVotes.find((v) => v.voterId === bot.id)?.targetId;
-        if (!current) continue; // not voted yet: its own slot sees the wish
-        const want = packPick(match, bot, current, wish);
-        const last = match.botVoteSwitch?.[bot.id];
-        const tk = `${code}:${match.matchId}:${match.round}:${bot.id}`;
-        const tries = packTries.get(tk) ?? 0;
-        if (want === current || tries >= 2 || (last?.round === match.round && Date.now() - last.at < REVOTE_COOLDOWN_MS)) continue;
-        if (packTries.size > 300) packTries.clear();
-        packTries.set(tk, tries + 1);
-        let view: BotAiView | null = null;
-        if (ai.peek('online') === true) {
-          view = buildOnlineBotView('vote', room, match, bot);
-          view.revote = { current, temper: temperOf(bot.id) };
-        }
-        jobs.push({ view, bot, want, expect: { matchId: match.matchId, round: match.round } });
-      }
-      return false;
-    });
-    await Promise.all(
-      jobs.map(async (j) => {
-        const d = j.view ? await ai.decide(j.view, 'online', `${code}:${j.expect.matchId}`).catch(() => null) : null;
-        const target = d?.kind === 'vote' ? d.target : j.want;
-        let changed = false;
-        rooms.withLive(code, (_r, m, bridge) => {
-          const prev = m.dayVotes.find((v) => v.voterId === j.bot.id)?.targetId;
-          if (!prev || prev === target || !applyBotAiVote(m, bridge, j.expect, j.bot.id, target)) return false;
-          (m.botVoteSwitch ??= {})[j.bot.id] = { round: m.round, at: Date.now(), from: prev, to: target };
-          changed = true;
-          return true;
-        });
-        if (!changed) return;
-        o.onChange(code, { state: true });
-        const name = rooms.getMatchState(code)?.players.find((p) => p.id === target)?.name;
-        const say = packSwitchLine(name ? plainName(name) : null);
-        postLine(code, j.expect, { id: `bot_pv_${j.expect.matchId}_${j.expect.round}_${j.bot.id}_${Date.now()}`, senderId: j.bot.id, senderName: j.bot.name }, say.vi, say.en, false);
-      })
-    );
-  }
-
   /** Once a day the pack bot speaks first, if a living person can read it and the pack has not spoken yet. */
   function openPack(code: string, match: OnlineMatchState): void {
     if ((match.phase !== 'day_discussion' && match.phase !== 'day_voting') || match.botPackOpened === match.round) return;
@@ -435,8 +388,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (match.phase === 'game_over' && room.participants.filter((x) => !x.isBot && x.connected !== false).length > 1) return true;
       const human = match.players.find((p) => p.id === last.senderId)!;
       const prey = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
+      const wish = channel === 'wolf' && match.phase === 'day_voting' ? packWishToday(match, room.chatMessages) : null;
       for (const bot of repliers(match, channel, last.text, owed.many)) {
-        const useAi = ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`, c.n) !== false;
+        // A ballot already in cannot move on pack talk alone, so no model is asked: it might promise to.
+        const current = wish ? match.dayVotes.find((v) => v.voterId === bot.id)?.targetId : undefined;
+        let stuck: AnswerJob['stuck'];
+        if (wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current))) {
+          stuck = ai.peek('online') === true && packPick(match, bot, current, wish) !== current ? 'follow' : 'keep';
+        }
+        const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`, c.n) !== false;
         c.n++;
         let view: BotAiView | null = null;
         if (useAi) {
@@ -448,6 +408,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           }
         }
         jobs.push({
+          stuck,
+          voted: Boolean(current),
           view,
           bot,
           humanText: last.text,
@@ -459,7 +421,6 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       }
       return false;
     });
-    if (channel === 'wolf') void packRethink(code);
     if (!jobs.length) return;
     const main = replyState.get(code) ?? { busy: false };
     if (channel === 'main') {
@@ -476,12 +437,13 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   /** The canned line of the pack channel: about the bite at night, about the table by day. */
   function packLine(j: AnswerJob, bot: Player, phase: OnlineMatchState['phase'], avoid?: string): { vi: string; en: string } {
     if (j.opener) return scriptedPackOpener(avoid);
+    if (j.stuck) return scriptedPackVoted(j.stuck === 'follow', avoid);
     if (phase === 'night') return scriptedWolfReply(j.humanText, j.players, j.prey, Math.random, avoid);
     const wish = packVoteWish([j.humanText], j.players);
     const id = wish.target ?? wish.spare[0];
     const named = j.players.find((p) => p.id === id);
     return scriptedPackDayReply(
-      named ? { name: plainName(named.name), spare: !wish.target, agree: followsPack(bot.id, j.expect.round, named.id) } : null,
+      named ? { name: plainName(named.name), spare: !wish.target, agree: j.voted || followsPack(bot.id, j.expect.round, named.id) } : null,
       avoid
     );
   }
@@ -583,13 +545,19 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         st.per.set(bot.id, (st.per.get(bot.id) ?? 0) + 1);
         const current = match.dayVotes.find((v) => v.voterId === bot.id)!.targetId;
         const view = buildOnlineBotView('vote', room, match, bot);
+        // What is said out loud is written without the pack talk in sight. The pack's wish picks the target first, and
+        // only here, where any bot may switch: a change nobody at the table argued for would name the Wolf.
+        delete view.wolfTalk;
+        const spokeLast = last ? match.players.find((p) => p.id === last.senderId) : undefined;
+        const wanted = packPick(match, bot, current, packWishToday(match, room.chatMessages));
+        const to = wanted !== current && wanted !== spokeLast?.id ? wanted : undefined;
         const lastSw = match.botVoteSwitch?.[bot.id];
         view.revote = {
           current,
           temper: temperOf(bot.id),
           ...(lastSw && lastSw.round === match.round ? { switched: { from: lastSw.from, to: lastSw.to, agoSec: Math.round((Date.now() - lastSw.at) / 1000) } } : {}),
+          ...(to ? { to } : {}),
         };
-        const spokeLast = last ? match.players.find((p) => p.id === last.senderId) : undefined;
         jobs.push({ view, bot, current, expect: { matchId: match.matchId, round: match.round }, arguer: spokeLast ? plainName(spokeLast.name) : '' });
       }
       return false;
@@ -600,8 +568,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
       const go = () => void ai
         .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
-        .then((d) => {
-          if (!d || d.kind !== 'vote' || d.target === j.current) return;
+        .then((decided) => {
+          if (!decided || decided.kind !== 'vote') return;
+          // A decided switch keeps the model's words only if they were written for that target.
+          const to = j.view.revote?.to;
+          const d = to && decided.target !== to ? { kind: 'vote' as const, target: to } : decided;
+          if (d.target === j.current) return;
           let hadVote = true;
           const changed = rooms.withLive(code, (_r, m, bridge) => {
             const prev = m.dayVotes.find((v) => v.voterId === j.bot.id && v.targetId)?.targetId;

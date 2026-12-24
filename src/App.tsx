@@ -2999,7 +2999,7 @@ export default function App() {
       const c = aiCtxRef.current;
       const current = votesRef.current.find((v) => v.voterId === bot.id)?.targetId;
       if (!current) continue; // not voted yet: its own slot sees the wish
-      const want = packBallot(bot.id, c.round, current, soloWish(), soloPrey());
+      const want = packBallot(bot.id, c.round, current, soloWish(), soloPrey(), votesRef.current);
       const rk = `${mid}:${c.round}:${bot.id}`;
       const last = revoteLastRef.current.get(rk);
       const tries = revoteCountRef.current.get(rk) ?? 0;
@@ -4822,7 +4822,7 @@ export default function App() {
         const picks = computeSmartBotDayVotes(botEyes(currentPlayers, round), wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round });
         const pick = picks.find((v) => v.voterId === botId)?.targetId ?? null;
         // A pack bot takes into account what I asked the pack for today.
-        return pick && soloPack().some((p) => p.id === botId) ? packBallot(botId, round, pick, soloWish(), soloPrey()) : pick;
+        return pick && soloPack().some((p) => p.id === botId) ? packBallot(botId, round, pick, soloWish(), soloPrey(), existing) : pick;
       };
       let defenseDone = false;
       const cast = (botId: string, targetId: string) => {

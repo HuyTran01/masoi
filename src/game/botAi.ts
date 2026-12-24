@@ -43,7 +43,7 @@ export interface BotAiView {
   /** The bot's OWN secret night actions (so it can justify them / reason about them in day talk). Never other players'. */
   mem?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued. temper = how easily THIS bot is swayed. */
-  revote?: { current: string; temper?: Temper; /** This bot switched its vote `agoSec` seconds ago (from -> to). */ switched?: { from: string; to: string; agoSec: number } };
+  revote?: { current: string; temper?: Temper; /** This bot switched its vote `agoSec` seconds ago (from -> to). */ switched?: { from: string; to: string; agoSec: number }; /** Online only: the switch is decided, the model writes the reason. */ to?: string };
   /** Structured PUBLIC facts (deaths, vote history, who spoke how much). Same for every viewer, never a role. */
   facts?: PublicFacts;
   /** While voting is open: THIS bot's own current vote (a player id, ABSTAIN, or null = not voted yet). It is on the public board; undefined = not voting. */
@@ -406,17 +406,26 @@ const FOLLOW: Record<Temper, number> = { easy: 0.9, normal: 0.75, stubborn: 0.3 
 
 /** Stable per bot, round and name: a bot that says it goes along really does, and no bot always does. */
 export function followsPack(botId: string, round: number, targetId: string): boolean {
-  let h = 2166136261;
-  for (const c of `${botId}:${round}:${targetId}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return ((h >>> 0) % 100) / 100 < FOLLOW[temperOf(botId)];
+  return (packHash(`${botId}:${round}:${targetId}`) % 100) / 100 < FOLLOW[temperOf(botId)];
 }
 
-/** A wolf bot's ballot with the pack's wish taken in. `candidates` = the living players outside the pack. */
-export function packBallot(botId: string, round: number, pick: string, wish: PackWish, candidates: string[]): string {
+function packHash(key: string): number {
+  let h = 2166136261;
+  for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+
+/**
+ * A wolf bot's ballot with the pack's wish taken in. `candidates` = the living players outside the pack.
+ * Told to spare its pick, it joins whoever leads the vote; ties are split by bot and round, not by seat.
+ */
+export function packBallot(botId: string, round: number, pick: string, wish: PackWish, candidates: string[], votes: Array<{ targetId: string }> = []): string {
   const { target, spare } = wish;
   if (target && target !== botId && candidates.includes(target) && followsPack(botId, round, target)) return target;
-  if (spare.includes(pick) && followsPack(botId, round, pick)) return candidates.find((c) => c !== botId && !spare.includes(c)) ?? ABSTAIN;
-  return pick;
+  if (!spare.includes(pick) || !followsPack(botId, round, pick)) return pick;
+  const tally = (id: string) => votes.filter((v) => v.targetId === id).length;
+  const tie = (id: string) => packHash(`${botId}:${round}:${id}`);
+  return candidates.filter((c) => c !== botId && !spare.includes(c)).sort((a, b) => tally(b) - tally(a) || tie(a) - tie(b))[0] ?? ABSTAIN;
 }
 
 /** Said when a wolf bot changes its ballot after pack talk: it must not name anybody as the reason. */
@@ -828,7 +837,12 @@ export function buildBotAiPrompt(view: BotAiView): BotAiPrompt {
       const swNote = sw
         ? `You JUST changed your vote from ${sw.from === ABSTAIN ? 'abstain' : lbl(sw.from)} to ${sw.to === ABSTAIN ? 'abstain' : lbl(sw.to)} about ${sw.agoSec} seconds ago. Flipping back so soon looks fickle: only go back if the table gave a NEW reason that is clearly stronger than the one that moved you; otherwise keep your vote. `
         : '';
-      again = `${swNote}You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${argText && curName === arg.from ? argText : arg.text}")` : ''}. ${evNote}Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
+      const heard = `You already voted ${cur === ABSTAIN ? 'abstain' : lbl(cur)}, then the table kept talking${arg ? ` (latest: ${arg.from} said "${argText && curName === arg.from ? argText : arg.text}")` : ''}. `;
+      // `to` = the switch is already decided: the model only has to say why, from what everybody saw.
+      const to = view.revote.to;
+      again = to
+        ? `${heard}You have decided to switch your vote to ${to === ABSTAIN ? 'abstain' : lbl(to)}. Your reason may only use what was said or done at the table. `
+        : `${swNote}${heard}${evNote}Decide like a real person, not a judge: you do NOT need proof. A believable explanation, a heartfelt plea, a gut feeling, someone being oddly silent or very talkative, or a good counter-suspicion are all enough reasons to change. ${how[temper]} If you were voting against the person who just defended themselves and they sound plausible or sincere, drop them (switch to the next most suspicious player, or abstain). Keeping your vote is normal and common: real players usually stick to it unless something actually moves them. Options: keep, switch, or abstain. `;
     }
     const sayKey = view.lang === 'both' ? '"vi":"<spoken Vietnamese>","en":"<English>"' : `"say":"<spoken ${view.lang === 'vi' ? 'Vietnamese' : 'English'}>"`;
     const reply = view.revote
