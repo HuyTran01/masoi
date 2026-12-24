@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check } from 'lucide-react';
+import { Check, Hourglass } from 'lucide-react';
 import { Seal } from './ui/Seal';
 import { Language, Phase, Player, VoteRecord } from '../types/game';
 import { CAMPFIRE_ABSTAIN_ID, tallyVotesWithMayor } from '../game/agrouMechanics';
@@ -33,18 +33,13 @@ export const GateButton: React.FC<{
     </Button>
   ) : (
     <p role="status" data-testid="gate-waiting" className={`ui-panel !bg-none pointer-events-auto flex min-h-[50px] min-w-0 flex-col items-center justify-center px-3 text-center text-body font-bold leading-tight tabular-nums ${className}`}>
-      {gate.ready === undefined ? (
-        <span>{h.gateAll} · {seconds}s</span>
-      ) : (
-        <>
-          {/* the seconds stay out of the spoken line: a live region would read every tick */}
-          <span className="sr-only">{h.gateSaid(gate.ready, gate.total!)}</span>
-          <span aria-hidden className="flex items-center gap-1">
-            <Check className="w-4 h-4" strokeWidth={3} />
-            {gate.ready}/{gate.total} · {seconds}s
-          </span>
-        </>
-      )}
+      {/* the seconds stay out of the spoken line: a live region would read every tick */}
+      <span className="sr-only">{gate.ready === undefined ? h.gateAll : h.gateSaid(gate.ready, gate.total!)}</span>
+      {/* one line at any width: a hushed gate shows no count, only the hourglass */}
+      <span aria-hidden className="flex items-center gap-1 whitespace-nowrap">
+        {gate.ready === undefined ? <Hourglass className="w-4 h-4" strokeWidth={3} /> : <Check className="w-4 h-4" strokeWidth={3} />}
+        {gate.ready !== undefined && `${gate.ready}/${gate.total} · `}{seconds}s
+      </span>
       {waitingSeats.length > 0 && <span data-testid="gate-waiting-seats" className="text-[12px] text-fg-muted">{h.gateLeft(waitingSeats.map((n) => `#${n}`).join(' '))}</span>}
     </p>
   );
