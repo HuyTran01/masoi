@@ -238,3 +238,40 @@ test('WS fan-out: wolf chat frames go to living wolves only; room:state / reconn
   assert.ok(JSON.stringify(wRejoin.sent).includes(MARK), 'control: a wolf reconnect still gets its pack history');
   core.closeAll();
 });
+
+test('pack and ghost talk never pushes a line out of what somebody outside them is served', () => {
+  const served = (hidden: number) => {
+    const { mgr, code, m, say, bv } = setup(false);
+    m().phase = 'day_discussion';
+    m().players.find((p) => p.id === bv)!.isAlive = false; // a ghost to talk
+    const inner = mgr as never as { rooms: Map<string, unknown>; createBridge(r: unknown): { appendChat(c: RealtimeChatMessage): void } };
+    const bridge = inner.createBridge(inner.rooms.get(code));
+    bridge.appendChat({ id: 'sys', senderId: 'sys', senderName: 'GM', text: 'dawn', timestamp: 1, isSystem: true });
+    for (let i = 0; i < 118; i++) assert.ok(say(`v${i}`, `làng ${i}`, {}, 'u_v').ok);
+    bridge.appendChat({ id: 'bot', senderId: bv, senderName: 'Bot', text: 'ừ', timestamp: 2 });
+    for (let i = 0; i < hidden; i++) {
+      assert.ok(say(`w${i}`, `bầy ${i}`).ok);
+      assert.ok(say(`g${i}`, `ma ${i}`, { isGhost: true }, bv).ok);
+      bridge.appendChat({ id: `wb${i}`, senderId: 'bot_x', senderName: 'Bot', text: 'ừ', timestamp: 3, isWolf: true });
+    }
+    const back = new RealtimeRoomManager();
+    back.importSnapshot(mgr.exportSnapshot(code)!);
+    const ids = (from: RealtimeRoomManager, viewer: string) => from.getSanitizedRoomForUser(code, viewer)!.chatMessages.map((c) => c.id);
+    const main = (viewer: string) => [ids(mgr, viewer), ids(back, viewer)];
+    const living = main('u_v');
+    m().players.find((p) => p.id === 'u_v')!.isAlive = false;
+    return { living, mgr, ids };
+  };
+  const quiet = served(0);
+  const busy = served(200);
+  assert.equal(quiet.living[0].length, 120);
+  assert.deepEqual(busy.living, quiet.living);
+  // a dead villager reads the village and the ghosts, never the pack: same village list, ghosts capped on their own
+  const dead = busy.ids(busy.mgr, 'u_v');
+  assert.deepEqual(dead.filter((id) => !id.startsWith('g')), quiet.living[0]);
+  assert.deepEqual(dead.filter((id) => id.startsWith('g')), Array.from({ length: 120 }, (_, i) => `g${80 + i}`));
+  // the pack keeps its own last 120, in the order they were said
+  const wolf = busy.ids(busy.mgr, 'u_w').filter((id) => id.startsWith('w'));
+  assert.equal(wolf.length, 120);
+  assert.deepEqual(wolf.slice(-2), ['w199', 'wb199']);
+});

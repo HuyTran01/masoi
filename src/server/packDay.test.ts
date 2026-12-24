@@ -256,7 +256,7 @@ withClock('after a bot wolf has voted, pack talk with a silent village moves not
       await t.run(30_000);
       assert.equal(villageSees(), before, `${mode} round ${round}`);
       assert.match(t.pack().at(-1)!.text, /(Mình|Phiếu mình).*(bỏ|giữ)/, `${mode} round ${round}: ${t.pack().at(-1)!.text}`);
-      if (mode === 'off') assert.doesNotMatch(t.pack().at(-1)!.text, /hùa|theo/);
+      assert.doesNotMatch(t.pack().at(-1)!.text, /hùa|theo/);
     }
   }
 });
@@ -270,36 +270,63 @@ withClock('a bot wolf that already voted what the pack asks for says yes, never 
   }
 });
 
-withClock('a switch the pack wanted looks exactly like a switch a person argued for: same ids, same lines', async () => {
-  for (const say of [undefined, 'Nghe cũng phải, mình đổi ý.']) {
-    let compared = 0;
-    for (let round = 1; round <= 16 && compared < 3; round++) {
-      const results: Array<Array<{ id: string; text: string }>> = [];
-      for (const viaPack of [true, false]) {
-        const t = voted('ok', round);
-        const want = t.bv;
-        t.reply((view) => {
-          if (view.kind !== 'vote' || !view.revote) return { kind: 'chat', vi: 'ừ', en: 'ok' };
-          assert.equal(view.wolfTalk, undefined, 'the spoken reason is written without the pack talk in sight');
-          if (view.self.id !== t.bw) return { kind: 'vote', target: view.revote.current };
-          const target = view.revote.to ?? (viaPack ? view.revote.current : want);
-          return { kind: 'vote', target, ...(say ? { vi: say, en: 'fair enough' } : {}) };
-        });
-        t.mgr.botAi!.poke(t.code);
-        await t.run(1000);
-        if (viaPack) t.say('u_w', `dồn phiếu ${t.bot(want).name} nhé`);
-        await t.run(8000);
-        t.say('u_v', `${t.bot(t.bw).name} xem lại phiếu đi`, {});
-        await t.run(20_000);
-        const lines = t.mgr.getSanitizedRoomForUser(t.code, 'u_v')!.chatMessages.filter((c) => /^bot_[pr]v_/.test(c.id));
-        results.push(lines.map((c) => ({ id: c.id.replace(t.bw, 'BOT').replace(/\d+/g, 'N'), text: c.text })));
+// Same moves at the table, with and without pack talk after the first ballot: the villager must see no difference.
+// Math.random is pinned, so nothing but the pack talk can tell the two runs apart. The models: one is never moved, one
+// always is, and one does whatever the question says has been decided.
+const MODELS = {
+  keep: (v: BotAiView) => v.revote!.current,
+  moves: (v: BotAiView) => v.players.filter((p) => p.alive && p.id !== v.self.id && !v.pack?.includes(p.id) && p.id !== v.revote!.current).at(-1)!.id,
+  obeys: (v: BotAiView) => (v.revote as { to?: string }).to ?? v.revote!.current,
+};
+const TABLE = ['nobody', 'a villager argues', 'the leading bot defends itself', 'the human wolf types a meaningless line'] as const;
+
+withClock('after the first ballot, everything a villager sees is the same with and without pack talk', async () => {
+  const random = Math.random;
+  const differ = new Set<string>();
+  try {
+    for (const mode of ['off', 'ok'] as const) {
+      for (const [name, model] of Object.entries(MODELS)) {
+        if (mode === 'off' && name !== 'keep') continue;
+        for (const table of TABLE) {
+          for (const pin of [0, 0.4, 0.99]) {
+            const seen = async (talk: boolean) => {
+              mock.timers.reset();
+              mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+              let seed = 7; // the same bot ids, so the same tempers, in both runs
+              Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+              const t = setup(mode);
+              Math.random = () => pin;
+              t.day('day_voting');
+              t.m().botPackOpened = t.m().round;
+              t.m().botVotePlan = [];
+              t.m().phaseEndsAt = Date.now() + 600_000;
+              const lead = table === 'the leading bot defends itself' ? t.bv2 : t.bs;
+              t.m().dayVotes = [t.bw, t.bv, t.bv2, t.bs].filter((x) => x !== lead).map((voterId) => ({ voterId, targetId: lead }));
+              if (table !== 'the leading bot defends itself') t.m().botDefend = { round: t.m().round, ids: [t.bw, t.bs, t.bv, t.bv2] };
+              t.reply((view) => (view.kind === 'vote' && view.revote ? { kind: 'vote', target: model(view) } : { kind: 'chat', vi: 'ừ để xem', en: 'let us see' }));
+              if (table !== 'the leading bot defends itself') {
+                t.mgr.botAi!.poke(t.code);
+                await t.run(1000);
+              }
+              if (talk) t.say('u_w', `dồn phiếu ${t.bot(t.bv).name} nhé`);
+              await t.run(4000);
+              if (table === 'a villager argues') t.say('u_v', 'hmm', {});
+              else if (table === 'the human wolf types a meaningless line') t.say('u_w', '.', {});
+              else t.mgr.botAi!.poke(t.code);
+              await t.run(30_000);
+              const lines = t.mgr.getSanitizedRoomForUser(t.code, 'u_v')!.chatMessages.map((c) => [c.senderId.startsWith('bot_') ? c.id : '', c.senderId, c.text]);
+              assert.ok(t.m().dayVotes.length >= 3, `the vote is still open: ${mode} ${name} ${table} ${t.m().phase} ${JSON.stringify(t.m().dayVotes)}`);
+              return JSON.stringify({ lines, votes: t.m().dayVotes, phase: t.m().phase });
+            };
+            if ((await seen(true)) !== (await seen(false))) differ.add(`AI ${mode}, model ${name}, ${table}`);
+          }
+        }
       }
-      if (!results[0].length) continue; // this bot argued back this round: nothing public happened
-      compared++;
-      assert.deepEqual(results[0], results[1]);
     }
-    assert.ok(compared >= 3, `only ${compared} pack-driven switches seen`);
+  } finally {
+    Math.random = random;
   }
+  assert.deepEqual([...differ], []);
 });
 
 test('a spared name sends the wolf to the most voted player outside the pack, ties split between bots', () => {

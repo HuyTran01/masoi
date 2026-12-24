@@ -62,9 +62,11 @@ describe('the pack channel by day', () => {
     assert.ok(panel(wolf, 'wolf', 'night').includes('voice-ptt-btn'), 'at night it goes to the pack');
   });
 
-  it('names the village next to the mic while the pack tab is open: the mic still speaks to everyone', () => {
-    assert.ok(panel(wolf, 'main', 'day_discussion').includes('text-accent sr-only'));
-    assert.ok(!panel(wolf, 'wolf', 'day_discussion').includes('text-accent sr-only'));
+  it('warns next to the mic while the pack tab is open by day: the whole village hears it', () => {
+    const heard = (tab: 'main' | 'wolf', phase: Phase) => panel(wolf, tab, phase).includes('Cả làng nghe');
+    assert.deepEqual([heard('wolf', 'day_discussion'), heard('wolf', 'day_voting'), heard('main', 'day_discussion'), heard('wolf', 'night')], [true, true, false, false]);
+    assert.ok(panel(wolf, 'wolf', 'day_discussion').includes('text-danger">'), 'in the warning colour');
+    assert.ok(panel(wolf, 'main', 'day_discussion').includes('text-accent sr-only'), 'the village tab is unchanged');
   });
 
   it('says nobody is here when no one else can answer', () => {
