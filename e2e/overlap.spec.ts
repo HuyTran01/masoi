@@ -110,6 +110,27 @@ async function toDay(page: Page, tag: string, measureDawn: boolean) {
   throw new Error('the day never came');
 }
 
+/**
+ * The pack may take the player on night 1, and the dead have no vote: write the saved match with the player alive and
+ * pick it up again. Done whether or not they died, so every run walks the same path.
+ */
+async function setPlayerAlive(page: Page, alive: boolean) {
+  await page.addInitScript((value) => {
+    if (sessionStorage.getItem('e2e_rig') !== String(value)) return;
+    sessionStorage.removeItem('e2e_rig');
+    const key = 'werewolf_active_match_v1';
+    const s = JSON.parse(sessionStorage.getItem(key)!);
+    s.players.find((p: { isBot?: boolean }) => !p.isBot).isAlive = value;
+    sessionStorage.setItem(key, JSON.stringify(s));
+  }, alive);
+  await page.evaluate((value) => sessionStorage.setItem('e2e_rig', value), String(alive));
+  await page.reload();
+  await page.getByTestId('resume-match-btn').click();
+  await expect(page.getByTestId('day-discussion-console')).toBeVisible({ timeout: 60_000 });
+  await click(page, 'gm-announcement-continue-btn');
+  await page.waitForTimeout(2000);
+}
+
 /** Discussion, the three vote states and the verdict board. */
 async function dayAndVote(page: Page, tag: string) {
   await check(page, `day-${tag}`);
@@ -143,6 +164,7 @@ test('villager, 8 seats: asleep, discussion, vote', async ({ page }) => {
   await expect(page.getByTestId('night-blindfold-overlay')).toBeVisible({ timeout: 20_000 });
   await check(page, 'asleep');
   await toDay(page, 'villager', false);
+  await setPlayerAlive(page, true);
   await dayAndVote(page, 'villager');
 });
 
