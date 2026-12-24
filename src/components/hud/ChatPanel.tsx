@@ -2,7 +2,7 @@ import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { ArrowDown, Ghost, Loader2, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
-import { canSeeWolfChat, canWriteTo, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
+import { canSeeWolfChat, canWriteTo, channelHasCompany, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
@@ -19,6 +19,7 @@ const TEXT = {
     tab: { main: 'Làng', wolf: 'Bầy Sói', ghost: 'Hồn Ma' },
     to: { main: 'Gửi tới: Cả làng', wolf: 'Gửi tới: Bầy Sói (chỉ Sói đọc)', ghost: 'Gửi tới: Hồn Ma (người sống không thấy)' },
     write: { wolf: 'Nhắn cho bầy Sói…', ghost: 'Nhắn cho hồn ma…' },
+    alone: 'Chưa có ai ở đây',
     deadLocked: 'Bạn đã chết: làng không nghe được bạn.',
     nightLocked: 'Đêm nay cả làng im lặng.',
     goGhost: 'Sang Hồn Ma',
@@ -36,6 +37,7 @@ const TEXT = {
     tab: { main: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
     to: { main: 'To: the village', wolf: 'To: the pack (wolves only)', ghost: 'To: ghosts (the living cannot see)' },
     write: { wolf: 'Message the pack…', ghost: 'Message the ghosts…' },
+    alone: 'Nobody else is here',
     deadLocked: 'You are dead: the village cannot hear you.',
     nightLocked: 'The village is silent tonight.',
     goGhost: 'Go to Ghosts',
@@ -61,7 +63,7 @@ const CHANNEL = {
 /** The channel tabs sit in the sheet header: one row instead of a title plus tabs. */
 export function ChatTabs({ chatTab, setChatTab, phase, me, lang }: { chatTab: ChatTab; setChatTab: (t: ChatTab) => void; phase: Phase; me: Player; lang: Language }) {
   const tx = TEXT[lang] || TEXT.en;
-  const tabs: ChatTab[] = ['main', ...(phase === 'night' && canSeeWolfChat(me) ? (['wolf'] as const) : []), ...(!me.isAlive ? (['ghost'] as const) : [])];
+  const tabs: ChatTab[] = ['main', ...(canWriteTo('wolf', me, phase) ? (['wolf'] as const) : []), ...(!me.isAlive ? (['ghost'] as const) : [])];
   return (
     <span role="tablist" className="flex gap-1 font-body">
       {tabs.map((tab) => (
@@ -173,7 +175,7 @@ export function ChatPanel({
     return () => ro.disconnect();
   }, [toBottom]);
 
-  // Main room is closed at night (all modes) and to the dead during the match; the wolf channel is open at night only.
+  // Main room is closed at night (all modes) and to the dead during the match; the wolf channel is open all match long.
   const isNightLocked = phase === 'night' && me.isAlive && chatTab === 'main';
   const isDeadLocked = !me.isAlive && phase !== 'game_over' && chatTab === 'main';
   const channel = CHANNEL[chatTab];
@@ -218,7 +220,9 @@ export function ChatPanel({
           onTogglePeerMute={onlineVoice.togglePeerMute}
           onToggleMic={handleToggleMicSafe}
           activeSpeakers={activeSpeakers}
-          onTriggerUserSpeech={handleTriggerUserSpeech}
+          // By day the quick line and the mic speak to the village: no quick line on the pack tab, and the bar says so.
+          onTriggerUserSpeech={chatTab === 'wolf' && phase !== 'night' ? undefined : handleTriggerUserSpeech}
+          nameChannel={chatTab === 'wolf' && phase !== 'night'}
           lang={lang}
         />
       </div>
@@ -335,6 +339,7 @@ export function ChatPanel({
               key={chatTab}
               type="text"
               data-testid="chat-message-input"
+              data-channel={chatTab}
               aria-label={tx.to[chatTab]}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
@@ -344,7 +349,7 @@ export function ChatPanel({
                   handleSendMessage();
                 }
               }}
-              placeholder={chatTab === 'main' ? t.chatPlaceholder : tx.write[chatTab]}
+              placeholder={!channelHasCompany(chatTab, me.id, players, phase) ? tx.alone : chatTab === 'main' ? t.chatPlaceholder : tx.write[chatTab]}
               className={`flex-1 min-w-0 h-11 rounded-cut border-2 bg-bg text-fg text-base pr-3 ${chatTab === 'main' ? 'pl-3' : 'pl-9'} ${channel.edge}`}
             />
             <button

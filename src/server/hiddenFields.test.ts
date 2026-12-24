@@ -32,6 +32,8 @@ const VIEW = {
   dayVotedHumanCount: true, announcement: true, deathCinematic: true, ghostNightState: true, gameResult: true,
   // Every secret of the match: nobody may have it before game_over (the last test here sends it then).
   story: false,
+  // Only a freshly turned Wolf gets the key (see packDay.test): for a villager it must not exist.
+  packLocked: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;
 const PLAYER = {
   id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,
@@ -119,7 +121,7 @@ test('wolf and ghost lines move nothing a villager can count, and still reach th
     );
     return (await res.json()) as { unchanged?: boolean; room?: RealtimeRoomState };
   };
-  post('h', { isWolf: true }, before[1]! + 1);
+  post('h', { isWolf: true, text: 'ai đây?' }, before[1]! + 1); // two people in the pack: a bot answers at once only when asked
   post('x', { isGhost: true }, before[1]! + 2);
   await new Promise((r) => setTimeout(r, 3200)); // bot lines land 1.2-3 s after the human one
   assert.deepEqual(seen(), before);

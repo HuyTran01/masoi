@@ -18,6 +18,8 @@ interface VoiceChatBarProps {
   onToggleMic?: () => void;
   activeSpeakers?: string[];
   onTriggerUserSpeech?: (transcript: string) => void;
+  /** Name the channel even when it is the village: the screen around the bar is addressed elsewhere. */
+  nameChannel?: boolean;
   onlineRoomCode?: string | null;
   voicePeers?: VoicePeerInfo[];
   micLevel?: number;
@@ -90,6 +92,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   onToggleMic,
   activeSpeakers = [],
   onTriggerUserSpeech,
+  nameChannel,
   onlineRoomCode = null,
   voicePeers = [],
   micLevel = 0,
@@ -190,7 +193,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         </Button>
 
         {/* The chat drawer already names the village channel; name it only in the popover or when it is private. */}
-        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' ? 'sr-only' : ''}`}>
+        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' && !nameChannel ? 'sr-only' : ''}`}>
           {isGhostChannel ? (
             <Ghost className="w-4 h-4" aria-hidden />
           ) : voiceChannel === 'wolf' ? (

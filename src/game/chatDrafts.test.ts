@@ -10,9 +10,9 @@ const M = 'online:ONL-1:7';
 test('a line typed to the pack is not in the village box at dawn', () => {
   const typed = writeDraft(NO_DRAFTS, M, openChannel('wolf', wolf, 'night'), 'cắn số 3');
   assert.equal(readDraft(typed, M, openChannel('wolf', wolf, 'night')), 'cắn số 3');
-  // Same render as the phase change: the tab state still says wolf.
-  assert.equal(openChannel('wolf', wolf, 'day_discussion'), 'main');
-  assert.equal(readDraft(typed, M, openChannel('wolf', wolf, 'day_discussion')), '');
+  // Same render as the phase change: the tab state still says wolf, and the box stays the pack's.
+  assert.equal(openChannel('wolf', wolf, 'day_discussion'), 'wolf');
+  assert.equal(readDraft(typed, M, 'main'), '');
 });
 
 test('typing in one channel keeps the others, and each channel reads only its own', () => {
@@ -27,7 +27,9 @@ test('a refused pack line returns to the pack only, and nowhere once the pack ch
   const atNight = returnRefused(NO_DRAFTS, M, lost, wolf, 'night');
   assert.equal(readDraft(atNight, M, 'wolf'), 'cắn số 3');
   assert.equal(readDraft(atNight, M, 'main'), '');
-  assert.equal(returnRefused(NO_DRAFTS, M, lost, wolf, 'day_discussion'), NO_DRAFTS);
+  assert.equal(readDraft(returnRefused(NO_DRAFTS, M, lost, wolf, 'day_discussion'), M, 'wolf'), 'cắn số 3');
+  assert.equal(readDraft(returnRefused(NO_DRAFTS, M, lost, wolf, 'day_discussion'), M, 'main'), '');
+  assert.equal(returnRefused(NO_DRAFTS, M, lost, wolf, 'game_over'), NO_DRAFTS);
   // Words already being typed are not replaced.
   const typing = writeDraft(NO_DRAFTS, M, 'wolf', 'đang gõ');
   assert.equal(returnRefused(typing, M, lost, wolf, 'night'), typing);
@@ -55,7 +57,8 @@ test('who may write where', () => {
   assert.equal(canWriteTo('main', dead, 'day_discussion'), false);
   assert.equal(canWriteTo('main', dead, 'game_over'), true);
   assert.equal(canWriteTo('ghost', dead, 'night'), true);
-  assert.equal(canWriteTo('wolf', wolf, 'day_voting'), false);
+  assert.equal(canWriteTo('wolf', wolf, 'day_voting'), true);
+  assert.equal(canWriteTo('wolf', villager, 'day_voting'), false);
 });
 
 test('a rematch keeps only the unsent village line', () => {

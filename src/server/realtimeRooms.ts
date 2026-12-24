@@ -248,6 +248,11 @@ export function localizeChatMessage(m: RealtimeChatMessage, lang: Language): Rea
 /** Hooks of the LLM bot director (onlineBotAi.ts); the manager stays free of any AI knowledge. */
 export interface BotAiHooks {
   poke(code: string): void;
+  /**
+   * A pack or ghost line arrived: answer it and nothing else. It must not drive anything the village can see or time
+   * (held-back table lines, defences, re-votes), which is what `poke` does.
+   */
+  hear(code: string): void;
   onProp?(code: string, ev: RealtimePropEvent, warmed?: boolean): void;
   wantsChat(): boolean;
   busy(code: string): boolean;
@@ -1622,9 +1627,9 @@ export class RealtimeRoomManager {
     const isWolfIn = Boolean(msg.isWolf) && !msg.isSystem && !deadWolfSender;
     // Phase/ghost gates run before the dedupe replay so a re-sent id cannot bypass them.
     if (isWolfIn) {
-      const sender = match && match.phase === 'night' ? match.players.find((p) => p.id === msg.senderId) : undefined;
-      if (!sender || !canSeeWolfChat(sender)) {
-        return { ok: false, error: 'Kênh Sói chỉ dành cho Sói còn sống, vào ban đêm.' };
+      const sender = match && match.phase !== 'game_over' ? match.players.find((p) => p.id === msg.senderId) : undefined;
+      if (!match || !sender || !canSeeWolfChat(sender) || !isInPack(match, sender)) {
+        return { ok: false, error: 'Kênh Sói chỉ dành cho Sói còn sống trong bầy.' };
       }
     } else if (match && match.phase !== 'game_over' && !msg.isSystem) {
       const sender = match.players.find((p) => p.id === msg.senderId);
@@ -1679,7 +1684,7 @@ export class RealtimeRoomManager {
     }
     // A pack or ghost line in a running match leaves version/updatedAt alone: everybody sees those move.
     // Its readers get it pushed (WS) or by the state poll, which looks for such lines itself.
-    if (match && match.phase !== 'game_over' && (safeMsg.isWolf || safeMsg.isGhost)) this.botAi?.poke(code);
+    if (match && match.phase !== 'game_over' && (safeMsg.isWolf || safeMsg.isGhost)) this.botAi?.hear(code);
     else this.touchRoom(room);
     return { ok: true, message: safeMsg };
   }
