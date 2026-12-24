@@ -225,6 +225,7 @@ for (const lang of ['vi', 'en'] as const) {
       await is(false, 'living', `${at}: back on the village tab it is off`);
       await mic().click();
       await is(true, 'living', `${at}: village mic`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/mic-village-${lang}-${at}.png` });
       await page.getByTestId('chat-wolf-tab-btn').click();
       await is(true, 'wolf', `${at}: the click takes the open mic to the pack`);
       await closeChat();
