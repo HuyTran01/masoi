@@ -10,10 +10,12 @@ export function ScrollCue({ className = '', children, ...rest }: React.HTMLAttri
   const [more, setMore] = useState(false);
   // The strip stays while the content overflows at all: dropping it at the end would grow the box under the finger.
   const [over, setOver] = useState(false);
+  const strip = useRef<HTMLSpanElement>(null);
   const check = () => {
     const el = ref.current;
     if (!el) return;
-    setOver(el.scrollHeight - el.clientHeight > 4);
+    // measured against the room without the strip, or the strip would keep itself once shown
+    setOver(el.scrollHeight - el.clientHeight - (strip.current?.offsetHeight ?? 0) > 4);
     setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
   };
   useEffect(() => {
@@ -29,7 +31,7 @@ export function ScrollCue({ className = '', children, ...rest }: React.HTMLAttri
         {children}
       </div>
       {over && (
-        <span aria-hidden className="shrink-0 flex h-5 justify-center">
+        <span ref={strip} aria-hidden className="shrink-0 flex h-5 justify-center">
           {more && (
             <span data-testid="scroll-more" className="grid h-5 w-11 place-items-center rounded-full border-2 border-ink bg-hoe text-ink motion-safe:animate-bounce">
               <ChevronDown className="w-4 h-4" strokeWidth={3} />
