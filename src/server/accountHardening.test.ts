@@ -273,8 +273,9 @@ test('sign out everywhere, by the player or by the owner, ends every token, Goog
 });
 
 test('pages cannot be framed by another site', () => {
-  const all = readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8').split(/\n(?=\/)/).find((b) => b.startsWith('/*\n')) ?? '';
-  for (const h of ['X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Referrer-Policy: strict-origin-when-cross-origin']) assert.ok(all.includes(h), h);
+  const blocks = readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8').split(/\n(?=\/)/).filter((b) => b.startsWith('/*\n'));
+  assert.equal(blocks.length, 1, 'a header named by two rules is sent joined with a comma, which browsers ignore');
+  for (const h of ['X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Referrer-Policy: strict-origin-when-cross-origin']) assert.ok(blocks[0].includes(h), h);
 });
 
 test('a huge offset is an empty page, not an error', async () => {
