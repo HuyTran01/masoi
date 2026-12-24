@@ -46,6 +46,15 @@ test('a partial share trades about that often', () => {
   }
 });
 
+test('a forced trade always leaves a biting wolf: 7 seats trade every time, a one-wolf table never', () => {
+  for (let s = 0; s < 500; s++) {
+    const seven = seeded(s + 1, () => dealSoloRoster(7, Math.random, 1));
+    assert.ok(seven.includes('traitor') && biting(seven) === 1, `7 seats: ${seven}`);
+    const six = seeded(s + 1, () => dealSoloRoster(6, Math.random, 1));
+    assert.ok(!six.includes('traitor') && biting(six) === 1, `6 seats: ${six}`);
+  }
+});
+
 test('a chosen role, storyline or pool is dealt as before, with no trade', () => {
   const pool: RoleId[] = ['villager', 'werewolf', 'seer', 'witch', 'bodyguard', 'hunter'];
   const choices = [['seer', 'random_dramatic', undefined], ['random', 'twin_seers', undefined], ['random', 'random_dramatic', pool]] as const;

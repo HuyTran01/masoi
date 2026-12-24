@@ -1,4 +1,4 @@
-import type { Language, RoleDefinition, RoleId } from '../types/game.ts';
+import type { RoleDefinition, RoleId } from '../types/game.ts';
 
 export const ROLES: Record<RoleId, RoleDefinition> = {
   villager: {
@@ -314,62 +314,3 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     badge: '🗡️ Gián điệp',
   },
 };
-
-export const ROLE_BADGES: Record<RoleId, Record<Language, string>> = {
-  villager: {
-    vi: '🛡️ Phổ thông',
-    en: '🛡️ Classic',
-  },
-  werewolf: {
-    vi: '🐺 Hung bạo',
-    en: '🐺 Predator',
-  },
-  seer: {
-    vi: '🔮 Thần thánh',
-    en: '🔮 Mystic',
-  },
-  bodyguard: {
-    vi: '🛡️ Hộ vệ',
-    en: '🛡️ Guardian',
-  },
-  witch: {
-    vi: '🧪 Dược sư',
-    en: '🧪 Alchemist',
-  },
-  hunter: {
-    vi: '🎯 Thiện xạ',
-    en: '🎯 Marksman',
-  },
-  cupid: {
-    vi: '💘 Se duyên',
-    en: '💘 Matchmaker',
-  },
-  wolf_pup: {
-    vi: '🔥 Cuồng nộ',
-    en: '🔥 Frenzy',
-  },
-  tanner: {
-    vi: '🎭 Đơn độc',
-    en: '🎭 Solo Trickster',
-  },
-  elder: {
-    vi: '👑 Kiên cường',
-    en: '👑 Resilient',
-  },
-  doppelganger: {
-    vi: '🪞 Sao chép',
-    en: '🪞 Shapeshifter',
-  },
-  cursed: {
-    vi: '🌓 Biến hình',
-    en: '🌓 Turned',
-  },
-  traitor: {
-    vi: '🗡️ Gián điệp',
-    en: '🗡️ Spy',
-  },
-};
-
-export function getRoleBadge(roleId: RoleId, lang: Language): string {
-  return ROLE_BADGES[roleId]?.[lang] ?? ROLES[roleId]?.badge ?? roleId;
-}
