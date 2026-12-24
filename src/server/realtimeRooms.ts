@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
-import { canSeeWolfChat } from '../game/chatChannels.ts';
+import { canSeeWolfChat, channelOfMessage } from '../game/chatChannels.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { netEntry } from './loginLimits.ts';
 import { cleanText, safeName } from './names.ts';
@@ -224,6 +224,12 @@ const MAX_ACTIVE_ROOMS = 500;
 const MAX_CHAT_MESSAGES = 120;
 /** Guest seats one network may hold in a room; the host's own network (friends on one Wi-Fi) is not counted. */
 const MAX_GUEST_SEATS_PER_NET = 8;
+
+/** The last MAX_CHAT_MESSAGES of EACH channel, order kept: talk a player cannot read must never push out what they can. */
+function trimChat(msgs: RealtimeChatMessage[]): RealtimeChatMessage[] {
+  const n = { main: 0, wolf: 0, ghost: 0 };
+  return msgs.slice().reverse().filter((m) => ++n[channelOfMessage(m)] <= MAX_CHAT_MESSAGES).reverse();
+}
 const MAX_RECENT_PROPS = 24;
 
 function safeSecretEqual(expected: string, provided?: string): boolean {
@@ -258,6 +264,11 @@ export function localizeChatMessage(m: RealtimeChatMessage, lang: Language): Rea
 /** Hooks of the LLM bot director (onlineBotAi.ts); the manager stays free of any AI knowledge. */
 export interface BotAiHooks {
   poke(code: string): void;
+  /**
+   * A pack or ghost line arrived: answer it and nothing else. It must not drive anything the village can see or time
+   * (held-back table lines, defences, re-votes), which is what `poke` does.
+   */
+  hear(code: string): void;
   onProp?(code: string, ev: RealtimePropEvent, warmed?: boolean): void;
   wantsChat(): boolean;
   busy(code: string): boolean;
@@ -488,9 +499,7 @@ export class RealtimeRoomManager {
           isWolf: msg.isWolf ? true : undefined,
           isSystem: Boolean(msg.isSystem),
         });
-        if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
-          room.chatMessages = room.chatMessages.slice(-MAX_CHAT_MESSAGES);
-        }
+        room.chatMessages = trimChat(room.chatMessages);
       },
     };
   }
@@ -1707,9 +1716,9 @@ export class RealtimeRoomManager {
     const isWolfIn = Boolean(msg.isWolf) && !msg.isSystem && !deadWolfSender;
     // Phase/ghost gates run before the dedupe replay so a re-sent id cannot bypass them.
     if (isWolfIn) {
-      const sender = match && match.phase === 'night' ? match.players.find((p) => p.id === msg.senderId) : undefined;
-      if (!sender || !canSeeWolfChat(sender)) {
-        return { ok: false, error: 'Kênh Sói chỉ dành cho Sói còn sống, vào ban đêm.' };
+      const sender = match && match.phase !== 'game_over' ? match.players.find((p) => p.id === msg.senderId) : undefined;
+      if (!match || !sender || !canSeeWolfChat(sender) || !isInPack(match, sender)) {
+        return { ok: false, error: 'Kênh Sói chỉ dành cho Sói còn sống trong bầy.' };
       }
     } else if (match && match.phase !== 'game_over' && !msg.isSystem) {
       const sender = match.players.find((p) => p.id === msg.senderId);
@@ -1755,16 +1764,14 @@ export class RealtimeRoomManager {
       isSystem: Boolean(msg.isSystem),
     };
     room.chatMessages.push(safeMsg);
-    if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
-      room.chatMessages = room.chatMessages.slice(-MAX_CHAT_MESSAGES);
-    }
+    room.chatMessages = trimChat(room.chatMessages);
     // A living human arguing while the vote is open: bots may still be persuaded, so the vote must not close under them.
     if (match && match.phase === 'day_voting' && !safeMsg.isSystem && !safeMsg.isGhost && !safeMsg.isWolf && match.players.some((p) => p.id === safeMsg.senderId && !p.isBot && p.isAlive)) {
       noteVotingTalk(match, Date.now());
     }
     // A pack or ghost line in a running match leaves version/updatedAt alone: everybody sees those move.
     // Its readers get it pushed (WS) or by the state poll, which looks for such lines itself.
-    if (match && match.phase !== 'game_over' && (safeMsg.isWolf || safeMsg.isGhost)) this.botAi?.poke(code);
+    if (match && match.phase !== 'game_over' && (safeMsg.isWolf || safeMsg.isGhost)) this.botAi?.hear(code);
     else this.touchRoom(room);
     return { ok: true, message: safeMsg };
   }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, ChevronDown, DoorClosed, DoorOpen, Eye, EyeOff, KeyRound, Lock, LockOpen, LogIn, LogOut, Pencil, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChevronDown, DoorClosed, DoorOpen, Eye, EyeOff, KeyRound, Lock, LockOpen, LogIn, LogOut, Mail, Pencil, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button, IconButton } from './ui/Button';
+import { AdminFeedbackTab, FEEDBACK_TAB, useNewFeedback } from './AdminFeedbackTab';
 
 type AdminLang = 'vi' | 'en';
 
@@ -60,7 +61,17 @@ const ADMIN_TEXT = {
     clearKeyAria: 'Xóa key',
     timeoutLabel: 'Timeout (s)',
     dailyLimitLabel: 'Lượt/ngày',
-    perMatchLimitLabel: 'Lượt/ván',
+    perMatchLimitLabel: 'Lượt/ván Online',
+    soloIpLimitLabel: 'Solo/mạng/ngày',
+    chatLimitLabel: 'Đáp chat/vòng',
+    limitHint: '0 là không giới hạn',
+    capHit: {
+      daily: 'Chạm trần Lượt/ngày',
+      match: 'Chạm trần Lượt/ván Online',
+      share: 'Chat hết phần của Lượt/ván Online',
+      chat: 'Chạm trần Đáp chat/vòng',
+      ip: 'Chạm trần Solo/mạng/ngày',
+    },
     testBtn: 'Thử',
     testAria: 'Thử kết nối',
     todayLabel: (day: string) => `Hôm nay (${day})`,
@@ -69,7 +80,7 @@ const ADMIN_TEXT = {
     quotaNote: (count: number, dailyLimit: number) =>
       `Hạn mức ${count}${dailyLimit > 0 ? ` / ${dailyLimit}` : ''} đếm theo lô 5 lượt giữ chỗ nên thường cao hơn số lượt gọi thật.`,
     lastErrorLabel: 'Lỗi gần nhất',
-    recentLogTitle: (n: number) => `Nhật ký ${n} lượt gần nhất`,
+    recentLogTitle: (n: number) => `Nhật ký ${n} dòng gần nhất`,
     refreshAria: 'Làm mới',
     fallbackAria: 'Rơi về logic cũ',
     kindLabel: { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const,
@@ -165,8 +176,18 @@ const ADMIN_TEXT = {
     apiKeyEmptyPlaceholder: 'not set',
     clearKeyAria: 'Clear key',
     timeoutLabel: 'Timeout (s)',
-    dailyLimitLabel: 'Daily limit',
-    perMatchLimitLabel: 'Per-match limit',
+    dailyLimitLabel: 'Calls/day',
+    perMatchLimitLabel: 'Calls/Online game',
+    soloIpLimitLabel: 'Solo/network/day',
+    chatLimitLabel: 'Chat replies/round',
+    limitHint: '0 means no limit',
+    capHit: {
+      daily: 'Hit Calls/day',
+      match: 'Hit Calls/Online game',
+      share: 'Chat used its share of Calls/Online game',
+      chat: 'Hit Chat replies/round',
+      ip: 'Hit Solo/network/day',
+    },
     testBtn: 'Test',
     testAria: 'Test connection',
     todayLabel: (day: string) => `Today (${day})`,
@@ -175,7 +196,7 @@ const ADMIN_TEXT = {
     quotaNote: (count: number, dailyLimit: number) =>
       `Quota ${count}${dailyLimit > 0 ? ` / ${dailyLimit}` : ''} reserves calls in chunks of 5, so it reads higher than actual calls.`,
     lastErrorLabel: 'Last error',
-    recentLogTitle: (n: number) => `Last ${n} calls`,
+    recentLogTitle: (n: number) => `Last ${n} entries`,
     refreshAria: 'Refresh',
     fallbackAria: 'Fell back to scripted logic',
     kindLabel: { night: 'Night', vote: 'Vote', chat: 'Chat' } as const,
@@ -244,11 +265,15 @@ interface PublicSettings {
   timeoutMs: number;
   dailyLimit: number;
   perMatchLimit: number;
+  chatReplyLimit: number;
+  soloIpDailyLimit: number;
 }
 interface CallLog {
   at: number;
   mode: 'solo' | 'online';
-  kind: 'night' | 'vote' | 'chat';
+  kind?: 'night' | 'vote' | 'chat';
+  cap?: 'daily' | 'match' | 'share' | 'chat' | 'ip';
+  n?: number;
   ok: boolean;
   ms: number;
   reason?: string;
@@ -683,7 +708,8 @@ function Panel({
   onNewToken: (t: string) => void;
 }) {
   const t = ADMIN_TEXT[lang];
-  const [tab, setTab] = useState<'ai' | 'accounts'>('ai');
+  const [tab, setTab] = useState<'ai' | 'accounts' | 'feedback'>('ai');
+  const [newFeedback, setNewFeedback] = useNewFeedback(api, token);
   const [s, setS] = useState<PublicSettings | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [workersAi, setWorkersAi] = useState(true);
@@ -864,11 +890,12 @@ function Panel({
         )}
         {ask && <AskDialog ask={ask} cancel={t.cancelBtn} onClose={closeAsk} />}
 
-        <nav className="grid grid-cols-2 border-b-2 border-edge" role="tablist" aria-label={t.adminNavAria}>
+        <nav className="grid grid-cols-3 border-b-2 border-edge" role="tablist" aria-label={t.adminNavAria}>
           {(
             [
               ['ai', Bot, t.tabAi],
               ['accounts', Users, t.tabAccounts],
+              ['feedback', Mail, newFeedback > 0 ? `${FEEDBACK_TAB[lang]} (${newFeedback})` : FEEDBACK_TAB[lang]],
             ] as const
           ).map(([id, Icon, label]) => (
             <button
@@ -887,7 +914,9 @@ function Panel({
           ))}
         </nav>
 
-        {tab === 'accounts' ? (
+        {tab === 'feedback' ? (
+          <AdminFeedbackTab lang={lang} token={token} api={api} onLogout={onLogout} onNewCount={setNewFeedback} />
+        ) : tab === 'accounts' ? (
           <AccountsTab lang={lang} token={token} onLogout={onLogout} />
         ) : (
         <section className={card} aria-label="AI">
@@ -966,16 +995,26 @@ function Panel({
               )}
             </>
           )}
-          <div className="grid grid-cols-3 gap-2">
-            <Field label={t.timeoutLabel}>
-              <NumInput value={Math.round(s.timeoutMs / 1000)} min={1} max={15} onChange={(n) => set('timeoutMs', n * 1000)} testId="admin-timeout" />
-            </Field>
-            <Field label={t.dailyLimitLabel}>
-              <NumInput value={s.dailyLimit} min={0} max={100000} onChange={(n) => set('dailyLimit', n)} testId="admin-daily" />
-            </Field>
-            <Field label={t.perMatchLimitLabel}>
-              <NumInput value={s.perMatchLimit} min={0} max={10000} onChange={(n) => set('perMatchLimit', n)} testId="admin-permatch" />
-            </Field>
+          <Field label={t.timeoutLabel}>
+            <NumInput value={Math.round(s.timeoutMs / 1000)} min={1} max={15} onChange={(n) => set('timeoutMs', n * 1000)} testId="admin-timeout" />
+          </Field>
+          <div>
+            {/* items-end: a label that wraps does not push its box out of line with the others */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 items-end gap-2">
+              <Field label={t.dailyLimitLabel}>
+                <NumInput value={s.dailyLimit} min={0} max={100000} onChange={(n) => set('dailyLimit', n)} testId="admin-daily" />
+              </Field>
+              <Field label={t.perMatchLimitLabel}>
+                <NumInput value={s.perMatchLimit} min={0} max={10000} onChange={(n) => set('perMatchLimit', n)} testId="admin-permatch" />
+              </Field>
+              <Field label={t.soloIpLimitLabel}>
+                <NumInput value={s.soloIpDailyLimit} min={0} max={100000} onChange={(n) => set('soloIpDailyLimit', n)} testId="admin-soloip" />
+              </Field>
+              <Field label={t.chatLimitLabel}>
+                <NumInput value={s.chatReplyLimit} min={0} max={10000} onChange={(n) => set('chatReplyLimit', n)} testId="admin-chatlimit" />
+              </Field>
+            </div>
+            <p className="mt-1 text-sm text-fg-muted">{t.limitHint}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1048,10 +1087,15 @@ function Panel({
                       )}
                       <span className="tabular-nums">{formatClock(e.at, lang)}</span>
                       <span className="text-fg">
-                        {MODE_LABEL[e.mode]} · {t.kindLabel[e.kind]}
+                        {MODE_LABEL[e.mode]}
+                        {e.kind && !e.cap && ` · ${t.kindLabel[e.kind]}`}
                       </span>
-                      <span className="tabular-nums">{e.ms}ms</span>
-                      {!e.ok && <span className="min-w-0 break-words text-danger">{e.reason}</span>}
+                      {!e.cap && <span className="tabular-nums">{e.ms}ms</span>}
+                      {!e.ok && (
+                        <span className="min-w-0 break-words text-danger">
+                          {e.cap ? `${t.capHit[e.cap]}${(e.n ?? 1) > 1 ? ` ×${e.n}` : ''}` : e.reason}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

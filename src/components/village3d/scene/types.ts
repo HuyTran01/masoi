@@ -28,6 +28,8 @@ export interface WerewolfVillage3DProps {
   activeSpeakers: string[];
   revealAllRoles?: boolean;
   cameraPreset: CameraViewPreset;
+  /** Counts the player's picks: the same view picked again resets the camera. */
+  cameraPickSeq?: number;
   activePropTool?: PropType | null;
   fpvLookTurnRate?: number;
   mapBiome?: AgrouMapBiome;
@@ -53,8 +55,6 @@ export interface WerewolfVillage3DProps {
   isUiOverlayOpen?: boolean;
   remotePlayerPosesRef?: React.MutableRefObject<Record<string, RealtimePlayerPose>>;
   onLocalPlayerPose?: (pose: Omit<RealtimePlayerPose, 'userId' | 'updatedAt'>) => void;
-  onPointerLockChange?: (locked: boolean) => void;
-  onFreeLookChange?: (active: boolean) => void;
   onAimedPlayerChange?: (playerId: string | null) => void;
   onAimedCampfireChange?: (aimed: boolean) => void;
   onAimedOwnSeatChange?: (aimed: boolean) => void;
@@ -63,6 +63,8 @@ export interface WerewolfVillage3DProps {
   onSelectPlayer: (playerId: string) => void;
   onVoteCampfireAbstain?: () => void;
   onSelectCampfire?: () => void;
+  /** No WebGL: the 2D village is up, so camera controls mean nothing. */
+  onFlatChange?: (flat: boolean) => void;
 }
 
 export const MAX_SEATS = 20;

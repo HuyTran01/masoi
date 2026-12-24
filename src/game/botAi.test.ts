@@ -559,7 +559,7 @@ async function toDay(code: string, mgr: RealtimeRoomManager, ai: ReturnType<type
   return m;
 }
 
-test('online: a human accusing a bot gets an LLM answer from THAT bot, to that message; bots never answer bots; capped per round', async () => {
+test('online: a human accusing a bot gets an LLM answer from THAT bot, to that message; bots never answer bots; every line gets an answer', async () => {
   const { mgr, ai, bots } = newRoom('AI-REPLY');
   const [wolf, a, b, c] = bots;
   const roles = { u_h: 'villager', [wolf]: 'werewolf', [a]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>;
@@ -588,30 +588,26 @@ test('online: a human accusing a bot gets an LLM answer from THAT bot, to that m
   await settle();
   assert.equal(ai.pending.filter((p) => p.view.kind === 'chat').length, 1);
 
-  // a remark that names nobody and asks nothing is not answered
+  // a remark that names nobody and asks nothing is answered too
   ai.pending.splice(0);
   say('ok mình hiểu rồi');
   await settle();
-  assert.equal(ai.pending.length, 0);
+  assert.equal(ai.pending.length, 1);
 
-  // a general question is answered by some living bot; the LLM failing posts nothing (no scripted filler)
-  say('Mọi người nghĩ ai là sói?');
-  await settle();
-  const q = ai.pending.find((p) => p.view.kind === 'chat')!;
-  assert.ok(q);
+  // the LLM failing still gets an answer: a canned line, after a moment
   const before = mgr.getRoom('AI-REPLY')!.chatMessages.length;
-  q.resolve(null);
-  await settle();
-  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.length, before);
+  ai.pending.splice(0)[0].resolve(null);
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.length, before + 1);
 
-  // cap per round
+  // well past the old six answers a round
   for (let i = 0; i < 10; i++) {
     say(`${botName(b2)} ơi, mày nghĩ sao?`);
     await settle();
     for (const p of ai.pending.splice(0)) p.resolve({ kind: 'chat', vi: `Câu ${i}`, en: `Line ${i}` });
     await settle();
   }
-  assert.ok(mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === b2).length <= 6);
+  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === b2 && x.text.startsWith('Câu ')).length, 10);
 
   // phase moved on while the LLM was thinking: the answer is dropped
   mgr.tickRoom('AI-REPLY', m().phaseEndsAt);
@@ -1190,7 +1186,7 @@ test('wolf chat prompt lets a wolf voice a MILD doubt about a packmate (camoufla
   assert.match(u, /MILD harmless doubt about a packmate/);
   assert.match(u, /never a push to lynch them/);
   assert.ok(!/never accuse them/.test(u));
-  assert.match(u, /private night chat is strictly secret/);
+  assert.match(u, /private chat \(night and day\) is strictly secret/);
 });
 
 test('inferAct: "I am not a wolf" is not an accusation; real accusations still are', () => {
@@ -1240,7 +1236,8 @@ test('prompt privacy with the new facts/grill/revote prompts: no other role, no 
     const others = new Set(players.filter((p) => p.id !== bot.id).map((p) => p.roleId));
     for (const v of views) {
       const u = buildBotAiPrompt(v).user;
-      assert.ok(!u.includes('WOLFSECRET'), `${botRole}/${v.kind}: wolf-channel text leaked`);
+      // only a wolf's ballot weighs what the pack said today (packDay.test); nothing it says to the village does
+      assert.equal(u.includes('WOLFSECRET'), isWolf && v.kind === 'vote', `${botRole}/${v.kind}: wolf-channel text`);
       assert.equal((JSON.stringify(v).match(/roleId/g) ?? []).length, 1);
       if (!isWolf) for (const r of others) if (r !== botRole) assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
       assert.ok(!/\(Bot\)/.test(u));

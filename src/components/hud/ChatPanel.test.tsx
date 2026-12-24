@@ -30,6 +30,52 @@ const render = (me: Player, chatTab: 'main' | 'wolf' | 'ghost', phase: Phase, li
   );
 const tabs = (me: Player, phase: Phase) => renderToStaticMarkup(<ChatTabs chatTab="main" setChatTab={() => {}} phase={phase} me={me} lang="vi" />);
 
+describe('the pack channel by day', () => {
+  const wolf = player('w', 'werewolf');
+  const mate = player('v', 'werewolf');
+  const villager = player('v', 'villager');
+  const panel = (me: Player, tab: 'main' | 'wolf', phase: Phase) =>
+    renderToStaticMarkup(
+      <ChatPanel
+        activeDrawer="chat" activeSpeakers={[]} chatBottomRef={{ current: null }} chatInput="" chatNotice="" chatTab={tab}
+        gameMode="ai_practice" handleSendMessage={() => {}} onRetryMessage={() => {}} handleToggleMicSafe={() => {}} handleTriggerUserSpeech={() => {}}
+        isMicOn={false} lang="vi" me={me} messages={messages}
+        onlineVoice={{ voicePeers: [], mutedPeerIds: {}, micLevel: 0 } as never}
+        phase={phase} players={[me, { ...mate, id: 'other' }]} roomId="" setChatInput={() => {}} setChatTab={() => {}} t={UI_TEXT.vi}
+      />,
+    );
+
+  it('has its tab in every phase of a match for a wolf, never for anybody else', () => {
+    for (const phase of ['night', 'day_discussion', 'day_voting', 'hunter_revenge'] as Phase[]) {
+      assert.ok(tabs(wolf, phase).includes('chat-wolf-tab-btn'), phase);
+      assert.ok(!tabs(villager, phase).includes('chat-wolf-tab-btn'), phase);
+    }
+    assert.ok(!tabs(wolf, 'game_over').includes('chat-wolf-tab-btn'));
+  });
+
+  it('by day shows the pack lines, says who the box sends to, and offers no village quick line there', () => {
+    const html = panel(wolf, 'wolf', 'day_discussion');
+    assert.ok(html.includes('PACK') && !html.includes('PUBLIC'));
+    assert.ok(html.includes('Nhắn cho bầy Sói…'));
+    assert.ok(!html.includes('voice-ptt-btn'), 'the quick line goes to the village: not on the pack tab');
+    assert.ok(panel(wolf, 'main', 'day_discussion').includes('voice-ptt-btn'));
+    assert.ok(panel(wolf, 'wolf', 'night').includes('voice-ptt-btn'), 'at night it goes to the pack');
+  });
+
+  it('warns next to the mic while the pack tab is open by day: the whole village hears it', () => {
+    const heard = (tab: 'main' | 'wolf', phase: Phase) => panel(wolf, tab, phase).includes('Cả làng nghe');
+    assert.deepEqual([heard('wolf', 'day_discussion'), heard('wolf', 'day_voting'), heard('main', 'day_discussion'), heard('wolf', 'night')], [true, true, false, false]);
+    assert.ok(panel(wolf, 'wolf', 'day_discussion').includes('text-danger">'), 'in the warning colour');
+    assert.ok(panel(wolf, 'main', 'day_discussion').includes('text-accent sr-only'), 'the village tab is unchanged');
+  });
+
+  it('says nobody is here when no one else can answer', () => {
+    const alone = render(wolf, 'wolf', 'day_discussion');
+    assert.ok(alone.includes('Chưa có ai ở đây'));
+    assert.ok(!panel(wolf, 'wolf', 'day_discussion').includes('Chưa có ai ở đây'));
+  });
+});
+
 describe('chat channels', () => {
   it('marks a refused message as not sent, and only that one', () => {
     const me = player('v', 'villager');

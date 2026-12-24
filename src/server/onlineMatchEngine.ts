@@ -1,5 +1,5 @@
 import { hideNewWolves } from '../game/botAi.ts';
-import { buildNightMemory, planBotVoteSlots } from '../game/botAi.ts';
+import { buildNightMemory, packBallot, packVoteWish, planBotVoteSlots, type PackWish } from '../game/botAi.ts';
 import type {
   GhostNightSpectatorView,
   HunterShotRecord,
@@ -193,6 +193,8 @@ export interface OnlineMatchState {
   botWolfChat?: { round: number; n: number; lastId?: string };
   /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
   botGhostChat?: { round: number; n: number; lastId?: string };
+  /** Round whose day the pack bot has already opened the pack channel. */
+  botPackOpened?: number;
   gameResult: OnlineGameResult | null;
   /** The match as told afterwards. Every secret is in it: sent to clients only at game_over. Absent on rooms saved by an older build. */
   story?: MatchStory;
@@ -261,6 +263,8 @@ export interface OnlinePlayerMatchView {
   } | null;
   /** The key exists only at game_over, and only on rooms that recorded a story. */
   story?: MatchStory;
+  /** The key exists only for a Wolf that has not met its pack yet (a Cursed bitten last night): no pack channel today. */
+  packLocked?: true;
 }
 
 export interface MatchRoomBridge {
@@ -1508,6 +1512,20 @@ export function nextVotingEventAt(match: OnlineMatchState, ctx: VoteCtx): number
   return t;
 }
 
+/** What the living human wolves asked the pack for in today's channel. */
+export function packWishToday(match: OnlineMatchState, chat: RealtimeChatMessage[]): PackWish {
+  const lines = chat.filter(
+    (m) => m.isWolf && m.timestamp >= (match.dayStartedAt ?? 0) && match.players.some((p) => p.id === m.senderId && !p.isBot && p.isAlive && isInPack(match, p))
+  );
+  return packVoteWish(lines.map((m) => m.text), match.players);
+}
+
+/** A bot's scripted ballot; a wolf bot takes the pack's wish into account. */
+export function packPick(match: OnlineMatchState, bot: Player, pick: string, wish: PackWish): string {
+  if (!isInPack(match, bot)) return pick;
+  return packBallot(bot.id, match.round, pick, wish, match.players.filter((p) => p.isAlive && !isInPack(match, p)).map((p) => p.id), match.dayVotes);
+}
+
 /** Scripted fallback votes whose moment has come (bots the LLM did not answer for, or AI off). */
 function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
   const plan = match.botVotePlan;
@@ -1530,7 +1548,7 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
       { currentVotes: match.dayVotes, mayorId: match.mayorId }
     ).find((v) => v.voterId === e.botId);
     if (!pick) continue;
-    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, pick.targetId);
+    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick.targetId, packWishToday(match, ctx.chatMessages)));
     changed = true;
   }
   if (changed) {
@@ -2298,5 +2316,6 @@ export function buildPlayerMatchView(
     // ANTI-LEAK: keyed on the phase alone. Ghosts see roles early, but not this.
     // It holds every secret of the match: not even sent as an empty key before the end.
     ...(match.phase === 'game_over' && match.story ? { story: match.story } : {}),
+    ...(viewer?.isAlive && isWolfRole(viewer.roleId) && !viewerIsWolf && match.phase !== 'game_over' ? { packLocked: true as const } : {}),
   };
 }

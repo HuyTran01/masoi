@@ -45,6 +45,7 @@ function readGraphicsQuality(): GraphicsQuality {
   }
 }
 import {
+  CAMERA_VIEWS,
   CameraViewPreset,
   getContextualInteractionPrompt,
   getNextCameraPreset,
@@ -180,8 +181,9 @@ import {
   suggestWolfPackTargets,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
-import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatDrafts } from './game/chatChannels';
+import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -470,9 +472,11 @@ export default function App() {
     }
   }, []);
   const [cameraPreset, setCameraPreset] = useState<CameraViewPreset>('campfire');
+  const [cameraPicks, setCameraPicks] = useState(0); // the lit view picked again goes back to its frame
   const [cameraModeToast, setCameraModeToast] = useState<string | null>(null);
   const cameraToastTimerRef = useRef<number | null>(null);
-  const [freeLook360, setFreeLook360] = useState<boolean>(false);
+  const [freeLook360, setFreeLook360] = useState<boolean>(false); // the mouse is locked for looking around
+  const [flatVillage, setFlatVillage] = useState<boolean>(false); // no WebGL: the 2D village has no camera
   const [aimedPlayerId, setAimedPlayerId] = useState<string | null>(null);
   const [aimedOwnSeat, setAimedOwnSeat] = useState<boolean>(false);
   const [isUserRoaming, setIsUserRoaming] = useState<boolean>(false);
@@ -481,7 +485,6 @@ export default function App() {
   const [jumpTriggerSeq, setJumpTriggerSeq] = useState<number>(0);
   const [fpvLookTurnRate, setFpvLookTurnRate] = useState<number>(0);
   const [ghostVerticalRate, setGhostVerticalRate] = useState<-1 | 0 | 1>(0);
-  const preFreeLookCameraRef = useRef<CameraViewPreset | null>(null);
   const isResolvingVoteRef = useRef<boolean>(false);
 
   // Room Creation / Join Lobby Modal State
@@ -1021,12 +1024,25 @@ export default function App() {
   // the pause menu; leaving bumps the match stamp (resetMatchUiState), which every late callback already checks.
   const isPaused = () => shellStateRef.current === 'paused';
   const whenResumed = () => new Promise<void>((r) => pausableTimeout(r, 0, isPaused, () => {}));
-  const askBot: typeof askSoloAi = async (view) => {
-    const d = await askSoloAi(view);
+  const askBot: typeof askSoloAi = async (view, replyN) => {
+    const d = await askSoloAi(view, replyN);
     if (isPaused()) await whenResumed();
     return d;
   };
   const botLater = (fn: () => void, ms: number) => pausableTimeout(fn, ms, isPaused, (id) => botChatTimeoutsRef.current.push(id));
+  // Answers to the player: one turn per channel. They survive phase changes (the answer is still owed), so every job
+  // checks its own match instead of being cancelled with the table talk.
+  const replyLater = (fn: () => void, ms: number) => pausableTimeout(fn, ms, isPaused, () => {});
+  const replyLanesRef = useRef<Partial<Record<ChatChannel, ReplyLane>>>({});
+  const replyLane = (c: ChatChannel) => (replyLanesRef.current[c] ??= createReplyLane(REPLY_QUIET_MS, replyLater));
+  const replyCountRef = useRef(new Map<string, number>());
+  /** How many answers this channel had this round before this one: the server holds the limit. */
+  const replyNth = (channel: ChatChannel) => {
+    const key = `${channel}:${matchInstanceIdRef.current}:${aiCtxRef.current.round}`;
+    const n = replyCountRef.current.get(key) ?? 0;
+    replyCountRef.current.set(key, n + 1);
+    return n;
+  };
 
   const clearScheduledBotChats = useCallback(() => {
     for (const id of botChatTimeoutsRef.current) {
@@ -1074,69 +1090,78 @@ export default function App() {
   const nightAiWaitingRef = useRef(false);
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
+  /** Resolves when every line is out. `replyTo` = an answer the player is owed: then a dead or silent speaker is replaced. */
   const scheduleBotBeats = useCallback(
-    (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }) => {
-      for (const beat of beats) {
+    (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }, later = botLater) =>
+      Promise.all(beats.map((beat) => new Promise<void>((done) => {
         // a reply to a human argument counts as "being answered" until the bot has spoken (and maybe re-thought its vote)
         if (replyTo) pendingHumanReplyRef.current++;
-        botLater(async () => {
+        later(async () => {
           try {
           const stillValid = () =>
             matchInstanceIdRef.current === scheduledMatchId && allowedPhases.includes(phaseRef.current);
           if (!stillValid()) return;
-          const speakerNow = playersRef.current.find((p) => p.id === beat.speakerId);
-          if (!speakerNow || !speakerNow.isAlive) return;
+          const living = (id: string) => playersRef.current.find((p) => p.id === id && p.isBot && p.isAlive);
+          let speaker = living(beat.speakerId);
           let text = beat.text;
           let act: BotAct | null = null;
-          if (soloAiOn()) {
+          if (speaker && soloAiOn() && (!replyTo || replyMayUseAi('main', phaseRef.current))) {
             // LLM line for this speaker; the scripted line is the fallback (error, timeout, no quota).
             const c = aiCtxRef.current;
             const view = buildSoloView('chat', {
               ...factCtx(),
               lang: c.lang,
               round: c.round,
-              bot: speakerNow,
+              bot: speaker,
               players: playersRef.current,
               messages: messagesRef.current,
               brain: aiBrainRef.current,
               mayorId: c.mayorId,
-              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[speakerNow.id] : undefined,
+              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[speaker.id] : undefined,
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
-            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speakerNow.name);
-            const d = await askBot(view);
-            if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
+            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speaker.name);
+            const d = await askBot(view, replyTo ? replyNth('main') : undefined);
+            if (!stillValid()) return;
             if (d?.kind === 'chat') {
               text = d[c.lang] ?? text;
               act = d.act ?? inferAct(text);
             }
           }
+          if (!speaker || !living(speaker.id)) {
+            // The speaker died meanwhile. An owed answer comes from somebody else, in words that claim nothing.
+            speaker = replyTo ? playersRef.current.find((p) => p.isBot && p.isAlive) : undefined;
+            if (!speaker) return;
+            text = scriptedTableReply(replyTo!.text)[aiCtxRef.current.lang];
+            act = null;
+          }
+          const by = speaker;
           setMessages((prev) => [
             ...prev,
             {
               id: `bot_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              senderId: beat.speakerId,
-              senderName: beat.speakerName,
+              senderId: by.id,
+              senderName: by.name,
               text,
               timestamp: Date.now(),
             },
           ]);
           if (act) {
-            const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${beat.speakerId}`;
+            const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${by.id}`;
             const lg = botActLogRef.current.get(k) ?? { n: 0, at: 0 };
             if (lg.n < 2 && Date.now() - lg.at > 15_000) {
               botActLogRef.current.set(k, { n: lg.n + 1, at: Date.now() });
-              botActRef.current(beat.speakerId, act);
+              botActRef.current(by.id, act);
             }
           }
           // A human argued while votes are open: the bot that answered may change its vote (or abstain).
-          if (replyTo) await soloRevoteRef.current(beat.speakerId, scheduledMatchId);
+          if (replyTo) await soloRevoteRef.current(by.id, scheduledMatchId);
           } finally {
             if (replyTo) pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1);
+            done();
           }
         }, Math.max(0, beat.delayMs));
-      }
-    },
+      }))),
     []
   );
 
@@ -1153,6 +1178,9 @@ export default function App() {
   }, [villageSize, preferredRole, preferredStoryline, rolePool]);
 
   const me = players.find((p) => p.id === currentUser.id) || players[0];
+  // As the chat sees me: a Cursed bitten last night has not met the pack, so it has no pack channel that day.
+  const packLocked = gameMode === 'online' ? Boolean(onlineMatchView?.packLocked) : phase !== 'game_over' && (cursedWolfSince.get(me.id) ?? 0) >= round;
+  const chatMe = packLocked ? { ...me, roleId: 'cursed' as RoleId } : me;
 
   // Somebody else's public vote lands as a quiet seal.
   const seenVotersRef = useRef<Set<string> | null>(null);
@@ -1465,16 +1493,20 @@ export default function App() {
       setChatTab('main');
     }
     // The wolf pack channel exists only for living wolves.
-    if (chatTab === 'wolf' && !canSeeWolfChat(me)) {
+    if (chatTab === 'wolf' && !canSeeWolfChat(chatMe)) {
       setChatTab('main');
     }
-  }, [me, chatTab]);
+  }, [me, chatTab, packLocked]);
 
-  // Living wolves land in the pack channel when night falls and back in the main room at day.
+  // Living wolves land in the pack channel when night falls; dawn turns the box back to the village (see tabAtPhaseChange).
+  const tabPhaseRef = useRef(phase);
   useEffect(() => {
     if (shellState !== 'playing') return;
-    if (phase === 'night' && canSeeWolfChat(me)) setChatTab('wolf');
-    else if (phase !== 'night') setChatTab((t) => (t === 'wolf' ? 'main' : t));
+    const from = tabPhaseRef.current;
+    tabPhaseRef.current = phase;
+    // Read before anything re-renders: words half typed for the pack, or a cursor in its box, keep the box where it is.
+    const typing = Boolean(readDraft(chatDrafts, chatMatch, 'wolf').trim()) || document.activeElement?.getAttribute('data-channel') === 'wolf';
+    setChatTab((t) => tabAtPhaseChange(t, from, phase, canSeeWolfChat(chatMe), typing));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, shellState, me.isAlive, me.roleId]);
 
@@ -2766,20 +2798,38 @@ export default function App() {
     []
   );
 
+  /** After the match everybody is at one table again: any bot banters back. */
+  const answerAfterMatch = (mid: number) =>
+    new Promise<void>((done) =>
+      replyLater(() => {
+        const bots = playersRef.current.filter((p) => p.isBot);
+        const bot = bots[Math.floor(Math.random() * bots.length)];
+        if (bot && matchInstanceIdRef.current === mid) {
+          const avoid = [...messagesRef.current].reverse().find((m) => !m.isSystem && m.senderId !== me.id && !m.isWolf && !m.isGhost)?.text;
+          const text = scriptedAfterMatchReply(avoid)[aiCtxRef.current.lang];
+          setMessages((prev) => [...prev, { id: `bot_after_${Date.now()}`, senderId: bot.id, senderName: bot.name, text, timestamp: Date.now() }]);
+        }
+        done();
+      }, 900)
+    );
+
   const triggerSmartBotRepliesToHuman = useCallback(
     (text: string) => {
-      if (
-        gameMode === 'online' ||
-        !me.isAlive ||
-        !aiBrainRef.current ||
-        (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')
-      ) {
-        return;
-      }
-      const brain = aiBrainRef.current;
+      if (gameMode === 'online') return;
+      const mid = matchInstanceIdRef.current;
+      const key = `${mid}:${Date.now()}:${text}`;
+      if (phaseRef.current === 'game_over') return void replyLane('main').push(key, () => answerAfterMatch(mid));
+      if (!me.isAlive || phaseRef.current === 'night' || phaseRef.current === 'lobby') return;
       const snapshotPlayers = playersRef.current;
-      const replies = generateHumanChatResponses(brain, text, botEyes(snapshotPlayers, round), round, lang);
-      if (replies.length > 0) scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInstanceIdRef.current, { from: me.name, text });
+      // Every line goes into the bots' memory; only the newest of a burst is answered.
+      const found = aiBrainRef.current ? generateHumanChatResponses(aiBrainRef.current, text, botEyes(snapshotPlayers, round), round, lang) : [];
+      const living = snapshotPlayers.filter((p) => p.isBot && p.isAlive);
+      const replies: ScheduledBotBeat[] = found.length || !living.length
+        ? found
+        : [{ delayMs: 1200, speakerId: living[0].id, speakerName: living[0].name, persona: 'observer', text: scriptedTableReply(text)[lang] }];
+      if (replies.length > 0) {
+        replyLane('main').push(key, () => scheduleBotBeats(replies, ['day_discussion', 'day_voting', 'hunter_revenge', 'night'], mid, { from: me.name, text }, replyLater));
+      }
       lastHumanTalkRef.current = Date.now();
       // The human argues while votes are open: up to 3 bots that already voted reconsider (named ones first, stubborn ones may sit it out),
       // and the table gets a little more time to be persuaded.
@@ -2885,109 +2935,153 @@ export default function App() {
     botLater(() => void run(0), 28_000 + Math.random() * 8000);
   }, []);
 
-  // Solo: a living bot wolf or two answer the human wolf inside the pack channel (night only, capped per night).
-  const wolfChatCapRef = useRef({ key: '', n: 0 });
-  const triggerWolfPackReplies = useCallback(
-    (text: string) => {
-      if (gameMode === 'online' || phaseRef.current !== 'night' || !canSeeWolfChat(me)) return;
-      const mid = matchInstanceIdRef.current;
-      const key = `${mid}:${aiCtxRef.current.round}`;
-      if (wolfChatCapRef.current.key !== key) wolfChatCapRef.current = { key, n: 0 };
-      const bots = playersRef.current
-        .filter((p) => p.isBot && canSeeWolfChat(p))
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 2);
-      bots.forEach((bot, i) => {
-        if (wolfChatCapRef.current.n >= WOLF_CHAT_BOT_CAP) return;
-        wolfChatCapRef.current.n++;
-        botLater(async () => {
-          const stale = () =>
-            matchInstanceIdRef.current !== mid ||
-            phaseRef.current !== 'night' ||
-            !playersRef.current.find((p) => p.id === bot.id && canSeeWolfChat(p));
+  /** One bot answer in a hidden channel: the AI's words, or a canned line unlike the channel's last one. */
+  const answerHidden = (channel: 'wolf' | 'ghost', text: string, mid: number) => {
+    const can = (p: Player) => p.isBot && (channel === 'wolf' ? soloPack().some((w) => w.id === p.id) : canSeeGhostChat(p));
+    const bots = playersRef.current.filter(can).sort(() => Math.random() - 0.5).slice(0, GHOST_REPLIERS);
+    return Promise.all(bots.map((bot, i) => new Promise<void>((done) => {
+      const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.some((p) => p.id === bot.id && can(p));
+      replyLater(async () => {
+        try {
           if (stale()) return;
           const c = aiCtxRef.current;
           let line: string | undefined;
           if (soloAiOn()) {
-            const view = buildSoloView('chat', {
-              ...factCtx(),
-              lang: c.lang,
-              round: c.round,
-              bot,
-              players: playersRef.current,
-              messages: messagesRef.current,
-              brain: aiBrainRef.current,
-              mayorId: c.mayorId,
-            });
-            view.wolfChannel = true;
-            view.wolfTalk = toWolfTalk(messagesRef.current);
-            const d = await askBot(view);
+            line = await askHidden(channel, bot, replyNth(channel));
             if (stale()) return;
-            line = d?.kind === 'chat' ? d[c.lang] : undefined;
           }
           if (!line) {
-            const preyPool = playersRef.current.filter((p) => p.isAlive && !canSeeWolfChat(p));
-            const prey = preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null;
-            line = scriptedWolfReply(text, playersRef.current, prey)[c.lang];
+            const avoid = lastBotLine(channel);
+            if (channel === 'ghost') line = scriptedGhostReply(text, Math.random, avoid)[c.lang];
+            else if (phaseRef.current === 'night') {
+              const preyPool = playersRef.current.filter((p) => p.isAlive && !canSeeWolfChat(p));
+              const prey = preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null;
+              line = scriptedWolfReply(text, playersRef.current, prey, Math.random, avoid)[c.lang];
+            } else {
+              const wish = packVoteWish([text], playersRef.current);
+              const named = playersRef.current.find((p) => p.id === (wish.target ?? wish.spare[0]));
+              line = scriptedPackDayReply(
+                named ? { name: plainName(named.name), spare: !wish.target, agree: followsPack(bot.id, c.round, named.id) } : null,
+                avoid
+              )[c.lang];
+            }
           }
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `bot_wolf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              senderId: bot.id,
-              senderName: bot.name,
-              text: line!,
-              timestamp: Date.now(),
-              isWolf: true,
-            },
-          ]);
-        }, 1200 + i * 1800);
-      });
+          sayHidden(channel, bot, line, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+        } finally {
+          done();
+        }
+      }, 700 + i * 1800);
+    })));
+  };
+
+  /** Solo's living pack: a Cursed bitten last night has not met it yet. */
+  const soloPack = () => playersRef.current.filter((p) => canSeeWolfChat(p) && (cursedWolfSince.get(p.id) ?? 0) < aiCtxRef.current.round);
+  /** What I asked the pack for in today's channel. */
+  const soloWish = () =>
+    packVoteWish(
+      messagesRef.current.filter((m) => m.isWolf && m.senderId === me.id && m.timestamp >= dayStartedAtRef.current).map((m) => m.text),
+      playersRef.current
+    );
+  const soloPrey = () => {
+    const pack = soloPack();
+    return playersRef.current.filter((p) => p.isAlive && !pack.some((w) => w.id === p.id)).map((p) => p.id);
+  };
+  const lastBotLine = (channel: ChatChannel) =>
+    [...messagesRef.current].reverse().find((m) => !m.isSystem && m.senderId !== me.id && channelOfMessage(m) === channel)?.text;
+  const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, text: string, id: string) =>
+    setMessages((prev) => [
+      ...prev,
+      {
+        id,
+        senderId: bot.id,
+        senderName: channel === 'ghost' ? `👻 ${bot.name}` : bot.name,
+        text,
+        timestamp: Date.now(),
+        ...(channel === 'ghost' ? { isGhost: true } : { isWolf: true }),
+      },
+    ]);
+  const askHidden = async (channel: 'wolf' | 'ghost', bot: Player, replyN: number): Promise<string | undefined> => {
+    const c = aiCtxRef.current;
+    let view: BotAiView;
+    if (channel === 'ghost') view = buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId });
+    else {
+      view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
+      view.wolfChannel = true;
+      view.wolfTalk = toWolfTalk(messagesRef.current);
+    }
+    const d = await askBot(view, replyN);
+    return d?.kind === 'chat' ? d[c.lang] : undefined;
+  };
+
+  /** I spoke to the pack while the vote is open: pack bots that already voted against it think again. */
+  const soloPackRethink = async (mid: number) => {
+    const live = () => matchInstanceIdRef.current === mid && phaseRef.current === 'day_voting';
+    for (const bot of soloPack().filter((p) => p.isBot)) {
+      if (!live()) return;
+      const c = aiCtxRef.current;
+      const current = votesRef.current.find((v) => v.voterId === bot.id)?.targetId;
+      if (!current) continue; // not voted yet: its own slot sees the wish
+      const want = packBallot(bot.id, c.round, current, soloWish(), soloPrey(), votesRef.current);
+      const rk = `${mid}:${c.round}:${bot.id}`;
+      const last = revoteLastRef.current.get(rk);
+      const tries = revoteCountRef.current.get(rk) ?? 0;
+      if (want === current || tries >= 2 || (last && Date.now() - last.at < REVOTE_COOLDOWN_MS)) continue;
+      revoteCountRef.current.set(rk, tries + 1);
+      let target = want;
+      if (soloAiOn()) {
+        const d = await askBot(
+          buildSoloView('vote', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId, votes: votesRef.current, revote: { current, temper: temperOf(bot.id) } })
+        );
+        if (d?.kind === 'vote') target = d.target;
+      }
+      if (!live()) return;
+      const named = playersRef.current.find((p) => p.id === target && p.isAlive && p.id !== bot.id);
+      if (target === current || (!named && target !== CAMPFIRE_ABSTAIN_ID)) continue;
+      revoteLastRef.current.set(rk, { at: Date.now(), from: current, to: target });
+      aiVotesRef.current.byBot.set(bot.id, target);
+      setVotes((prev) => [...prev.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId: target }]);
+      const say = packSwitchLine(named ? plainName(named.name) : null)[c.lang];
+      setMessages((prev) => [...prev, { id: `bot_pv_${Date.now()}_${bot.id}`, senderId: bot.id, senderName: bot.name, text: say, timestamp: Date.now() }]);
+    }
+  };
+
+  // Solo: once a day a pack bot speaks first, when I can read it and the pack has not spoken yet.
+  const packOpenedRef = useRef('');
+  useEffect(() => {
+    if (gameMode === 'online' || shellState !== 'playing' || (phase !== 'day_discussion' && phase !== 'day_voting')) return;
+    const mid = matchInstanceIdRef.current;
+    const key = `${mid}:${round}`;
+    if (packOpenedRef.current === key || !canSeeWolfChat(chatMe)) return;
+    packOpenedRef.current = key;
+    replyLater(async () => {
+      const id = `bot_wolfopen_${round}_`;
+      const stale = () => matchInstanceIdRef.current !== mid || aiCtxRef.current.round !== round || (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting');
+      // Not twice (a resumed match keeps its lines), and not over words already said today.
+      const spoken = () => messagesRef.current.some((m) => m.isWolf && (m.id.startsWith(id) || m.timestamp >= dayStartedAtRef.current));
+      const bots = soloPack().filter((p) => p.isBot);
+      if (stale() || spoken() || !bots.length || !soloPack().some((p) => p.id === me.id)) return;
+      const bot = bots[Math.floor(Math.random() * bots.length)];
+      const line = (soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : undefined) ?? scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang];
+      if (!stale() && !spoken()) sayHidden('wolf', bot, line, `${id}${bot.id}`);
+    }, 6000 + Math.random() * 6000);
+  }, [phase, round, shellState, gameMode]);
+
+  // Solo: a living bot wolf or two answer the human wolf inside the pack channel.
+  const triggerWolfPackReplies = useCallback(
+    (text: string) => {
+      if (gameMode === 'online' || phaseRef.current === 'game_over' || !canSeeWolfChat(chatMe)) return;
+      const mid = matchInstanceIdRef.current;
+      replyLane('wolf').push(`${mid}:${Date.now()}:${text}`, () => Promise.all([answerHidden('wolf', text, mid), soloPackRethink(mid)]));
     },
-    [gameMode, me]
+    [gameMode, me, packLocked]
   );
 
-  // Solo: dead bots (ghosts) answer the dead human inside the Ghost channel only (AI view when on, else scripted; capped per round).
-  const ghostChatCapRef = useRef({ key: '', n: 0 });
+  // Solo: dead bots (ghosts) answer the dead human inside the Ghost channel only.
   const triggerGhostReplies = useCallback(
     (text: string) => {
       if (gameMode === 'online' || !canSeeGhostChat(me)) return;
       const mid = matchInstanceIdRef.current;
-      const key = `${mid}:${aiCtxRef.current.round}`;
-      if (ghostChatCapRef.current.key !== key) ghostChatCapRef.current = { key, n: 0 };
-      const bots = playersRef.current
-        .filter((p) => p.isBot && canSeeGhostChat(p))
-        .sort(() => Math.random() - 0.5)
-        .slice(0, GHOST_REPLIERS);
-      bots.forEach((bot, i) => {
-        if (ghostChatCapRef.current.n >= GHOST_CHAT_BOT_CAP) return;
-        ghostChatCapRef.current.n++;
-        botLater(async () => {
-          const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.find((p) => p.id === bot.id && canSeeGhostChat(p));
-          if (stale()) return;
-          const c = aiCtxRef.current;
-          let line: string | undefined;
-          if (soloAiOn()) {
-            const d = await askBot(
-              buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId })
-            );
-            if (stale()) return;
-            line = d?.kind === 'chat' ? d[c.lang] : undefined;
-          }
-          line ||= scriptedGhostReply(text)[c.lang];
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `bot_ghost_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              senderId: bot.id,
-              senderName: `👻 ${bot.name}`,
-              text: line!,
-              timestamp: Date.now(),
-              isGhost: true,
-            },
-          ]);
-        }, 1500 + i * 2200 + Math.random() * 1500);
-      });
+      replyLane('ghost').push(`${mid}:${Date.now()}:${text}`, () => answerHidden('ghost', text, mid));
     },
     [gameMode, me]
   );
@@ -3002,9 +3096,10 @@ export default function App() {
       return;
     }
     const summaryText = formatNotebookShareSummary(notebook, players, lang);
-    // Night: the main room is closed for everyone; only a living wolf may share, and only into the pack channel.
-    const nightWolf = phase === 'night' && canSeeWolfChat(me);
-    if (phase === 'night' && !nightWolf) {
+    // A living wolf shares into the pack channel at night, and by day while the chat is on that tab.
+    // At night the main room is closed for everyone else.
+    const toPack = canSeeWolfChat(chatMe) && phase !== 'game_over' && (phase === 'night' || openChannel(chatTab, chatMe, phase) === 'wolf');
+    if (phase === 'night' && !toPack) {
       setEventBanner(
         lang === 'vi'
           ? '🌙 Ban đêm không thể chia sẻ vào chat công khai.'
@@ -3019,21 +3114,24 @@ export default function App() {
       text: summaryText,
       timestamp: Date.now(),
       isGhost: false,
-      ...(nightWolf ? { isWolf: true } : {}),
+      ...(toPack ? { isWolf: true } : {}),
     };
     setMessages((prev) => [...prev, nextMsg]);
     if (gameMode === 'online') {
       realtimeClient.sendChat(roomId, nextMsg);
-    } else if (nightWolf) {
+    } else if (toPack) {
       triggerWolfPackReplies(summaryText);
     } else {
       triggerSmartBotRepliesToHuman(summaryText);
     }
-    setEventBanner(
-      lang === 'vi'
-        ? '📒 Đã gửi tóm tắt Sổ Tay Suy Luận vào chat làng!'
-        : '📒 Shared your Deduction Notebook summary to village chat!'
-    );
+    // Nothing on screen says a line went to the pack: people play side by side.
+    if (!toPack) {
+      setEventBanner(
+        lang === 'vi'
+          ? '📒 Đã gửi tóm tắt Sổ Tay Suy Luận vào chat làng!'
+          : '📒 Shared your Deduction Notebook summary to village chat!'
+      );
+    }
     setIsNotebookOpen(false);
     setActiveDrawer('chat');
   }, [
@@ -3578,7 +3676,6 @@ export default function App() {
     setActiveToolPopover('none');
     setActivePropTool(null);
     setFreeLook360(false);
-    preFreeLookCameraRef.current = null;
     if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
       try {
         document.exitPointerLock();
@@ -3602,6 +3699,8 @@ export default function App() {
     nightAiTokenRef.current = '';
     sound.dropMatchSounds();
     clearScheduledBotChats();
+    replyLanesRef.current = {}; // an answer still owed to the old match must not hold up the new one
+    replyCountRef.current.clear();
     clearSkillCutscenes();
     processedOnlineCutscenesRef.current.clear();
     playedLocalCutscenesRef.current.clear();
@@ -4742,7 +4841,9 @@ export default function App() {
         const existing = votesRef.current;
         const humanVoteTarget = existing.find((v) => v.voterId === me.id)?.targetId ?? null;
         const picks = computeSmartBotDayVotes(botEyes(currentPlayers, round), wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round });
-        return picks.find((v) => v.voterId === botId)?.targetId ?? null;
+        const pick = picks.find((v) => v.voterId === botId)?.targetId ?? null;
+        // A pack bot takes into account what I asked the pack for today.
+        return pick && soloPack().some((p) => p.id === botId) ? packBallot(botId, round, pick, soloWish(), soloPrey(), existing) : pick;
       };
       let defenseDone = false;
       const cast = (botId: string, targetId: string) => {
@@ -5158,7 +5259,7 @@ export default function App() {
     voteFastForwardingRef.current = true;
     try {
       if (soloAiOn() || botVoteSlotsRef.current.pending.size > 0) {
-        for (let i = 0; i < 30 && pendingHumanReplyRef.current > 0 && live(); i++) await new Promise((r) => window.setTimeout(r, 300));
+        for (let i = 0; i < 30 && (pendingHumanReplyRef.current > 0 || replyLanesRef.current.main?.busy() || replyLanesRef.current.wolf?.busy()) && live(); i++) await new Promise((r) => window.setTimeout(r, 300));
         if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
         if (live()) await new Promise((r) => window.setTimeout(r, 1200)); // let the table see the final board
       }
@@ -6086,46 +6187,21 @@ export default function App() {
     setSavedMatchSnapshot(null);
   }, []);
 
-  // Cycle evenly across all 5 camera views [V]: Campfire -> 1st Person -> Behind -> Overhead -> Dramatic
-  const handleCycleCameraPreset = useCallback(() => {
-    sound.playCardFlip();
-    preFreeLookCameraRef.current = null;
-    if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
-      try {
-        document.exitPointerLock();
-      } catch {
-        // ignore
-      }
-    }
-    setFreeLook360(false);
-    setCameraPreset((prev) => {
-      const next = getNextCameraPreset(prev);
-      const labels: Record<CameraViewPreset, string> = {
-        campfire: lang === 'vi' ? 'Toàn cảnh · 1/5' : 'Campfire · 1/5',
-        orbit: lang === 'vi' ? 'Toàn cảnh · 1/5' : 'Campfire · 1/5',
-        first_person: lang === 'vi' ? 'Góc nhìn 1 · 2/5' : '1st Person · 2/5',
-        third_person: lang === 'vi' ? 'Sau lưng · 3/5' : 'Behind · 3/5',
-        overhead: lang === 'vi' ? 'Trên cao · 4/5' : 'Overhead · 4/5',
-        dramatic: lang === 'vi' ? 'Điện ảnh · 5/5' : 'Dramatic · 5/5',
-      };
-      setCameraModeToast(labels[next]);
-      if (cameraToastTimerRef.current) window.clearTimeout(cameraToastTimerRef.current);
-      cameraToastTimerRef.current = window.setTimeout(() => setCameraModeToast(null), 1800);
-      return next;
-    });
-  }, [lang]);
-
-  // Toggle First-Person View Mode (Pause menu direct toggle)
-  const handleToggleFirstPerson = useCallback(() => {
-    sound.playCardFlip();
-    setCameraPreset((prev) => (prev === 'first_person' ? 'campfire' : 'first_person'));
+  const showCameraToast = useCallback((text: string) => {
+    setCameraModeToast(text);
+    if (cameraToastTimerRef.current) window.clearTimeout(cameraToastTimerRef.current);
+    cameraToastTimerRef.current = window.setTimeout(() => setCameraModeToast(null), 1800);
   }, []);
 
-  // Toggle Behind-the-Back (Third-Person) View Mode [B]
-  const handleToggleThirdPerson = useCallback(() => {
+  // Only the player changes this. While the game holds the camera (sleep, death film, verdict, result) the 3D rig
+  // overrides the view, and the choice shows as soon as the game lets go.
+  const chooseCamera = useCallback((view: CameraViewPreset) => {
     sound.playCardFlip();
-    setCameraPreset((prev) => (prev === 'third_person' ? 'campfire' : 'third_person'));
-  }, []);
+    if (!isDirectLookCameraPreset(view) && document.pointerLockElement) document.exitPointerLock();
+    setCameraPreset(view);
+    setCameraPicks((n) => n + 1);
+    showCameraToast(`${MENU_TEXT[lang].views[view]} · ${CAMERA_VIEWS.indexOf(view) + 1}/${CAMERA_VIEWS.length}`);
+  }, [lang, showCameraToast]);
 
   // Return to own wooden stool around the campfire (Button / Click own stool / [X])
   // Phones: the thumbstick and jump stay off the village until the player gets up ("walk" beside the emotes).
@@ -6184,6 +6260,8 @@ export default function App() {
   }, []);
 
   const openPauseModal = useCallback(() => {
+    // the sheet does not render beside a drawer: with the chat open the match paused behind nothing
+    setActiveDrawer('none');
     setActiveToolPopover('none');
     setIsNotebookOpen(false);
     setShellState('paused');
@@ -6237,10 +6315,6 @@ export default function App() {
           if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
             document.exitPointerLock();
           }
-          if (preFreeLookCameraRef.current) {
-            setCameraPreset(preFreeLookCameraRef.current);
-            preFreeLookCameraRef.current = null;
-          }
           return;
         }
         if (showOnboardingTour) {
@@ -6283,6 +6357,14 @@ export default function App() {
 
       // In standalone real-life GM mode, ignore 3D game shortcuts
       if (shellState === 'gm_host' || shellState === 'gm_player') {
+        return;
+      }
+
+      // Camera: also with chat, notes or the role card open, and while the game holds the view.
+      if (e.code === 'KeyB') {
+        if (!e.repeat && shellState !== 'title' && !flatVillage && !showOnboardingTour && !showAvatarLocker && !showProfileModal && !lobbyModalState.isOpen) {
+          chooseCamera(getNextCameraPreset(cameraPreset));
+        }
         return;
       }
 
@@ -6399,10 +6481,6 @@ export default function App() {
         setIsDockCollapsed((c) => !c);
       } else if (e.code === 'KeyT' && phase !== 'night' && me.isAlive) {
         toggleToolPopoverPanel('props');
-      } else if (e.code === 'KeyV') {
-        handleCycleCameraPreset();
-      } else if (e.code === 'KeyB') {
-        handleToggleThirdPerson();
       } else if (e.code === 'KeyE' && isDirectLookCameraPreset(cameraPreset)) {
         if (e.repeat) return;
         if (aimedOwnSeat && isUserRoaming) {
@@ -6443,9 +6521,8 @@ export default function App() {
     villageSize,
     preferredRole,
     handleStartMatch,
-    handleCycleCameraPreset,
-    handleToggleFirstPerson,
-    handleToggleThirdPerson,
+    chooseCamera,
+    flatVillage,
     handleReturnToSeat,
     toggleNotebookPanel,
     toggleToolPopoverPanel,
@@ -6663,17 +6740,17 @@ export default function App() {
     }
   }, [phase, chatTab]);
 
-  const activeChatTab = openChannel(chatTab, me, phase);
+  const activeChatTab = openChannel(chatTab, chatMe, phase);
   const chatMatch = `${gameMode}:${roomId}:${onlineMatchView?.matchId ?? ''}`;
   // The box shows, and Enter sends, the draft of the channel that is open in this very render.
   const chatInput = readDraft(chatDrafts, chatMatch, activeChatTab);
   const setChatInput = (next: SetStateAction<string>) =>
     setChatDrafts((d) => writeDraft(d, chatMatch, activeChatTab, typeof next === 'function' ? next(readDraft(d, chatMatch, activeChatTab)) : next));
-  refusedChatRef.current = (lost) => setChatDrafts((d) => returnRefused(d, chatMatch, lost, me, phase));
+  refusedChatRef.current = (lost) => setChatDrafts((d) => returnRefused(d, chatMatch, lost, chatMe, phase));
 
   // Send a refused line again, straight into its own channel: the input box is not touched.
   const handleRetryMessage = (msg: ChatMessage) => {
-    if (netDown || !canWriteTo(channelOfMessage(msg), me, phase)) return;
+    if (netDown || !canWriteTo(channelOfMessage(msg), chatMe, phase)) return;
     const again: ChatMessage = { ...msg, id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, timestamp: Date.now(), unsent: undefined };
     resentChatIdsRef.current.add(again.id);
     setMessages((prev) => [...prev.filter((m) => m.id !== msg.id), again]);
@@ -6682,8 +6759,8 @@ export default function App() {
 
   const handleSendMessage = () => {
     if (netDown) return; // keep the typed text until the connection is back
-    // Wolf pack channel: living wolves, night only. Everything else at night is locked (Solo and Online alike).
-    const toWolfChannel = activeChatTab === 'wolf' && canSeeWolfChat(me) && phase === 'night';
+    // Wolf pack channel: living wolves, all match long. Everything else at night is locked (Solo and Online alike).
+    const toWolfChannel = activeChatTab === 'wolf' && canSeeWolfChat(chatMe);
     if (phase === 'night' && me.isAlive && !toWolfChannel) {
       setChatNotice(
         lang === 'vi'
@@ -6960,64 +7037,26 @@ export default function App() {
     return () => el.removeEventListener('wheel', onWheel);
   }, [players.length, shellState, isDockCollapsed, phase, isNightBlindfolded, nightDeathCinematic, isNotebookOpen]);
 
-  const handlePointerLockChange = useCallback((locked: boolean) => {
-    setFreeLook360(locked);
-    if (locked) {
-      if (preFreeLookCameraRef.current && !isDirectLookCameraPreset(preFreeLookCameraRef.current)) {
-        setCameraPreset('first_person');
-      }
-    } else if (preFreeLookCameraRef.current) {
-      setCameraPreset(preFreeLookCameraRef.current);
-      preFreeLookCameraRef.current = null;
-    }
-  }, []);
-
   useEffect(() => {
-    const syncLock = () => {
-      const locked = Boolean(document.pointerLockElement);
-      handlePointerLockChange(locked);
+    const sync = () => setFreeLook360(Boolean(document.pointerLockElement));
+    const refused = () => {
+      sync();
+      showCameraToast(MENU_TEXT[lang].mouseNotLocked); // a browser refuses a new lock right after Esc
     };
-    const onLockError = () => {
-      handlePointerLockChange(false);
-    };
-    document.addEventListener('pointerlockchange', syncLock);
-    document.addEventListener('pointerlockerror', onLockError);
+    document.addEventListener('pointerlockchange', sync);
+    document.addEventListener('pointerlockerror', refused);
     return () => {
-      document.removeEventListener('pointerlockchange', syncLock);
-      document.removeEventListener('pointerlockerror', onLockError);
+      document.removeEventListener('pointerlockchange', sync);
+      document.removeEventListener('pointerlockerror', refused);
     };
-  }, [handlePointerLockChange]);
+  }, [lang, showCameraToast]);
 
-  const handleToggleFreeLook = (allowFromPause = false) => {
-    if (freeLook360 || document.pointerLockElement) {
-      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
-        try {
-          document.exitPointerLock();
-        } catch {
-          // ignore
-        }
-      }
-      handlePointerLockChange(false);
-      return;
-    }
-    if ((!allowFromPause && isUiOverlayOpen) || isNightBlindfolded || Boolean(nightDeathCinematic)) return;
+  /** Desktop: look around without holding a button; Esc gives the mouse back and keeps the view. */
+  const lockMouseLook = () => {
     const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="village-3d-canvas"] canvas');
-    if (!canvas || typeof canvas.requestPointerLock !== 'function') {
-      return;
-    }
-    preFreeLookCameraRef.current = cameraPreset;
-    try {
-      const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          preFreeLookCameraRef.current = null;
-          setFreeLook360(false);
-        });
-      }
-    } catch {
-      preFreeLookCameraRef.current = null;
-      setFreeLook360(false);
-    }
+    if (isNightBlindfolded || !canvas) return chooseCamera(cameraPreset); // the toast says it waits
+    // a promise in Chrome only; the refusal also fires `pointerlockerror`
+    (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {});
   };
 
   const wakingActorIds: string[] = (() => {
@@ -7284,6 +7323,7 @@ export default function App() {
         activeSpeakers={activeSpeakers}
         revealAllRoles={shellState !== 'title' && (shellState === 'gameover' || !me.isAlive)}
         cameraPreset={cameraPreset}
+        cameraPickSeq={cameraPicks}
         activePropTool={activePropTool}
         fpvLookTurnRate={fpvLookTurnRate}
         ghostVerticalRate={ghostVerticalRate}
@@ -7299,7 +7339,7 @@ export default function App() {
         returnToSeatTrigger={returnToSeatTrigger}
         remotePlayerPosesRef={remotePlayerPosesRef}
         onLocalPlayerPose={handleLocalPlayerPose}
-        onPointerLockChange={handlePointerLockChange}
+        onFlatChange={setFlatVillage}
         onAimedPlayerChange={setAimedPlayerId}
         onAimedCampfireChange={setAimedCampfire}
         onAimedOwnSeatChange={setAimedOwnSeat}
@@ -7314,6 +7354,7 @@ export default function App() {
       {/* DIRECT-LOOK (FIRST-PERSON & BEHIND-THE-BACK) CENTER CROSSHAIR & CONTEXTUAL INTERACTION PROMPT */}
       {shellState === 'playing' &&
         cameraPreset === 'first_person' &&
+        !flatVillage &&
         !isNightBlindfolded &&
         !hudHidden && (
           <FpvCrosshair can={Boolean(fpvPrompt?.canInteract)} />
@@ -7685,12 +7726,12 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={me} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeSpeakers} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={setChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal roomCode={gameMode === 'online' ? roomId : null} leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
+        <PauseModal roomCode={gameMode === 'online' ? roomId : null} leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} chooseCamera={chooseCamera} commitPauseTimerField={commitPauseTimerField} flatVillage={flatVillage} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} lockMouseLook={lockMouseLook} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
@@ -7987,7 +8028,8 @@ export default function App() {
         players={uiPlayers}
         meId={me.id}
         isAlive={me.isAlive}
-        isWolf={canSeeWolfChat(me)}
+        isWolf={canSeeWolfChat(chatMe)}
+        packOpen={chatTab === 'wolf'}
         mayorId={mayorId}
         phase={phase}
         selectedTargetId={selectedTargetId}

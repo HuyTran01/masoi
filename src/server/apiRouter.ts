@@ -47,8 +47,9 @@ import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { claimBrowserGuests, claimedUserId, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
+import { createFeedbackApi } from './feedback.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
-import { readEnv } from './stateStore.ts';
+import { readEnv, runWithKeyLock } from './stateStore.ts';
 import { cleanText, displayNameFor, isReservedName, parseClientJson, safeName } from './names.ts';
 import { GAME_CLOSED, GAME_CLOSED_TEXT, readClosed } from './gameClosed.ts';
 import {
@@ -287,6 +288,13 @@ export function createApiRouter(options: ApiRouterOptions) {
   const lockedAccount = () => jsonResponse({ ok: false, code: 'ACCOUNT_LOCKED', error: 'Tài khoản đang bị khóa.' }, 403);
   const profileName = options.profileName ?? (async (userId: string) => (await findAccountById(store, userId))?.displayName);
   const aiSource = options.aiSource ?? createLocalAiSource(store);
+  const feedback = createFeedbackApi({
+    store,
+    getSessionSecret,
+    // Netlify keeps the box in Blobs: serialise across lambdas as for accounts.
+    withLock: (fn) =>
+      isNetlify && persistRooms ? runWithRoomLock('__feedback__', fn) : runWithKeyLock(store, 'feedback', fn),
+  });
   const admin = createAdminApi({
     store,
     getSessionSecret,
@@ -303,6 +311,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       hooks?.onSocialEvent?.([userId], { type: 'friend:updated', reason: 'profile' });
     },
     withAccountsLock: (fn) => withAccountsLock(fn), // declared below
+    feedback: feedback.admin,
   });
 
   async function verifyActorUserId(
@@ -896,6 +905,14 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/ai/')) {
       const res = await admin.handle(req, pathname, method, clientIp);
       if (res) return res;
+    }
+
+    if (method === 'POST' && pathname === '/api/feedback') {
+      // Nothing above catches, so a failed write would leave the Worker with Cloudflare's error page.
+      return feedback.submit(req, clientIp, now).catch((err) => {
+        console.error('feedback not saved', err);
+        return jsonResponse({ ok: false, code: 'INTERNAL' }, 500);
+      });
     }
 
     // 1. Health

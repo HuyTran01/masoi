@@ -18,6 +18,8 @@ interface VoiceChatBarProps {
   onToggleMic?: () => void;
   activeSpeakers?: string[];
   onTriggerUserSpeech?: (transcript: string) => void;
+  /** Name the channel even when it is the village: the screen around the bar is addressed elsewhere. */
+  nameChannel?: boolean;
   onlineRoomCode?: string | null;
   voicePeers?: VoicePeerInfo[];
   micLevel?: number;
@@ -31,6 +33,7 @@ interface VoiceChatBarProps {
 const TEXT = {
   vi: {
     channel: { living: 'Làng', wolf: 'Bầy Sói', ghost: 'Hồn Ma' },
+    everyone: 'Cả làng nghe',
     off: 'Bật mic',
     on: 'Mic đang mở',
     connecting: 'Đang kết nối…',
@@ -54,6 +57,7 @@ const TEXT = {
   },
   en: {
     channel: { living: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
+    everyone: 'Whole village hears',
     off: 'Turn mic on',
     on: 'Mic is live',
     connecting: 'Connecting…',
@@ -90,6 +94,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   onToggleMic,
   activeSpeakers = [],
   onTriggerUserSpeech,
+  nameChannel,
   onlineRoomCode = null,
   voicePeers = [],
   micLevel = 0,
@@ -147,7 +152,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     onTriggerUserSpeech?.(pool[quickLineIdx % pool.length]);
   };
 
-  const channelTone = isGhostChannel ? 'text-calm' : voiceChannel === 'wolf' ? 'text-danger' : 'text-accent';
+  // The pack tab is open by day: the mic is not the pack's, so warn instead of naming the village.
+  const overheard = Boolean(nameChannel) && voiceChannel === 'living';
+  const channelName = overheard ? tx.everyone : tx.channel[voiceChannel];
+  const channelTone = isGhostChannel ? 'text-calm' : voiceChannel === 'wolf' || overheard ? 'text-danger' : 'text-accent';
   const otherPeers = voicePeers.filter((p) => p.userId !== userPlayerId);
   const micLabel = isNightMuted ? tx.locked : isConnecting ? tx.connecting : isMicOn ? tx.on : tx.off;
 
@@ -161,7 +169,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         <Button
           data-testid="drawer-voice-mic-btn"
           aria-pressed={isMicOn}
-          aria-label={`${micLabel}, ${tx.channel[voiceChannel]}`}
+          aria-label={`${micLabel}, ${channelName}`}
           disabled={isNightMuted}
           aria-busy={isConnecting || undefined}
           onClick={() => {
@@ -190,7 +198,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         </Button>
 
         {/* The chat drawer already names the village channel; name it only in the popover or when it is private. */}
-        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' ? 'sr-only' : ''}`}>
+        <span className={`inline-flex items-center gap-1 text-caption font-bold ${channelTone} ${voiceChannel === 'living' && !nameChannel ? 'sr-only' : ''}`}>
           {isGhostChannel ? (
             <Ghost className="w-4 h-4" aria-hidden />
           ) : voiceChannel === 'wolf' ? (
@@ -198,7 +206,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           ) : (
             <Users className="w-4 h-4" aria-hidden />
           )}
-          {tx.channel[voiceChannel]}
+          {channelName}
         </span>
 
         <span className="ml-auto flex items-center gap-1">

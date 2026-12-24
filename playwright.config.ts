@@ -2,8 +2,11 @@ import { defineConfig } from '@playwright/test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const e2ePort = process.env.E2E_PORT ?? '3000';
+// A throwaway admin password for the local test server (feedback.spec signs in to /admin).
+process.env.ADMIN_PASSWORD ||= randomUUID();
 
 export default defineConfig({
   testDir: './e2e',

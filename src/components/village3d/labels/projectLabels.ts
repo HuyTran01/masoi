@@ -41,7 +41,9 @@ export function projectLabels(
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
-  const common = commonPlateMode(activePlayers.length, cW, cH);
+  // From above a big screen has room between the seats: every name is tried, the layout turns those that collide to
+  // numbers. A phone does not: trying names there left some seats with no plate at all.
+  const common = st.cameraPreset === 'overhead' && Math.min(cW, cH) >= 500 ? 'name' : commonPlateMode(activePlayers.length, cW, cH);
   // The HUD already names everyone (vote board; phone seat grid at night): seat numbers only, except the one you picked.
   const numbersOnly = isVotingPhase || (st.phase === 'night' && Math.min(cW, cH) < 500);
   // Result screen: the only plate is on the tombstone of a winner who is gone (the hanged Tanner).
@@ -96,7 +98,7 @@ export function projectLabels(
       }
       if (isMeLabel && !hide && !isDirectLook && seat.group.visible) {
         seat.headGroup.getWorldPosition(_head);
-        const top = _projVec.copy(_head).setY(_head.y + 0.2).project(camera).y;
+        const top = _projVec.set(0, 0.2, 0).applyQuaternion(camera.quaternion).add(_head).project(camera).y;
         _head.project(camera);
         const size = Math.abs(top - _head.y) * cH;
         const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
@@ -131,7 +133,7 @@ export function projectLabels(
     if (alive && seat.group.visible) {
       // keep plates off other players' faces
       seat.headGroup.getWorldPosition(_head);
-      const top = _projVec.copy(_head).setY(_head.y + 0.2).project(camera).y;
+      const top = _projVec.set(0, 0.2, 0).applyQuaternion(camera.quaternion).add(_head).project(camera).y;
       _head.project(camera);
       const size = Math.abs(top - _head.y) * cH;
       const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];

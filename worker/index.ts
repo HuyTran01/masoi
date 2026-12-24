@@ -431,7 +431,8 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
 
       const response = await this.core.apiRouter.handleRequest(apiRequest, { clientIp });
       // Mutating calls must be durable before the client sees success.
-      if (method !== 'GET' && method !== 'HEAD') {
+      // The suggestion box never touches rooms, and a refused message must not cost a storage write (alarm sync).
+      if (method !== 'GET' && method !== 'HEAD' && url.pathname.replace(/\/+$/, '') !== '/api/feedback') {
         await this.core.flushSnapshotsNow(true);
         this.alarmDirty = false;
         await this.syncAlarm(false);

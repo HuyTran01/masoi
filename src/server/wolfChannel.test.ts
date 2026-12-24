@@ -5,7 +5,7 @@ import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.t
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { humanWolfWish } from './onlineMatchEngine.ts';
 import { buildBotAiPrompt, sanitizeBotAiView, toViewChat, toWolfTalk, type BotAiView } from '../game/botAi.ts';
-import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
+import { canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
 import { extractChatVoteSignals } from '../game/autoGM.ts';
 import type { Player } from '../types/game.ts';
 
@@ -47,14 +47,14 @@ function setup(on: boolean) {
   return { mgr, ai, code, m, say, bots, bw, bs, bv, sent };
 }
 
-test('server rejects wolf-channel posts from non-wolves, dead wolves, by day and outside a match', () => {
+test('server rejects wolf-channel posts from non-wolves, dead wolves and outside a match', () => {
   const { m, say } = setup(false);
   assert.equal(m().phase, 'night');
   assert.equal(say('a1', MARK, { isWolf: true }, 'u_v').ok, false, 'villager cannot post in wolf channel');
   assert.equal(say('a2', MARK, { isWolf: false }).ok, false, 'night main chat stays closed even for wolves');
   assert.equal(say('a3', MARK).ok, true);
   m().phase = 'day_discussion';
-  assert.equal(say('a4', MARK).ok, false, 'wolf channel is closed by day');
+  assert.equal(say('a4', MARK).ok, true, 'and stays open by day');
   m().phase = 'night';
   m().players.find((p) => p.id === 'u_w')!.isAlive = false;
   assert.ok(say('a5', MARK).ok, 'dead wolf: accepted only as a ghost line (see ghostChannel.test)');
@@ -93,8 +93,8 @@ test('every non-wolf bot view/prompt (day, vote, night, all roles) is free of th
         const view = buildOnlineBotView(kind, room, m(), bot, step);
         const p = buildBotAiPrompt(view);
         const text = JSON.stringify(view) + p.system + p.user;
-        if (!(wolf && kind === 'night' && step === 'werewolf')) assert.ok(!text.includes(MARK), `${bot.roleId}/${kind}/${step} leaked`);
-        else assert.ok(text.includes(MARK), 'wolf night decision does hear its pack');
+        if (!(wolf && (step === 'werewolf' || kind === 'vote'))) assert.ok(!text.includes(MARK), `${bot.roleId}/${kind}/${step} leaked`);
+        else assert.ok(text.includes(MARK), 'a wolf decision does hear its pack');
       }
     }
   }
@@ -122,7 +122,7 @@ test('wolf bot day prompt orders silence about the pack chat', () => {
   const room = { chatMessages: mgr.getRoom(code)!.chatMessages };
   const bot = m().players.find((p) => p.id === bw)!;
   const p = buildBotAiPrompt(buildOnlineBotView('chat', room, m(), bot));
-  assert.match(p.user, /private night chat is strictly secret/);
+  assert.match(p.user, /private chat \(night and day\) is strictly secret/);
   assert.ok(!p.user.includes(MARK));
 });
 
@@ -139,8 +139,8 @@ test('scripted bots never read the wolf channel (no accusing the speaker)', () =
   assert.equal(Object.keys(extractChatVoteSignals(msgs.map((m) => ({ ...m, isWolf: false })), ps).suspectsByVoter).length, 1, 'control: same text in public chat IS read');
 });
 
-test('bot wolves answer the human wolf in the pack channel (AI on): per-night cap, audience = wolves only', async () => {
-  const { mgr, ai, say, code, m, sent, bw } = setup(true);
+test('bot wolves answer the human wolf in the pack channel (AI on): audience = wolves only', async () => {
+  const { mgr, ai, say, code, sent, bw } = setup(true);
   assert.ok(say('e1', `${MARK} giết ai đây?`).ok);
   await settle();
   const calls = ai.pending.filter((p) => p.view.wolfChannel);
@@ -155,13 +155,6 @@ test('bot wolves answer the human wolf in the pack channel (AI on): per-night ca
   assert.ok(sent.some((c) => c.id === reply!.id && c.isWolf), 'broadcast hook gets a wolf-flagged message');
   assert.equal(mgr.getSanitizedRoomForUser(code, 'u_v')!.chatMessages.some((c) => c.id === reply!.id), false);
   assert.equal(mgr.getSanitizedRoomForUser(code, 'u_w')!.chatMessages.some((c) => c.id === reply!.id), true);
-  // cap holds across many human messages
-  for (let i = 0; i < 6; i++) say(`e_more_${i}`, `${MARK} nữa ${i}?`);
-  await settle();
-  for (const c of ai.pending.filter((p) => p.view.wolfChannel)) c.resolve({ kind: 'chat', vi: 'ok nha', en: 'ok' });
-  await new Promise((r) => setTimeout(r, 30));
-  assert.ok(m().botWolfChat!.n <= WOLF_CHAT_BOT_CAP);
-  assert.ok(ai.pending.filter((p) => p.view.wolfChannel).length <= WOLF_CHAT_BOT_CAP);
 });
 
 test('AI off or failing: bot wolf answers with a scripted line (still inside the pack channel)', async () => {
@@ -244,4 +237,41 @@ test('WS fan-out: wolf chat frames go to living wolves only; room:state / reconn
   await wRejoin.h.onMessage(JSON.stringify({ type: 'room:join', code: 'WSWOLF', user: { id: 'w2', name: 'w2' }, villageSize: 4, playerSecret: secret('w2') }));
   assert.ok(JSON.stringify(wRejoin.sent).includes(MARK), 'control: a wolf reconnect still gets its pack history');
   core.closeAll();
+});
+
+test('pack and ghost talk never pushes a line out of what somebody outside them is served', () => {
+  const served = (hidden: number) => {
+    const { mgr, code, m, say, bv } = setup(false);
+    m().phase = 'day_discussion';
+    m().players.find((p) => p.id === bv)!.isAlive = false; // a ghost to talk
+    const inner = mgr as never as { rooms: Map<string, unknown>; createBridge(r: unknown): { appendChat(c: RealtimeChatMessage): void } };
+    const bridge = inner.createBridge(inner.rooms.get(code));
+    bridge.appendChat({ id: 'sys', senderId: 'sys', senderName: 'GM', text: 'dawn', timestamp: 1, isSystem: true });
+    for (let i = 0; i < 118; i++) assert.ok(say(`v${i}`, `làng ${i}`, {}, 'u_v').ok);
+    bridge.appendChat({ id: 'bot', senderId: bv, senderName: 'Bot', text: 'ừ', timestamp: 2 });
+    for (let i = 0; i < hidden; i++) {
+      assert.ok(say(`w${i}`, `bầy ${i}`).ok);
+      assert.ok(say(`g${i}`, `ma ${i}`, { isGhost: true }, bv).ok);
+      bridge.appendChat({ id: `wb${i}`, senderId: 'bot_x', senderName: 'Bot', text: 'ừ', timestamp: 3, isWolf: true });
+    }
+    const back = new RealtimeRoomManager();
+    back.importSnapshot(mgr.exportSnapshot(code)!);
+    const ids = (from: RealtimeRoomManager, viewer: string) => from.getSanitizedRoomForUser(code, viewer)!.chatMessages.map((c) => c.id);
+    const main = (viewer: string) => [ids(mgr, viewer), ids(back, viewer)];
+    const living = main('u_v');
+    m().players.find((p) => p.id === 'u_v')!.isAlive = false;
+    return { living, mgr, ids };
+  };
+  const quiet = served(0);
+  const busy = served(200);
+  assert.equal(quiet.living[0].length, 120);
+  assert.deepEqual(busy.living, quiet.living);
+  // a dead villager reads the village and the ghosts, never the pack: same village list, ghosts capped on their own
+  const dead = busy.ids(busy.mgr, 'u_v');
+  assert.deepEqual(dead.filter((id) => !id.startsWith('g')), quiet.living[0]);
+  assert.deepEqual(dead.filter((id) => id.startsWith('g')), Array.from({ length: 120 }, (_, i) => `g${80 + i}`));
+  // the pack keeps its own last 120, in the order they were said
+  const wolf = busy.ids(busy.mgr, 'u_w').filter((id) => id.startsWith('w'));
+  assert.equal(wolf.length, 120);
+  assert.deepEqual(wolf.slice(-2), ['w199', 'wb199']);
 });

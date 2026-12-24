@@ -21,6 +21,8 @@ interface AgrouNotebookDrawerProps {
   meId: string;
   isAlive?: boolean;
   isWolf?: boolean;
+  /** The chat is on the pack tab. */
+  packOpen?: boolean;
   phase?: Phase;
   selectedTargetId?: string | null;
   mayorId: string | null;
@@ -88,6 +90,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   meId,
   isAlive = true,
   isWolf = false,
+  packOpen,
   phase,
   selectedTargetId = null,
   mayorId,
@@ -107,7 +110,8 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   const isGhostShareLocked = !isAlive && phase !== 'game_over';
   const isNightShareLocked = phase === 'night' && isAlive && !isWolf;
   const canShare = !isGhostShareLocked && !isNightShareLocked;
-  const toPack = phase === 'night' && isAlive && isWolf;
+  // A living wolf shares with the pack at night, and by day while the chat is on the pack tab.
+  const toPack = isAlive && isWolf && phase !== 'game_over' && (phase === 'night' || Boolean(packOpen));
 
   return (
     <div className="relative z-[55] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
