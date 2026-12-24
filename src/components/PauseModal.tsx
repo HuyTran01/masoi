@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { LobbyParticipant } from './RoomLobbyModal';
-import { CameraViewPreset, getNextCameraPreset } from '../game/fpvCamera';
+import { CAMERA_VIEWS, CameraViewPreset, isDirectLookCameraPreset } from '../game/fpvCamera';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import { RealtimeChatMessage, RealtimeTimerConfig } from '../server/realtimeRooms';
 import { DrawerTool, GameMode, Language, RoleId } from '../types/game';
@@ -9,20 +9,20 @@ import { UITranslationSchema } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
 import { MENU_TEXT } from '../utils/i18nMenu';
-import { Check, ChevronDown, ChevronRight, BookOpen, Copy, HelpCircle } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, BookOpen, Copy, HelpCircle, Mouse } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
 export interface PauseModalProps {
   cameraPreset: CameraViewPreset;
   commitPauseTimerField: (field: 'nightActionSec' | 'dayDiscussSec' | 'dayVoteSec', min: number, max: number) => void;
-  freeLook360: boolean;
+  /** No WebGL: no camera, so no view buttons. */
+  flatVillage: boolean;
   gameMode: GameMode;
   handleChangeLanguage: (nextLang: Language) => void;
   handleStartMatch: (customCount?: number | undefined, forcedRole?: "random" | RoleId | undefined, modeOverride?: GameMode | undefined, customRoomId?: string | undefined, customParticipants?: LobbyParticipant[] | undefined, serverMatchRoles?: Record<string, RoleId> | undefined, serverTimerConfig?: RealtimeTimerConfig | undefined, autoOpenRoleCard?: boolean, initialMatchView?: OnlinePlayerMatchView | undefined, initialServerNow?: number | undefined, initialChatMessages?: RealtimeChatMessage[] | undefined) => void;
-  handleToggleFirstPerson: () => void;
-  handleToggleFreeLook: (allowFromPause?: boolean) => void;
-  handleToggleThirdPerson: () => void;
+  chooseCamera: (view: CameraViewPreset) => void;
+  lockMouseLook: () => void;
   isBgmMuted: boolean;
   isSfxMuted: boolean;
   lang: Language;
@@ -31,7 +31,6 @@ export interface PauseModalProps {
   /** Leaving drops the Solo snapshot, so a reload does not offer the abandoned match again. */
   clearSavedMatch: () => void;
   setActiveDrawer: Dispatch<SetStateAction<DrawerTool>>;
-  setCameraPreset: Dispatch<SetStateAction<CameraViewPreset>>;
   setIsBgmMuted: Dispatch<SetStateAction<boolean>>;
   setIsSfxMuted: Dispatch<SetStateAction<boolean>>;
   setPauseTimerDraft: Dispatch<SetStateAction<{ nightActionSec: string; dayDiscussSec: string; dayVoteSec: string; }>>;
@@ -48,13 +47,12 @@ export interface PauseModalProps {
 export function PauseModal({
   cameraPreset,
   commitPauseTimerField,
-  freeLook360,
+  flatVillage,
   gameMode,
   handleChangeLanguage,
   handleStartMatch,
-  handleToggleFirstPerson,
-  handleToggleFreeLook,
-  handleToggleThirdPerson,
+  chooseCamera,
+  lockMouseLook,
   isBgmMuted,
   isSfxMuted,
   lang,
@@ -62,7 +60,6 @@ export function PauseModal({
   pauseTimerDraft,
   clearSavedMatch,
   setActiveDrawer,
-  setCameraPreset,
   setIsBgmMuted,
   setIsSfxMuted,
   setPauseTimerDraft,
@@ -85,7 +82,7 @@ export function PauseModal({
     if (gameMode === 'ai_practice') clearSavedMatch();
     leaveMatch();
   };
-  const is360Active = freeLook360 || (cameraPreset !== 'first_person' && cameraPreset !== 'third_person');
+  const canLockMouse = window.matchMedia('(pointer: fine)').matches && 'requestPointerLock' in Element.prototype;
   const LABEL = 'block text-body font-bold mb-1';
 
   /** Square tick + label; the whole row is the switch. */
@@ -176,23 +173,30 @@ export function PauseModal({
           </Button>
         )}
 
-        <div>
-          <span className={LABEL}>{m.view}</span>
-          <div className="grid grid-cols-2 gap-2">
-            <Button data-testid="pause-toggle-fpv-btn" title={t.firstPersonShort} aria-pressed={cameraPreset === 'first_person'} onClick={thenResume(handleToggleFirstPerson)}>
-              {m.firstPerson}
-            </Button>
-            <Button data-testid="pause-toggle-tpv-btn" title={t.behindCamBtn} aria-pressed={cameraPreset === 'third_person'} onClick={thenResume(handleToggleThirdPerson)}>
-              {m.behind}
-            </Button>
-            <Button data-testid="toggle-freelook-btn" title={t.freeLookTooltip} aria-pressed={is360Active} onClick={thenResume(() => handleToggleFreeLook(true))}>
-              360°
-            </Button>
-            <Button data-testid="switch-camera-preset-btn" title={t.switchCamera} onClick={thenResume(() => setCameraPreset((prev) => getNextCameraPreset(prev)))}>
-              {m.nextCamera}
-            </Button>
+        {!flatVillage && (
+          <div>
+            <span className={LABEL}>{m.view}</span>
+            <div className="grid grid-cols-2 gap-2">
+              {CAMERA_VIEWS.map((view) => {
+                const on = cameraPreset === view;
+                // pressing the lit first-person or behind view again takes the mouse
+                const locks = on && canLockMouse && isDirectLookCameraPreset(view);
+                return (
+                  <Button
+                    key={view}
+                    data-testid={`pause-view-${view}`}
+                    aria-pressed={on}
+                    title={locks ? m.lockMouse : undefined}
+                    onClick={thenResume(locks ? lockMouseLook : () => chooseCamera(view))}
+                  >
+                    {m.views[view]}
+                    {locks && <Mouse className="w-4 h-4 shrink-0" aria-hidden />}
+                  </Button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Phase timers (local matches only) */}
         {gameMode !== 'online' && (
@@ -259,8 +263,8 @@ export function PauseModal({
           </summary>
           <p className="text-caption text-fg-muted">
             {tr(lang, {
-              vi: 'Esc chơi tiếp · WASD đi · Chuột xoay · Shift chạy · Space nhảy · X ghế · V/B góc · N sổ tay · H thu gọn · M âm thanh',
-              en: 'Esc resume · WASD walk · Drag look · Shift sprint · Space jump · X sit · V/B camera · N notebook · H collapse · M sound',
+              vi: 'Esc chơi tiếp · WASD đi · Chuột xoay · Shift chạy · Space nhảy · X ghế · B đổi góc · N sổ tay · H thu gọn · M âm thanh · Bấm lại Góc nhìn 1 / Sau lưng: khóa chuột',
+              en: 'Esc resume · WASD walk · Drag look · Shift sprint · Space jump · X sit · B camera · N notebook · H collapse · M sound · Press First person / Behind again: mouse look',
             })}
           </p>
         </details>

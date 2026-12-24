@@ -83,8 +83,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   isUiOverlayOpen = false,
   remotePlayerPosesRef,
   onLocalPlayerPose,
-  onPointerLockChange,
-  onFreeLookChange,
   onAimedPlayerChange,
   onAimedCampfireChange,
   onAimedOwnSeatChange,
@@ -93,6 +91,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   onSelectPlayer,
   onVoteCampfireAbstain,
   onSelectCampfire,
+  onFlatChange,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const canvasElemRef = useRef<HTMLCanvasElement | null>(null);
@@ -105,6 +104,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const [sceneEpoch, setSceneEpoch] = useState(0); // bumped once to rebuild after a lost WebGL context
   const retriedRef = useRef(false);
 
+  useEffect(() => onFlatChange?.(webglUnavailable), [webglUnavailable, onFlatChange]);
+
   const stateRef = useSceneState(
     {
       players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
@@ -112,7 +113,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
       ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
-      onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
+      onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
       onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire,
     },
     canvasElemRef

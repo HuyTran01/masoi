@@ -2,7 +2,6 @@
 import { fitCameraToRing, ringCameraProfile, type CameraViewPreset, type RingFraming, type ScreenSafeArea } from '../../../game/fpvCamera';
 
 const TITLE_POLAR = (18 * Math.PI) / 180;
-const DRAMATIC_POLAR = (11 * Math.PI) / 180;
 const OVERHEAD_POLAR = 1.12;
 
 /** Notch / home-indicator insets beyond what the profile's HUD margins already cover. */
@@ -68,7 +67,7 @@ export function createRingFramer() {
     title: boolean;
     cover?: { top: number; bottom: number };
   }): { framing: RingFraming; changed: boolean } => {
-    const kind = p.title ? 'title' : p.preset === 'overhead' || p.preset === 'dramatic' ? p.preset : 'ring';
+    const kind = p.title ? 'title' : p.preset === 'overhead' ? 'overhead' : 'ring';
     const cover = p.cover ?? NO_COVER;
     const next = `${p.width}|${p.height}|${p.radius}|${p.seats}|${p.biome}|${kind}|${cover.top}|${cover.bottom}`;
     if (next === key) return { framing, changed: false };
@@ -103,8 +102,8 @@ export function createRingFramer() {
       radius: p.radius,
       seats: p.seats,
       safe,
-      fov: kind === 'dramatic' ? 42 : profile.fov,
-      polar: kind === 'title' ? TITLE_POLAR : kind === 'dramatic' ? DRAMATIC_POLAR : kind === 'overhead' ? OVERHEAD_POLAR : profile.polar,
+      fov: profile.fov,
+      polar: kind === 'title' ? TITLE_POLAR : kind === 'overhead' ? OVERHEAD_POLAR : profile.polar,
       topLimit:
         kind === 'overhead' ? safe.top
         : kind === 'title' ? (p.height < 560 ? 0.4 : 0.45) * p.height
@@ -112,7 +111,7 @@ export function createRingFramer() {
         : Math.max(profile.topLimit, under),
       maxDist: p.biome === 'son_doong' ? 31 : 48,
     });
-    framing = kind === 'dramatic' ? { ...fit, dist: fit.dist * 0.85 } : kind === 'title' ? { ...fit, dist: fit.dist * 1.05 } : fit;
+    framing = kind === 'title' ? { ...fit, dist: fit.dist * 1.05 } : fit;
     return { framing, changed: true };
   };
 }

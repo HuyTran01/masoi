@@ -1,6 +1,7 @@
 import { Camera, Volume2, X } from 'lucide-react';
 import type { GMAnnouncementData } from '../../game/autoGM';
 import type { CameraViewPreset } from '../../game/fpvCamera';
+import { MENU_TEXT } from '../../utils/i18nMenu';
 import type { Language, NightDeathCinematicState, Phase, Player, PropType } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import { HUD } from '../../utils/i18nHud';
@@ -74,10 +75,10 @@ export function HudToasts({
       )}
 
       <Fade>
-        {cameraModeToast && !isNightBlindfolded && !covered && (
+        {cameraModeToast && !covered && (
           <div data-testid="camera-mode-toast" aria-live="polite" className={toast}>
             <Camera className="w-4 h-4 text-accent" aria-hidden />
-            <span>{cameraModeToast}</span>
+            <span>{cameraModeToast}{isNightBlindfolded && ` · ${MENU_TEXT[lang].afterWaking}`}</span>
           </div>
         )}
       </Fade>

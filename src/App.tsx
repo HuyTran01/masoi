@@ -45,6 +45,7 @@ function readGraphicsQuality(): GraphicsQuality {
   }
 }
 import {
+  CAMERA_VIEWS,
   CameraViewPreset,
   getContextualInteractionPrompt,
   getNextCameraPreset,
@@ -467,7 +468,8 @@ export default function App() {
   const [cameraPreset, setCameraPreset] = useState<CameraViewPreset>('campfire');
   const [cameraModeToast, setCameraModeToast] = useState<string | null>(null);
   const cameraToastTimerRef = useRef<number | null>(null);
-  const [freeLook360, setFreeLook360] = useState<boolean>(false);
+  const [freeLook360, setFreeLook360] = useState<boolean>(false); // the mouse is locked for looking around
+  const [flatVillage, setFlatVillage] = useState<boolean>(false); // no WebGL: the 2D village has no camera
   const [aimedPlayerId, setAimedPlayerId] = useState<string | null>(null);
   const [aimedOwnSeat, setAimedOwnSeat] = useState<boolean>(false);
   const [isUserRoaming, setIsUserRoaming] = useState<boolean>(false);
@@ -476,7 +478,6 @@ export default function App() {
   const [jumpTriggerSeq, setJumpTriggerSeq] = useState<number>(0);
   const [fpvLookTurnRate, setFpvLookTurnRate] = useState<number>(0);
   const [ghostVerticalRate, setGhostVerticalRate] = useState<-1 | 0 | 1>(0);
-  const preFreeLookCameraRef = useRef<CameraViewPreset | null>(null);
   const isResolvingVoteRef = useRef<boolean>(false);
 
   // Room Creation / Join Lobby Modal State
@@ -3558,7 +3559,6 @@ export default function App() {
     setActiveToolPopover('none');
     setActivePropTool(null);
     setFreeLook360(false);
-    preFreeLookCameraRef.current = null;
     if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
       try {
         document.exitPointerLock();
@@ -6066,46 +6066,20 @@ export default function App() {
     setSavedMatchSnapshot(null);
   }, []);
 
-  // Cycle evenly across all 5 camera views [V]: Campfire -> 1st Person -> Behind -> Overhead -> Dramatic
-  const handleCycleCameraPreset = useCallback(() => {
-    sound.playCardFlip();
-    preFreeLookCameraRef.current = null;
-    if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
-      try {
-        document.exitPointerLock();
-      } catch {
-        // ignore
-      }
-    }
-    setFreeLook360(false);
-    setCameraPreset((prev) => {
-      const next = getNextCameraPreset(prev);
-      const labels: Record<CameraViewPreset, string> = {
-        campfire: lang === 'vi' ? 'Toàn cảnh · 1/5' : 'Campfire · 1/5',
-        orbit: lang === 'vi' ? 'Toàn cảnh · 1/5' : 'Campfire · 1/5',
-        first_person: lang === 'vi' ? 'Góc nhìn 1 · 2/5' : '1st Person · 2/5',
-        third_person: lang === 'vi' ? 'Sau lưng · 3/5' : 'Behind · 3/5',
-        overhead: lang === 'vi' ? 'Trên cao · 4/5' : 'Overhead · 4/5',
-        dramatic: lang === 'vi' ? 'Điện ảnh · 5/5' : 'Dramatic · 5/5',
-      };
-      setCameraModeToast(labels[next]);
-      if (cameraToastTimerRef.current) window.clearTimeout(cameraToastTimerRef.current);
-      cameraToastTimerRef.current = window.setTimeout(() => setCameraModeToast(null), 1800);
-      return next;
-    });
-  }, [lang]);
-
-  // Toggle First-Person View Mode (Pause menu direct toggle)
-  const handleToggleFirstPerson = useCallback(() => {
-    sound.playCardFlip();
-    setCameraPreset((prev) => (prev === 'first_person' ? 'campfire' : 'first_person'));
+  const showCameraToast = useCallback((text: string) => {
+    setCameraModeToast(text);
+    if (cameraToastTimerRef.current) window.clearTimeout(cameraToastTimerRef.current);
+    cameraToastTimerRef.current = window.setTimeout(() => setCameraModeToast(null), 1800);
   }, []);
 
-  // Toggle Behind-the-Back (Third-Person) View Mode [B]
-  const handleToggleThirdPerson = useCallback(() => {
+  // Only the player changes this. While the game holds the camera (sleep, death film, verdict, result) the 3D rig
+  // overrides the view, and the choice shows as soon as the game lets go.
+  const chooseCamera = useCallback((view: CameraViewPreset) => {
     sound.playCardFlip();
-    setCameraPreset((prev) => (prev === 'third_person' ? 'campfire' : 'third_person'));
-  }, []);
+    if (!isDirectLookCameraPreset(view) && document.pointerLockElement) document.exitPointerLock();
+    setCameraPreset(view);
+    showCameraToast(`${MENU_TEXT[lang].views[view]} · ${CAMERA_VIEWS.indexOf(view) + 1}/${CAMERA_VIEWS.length}`);
+  }, [lang, showCameraToast]);
 
   // Return to own wooden stool around the campfire (Button / Click own stool / [X])
   // Phones: the thumbstick and jump stay off the village until the player gets up ("walk" beside the emotes).
@@ -6164,6 +6138,7 @@ export default function App() {
   }, []);
 
   const openPauseModal = useCallback(() => {
+    setActiveDrawer('none'); // the sheet does not show over a drawer: the match paused behind nothing
     setActiveToolPopover('none');
     setIsNotebookOpen(false);
     setShellState('paused');
@@ -6217,10 +6192,6 @@ export default function App() {
           if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
             document.exitPointerLock();
           }
-          if (preFreeLookCameraRef.current) {
-            setCameraPreset(preFreeLookCameraRef.current);
-            preFreeLookCameraRef.current = null;
-          }
           return;
         }
         if (showOnboardingTour) {
@@ -6263,6 +6234,14 @@ export default function App() {
 
       // In standalone real-life GM mode, ignore 3D game shortcuts
       if (shellState === 'gm_host' || shellState === 'gm_player') {
+        return;
+      }
+
+      // Camera: also with chat, notes or the role card open, and while the game holds the view.
+      if (e.code === 'KeyB') {
+        if (!e.repeat && shellState !== 'title' && !flatVillage && !showOnboardingTour && !showAvatarLocker && !showProfileModal && !lobbyModalState.isOpen) {
+          chooseCamera(getNextCameraPreset(cameraPreset));
+        }
         return;
       }
 
@@ -6379,10 +6358,6 @@ export default function App() {
         setIsDockCollapsed((c) => !c);
       } else if (e.code === 'KeyT' && phase !== 'night' && me.isAlive) {
         toggleToolPopoverPanel('props');
-      } else if (e.code === 'KeyV') {
-        handleCycleCameraPreset();
-      } else if (e.code === 'KeyB') {
-        handleToggleThirdPerson();
       } else if (e.code === 'KeyE' && isDirectLookCameraPreset(cameraPreset)) {
         if (e.repeat) return;
         if (aimedOwnSeat && isUserRoaming) {
@@ -6423,9 +6398,8 @@ export default function App() {
     villageSize,
     preferredRole,
     handleStartMatch,
-    handleCycleCameraPreset,
-    handleToggleFirstPerson,
-    handleToggleThirdPerson,
+    chooseCamera,
+    flatVillage,
     handleReturnToSeat,
     toggleNotebookPanel,
     toggleToolPopoverPanel,
@@ -6940,64 +6914,26 @@ export default function App() {
     return () => el.removeEventListener('wheel', onWheel);
   }, [players.length, shellState, isDockCollapsed, phase, isNightBlindfolded, nightDeathCinematic, isNotebookOpen]);
 
-  const handlePointerLockChange = useCallback((locked: boolean) => {
-    setFreeLook360(locked);
-    if (locked) {
-      if (preFreeLookCameraRef.current && !isDirectLookCameraPreset(preFreeLookCameraRef.current)) {
-        setCameraPreset('first_person');
-      }
-    } else if (preFreeLookCameraRef.current) {
-      setCameraPreset(preFreeLookCameraRef.current);
-      preFreeLookCameraRef.current = null;
-    }
-  }, []);
-
   useEffect(() => {
-    const syncLock = () => {
-      const locked = Boolean(document.pointerLockElement);
-      handlePointerLockChange(locked);
+    const sync = () => setFreeLook360(Boolean(document.pointerLockElement));
+    const refused = () => {
+      sync();
+      showCameraToast(MENU_TEXT[lang].mouseNotLocked); // a browser refuses a new lock right after Esc
     };
-    const onLockError = () => {
-      handlePointerLockChange(false);
-    };
-    document.addEventListener('pointerlockchange', syncLock);
-    document.addEventListener('pointerlockerror', onLockError);
+    document.addEventListener('pointerlockchange', sync);
+    document.addEventListener('pointerlockerror', refused);
     return () => {
-      document.removeEventListener('pointerlockchange', syncLock);
-      document.removeEventListener('pointerlockerror', onLockError);
+      document.removeEventListener('pointerlockchange', sync);
+      document.removeEventListener('pointerlockerror', refused);
     };
-  }, [handlePointerLockChange]);
+  }, [lang, showCameraToast]);
 
-  const handleToggleFreeLook = (allowFromPause = false) => {
-    if (freeLook360 || document.pointerLockElement) {
-      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
-        try {
-          document.exitPointerLock();
-        } catch {
-          // ignore
-        }
-      }
-      handlePointerLockChange(false);
-      return;
-    }
-    if ((!allowFromPause && isUiOverlayOpen) || isNightBlindfolded || Boolean(nightDeathCinematic)) return;
+  /** Desktop: look around without holding a button; Esc gives the mouse back and keeps the view. */
+  const lockMouseLook = () => {
     const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="village-3d-canvas"] canvas');
-    if (!canvas || typeof canvas.requestPointerLock !== 'function') {
-      return;
-    }
-    preFreeLookCameraRef.current = cameraPreset;
-    try {
-      const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          preFreeLookCameraRef.current = null;
-          setFreeLook360(false);
-        });
-      }
-    } catch {
-      preFreeLookCameraRef.current = null;
-      setFreeLook360(false);
-    }
+    if (isNightBlindfolded || !canvas) return chooseCamera(cameraPreset); // the toast says it waits
+    // a promise in Chrome only; the refusal also fires `pointerlockerror`
+    (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {});
   };
 
   const wakingActorIds: string[] = (() => {
@@ -7279,7 +7215,7 @@ export default function App() {
         returnToSeatTrigger={returnToSeatTrigger}
         remotePlayerPosesRef={remotePlayerPosesRef}
         onLocalPlayerPose={handleLocalPlayerPose}
-        onPointerLockChange={handlePointerLockChange}
+        onFlatChange={setFlatVillage}
         onAimedPlayerChange={setAimedPlayerId}
         onAimedCampfireChange={setAimedCampfire}
         onAimedOwnSeatChange={setAimedOwnSeat}
@@ -7294,6 +7230,7 @@ export default function App() {
       {/* DIRECT-LOOK (FIRST-PERSON & BEHIND-THE-BACK) CENTER CROSSHAIR & CONTEXTUAL INTERACTION PROMPT */}
       {shellState === 'playing' &&
         cameraPreset === 'first_person' &&
+        !flatVillage &&
         !isNightBlindfolded &&
         !hudHidden && (
           <FpvCrosshair can={Boolean(fpvPrompt?.canInteract)} />
@@ -7670,7 +7607,7 @@ export default function App() {
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal roomCode={gameMode === 'online' ? roomId : null} leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} commitPauseTimerField={commitPauseTimerField} freeLook360={freeLook360} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} handleToggleFirstPerson={handleToggleFirstPerson} handleToggleFreeLook={handleToggleFreeLook} handleToggleThirdPerson={handleToggleThirdPerson} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setCameraPreset={setCameraPreset} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
+        <PauseModal roomCode={gameMode === 'online' ? roomId : null} leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} chooseCamera={chooseCamera} commitPauseTimerField={commitPauseTimerField} flatVillage={flatVillage} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} lockMouseLook={lockMouseLook} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}

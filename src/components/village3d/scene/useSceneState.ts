@@ -30,7 +30,7 @@ function initialSceneState(input: SceneInputs) {
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
     ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
-    onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
+    onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   return {
     players,
@@ -72,8 +72,6 @@ function initialSceneState(input: SceneInputs) {
     onLocalPlayerPose,
     lastPoseSentAt: 0,
     lastSentPose: null as Omit<RealtimePlayerPose, 'userId' | 'updatedAt'> | null,
-    onPointerLockChange,
-    onFreeLookChange,
     onAimedPlayerChange,
     onAimedCampfireChange,
     onAimedOwnSeatChange,
@@ -138,7 +136,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
     ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
-    onPointerLockChange, onFreeLookChange, onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
+    onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
   const stateRef = useRef<SceneState>(null as unknown as SceneState);
   stateRef.current ??= initialSceneState(input);
@@ -199,8 +197,6 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       isUiOverlayOpen,
       remotePlayerPosesRef,
       onLocalPlayerPose,
-      onPointerLockChange,
-      onFreeLookChange,
       onAimedPlayerChange,
       onAimedCampfireChange,
       onAimedOwnSeatChange,
@@ -252,16 +248,9 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
 
     if (cameraPreset !== prevPreset) {
       stateRef.current.snapCameraImmediate = true;
-      if (cameraPreset === 'overhead') {
-        stateRef.current.polarAngle = 1.12;
-        stateRef.current.cameraDist = 1;
-        stateRef.current.refitCamera = true;
-      } else if (cameraPreset === 'dramatic') {
-        stateRef.current.polarAngle = 0.192;
-        stateRef.current.cameraDist = 1;
-        stateRef.current.refitCamera = true;
-      } else if (cameraPreset === 'campfire' || cameraPreset === 'orbit') {
-        stateRef.current.polarAngle = 0.36;
+      if (!isDirectLookCameraPreset(cameraPreset)) {
+        // both outside views start from the front, the side their framing is fitted for
+        stateRef.current.azimuthAngle = 0;
         stateRef.current.cameraDist = 1;
         stateRef.current.refitCamera = true;
       }
@@ -379,8 +368,6 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     isUiOverlayOpen,
     remotePlayerPosesRef,
     onLocalPlayerPose,
-    onPointerLockChange,
-    onFreeLookChange,
     onAimedPlayerChange,
     onAimedCampfireChange,
     onAimedOwnSeatChange,

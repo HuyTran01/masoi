@@ -162,14 +162,10 @@ export function createInputControls(
     if (locked) {
       pointerLockAcquiredAt = performance.now();
     }
-    stateRef.current.onPointerLockChange?.(locked);
-    stateRef.current.onFreeLookChange?.(locked);
   };
 
   const onPointerLockError = () => {
     stateRef.current.isPointerLocked = false;
-    stateRef.current.onPointerLockChange?.(false);
-    stateRef.current.onFreeLookChange?.(false);
   };
 
   const onContextMenu = (e: MouseEvent) => {
