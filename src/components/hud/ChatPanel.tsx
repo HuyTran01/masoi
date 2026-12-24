@@ -256,6 +256,9 @@ export function ChatPanel({
                 </p>
               )}
               {/* Who is talking, then what they said: portrait at the speaker's side, mine mirrored. */}
+              {msg.isNotice ? (
+                <p data-testid="chat-notice" className="border-b border-edge pb-1 text-center text-caption font-bold text-fg-muted">{msg.text}</p>
+              ) : (
               <div data-own={own || undefined} className={`flex items-start gap-2 ${own ? 'flex-row-reverse text-right' : ''}`}>
                 {speaker && (
                   <PlayerPortrait
@@ -284,6 +287,7 @@ export function ChatPanel({
                     ))}
                 </div>
               </div>
+              )}
               </React.Fragment>
             );
           })}

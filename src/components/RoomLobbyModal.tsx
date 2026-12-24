@@ -22,6 +22,7 @@ import {
   LogIn,
   Settings,
   Lock,
+  Trophy,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
@@ -33,6 +34,7 @@ import { joinLink } from '../utils/joinLink';
 import { BiomeThumbSvg } from './BiomeThumbSvg';
 import type { PuppetCosmetics } from './village3d/puppet/puppetSpec';
 import { PlayerPortrait } from './PlayerPortrait';
+import { LobbyTalk } from './LobbyTalk';
 import { Button, IconButton } from './ui/Button';
 import { ScrollCue } from './ui/ScrollCue';
 import { Tabs } from './menu/Tabs';
@@ -60,6 +62,8 @@ export interface LobbyParticipant {
   cloakColor?: number;
   /** Seat held for someone whose connection is gone. */
   away?: boolean;
+  /** Still on the last match's result screen. */
+  reviewing?: boolean;
 }
 
 interface RoomLobbyModalProps {
@@ -100,6 +104,8 @@ interface RoomLobbyModalProps {
   ) => void;
   onLaunchGMHost: (roomId: string, size: number, deckMode: GMDeckMode) => void;
   onLaunchGMPlayerCard: (roomId: string) => void;
+  /** Voice for the lobby after a match (App owns the mic). */
+  talk?: { micOn: boolean; onToggleMic: () => void };
 }
 
 function generateRoomCode(prefix: 'ONL-' | 'GM-'): string {
@@ -131,6 +137,12 @@ function useLateAway(ids: string[]) {
 const AwayMark = ({ label, className }: { label: string; className: string }) => (
   <span role="img" aria-label={label} title={label} data-testid="lobby-seat-away" className={`pointer-events-none relative z-[5] shrink-0 grid place-items-center rounded-full border-2 border-ivory bg-son text-ivory ${className}`}>
     <WifiOff width="62%" height="62%" strokeWidth={3} aria-hidden />
+  </span>
+);
+/** Same spot as AwayMark: this player has not come back from the result screen yet. */
+const ReviewMark = ({ label, className }: { label: string; className: string }) => (
+  <span role="img" aria-label={label} title={label} data-testid="lobby-seat-reviewing" className={`pointer-events-none relative z-[5] shrink-0 grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink ${className}`}>
+    <Trophy width="62%" height="62%" strokeWidth={3} aria-hidden />
   </span>
 );
 const subscribeSideways = (onChange: () => void) => {
@@ -250,6 +262,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   onLaunchOnlineRoom,
   onLaunchGMHost,
   onLaunchGMPlayerCard,
+  talk,
 }) => {
   const [modeTab, setModeTab] = useState<'online' | 'gm'>(initialMode);
   const [actionTab, setActionTab] = useState<'create' | 'join'>('create');
@@ -633,6 +646,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         ) {
           launchRoomMatch(evt.room);
         }
+      } else if (evt.type === 'room:chat' && evt.code === liveRoomRef.current?.code) {
+        setLiveRoom((room) =>
+          room && !room.chatMessages.some((x) => x.id === evt.message.id) ? { ...room, chatMessages: [...room.chatMessages, evt.message] } : room
+        );
       } else if (evt.type === 'room:host_changed') {
         if (evt.newHostId === currentUser.id) {
           isJoinedGuestRoomRef.current = false;
@@ -855,6 +872,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         hat: p.hat,
         cloakColor: p.cloakColor,
         away: p.connected === false && !p.isBot,
+        reviewing: liveRoom.reviewing?.includes(p.id),
       }))
     : [
         {
@@ -875,6 +893,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       };
   const botCount = participants.filter((p) => p.isBot).length;
   const humanCount = participants.length - botCount;
+  const backCount = liveRoom?.reviewing ? MENU_TEXT[lang].backCount(humanCount - participants.filter((p) => p.reviewing).length, humanCount) : null;
 
   const leaveActiveOnlineRoomIfAny = () => {
     abandonPendingJoin();
@@ -1065,6 +1084,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const showTabs = !isGuestInOnlineRoom && !(isInJoinedOnlineRoom && (!isHost || participants.length >= 2));
   const compact = sideways && isOnline && !isJoinTab; // code, seats and start: nothing to scroll for
   const stretchSeats = compact && effectiveSize > 8; // crowded rooms share the free height instead of fixed rows
+  const seatMarkClass = compact ? `h-5 w-5 self-end ${stretchSeats ? '-mt-5' : '-mt-[22px]'}` : 'h-6 w-6 -mt-[26px] max-sm:portrait:h-5 max-sm:portrait:w-5 max-sm:portrait:-mt-[22px] max-sm:portrait:self-end [@media(max-height:500px)]:h-5 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:-mt-[22px] [@media(max-height:500px)]:self-end';
   const canStart = isHost && !isHostSyncing && !isStarting && participants.length >= 4;
   const timerName =
     effectiveTimer.nightActionSec <= 15 ? t.lbTimerFast : effectiveTimer.nightActionSec >= 45 ? t.lbTimerRelaxed : t.lbTimerStandard;
@@ -1289,7 +1309,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   )}
                   <PlayerPortrait seat={i} avatar={isSelf && !peer.hat ? avatarConfig : (peer as PuppetCosmetics)} size={stretchSeats ? 40 : compact ? 56 : 64} className={`pointer-events-none ${stretchSeats ? 'w-full flex-1 basis-0 min-h-0' : 'shrink-0'} ${compact ? '' : 'max-sm:portrait:w-12 max-sm:portrait:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9'}`} />
                   {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
-                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={compact ? `h-5 w-5 self-end ${stretchSeats ? '-mt-5' : '-mt-[22px]'}` : 'h-6 w-6 -mt-[26px] max-sm:portrait:h-5 max-sm:portrait:w-5 max-sm:portrait:-mt-[22px] max-sm:portrait:self-end [@media(max-height:500px)]:h-5 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:-mt-[22px] [@media(max-height:500px)]:self-end'} />}
+                  {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={seatMarkClass} />}
+                  {peer.reviewing && !(peer.away && isLateAway(peer.id)) && <ReviewMark label={m.viewingResult(peer.name)} className={`${seatMarkClass} self-end`} />}
                   <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
@@ -1478,8 +1499,33 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       onClick={handleStartOnlineClick}
       className="w-full [@media(max-height:500px)]:!min-h-[48px]"
     >
-      {isStarting ? t.lbStarting : isHostSyncing ? t.lbSyncingRoom : t.startOnlineMatchBtn}
+      {isStarting ? t.lbStarting : isHostSyncing ? t.lbSyncingRoom : backCount ? `${t.startOnlineMatchBtn} · ${backCount}` : t.startOnlineMatchBtn}
     </Button>
+  );
+
+  // After a match the room keeps talking: people here and people still on the result screen.
+  const footerRow = talk && isOnline && !isJoinTab && liveRoom?.reviewing ? (
+    <div className="flex items-center gap-1.5">
+      <LobbyTalk
+        lang={lang}
+        messages={liveRoom.chatMessages}
+        meId={currentUser.id}
+        micOn={talk.micOn}
+        onToggleMic={talk.onToggleMic}
+        onSend={(text) =>
+          realtimeClient.sendChat(liveRoom.code, {
+            id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            senderId: currentUser.id,
+            senderName: liveRoom.participants.find((p) => p.id === currentUser.id)?.name ?? currentUser.name,
+            text,
+            timestamp: Date.now(),
+          })
+        }
+      />
+      <div className="flex-1 min-w-0">{footer}</div>
+    </div>
+  ) : (
+    footer
   );
 
   const openList = isOnline ? openRooms : openGMRooms;
@@ -1729,10 +1775,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <IconButton label={m.roomRules} data-testid="lobby-settings-btn" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
               <Settings className="w-6 h-6" strokeWidth={2.5} aria-hidden />
             </IconButton>
-            <div className="flex-1 min-w-0">{footer}</div>
+            <div className="flex-1 min-w-0">{footerRow}</div>
           </footer>
         ) : (
-          <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>
+          <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footerRow}</footer>
         )}
       </div>
 

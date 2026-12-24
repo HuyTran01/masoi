@@ -137,7 +137,6 @@ export interface RealtimeCoreOptions {
     emptyMatchGraceMs?: number;
     lobbyHostGraceMs?: number;
     emptyLobbyTtlMs?: number;
-    gameOverTtlMs?: number;
     hostAfkTransferMs?: number;
   };
   disableRateLimits?: boolean;
@@ -219,7 +218,7 @@ const WS_JOIN_DEADLINE_MS = 15_000;
 // Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
 const WS_ACT_BURST = 200;
 const WS_ACT_RATE_PER_SEC = 2;
-const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'friend:invite']);
+const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:gate_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:back_to_lobby', 'room:advance_phase', 'friend:invite']);
 /** presence:identify, a minute: a tab sends one on connect and on each change of screen. Over it, ignored. */
 export const WS_IDENTIFY_PER_SOCKET = 40;
 export const WS_IDENTIFY_PER_NET = 600;
@@ -365,7 +364,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     emptyMatchGraceMs: opts.roomOptions?.emptyMatchGraceMs,
     lobbyHostGraceMs: opts.roomOptions?.lobbyHostGraceMs,
     emptyLobbyTtlMs: opts.roomOptions?.emptyLobbyTtlMs,
-    gameOverTtlMs: opts.roomOptions?.gameOverTtlMs,
     hostAfkTransferMs: opts.roomOptions?.hostAfkTransferMs,
   });
   const gmRoomManager = new GMRoomManager();
@@ -1038,12 +1036,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   function broadcastRoomState(
     code: string,
     type: 'room:state' | 'room:match_started',
-    includeMatchView = true
+    includeMatchView = true,
+    only?: CoreSocket
   ) {
     // A new deal keeps no pack link from the last one, even for a Wolf both times.
     if (type === 'room:match_started') dropSideLinks(code);
     syncVoiceChannelsWithMatchState(code);
-    const members = roomSockets.get(code);
+    // The match ending reopens the room: the open list has to hear of it once, whichever path ended it.
+    if (!roomManager.getRoom(code)?.reviewing) reopenedListed.delete(code);
+    else if (!reopenedListed.has(code)) {
+      reopenedListed.add(code);
+      broadcastOpenRooms(code);
+    }
+    const members = only ? [only] : roomSockets.get(code);
     if (!members) return;
     const now = Date.now();
     for (const sock of members) {
@@ -1145,8 +1150,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function broadcastToAll(payload: Record<string, unknown>) {
     const serialized = JSON.stringify(payload);
-    for (const sock of socketMeta.keys()) {
-      if (sock.readyState === WS_OPEN) {
+    for (const [sock, m] of socketMeta) {
+      // These are only "look again" hints (who is online, open rooms): a table in its night hears none, or their
+      // timing would say a phone at it went dark.
+      if (sock.readyState === WS_OPEN && !(m.roomCode && roomManager.isHushed(m.roomCode))) {
         sock.send(serialized);
       }
     }
@@ -1168,6 +1175,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   // Each directory sync is a cross-DO RPC + SQLite write on the Hub: skip it when the summary did not change.
   const DIRECTORY_HEARTBEAT_MS = 5 * 60_000;
+  const reopenedListed = new Set<string>();
   const lastSyncedDirectory = new Map<string, { sig: string; at: number }>();
 
   function syncDirectory(code: string) {
@@ -1310,11 +1318,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               prevCode,
               left.closedReason || 'Phòng đã bị hủy vì tất cả người chơi đã rời đi.'
             );
-          } else if (left.room) {
+          } else if (left.room && !left.hushed) {
             if (left.hostChanged) {
               broadcastHostChanged(prevCode, left.hostChanged);
             }
-            broadcastRoomState(prevCode, 'room:state', Boolean(left.hostChanged));
+            // In a match a leaver also changes the view: gate counts, who is out.
+            broadcastRoomState(prevCode, 'room:state', Boolean(left.hostChanged) || left.room.status === 'in_match');
           }
           broadcastOpenRooms(prevCode);
           scheduleSnapshotSave();
@@ -2729,7 +2738,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               status: result.room.status === 'in_match' ? 'in_match' : 'in_lobby',
               roomCode: result.room.code,
             });
-            broadcastRoomState(result.room.code, 'room:state');
+            // Back during the night: only this phone hears of it.
+            broadcastRoomState(result.room.code, 'room:state', true, result.hushed ? ws : undefined);
             broadcastOpenRooms(result.room.code);
             scheduleSnapshotSave();
             return;
@@ -2835,6 +2845,20 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             return;
           }
 
+          if (type === 'room:back_to_lobby') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta) return;
+            const res = roomManager.backToRoom(code, meta.userId!);
+            if (!res.ok) {
+              sendJson(ws, { type: 'error', message: res.error });
+              return;
+            }
+            broadcastRoomState(code, 'room:state');
+            scheduleSnapshotSave(true);
+            return;
+          }
+
           if (type === 'room:restart') {
             const code = normalizeRoomCode(String(msg.code || ''));
             const meta = requireBoundSocket(ws, code);
@@ -2937,6 +2961,20 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             } else {
               broadcastMatchStateOnly(code);
             }
+            scheduleSnapshotSave();
+            return;
+          }
+
+          if (type === 'room:gate_ready') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta) return;
+            const res = roomManager.submitGateReady(code, meta.userId!, String(msg.gate || ''), Number(msg.round), Date.now());
+            if (!res.ok || !res.changed) return;
+            // Hushed: only the presser hears back, or the timing of the frames would show who had a film to watch.
+            if (res.hushed) sendJson(ws, { type: 'room:match_state', code, view: roomManager.getMatchViewForUser(code, meta.userId!, Date.now()), serverNow: Date.now() });
+            else if (res.opened) broadcastRoomState(code, 'room:state');
+            else broadcastMatchStateOnly(code);
             scheduleSnapshotSave();
             return;
           }
@@ -3194,6 +3232,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       withRoomLock(code, () => {
         const res = roomManager.tickRoom(code, now);
         if (!res.changed) {
+          if (res.quiet) scheduleSnapshotSave();
           applyEloIfNeeded(code, undefined, now);
           return;
         }

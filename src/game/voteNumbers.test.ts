@@ -5,6 +5,7 @@ import { buildDuskGMAnnouncement, enrichDuskAnnouncementVotes, type GMAnnounceme
 import { castSingleDayVote } from './rules.ts';
 import { RealtimeRoomManager } from '../server/realtimeRooms.ts';
 import type { Language, Player, RoleId, VoteRecord } from '../types/game.ts';
+import { startPast } from '../server/testGate.ts';
 
 // The Mayor's ballot is added once: the chat line bots read, the notebook line and the verdict table show one number.
 // u2 is the Mayor; "mayor" is his ballot: a seat, a blank of his own, or null (the clock casts a blank that counts once).
@@ -50,7 +51,7 @@ for (const c of CASES) {
     const code = 'MAYOR-6';
     for (const id of IDS) mgr.createOrJoinRoom(code, { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: 6 });
     const customRoles = Object.fromEntries(IDS.map((id, i) => [id, (i === 0 ? 'werewolf' : 'villager') as RoleId]));
-    assert.equal(mgr.startMatch(code, 'u1', { now: 1_702_000_000_000, customRoles }).ok, true);
+    assert.equal(startPast(mgr, code, 'u1', { now: 1_702_000_000_000, customRoles }).ok, true);
     const match = mgr.getMatchState(code)!;
     const tick = () => {
       const now = mgr.getMatchState(code)!.phaseEndsAt + 1;

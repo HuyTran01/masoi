@@ -11,6 +11,7 @@ import { createSqliteStorage } from './testSqliteStorage.ts';
 import { takeCodeTry, takeRoomCreate } from './loginLimits.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { cleanText, safeName } from './names.ts';
+import { startPast } from './testGate.ts';
 
 type Msg = Record<string, unknown>;
 
@@ -235,7 +236,7 @@ function playedMatch(nets: string[], meanwhile?: (mgr: RealtimeRoomManager) => v
   const mgr = new RealtimeRoomManager();
   const ids = nets.map((_, i) => `acc_p${i}`);
   ids.forEach((id, i) => mgr.createOrJoinRoom('ELO2', { id, name: id, avatar: '🐺', elo: 1500 }, { net: nets[i] }));
-  const started = mgr.startMatch('ELO2', ids[0], { customRoles: Object.fromEntries(ids.map((id, i) => [id, i ? 'villager' : 'werewolf'])) });
+  const started = startPast(mgr, 'ELO2', ids[0], { customRoles: Object.fromEntries(ids.map((id, i) => [id, i ? 'villager' : 'werewolf'])) });
   assert.ok(started.ok);
   meanwhile?.(mgr);
   const match = mgr.getMatchState('ELO2')!;
@@ -288,7 +289,7 @@ test('private room: off by default, only the host switches it while waiting, and
   assert.ok(mgr.updateConfig('SEAT1', 'usr_host', { isPrivate: false }).ok);
   assert.equal(mgr.listOpenRooms().length, 1);
   assert.ok(mgr.fillBots('SEAT1', 'usr_host').ok);
-  assert.ok(mgr.startMatch('SEAT1', 'usr_host').ok);
+  assert.ok(startPast(mgr, 'SEAT1', 'usr_host').ok);
   assert.equal(mgr.updateConfig('SEAT1', 'usr_host', { isPrivate: true }).ok, false);
 });
 

@@ -46,9 +46,7 @@ import {
   type NightStepKey,
 } from '../game/autoGM.ts';
 import {
-  ANNOUNCEMENT_GRACE_MS,
   CAMPFIRE_ABSTAIN_ID,
-  dawnGraceMs,
   electMayorForVillage,
   getBotCosmetics,
   resolveNextMayorIfNeeded,
@@ -93,6 +91,41 @@ export interface OnlineNightSelection {
   witchPoisonTargetId?: string | null;
   cupidLovers?: [string, string] | null;
   doppelgangerTargetId?: string | null;
+}
+
+/** A wait for the real players to press on: match start, after the lynch board, after the morning board. */
+export type GateKind = 'start' | 'night' | 'talk';
+export const GATE_MS: Record<GateKind, number> = { start: 30_000, night: 60_000, talk: 30_000 };
+/**
+ * A day gate whose news is read longer on some screens than on others (the Wolves' bite film at dawn: 3.3 s; the
+ * Doppelganger's private line at dusk) says nothing about who has pressed, and stays shut, for this long. It covers the
+ * film and then the board (ANNOUNCEMENT_GRACE_MS), and is the same every time, whatever happened.
+ */
+export const GATE_HUSH_MS = 12_000;
+
+/** left = for good; offline = dropped, seat not yet covered; away = dropped, a bot plays for them meanwhile. */
+export type OutKind = 'left' | 'offline' | 'away';
+export const OUT_SHOWN_MS = 15_000;
+export const STAND_IN_MS = 60_000;
+
+/** Who acts for this seat: a bot, or the server for a person who is out. Ratings and records still ask `isBot`. */
+export const isAuto = (match: Pick<OnlineMatchState, 'standIn'>, p: Player): boolean => Boolean(p.isBot || match.standIn?.[p.id]);
+/** May a bot talk as this seat? Only once the village knows a bot is there. */
+export const speaksFor = (match: Pick<OnlineMatchState, 'standIn' | 'shownOut'>, p: Player): boolean =>
+  Boolean(p.isBot || (p.isAlive && match.standIn?.[p.id] && match.shownOut?.[p.id]));
+/** The table as the bot code reads it: covered seats look like bots. */
+export const asPlayed = (match: Pick<OnlineMatchState, 'standIn' | 'players'>): Player[] =>
+  match.standIn ? match.players.map((p) => (match.standIn![p.id] ? { ...p, isBot: true } : p)) : match.players;
+
+export interface OnlineGateView {
+  kind: GateKind;
+  /** Both absent while the gate is hushed (see GATE_HUSH_MS). */
+  ready?: number;
+  total?: number;
+  /** false = the viewer still owes a press, true = pressed, null = the viewer is not waited for. */
+  mine: boolean | null;
+  /** Who is still reading: the night gate only (seats would name the Wolves after a bite film). */
+  waitingIds?: string[];
 }
 
 export interface OnlineGameResult {
@@ -152,6 +185,16 @@ export interface OnlineMatchState {
   deathCinematicByPlayer: Record<string, NightDeathCinematicState | null>;
   deathCinematicByPlayerByLang?: Partial<Record<Language, Record<string, NightDeathCinematicState | null>>>;
   dayReadyByPlayer: Record<string, boolean>;
+  /** Seats the server plays for a person who left, or has been offline for STAND_IN_MS. `isBot` never changes. */
+  standIn?: Record<string, 'left' | 'away'>;
+  /** What the village has been told about them. Changes by day only: at night it would show whose phone went dark. */
+  shownOut?: Record<string, OutKind>;
+  /** The room as it stood before someone dropped, left or came back tonight: what everybody else is sent until morning. */
+  face?: { hostId: string; participants: RealtimeParticipant[] };
+  /** The night step a person had already played when they dropped out of it: nobody plays it again. */
+  humanStepKey?: string | null;
+  /** Open gate, if any; its deadline is phaseEndsAt (so alarms and restart clock shifts cover it). */
+  gate?: { kind: GateKind; ready: Record<string, boolean>; hushUntil?: number } | null;
   dayVotingBaseEndsAt?: number;
   dayVotes: VoteRecord[];
   dayBotVotesComputed?: boolean;
@@ -247,6 +290,8 @@ export interface OnlinePlayerMatchView {
   votes: VoteRecord[];
   dayReadyUserIds: string[];
   dayReadyRequiredCount: number;
+  /** Seats of people who are out, as last told to the village (see shownOut). */
+  outs?: Record<string, OutKind>;
   dayVotedHumanCount: number;
   announcement: GMAnnouncementData | null;
   deathCinematic: NightDeathCinematicState | null;
@@ -264,6 +309,8 @@ export interface OnlinePlayerMatchView {
     /** Server time the match ended. */
     endedAt: number;
   } | null;
+  /** The key exists only while a gate is waiting. */
+  gate?: OnlineGateView;
   /** The key exists only at game_over, and only on rooms that recorded a story. */
   story?: MatchStory;
   /** The key exists only for a Wolf that has not met its pack yet (a Cursed bitten last night): no pack channel today. */
@@ -298,8 +345,6 @@ export interface EloUpdateEntry {
   delta: number;
   won: boolean;
 }
-
-const MATCH_START_GRACE_MS = 10_000;
 
 function toCustomTimerConfig(cfg: RealtimeTimerConfig): CustomTimerConfig {
   const nightActionSec = Math.max(
@@ -342,7 +387,7 @@ function getLivingHumanActorsForStep(
 ): Player[] {
   if (!step) return [];
   return match.players.filter(
-    (p) => !p.isBot && isPlayerAwakeForNightStep(p, step.key, match.round)
+    (p) => !isAuto(match, p) && isPlayerAwakeForNightStep(p, step.key, match.round)
   );
 }
 
@@ -352,7 +397,7 @@ function getLivingBotActorsForStep(
 ): Player[] {
   if (!step) return [];
   return match.players.filter(
-    (p) => Boolean(p.isBot) && isPlayerAwakeForNightStep(p, step.key, match.round)
+    (p) => isAuto(match, p) && isPlayerAwakeForNightStep(p, step.key, match.round)
   );
 }
 
@@ -552,7 +597,7 @@ export function humanWolfWish(match: OnlineMatchState, chat: RealtimeChatMessage
     const m = chat[i];
     if (!m.isWolf || m.timestamp < match.phaseStartedAt) continue;
     const sender = match.players.find((p) => p.id === m.senderId);
-    if (!sender || sender.isBot || !canSeeWolfChat(sender)) continue;
+    if (!sender || isAuto(match, sender) || !canSeeWolfChat(sender)) continue;
     const prey = namedPrey(m.text, match.players);
     if (prey) return prey.id;
   }
@@ -606,6 +651,8 @@ function runBotActionsForCurrentNightStep(
   }
 
   Object.assign(match.nightActions, botUpdates);
+  // The turn of a covered seat is played: its owner coming back does not play it again.
+  for (const actor of livingBots) if (match.standIn?.[actor.id]) match.stepConfirmedBy[actor.id] = true;
 
   // A living human wolf named a victim in the pack channel tonight: the bots follow their teammate.
   if (step.key === 'werewolf') {
@@ -634,8 +681,7 @@ function runBotActionsForCurrentNightStep(
 function setupCurrentNightStep(
   match: OnlineMatchState,
   ctx: MatchRoomBridge,
-  now: number,
-  graceMs = 0
+  now: number
 ): void {
   const step = match.nightSchedule[match.nightStepIndex] ?? null;
   match.stepConfirmedBy = {};
@@ -646,7 +692,7 @@ function setupCurrentNightStep(
   const durationSec = step.humanDurationSec;
 
   match.phaseStartedAt = now;
-  match.phaseEndsAt = now + durationSec * 1000 + graceMs;
+  match.phaseEndsAt = now + durationSec * 1000;
 
   if (livingHumans.length === 0) {
     runBotActionsForCurrentNightStep(match, ctx);
@@ -658,7 +704,7 @@ export function beginNewNight(
   ctx: MatchRoomBridge,
   round: number,
   now: number,
-  options?: { keepDuskAnnouncement?: boolean; graceMs?: number }
+  options?: { keepDuskAnnouncement?: boolean }
 ): void {
   const timers = toCustomTimerConfig(ctx.timerConfig);
   match.phase = 'night';
@@ -687,12 +733,7 @@ export function beginNewNight(
   ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
 
-  setupCurrentNightStep(
-    match,
-    ctx,
-    now,
-    options?.graceMs ?? (options?.keepDuskAnnouncement ? ANNOUNCEMENT_GRACE_MS : 0)
-  );
+  setupCurrentNightStep(match, ctx, now);
 }
 
 /**
@@ -780,8 +821,9 @@ export function createOnlineMatchState(
     story: emptyStory(),
   };
 
-  // Role card modal opens on every client at match start; grace gives Night 1 step 0 breathing room.
-  beginNewNight(matchState, ctx, 1, now, { graceMs: MATCH_START_GRACE_MS });
+  // Every client opens its role card now: night 1 is not called until they have all closed it.
+  matchState.nightSchedule = buildAutoGMNightSchedule(players, 1, toCustomTimerConfig(ctx.timerConfig));
+  enterGate(matchState, ctx, 'start', now);
   return { matchState, matchRoles };
 }
 
@@ -837,6 +879,9 @@ function enterGameOver(
   match.phase = 'game_over';
   match.phaseStartedAt = now;
   match.phaseEndsAt = now;
+  delete match.standIn;
+  delete match.shownOut;
+  delete match.face;
   match.gameResult = {
     winner,
     reason,
@@ -997,11 +1042,11 @@ function finalizeDawn(
   // Generate AI Bot discussion lines once on server
   const botSeerAlive = match.players.some(
     (p) =>
-      p.isBot && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower &&
+      isAuto(match, p) && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower &&
       match.pendingDawnBeforePlayers?.find((b) => b.id === p.id)?.roleId === 'seer'
   );
   const botArgs = [
-    match.players,
+    asPlayed(match),
     dawnAnn.victims.map((v) => v.name),
   ] as const;
   const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
@@ -1029,18 +1074,16 @@ function finalizeDawn(
     for (const l of dayLines) ctx.appendChat({ ...l, isSystem: false, isGhost: false });
   }
 
-  const timers = toCustomTimerConfig(ctx.timerConfig);
-  const graceMs = dawnGraceMs(dawnAnn.victims.length);
   match.phase = 'day_discussion';
   match.phaseStartedAt = now;
   match.dayStartedAt = now;
-  match.phaseEndsAt = now + timers.dayDiscussSec * 1000 + graceMs;
   match.dayReadyByPlayer = {};
   match.dayVotingBaseEndsAt = undefined;
   match.dayVotes = [];
   match.dayBotVotesComputed = false;
   ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
+  enterGate(match, ctx, 'talk', now);
   return undefined;
 }
 
@@ -1203,8 +1246,81 @@ function finalizeDusk(
     return enterGameOver(match, ctx, win.winner, win.reason, now);
   }
 
-  beginNewNight(match, ctx, match.round + 1, now, { keepDuskAnnouncement: true });
+  // Still day: the village reads the verdict and talks, the ballots are closed.
+  match.botVotePlan = [];
+  match.botDayLines = undefined;
+  enterGate(match, ctx, 'night', now);
   return undefined;
+}
+
+/** Real people a gate waits for: every one of them at the deal, the living ones later. */
+function gateWaiters(match: OnlineMatchState): Player[] {
+  return match.players.filter((p) => !isAuto(match, p) && p.isAlive);
+}
+
+/** When the open gate should open: now if nobody is left to wait for, never later than its deadline. */
+export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'disconnectedAt'>): number {
+  if (match.gate?.hushUntil !== undefined) return match.gate.hushUntil; // nothing happens before this
+  let hold = 0; // someone who just dropped is still waited for a little
+  for (const p of gateWaiters(match)) {
+    if (match.gate?.ready[p.id]) continue;
+    if (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true) return match.phaseEndsAt;
+    const since = ctx.disconnectedAt?.(p.id);
+    if (since !== undefined) hold = Math.max(hold, since + VOTE_DROP_GRACE_MS);
+  }
+  return Math.min(hold, match.phaseEndsAt);
+}
+
+function enterGate(match: OnlineMatchState, ctx: MatchRoomBridge, kind: GateKind, now: number): void {
+  // roleDeck is public, so hushing a dusk only when a Doppelganger was dealt tells nothing.
+  const hush = kind === 'talk' || (kind === 'night' && match.roleDeck?.includes('doppelganger'));
+  match.gate = { kind, ready: {}, ...(hush ? { hushUntil: now + GATE_HUSH_MS } : {}) };
+  match.phaseStartedAt = now;
+  match.phaseEndsAt = now + GATE_MS[kind];
+  if (now >= gateOpenAt(match, ctx)) openGate(match, ctx, now);
+}
+
+/** The hush is over: from here the counts show and the gate may open. True when this call ended it. */
+function endGateHush(match: OnlineMatchState, now: number): boolean {
+  if (match.gate?.hushUntil === undefined || now < match.gate.hushUntil) return false;
+  delete match.gate.hushUntil;
+  return true;
+}
+
+export function openGate(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): void {
+  const kind = match.gate?.kind;
+  if (!kind) return;
+  match.gate = null;
+  if (kind === 'start') {
+    match.phaseStartedAt = now;
+    setupCurrentNightStep(match, ctx, now);
+  } else if (kind === 'night') {
+    beginNewNight(match, ctx, match.round + 1, now, { keepDuskAnnouncement: true });
+  } else {
+    // phaseStartedAt stays the dawn: clients judge a late film by it.
+    match.phaseEndsAt = now + toCustomTimerConfig(ctx.timerConfig).dayDiscussSec * 1000;
+  }
+}
+
+/** A player is done reading. Anything stale, repeated or from someone not waited for changes nothing. */
+export function applyOnlineGateReady(
+  match: OnlineMatchState,
+  ctx: MatchRoomBridge,
+  userId: string,
+  kind: string,
+  round: number,
+  now: number
+): { changed: boolean; opened: boolean; hushed?: boolean } {
+  endGateHush(match, now);
+  const gate = match.gate;
+  if (!gate || gate.kind !== kind || match.round !== round || gate.ready[userId] || !gateWaiters(match).some((p) => p.id === userId)) {
+    return { changed: false, opened: false };
+  }
+  gate.ready[userId] = true;
+  if (gate.hushUntil !== undefined) return { changed: true, opened: false, hushed: true };
+  if (now < gateOpenAt(match, ctx)) return { changed: true, opened: false };
+  openGate(match, ctx, now);
+  return { changed: true, opened: true };
 }
 
 function advanceNightStepOrResolveDawn(
@@ -1254,6 +1370,12 @@ function advanceNightStepOrResolveDawn(
   }
   match.wolfPupFrenzy = Boolean(result.wolfPupTriggeredNextNight);
 
+  // A covered Seer's look belongs to the seat: its owner reads it on coming back.
+  if (result.seerInspection) {
+    for (const p of beforePlayers) {
+      if (p.roleId === 'seer' && match.standIn?.[p.id]) match.seerInspectionsByPlayer[p.id] = { ...result.seerInspection, round: match.round };
+    }
+  }
   const botSeer = keepBotSeerKnowledge(match, beforePlayers);
   if (botSeer && result.seerInspection) {
     (match.checkedIdsByBotSeer ??= []).push(result.seerInspection.playerId);
@@ -1273,7 +1395,7 @@ function advanceNightStepOrResolveDawn(
 
 /** The bot Seer's private results die with it: an heir (Doppelganger) starts from nothing. */
 function keepBotSeerKnowledge(match: OnlineMatchState, before: Player[]): Player | undefined {
-  const seer = match.players.find((p) => p.isBot && p.isAlive && p.roleId === 'seer');
+  const seer = match.players.find((p) => isAuto(match, p) && p.isAlive && p.roleId === 'seer');
   if (seer && before.find((b) => b.id === seer.id)?.roleId === 'seer') return seer;
   match.knownWolfIdsByBotSeer = [];
   match.checkedIdsByBotSeer = [];
@@ -1284,7 +1406,7 @@ function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge)
   return match.players.filter(
     (p) =>
       p.isAlive &&
-      !p.isBot &&
+      !isAuto(match, p) &&
       (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)
   );
 }
@@ -1309,7 +1431,7 @@ function transitionToDayVoting(
   if (!match.dayBotVotesComputed) {
     // Bots do NOT vote at phase start: each gets its own slot (LLM asked at askAt, scripted pick at `at` if no answer).
     const aiOn = Boolean(ctx.deferBotDayLines?.());
-    const bots = match.players.filter((p) => p.isBot && p.isAlive);
+    const bots = match.players.filter((p) => isAuto(match, p) && p.isAlive);
     const slots = planBotVoteSlots(bots.length, timers.dayVoteSec, aiOn, ctx.rng ?? Math.random);
     match.botVotePlan = bots.map((b, i) => ({ botId: b.id, askAt: now + slots[i].askAt, at: now + slots[i].castAt }));
     match.dayBotVotesComputed = true;
@@ -1385,13 +1507,110 @@ function resolveDayVotingToDusk(
   return finalizeDusk(match, ctx, now);
 }
 
+// ---------- People who are out ----------
+
+/** A person who just dropped out of the running night step: play what they had not played. */
+function takeOverNightStep(match: OnlineMatchState, ctx: MatchRoomBridge, userId: string): void {
+  const step = match.nightSchedule[match.nightStepIndex] ?? null;
+  const p = match.players.find((x) => x.id === userId);
+  if (!step || !p || !isPlayerAwakeForNightStep(p, step.key, match.round) || getLivingHumanActorsForStep(match, step).length > 0) return;
+  const a = match.nightActions;
+  const picks: Record<string, unknown[]> = {
+    werewolf: [match.wolfPackPicks[userId]?.primary],
+    seer: [a.seerTargetId],
+    bodyguard: [a.guardTargetId],
+    hunter: [a.hunterTargetId],
+    witch: [a.witchHealTargetId, a.witchPoisonTargetId],
+    cupid: [a.cupidLovers],
+    doppelganger: [a.doppelgangerTargetId],
+  };
+  if (!match.stepConfirmedBy[userId] && !(picks[step.key] ?? []).some((v) => v !== undefined)) return runBotActionsForCurrentNightStep(match, ctx);
+  match.humanStepKey = match.botComputedStepKey = `${match.round}:${match.nightStepIndex}:${step.key}`;
+  if (step.key === 'witch') match.botWitchActedTonight = true;
+  match.stepConfirmedBy[userId] = true;
+}
+
+/** Put the server on a living person's seat. */
+export function standInFor(match: OnlineMatchState, ctx: MatchRoomBridge, userId: string, why: 'left' | 'away', now: number): boolean {
+  const p = match.players.find((x) => x.id === userId);
+  const was = match.standIn?.[userId];
+  if (!p || p.isBot || !p.isAlive || match.phase === 'game_over' || match.phase === 'lobby' || was === why || was === 'left') return false;
+  (match.standIn ??= {})[userId] = why;
+  if (was) return true;
+  delete match.dayReadyByPlayer[userId];
+  // The bot knows what this seat was told, no more.
+  const seen = p.roleId === 'seer' ? match.seerInspectionsByPlayer[userId] : undefined;
+  if (seen && !(match.checkedIdsByBotSeer ?? []).includes(seen.playerId)) {
+    (match.checkedIdsByBotSeer ??= []).push(seen.playerId);
+    if (seen.isWerewolf && !match.knownWolfIdsByBotSeer.includes(seen.playerId)) match.knownWolfIdsByBotSeer.push(seen.playerId);
+  }
+  if (match.phase === 'night' && !match.gate) takeOverNightStep(match, ctx, userId);
+  if (match.phase === 'day_voting' && !match.gate && !match.dayVotes.some((v) => v.voterId === userId && v.targetId)) {
+    const [slot] = planBotVoteSlots(1, Math.max(1, (match.phaseEndsAt - now) / 1000), Boolean(ctx.deferBotDayLines?.()), ctx.rng ?? Math.random);
+    match.botVotePlan = [...(match.botVotePlan ?? []), { botId: userId, askAt: now + slot.askAt, at: now + slot.castAt }];
+  }
+  return true;
+}
+
+/** Cover those gone too long, and hand the seat back to whoever returned. */
+export function syncStandIns(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
+  if (match.phase === 'game_over' || match.phase === 'lobby') return false;
+  let changed = false;
+  for (const p of match.players) {
+    if (p.isBot || match.standIn?.[p.id] === 'left') continue;
+    if (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true) {
+      if (!match.standIn?.[p.id]) continue;
+      delete match.standIn[p.id];
+      match.botVotePlan = match.botVotePlan?.filter((e) => e.botId !== p.id);
+      changed = true;
+    } else {
+      const since = ctx.disconnectedAt?.(p.id);
+      if (since !== undefined && now - since >= STAND_IN_MS) changed = standInFor(match, ctx, p.id, 'away', now) || changed;
+    }
+  }
+  return changed;
+}
+
+/** Tell the village, one line each in seat order, who went and who is back. Never at night. */
+export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
+  if (match.phase === 'night' || match.phase === 'game_over' || match.phase === 'lobby') return false;
+  let changed = Boolean(match.face);
+  delete match.face;
+  for (const p of match.players) {
+    if (p.isBot) continue;
+    const was = match.shownOut?.[p.id];
+    let out: OutKind | undefined;
+    if (match.standIn?.[p.id] === 'left') out = 'left';
+    else if (!(ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)) {
+      // No time of drop: no seat left to watch (a dead player who walked out). A reload is not worth a line.
+      const since = ctx.disconnectedAt?.(p.id);
+      if (since === undefined || now - since < OUT_SHOWN_MS || !(p.isAlive || was)) continue;
+      out = match.standIn?.[p.id] ? 'away' : 'offline';
+    }
+    if (out === was) continue;
+    changed = true;
+    if (out) (match.shownOut ??= {})[p.id] = out;
+    else delete match.shownOut![p.id];
+    const line =
+      out === 'left' ? [`${p.name} đã rời ván, máy chơi hộ.`, `${p.name} left, a bot plays their seat.`]
+      : out && !was ? [`${p.name} mất mạng.`, `${p.name} lost connection.`]
+      : !out ? [`${p.name} đã vào lại.`, `${p.name} is back.`]
+      : null;
+    if (line) {
+      ctx.appendChat({ id: `sys_out_${match.matchId}_${p.id}_${out ?? 'back'}_${now}`, senderId: 'sys', senderName: 'Quản Trò', text: line[0], textEn: line[1], timestamp: now, isSystem: true, isNotice: true, isGhost: false });
+    }
+  }
+  return changed;
+}
+
 // ---------- LLM bot hooks (see onlineBotAi.ts) ----------
 
 /** The current night step when only bots wake for it (humans keep full control of their own step). */
 export function getBotOnlyNightStep(match: OnlineMatchState): { step: AutoGMNightStep; actors: Player[] } | null {
-  if (match.phase !== 'night') return null;
+  if (match.phase !== 'night' || match.gate) return null;
   const step = match.nightSchedule[match.nightStepIndex] ?? null;
   if (!step || getLivingHumanActorsForStep(match, step).length > 0) return null;
+  if (match.humanStepKey === `${match.round}:${match.nightStepIndex}:${step.key}`) return null;
   const actors = getLivingBotActorsForStep(match, step);
   return actors.length > 0 ? { step, actors } : null;
 }
@@ -1464,9 +1683,9 @@ export function applyBotAiVote(
   botId: string,
   targetId: string
 ): boolean {
-  if (match.phase !== 'day_voting' || match.matchId !== expect.matchId || match.round !== expect.round) return false;
+  if (match.phase !== 'day_voting' || match.gate || match.matchId !== expect.matchId || match.round !== expect.round) return false;
   const bot = match.players.find((p) => p.id === botId);
-  if (!bot || !bot.isBot || !bot.isAlive) return false;
+  if (!bot || !isAuto(match, bot) || !bot.isAlive) return false;
   if (targetId !== CAMPFIRE_ABSTAIN_ID && !match.players.some((p) => p.id === targetId && p.isAlive && p.id !== botId)) return false;
   match.dayVotes = castSingleDayVote(match.dayVotes, botId, targetId);
   match.botVotePlan = match.botVotePlan?.filter((e) => e.botId !== botId);
@@ -1485,7 +1704,7 @@ const VOTE_MAX_EXTENSIONS = 2;
 
 /** A living human talked while voting is open: remember it, and give the table a little more time to be persuaded (max 2 times). */
 export function noteVotingTalk(match: OnlineMatchState, now: number): void {
-  if (match.phase !== 'day_voting') return;
+  if (match.phase !== 'day_voting' || match.gate) return;
   match.voteTalkAt = now;
   if (match.phaseEndsAt - now < VOTE_TALK_MIN_LEFT_MS && (match.voteExtensions ?? 0) < VOTE_MAX_EXTENSIONS) {
     match.voteExtensions = (match.voteExtensions ?? 0) + 1;
@@ -1495,7 +1714,7 @@ export function noteVotingTalk(match: OnlineMatchState, now: number): void {
 
 /** When may an open vote close early? Every connected living human voted, every bot voted, no LLM call in flight, and (with bots) a quiet moment passed. */
 export function earlyVoteCloseAt(match: OnlineMatchState, ctx: VoteCtx): number | null {
-  const humans = match.players.filter((p) => p.isAlive && !p.isBot);
+  const humans = match.players.filter((p) => p.isAlive && !isAuto(match, p));
   const voted = new Set(match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId));
   let connected = 0;
   let holdUntil = 0; // a voter who just dropped still counts until the grace runs out
@@ -1509,7 +1728,7 @@ export function earlyVoteCloseAt(match: OnlineMatchState, ctx: VoteCtx): number 
   }
   if (connected === 0) return null;
   if (ctx.aiBusy?.()) return null;
-  const botsAlive = match.players.some((p) => p.isBot && p.isAlive);
+  const botsAlive = match.players.some((p) => isAuto(match, p) && p.isAlive);
   if (!botsAlive) return Math.max(holdUntil, (match.voteTalkAt ?? 0) + 1500); // all-human table: close right after the last vote, as before
   if ((match.botVotePlan?.length ?? 0) > 0) return null;
   return Math.max(holdUntil, (match.voteTalkAt ?? 0) + VOTE_QUIET_MS);
@@ -1527,7 +1746,7 @@ export function nextVotingEventAt(match: OnlineMatchState, ctx: VoteCtx): number
 /** What the living human wolves asked the pack for in today's channel. */
 export function packWishToday(match: OnlineMatchState, chat: RealtimeChatMessage[]): PackWish {
   const lines = chat.filter(
-    (m) => m.isWolf && m.timestamp >= (match.dayStartedAt ?? 0) && match.players.some((p) => p.id === m.senderId && !p.isBot && p.isAlive && isInPack(match, p))
+    (m) => m.isWolf && m.timestamp >= (match.dayStartedAt ?? 0) && match.players.some((p) => p.id === m.senderId && !isAuto(match, p) && p.isAlive && isInPack(match, p))
   );
   return packVoteWish(lines.map((m) => m.text), match.players);
 }
@@ -1552,8 +1771,8 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
     if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
     // asked per slot: two bots due on the same tick must see each other's ballot
     const pick = computeSmartBotDayVotes(
-      hideNewWolves(match.players, match.cursedWolfSince, match.round),
-      match.players.some((p) => p.isBot && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
+      hideNewWolves(asPlayed(match), match.cursedWolfSince, match.round),
+      match.players.some((p) => isAuto(match, p) && p.isAlive && p.roleId === 'seer') ? match.knownWolfIdsByBotSeer : [],
       null,
       chatSignals,
       null,
@@ -1577,9 +1796,28 @@ export function tickOnlineMatchIfDue(
   match: OnlineMatchState,
   ctx: MatchRoomBridge,
   now: number
+): { changed: boolean; eloUpdates?: EloUpdateEntry[]; quiet?: boolean } {
+  // `quiet`: a seat was covered or handed back. Worth saving, not worth telling anybody.
+  const quiet = syncStandIns(match, ctx, now);
+  const res = tickPhase(match, ctx, now);
+  const told = publishOuts(match, ctx, now);
+  return { ...res, changed: res.changed || told, ...(quiet ? { quiet } : {}) };
+}
+
+function tickPhase(
+  match: OnlineMatchState,
+  ctx: MatchRoomBridge,
+  now: number
 ): { changed: boolean; eloUpdates?: EloUpdateEntry[] } {
   if (match.phase === 'game_over' || match.phase === 'lobby') {
     return { changed: false };
+  }
+
+  if (match.gate) {
+    const revealed = endGateHush(match, now);
+    if (now < gateOpenAt(match, ctx)) return { changed: revealed };
+    openGate(match, ctx, now);
+    return { changed: true };
   }
 
   if (match.phase === 'day_discussion') {
@@ -1636,7 +1874,7 @@ export function applyOnlineNightAction(
   action: OnlineNightActionPayload,
   now: number
 ): { ok: true; eloUpdates?: EloUpdateEntry[] } | { ok: false; error: string } {
-  if (match.phase !== 'night') {
+  if (match.phase !== 'night' || match.gate) {
     return { ok: false, error: 'Hiện không phải pha Ban Đêm.' };
   }
   const currentStep = match.nightSchedule[match.nightStepIndex] ?? null;
@@ -1875,6 +2113,8 @@ export function applyOnlineDayReady(
       error: 'Chỉ người chơi còn sống mới có thể xác nhận sẵn sàng bỏ phiếu.',
     };
   }
+  // The talk has not started yet (a client without the gate button may still send this): nothing to record.
+  if (match.gate) return { ok: true, transitioned: false };
   match.dayReadyByPlayer ??= {};
   if (ready) {
     match.dayReadyByPlayer[userId] = true;
@@ -1902,6 +2142,9 @@ export function applyOnlineDayVote(
   if (match.phase !== 'day_voting') {
     return { ok: false, error: 'Hiện chưa đến pha Bỏ Phiếu ban ngày.' };
   }
+  if (match.gate) {
+    return { ok: false, error: 'Phiếu đã khóa.' };
+  }
   const voter = match.players.find((p) => p.id === voterId);
   if (!voter || !voter.isAlive) {
     return { ok: false, error: 'Chỉ người chơi còn sống mới có thể bỏ phiếu.' };
@@ -1922,7 +2165,7 @@ export function applyOnlineDayVote(
   // With bots at the table the vote does NOT close the moment the last human voted: bots still decide and people may still persuade
   // (see earlyVoteCloseAt, applied by the tick). An all-human table keeps the quick close.
   match.voteTalkAt = now;
-  if (!match.players.some((p) => p.isBot && p.isAlive)) {
+  if (!match.players.some((p) => isAuto(match, p) && p.isAlive)) {
     const early = earlyVoteCloseAt(match, ctx);
     const baseEndsAt = match.dayVotingBaseEndsAt ?? match.phaseEndsAt;
     // Someone who just dropped keeps the clock as is; the tick closes the vote when their grace ends.
@@ -1994,7 +2237,7 @@ function buildPersonalizedAnnouncement(
 
   const baseDusk = match.duskAnnouncementByLang?.[lang] ?? match.duskAnnouncement;
   if (
-    ((match.phase === 'night' && match.round > 1) || (match.phase === 'game_over' && match.gameOverAfter === 'dusk')) &&
+    ((match.phase === 'night' && match.round > 1) || match.gate?.kind === 'night' || (match.phase === 'game_over' && match.gameOverAfter === 'dusk')) &&
     baseDusk
   ) {
     let privateNotice: string | null = null;
@@ -2171,8 +2414,9 @@ export function buildPlayerMatchView(
     };
   });
 
+  // Behind the start gate no role has been called yet.
   const rawStep =
-    match.phase === 'night' ? (match.nightSchedule[match.nightStepIndex] ?? null) : null;
+    match.phase === 'night' && !match.gate ? (match.nightSchedule[match.nightStepIndex] ?? null) : null;
   const isMyNightTurn = Boolean(
     match.phase === 'night' &&
       rawStep &&
@@ -2274,8 +2518,9 @@ export function buildPlayerMatchView(
       : null;
 
   const readyMap = match.dayReadyByPlayer || {};
+  // By night the count ignores who is connected: it must not move when a phone goes dark.
   const connectedLivingHumans = match.players.filter(
-    (p) => p.isAlive && !p.isBot && (connectedUserIds ? connectedUserIds.has(p.id) : true)
+    (p) => p.isAlive && !p.isBot && (match.phase === 'night' || !connectedUserIds || connectedUserIds.has(p.id))
   );
   const dayReadyUserIds = match.players
     .filter((p) => p.isAlive && !p.isBot && Boolean(readyMap[p.id]))
@@ -2286,7 +2531,22 @@ export function buildPlayerMatchView(
   );
   const dayVotedHumanCount = connectedLivingHumans.filter((h) => votedSet.has(h.id)).length;
 
+  let gate: OnlineGateView | undefined;
+  if (match.gate) {
+    const { kind, ready } = match.gate;
+    const waiters = gateWaiters(match).filter((p) => ready[p.id] || (connectedUserIds ? connectedUserIds.has(p.id) : true));
+    gate = {
+      kind,
+      mine: gateWaiters(match).some((p) => p.id === viewerId) ? Boolean(ready[viewerId]) : null,
+      ...(match.gate.hushUntil !== undefined ? {} : { ready: waiters.filter((p) => ready[p.id]).length, total: waiters.length }),
+      // Seats are named only after the lynch board, and not even there when somebody may be reading a private line.
+      ...(kind === 'night' && !match.roleDeck?.includes('doppelganger') ? { waitingIds: waiters.filter((p) => !ready[p.id]).map((p) => p.id) } : {}),
+    };
+  }
+
   return {
+    ...(gate ? { gate } : {}),
+    ...(match.shownOut && Object.keys(match.shownOut).length ? { outs: { ...match.shownOut } } : {}),
     matchId: match.matchId,
     phase: match.phase,
     round: match.round,

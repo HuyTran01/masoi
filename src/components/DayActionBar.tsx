@@ -10,6 +10,34 @@ import { useHud } from './hud/HudFrame';
 import { HudBoard, HudTip, LOCKED_PRIMARY } from './hud/HudBoard';
 import { keepNames, nbsp } from './hud/seatLogic';
 import { dialLabel } from './hud/phaseName';
+import type { OnlineGateView } from '../server/onlineMatchEngine';
+import { useSecondsLeft, type Countdown } from './ui/countdown';
+
+/** Online: the phase's one button while the table waits for everyone to press on. */
+export const GateButton: React.FC<{
+  gate: OnlineGateView;
+  /** The phase clock; during a gate it counts down to the gate's deadline. */
+  countdown: Countdown;
+  /** Seat numbers still reading (day gates only). */
+  waitingSeats?: number[];
+  lang: Language;
+  onReady: () => void;
+  offline?: boolean;
+  className?: string;
+}> = ({ gate, countdown, waitingSeats = [], lang, onReady, offline = false, className = '' }) => {
+  const h = HUD[lang];
+  const seconds = useSecondsLeft(countdown);
+  return gate.mine === false ? (
+    <Button variant="primary" data-testid="gate-ready-btn" disabled={offline} lockedLabel={h.waitNet} onClick={onReady} className={`!min-h-[50px] ${className}`}>
+      <span className="leading-tight">{h.gateGo[gate.kind]} <span className="tabular-nums">· {seconds}s</span></span>
+    </Button>
+  ) : (
+    <p role="status" data-testid="gate-waiting" className={`ui-panel !bg-none pointer-events-auto flex min-h-[50px] min-w-0 flex-col items-center justify-center px-3 text-center text-body font-bold leading-tight tabular-nums ${className}`}>
+      <span>{gate.ready === undefined ? h.gateAll : h.gateWait(gate.ready, gate.total!)} · {seconds}s</span>
+      {waitingSeats.length > 0 && <span data-testid="gate-waiting-seats" className="text-[12px] text-fg-muted">{h.gateLeft(waitingSeats.map((n) => `#${n}`).join(' '))}</span>}
+    </p>
+  );
+};
 
 interface DayActionBarProps {
   lang: Language;
@@ -39,6 +67,8 @@ interface DayActionBarProps {
   onOpenChat?: () => void;
   /** Online connection is down: nothing that reaches the server can be pressed. */
   offline?: boolean;
+  /** An open gate: it takes the place of every other button of the phase. */
+  gateSlot?: React.ReactNode;
 }
 
 /** Day and vote: the board line plus the one button of the screen. */
@@ -68,6 +98,7 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   onReopenGMAnnouncement,
   onOpenChat,
   offline = false,
+  gateSlot,
 }) => {
   const t = UI_TEXT[lang];
   const h = HUD[lang];
@@ -85,6 +116,18 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
     : {};
 
   if (phase === 'hunter_revenge') return <HudBoard phaseName={phaseName}>{offline ? h.offlineBoard : h.hunterWait}</HudBoard>;
+
+  if (gateSlot) {
+    return (
+      <>
+        {offline && <HudBoard phaseName={phaseName}>{h.offlineBoard}</HudBoard>}
+        <div data-testid="gate-console" className={actionArea}>
+          {!me.isAlive && onOpenChat && <Button onClick={onOpenChat} className="shrink-0">{h.ghostChat}</Button>}
+          {gateSlot}
+        </div>
+      </>
+    );
+  }
 
   if (phase === 'day_discussion') {
     // No line about who died: the dawn board told it, the tombstones and the notebook keep it.

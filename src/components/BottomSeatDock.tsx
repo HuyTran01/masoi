@@ -41,8 +41,8 @@ export interface BottomSeatDockProps {
   drawer: 'chat' | 'wide' | null;
   activePropTool: PropType | null;
   activeSpeakers: string[];
-  /** Online humans gone for 10 s or more. */
-  awayIds: string[];
+  /** Online: people who are out, as the server last told the village. */
+  outs?: Record<string, 'left' | 'offline' | 'away'>;
   activeToolPopover: "none" | "props";
   cupidLovers: [string, string] | null;
   currentNightStep: AutoGMNightStep | null;
@@ -95,7 +95,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, voiceAudience, micNote, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
+    activeDrawer, voiceAudience, micNote, outs, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -177,7 +177,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       ? Boolean(cupidLovers?.includes(p.id))
       : selectedTargetId === p.id || (night && secondWolfTargetId === p.id);
     const speaking = p.isAlive && activeSpeakers.includes(p.name);
-    const away = awayIds.includes(p.id) && p.isAlive;
+    const out = p.isAlive ? outs?.[p.id] : undefined;
+    const away = out === 'offline' || out === 'away';
+    const cover = out === 'left' || out === 'away';
     const mayor = mayorId === p.id && p.isAlive;
     const lover = me.loverId === p.id || (me.roleId === 'cupid' && Boolean(cupidLovers?.[0] && cupidLovers?.[1] && cupidLovers.includes(p.id)));
     const packmate = !isMe && isWolf(me) && isWolf(p);
@@ -229,6 +231,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       isMe && h.isYou,
       !p.isAlive && h.rDead,
       away && h.away,
+      cover && h.covered,
       gameMode === 'online' && p.isBot && 'Bot',
       selected && h.selected,
       reason && reason !== h.rDead && reason,
@@ -294,6 +297,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       label,
       isMe,
       away,
+      cover,
       selected,
       disabled,
       dimmed: Boolean(reason) && p.isAlive,
@@ -366,6 +370,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         disabled={v.disabled}
         dimmed={v.dimmed}
         away={v.away}
+        cover={v.cover}
         bot={gameMode === 'online' && p.isBot}
         badge={v.badge}
         strip={v.strip}

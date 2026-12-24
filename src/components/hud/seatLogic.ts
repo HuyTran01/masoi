@@ -8,15 +8,6 @@ export const hudKind = (w: number, h: number): HudKind => (h <= 500 ? 'S' : w / 
 /** Seats get their own row above the buttons: always on portrait phones, and on short screens beside an open drawer. */
 export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' || (kind === 'S' && freeWidth < 640);
 
-/** Human players who left the room or lost their connection. No room state, or a bot, is never "gone". */
-export const goneSeats = (
-  members: { id: string; connected?: boolean }[] | undefined,
-  players: { id: string; isBot?: boolean }[]
-): string[] =>
-  members
-    ? players.filter((p) => !p.isBot && (members.find((m) => m.id === p.id) ?? { connected: false }).connected === false).map((p) => p.id)
-    : [];
-
 /** Short landscape: two rows of seats are wider than the room beside the buttons, so they take a row of their own. */
 export const seatsNeedOwnRow = (n: number, besideWidth: number) => Math.ceil(n / 2) * 48 - 4 > besideWidth;
 

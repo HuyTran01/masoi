@@ -2064,7 +2064,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
         await saveOnlineRoomManager(mgr, joinRes.room.code, { eloUpdates: tickRes.eloUpdates });
-        hooks?.onRoomMutated?.(joinRes.room.code, 'state');
+        if (!joinRes.hushed) hooks?.onRoomMutated?.(joinRes.room.code, 'state');
 
         const rawJoinPoses = mgr.getPlayerPoses(joinRes.room.code, now);
         const joinMatch = mgr.getMatchState(joinRes.room.code);
@@ -2162,7 +2162,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           );
         }
 
-        if (shardsMerged || tickRes.changed || touched) {
+        if (shardsMerged || tickRes.changed || tickRes.quiet || touched) {
           await saveOnlineRoomManager(mgr, code, {
             clearVoteShards: Boolean(beforePhase === 'day_voting' && afterMatch?.phase !== 'day_voting'),
             clearNightShards: Boolean(
@@ -2173,7 +2173,8 @@ export function createApiRouter(options: ApiRouterOptions) {
             ),
             eloUpdates: tickRes.eloUpdates,
           });
-          hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
+          // In a running night a poller coming or going is saved, not announced.
+          if (shardsMerged || tickRes.changed || !mgr.isHushed(code)) hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
         }
 
         const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId);
@@ -2289,10 +2290,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           const left = mgr.leaveRoom(code, userId);
           presenceTracker.updateUserStatus(userId, { status: 'online', roomCode: null }, now);
           await saveOnlineRoomManager(mgr, code);
-          hooks?.onRoomMutated?.(code, left.deleted ? 'deleted' : 'state', {
-            hostChanged: left.hostChanged,
-            closedReason: left.closedReason,
-          });
+          if (left.deleted || !left.hushed) {
+            hooks?.onRoomMutated?.(code, left.deleted ? 'deleted' : 'state', {
+              hostChanged: left.hostChanged,
+              closedReason: left.closedReason,
+            });
+          }
           return jsonResponse({
             ok: true,
             left: true,
@@ -2328,6 +2331,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           return jsonResponse({ ok: true, pose: res.pose, serverNow: now });
         }
 
+        let hushedGatePress = false;
         let hookKind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' = 'state';
         let hookExtra: Parameters<NonNullable<ApiRouterHooks['onRoomMutated']>>[2];
         let eloUpdates: EloUpdateEntry[] | undefined;
@@ -2357,6 +2361,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           const res = mgr.startMatch(code, userId, { now, net: await aiNet(clientIp) });
           if (!res.ok) return jsonResponse(res, 400);
           hookKind = 'match_started';
+        } else if (action === 'back_to_lobby') {
+          const res = mgr.backToRoom(code, userId, now);
+          if (!res.ok) return jsonResponse(res, 400);
         } else if (action === 'restart') {
           const res = mgr.restartMatch(code, userId, { now, net: await aiNet(clientIp) });
           if (!res.ok) return jsonResponse(res, 400);
@@ -2444,6 +2451,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           const ready = body.ready !== false;
           const res = mgr.submitDayReady(code, userId, ready, now);
           if (!res.ok) return jsonResponse(res, 400);
+        } else if (action === 'gate_ready') {
+          const res = mgr.submitGateReady(code, userId, String(body.gate || ''), Number(body.round), now);
+          if (!res.ok) return jsonResponse(res, 400);
+          hushedGatePress = Boolean(res.hushed);
         } else if (action === 'night_action') {
           const actionType = String(body.actionType || '') as OnlineNightActionType;
           if (!VALID_NIGHT_ACTIONS.has(actionType)) {
@@ -2539,7 +2550,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           beforePhase === 'night' &&
           afterMatch?.phase === 'night' &&
           afterMatch.nightStepIndex === beforeStep;
-        if (!isSilentMidStepNightAction) {
+        if (!isSilentMidStepNightAction && !hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
         }
 

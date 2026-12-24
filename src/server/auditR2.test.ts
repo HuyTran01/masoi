@@ -20,6 +20,7 @@ import { hideNewWolves } from '../game/botAi.ts';
 import { botEyes, restoreCursedWolfSince } from '../game/soloAi.ts';
 import { applyAiSettingsPatch, createLocalAiSource, DEFAULT_AI_SETTINGS } from './aiService.ts';
 import type { Player, RoleId } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 const seeded = (s = 1) => () => (s = (s * 48271) % 2147483647) / 2147483647;
 function withSeed<T>(seed: number, fn: () => T): T {
@@ -77,7 +78,7 @@ const table = (ids: string[]) => {
   for (const id of ids) mgr.createOrJoinRoom('DROP', { id, name: id, avatar: '', elo: 1 });
   const t0 = Date.now();
   const roles = Object.fromEntries(ids.map((id, i) => [id, (i ? 'villager' : 'werewolf') as RoleId]));
-  assert.ok(mgr.startMatch('DROP', ids[0], { now: t0, customRoles: roles }).ok);
+  assert.ok(startPast(mgr, 'DROP', ids[0], { now: t0, customRoles: roles }).ok);
   const m = mgr.getMatchState('DROP')!;
   while ((m.phase as string) !== 'day_voting') mgr.tickRoom('DROP', m.phaseEndsAt + 1);
   return { mgr, m };

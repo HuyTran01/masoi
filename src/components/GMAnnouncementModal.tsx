@@ -23,6 +23,8 @@ interface GMAnnouncementModalProps {
   isMatchOver?: boolean;
   /** A public death is still playing behind: the poster is laid out but unseen and untouchable. */
   held?: boolean;
+  /** The table or the night waits for this reader's press: never fold by itself. */
+  keepOpen?: boolean;
   onReplayVoice: () => void;
   onContinue: () => void;
 }
@@ -67,6 +69,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   myName,
   isMatchOver = false,
   held = false,
+  keepOpen: waited = false,
   onReplayVoice,
   onContinue,
 }) => {
@@ -85,7 +88,8 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
         : tx.many(victims.length);
   const cta = isMatchOver ? tx.result : announcement.isHumanDead ? tx.next : isDawn ? tx.discuss : tx.sleep;
 
-  // Folds away by itself unless the reader is on it, the narrator is still talking, or there is a private message.
+  // Folds away by itself unless somebody waits for this press, the reader is on it, the narrator is still talking,
+  // or there is a private message.
   const busy = useRef({ hover: false, focus: false });
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(!held, panelRef, { yieldToTyping: true });
@@ -124,7 +128,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
     return () => ro.disconnect();
   }, [announcement.id]);
 
-  const keepOpen = Boolean(announcement.privateNotice);
+  const keepOpen = waited || Boolean(announcement.privateNotice);
   useEffect(() => {
     if (keepOpen || held) return;
     let idle = 0;

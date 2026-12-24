@@ -13,6 +13,7 @@ import { GMRoomManager } from './gmRooms.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { deleteAccountById, findAccountByUsername } from './auth.ts';
 import { sanitizeBotAiView } from '../game/botAi.ts';
+import { startPast } from './testGate.ts';
 
 const user = (id: string) => ({ id, name: id, avatar: '🙂', elo: 1000 });
 
@@ -158,7 +159,7 @@ test('a failed ELO write over HTTP stays pending instead of being marked applied
   const ids = ['h1', 'h2', 'h3', 'h4'];
   for (const id of ids) mgr.createOrJoinRoom('ELOH', user(id));
   const t0 = Date.now();
-  assert.ok(mgr.startMatch('ELOH', 'h1', { now: t0, customRoles: { h1: 'werewolf', h2: 'villager', h3: 'villager', h4: 'villager' } }).ok);
+  assert.ok(startPast(mgr, 'ELOH', 'h1', { now: t0, customRoles: { h1: 'werewolf', h2: 'villager', h3: 'villager', h4: 'villager' } }).ok);
   const m = mgr.getMatchState('ELOH')!;
   while (m.phase !== 'day_voting') mgr.tickRoom('ELOH', m.phaseEndsAt + 1);
   for (const id of ids.slice(1)) assert.ok(mgr.castVote('ELOH', id, 'h1', m.phaseStartedAt + 1).ok);

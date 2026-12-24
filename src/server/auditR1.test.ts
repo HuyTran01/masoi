@@ -9,12 +9,20 @@ import { namedPrey } from '../game/chatChannels.ts';
 import { appendNotebookTimelineEvent, createInitialNotebook } from '../game/agrouMechanics.ts';
 import { createAIMatchBrain, generateHumanChatResponses } from '../game/smartAI.ts';
 import type { RoleId } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 const T = 1_800_000_000_000;
 const P = (id: string, roleId: RoleId, x: Record<string, unknown> = {}) => ({ id, name: id, avatar: '', roleId, isAlive: true, isBot: false, ...x });
 const ctx = (chat: any[] = []) => ({ hostId: 'a', timerConfig: { nightActionSec: 20, dayDiscussSec: 30, dayVoteSec: 30 }, chatMessages: chat, votes: {}, appendChat: (m: any) => chat.push(m), rng: () => 0, isPlayerConnected: () => true }) as any;
-const mk = (ps: any[], c: any) => E.createOnlineMatchState(ps, c, { now: T, customRoles: Object.fromEntries(ps.map((p) => [p.id, p.roleId])) }).matchState;
-const step = (m: any, c: any) => E.tickOnlineMatchIfDue(m, c, m.phaseEndsAt + 1);
+const mk = (ps: any[], c: any) => {
+  const m = E.createOnlineMatchState(ps, c, { now: T, customRoles: Object.fromEntries(ps.map((p) => [p.id, p.roleId])) }).matchState;
+  E.openGate(m, c, T);
+  return m;
+};
+const step = (m: any, c: any) => {
+  E.tickOnlineMatchIfDue(m, c, m.phaseEndsAt + 1);
+  E.openGate(m, c, m.phaseStartedAt);
+};
 const to = (m: any, c: any, key: string) => { while (m.phase === 'night' && m.nightSchedule[m.nightStepIndex].key !== key) step(m, c); };
 const act = (m: any, c: any, u: string, actionType: any, targetId: string | null = null) => E.applyOnlineNightAction(m, c, u, { actionType, targetId }, m.phaseStartedAt + 10);
 const finishNight = (m: any, c: any) => { while (m.phase === 'night') step(m, c); };
@@ -26,7 +34,7 @@ test('a Cursed bitten tonight meets the pack only from the next night (view, roo
   const ids = ['w', 'w2', 'c', 's', 'v1', 'v2', 'v3', 'v4'];
   ids.forEach((id, i) => g.createOrJoinRoom('PRB-01', { id, name: 'N' + id, avatar: '', elo: 1 }, i ? undefined : { villageSize: 8 }));
   const roles: Record<string, RoleId> = { w: 'werewolf', w2: 'werewolf', c: 'cursed', s: 'seer', v1: 'villager', v2: 'villager', v3: 'villager', v4: 'villager' };
-  assert.ok(g.startMatch('PRB-01', 'w', { now: T, customRoles: roles }).ok);
+  assert.ok(startPast(g, 'PRB-01', 'w', { now: T, customRoles: roles }).ok);
   const m = g.getMatchState('PRB-01')!;
   assert.ok(g.postChat('PRB-01', { id: 'x1', senderId: 'w', senderName: 'w', text: 'pack secret', timestamp: T, isWolf: true } as never).ok);
   g.submitNightAction('PRB-01', 'w', { actionType: 'wolf_bite', targetId: 'c' }, T + 1);
@@ -141,7 +149,7 @@ test('cold restart shifts the staggered bot votes with the phase clock', () => {
   g.createOrJoinRoom('PRB-13', { id: 'h', name: 'h', avatar: '', elo: 1 }, { villageSize: 8 });
   g.fillBots('PRB-13', 'h');
   const ids = g.getRoom('PRB-13')!.participants.map((p) => p.id);
-  assert.ok(g.startMatch('PRB-13', 'h', { now: Date.now(), customRoles: Object.fromEntries(ids.map((x, i) => [x, (i === 1 ? 'werewolf' : 'villager') as RoleId])) }).ok);
+  assert.ok(startPast(g, 'PRB-13', 'h', { now: Date.now(), customRoles: Object.fromEntries(ids.map((x, i) => [x, (i === 1 ? 'werewolf' : 'villager') as RoleId])) }).ok);
   const m = g.getMatchState('PRB-13')!;
   while (m.phase !== 'day_voting') g.tickRoom('PRB-13', m.phaseEndsAt + 1);
   const t0 = m.phaseStartedAt;

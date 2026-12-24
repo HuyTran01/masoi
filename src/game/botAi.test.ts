@@ -34,6 +34,7 @@ import { RealtimeRoomManager, type RealtimeChatMessage } from '../server/realtim
 import { createOnlineBotAi } from '../server/onlineBotAi.ts';
 import type { OnlineMatchState } from '../server/onlineMatchEngine.ts';
 import type { Player, RoleId } from '../types/game.ts';
+import { startPast } from '../server/testGate.ts';
 
 const ALL_ROLES = Object.keys(ROLES) as RoleId[];
 const ROLE_WORDS = ALL_ROLES.flatMap((r) => [ROLES[r].name.en, ROLES[r].name.vi]);
@@ -313,7 +314,7 @@ test('online: LLM night/vote decisions override the rule-based ones, late answer
   const { mgr, ai, bots } = newRoom('AI-ONE');
   const t0 = 1_700_000_000_000;
   const [wolf, witch, seer, vil] = bots;
-  assert.ok(mgr.startMatch('AI-ONE', 'u_h', { now: t0, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } }).ok);
+  assert.ok(startPast(mgr, 'AI-ONE', 'u_h', { now: t0, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } }).ok);
   await settle();
   const m = () => mgr.getMatchState('AI-ONE')!;
   // night 1: first awake bot step is the wolf pack (one call for the whole pack, from the wolf's perspective)
@@ -355,7 +356,7 @@ test('online: day chat is deferred to the LLM, falls back to the scripted line o
   const { mgr, ai, changes } = newRoom('AI-TWO');
   const t0 = 1_700_000_000_000;
   const [wolf, witch, seer, vil] = mgr.getRoom('AI-TWO')!.participants.filter((p) => p.isBot).map((p) => p.id);
-  mgr.startMatch('AI-TWO', 'u_h', { now: t0, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'villager', [seer]: 'villager', [vil]: 'villager' } });
+  startPast(mgr, 'AI-TWO', 'u_h', { now: t0, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'villager', [seer]: 'villager', [vil]: 'villager' } });
   const m = () => mgr.getMatchState('AI-TWO')!;
   let clock = t0;
   // drive the night with failing LLM answers (null) until dawn
@@ -398,7 +399,7 @@ test('online: bot votes come from the LLM, one call per living bot, each with th
   const { mgr, ai } = newRoom('AI-VOTE');
   const t0 = 1_700_000_000_000;
   const [wolf, witch, seer, vil] = mgr.getRoom('AI-VOTE')!.participants.filter((p) => p.isBot).map((p) => p.id);
-  mgr.startMatch('AI-VOTE', 'u_h', { now: t0, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  startPast(mgr, 'AI-VOTE', 'u_h', { now: t0, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
   const m = () => mgr.getMatchState('AI-VOTE')!;
   for (let guard = 0; guard < 16 && m().phase !== 'day_voting'; guard++) {
     await settle();
@@ -434,7 +435,7 @@ test('buildBaseView/packFor basics', () => {
 test('online: cold start (config not loaded when the step begins) still asks the LLM once it loads', async () => {
   const { mgr, ai, bots } = newRoom('AI-COLD', () => 0, true);
   const [wolf, witch, seer, vil] = bots;
-  mgr.startMatch('AI-COLD', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  startPast(mgr, 'AI-COLD', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(ai.pending.length, 1, 'night-1 wolf call fired after the config finished loading');
   assert.equal(ai.pending[0].view.step, 'werewolf');
@@ -486,7 +487,7 @@ test('service: reportTokens flushes tokens immediately without waiting for next 
 test('online: persisted botAiNightKey/botAiVoteKey prevent duplicate LLM calls after DO hibernation', async () => {
   const { mgr, ai, bots } = newRoom('AI-HIB');
   const [wolf, witch, seer, vil] = bots;
-  mgr.startMatch('AI-HIB', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  startPast(mgr, 'AI-HIB', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
   await settle();
   assert.equal(ai.pending.length, 1);
   ai.pending.splice(0);
@@ -500,7 +501,7 @@ test('online: persisted botAiNightKey/botAiVoteKey prevent duplicate LLM calls a
 test('online: cold start at dawn holds botDayLines until config loads, then asks LLM for chat', async () => {
   const { mgr, ai, bots } = newRoom('AI-CHAT-COLD', () => 0, true);
   const [wolf, witch, seer, vil] = bots;
-  mgr.startMatch('AI-CHAT-COLD', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'villager', [seer]: 'villager', [vil]: 'villager' } });
+  startPast(mgr, 'AI-CHAT-COLD', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'villager', [seer]: 'villager', [vil]: 'villager' } });
   const m = () => mgr.getMatchState('AI-CHAT-COLD')!;
   // Drive night to day_discussion while config is still unloaded (simulating DO wake-up at dawn)
   for (let guard = 0; guard < 12 && m().phase === 'night'; guard++) {
@@ -550,7 +551,7 @@ test('chat prompt: uses names (no P# labels), keeps GM events visible under heav
 });
 
 async function toDay(code: string, mgr: RealtimeRoomManager, ai: ReturnType<typeof fakeAi>, roles: Record<string, RoleId>) {
-  mgr.startMatch(code, 'u_h', { now: 1_700_000_000_000, customRoles: roles });
+  startPast(mgr, code, 'u_h', { now: 1_700_000_000_000, customRoles: roles });
   const m = () => mgr.getMatchState(code)!;
   for (let guard = 0; guard < 12 && m().phase === 'night'; guard++) {
     await settle();
@@ -839,7 +840,7 @@ test('online: bot night reasoning waits like a person (think time) and the persi
   mgr.createOrJoinRoom('AI-THINK', { id: 'u_h', name: 'Human', avatar: '🙂', elo: 1500 }, { villageSize: 5, timerConfig: { nightActionSec: 10, dayDiscussSec: 15, dayVoteSec: 12 } });
   mgr.fillBots('AI-THINK', 'u_h');
   const [wolf, witch, seer, vil] = mgr.getRoom('AI-THINK')!.participants.filter((p) => p.isBot).map((p) => p.id);
-  mgr.startMatch('AI-THINK', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
+  startPast(mgr, 'AI-THINK', 'u_h', { now: 1_700_000_000_000, customRoles: { u_h: 'villager', [wolf]: 'werewolf', [witch]: 'witch', [seer]: 'seer', [vil]: 'villager' } });
   await settle();
   assert.equal(ai.pending.length, 0, 'the bot has not asked yet: it is "thinking"');
   assert.ok(mgr.getMatchState('AI-THINK')!.nightActions.wolfTargetId, 'meanwhile the rule-based pick already stands');
@@ -1270,7 +1271,7 @@ test('online: bots do not vote at phase start; scripted votes land one by one on
   mgr.fillBots('HV-1', 'u_h');
   const bots = mgr.getRoom('HV-1')!.participants.filter((p) => p.isBot).map((p) => p.id);
   const roles: Record<string, RoleId> = { u_h: 'villager', [bots[0]]: 'villager', [bots[1]]: 'villager', [bots[2]]: 'villager', [bots[3]]: 'villager', [bots[4]]: 'werewolf' };
-  mgr.startMatch('HV-1', 'u_h', { now: 1_700_000_000_000, customRoles: roles });
+  startPast(mgr, 'HV-1', 'u_h', { now: 1_700_000_000_000, customRoles: roles });
   const m = () => mgr.getMatchState('HV-1')!;
   for (let g = 0; g < 14 && m().phase === 'night'; g++) mgr.tickRoom('HV-1', m().phaseEndsAt);
   m().players.find((p) => p.id === 'u_h')!.isAlive = true;
@@ -1718,7 +1719,7 @@ test('Batch 2: online maybeReply does not drop a second human message arriving w
   mgr.createOrJoinRoom('BUSY-1', { id: 'u_h2', name: 'Lan', avatar: '🙂', elo: 1500 });
   mgr.fillBots('BUSY-1', 'u_h1');
   const bots = mgr.getRoom('BUSY-1')!.participants.filter((p) => p.isBot).map((p) => p.id);
-  mgr.startMatch('BUSY-1', 'u_h1', {
+  startPast(mgr, 'BUSY-1', 'u_h1', {
     now: 1_700_000_000_000,
     customRoles: { u_h1: 'villager', u_h2: 'villager', [bots[0]]: 'werewolf', [bots[1]]: 'seer', [bots[2]]: 'villager' },
   });

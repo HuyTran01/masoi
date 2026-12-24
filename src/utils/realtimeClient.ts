@@ -157,7 +157,7 @@ const WS_INITIAL_RETRY_MS = 1500;
 const WS_UPGRADE_PROBE_TIMEOUT_MS = 8000;
 
 /** Commands that only mean something in the phase they were clicked in (chat does not: it is always sent). */
-const PHASE_CLICKS = new Set(['room:vote', 'room:day_ready', 'room:night_action']);
+const PHASE_CLICKS = new Set(['room:vote', 'room:day_ready', 'room:gate_ready', 'room:night_action']);
 const phaseOf = (v: OnlinePlayerMatchView) => `${v.matchId}:${v.round}:${v.phase}:${v.nightStepIndex}`;
 
 export function normalizeClientCode(raw: string): string {
@@ -1807,6 +1807,9 @@ class WerewolfRealtimeClient {
       case 'room:restart':
         void this.sendRoomActionHttp(code, 'restart', {});
         break;
+      case 'room:back_to_lobby':
+        void this.sendRoomActionHttp(code, 'back_to_lobby', {});
+        break;
       case 'room:chat':
         void this.sendRoomActionHttp(code, 'chat', { message: payload.message });
         break;
@@ -1835,6 +1838,9 @@ class WerewolfRealtimeClient {
       }
       case 'room:day_ready':
         void this.sendRoomActionHttp(code, 'day_ready', { ready: Boolean(payload.ready) });
+        break;
+      case 'room:gate_ready':
+        void this.sendRoomActionHttp(code, 'gate_ready', { gate: payload.gate, round: payload.round });
         break;
       case 'room:set_lang':
         void this.sendRoomActionHttp(code, 'set_lang', { lang: payload.lang });
@@ -2076,6 +2082,11 @@ class WerewolfRealtimeClient {
     this.send({ type: 'room:start', code, requesterId });
   }
 
+  /** Result screen -> the room's lobby. Only servers that send `room.reviewing` know this message. */
+  backToRoom(code: string) {
+    this.send({ type: 'room:back_to_lobby', code });
+  }
+
   restartMatch(code: string) {
     this.send({ type: 'room:restart', code });
   }
@@ -2105,6 +2116,11 @@ class WerewolfRealtimeClient {
     }
   ) {
     this.send({ type: 'room:night_action', code, action });
+  }
+
+  /** "Done reading" for the gate on screen; the server ignores one that is stale. */
+  sendGateReady(code: string, gate: string, round: number) {
+    this.send({ type: 'room:gate_ready', code: normalizeClientCode(code), gate, round });
   }
 
   sendDayReady(code: string, ready: boolean) {

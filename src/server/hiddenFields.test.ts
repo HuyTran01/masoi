@@ -9,6 +9,7 @@ import type { OnlinePlayerMatchView } from './onlineMatchEngine.ts';
 import type { AutoGMNightStep } from '../game/autoGM.ts';
 import { GMRoomManager, type GMRoomPlayerView } from './gmRooms.ts';
 import type { Player, VoteRecord } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 // Every field of everything a client is sent, classified. A new one fails `npm run lint` here until somebody
 // decides whether the whole table may read it (true) or nobody may (false), and `npm test` once it is sent.
@@ -16,6 +17,8 @@ const ROOM = {
   code: true, hostId: true, villageSize: true, timerConfig: true, status: true, participants: true, chatMessages: true,
   votes: true, matchRoles: true, rolePool: true, mapBiome: true, isPrivate: true, version: true, lastHostChange: true,
   hostLastActiveAt: false, createdAt: true, updatedAt: true,
+  // Only in the lobby after a match: see afterMatch.test.ts.
+  reviewing: false,
 } satisfies Record<keyof RealtimeRoomState, boolean>;
 const PARTICIPANT = {
   id: true, name: true, avatar: true, isHost: true, isBot: true, elo: true, joinedAt: true, connected: true,
@@ -23,6 +26,8 @@ const PARTICIPANT = {
 } satisfies Record<keyof RealtimeParticipant, boolean>;
 const CHAT = {
   id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
+  isNotice: true,
+  past: false,
 } satisfies Record<keyof RealtimeChatMessage, boolean>;
 const VIEW = {
   matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, phaseStartedAt: true, mayorId: true, elderSealActive: true,
@@ -34,6 +39,10 @@ const VIEW = {
   story: false,
   // Only a freshly turned Wolf gets the key (see packDay.test): for a villager it must not exist.
   packLocked: false,
+  // Only while a gate waits (counts, and after a lynch who is still reading): see gates.test.ts.
+  gate: false,
+  // Only once somebody is out, as told by day: see standIn.test.ts.
+  outs: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;
 const PLAYER = {
   id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,
@@ -71,7 +80,7 @@ function nightTable() {
   mgr.fillBots('NIGHT', 'h');
   const [wolfBot, deadBot] = mgr.getRoom('NIGHT')!.participants.filter((p) => p.isBot).map((p) => p.id);
   const roles = Object.fromEntries(mgr.getRoom('NIGHT')!.participants.map((p) => [p.id, p.id === 'h' || p.id === 'w2' || p.id === wolfBot ? 'werewolf' : 'villager'] as const));
-  assert.ok(mgr.startMatch('NIGHT', 'h', { now: T0, customRoles: roles }).ok);
+  assert.ok(startPast(mgr, 'NIGHT', 'h', { now: T0, customRoles: roles }).ok);
   for (const p of mgr.getMatchState('NIGHT')!.players) if (p.id === 'x' || p.id === deadBot) p.isAlive = false;
   const post = (senderId: string, extra: Partial<RealtimeChatMessage>, at = Date.now()) =>
     assert.ok(mgr.postChat('NIGHT', { id: `m_${senderId}_${at}`, senderId, senderName: senderId, text: 'x', timestamp: at, ...extra }).ok);

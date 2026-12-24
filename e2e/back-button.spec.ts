@@ -396,17 +396,22 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
     await tap(guest, 'gameover-open-notebook-btn');
     await expect(guest.getByTestId('agrou-notebook-drawer')).toBeVisible();
 
-    await tap(page, 'gameover-online-rematch-btn');
+    await tap(page, 'gameover-online-rematch-btn'); // back to the room; the guest stays on the result
+    await tap(page, 'lobby-start-online-btn');
     await expect(guest.getByTestId('role-card')).toBeVisible({ timeout: 20_000 });
     await expect(guest.getByTestId('agrou-notebook-drawer')).toHaveCount(0);
-    await tap(guest, 'role-card');
-    await tap(guest, 'role-card-enter-match-btn');
+    for (const p of [page, guest]) {
+      await tap(p, 'role-card');
+      await tap(p, 'role-card-enter-match-btn');
+    }
     // The village box is locked at night: read the unsent line in the morning (a guest bitten in the night has none).
     await expect
       .poll(async () => {
-        for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn']) {
-          const b = guest.getByTestId(id).first();
-          if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+        for (const p of [page, guest]) {
+          for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn']) {
+            const b = p.getByTestId(id).first();
+            if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+          }
         }
         return guest.getByTestId('day-discussion-console').isVisible();
       }, { timeout: 120_000, intervals: [700] })

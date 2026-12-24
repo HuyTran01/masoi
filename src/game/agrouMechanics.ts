@@ -926,8 +926,11 @@ export function micSessionKey(
   shellState: string,
   roomId: string,
   matchId: number | undefined,
-  channel: VoicePlan['session']
+  channel: VoicePlan['session'],
+  /** The room whose lobby we sit in after a match: same audience as the result screen, so the mic stays as it was. */
+  lobbyRoom?: string | null
 ): string {
+  if (lobbyRoom) return prev.startsWith(`${lobbyRoom}:`) && prev.endsWith(':result') ? prev : `${lobbyRoom}:lobby:result`;
   if (shellState !== 'playing' && shellState !== 'paused' && shellState !== 'gameover') return '';
   const match = matchId ?? (prev.startsWith(`${roomId}:`) ? prev.slice(roomId.length + 1).split(':')[0] : '');
   return `${roomId}:${match}:${channel}${shellState === 'gameover' ? ':result' : ''}`;

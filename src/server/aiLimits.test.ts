@@ -221,7 +221,16 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
   await send({ type: 'room:join', user: { id: 'usr_host', name: 'Host' } });
   await send({ type: 'room:fill_bots' });
   mock.timers.enable({ apis: ['setTimeout'] }); // the bots think for seconds before they ask
-  await send({ type: 'room:start' });
+  // A fixed deal: some random ones make a single AI call in the ticks below, and the cap is never reached.
+  const random = Math.random;
+  let seed = 7;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    await send({ type: 'room:start' });
+  } finally {
+    Math.random = random;
+  }
+  await send({ type: 'room:gate_ready', gate: 'start', round: 1 });
   const match = core.roomManager.getMatchState('NET1')!;
   assert.ok(match.aiRef?.net);
   assert.doesNotMatch(JSON.stringify(core.roomManager.exportAllSnapshots()), /198\.51\.100/);

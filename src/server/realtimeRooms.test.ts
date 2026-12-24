@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager, normalizeRoomCode, safeClientChatId, type RealtimePropEvent } from './realtimeRooms';
+import { startPast } from './testGate.ts';
 
 test('normalizeRoomCode strips invalid symbols and uppercases cleanly', () => {
   assert.equal(normalizeRoomCode(' wolf-123!@# '), 'WOLF-123');
@@ -66,7 +67,7 @@ test('host-only actions reject non-hosts and allow host to addBot, fillBots, kic
   assert.equal(mgr.fillBots('WOLF-2002', 'guest').ok, false);
   assert.equal(mgr.kickParticipant('WOLF-2002', 'guest', 'host').ok, false);
   assert.equal(mgr.updateConfig('WOLF-2002', 'guest', { villageSize: 10 }).ok, false);
-  assert.equal(mgr.startMatch('WOLF-2002', 'guest').ok, false);
+  assert.equal(startPast(mgr, 'WOLF-2002', 'guest').ok, false);
 
   // Host cannot self-kick
   assert.equal(mgr.kickParticipant('WOLF-2002', 'host', 'host').ok, false);
@@ -95,7 +96,7 @@ test('host-only actions reject non-hosts and allow host to addBot, fillBots, kic
   }
 
   // Host starts match
-  const started = mgr.startMatch('WOLF-2002', 'host');
+  const started = startPast(mgr, 'WOLF-2002', 'host');
   assert.equal(started.ok, true);
   if (started.ok) {
     assert.equal(started.room.status, 'in_match');
@@ -161,7 +162,7 @@ test('startMatch requires >= 4 players, assigns authoritative matchRoles, and bl
   mgr.createOrJoinRoom('ONL-7777', { id: 'guest_2', name: 'Guest', avatar: '🔮', elo: 1500 });
 
   // Too few players -> rejected
-  const tooEarly = mgr.startMatch('ONL-7777', 'host_1');
+  const tooEarly = startPast(mgr, 'ONL-7777', 'host_1');
   assert.equal(tooEarly.ok, false);
 
   // Fill bots to reach 6
@@ -169,7 +170,7 @@ test('startMatch requires >= 4 players, assigns authoritative matchRoles, and bl
   assert.equal(filled.ok, true);
 
   // Host starts -> server assigns role for every participant
-  const started = mgr.startMatch('ONL-7777', 'host_1');
+  const started = startPast(mgr, 'ONL-7777', 'host_1');
   assert.equal(started.ok, true);
   if (started.ok) {
     assert.equal(started.room.status, 'in_match');
@@ -202,7 +203,7 @@ test('in_match disconnect preserves participant as disconnected until all humans
   mgr.createOrJoinRoom('ONL-8888', { id: 'h1', name: 'Host', avatar: '🐺', elo: 1600 }, { villageSize: 4 });
   mgr.createOrJoinRoom('ONL-8888', { id: 'h2', name: 'Guest', avatar: '🔮', elo: 1550 });
   mgr.fillBots('ONL-8888', 'h1');
-  const started = mgr.startMatch('ONL-8888', 'h1');
+  const started = startPast(mgr, 'ONL-8888', 'h1');
   assert.equal(started.ok, true);
 
   // Disconnect during in_match keeps participant with connected=false
@@ -243,7 +244,7 @@ test('recordProp anti-cheat blocks dead Ghosts, Night throws, self-throws, and d
   mgr.createOrJoinRoom('PROP-SEC', { id: 'u_victim', name: 'Victim', avatar: '🎯', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('PROP-SEC', 'u_host', {
+    startPast(mgr, 'PROP-SEC', 'u_host', {
       now: t0,
       customRoles: {
         u_host: 'villager',
@@ -395,7 +396,7 @@ test('3D pose sync clamps coordinates, enforces authoritative isGhost, and hides
   mgr.createOrJoinRoom('POSE-1', { id: 'u_ghost2', name: 'Ghost 2', avatar: '💀', elo: 1500 });
 
   assert.equal(
-    mgr.startMatch('POSE-1', 'u_host', {
+    startPast(mgr, 'POSE-1', 'u_host', {
       now: t0,
       customRoles: {
         u_host: 'villager',
@@ -473,7 +474,7 @@ test('host migration updates match.players.isHost and disconnect grace tick prom
   const v1 = created.ok ? created.room.version ?? 0 : 0;
   mgr.createOrJoinRoom('MIG-1', { id: 'h2', name: 'Next Host', avatar: '🔮', elo: 1580 });
   mgr.fillBots('MIG-1', 'h1');
-  assert.equal(mgr.startMatch('MIG-1', 'h1', { now: t0 }).ok, true);
+  assert.equal(startPast(mgr, 'MIG-1', 'h1', { now: t0 }).ok, true);
 
   const afterStart = mgr.getRoom('MIG-1')!;
   assert.ok((afterStart.version ?? 0) > v1, 'room version must increase monotonically');
@@ -481,6 +482,11 @@ test('host migration updates match.players.isHost and disconnect grace tick prom
   // Host disconnects during match -> stays host briefly inside grace window
   mgr.leaveRoom('MIG-1', 'h1', { isDisconnect: true, now: t0 + 1000 });
   assert.equal(mgr.getRoom('MIG-1')?.hostId, 'h1');
+
+  // In a running night nothing moves: a new crown would say that somebody's phone went dark.
+  mgr.tickRoom('MIG-1', t0 + 17_000);
+  assert.equal(mgr.getRoom('MIG-1')?.hostId, 'h1');
+  Object.assign(mgr.getMatchState('MIG-1')!, { phase: 'day_discussion', phaseEndsAt: t0 + 600_000 });
 
   // Tick past host disconnect grace (15s) -> promotes h2 and syncs match.players isHost!
   const tick1 = mgr.tickRoom('MIG-1', t0 + 25_000);
@@ -527,7 +533,7 @@ test('cold-start restore marks humans disconnected, re-arms host transfer and sh
   a.createOrJoinRoom('SNAP-1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 }, { villageSize: 6 });
   a.createOrJoinRoom('SNAP-1', { id: 'g', name: 'Guest', avatar: '🔮', elo: 1500 });
   a.fillBots('SNAP-1', 'h');
-  assert.equal(a.startMatch('SNAP-1', 'h', { now: t0 }).ok, true);
+  assert.equal(startPast(a, 'SNAP-1', 'h', { now: t0 }).ok, true);
   const snaps = JSON.parse(JSON.stringify(a.exportAllSnapshots()));
   const endsAt = snaps[0].matchState.phaseEndsAt as number;
 
@@ -548,7 +554,7 @@ test('night hides living poses (no "who is awake" leak); prop throws are rate li
   mgr.createOrJoinRoom('SYNC-1', { id: 'a', name: 'A', avatar: '🙂', elo: 1500 }, { villageSize: 4 });
   for (const id of ['b', 'c', 'd']) mgr.createOrJoinRoom('SYNC-1', { id, name: id, avatar: '🙂', elo: 1500 });
   assert.equal(
-    mgr.startMatch('SYNC-1', 'a', { customRoles: { a: 'villager', b: 'werewolf', c: 'seer', d: 'villager' } }).ok,
+    startPast(mgr, 'SYNC-1', 'a', { customRoles: { a: 'villager', b: 'werewolf', c: 'seer', d: 'villager' } }).ok,
     true
   );
   const pose = { x: 1, y: 0, z: 1, yaw: 0, stance: 'standing' as const, isRoaming: true, crouchBlend: 0, jumpOffset: 0, isGhost: false };
@@ -575,7 +581,7 @@ test('living players cannot chat at night, cannot spoof ghost prefix, and identi
   mgr.createOrJoinRoom('SEC-1', { id: 'a', name: 'A', avatar: '🙂', elo: 1500 }, { villageSize: 4 });
   for (const id of ['b', 'c', 'd']) mgr.createOrJoinRoom('SEC-1', { id, name: id, avatar: '🙂', elo: 1500 });
   assert.equal(
-    mgr.startMatch('SEC-1', 'a', { customRoles: { a: 'villager', b: 'werewolf', c: 'seer', d: 'villager' } }).ok,
+    startPast(mgr, 'SEC-1', 'a', { customRoles: { a: 'villager', b: 'werewolf', c: 'seer', d: 'villager' } }).ok,
     true
   );
 
@@ -652,7 +658,7 @@ test('C-4/H-4 mid-match mutations rejected, H-3 voluntary leave excluded from co
   mgr.createOrJoinRoom('GUARD-1', { id: 'p3', name: 'P3', avatar: '🔮', elo: 1500 });
   mgr.createOrJoinRoom('GUARD-1', { id: 'p4', name: 'P4', avatar: '🧑‍🌾', elo: 1500 });
   assert.equal(
-    mgr.startMatch('GUARD-1', 'p1', {
+    startPast(mgr, 'GUARD-1', 'p1', {
       now: t0,
       customRoles: { p1: 'villager', p2: 'werewolf', p3: 'seer', p4: 'villager' },
     }).ok,
@@ -660,7 +666,7 @@ test('C-4/H-4 mid-match mutations rejected, H-3 voluntary leave excluded from co
   );
 
   // C-4/H-4: mid-match mutations rejected
-  assert.equal(mgr.startMatch('GUARD-1', 'p1', { now: t0 + 10 }).ok, false);
+  assert.equal(startPast(mgr, 'GUARD-1', 'p1', { now: t0 + 10 }).ok, false);
   assert.equal(mgr.addBot('GUARD-1', 'p1').ok, false);
   assert.equal(mgr.fillBots('GUARD-1', 'p1').ok, false);
   assert.equal(mgr.updateConfig('GUARD-1', 'p1', { villageSize: 8 }).ok, false);
@@ -725,7 +731,7 @@ test('room map is host-owned: stored on create, ignored from guests, broadcast t
   assert.equal(mgr.getSanitizedRoomForUser('MAP-1', 'host')?.mapBiome, 'cau_vang');
 
   mgr.fillBots('MAP-1', 'host');
-  assert.equal(mgr.startMatch('MAP-1', 'host').ok, true);
+  assert.equal(startPast(mgr, 'MAP-1', 'host').ok, true);
   const guestView = mgr.getSanitizedRoomForUser('MAP-1', 'g1')!;
   assert.equal(guestView.mapBiome, 'cau_vang');
   assert.equal(mgr.updateConfig('MAP-1', 'host', { mapBiome: 'ha_long' }).ok, false);
@@ -740,21 +746,21 @@ test('rooms default to san_dinh and reject invalid create-time maps', () => {
 test('startMatch clears the previous match chat (public and ghost)', () => {
   const mgr = new RealtimeRoomManager();
   for (let i = 0; i < 5; i++) mgr.createOrJoinRoom('CLR-1', { id: `u${i}`, name: `N${i}`, avatar: 'x', elo: 1 }, i === 0 ? { villageSize: 5 } : undefined);
-  assert.equal(mgr.startMatch('CLR-1', 'u0', { now: 1e12 }).ok, true);
+  assert.equal(startPast(mgr, 'CLR-1', 'u0', { now: 1e12 }).ok, true);
   const m = mgr.getMatchState('CLR-1')!;
   m.players[3].isAlive = false;
   assert.equal(mgr.postChat('CLR-1', { id: 'g1', senderId: 'u3', senderName: 'N3', text: 'ghost old', timestamp: 1, isGhost: true }).ok, true);
   m.phase = 'day_discussion';
   assert.equal(mgr.postChat('CLR-1', { id: 'p1', senderId: 'u1', senderName: 'N1', text: 'public old', timestamp: 2 }).ok, true);
   m.phase = 'game_over';
-  assert.equal(mgr.startMatch('CLR-1', 'u0', { now: 2e12 }).ok, true);
+  assert.equal(startPast(mgr, 'CLR-1', 'u0', { now: 2e12 }).ok, true);
   for (const id of ['u1', 'u3']) assert.deepEqual(mgr.getSanitizedRoomForUser('CLR-1', id)!.chatMessages, []);
 });
 
 test('withLive({silent:true}) applies a change without bumping room version/updatedAt', () => {
   const mgr = new RealtimeRoomManager();
   for (let i = 0; i < 4; i++) mgr.createOrJoinRoom('SIL-1', { id: `u${i}`, name: `N${i}`, avatar: 'x', elo: 1 }, i === 0 ? { villageSize: 4 } : undefined);
-  assert.equal(mgr.startMatch('SIL-1', 'u0', { now: 1e12 }).ok, true);
+  assert.equal(startPast(mgr, 'SIL-1', 'u0', { now: 1e12 }).ok, true);
   const v0 = mgr.getRoom('SIL-1')!.version;
   const u0 = mgr.getRoom('SIL-1')!.updatedAt;
   assert.equal(mgr.withLive('SIL-1', (_r, m) => { m.nightActions.seerTargetId = 'u1'; return true; }, { silent: true }), true);
@@ -804,7 +810,7 @@ test('lobby: a dropped guest keeps the chair for 3 minutes, and a match started 
   const two = lobbyOfTwo('AWAY-S', t0);
   two.mgr.leaveRoom('AWAY-S', 'g', { isDisconnect: true, now: t0 });
   two.mgr.fillBots('AWAY-S', 'h');
-  assert.equal(two.mgr.startMatch('AWAY-S', 'h', { now: t0 + 40_000 }).ok, true);
+  assert.equal(startPast(two.mgr, 'AWAY-S', 'h', { now: t0 + 40_000 }).ok, true);
   assert.ok(two.mgr.getMatchState('AWAY-S')!.players.some((p) => p.id === 'g' && !p.isBot));
 });
 
@@ -946,7 +952,7 @@ test('twenty seats: every bot has its own name, also after one leaves and anothe
 test('nobody is renamed during a match; a name already taken gets a number at the next one', () => {
   const t = nameTable(4);
   t.mgr.fillBots('NAME-1', 'h');
-  assert.ok(t.mgr.startMatch('NAME-1', 'h').ok);
+  assert.ok(startPast(t.mgr, 'NAME-1', 'h').ok);
   const taken = t.bots()[0].name;
   t.mgr.createOrJoinRoom('NAME-1', person('h', taken));
   assert.equal(t.bots()[0].name, taken);

@@ -83,6 +83,9 @@ class SimWsClient {
       this.view = msg.view;
       this.framesChecked += 1;
       this.assertZeroLeakFrame(msg.view);
+      // Like a player who reads fast: press on as soon as a gate waits for this seat.
+      const gate = msg.view.gate;
+      if (gate?.mine === false) this.send({ type: 'room:gate_ready', code: this.room?.code, gate: gate.kind, round: msg.view.round });
     }
     if (msg.type === 'room:chat' && msg.message && typeof msg.message === 'object') {
       const chat = msg.message as RealtimeChatMessage;
@@ -325,6 +328,12 @@ async function runFullOnlineMatch(options: {
 }> {
   const { server, roomCode, totalPlayers, humanCount, testMidGameHostDisconnect, testRematch } =
     options;
+  // A hushed gate would sit for 12 s of real time: end its hush, as the other timers here are cut short.
+  const cutHush = setInterval(() => {
+    const gate = server.roomManager.getMatchState(roomCode)?.gate;
+    if (gate?.hushUntil) gate.hushUntil = Date.now();
+  }, 100);
+  cutHush.unref();
   const personas: BotPersona[] = ['debater', 'newbie', 'reconnector', 'griefer'];
   const clients: SimWsClient[] = [];
 
@@ -442,6 +451,12 @@ async function runFullOnlineMatch(options: {
       const activeHost = getCurrentHost(clients)!;
       view = activeHost.view || view;
       if (view.phase === 'game_over') break;
+
+      // Every client presses on by itself; wait for the gate to open before playing the phase.
+      if (view.gate) {
+        view = await waitForViewCondition(clients, (v) => v.matchId === expectedMatchId && !v.gate);
+        continue;
+      }
 
       if (view.phase === 'night') {
         const stepIdx = view.nightStepIndex;

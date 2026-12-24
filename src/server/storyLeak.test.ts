@@ -7,6 +7,7 @@ import { MAX_TALE_BYTES, type GMTale } from './gmTale.ts';
 import { emptyStory, recordNight } from '../game/matchStory.ts';
 import { resolveNightActions } from '../game/rules.ts';
 import type { RoleId } from '../types/game.ts';
+import { startPast } from './testGate.ts';
 
 const HUMANS = ['u_a', 'u_b'];
 
@@ -24,7 +25,7 @@ function setup(roles: RoleId[] = ['villager', 'villager', 'werewolf', 'seer', 'w
   mgr.createOrJoinRoom('STORY-1', { id: 'u_b', name: 'Bình', avatar: '🙂', elo: 1600 });
   mgr.fillBots('STORY-1', 'u_a');
   const ids = mgr.getRoom('STORY-1')!.participants.map((p) => p.id);
-  const started = mgr.startMatch('STORY-1', 'u_a', { now: t0, customRoles: Object.fromEntries(ids.map((id, i) => [id, roles[i]])) });
+  const started = startPast(mgr, 'STORY-1', 'u_a', { now: t0, customRoles: Object.fromEntries(ids.map((id, i) => [id, roles[i]])) });
   assert.equal(started.ok, true);
   return { mgr, ids, t0 };
 }

@@ -95,8 +95,8 @@ export function returnRefused(
   return canWriteTo(channel, me, phase) && !readDraft(d, match, channel) ? writeDraft(d, match, channel, msg.text) : d;
 }
 
-/** A line a player said. GM and system lines stay in the log (bots read them) but are not shown in the chat. */
-export const isTalk = (m: { isSystem?: boolean; senderId: string }): boolean => !m.isSystem && m.senderId !== 'sys';
+/** A line a player said, or a notice about one. Other GM and system lines stay in the log (bots read them), unshown. */
+export const isTalk = (m: { isSystem?: boolean; isNotice?: boolean; senderId: string }): boolean => m.isNotice || (!m.isSystem && m.senderId !== 'sys');
 
 export interface ChatPeriod {
   kind: 'night' | 'day' | 'over';
