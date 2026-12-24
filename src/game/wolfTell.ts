@@ -127,7 +127,7 @@ function shield(line: string, mates: Mate[], others: string[]): [string, (s: str
 }
 
 // A mention is `qqNqq` in the text these read; a list of them ("A và B") is aimed at or spared as one.
-const GROUP = /(?:qq\d+qq|zzx)(?: (?:(?:va|voi|and|cung) )?(?:qq\d+qq|zzx))*/g;
+const GROUP = /(?:qq\d+qq|zzx)(?: (?:(?:va|voi|and|cung|cc) ){0,2}(?:qq\d+qq|zzx))*/g;
 const WOLF_IS = /\b(?:soi|wolf|wolves|werewolf|werewolves|phan boi)(?: (?:chinh|dung|chac))? (?:la|is|are) $/;
 const IS_WOLF = /^ (?:(?:do|day|nay|chinh|dung|moi|cung|deu|chac|ro rang|thi|la|ma|con|mot|1|is|are|a|an|the|one of|both|definitely|must be) )*(?:soi|wolf|wolves|werewolf|werewolves|phan boi|traitor)\b/;
 const HANG = /\b(?:treo|vote|voting|bo phieu|bo cho|loai|lynch|hang|eliminate|kick|get rid of|chuyen sang|doi sang|switch(?:ing)? to)(?: (?:_|co|con|thang|ten|be|cai|cho|for|on|out|off))* $/;
@@ -136,8 +136,14 @@ const SHOULD_HANG = /^ (?:nen|phai|dang|should|must|has to|needs to)(?: (?:bi|be
 const NOT_A_CALL = /(?:\b(?:sao|why|dung|khoan|khong nen|khong|chua|dont|don t|not|never)(?: \S+){0,4}|\b(?:zzx|qq\d+qq)(?: (?:cung|da|moi|vua|lai))?|\b(?:da|vua|bi)) $/;
 /** "Ai cũng treo An à?" asks, it does not call for it. */
 const ASKING = /^ (?:a|ha|sao)\b/;
+/** Somebody else is saying, wanting or thinking it ("Bình bảo …", "Chi wants …", "theo Bình thì …"). */
+const HEARSAY =
+  /\b(?:zzx|qq\d+qq|no|nguoi ta|moi nguoi|ai cung|ban ay|anh ay|chi ay|they|he|she|someone|everyone|everybody)(?: (?:ay|kia|do|cung|dang|cu|vua|moi|lai|con|thi|da|just|also|has|is|keeps|still|really))* (?:bao|noi|doi|muon|nghi|says?|said|wants?|wanted|thinks?|thought|claims?|claimed)\b|\btheo (?:zzx|qq\d+qq)\b/;
+/** After somebody else's words, the speaker's own again: "Chi nói đúng mình cũng nghĩ …". */
+const MY_TURN = /\b(?:minh|tui|toi|tao|i)(?: (?:cung|thi|lai|also))? (?:nghi|thay|vote|treo|bo|chon|bao|noi|think|say|will)\b/;
+const DOUBTED = /\b(?:khong|chang|cha|chua|dont|don t|not|never)(?: \S+){0,2} (?:nghi|bao|noi|tin|think|believe|say)\b/;
 /** Words around names in a line that is nothing but an answer made of names. */
-const HEDGES = /\b(?:va|voi|cung|and|do|day|nhe|di|luon|ha|nha|chac|la|theo|minh|toi|tui|nghi|i|think|maybe|probably|its|it|is|s)\b/g;
+const HEDGES = /\b(?:cc|va|voi|cung|and|do|day|nhe|di|luon|ha|nha|chac|la|theo|minh|toi|tui|nghi|i|think|maybe|probably|its|it|is|s)\b/g;
 /** Questions that a bare name answers by accusing: who is a wolf, in the pack, suspicious, or to be hanged. */
 const WHO = /\b(?:soi|wolf|wolves|dong bon|dong doi|bay|pack|teammates?|allies|nghi|ngo|suspect|sus|treo|vote|bo phieu|hang|lynch)\b/;
 /** In the spoken reason for a changed vote, suspicion is an accusation too. */
@@ -163,7 +169,7 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
   const read = (line: string) => {
     const [hidden, restore] = shield(line, mates, aim.others);
     const finders = mates.map((m) => finder(m, line));
-    const hits: Array<{ mate: number; was: string; aimed: boolean }> = [];
+    const hits: Array<{ mate: number; was: string; aimed: boolean; told?: boolean }> = [];
     const marked = finders.reduce((s, f, mate) => f(s, (was) => `qq${hits.push({ mate, was, aimed: false }) - 1}qq`), hidden);
     // Unaccented, "đúng" (right) would read as "đừng" (don't): take it out first, and spell "chờ" (wait) apart from "cho".
     const t = (s: string) =>
@@ -171,6 +177,7 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
         s
           .normalize('NFC')
           .replace(/[\ue000-\uf8ff]/g, ' zzx ')
+          .replace(/,/g, ' cc ') // a comma ends somebody else's words
           .replace(/(?<!\p{L})đúng(?!\p{L})/giu, ' ')
           .replace(/(?<!\p{L})chờ(?!\p{L})/giu, ' khoan ')
       );
@@ -180,22 +187,28 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
       for (const g of text.matchAll(GROUP)) {
         const before = text.slice(0, g.index);
         const after = text.slice(g.index + g[0].length);
-        const call = HANG.exec(before);
+        const near = before.split(/(?<= )(?:cc|nhung|ma|but) /).pop()!;
+        const call = HANG.exec(near);
+        const report = HEARSAY.exec(near);
+        const told = (report !== null && !MY_TURN.test(near.slice(report.index + report[0].length))) || DOUBTED.test(near);
         const aimed =
           list ||
           WOLF_IS.test(before) ||
           IS_WOLF.test(after) ||
           SHOULD_HANG.test(after) ||
-          (call !== null && !NOT_A_CALL.test(before.slice(0, call.index)) && !ASKING.test(after)) ||
+          (call !== null && !NOT_A_CALL.test(near.slice(0, call.index)) && !ASKING.test(after)) ||
           (Boolean(aim.vote) && SUSPECT_IS.test(after));
-        if (aimed) for (const m of g[0].matchAll(/qq(\d+)qq/g)) hits[Number(m[1])].aimed = true;
+        if (aimed) for (const m of g[0].matchAll(/qq(\d+)qq/g)) hits[Number(m[1])][told ? 'told' : 'aimed'] = true;
       }
     }
     return { marked, hits, restore };
   };
 
   const all = lines.map((l) => (l === null ? null : read(l)));
-  const targets = [...new Set(all.flatMap((r) => r?.hits.filter((h) => h.aimed).map((h) => h.mate) ?? []))].sort();
+  const aimsAt = (r: (typeof all)[number], mate: number) => Boolean(r?.hits.some((h) => h.mate === mate && h.aimed));
+  // hearsay in either language keeps the name in both: better than a history that says what nobody said
+  const spared = new Set(all.flatMap((r) => r?.hits.filter((h) => h.told && !aimsAt(r, h.mate)).map((h) => h.mate) ?? []));
+  const targets = [...new Set(all.flatMap((r) => r?.hits.filter((h) => h.aimed && !spared.has(h.mate)).map((h) => h.mate) ?? []))].sort();
   const free = standIns.filter((n) => !lines.some((l) => l?.includes(n)));
   const standIn = (mate: number): string | undefined => free[targets.indexOf(mate)] ?? standIns[0];
 
@@ -206,7 +219,7 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
         r.marked.replace(/qq(\d+)qq/g, (_, i) => {
           const hit = r.hits[Number(i)];
           // aimed at in the other language only: every mention of them changes here
-          const change = hit.aimed || (targets.includes(hit.mate) && !r.hits.some((h) => h.mate === hit.mate && h.aimed));
+          const change = targets.includes(hit.mate) && (hit.aimed || !aimsAt(r, hit.mate));
           return change ? (standIn(hit.mate) ?? hit.was) : hit.was;
         })
       )

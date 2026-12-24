@@ -165,6 +165,20 @@ export const ABOUT_MATES: string[] = [
   'I voted the same as Thảo Vy.',
   'Why is everyone voting Thảo Vy?',
   'Ai cũng treo Thảo Vy à?',
+  // told of somebody else, or doubted
+  'Bình bảo Thảo Vy là sói.',
+  'Bình đòi treo Thảo Vy.',
+  'Mình không nghĩ Thảo Vy là sói.',
+  'Chi cũng nói Thảo Vy là sói đó.',
+  'Chi muốn treo Thảo Vy.',
+  'Chi nghi Thảo Vy là sói.',
+  'Bình bảo sói là Thảo Vy.',
+  'Mọi người bảo Thảo Vy là sói.',
+  'Theo Bình thì Thảo Vy là sói.',
+  'Chi says Thảo Vy is a wolf.',
+  'Chi wants to hang Thảo Vy.',
+  'Chi thinks Thảo Vy is the wolf.',
+  "I don't think Thảo Vy is a wolf.",
 ];
 
 test('a packmate is renamed only when the line aims at them', () => {
@@ -173,6 +187,9 @@ test('a packmate is renamed only when the line aims at them', () => {
   }
   // one line can do both
   assert.equal(said(asked('sao?'), { say: 'Thảo Vy bảo mình im. Mà treo Thảo Vy đi.' })?.vi, 'Thảo Vy bảo mình im. Mà treo Bình đi.');
+  // somebody else's words end at the comma; what the bot itself says after them is its own
+  for (const line of ['Chi nói đúng, treo Thảo Vy đi.', 'Bình ơi mình nghĩ Thảo Vy là sói.', 'Không nghĩ nhiều, treo Thảo Vy đi.', 'Chi bảo mình im, còn Thảo Vy mới là sói.', 'Chi nói đúng mình cũng nghĩ Thảo Vy là sói.']) assert.doesNotMatch(said(asked('sao?'), { say: line })!.vi!, /Thảo Vy/, line);
+  assert.equal(said(asked('sao?'), { say: 'Bình bảo Thảo Vy là sói. Treo Thảo Vy đi.' })?.vi, 'Bình bảo Thảo Vy là sói. Treo Chi đi.');
   // "đúng" is not "đừng", and "cho" is not "chờ"
   for (const line of ['Đúng rồi, treo Thảo Vy đi.', 'Bình nói đúng, mình chuyển sang Thảo Vy.', 'Mình cho là nên treo Thảo Vy.']) assert.doesNotMatch(said(asked('sao?'), { say: line })!.vi!, MATE, line);
   for (const line of ['Chờ đã rồi treo Thảo Vy cũng được.', 'Đừng treo Thảo Vy.']) assert.equal(said(asked('sao?'), { say: line })?.vi, line);
@@ -193,6 +210,8 @@ test('the two languages of a line are renamed together or not at all', () => {
     assert.doesNotMatch(out.en!, MATE, `${en} -> ${out.en}`);
     assert.equal(/Chi/.test(out.vi!), /Chi/.test(out.en!), `${out.vi} | ${out.en}`);
   }
+  // recognised as hearsay in one language, it stays in both
+  assert.deepEqual(pair('Bình bảo Thảo Vy là sói.', 'Bình reckons Thảo Vy is a wolf.'), { kind: 'chat', vi: 'Bình bảo Thảo Vy là sói.', en: 'Bình reckons Thảo Vy is a wolf.' });
   assert.deepEqual(pair('Thảo Vy bảo treo Bình.', 'Thảo Vy says hang Bình.'), { kind: 'chat', vi: 'Thảo Vy bảo treo Bình.', en: 'Thảo Vy says hang Bình.' });
 });
 
