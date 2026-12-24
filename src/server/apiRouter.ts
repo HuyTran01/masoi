@@ -38,7 +38,7 @@ import {
   takeCodeTry,
   readDevice,
   refundAttempt,
-  returnAttempt,
+  holdAttempt,
   SESSION_LIMITS,
   sessionFailsKey,
   takeAttempt,
@@ -1147,18 +1147,28 @@ export function createApiRouter(options: ApiRouterOptions) {
         // A browser not seen before also answers for its network, over all accounts. The account is only asked first
         // so that a refused try writes nothing at all.
         const stranger = !device && !code;
+        let net: Awaited<ReturnType<typeof holdAttempt>> | undefined;
         if (stranger) {
           const held = await takeAttempt(store, accountFailsKey(found.id), limits, now, false);
           if (held.wait) return { wait: held.wait, stranger };
-          const net = await takeAttempt(store, netFailsKey(clientIp), NET_LIMITS, now);
+          net = await holdAttempt(store, netFailsKey(clientIp), NET_LIMITS, now, isNetlify);
           if (net.wait) return { wait: net.wait, stranger };
         }
-        const { wait } = await takeAttempt(store, accountFailsKey(found.id), limits, now);
-        if (wait) return { wait, stranger };
-        if (!(await verifyPasswordAsync(password, hash))) return null;
+        const own = await holdAttempt(store, accountFailsKey(found.id), limits, now, isNetlify);
+        if (own.wait) {
+          await net?.settle(false);
+          return { wait: own.wait, stranger };
+        }
+        let wrong = false;
+        try {
+          wrong = !(await verifyPasswordAsync(password, hash));
+        } finally {
+          await own.settle(wrong);
+          await net?.settle(wrong);
+        }
+        if (wrong) return null;
         await refundAttempt(store, accountFailsKey(found.id), limits);
-        if (stranger) await returnAttempt(store, netFailsKey(clientIp), NET_LIMITS);
-        await store.delete(sessionFailsKey(found.id));
+        if (await store.getJSON(sessionFailsKey(found.id))) await store.delete(sessionFailsKey(found.id));
         if (found.passwordResetHash) {
           // Signed in with the owner's one-time code: no session until the player has set their own.
           if (now > (found.passwordResetExpiresAt ?? 0)) return 'CODE_EXPIRED' as const;

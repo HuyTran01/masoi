@@ -44,32 +44,85 @@ const MAX_ENTRIES = 60; // beside the common one, so a row stays small
  * that ever matters.
  */
 export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number, count = true, maxEntries = MAX_ENTRIES): Promise<{ wait: number; last: boolean }> {
-  return runWithKeyLock(store, rowKey, async () => {
-    const row = (await store.getJSON<Row>(rowKey)) ?? {};
-    for (const [k, t] of Object.entries(row)) if (t.until <= now) delete row[k];
-    const wait = Math.max(0, ...limits.map((l) => ((row[l.key]?.n ?? 0) >= l.max ? row[l.key].until - now : 0)));
-    if (wait || !count) return { wait, last: false };
-    let last = false;
-    for (const l of limits) {
-      const t = (row[l.key] ??= { n: 0, until: now + l.windowMs });
-      if (++t.n >= l.max) {
-        last = true;
-        if (l.lockMs) t.until = now + l.lockMs;
-      }
+  return runWithKeyLock(store, rowKey, () => countTry(store, rowKey, limits, now, count, maxEntries));
+}
+
+const readRow = async (store: StateStore, rowKey: string, now: number): Promise<Row> => {
+  const row = (await store.getJSON<Row>(rowKey)) ?? {};
+  for (const [k, t] of Object.entries(row)) if (t.until <= now) delete row[k];
+  return row;
+};
+
+/** `takeAttempt` for a caller that already holds the row's lock. */
+async function countTry(store: StateStore, rowKey: string, limits: Limit[], now: number, count: boolean, maxEntries: number) {
+  const row = await readRow(store, rowKey, now);
+  const wait = Math.max(0, ...limits.map((l) => ((row[l.key]?.n ?? 0) >= l.max ? row[l.key].until - now : 0)));
+  if (wait || !count) return { wait, last: false };
+  let last = false;
+  for (const l of limits) {
+    const t = (row[l.key] ??= { n: 0, until: now + l.windowMs });
+    if (++t.n >= l.max) {
+      last = true;
+      if (l.lockMs) t.until = now + l.lockMs;
     }
-    const others = Object.keys(row).filter((k) => k !== COMMON && !limits.some((l) => l.key === k));
-    if (others.length >= maxEntries) delete row[others.sort((a, b) => row[a].until - row[b].until)[0]];
-    await store.setJSON(rowKey, row);
-    return { wait: 0, last };
+  }
+  const others = Object.keys(row).filter((k) => k !== COMMON && !limits.some((l) => l.key === k));
+  if (others.length >= maxEntries) delete row[others.sort((a, b) => row[a].until - row[b].until)[0]];
+  await store.setJSON(rowKey, row);
+  return { wait: 0, last };
+}
+
+const inFlight = new WeakMap<StateStore, Map<string, number>>();
+
+/**
+ * A sign-in try: it counts while the password is looked at, so tries sent at once cannot slip past, and it reaches the
+ * store only if `settle(true)` says the password was wrong (a right one writes nothing: the free plan's daily writes).
+ * `shared`: several instances serve one store and cannot see each other's memory, so the try is stored up front.
+ */
+export async function holdAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number, shared = false) {
+  if (shared) {
+    const { wait } = await takeAttempt(store, rowKey, limits, now);
+    return { wait, settle: async (wrong: boolean) => void (wrong || wait || (await returnAttempt(store, rowKey, limits))) };
+  }
+  const held = inFlight.get(store) ?? new Map<string, number>();
+  inFlight.set(store, held);
+  const ids = limits.map((l) => `${rowKey}|${l.key}`);
+  const add = (by: number) =>
+    ids.forEach((id) => {
+      const n = (held.get(id) ?? 0) + by;
+      if (n > 0) held.set(id, n);
+      else held.delete(id);
+    });
+  const wait = await runWithKeyLock(store, rowKey, async () => {
+    const row = await readRow(store, rowKey, now);
+    const waits = limits.map((l, i) => {
+      const t = row[l.key];
+      if ((t?.n ?? 0) + (held.get(ids[i]) ?? 0) < l.max) return 0;
+      return t && t.n >= l.max ? t.until - now : (l.lockMs ?? l.windowMs);
+    });
+    const longest = Math.max(0, ...waits);
+    if (!longest) add(1);
+    return longest;
   });
+  let open = !wait;
+  const settle = async (wrong: boolean) => {
+    if (!open) return;
+    open = false;
+    if (!wrong) return add(-1);
+    await runWithKeyLock(store, rowKey, async () => {
+      add(-1);
+      await countTry(store, rowKey, limits, now, true, MAX_ENTRIES);
+    });
+  };
+  return { wait, settle };
 }
 
 /** The password was right: the caller's own tries are given back, to the common count as well unless it skips that. */
 export function refundAttempt(store: StateStore, rowKey: string, limits: Limit[]): Promise<void> {
   return runWithKeyLock(store, rowKey, async () => {
     const row = await store.getJSON<Row>(rowKey);
-    if (!row) return;
     const own = limits.find((l) => l.key !== COMMON)!.key;
+    if (!row?.[own]) return;
     if (limits.some((l) => l.key === COMMON) && row[COMMON]) row[COMMON].n = Math.max(0, row[COMMON].n - (row[own]?.n ?? 0));
     delete row[own];
     if (Object.values(row).some((t) => t.n > 0)) await store.setJSON(rowKey, row);

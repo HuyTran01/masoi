@@ -265,3 +265,30 @@ test('a right password on the way gives back its own try and no more', async () 
   w.restart();
   assert.equal((await w.login('mau_vat', PW, { ip, now })).status, 429, 'a browser not seen before waits too');
 });
+
+test('a right password writes one row (the account\'s last visit); only a wrong one reaches the counters', async () => {
+  const w = world();
+  const a = await w.register('it_ghi_kho');
+  const writes: string[] = [];
+  for (const op of ['setJSON', 'delete'] as const) {
+    const real = (w.store[op] as (...x: unknown[]) => Promise<void>).bind(w.store);
+    (w.store as any)[op] = (...x: unknown[]) => (writes.push(`${op} ${x[0]}`), real(...x));
+  }
+  assert.equal((await w.login(a.username, PW)).status, 200);
+  assert.equal(writes.length, 1, writes.join(', '));
+  writes.length = 0;
+  assert.equal((await w.login(a.username, 'sai-mot-lan')).status, 401);
+  assert.equal(writes.filter((x) => x.includes('auth/')).length, 2, writes.join(', ')); // the account's row and the network's
+});
+
+test('guesses sent at once: eight are looked at, no more; right ones leave nothing behind', async () => {
+  const w = world();
+  const a = await w.register('cung_luc');
+  const ip = '198.51.100.7';
+  const wrong = await Promise.all(Array.from({ length: 20 }, (_, i) => w.login(a.username, `sai-${i}`, { ip })));
+  assert.deepEqual(tally(wrong.map((r) => r.status)), { 401: 8, 429: 12 });
+  const b = await w.register('cung_luc_2');
+  const right = await Promise.all(Array.from({ length: 8 }, () => w.login(b.username, PW, { ip })));
+  assert.deepEqual(tally(right.map((r) => r.status)), { 200: 8 });
+  assert.equal((await w.login(b.username, PW, { ip })).status, 200, 'right tries leave nothing counted behind');
+});
