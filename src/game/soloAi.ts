@@ -8,6 +8,7 @@ import {
   type PublicFacts,
   toGhostTalk,
   toViewChat,
+  toWolfTalk,
   type BotAiDecision,
   type BotAiStep,
   type BotAiView,
@@ -137,6 +138,11 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (i.wolfPupFrenzy) view.frenzy = true;
   if (kind === 'vote' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
   if (kind !== 'night' && i.mem?.length) view.mem = i.mem;
+  // At the vote a pack bot weighs what its pack said today. Its village lines never see the channel.
+  if (kind === 'vote' && view.pack) {
+    const wt = toWolfTalk(i.messages.filter((m) => m.timestamp >= (i.since ?? 0)));
+    if (wt.length) view.wolfTalk = wt;
+  }
   if (kind === 'vote' && i.revote) view.revote = i.revote;
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
   if (kind === 'chat' && i.grill) view.grill = i.grill;

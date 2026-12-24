@@ -1,5 +1,5 @@
 // Chat channel rules (pure, shared by Solo client, server and bots).
-// main = day only · ghost = dead only · wolf = living wolves only, at night.
+// main = day only · ghost = dead only · wolf = living wolves only, all match long.
 import { mentionsPlayer } from './autoGM.ts';
 import { JOKE_RE, mentionsName } from './botAi.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
@@ -46,7 +46,7 @@ type ChatViewer = { isAlive: boolean; roleId?: RoleId };
 
 /** Whether this channel takes words from this player right now. */
 export function canWriteTo(channel: ChatChannel, me: ChatViewer, phase: Phase): boolean {
-  if (channel === 'wolf') return phase === 'night' && canSeeWolfChat(me);
+  if (channel === 'wolf') return phase !== 'game_over' && phase !== 'lobby' && canSeeWolfChat(me);
   if (channel === 'ghost') return !me.isAlive && phase !== 'game_over';
   return phase === 'game_over' || (me.isAlive && phase !== 'night');
 }
@@ -54,6 +54,15 @@ export function canWriteTo(channel: ChatChannel, me: ChatViewer, phase: Phase): 
 /** The channel the input box is addressed to: the chosen tab, or the main room once that one has closed. */
 export const openChannel = (tab: ChatChannel, me: ChatViewer, phase: Phase): ChatChannel =>
   tab !== 'main' && canWriteTo(tab, me, phase) ? tab : 'main';
+
+/**
+ * The tab the chat turns to when the phase changes. Nightfall takes a wolf to the pack. Dawn takes the box back to the
+ * village, unless words for the pack are being typed: those stay where they are, never one Enter away from everybody.
+ */
+export const tabAtPhaseChange = (tab: ChatChannel, from: Phase, to: Phase, inPack: boolean, typing: boolean): ChatChannel => {
+  if (to === 'night') return inPack ? 'wolf' : tab;
+  return from === 'night' && tab === 'wolf' && !(inPack && typing) ? 'main' : tab;
+};
 
 /**
  * Unsent words belong to the channel they were typed in and to that match. They are read during render, so words for
@@ -234,6 +243,51 @@ export function scriptedWolfReply(
     { vi: 'Đừng chọn người đang bị dân nghi, cắn người được tin mới có lợi.', en: 'Do not pick someone the village already suspects; bite someone they trust.' },
     { vi: 'Ok, mình nghe. Chốt tên đi rồi cả bầy làm cho gọn.', en: 'Ok, I hear you. Name one and the pack goes for it.' },
   ]);
+}
+
+/** What the pack bot says by day (AI off / failed): about the vote and the table, never about the night's bite. */
+export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree: boolean } | null, avoid?: string, rng: () => number = Math.random): Line {
+  const n = wish?.name ?? '';
+  const pool: Line[] = !wish
+    ? [
+        { vi: 'Mình nghe đây. Chốt giúp một tên để bỏ phiếu cho gọn.', en: 'I am listening. Name one so we vote cleanly.' },
+        { vi: 'Cứ bám theo người dân đang nghi, mình đừng ra mặt trước.', en: 'Ride whoever the village suspects; let us not lead it.' },
+        { vi: 'Đừng bỏ phiếu giống hệt nhau, dân để ý đó.', en: 'Do not vote in lockstep, people notice.' },
+        { vi: 'Ừ, nói ngoài làng cẩn thận, đừng bênh nhau lộ liễu.', en: 'Yeah, careful out there, no obvious defending each other.' },
+      ]
+    : wish.spare
+      ? wish.agree
+        ? [
+            { vi: `Ừ, tha ${n}. Mình tìm người khác.`, en: `Yes, leave ${n}. I will pick someone else.` },
+            { vi: `Được, hôm nay không đụng ${n}.`, en: `Fine, we do not touch ${n} today.` },
+          ]
+        : [
+            { vi: `Tha ${n} cũng được, nhưng dân dồn vào đó thì mình theo cho đỡ lộ.`, en: `Maybe, but if the village piles on ${n} I will go with them.` },
+            { vi: `Mình chưa chắc nên giữ ${n} đâu, để xem thêm.`, en: `I am not sure ${n} is worth keeping, let us see.` },
+          ]
+      : wish.agree
+        ? [
+            { vi: `Ừ, dồn ${n} đi. Mình vote theo, nhưng đừng vote sát giờ nhau.`, en: `Yes, ${n}. I will vote with you, just not right after you.` },
+            { vi: `Được, ${n} nhé. Mình nói bóng gió cho dân theo.`, en: `Ok, ${n}. I will nudge the village that way.` },
+          ]
+        : [
+            { vi: `Khoan, đẩy ${n} lúc này dễ bị soi lại mình. Tính kỹ đã.`, en: `Wait, pushing ${n} now could turn eyes on us. Think first.` },
+            { vi: `Mình ngại ${n}, dân chưa nghi mà mình đẩy là lộ.`, en: `Not keen on ${n}: nobody suspects them, pushing shows our hand.` },
+          ];
+  return freshLine(pool, rng, avoid);
+}
+
+/** The pack bot's one opening line of the day. */
+export function scriptedPackOpener(avoid?: string, rng: () => number = Math.random): Line {
+  return freshLine(
+    [
+      { vi: 'Hôm nay mình dồn phiếu ai? Đừng bỏ sát nhau quá nhé.', en: 'Who do we put votes on today? Not too close together.' },
+      { vi: 'Trời sáng rồi, nói ngoài làng cẩn thận. Có định đẩy ai không?', en: 'It is day, careful what you say out there. Pushing anyone?' },
+      { vi: 'Dân đang nghi ai thì mình hùa nhẹ thôi, đừng ra mặt.', en: 'Whoever they suspect, we lean along quietly, no leading.' },
+    ],
+    rng,
+    avoid
+  );
 }
 
 /** Max bots answering ONE ghost message. */

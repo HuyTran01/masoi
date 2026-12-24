@@ -47,14 +47,14 @@ function setup(on: boolean) {
   return { mgr, ai, code, m, say, bots, bw, bs, bv, sent };
 }
 
-test('server rejects wolf-channel posts from non-wolves, dead wolves, by day and outside a match', () => {
+test('server rejects wolf-channel posts from non-wolves, dead wolves and outside a match', () => {
   const { m, say } = setup(false);
   assert.equal(m().phase, 'night');
   assert.equal(say('a1', MARK, { isWolf: true }, 'u_v').ok, false, 'villager cannot post in wolf channel');
   assert.equal(say('a2', MARK, { isWolf: false }).ok, false, 'night main chat stays closed even for wolves');
   assert.equal(say('a3', MARK).ok, true);
   m().phase = 'day_discussion';
-  assert.equal(say('a4', MARK).ok, false, 'wolf channel is closed by day');
+  assert.equal(say('a4', MARK).ok, true, 'and stays open by day');
   m().phase = 'night';
   m().players.find((p) => p.id === 'u_w')!.isAlive = false;
   assert.ok(say('a5', MARK).ok, 'dead wolf: accepted only as a ghost line (see ghostChannel.test)');
@@ -93,8 +93,8 @@ test('every non-wolf bot view/prompt (day, vote, night, all roles) is free of th
         const view = buildOnlineBotView(kind, room, m(), bot, step);
         const p = buildBotAiPrompt(view);
         const text = JSON.stringify(view) + p.system + p.user;
-        if (!(wolf && kind === 'night' && step === 'werewolf')) assert.ok(!text.includes(MARK), `${bot.roleId}/${kind}/${step} leaked`);
-        else assert.ok(text.includes(MARK), 'wolf night decision does hear its pack');
+        if (!(wolf && (step === 'werewolf' || kind === 'vote'))) assert.ok(!text.includes(MARK), `${bot.roleId}/${kind}/${step} leaked`);
+        else assert.ok(text.includes(MARK), 'a wolf decision does hear its pack');
       }
     }
   }
@@ -122,7 +122,7 @@ test('wolf bot day prompt orders silence about the pack chat', () => {
   const room = { chatMessages: mgr.getRoom(code)!.chatMessages };
   const bot = m().players.find((p) => p.id === bw)!;
   const p = buildBotAiPrompt(buildOnlineBotView('chat', room, m(), bot));
-  assert.match(p.user, /private night chat is strictly secret/);
+  assert.match(p.user, /private chat \(night and day\) is strictly secret/);
   assert.ok(!p.user.includes(MARK));
 });
 

@@ -63,7 +63,7 @@ const CHANNEL = {
 /** The channel tabs sit in the sheet header: one row instead of a title plus tabs. */
 export function ChatTabs({ chatTab, setChatTab, phase, me, lang }: { chatTab: ChatTab; setChatTab: (t: ChatTab) => void; phase: Phase; me: Player; lang: Language }) {
   const tx = TEXT[lang] || TEXT.en;
-  const tabs: ChatTab[] = ['main', ...(phase === 'night' && canSeeWolfChat(me) ? (['wolf'] as const) : []), ...(!me.isAlive ? (['ghost'] as const) : [])];
+  const tabs: ChatTab[] = ['main', ...(canWriteTo('wolf', me, phase) ? (['wolf'] as const) : []), ...(!me.isAlive ? (['ghost'] as const) : [])];
   return (
     <span role="tablist" className="flex gap-1 font-body">
       {tabs.map((tab) => (
@@ -175,7 +175,7 @@ export function ChatPanel({
     return () => ro.disconnect();
   }, [toBottom]);
 
-  // Main room is closed at night (all modes) and to the dead during the match; the wolf channel is open at night only.
+  // Main room is closed at night (all modes) and to the dead during the match; the wolf channel is open all match long.
   const isNightLocked = phase === 'night' && me.isAlive && chatTab === 'main';
   const isDeadLocked = !me.isAlive && phase !== 'game_over' && chatTab === 'main';
   const channel = CHANNEL[chatTab];
@@ -220,7 +220,9 @@ export function ChatPanel({
           onTogglePeerMute={onlineVoice.togglePeerMute}
           onToggleMic={handleToggleMicSafe}
           activeSpeakers={activeSpeakers}
-          onTriggerUserSpeech={handleTriggerUserSpeech}
+          // By day the quick line and the mic speak to the village: no quick line on the pack tab, and the bar says so.
+          onTriggerUserSpeech={chatTab === 'wolf' && phase !== 'night' ? undefined : handleTriggerUserSpeech}
+          nameChannel={chatTab === 'wolf' && phase !== 'night'}
           lang={lang}
         />
       </div>
@@ -337,6 +339,7 @@ export function ChatPanel({
               key={chatTab}
               type="text"
               data-testid="chat-message-input"
+              data-channel={chatTab}
               aria-label={tx.to[chatTab]}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}

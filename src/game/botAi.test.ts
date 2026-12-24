@@ -1186,7 +1186,7 @@ test('wolf chat prompt lets a wolf voice a MILD doubt about a packmate (camoufla
   assert.match(u, /MILD harmless doubt about a packmate/);
   assert.match(u, /never a push to lynch them/);
   assert.ok(!/never accuse them/.test(u));
-  assert.match(u, /private night chat is strictly secret/);
+  assert.match(u, /private chat \(night and day\) is strictly secret/);
 });
 
 test('inferAct: "I am not a wolf" is not an accusation; real accusations still are', () => {
@@ -1236,7 +1236,8 @@ test('prompt privacy with the new facts/grill/revote prompts: no other role, no 
     const others = new Set(players.filter((p) => p.id !== bot.id).map((p) => p.roleId));
     for (const v of views) {
       const u = buildBotAiPrompt(v).user;
-      assert.ok(!u.includes('WOLFSECRET'), `${botRole}/${v.kind}: wolf-channel text leaked`);
+      // only a wolf's ballot weighs what the pack said today (packDay.test); nothing it says to the village does
+      assert.equal(u.includes('WOLFSECRET'), isWolf && v.kind === 'vote', `${botRole}/${v.kind}: wolf-channel text`);
       assert.equal((JSON.stringify(v).match(/roleId/g) ?? []).length, 1);
       if (!isWolf) for (const r of others) if (r !== botRole) assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
       assert.ok(!/\(Bot\)/.test(u));

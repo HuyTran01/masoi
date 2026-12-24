@@ -62,7 +62,7 @@ test('matrix: sender(alive/dead x wolf/villager) x channel x phase -> accepted, 
           if (dead) assert.equal(Boolean(msg.isWolf), false, `${label}: dead sender must never post into the wolf channel`);
           if (dead) assert.equal(msg.isGhost, true, `${label}: dead sender's line belongs to the ghost channel`);
           if (!dead) assert.equal(Boolean(msg.isGhost), false, `${label}: living sender never posts into the ghost channel`);
-          if (msg.isWolf) assert.ok(wolfSender && !dead && phase === 'night', `${label}: wolf channel only living wolf at night`);
+          if (msg.isWolf) assert.ok(wolfSender && !dead, `${label}: wolf channel only living wolf`);
           // Who can read: ghost lines only dead viewers; wolf lines only living wolves; public lines everyone
           const reads = (viewer: string, viewerDead: boolean) => {
             const dv = viewerDead;

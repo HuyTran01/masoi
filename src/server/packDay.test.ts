@@ -1,0 +1,298 @@
+// The pack channel stays open by day. Living pack members only: nobody else is sent, or can infer, anything from it.
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
+import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
+import { earlyVoteCloseAt } from './onlineMatchEngine.ts';
+import { ABSTAIN, buildBotAiPrompt, packBallot, packVoteWish, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { canWriteTo, tabAtPhaseChange } from '../game/chatChannels.ts';
+import type { Phase, Player } from '../types/game.ts';
+
+const MARK = 'PACKMARK';
+const BITE = /cắn|giết|\bbite\b|\bkill/i;
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
+/** u_w human wolf, u_v human villager, bots: one wolf, seer, two villagers. */
+function setup(mode: 'off' | 'ok' = 'off', roles: Partial<Record<'w' | 'v' | 'bw', Player['roleId']>> = {}) {
+  const views: BotAiView[] = [];
+  let answer: (view: BotAiView) => unknown = () => ({ kind: 'chat', vi: 'ừ nghe rồi', en: 'ok' });
+  const ai = {
+    invalidate() {},
+    noteFallback() {},
+    peek: () => mode === 'ok',
+    warm: () => Promise.resolve(),
+    decide(view: BotAiView) {
+      views.push(view);
+      return Promise.resolve(answer(view));
+    },
+  };
+  const mgr = new RealtimeRoomManager();
+  mgr.rng = () => 0;
+  mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {} });
+  const code = 'PACKDAY';
+  mgr.createOrJoinRoom(code, { id: 'u_w', name: 'Wendy', avatar: '🐺', elo: 1500 }, { villageSize: 6 });
+  mgr.createOrJoinRoom(code, { id: 'u_v', name: 'Vera', avatar: '🙂', elo: 1500 });
+  mgr.fillBots(code, 'u_w');
+  const bots = mgr.getRoom(code)!.participants.filter((p) => p.isBot).map((p) => p.id);
+  const [bw, bs, bv, bv2] = bots;
+  assert.ok(mgr.startMatch(code, 'u_w', { customRoles: { u_w: roles.w ?? 'werewolf', u_v: roles.v ?? 'villager', [bw]: roles.bw ?? 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } }).ok);
+  const m = () => mgr.getMatchState(code)!;
+  const day = (phase: Phase = 'day_discussion') => {
+    m().phase = phase;
+    m().dayStartedAt = Date.now() - 1;
+  };
+  let n = 0;
+  const say = (sender: string, text: string, extra: Partial<RealtimeChatMessage> = { isWolf: true }) =>
+    mgr.postChat(code, { id: `h${++n}`, senderId: sender, senderName: sender, text, timestamp: Date.now(), ...extra });
+  const pack = () => mgr.getRoom(code)!.chatMessages.filter((c) => c.isWolf && c.senderId.startsWith('bot_'));
+  const run = async (ms = 8000) => {
+    for (let t = 0; t < ms; t += 500) {
+      await flush();
+      mock.timers.tick(500);
+    }
+    await flush();
+  };
+  const bot = (id: string) => m().players.find((p) => p.id === id)!;
+  return { mgr, code, m, day, say, pack, run, views, bot, bw, bs, bv, bv2, reply: (fn: typeof answer) => (answer = fn) };
+}
+
+const withClock = (name: string, fn: () => Promise<void>) =>
+  test(name, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await fn();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+test('the pack channel takes living pack members in every phase of a match, and nobody else ever', () => {
+  const wolf = { isAlive: true, roleId: 'werewolf' as const };
+  for (const phase of ['night', 'day_discussion', 'day_voting', 'hunter_revenge'] as Phase[]) {
+    assert.equal(canWriteTo('wolf', wolf, phase), true, phase);
+    assert.equal(canWriteTo('wolf', { isAlive: true, roleId: 'wolf_pup' }, phase), true, phase);
+    assert.equal(canWriteTo('wolf', { isAlive: false, roleId: 'werewolf' }, phase), false, phase);
+    for (const roleId of ['villager', 'seer', 'traitor', 'cursed'] as const) assert.equal(canWriteTo('wolf', { isAlive: true, roleId }, phase), false, `${roleId} ${phase}`);
+  }
+  for (const phase of ['game_over', 'lobby'] as Phase[]) assert.equal(canWriteTo('wolf', wolf, phase), false, phase);
+});
+
+test('dawn turns the box back to the village unless words for the pack are being typed; later phases leave it alone', () => {
+  assert.equal(tabAtPhaseChange('wolf', 'night', 'day_discussion', true, false), 'main');
+  assert.equal(tabAtPhaseChange('wolf', 'night', 'day_discussion', true, true), 'wolf');
+  assert.equal(tabAtPhaseChange('wolf', 'day_discussion', 'day_voting', true, false), 'wolf');
+  assert.equal(tabAtPhaseChange('main', 'day_discussion', 'day_voting', true, false), 'main');
+  assert.equal(tabAtPhaseChange('main', 'day_voting', 'night', true, true), 'wolf');
+  assert.equal(tabAtPhaseChange('main', 'day_voting', 'night', false, false), 'main');
+  assert.equal(tabAtPhaseChange('wolf', 'night', 'day_discussion', false, true), 'main', 'a wolf who just died has no pack');
+});
+
+test('by day the server takes pack lines from the living pack, and reroutes a dead wolf to the ghosts', () => {
+  const t = setup();
+  for (const phase of ['day_discussion', 'day_voting', 'hunter_revenge'] as Phase[]) {
+    t.day(phase);
+    assert.equal(t.say('u_w', `${MARK} ${phase}`).ok, true, phase);
+    assert.equal(t.say('u_v', `${MARK} fake`).ok, false, phase);
+  }
+  for (const id of ['u_v', null, t.bs]) assert.ok(!t.mgr.getSanitizedRoomForUser(t.code, id)!.chatMessages.some((c) => c.text.includes(MARK)), String(id));
+  assert.ok(t.mgr.getSanitizedRoomForUser(t.code, 'u_w')!.chatMessages.some((c) => c.text.includes(MARK)));
+  t.bot('u_w').isAlive = false;
+  t.say('u_w', `${MARK} từ cõi chết`);
+  const last = t.mgr.getRoom(t.code)!.chatMessages.at(-1)!;
+  assert.equal(last.isWolf, undefined);
+  assert.equal(last.isGhost, true);
+});
+
+test('a Cursed bitten last night is outside the pack all of that day, and is told so without telling anyone else', () => {
+  const t = setup();
+  t.day();
+  (t.m().cursedWolfSince ??= {})['u_w'] = t.m().round;
+  assert.equal(t.say('u_w', MARK).ok, false);
+  assert.equal(t.mgr.getMatchViewForUser(t.code, 'u_w')!.packLocked, true);
+  for (const id of ['u_v', t.bw, t.bs]) assert.ok(!('packLocked' in t.mgr.getMatchViewForUser(t.code, id)!), id);
+  t.m().round++;
+  assert.equal(t.say('u_w', MARK).ok, true);
+  assert.ok(!('packLocked' in t.mgr.getMatchViewForUser(t.code, 'u_w')!));
+});
+
+withClock('pack talk by day moves nothing a villager can read, count or time, bot answers included', async () => {
+  for (const phase of ['day_discussion', 'day_voting'] as Phase[]) {
+    const t = setup('off');
+    t.day(phase);
+    t.m().botPackOpened = t.m().round;
+    const bridge = { isPlayerConnected: () => true } as never;
+    const seen = () => {
+      const room = t.mgr.getSanitizedRoomForUser(t.code, 'u_v')!;
+      const view = t.mgr.getMatchViewForUser(t.code, 'u_v', 1)!;
+      return JSON.stringify([room, view, t.m().voteTalkAt ?? null, t.m().phaseEndsAt, earlyVoteCloseAt(t.m(), bridge)]);
+    };
+    const before = seen();
+    assert.equal(t.say('u_w', 'mình nghe đây').ok, true);
+    await t.run();
+    assert.ok(t.pack().length >= 1, 'a bot wolf answered');
+    assert.equal(seen(), before, phase);
+  }
+});
+
+withClock('by day a bot wolf answers about the table, never about biting (AI off)', async () => {
+  const t = setup('off');
+  t.day();
+  t.m().botPackOpened = t.m().round;
+  const villager = t.bot(t.bv).name.replace(' (Bot)', '');
+  for (const text of ['ai đây?', `dồn phiếu ${villager} nhé`, `tha ${villager} đi`, 'ok', 'who do we vote?', 'nghe không', 'chốt đi', 'sao giờ?', 'ừm', 'thế nào']) {
+    const before = t.pack().length;
+    t.say('u_w', text);
+    await t.run();
+    assert.ok(t.pack().length > before, text);
+  }
+  for (const line of t.pack()) {
+    assert.doesNotMatch(line.text, BITE);
+    assert.doesNotMatch(line.textEn!, BITE);
+  }
+});
+
+withClock('the pack bot opens the day once, only when a living person can read it and nobody has spoken yet', async () => {
+  const t = setup('off');
+  t.day();
+  t.mgr.botAi!.poke(t.code);
+  await t.run(30_000);
+  assert.equal(t.pack().length, 1);
+  assert.doesNotMatch(t.pack()[0].text, BITE);
+  t.mgr.botAi!.poke(t.code);
+  t.day('day_voting');
+  t.mgr.botAi!.poke(t.code);
+  await t.run(30_000);
+  assert.equal(t.pack().length, 1, 'once a day');
+
+  const spoke = setup('off');
+  spoke.day();
+  spoke.say('u_w', 'chào bầy');
+  await spoke.run(30_000);
+  assert.equal(spoke.pack().length, 1, 'the answer only');
+
+  for (const [why, make] of [
+    ['lone human wolf', () => setup('off', { bw: 'villager' })],
+    ['no person reads the pack', () => setup('off', { w: 'villager' })],
+  ] as const) {
+    const alone = make();
+    alone.day();
+    alone.mgr.botAi!.poke(alone.code);
+    await alone.run(30_000);
+    assert.equal(alone.pack().length, 0, why);
+  }
+});
+
+const table = [
+  { id: 'p1', name: 'An', isAlive: true },
+  { id: 'p2', name: 'Bình', isAlive: true },
+  { id: 'p3', name: 'Chi (Bot)', isAlive: true },
+  { id: 'p4', name: 'Dũng', isAlive: false },
+] as Player[];
+
+test('the pack\'s vote wish: the latest word wins, sparing beats hanging, seats count', () => {
+  assert.deepEqual(packVoteWish(['dồn phiếu Bình đi'], table), { target: 'p2', spare: [] });
+  assert.deepEqual(packVoteWish(['treo số 3 nhé'], table), { target: 'p3', spare: [] });
+  assert.deepEqual(packVoteWish(['treo An', 'đừng treo An, vote Chi'], table), { target: 'p3', spare: ['p1'] });
+  assert.deepEqual(packVoteWish(['vote Chi', 'thôi tha Chi đi'], table), { target: null, spare: ['p3'] });
+  assert.deepEqual(packVoteWish(["don't vote Bình"], table), { target: null, spare: ['p2'] });
+  assert.deepEqual(packVoteWish(['Bình hơi lạ nhỉ', 'vote Dũng'], table), { target: null, spare: [] });
+});
+
+test('a bot wolf usually follows the wish and sometimes argues; it never votes itself or outside the candidates', () => {
+  const cands = ['p1', 'p2', 'p3'];
+  let followed = 0;
+  let spared = 0;
+  for (let i = 0; i < 300; i++) {
+    const t = packBallot(`bot_${i}`, 1, 'p1', { target: 'p2', spare: [] }, cands);
+    assert.ok(t === 'p1' || t === 'p2');
+    if (t === 'p2') followed++;
+    const s = packBallot(`bot_${i}`, 1, 'p1', { target: null, spare: ['p1'] }, cands);
+    assert.ok(cands.includes(s));
+    if (s !== 'p1') spared++;
+  }
+  for (const n of [followed, spared]) assert.ok(n > 150 && n < 290, String(n));
+  assert.equal(packBallot('bot_1', 1, 'p1', { target: 'p9', spare: [] }, cands), 'p1');
+  assert.equal(packBallot('p2', 1, 'p1', { target: 'p2', spare: [] }, cands), 'p1');
+});
+
+withClock('a bot wolf\'s ballot takes the pack wish in (AI off), at its slot and after it has already voted', async () => {
+  for (const voted of [false, true]) {
+    let moved = 0;
+    for (let i = 0; i < 24; i++) {
+      const t = setup('off');
+      t.day('day_voting');
+      t.m().botPackOpened = t.m().round;
+      t.m().round = i + 1;
+      const target = t.bot(t.bv);
+      if (voted) {
+        t.m().botVotePlan = [];
+        t.m().dayVotes = [{ voterId: t.bw, targetId: t.bs }];
+      } else {
+        t.m().dayVotes = [];
+        t.m().botVotePlan = [{ botId: t.bw, askAt: Date.now() + 60_000, at: Date.now() + 60_000 }];
+      }
+      t.say('u_w', `dồn phiếu ${target.name} nhé`);
+      await t.run(5000);
+      if (!voted) t.mgr.tickRoom(t.code, Date.now() + 60_000);
+      if (t.m().dayVotes.find((v) => v.voterId === t.bw)?.targetId === t.bv) moved++;
+    }
+    assert.ok(moved >= 10, `${voted ? 're-think' : 'first vote'}: ${moved}/24`);
+  }
+});
+
+withClock('AI on: the vote prompt carries today\'s pack talk for a wolf only, and nothing said aloud may come from it', async () => {
+  const t = setup('ok');
+  t.day('day_voting');
+  t.m().botPackOpened = t.m().round;
+  t.say('u_w', `${MARK} tha Vera nhé`);
+  const view = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
+  assert.ok(view.wolfTalk?.some((w) => w.text.includes(MARK)));
+  assert.match(buildBotAiPrompt(view).user, /night or day/);
+  const solo = sanitizeBotAiView(view)!;
+  assert.equal(solo.wolfTalk?.length, view.wolfTalk!.length, 'the Solo route keeps it');
+  const said = parseBotAiDecision({ ...view, revote: { current: t.bv } }, JSON.stringify({ target: 'abstain', vi: `${MARK} bầy bảo tha`, en: 'pack said' }));
+  assert.deepEqual(said, { kind: 'vote', target: ABSTAIN });
+  for (const id of [t.bs, t.bv]) {
+    const v = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(id));
+    assert.ok(!(JSON.stringify(v) + buildBotAiPrompt(v).user).includes(MARK));
+  }
+  // the pack bot's village lines never see the pack talk, and are told to keep it secret day and night
+  const aloud = buildOnlineBotView('chat', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
+  const prompt = buildBotAiPrompt(aloud).user;
+  assert.ok(!prompt.includes(MARK));
+  assert.match(prompt, /private chat \(night and day\) is strictly secret/);
+});
+
+withClock('AI on: in the pack channel by day the bot is asked about the vote, not the bite', async () => {
+  const t = setup('ok');
+  t.day();
+  t.m().botPackOpened = t.m().round;
+  t.say('u_w', 'hôm nay tính sao?');
+  await t.run();
+  const view = t.views.find((v) => v.wolfChannel)!;
+  const prompt = buildBotAiPrompt(view).user;
+  assert.match(prompt, /It is DAY/);
+  assert.doesNotMatch(prompt, /It is NIGHT|Possible victims/);
+});
+
+test('a Cursed bot bitten last night is not sent the pack talk', () => {
+  const t = setup();
+  t.day();
+  t.say('u_w', MARK);
+  (t.m().cursedWolfSince ??= {})[t.bw] = t.m().round;
+  const view = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
+  assert.equal(view.wolfTalk, undefined);
+});
+
+withClock('a pack line drives nothing public: no held-back table line moves because of it', async () => {
+  const t = setup('off');
+  t.day();
+  t.m().botPackOpened = t.m().round;
+  await flush();
+  t.m().botDayLines = [{ id: 'bot_day_1', senderId: t.bv, senderName: 'x', text: 'câu của làng', textEn: 'table line', timestamp: Date.now() }];
+  t.say('u_w', 'nghe không?');
+  await flush();
+  assert.equal(t.m().botDayLines?.length, 1);
+});

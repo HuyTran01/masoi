@@ -31,7 +31,7 @@ import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAi
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { REPLY_QUIET_MS } from '../game/replyLane.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
-import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
+import { buildOnlineMatchRecords, isInPack, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { type MatchHistoryRecord } from './socialStore.ts';
 import { recordOnlineResults } from './guestClaim.ts';
 
@@ -832,7 +832,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       // Wolf pack channel: fan-out only to living wolves of an active match.
       if (message.isWolf) {
         const viewer = uid && match && match.phase !== 'game_over' ? match.players.find((p) => p.id === uid) : undefined;
-        if (!canSeeWolfChat(viewer)) continue;
+        if (!match || !canSeeWolfChat(viewer) || !isInPack(match, viewer)) continue;
       }
       const lang: Language = room?.participants.find((p) => p.id === uid)?.lang === 'en' ? 'en' : 'vi';
       cache[lang] ??= JSON.stringify({ type: 'room:chat', code, message: localizeChatMessage(message, lang) });

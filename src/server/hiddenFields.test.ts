@@ -32,6 +32,8 @@ const VIEW = {
   dayVotedHumanCount: true, announcement: true, deathCinematic: true, ghostNightState: true, gameResult: true,
   // Every secret of the match: nobody may have it before game_over (the last test here sends it then).
   story: false,
+  // Only a freshly turned Wolf gets the key (see packDay.test): for a villager it must not exist.
+  packLocked: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;
 const PLAYER = {
   id: true, name: true, avatar: true, roleId: true, isAlive: true, lynched: true, isHost: true, isBot: true,
