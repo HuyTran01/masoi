@@ -850,6 +850,13 @@ export function announcementTimelineEvent(
   };
 }
 
+/**
+ * The last round in which the village saw somebody die (0 = nobody yet): Solo's count for the quiet draw, saved and
+ * restored with the notebook. ponytail: the timeline keeps 25 entries, far more than three rounds write.
+ */
+export const lastDeathRound = (timeline: readonly { round: number; tone: string }[]): number =>
+  Math.max(0, ...timeline.filter((e) => e.tone === 'death').map((e) => e.round));
+
 export function appendNotebookTimelineEvent(
   state: AgrouNotebookState,
   event: Omit<NotebookTimelineEvent, 'id'>

@@ -21,7 +21,7 @@ import { StoryButton } from './story/StoryButton';
 
 const TEXT = {
   vi: {
-    title: { werewolves: 'Phe Sói thắng: Sói đã chiếm nửa làng', villagers: 'Phe Dân thắng: hết Sói', lovers: 'Cặp đôi thắng: chỉ còn hai người', tanner: 'Kẻ Chán Đời thắng: đã bị cả làng treo cổ', draw: 'Hòa: không còn ai sống' },
+    title: { werewolves: 'Phe Sói thắng: Sói đã chiếm nửa làng', villagers: 'Phe Dân thắng: hết Sói', lovers: 'Cặp đôi thắng: chỉ còn hai người', tanner: 'Kẻ Chán Đời thắng: đã bị cả làng treo cổ', draw: 'Hòa: không còn ai sống', quiet: 'Hòa: ba ngày đêm không ai chết' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
     nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
@@ -29,7 +29,7 @@ const TEXT = {
     notes: 'Sổ tay',
   },
   en: {
-    title: { werewolves: 'The wolves win: they are half the village', villagers: 'The village wins: no wolves left', lovers: 'The lovers win: only the two remain', tanner: 'The Tanner wins: hanged by the village', draw: 'Draw: nobody survived' },
+    title: { werewolves: 'The wolves win: they are half the village', villagers: 'The village wins: no wolves left', lovers: 'The lovers win: only the two remain', tanner: 'The Tanner wins: hanged by the village', draw: 'Draw: nobody survived', quiet: 'Draw: three days and nights without a death' },
     you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
     nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
@@ -41,7 +41,7 @@ const TEXT = {
 /** Fixed per winning side: --accent follows the viewer (celadon for a ghost). */
 const TITLE_TONE: Record<string, string> = { werewolves: 'text-danger', villagers: 'text-calm' };
 
-/** The big print for the winning side; a draw shows the card back (nobody left). */
+/** The big print for the winning side; a draw shows the card back. */
 const WINNER_ART: Record<string, RoleId | undefined> = {
   werewolves: 'werewolf',
   villagers: 'villager',
@@ -96,7 +96,7 @@ export function GameOverModal({
   const keyMoments = moments.filter((m) => m.tone === 'death').slice(-3).reverse();
   const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
   const tx = TEXT[lang] || TEXT.en;
-  const winner = (gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
+  const winner = (gameResult.winner === 'draw' && gameResult.survivors > 0 ? 'quiet' : gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
   const art = WINNER_ART[winner];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const waitingHost = gameMode === 'online' && !me.isHost;

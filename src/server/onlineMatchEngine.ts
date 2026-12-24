@@ -297,6 +297,8 @@ export interface EloUpdateEntry {
   userId: string;
   delta: number;
   won: boolean;
+  /** A draw leaves the win streak standing. */
+  draw?: boolean;
 }
 
 const MATCH_START_GRACE_MS = 10_000;
@@ -860,7 +862,7 @@ function enterGameOver(
     eloDeltasByPlayer[p.id] = delta;
     wonByPlayer[p.id] = won && !left;
     if (!p.isBot && counted && !(left && won)) {
-      eloUpdates.push({ userId: p.id, delta, won });
+      eloUpdates.push({ userId: p.id, delta, won, ...(winner === 'draw' ? { draw: true } : {}) });
     }
   }
   match.eloDeltasByPlayer = eloDeltasByPlayer;
@@ -872,7 +874,7 @@ function enterGameOver(
     senderId: 'sys',
     senderName: 'Quản Trò',
     text: `🏆 [KẾT THÚC VÁN ĐẤU] ${reason}`,
-    textEn: `🏆 [GAME OVER] ${GAME_OVER_EN[winner] ?? winner}`,
+    textEn: `🏆 [GAME OVER] ${GAME_OVER_EN[endKey(match.gameResult)] ?? winner}`,
     timestamp: now,
     isSystem: true,
     isGhost: false,
@@ -905,6 +907,11 @@ function updateMayorAfterDeaths(
       isGhost: false,
     });
   }
+}
+
+/** Only deaths the whole village saw: a turned Cursed, a guard or a heal never enter `publicLog`. */
+function lastPublicDeathRound(match: OnlineMatchState): number {
+  return Math.max(0, ...(match.publicLog?.deaths ?? []).map((d) => d.round));
 }
 
 function finalizeDawn(
@@ -940,6 +947,7 @@ function finalizeDawn(
       hunterShots,
       humanPlayerId: '__PUBLIC__',
       lang,
+      lastDeathRound: lastPublicDeathRound(match),
     });
     ann.privateNotice = null;
     ann.isHumanDead = false;
@@ -1050,6 +1058,7 @@ const GAME_OVER_EN: Record<string, string> = {
   lovers: 'The cross-faction Lovers win!',
   tanner: 'The Tanner tricked the village into lynching them and wins!',
   draw: 'No one is left alive. It is a draw!',
+  quiet: 'Draw: three days and nights without a death',
 };
 
 function withSeededRandom<T>(seed: number, fn: () => T): T {
@@ -1108,6 +1117,7 @@ function finalizeDusk(
       elderLynchedPenalty: Boolean(match.pendingDuskElderPenalty),
       humanPlayerId: '__PUBLIC__',
       lang,
+      lastDeathRound: lastPublicDeathRound(match),
     });
     // Align Dusk voteBreakdown with Mayor x2 weighting & preserve Campfire Abstain row (BUG-08 Online Parity)
     const weightedBreakdown = buildVoteTallyEntries(beforePlayers, playerTargetVotes).map((entry) => ({
@@ -1141,16 +1151,10 @@ function finalizeDusk(
     weightedBreakdown.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
     ann.voteBreakdown = weightedBreakdown;
     ann.votingMayorId = doubled;
-    const nextRound = match.round + 1;
     let chatMsg: string;
-    if (!match.pendingDuskIsTie && !lynchedVictim) {
-      // the sentence only: the ballot detail (with the blank row) is appended below
-      chatMsg = ann.chatMessageText.split(' 🗳️')[0];
-    } else if (Boolean(match.pendingDuskIsTie) || !lynchedVictim) {
-      chatMsg =
-        lang === 'vi'
-          ? `⚖️ [Hoàng Hôn Ngày ${match.round}] Biểu quyết hòa phiếu! Không ai bị treo cổ hôm nay. Chuẩn bị bước vào Đêm ${nextRound}.`
-          : `⚖️ [Day ${match.round} Dusk] Vote tied! Nobody was executed today. Preparing for Night ${nextRound}.`;
+    if (!lynchedVictim) {
+      // the sentence only: the ballot detail (with the blank row) and then the events are appended below
+      chatMsg = ann.chatMessageText.split(' 🗳️')[0].replace(` ${ann.publicEvents.join(' ')}`, '');
     } else {
       const lynchedSeat = beforePlayers.findIndex((p) => p.id === lynchedVictim.id) + 1;
       const lynchedVotes =
@@ -1197,7 +1201,8 @@ function finalizeDusk(
     isGhost: false,
   });
 
-  const win = checkWinCondition(match.players, lynchedId ?? undefined);
+  // The quiet draw is settled here, after the lynch and everything it dragged down (round not yet moved on).
+  const win = checkWinCondition(match.players, lynchedId ?? undefined, { quietRounds: match.round - lastPublicDeathRound(match) });
   if (win.isOver && win.winner) {
     match.gameOverAfter = 'dusk';
     return enterGameOver(match, ctx, win.winner, win.reason, now);
@@ -2113,7 +2118,11 @@ const WIN_REASON_EN: Record<string, string> = {
   lovers: 'The cross-faction Lovers survived together and win!',
   tanner: 'The Tanner fooled the village into hanging him and wins alone!',
   draw: 'Nobody survived. The match is a draw!',
+  quiet: 'Draw: three days and nights without a death',
 };
+
+/** A draw with someone still standing is the quiet one. */
+const endKey = (r: { winner: string; survivors: number }) => (r.winner === 'draw' && r.survivors > 0 ? 'quiet' : r.winner);
 
 /**
  * Projects full authoritative server OnlineMatchState into a strictly zero-leak
@@ -2317,7 +2326,7 @@ export function buildPlayerMatchView(
     gameResult: match.gameResult
       ? {
           ...match.gameResult,
-          ...(lang === 'en' && match.gameResult.winner ? { reason: WIN_REASON_EN[match.gameResult.winner] } : {}),
+          ...(lang === 'en' && match.gameResult.winner ? { reason: WIN_REASON_EN[endKey(match.gameResult)] } : {}),
           myEloDelta: isRated(match) && match.eloEntries?.some((e) => e.userId === viewerId)
             ? match.eloDeltasByPlayer?.[viewerId] ?? 0
             : null,

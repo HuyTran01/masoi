@@ -4,7 +4,6 @@ import { ChevronRight } from 'lucide-react';
 import { Language } from '../types/game';
 import { loadHistory } from '../utils/storage';
 import { ROLES } from '../game/roles';
-import { UI_TEXT } from '../utils/i18n';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { useApi } from '../utils/account';
 import { mergeHistory, sideResult } from '../utils/matchHistory';
@@ -14,6 +13,8 @@ import { Button } from './ui/Button';
 
 export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfileData }> = ({ lang, currentUser }) => {
   const isVi = lang === 'vi';
+  // Not `winDraw` ("nobody survived"): a quiet draw leaves people standing.
+  const drawText = isVi ? 'Hòa' : 'Draw';
   const tx = MENU_TEXT[lang];
   const { data, failed, loading, retry } = useApi<{ ok: boolean; records: MatchHistoryRecord[] }>(
     `/api/matches/history?userId=${encodeURIComponent(currentUser.id)}&limit=50`
@@ -54,7 +55,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
             return (
               <li key={key} data-testid="match-history-row" className="py-2">
                 <div className="text-body font-bold">
-                  {{ won: tx.youWon, draw: UI_TEXT[lang].winDraw, lost: tx.youLost }[sideResult(s)]}
+                  {{ won: tx.youWon, draw: drawText, lost: tx.youLost }[sideResult(s)]}
                   {!s.unrated && elo(s.eloDelta)}
                 </div>
                 <div className="text-caption text-fg-muted">
@@ -66,7 +67,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
           }
           const winnerText =
             record.winner === 'draw'
-              ? UI_TEXT[lang].winDraw
+              ? drawText
               : record.winner === 'werewolves'
               ? isVi ? 'Phe Ma Sói thắng' : 'Werewolves win'
               : record.winner === 'tanner'

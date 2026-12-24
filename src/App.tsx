@@ -130,6 +130,7 @@ import {
   CAMPFIRE_ABSTAIN_ID,
   PlayerNotebookNote,
   appendNotebookTimelineEvent,
+  lastDeathRound,
   announcementTimelineEvent,
   createInitialNotebook,
   electMayorForVillage,
@@ -829,6 +830,9 @@ export default function App() {
   const [players, setPlayers] = useState<Player[]>(() => finishedSolo?.players ?? initialBootState.readyPlayers);
   const [mayorId, setMayorId] = useState<string | null>(() => initialBootState.initialMayorId);
   const playersRef = useRef<Player[]>(players);
+  // Solo's count for the quiet draw: the public deaths already in the notebook (saved and restored with it).
+  const lastDeathRoundRef = useRef(0);
+  lastDeathRoundRef.current = lastDeathRound(notebook.timeline);
   if (!aiBrainRef.current) {
     aiBrainRef.current = createAIMatchBrain(
       initialBootState.readyPlayers,
@@ -4389,6 +4393,7 @@ export default function App() {
         humanDeathReason: humanDiedTonight ? deathRevealState?.reasonText ?? null : null,
         humanPlayerId: me.id,
         lang,
+        lastDeathRound: lastDeathRoundRef.current,
       }),
       effectivePlayers,
       me.id,
@@ -5062,6 +5067,7 @@ export default function App() {
             blankWins: tally.abstainCount > 0 && !tally.isTie,
             humanPlayerId: me.id,
             lang,
+            lastDeathRound: lastDeathRoundRef.current,
           }),
           activeVotes,
           beforeVotePlayers,
@@ -5090,11 +5096,14 @@ export default function App() {
         };
         setMessages((prev) => [...prev, tieMsg]);
         setEventBanner(tieAnnouncement.headline);
-        setPendingNightTransition({
-          nextPlayers: beforeVotePlayers,
-          nextRound: round + 1,
-          nextFrenzy: wolfPupFrenzy,
-        });
+        const quietEnd = checkWinCondition(beforeVotePlayers, undefined, { lang, quietRounds: round - lastDeathRoundRef.current });
+        if (quietEnd.winner) setPendingSoloFinish({ winner: quietEnd.winner, reason: quietEnd.reason, players: beforeVotePlayers, round });
+        else
+          setPendingNightTransition({
+            nextPlayers: beforeVotePlayers,
+            nextRound: round + 1,
+            nextFrenzy: wolfPupFrenzy,
+          });
         setGmAnnouncement(tieAnnouncement);
         sound.playGMAnnouncement('dusk', false, tieAnnouncement.spokenNarration, lang);
         return;
