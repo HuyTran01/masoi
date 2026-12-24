@@ -51,6 +51,8 @@ const STEP = {
 const GM_PHONE = {
   code: true, matchId: true, deckMode: true, status: true, round: true, phase: true, result: true, totalPlayers: true,
   claimedCount: true, roleDeck: true, canSelfInputRole: true, mySeat: true, openSeats: true, updatedAt: true,
+  // The finished match's story, every secret in it: only with a result (storyLeak.test.ts sends it then).
+  tale: false,
 } satisfies Record<keyof GMRoomPlayerView, boolean>;
 const GM_PHONE_SEAT = {
   id: true, seatNumber: true, name: true, avatar: true, roleId: true, roleSource: true, isAlive: true,

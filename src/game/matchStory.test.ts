@@ -5,6 +5,8 @@ import { StoryArt } from '../components/story/StoryArt.tsx';
 import assert from 'node:assert/strict';
 import { applyDayLynch, checkWinCondition, resolveNightActions, tallyVotes } from './rules.ts';
 import { awardsOf, buildScroll, cleanName, emptyStory, heirIds, MAX_PAGES, type MatchStory, MIN_PAGES, recordDay, recordNight, VERSES } from './matchStory.ts';
+import { ROLES } from './roles.ts';
+import { cleanTale, MAX_TALE_BYTES } from '../server/gmTale.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 
 const village = (...roles: RoleId[]): Player[] =>
@@ -258,4 +260,87 @@ test('heirIds names the Doppelgängers who took a role, and nobody in an old mat
   assert.deepEqual(heirIds(story, players), ['c']);
   assert.deepEqual(heirIds(null, players), []);
   assert.deepEqual(heirIds(undefined, players), []);
+});
+
+// ---- The moderator's table: no ballots, only who was hanged. ----
+
+const names = (s: MatchStory, players: Player[], winner: string, lang: 'vi' | 'en' = 'vi') =>
+  buildScroll(s, players, winner, lang).pages.map((p) => p.lines.join(' ')).join('\n');
+
+test('a day without ballots names the hanged, prints no number and praises nobody for voting', () => {
+  const before = village('villager', 'werewolf', 'villager', 'villager', 'villager');
+  const hang = applyDayLynch(before, 'p0');
+  const story = recordDay(emptyStory(), { round: 1, before, after: hang.updatedPlayers, votes: [], lynchedId: 'p0', counts: {} });
+  for (const lang of ['vi', 'en'] as const) {
+    assert.match(names(story, hang.updatedPlayers, 'werewolves', lang), lang === 'vi' ? /treo nhầm Dân Làng N0\./ : /wrongly hanged N0 the Villager\./);
+    assert.doesNotMatch(names(story, hang.updatedPlayers, 'werewolves', lang), /phiếu|vote/);
+    assert.deepEqual(buildScroll(story, hang.updatedPlayers, 'werewolves', lang).awards, []);
+  }
+});
+
+test('a tie the table only counted still shows the two it could not split', () => {
+  const players = village('villager', 'werewolf', 'villager', 'villager');
+  const story = recordDay(emptyStory(), { round: 1, before: players, after: players, votes: [], lynchedId: null, counts: { p3: 2, p1: 2, p0: 1 }, isTie: true });
+  const day = buildScroll(story, players, 'draw', 'vi').pages.find((p) => p.key === 'day-1')!;
+  assert.deepEqual([day.art.scene, day.art.to, day.art.by], ['spared', 3, 1]);
+});
+
+test('a death with no deed behind it is still told, plainly', () => {
+  const before = village('villager', 'werewolf', 'villager', 'villager');
+  const after = before.map((p) => (p.id === 'p2' ? { ...p, isAlive: false } : p));
+  const night = recordNight(emptyStory(), { round: 2, before, after, actions: {} as NightActions, result: { killedPlayerIds: ['p2'], savedPlayerIds: [], summary: [] } });
+  const day = recordDay(emptyStory(), { round: 2, before, after, votes: [], lynchedId: null, counts: {} });
+  for (const story of [night, day]) {
+    assert.match(names(story, after, 'draw'), /Dân Làng N2 đã rời cuộc chơi\./);
+    assert.match(names(story, after, 'draw', 'en'), /N2 the Villager is out of the game\./);
+    const page = buildScroll(story, after, 'draw', 'vi').pages.find((p) => p.art.scene === 'fell')!;
+    const svg = renderToStaticMarkup(React.createElement(StoryArt, { art: page.art, people: after.map((p) => ({ name: p.name, roleName: '' })), title: page.title, label: '' }));
+    assert.match(svg, />N2</);
+  }
+});
+
+/** The moderator's device records and the server rebuilds field by field: nothing real may be refused or changed. */
+test('every story a moderator can record passes the server check unchanged, up to 20 seats', () => {
+  let seed = 11;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const roleIds = Object.keys(ROLES) as RoleId[];
+  let biggest = 0;
+  for (let match = 0; match < 300; match++) {
+    const size = 4 + (match % 17);
+    let players = village(...Array.from({ length: size }, (_, i): RoleId => (i === 0 ? 'werewolf' : roleIds[(i + match) % roleIds.length])));
+    players = players.map((p) => ({ ...p, name: 'Nguyễn Hoàng Thiên Bảo Ngọc Anh Thư' }));
+    let story = emptyStory();
+    let frenzy = false;
+    for (let round = 1; round <= 20 && !checkWinCondition(players).isOver; round++) {
+      const living = players.filter((p) => p.isAlive);
+      const any = () => (rnd(3) ? living[rnd(living.length)].id : null);
+      const actions: NightActions = {
+        wolfTargetId: any(), secondWolfTargetId: any(), guardTargetId: any(), seerTargetId: any(), witchHealTargetId: null, witchPoisonTargetId: rnd(4) ? null : any(),
+        cupidLovers: round === 1 && living.length > 2 ? [living[1].id, living[2].id] : null, doppelgangerTargetId: round === 1 ? any() : null, hunterTargetId: any(),
+      };
+      actions.witchHealTargetId = rnd(3) ? null : actions.wolfTargetId;
+      const night = resolveNightActions(players, actions, { wolfPupTriggered: frenzy, roundNumber: round });
+      story = recordNight(story, { round, before: players, after: night.updatedPlayers, actions, result: night.result, frenzy });
+      players = night.updatedPlayers;
+      frenzy = Boolean(night.result.wolfPupTriggeredNextNight);
+      if (checkWinCondition(players).isOver) break;
+      const left = players.filter((p) => p.isAlive);
+      const hanged = rnd(4) ? left[rnd(left.length)].id : null;
+      const day = hanged ? applyDayLynch(players, hanged) : null;
+      const after = day?.updatedPlayers ?? players;
+      story = recordDay(story, { round, before: players, after, votes: [], lynchedId: hanged, counts: hanged ? {} : { [left[0].id]: 1, [left[1].id]: 1 }, isTie: !hanged, elderPenalty: day?.elderLynchedPenalty });
+      players = after;
+    }
+    if (!story.ch.length) continue; // dealt already won
+    const tale = { story, cast: players.map((p) => ({ name: p.name, roleId: p.roleId, isAlive: p.isAlive })) };
+    biggest = Math.max(biggest, JSON.stringify(tale).length);
+    const sent = cleanTale(JSON.parse(JSON.stringify(tale)));
+    assert.ok(sent, `match ${match} refused`);
+    const bare = story.ch.map(({ votes, ...c }) => c);
+    assert.deepEqual(sent.story.ch, JSON.parse(JSON.stringify(bare)), `match ${match} changed`);
+    // every death is told
+    const told = new Set(story.ch.flatMap((c) => c.ev.flatMap((e) => (e.t === 'lynch' || e.t === 'grief' || e.t === 'shot' || e.t === 'poison' || e.t === 'fell' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : []))));
+    players.forEach((p, i) => assert.ok(p.isAlive || told.has(i), `match ${match}: seat ${i} (${p.roleId}) dies untold`));
+  }
+  assert.ok(biggest < MAX_TALE_BYTES / 2, `biggest tale ${biggest} bytes`);
 });

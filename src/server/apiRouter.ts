@@ -1798,6 +1798,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             resumed: Boolean(body.resumed),
             // gmRooms validates the value against VALID_RESULTS; undefined keeps the previous result.
             result: body.result as never,
+            tale: body.tale,
           },
           existed ? hostSecret : undefined,
           disableRateLimits || clientIp === 'unknown' ? undefined : clientIp

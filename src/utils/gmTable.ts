@@ -2,6 +2,7 @@
 // the Game Master screens themselves stay in their lazy chunk.
 import type { DayStage } from '../components/gm/GmDay';
 import type { GMDeckMode, GMPlayerSeat } from '../server/gmRooms';
+import type { MatchStory } from '../game/matchStory';
 import type { Language, NightActions, NightResult, Player, RoleId } from '../types/game';
 
 const DEFAULT_PLAYERS: string[] = [
@@ -49,6 +50,8 @@ export interface GMUndoSnapshot {
   lastNightSummary: string[];
   lastNightResult: NightResult | null;
   timerSeconds: number;
+  /** Absent in snapshots stored by an older build. */
+  story?: MatchStory;
 }
 
 export const GM_GAME_KEY = (code: string) => `gm_host_game_${code}`;
@@ -75,6 +78,7 @@ export interface GMStoredGame {
   timerRunning?: boolean;
   discussSec?: number;
   votes?: string[];
+  story?: MatchStory;
   /** History row of the running game. */
   gameId?: string;
   rolesView?: 'intro' | 'lookup' | null;

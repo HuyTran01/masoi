@@ -8,6 +8,8 @@ import {
   checkWinCondition,
   witchCanPoison,
 } from '../game/rules';
+import { emptyStory, recordDay, recordNight, type MatchStory } from '../game/matchStory';
+import { StoryButton } from './story/StoryButton';
 import { sound } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 import { addMatchHistory, removeMatchHistory } from '../utils/storage';
@@ -143,6 +145,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [elderSealActive, setElderSealActive] = useState<boolean>(stored?.elderSealActive ?? false);
   const [lynchCascadeBanner, setLynchCascadeBanner] = useState<string | null>(stored?.lynchCascadeBanner ?? null);
   const [dayStage, setDayStage] = useState<DayStage>(stored?.dayStage ?? 'dawn');
+  // What happened each night and day. Holds every secret: it leaves this device only with a result.
+  const [story, setStory] = useState<MatchStory>(() => stored?.story ?? emptyStory());
   // "Roles in this game": 'intro' once between the deal and Night 1, 'lookup' from the menu.
   const [rolesView, setRolesView] = useState<'intro' | 'lookup' | null>(stored?.rolesView ?? null);
   // Seat roles by day: hidden again every time the day or night turns, a neighbour could read them.
@@ -375,6 +379,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         })
       : seats.map((s) => (releaseSeatIdsRef.current.has(s.id) ? { ...s, releaseClaim: true } : s));
     const syncResult = isGameStarted && gameResult?.isOver ? gameResult.winner : null;
+    const tale = syncResult && story.ch.length
+      ? { story, cast: players.map((p) => ({ name: calledName(lang, players, p.id), roleId: p.roleId, isAlive: p.isAlive })) }
+      : undefined;
 
     let cancelled = false;
     const runSync = async () => {
@@ -402,6 +409,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             deck: isGameStarted ? dealt : undefined,
             resetMatch: shouldResetMatch,
             result: syncResult,
+            tale,
             resumed: resumedRef.current,
           }),
         });
@@ -472,12 +480,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -527,6 +535,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setWolfPupFrenzy(false);
     setElderSealActive(false);
     setUndoStack([]);
+    setStory(emptyStory());
     setConfirmReset(false);
     setLynchCascadeBanner(null);
     setLastNightSummary([]);
@@ -739,6 +748,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setWolfPupFrenzy(false);
     setElderSealActive(false);
     setUndoStack([]);
+    setStory(emptyStory());
     setConfirmReset(false);
     setNightActions({
       wolfTargetId: null,
@@ -840,6 +850,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     lastNightSummary: [...lastNightSummary],
     lastNightResult,
     timerSeconds,
+    story,
   });
 
   const pushUndoSnapshot = (label: string) =>
@@ -857,6 +868,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setNightActions(undoSnapshot.nightActions);
     setLastNightSummary(undoSnapshot.lastNightSummary);
     setLastNightResult(undoSnapshot.lastNightResult);
+    // A table stored by an older build has no story in its snapshots: keep what there is.
+    setStory((now) => undoSnapshot.story ?? now);
     setVotes([]);
     // Lynch and skip are undone from the vote screen, so land there again.
     if (undoSnapshot.currentPhase === 'day') setDayStage('vote');
@@ -920,6 +933,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
 
     setPlayers(asTyped(updatedPlayers));
+    setStory(recordNight(story, { round: roundNumber, before: players, after: updatedPlayers, actions: nightActions, result, frenzy: wolfPupFrenzy }));
     setLastNightSummary(result.summary);
     setLastNightResult(result);
     setDayStage('dawn');
@@ -986,6 +1000,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         .join(' ') || null;
 
     setPlayers(asTyped(updatedPlayers));
+    // The seals are a count, not a ballot: the story prints no voters and no numbers.
+    setStory(recordDay(story, { round: roundNumber, before: players, after: updatedPlayers, votes: [], lynchedId: selectedLynchTargetId, counts: {}, elderPenalty: elderLynchedPenalty }));
     const lynchedId = selectedLynchTargetId;
     setVotes([]);
 
@@ -1281,7 +1297,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </div>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
-            <RoleRevealRoster players={players} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact copiedIds={players.filter((p) => p.roleId !== 'doppelganger' && seats.some((s) => s.id === p.id && s.roleId === 'doppelganger')).map((p) => p.id)} />
+            <RoleRevealRoster players={players} headerAction={<StoryButton story={story} players={asCalled(players)} winner={gameResult?.winner ?? 'draw'} lang={lang} />} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact copiedIds={players.filter((p) => p.roleId !== 'doppelganger' && seats.some((s) => s.id === p.id && s.roleId === 'doppelganger')).map((p) => p.id)} />
           </div>
         </Screen>
       ) : lynchCascadeBanner ? (
@@ -1354,6 +1370,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           onLynch={handleExecuteLynch}
           onSkipLynch={() => {
             pushUndoSnapshot(vi ? `Bỏ qua treo cổ (Ngày ${roundNumber})` : `Skip lynch (Day ${roundNumber})`);
+            const tally = leadingVote(votes);
+            setStory(recordDay(story, { round: roundNumber, before: players, after: players, votes: [], lynchedId: null, counts: tally.count, isTie: tally.tie }));
             handleNextNight();
           }}
           undoCount={undoStack.length}

@@ -2,6 +2,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { GMRoomManager } from './gmRooms.ts';
+import { MAX_TALE_BYTES, type GMTale } from './gmTale.ts';
+import { emptyStory, recordNight } from '../game/matchStory.ts';
+import { resolveNightActions } from '../game/rules.ts';
 import type { RoleId } from '../types/game.ts';
 
 const HUMANS = ['u_a', 'u_b'];
@@ -102,4 +106,86 @@ test('online: that a Doppelgänger took a role reaches no viewer before game_ove
   }
   assert.ok(heldBack, 'the hand-over happened while the match was still running');
   assert.ok(mgr.getMatchViewForUser('STORY-1', 'u_a')!.story!.ch.some((c) => c.ev.some((e) => e.t === 'heir' && e.by === 0)));
+});
+
+// ---- The moderator's table: the story comes from the host's device and the server only relays it. ----
+
+const gmTale = (): GMTale => {
+  const roles: RoleId[] = ['werewolf', 'villager', 'seer', 'villager'];
+  const before = roles.map((roleId, i) => ({ id: `p_${i + 1}`, name: `N${i}`, avatar: '🙂', roleId, isAlive: true }));
+  const actions = { wolfTargetId: 'p_2', seerTargetId: 'p_1' };
+  const { updatedPlayers, result } = resolveNightActions(before, actions as never, { roundNumber: 1 });
+  return {
+    story: recordNight(emptyStory(), { round: 1, before, after: updatedPlayers, actions: actions as never, result }),
+    cast: updatedPlayers.map((p) => ({ name: p.name, roleId: p.roleId, isAlive: p.isAlive })),
+  };
+};
+
+function gmTable() {
+  const mgr = new GMRoomManager();
+  const seats = gmTale().cast.map((c, i) => ({ id: `p_${i + 1}`, name: c.name, roleId: c.roleId, roleSource: 'auto_dealt' as const, isAlive: true }));
+  const sync = (extra: Record<string, unknown>) => {
+    const res = mgr.syncFromHost('GM-STORY', 'host', { seats, status: 'in_match', phase: 'day', result: null, ...extra });
+    assert.ok(res.ok);
+    return res.room;
+  };
+  mgr.syncFromHost('GM-STORY', 'host', { seats, status: 'setup' });
+  assert.ok(mgr.joinAsPlayer('GM-STORY', { id: 'phone', name: 'N1' }, { seatId: 'p_2' }).ok);
+  return { mgr, sync };
+}
+
+/** The story nowhere: not on a phone, not in the host's echo, not in what is stored. */
+function assertNoTale(mgr: GMRoomManager, label: string) {
+  const wire = JSON.stringify([mgr.getPlayerView('GM-STORY', 'phone'), mgr.getPlayerView('GM-STORY', 'stranger'), mgr.getHostState('GM-STORY'), mgr.exportSnapshot('GM-STORY')]);
+  assert.doesNotMatch(wire, /"tale"|"ch":\[/, label);
+}
+
+test('game master: the story is refused while the match runs, sent once it ends, and taken back with the result', () => {
+  const { mgr, sync } = gmTable();
+  const tale = gmTale();
+
+  sync({ tale });
+  assertNoTale(mgr, 'mid-match, even from a host that sends it');
+
+  sync({ result: 'werewolves', tale });
+  assert.deepEqual(mgr.getPlayerView('GM-STORY', 'phone')!.tale, tale);
+  assert.equal(mgr.getPlayerView('GM-STORY', 'stranger')!.tale, undefined, 'no seat, no story');
+  // survives a server restart
+  const copy = new GMRoomManager();
+  copy.importSnapshot(mgr.exportSnapshot('GM-STORY')!);
+  assert.deepEqual(copy.getPlayerView('GM-STORY', 'phone')!.tale, tale);
+
+  sync({ result: null });
+  assertNoTale(mgr, 'undone');
+
+  const again = { ...tale, cast: tale.cast.map((c) => ({ ...c, isAlive: true })) };
+  sync({ result: 'villagers', tale: again });
+  assert.deepEqual(mgr.getPlayerView('GM-STORY', 'phone')!.tale, again, 'the last ending wins');
+
+  sync({ resetMatch: true, status: 'setup', result: 'villagers', tale: again });
+  assertNoTale(mgr, 'new match');
+});
+
+test('game master: a malformed or oversized story is dropped, the result still stands', () => {
+  const { mgr, sync } = gmTable();
+  const good = gmTale();
+  const chapter = good.story.ch[0];
+  const bad: unknown[] = [
+    'story',
+    { ...good, cast: good.cast.slice(0, 3) },
+    { ...good, cast: good.cast.map((c) => ({ ...c, roleId: 'admin' })) },
+    { ...good, story: { v: 1, ch: [{ ...chapter, ev: [{ t: 'lynch', to: 99, votes: 0 }] }] } },
+    { ...good, story: { v: 1, ch: [{ ...chapter, ev: [{ t: 'lynch', votes: 0 }] }] } },
+    { ...good, story: { v: 1, ch: [{ ...chapter, ev: [{ t: '__proto__' }] }] } },
+    { ...good, story: { v: 1, ch: [{ ...chapter, roles: ['werewolf'] }] } },
+    { ...good, pad: 'x'.repeat(MAX_TALE_BYTES) },
+  ];
+  for (const tale of bad) {
+    sync({ result: 'werewolves', tale });
+    assert.equal(mgr.getPlayerView('GM-STORY', 'phone')!.result, 'werewolves');
+    assert.equal(mgr.getPlayerView('GM-STORY', 'phone')!.tale, undefined, JSON.stringify(tale).slice(0, 120));
+  }
+  // fields nobody listed do not travel
+  sync({ result: 'werewolves', tale: { ...good, cast: good.cast.map((c) => ({ ...c, secret: 'x' })) } });
+  assert.doesNotMatch(JSON.stringify(mgr.getPlayerView('GM-STORY', 'phone')), /secret/);
 });
