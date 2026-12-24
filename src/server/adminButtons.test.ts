@@ -165,3 +165,14 @@ test('a closed game takes no new account, room or seat; who is already in plays 
   assert.ok(s.last('room:state'));
   core.closeAll();
 });
+
+test('the suggestion box stays open to a locked player and while the game is closed', async () => {
+  const { api, register, admin, core } = await setup();
+  const player = await register('lan_anh', 'Lan Anh');
+  await wait();
+  await api(`/api/admin/accounts/${player.id}/lock`, { locked: true }, admin);
+  await api('/api/admin/game', { closed: true }, admin);
+  assert.equal((await api('/api/feedback', { text: 'sao minh bi khoa?' }, player.token)).status, 200);
+  assert.equal((await api('/api/admin/feedback', undefined, admin)).data.items[0].name, null, 'a dead session sends as a guest');
+  core.closeAll();
+});

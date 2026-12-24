@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { isBusyError, isDailyQuotaError, rejectEarly } from './edgeGate.ts';
 import { createApiRouter } from './apiRouter.ts';
 import { DoSqliteSocialStore } from './doStateStore.ts';
@@ -85,4 +86,12 @@ test('a full online list drops those who left before it turns anyone away', () =
   assert.equal(presence.getPresence(`usr_${MAX_PRESENCE_ENTRIES}`, 1), null);
   beat(MAX_PRESENCE_ENTRIES, 3_600_000);
   assert.ok(presence.getPresence(`usr_${MAX_PRESENCE_ENTRIES}`, 3_600_000));
+});
+
+test('every area the server routes gets past the Worker gate', () => {
+  const sources = ['apiRouter.ts', 'adminApi.ts', 'feedback.ts'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8'));
+  // Route literals and route regexes alike: '/api/x…' and /^\/api\/x…/
+  const areas = new Set([...sources.join('\n').replaceAll('\\/', '/').matchAll(/['"`^]\/api\/([a-z][a-z-]*)/g)].map((m) => m[1]));
+  assert.ok(areas.size >= 10, [...areas].join());
+  for (const area of areas) assert.equal(rejectEarly(`/api/${area}`, null), null, `/api/${area} is routed by the server: add it to API_AREA_RE`);
 });
