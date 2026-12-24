@@ -356,7 +356,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         }
 
         enterSeat(data.view as GMRoomPlayerView, data.playerToken);
-        if (asking) cancelAsk(); // in by the code: the request elsewhere is moot
       } catch {
         setErrorMsg(
           isVi
@@ -367,7 +366,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         setIsLoading(false);
       }
     },
-    [playerNameInput, playerUid, currentUser.avatar, isVi, removedByGM, asking]
+    [playerNameInput, playerUid, currentUser.avatar, isVi, removedByGM]
   );
 
   const enterSeat = (view: GMRoomPlayerView, token: unknown) => {
