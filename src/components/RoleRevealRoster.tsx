@@ -72,6 +72,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           const isMe = meId ? player.id === meId : Boolean(player.isHuman);
           const roleName = role.name[lang] || role.name.vi;
           const isWolfSide = role.faction === 'werewolf';
+          const addable = Boolean(renderAction && player.id && !isMe && !player.isBot);
           return (
             <li
               key={player.id || `${player.name}_${idx}`}
@@ -97,17 +98,17 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                     <path d="M12 8v10M8 12h8" className="stroke-ink" strokeWidth="2" />
                   </svg>
                 )}
-                {renderAction && player.id && !isMe && !player.isBot && (
-                  /* the short picture of a sideways phone: step right of the seat number, or the disc would sit on it */
-                  <span className={`absolute left-0 bottom-0 flex ${entries.length <= 8 ? '[@media(max-height:500px)]:left-7' : ''}`}>{renderAction(player.id)}</span>
-                )}
                 {won && (
                   <span className="pointer-events-none absolute right-0.5 top-0.5 grid place-items-center w-6 h-6 rounded-full bg-calm text-bg" role="img" aria-label={vi ? 'Phe thắng' : 'Winning side'}>
                     <Trophy className="w-3.5 h-3.5" aria-hidden />
                   </span>
                 )}
               </span>
-              <span className="@container block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight">
+              <span className={`@container relative block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight ${addable && entries.length <= 8 ? '[@media(max-height:500px)]:pl-6' : ''}`}>
+                {/* On the picture's bottom corner; a sideways phone's picture is too short, so there it sits beside the names. */}
+                {addable && (
+                  <span className={`absolute left-0 bottom-full flex ${entries.length <= 8 ? '[@media(max-height:500px)]:bottom-0' : ''}`}>{renderAction!(player.id!)}</span>
+                )}
                 {/* ponytail: 0.61em per letter is an estimate; measure the text if a name is ever cut */}
                 <span data-card-name className={`block text-[13px] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:truncate [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:!leading-4 [@media(max-height:500px)]:tracking-[-0.04em] ${isMe ? 'text-accent' : ''}`} style={{ '--fit': `clamp(10px, ${(100 / (0.61 * Math.max(1, player.name.length))).toFixed(1)}cqw, 13px)` } as React.CSSProperties} title={player.name}>{player.name}</span>
                 {/* My card is framed; the word stays for screen readers only. */}
