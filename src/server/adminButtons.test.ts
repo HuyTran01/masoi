@@ -134,7 +134,7 @@ test('a closed game takes no new account, room or seat; who is already in plays 
 
   const mark = writes.length;
   const reg = await api('/api/accounts/register', { username: 'moi_vao', password: PW, displayName: 'Moi Vao' });
-  assert.deepEqual([reg.status, reg.data.code], [403, 'GAME_CLOSED']);
+  assert.deepEqual([reg.status, reg.data.code], [423, 'GAME_CLOSED']);
   for (const [label, msg] of [
     ['new room', { type: 'room:join', code: 'NEW01', user: { id: 'usr_b', name: 'B' } }],
     ['new seat', { type: 'room:join', code: 'OPEN1', createIfMissing: false, user: { id: 'usr_b', name: 'B' } }],

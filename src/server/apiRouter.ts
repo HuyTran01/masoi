@@ -282,7 +282,8 @@ export function createApiRouter(options: ApiRouterOptions) {
     });
   const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
   const gameClosed = options.isClosed ?? (() => readClosed(store));
-  const closedResponse = () => jsonResponse({ ok: false, code: GAME_CLOSED, error: GAME_CLOSED_TEXT }, 403);
+  // 423, not 403: the moderator's screen reads 403 as "that code is somebody else's" and draws another.
+  const closedResponse = () => jsonResponse({ ok: false, code: GAME_CLOSED, error: GAME_CLOSED_TEXT }, 423);
   const lockedAccount = () => jsonResponse({ ok: false, code: 'ACCOUNT_LOCKED', error: 'Tài khoản đang bị khóa.' }, 403);
   const profileName = options.profileName ?? (async (userId: string) => (await findAccountById(store, userId))?.displayName);
   const aiSource = options.aiSource ?? createLocalAiSource(store);

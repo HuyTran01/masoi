@@ -1479,7 +1479,7 @@ class WerewolfRealtimeClient {
           }
           if (data?.code === 'SESSION_REVOKED') this.emit({ type: 'session:revoked' });
           const rejected = res.status >= 400 && res.status < 500;
-          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}), ...(data?.codeTaken ? { codeTaken: true } : {}) });
+          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: data?.code === 'GAME_CLOSED' ? 'GAME_CLOSED' : 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}), ...(data?.codeTaken ? { codeTaken: true } : {}) });
           return;
         }
         this.setHttpRoomDown(false);
@@ -1905,6 +1905,15 @@ class WerewolfRealtimeClient {
     const { code, user } = this.activeRoomJoin;
     const secret = this.getPlayerSecret(code, user.id);
     // Never makes a room, and somebody kicked in the meantime is told so instead of being seated again.
+    this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
+  }
+
+  /** Our display name changed: the seat we hold is told, and a later re-join carries the new one. */
+  updateName(userId: string, name: string) {
+    const held = this.activeRoomJoin;
+    if (!held || held.user.id !== userId || held.user.name === name) return;
+    this.activeRoomJoin = { ...held, user: { ...held.user, name } };
+    const secret = this.getPlayerSecret(held.code, userId);
     this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
   }
 

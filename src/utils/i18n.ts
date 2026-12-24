@@ -99,6 +99,7 @@ export interface UITranslationSchema {
   lbStarting: string;
   lbSyncingRoom: string;
   lbPlayBotsInstead: string;
+  lbGameClosed: string;
   lbNoPhysicalDeck: string;
   lbNoPhysicalDeckDesc: string;
   lbHavePhysicalDeck: string;
@@ -260,6 +261,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbStarting: 'Đang bắt đầu...',
     lbSyncingRoom: 'Đang đồng bộ...',
     lbPlayBotsInstead: 'Về chơi với máy',
+    lbGameClosed: 'Game đang tạm đóng. Chơi với máy vẫn được.',
     lbNoPhysicalDeck: 'Chia bài qua máy',
     lbNoPhysicalDeckDesc: 'App tự chia vai riêng từng người.',
     lbHavePhysicalDeck: 'Có bộ bài thật',
@@ -417,6 +419,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbStarting: 'Starting...',
     lbSyncingRoom: 'Syncing...',
     lbPlayBotsInstead: 'Play vs bots instead',
+    lbGameClosed: 'The game is closed for now. Playing against bots still works.',
     lbNoPhysicalDeck: 'Deal to phones',
     lbNoPhysicalDeckDesc: 'App deals each player a private role.',
     lbHavePhysicalDeck: 'Real cards',

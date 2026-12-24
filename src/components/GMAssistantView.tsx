@@ -416,7 +416,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setRoomId(fresh);
             onRoomCodeChange?.(fresh);
           } else {
-            setSyncError(data?.error || (lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.'));
+            setSyncError(data?.code === 'GAME_CLOSED' && lang !== 'vi' ? 'The game is closed for now.' : data?.error || (lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.'));
           }
         }
         if (data?.ok && typeof data.hostSecret === 'string' && data.hostSecret) {

@@ -282,6 +282,9 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     }
     if (data?.code === 'WEAK_PASSWORD') return 'That password is too easy to guess or contains your username. Choose another.';
     if (data?.code === 'INVALID_CREDENTIALS') return 'Wrong username or password.';
+    if (data?.code === 'ACCOUNT_LOCKED') return 'This account is locked.';
+    if (data?.code === 'GAME_CLOSED') return 'The game is closed for now. Playing against bots still works.';
+    if (data?.code === 'TOO_MANY_ACCOUNTS') return 'Too many new accounts from this network today. You can still play as a guest.';
     return fallback;
   };
 
@@ -407,7 +410,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError((lang === 'vi' && data?.error) || st.errNetwork);
+        setValidationError(serverError(data, st.errNetwork));
         setIsSubmitting(false);
         return;
       }

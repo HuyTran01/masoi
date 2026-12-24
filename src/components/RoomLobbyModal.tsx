@@ -268,6 +268,18 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [connectTimedOut, setConnectTimedOut] = useState<boolean>(false);
   const [quotaNote, setQuotaNote] = useState<string | null>(null);
+  const [gameClosed, setGameClosed] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    let stale = false;
+    fetch('/api/status')
+      .then((r) => r.json())
+      .then((d) => !stale && setGameClosed(d?.closed === true))
+      .catch(() => {}); // the server still refuses the join itself
+    return () => {
+      stale = true;
+    };
+  }, [isOpen]);
   const [armedSeat, setArmedSeat] = useState<string | null>(null);
   const sideways = useSideways();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -580,6 +592,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       } else if (evt.type === 'gm:room_list') {
         setOpenGMRooms(evt.rooms);
       } else if (evt.type === 'room:state') {
+        setGameClosed(false);
         clearJoinTimeout();
         const prevRoom = liveRoomRef.current;
         if (
@@ -680,6 +693,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         // The code drawn for a new room is somebody's private room: draw another.
         clearJoinTimeout();
         setCreatedRoomId(generateRoomCode('ONL-'));
+      } else if (evt.type === 'error' && evt.code === 'GAME_CLOSED' && !liveRoomRef.current) {
+        // The panel says it in its own line.
+        clearJoinTimeout();
+        if (pendingJoinCodeRef.current) abandonPendingJoin();
+        setGameClosed(true);
       } else if (evt.type === 'error') {
         clearJoinTimeout();
         clearStartTimeout();
@@ -1114,6 +1132,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     handleJoinRoomSubmit(/^\d+$/.test(typed) ? `${isOnline ? 'ONL-' : 'GM-'}${typed}` : typed);
   };
 
+  /** Why no room can be had right now: the owner closed the game, or the free allowance is spent. */
+  const shutNote = gameClosed && !liveRoom ? t.lbGameClosed : isOnline ? quotaNote : null;
+
   const privateMark = liveRoom?.isPrivate && (
     <span role="img" aria-label={m.privateRoom} title={m.privateRoom} data-testid="lobby-private-mark" className="inline-block align-middle mr-1.5 text-accent">
       <Lock className="w-5 h-5" strokeWidth={2.5} aria-hidden />
@@ -1216,7 +1237,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         <span data-testid="lobby-human-count" className="text-caption font-normal text-fg-muted">
           {t.humanCountBadge(humanCount)}
         </span>
-        {compact && isHost && participants.length < effectiveSize && (
+        {compact && isHost && !shutNote && participants.length < effectiveSize && (
           <span className="ml-auto flex items-center gap-1">
             <IconButton label={m.addBot} data-testid="lobby-add-bot-btn" onClick={handleAddOneBot}>
               <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
@@ -1226,7 +1247,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </IconButton>
           </span>
         )}
-        {!compact && isHost && participants.length < effectiveSize && (
+        {!compact && isHost && !shutNote && participants.length < effectiveSize && (
           <span className="ml-auto flex items-center gap-2">
             <Button variant="ghost" data-testid="lobby-add-bot-btn" onClick={handleAddOneBot} className="!px-1 !text-caption">
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
@@ -1426,7 +1447,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       </details>
     ) : null;
 
-  const footer = isJoinTab ? (
+  const footer = shutNote && !liveRoom ? (
+    // No room is coming: a spinner or a join button would promise one.
+    <Button variant="primary" data-cta data-testid="lobby-quota-back-btn" onClick={onClose} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
+      {t.lbPlayBotsInstead}
+    </Button>
+  ) : isJoinTab ? (
     <Button variant="primary" data-cta data-testid="lobby-join-submit-btn" busy={isJoining} disabled={!joinCodeInput.trim()} onClick={submitJoin} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
       {isJoining ? (isOnline ? t.lbJoining : t.lbChecking) : isOnline ? m.enterRoom : t.joinGMCardBtn}
     </Button>
@@ -1439,11 +1465,6 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       <RefreshCw className="w-5 h-5 animate-spin text-accent" strokeWidth={2.5} aria-hidden />
       {m.waitHost}
     </p>
-  ) : quotaNote && isHostSyncing ? (
-    // No room is coming today: a spinner would promise one.
-    <Button variant="primary" data-cta data-testid="lobby-quota-back-btn" onClick={onClose} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
-      {t.lbPlayBotsInstead}
-    </Button>
   ) : (
     <Button
       variant="primary"
@@ -1492,6 +1513,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           <header className="shrink-0 flex items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1 pl-[max(0.375rem,env(safe-area-inset-left))]">
             {backBtn}
             <h3 className="sr-only">{title}</h3>
+            {shutNote ? (
+              <span className="flex-1" />
+            ) : (
+            <>
             <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="flex-1 min-w-0 min-h-11 text-center cursor-pointer">
               {privateMark}
               <span data-testid="lobby-room-code" className="inline-block align-middle font-title text-name leading-tight text-accent whitespace-nowrap">
@@ -1502,6 +1527,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <IconButton label={copied ? t.copiedCode : m.share} data-testid="lobby-share-code-btn" onClick={handleShareCode}>
               {copied ? <Check className="w-5 h-5" strokeWidth={2.5} aria-hidden /> : <Share2 className="w-5 h-5" strokeWidth={2.5} aria-hidden />}
             </IconButton>
+            </>
+            )}
             {isInJoinedOnlineRoom && (
               <Button variant="danger" aria-label={t.lbLeaveRoom} data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-2 !text-caption whitespace-nowrap">
                 <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
@@ -1550,12 +1577,12 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               {t.lbGuestReadonly}
             </p>
           )}
-          {isOnline && quotaNote && (
+          {shutNote && (
             <p role="alert" data-testid="lobby-quota-banner" className="border-2 border-danger rounded-cut p-2 text-body font-bold text-danger">
-              {quotaNote}
+              {shutNote}
             </p>
           )}
-          {connectTimedOut && !quotaNote && isHostSyncing && !isJoinTab && (
+          {connectTimedOut && !shutNote && isHostSyncing && !isJoinTab && (
             <div role="alert" data-testid="lobby-connect-timeout-banner" className="flex flex-wrap items-center justify-between gap-2 border-2 border-danger rounded-cut p-2 text-body">
               <span className="text-danger">{t.lbConnectTimeout}</span>
               <Button onClick={handleRetryOnlineConnect}>
@@ -1564,7 +1591,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </Button>
             </div>
           )}
-          {lobbyNotice && lobbyNotice !== quotaNote && !isJoinTab && (
+          {lobbyNotice && !shutNote && !isJoinTab && (
             <p role="status" className="border-2 border-accent rounded-cut px-3 py-2 text-body font-bold">
               {lobbyNotice}
             </p>
@@ -1644,13 +1671,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             seatsBlock
           ) : isOnline ? (
             <div className="flex flex-col gap-3 [&>*]:min-w-0 max-sm:portrait:gap-2 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:grid-rows-[auto_1fr] [@media(max-height:500px)]:min-[640px]:items-start">
-              {codeBlock}
+              {!shutNote && codeBlock}
               <div className="[@media(max-height:500px)]:min-[640px]:col-start-2 [@media(max-height:500px)]:min-[640px]:row-start-1 [@media(max-height:500px)]:min-[640px]:row-span-2">{seatsBlock}</div>
               {rulesBlock}
             </div>
           ) : (
             <>
-              {codeBlock}
+              {!shutNote && codeBlock}
               <div role="radiogroup" aria-label={t.tabGMOffline} className="grid grid-cols-2 gap-2">
                 {(
                   [

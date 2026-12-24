@@ -204,8 +204,10 @@ const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
 // The password changed under this device and it has not signed in since: "<account id> <room it was put out of>".
 const SESSION_CUT_KEY = 'werewolf_session_cut';
 /** The server ended the session: the password changed, or (`!` in the stored line) too many wrong ones. */
-const cut = (code?: string) => code === 'SESSION_REVOKED' || code === 'SESSION_CLOSED';
-const readSessionCut = () => (localStorage.getItem(SESSION_CUT_KEY) || '-').replace(/^!/, '').split(' ');
+const cut = (code?: string) => code === 'SESSION_REVOKED' || code === 'SESSION_CLOSED' || code === 'ACCOUNT_LOCKED';
+/** First letter of the stored line, when the reason is not a changed password. */
+const CUT_MARK: Record<string, string> = { SESSION_CLOSED: '!', ACCOUNT_LOCKED: '#' };
+const readSessionCut = () => (localStorage.getItem(SESSION_CUT_KEY) || '-').replace(/^[!#]/, '').split(' ');
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
@@ -952,6 +954,8 @@ export default function App() {
     action?: { label: string; run: () => void };
     /** "Your sign-in expired": a "room closed" caused by that same expiry must not replace it. */
     expired?: boolean;
+    /** A server limit: the Online lobby says it in its own panel, so it does not float over that. */
+    limit?: boolean;
   };
   const [roomStatusNotice, setNotice] = useState<RoomNotice | null>(null);
   const setRoomStatusNotice = useCallback((next: React.SetStateAction<RoomNotice | null>) => {
@@ -1375,6 +1379,8 @@ export default function App() {
     }
   }, [authToken]);
 
+  /** Bumped when the server says our profile changed (the owner renamed the account). */
+  const [profileTick, setProfileTick] = useState(0);
   useEffect(() => {
     const token = authToken;
     if (!token) return;
@@ -1448,7 +1454,10 @@ export default function App() {
       cancelled = true;
     };
     // On every sign-in too, not only on load: the account's outfit comes with it.
-  }, [authToken]);
+  }, [authToken, profileTick]);
+
+  // A held seat carries the name it was taken under; reconnects and the next match must use the new one.
+  useEffect(() => realtimeClient.updateName(currentUser.id, currentUser.name), [currentUser.id, currentUser.name]);
 
   // Ensure living players can never view the dead-only Ghost chat tab
   useEffect(() => {
@@ -2160,7 +2169,7 @@ export default function App() {
     storedLobbyCodeRef.current = Boolean(code);
   }, [lobbyModalState.isOpen, lobbyModalState.mode, lobbyRoomCode]);
 
-  const showSessionNotice = (why: 'changed' | 'closed' | 'expired') =>
+  const showSessionNotice = (why: 'changed' | 'closed' | 'locked' | 'expired') =>
     setRoomStatusNotice({
       tone: 'closed',
       expired: true,
@@ -2168,6 +2177,7 @@ export default function App() {
       text: {
         changed: lang === 'vi' ? 'Tài khoản này vừa đổi mật khẩu hoặc đăng xuất mọi thiết bị. Đăng nhập lại để chơi tiếp.' : 'This account changed its password or signed out everywhere. Sign in again to keep playing.',
         closed: lang === 'vi' ? 'Nhập sai mật khẩu quá nhiều lần nên đã đăng xuất. Đăng nhập lại để chơi tiếp.' : 'Signed out after too many wrong passwords. Sign in again to keep playing.',
+        locked: lang === 'vi' ? 'Tài khoản đang bị khóa.' : 'This account is locked.',
         expired: lang === 'vi' ? 'Phiên đăng nhập đã hết hạn.' : 'Your sign-in has expired.',
       }[why],
       action: {
@@ -2220,7 +2230,7 @@ export default function App() {
         const [id, had] = readSessionCut();
         const owner = currentUser.id.startsWith('acc_') ? currentUser.id : id;
         const line = [owner, room || (owner === id ? had : '')].filter(Boolean).join(' ');
-        localStorage.setItem(SESSION_CUT_KEY, (code === 'SESSION_CLOSED' ? '!' : '') + line);
+        localStorage.setItem(SESSION_CUT_KEY, (CUT_MARK[code!] ?? '') + line);
       }
     } catch {
       return;
@@ -2244,7 +2254,7 @@ export default function App() {
       setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
       return nextUser;
     });
-    showSessionNotice(!cut(code) ? 'expired' : code === 'SESSION_CLOSED' ? 'closed' : 'changed');
+    showSessionNotice(!cut(code) ? 'expired' : code === 'SESSION_CLOSED' ? 'closed' : code === 'ACCOUNT_LOCKED' ? 'locked' : 'changed');
   };
 
   /**
@@ -2269,7 +2279,7 @@ export default function App() {
   useEffect(() => {
     try {
       const held = localStorage.getItem(SESSION_CUT_KEY);
-      if (!authToken && held) showSessionNotice(held.startsWith('!') ? 'closed' : 'changed');
+      if (!authToken && held) showSessionNotice(held.startsWith('!') ? 'closed' : held.startsWith('#') ? 'locked' : 'changed');
     } catch {
       // ignore storage errors
     }
@@ -2320,7 +2330,7 @@ export default function App() {
   const showServerLimitNotice = useCallback((message: string) => {
     const text = `⚠️ ${message}`;
     setRoomStatusNotice((prev) =>
-      prev?.tone === 'closed' && prev.text === text ? prev : { tone: 'closed', text }
+      prev?.tone === 'closed' && prev.text === text ? prev : { tone: 'closed', text, limit: true }
     );
   }, []);
 
@@ -2452,6 +2462,7 @@ export default function App() {
         checkSessionRef.current();
       } else if (evt.type === 'presence:update' || evt.type === 'friend:updated') {
         scheduleRefresh();
+        if (evt.type === 'friend:updated' && evt.reason === 'profile') setProfileTick((n) => n + 1);
       } else if (evt.type === 'friend:invite') {
         sound.playCardFlip();
         setIncomingRoomInvite({
@@ -8030,7 +8041,7 @@ export default function App() {
         t={t}
         roomSuperseded={roomSuperseded}
         setRoomSuperseded={setRoomSuperseded}
-        roomStatusNotice={roomStatusNotice}
+        roomStatusNotice={roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online' ? null : roomStatusNotice}
         setRoomStatusNotice={(next) => {
           if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
           setRoomStatusNotice(next);
