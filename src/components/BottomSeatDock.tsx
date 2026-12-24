@@ -334,7 +334,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         aria-hidden
         data-testid={`vote-count-${p.id}`}
         // ends at the chin line: off the name, the vote seals and the neighbour's number
-        className={`pointer-events-none grid place-items-center rounded-full border-2 border-ink bg-hoe text-ink font-title tabular-nums leading-none ${row ? 'shrink-0' : 'absolute right-0.5 z-10'}`}
+        className={`pointer-events-none grid place-items-center rounded-full border-2 border-ink font-title tabular-nums leading-none ${row && v.leading ? 'bg-son text-ivory' : 'bg-hoe text-ink'} ${row ? 'shrink-0' : 'absolute right-0.5 z-10'}`}
         // phone: the bottom-right corner of the portrait; desktop print: the strip under it, or first on the vote line
         style={{ top: row ? undefined : chipVote ? spec.face - countSize - 1 : spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
       >
