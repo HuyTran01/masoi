@@ -1564,7 +1564,8 @@ export function createApiRouter(options: ApiRouterOptions) {
             // gmRooms validates the value against VALID_RESULTS; undefined keeps the previous result.
             result: body.result as never,
           },
-          existed ? hostSecret : undefined
+          existed ? hostSecret : undefined,
+          disableRateLimits || clientIp === 'unknown' ? undefined : clientIp
         );
         if (!result.ok) {
           return jsonResponse(result, result.error.includes('Chỉ Quản Trò') ? 403 : 400);

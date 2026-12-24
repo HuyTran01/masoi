@@ -95,6 +95,8 @@ export interface StoredGMRoomSnapshot {
   playerTokens: Record<string, string>;
   /** Phones the moderator took off their seat, until they join again. */
   removed?: Record<string, RemovedPhone>;
+  /** Network that opened the room, for the per-network cap. */
+  net?: string;
 }
 
 /** Only the phone that still holds the old token may learn which seat it lost. */
@@ -138,6 +140,8 @@ export function isValidRoleId(roleId: unknown): roleId is RoleId {
 
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
+/** One network can never hold more, so it takes many of them to fill the table. */
+const MAX_ROOMS_PER_NETWORK = 20;
 
 function safeTokenEqual(expected: string, provided?: string): boolean {
   if (typeof provided !== 'string' || !provided) return false;
@@ -157,8 +161,10 @@ export class GMRoomManager {
   private hostSecrets = new Map<string, string>();
   private playerTokens = new Map<string, Map<string, string>>();
   private removed = new Map<string, Map<string, RemovedPhone>>();
+  private nets = new Map<string, string>();
 
   private deleteRoom(code: string) {
+    this.nets.delete(code);
     this.rooms.delete(code);
     this.hostSecrets.delete(code);
     this.playerTokens.delete(code);
@@ -180,19 +186,22 @@ export class GMRoomManager {
     return entry && safeTokenEqual(entry.token, token) ? entry.seat : null;
   }
 
-  private pruneRooms(now = Date.now()) {
-    for (const [code, room] of this.rooms.entries()) {
-      if (now - room.updatedAt > IDLE_ROOM_TTL_MS) {
-        this.deleteRoom(code);
-      }
+  /** Makes room for one more, never by ending a running match. False when nothing may go. */
+  private pruneRooms(now: number, net?: string): boolean {
+    this.pruneIdleRooms(now);
+    const evictOne = (of: GMRoomHostState[]) => {
+      const claimed = (r: GMRoomHostState) => Number(r.seats.some((s) => s.claimedByUserId));
+      const victim = of
+        .filter((r) => r.status !== 'in_match')
+        .sort((a, b) => claimed(a) - claimed(b) || a.updatedAt - b.updatedAt)[0];
+      if (victim) this.deleteRoom(victim.code);
+      return Boolean(victim);
+    };
+    if (net) {
+      const mine = [...this.rooms.values()].filter((r) => this.nets.get(r.code) === net);
+      if (mine.length >= MAX_ROOMS_PER_NETWORK && !evictOne(mine)) return false;
     }
-    if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
-      const oldest = Array.from(this.rooms.values()).sort((a, b) => a.updatedAt - b.updatedAt);
-      const excess = this.rooms.size - MAX_ACTIVE_ROOMS + 1;
-      for (let i = 0; i < excess && i < oldest.length; i++) {
-        this.deleteRoom(oldest[i].code);
-      }
-    }
+    return this.rooms.size < MAX_ACTIVE_ROOMS || evictOne([...this.rooms.values()]);
   }
 
   verifyHostSecret(rawCode: string, secret?: string): boolean {
@@ -266,6 +275,7 @@ export class GMRoomManager {
       hostSecret,
       playerTokens: tokens ? Object.fromEntries(tokens.entries()) : {},
       removed: Object.fromEntries(this.removed.get(code) ?? []),
+      net: this.nets.get(code),
     };
   }
 
@@ -276,6 +286,7 @@ export class GMRoomManager {
     this.hostSecrets.set(code, snapshot.hostSecret);
     this.playerTokens.set(code, new Map(Object.entries(snapshot.playerTokens || {})));
     this.removed.set(code, new Map(Object.entries(snapshot.removed || {})));
+    if (snapshot.net) this.nets.set(code, snapshot.net);
   }
 
   exportAllSnapshots(): StoredGMRoomSnapshot[] {
@@ -350,7 +361,9 @@ export class GMRoomManager {
       }>;
       playerCount?: number;
     },
-    hostSecret?: string
+    hostSecret?: string,
+    /** Caller's network, when it is known. */
+    net?: string
   ): { ok: true; room: GMRoomHostState; hostSecret: string } | { ok: false; error: string; code?: string } {
     const code = normalizeRoomCode(rawCode);
     if (code.length < 3) {
@@ -554,7 +567,10 @@ export class GMRoomManager {
     };
 
     if (!existing) {
-      this.pruneRooms(now);
+      if (!this.pruneRooms(now, net)) {
+        return { ok: false, error: 'Đang có quá nhiều phòng Quản Trò. Vui lòng thử lại sau.', code: 'GM_ROOMS_FULL' };
+      }
+      if (net) this.nets.set(code, net);
     }
 
     let secret = this.hostSecrets.get(code);
