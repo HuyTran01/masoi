@@ -41,8 +41,9 @@ export function projectLabels(
 ) {
   const cW = container.clientWidth;
   const cH = container.clientHeight;
-  // From above there is room between the seats: every name is tried, the layout turns those that collide to numbers.
-  const common = st.cameraPreset === 'overhead' ? 'name' : commonPlateMode(activePlayers.length, cW, cH);
+  // From above a big screen has room between the seats: every name is tried, the layout turns those that collide to
+  // numbers. A phone does not: trying names there left some seats with no plate at all.
+  const common = st.cameraPreset === 'overhead' && Math.min(cW, cH) >= 500 ? 'name' : commonPlateMode(activePlayers.length, cW, cH);
   // The HUD already names everyone (vote board; phone seat grid at night): seat numbers only, except the one you picked.
   const numbersOnly = isVotingPhase || (st.phase === 'night' && Math.min(cW, cH) < 500);
   // Result screen: the only plate is on the tombstone of a winner who is gone (the hanged Tanner).
