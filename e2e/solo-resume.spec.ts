@@ -392,6 +392,13 @@ test('the scholar gives my word on the result screen: open, send, close, and it 
     });
     expect(line.height, `${width}: one line`).toBeLessThanOrEqual(36);
     expect(line.over, `${width}: nothing past the edge`).toBeLessThanOrEqual(0);
+    // The widest count a table can have still fits beside both buttons, whatever the word is.
+    const count = page.getByTestId('role-reveal-roster').locator('> div:first-child > span:last-child');
+    const real = await count.innerText();
+    await count.evaluate((el) => (el.textContent = '12/16 sống sót'));
+    expect(await button.evaluate((b) => { const h = b.closest('[data-testid="role-reveal-roster"]')!.firstElementChild as HTMLElement; return h.scrollWidth - h.clientWidth; }), `${width}: a 16-seat count`).toBeLessThanOrEqual(0);
+    await count.evaluate((el, text) => (el.textContent = text), real);
+    expect((await button.boundingBox())!.width, 'the paper is the same size for every word').toBeLessThanOrEqual(52);
     await page.screenshot({ path: test.info().outputPath(`result-${width}.png`) });
   }
   await button.click();

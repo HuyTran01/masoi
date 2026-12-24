@@ -69,7 +69,7 @@ export default function WordGift({ story, players, winner, seat, lang }: { story
         style={{ background: SON }}
       >
         {mini && (
-          <svg aria-hidden className="block mx-auto" height={26} width={(26 * (mini.left + mini.right)) / (mini.up + mini.down)} viewBox={`0 0 ${mini.left + mini.right} ${mini.up + mini.down}`}>
+          <svg aria-hidden className="block mx-auto" width={36} height={26} viewBox={`0 0 ${mini.left + mini.right} ${mini.up + mini.down}`}>
             <BrushWord word={gift.word} measure={measure!} x={0} y={0} w={mini.left + mini.right} h={mini.up + mini.down} />
           </svg>
         )}
