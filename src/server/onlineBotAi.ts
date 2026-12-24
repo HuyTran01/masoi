@@ -4,12 +4,14 @@
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
-import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply } from '../game/chatChannels.ts';
+import { AI_REPLY_CAP, GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, channelOfMessage, scriptedAfterMatchReply, scriptedGhostReply, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
+import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
   applyBotAiVote,
   getBotOnlyNightStep,
+  isInPack,
   type OnlineMatchState,
 } from './onlineMatchEngine.ts';
 import type { BotAiHooks, RealtimeChatMessage, RealtimeEmoteEvent, RealtimePropEvent, RealtimeRoomManager, RealtimeRoomState } from './realtimeRooms.ts';
@@ -27,7 +29,12 @@ export interface OnlineBotAiOptions {
   nightThinkMs?: (stepRemainingMs: number) => number;
   /** Human pacing: pause (ms) between two consecutive bot lines / re-think answers, so bots never speak in a burst. Default 0 (tests). */
   paceMs?: () => number;
+  /** A bot answers once the typist pauses this long, so a burst of lines gets one answer. Default 0 (tests). */
+  replyQuietMs?: number;
 }
+
+/** The AI service caps its own call; this only frees the channel if something before the call hangs. */
+const REPLY_DEADLINE_MS = 20_000;
 
 /** Human-like pause: somewhere between a quarter and ~60% of the step, so the choice lands mid-step. */
 /** 1.5-3.5 s of "typing" between bot lines. */
@@ -234,7 +241,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     else if (!queued) ai.noteFallback('online', 'chat', 'hết giờ thảo luận, bỏ câu trả lời');
   }
 
-  const REPLY_PER_ROUND = 6;
+  /** Cold-start safety for prop reactions: they share the round's answer count but stay rare. */
+  const PROP_REACTIONS_PER_ROUND = 6;
   const replyState = new Map<string, { busy: boolean }>();
   const actLog = new Map<string, { n: number; at: number }>();
   const propReply = new Map<string, Set<string>>();
@@ -254,58 +262,167 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     o.onChange(code, { emote: res.emote, prop: res.prop });
   }
 
-  /** A living human spoke in the day discussion: one bot answers (the one named in the message, else a random one). */
-  function maybeReply(code: string): void {
-    if (ai.peek('online') !== true) return;
-    const jobs: Array<{ view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } }> = [];
+  const lanes = new Map<string, ReplyLane>();
+  const COUNTER = { main: 'botReply', wolf: 'botWolfChat', ghost: 'botGhostChat' } as const;
+
+  /** The newest line a person typed in this channel that is still open, or undefined. Bot lines never count. */
+  function lastHumanLine(room: RealtimeRoomState, match: OnlineMatchState, channel: ChatChannel): RealtimeChatMessage | undefined {
+    if (match.phase === 'lobby' || (match.phase === 'game_over' && channel !== 'main')) return undefined;
+    for (let i = room.chatMessages.length - 1; i >= 0; i--) {
+      const m = room.chatMessages[i];
+      if (m.isSystem || channelOfMessage(m) !== channel) continue;
+      const p = match.players.find((x) => x.id === m.senderId);
+      if (!p || p.isBot) continue;
+      if (channel === 'wolf' ? canSeeWolfChat(p) && isInPack(match, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || match.phase === 'game_over') return m;
+    }
+    return undefined;
+  }
+
+  /** Bots that can answer there, the ones the line names first. */
+  function repliers(match: OnlineMatchState, channel: ChatChannel, text: string): Player[] {
+    const bots = match.players.filter(
+      (p) => p.isBot && (channel === 'wolf' ? canSeeWolfChat(p) && isInPack(match, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || match.phase === 'game_over')
+    );
+    const named = bots.filter((b) => mentionsName(text, b.name));
+    const rest = bots.filter((b) => !named.includes(b)).sort(() => Math.random() - 0.5);
+    return [...named, ...rest].slice(0, channel === 'main' ? 1 : GHOST_REPLIERS);
+  }
+
+  /** A person typed in this channel: queue one answer to their newest line. */
+  function answerChat(code: string, channel: ChatChannel): void {
+    let key = '';
     rooms.withLive(code, (room, match) => {
-      if (match.phase !== 'day_discussion' && match.phase !== 'day_voting') return false;
-      const st = replyState.get(code) ?? { busy: false };
-      replyState.set(code, st);
-      // Budget + last answered message live on the match, so a hibernating DO cannot reset the per-round cap.
-      if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
-      const br = match.botReply;
-      const last = [...room.chatMessages]
-        .reverse()
-        .find((m) => !m.isSystem && !m.isGhost && !m.isWolf && !m.senderId.startsWith('bot_'));
-      if (!last || last.id === br.lastId) return false;
-      const human = match.players.find((p) => p.id === last.senderId && !p.isBot && p.isAlive);
-      if (!human) return false;
-      if (st.busy || br.n >= REPLY_PER_ROUND) return false;
-      br.lastId = last.id;
-      const bots = match.players.filter((p) => p.isBot && p.isAlive);
-      if (!bots.length) return false;
-      const named = bots.filter((b) => mentionsName(last.text, b.name));
-      const pool = named.length ? named : bots;
-      // Not named: only answer questions / the table in general, not every remark.
-      if (!named.length && !/[?？]|\b(sói|ai|vote|bỏ phiếu|nghi)\b/i.test(last.text) && !JOKE_RE.test(last.text)) return false;
-      const bot = pool[Math.floor(Math.random() * pool.length)];
-      const view = buildOnlineBotView('chat', room, match, bot);
-      view.replyTo = replyFrom(human.name, last.text, bot.name);
-      st.busy = true;
-      br.n++;
-      jobs.push({
-        view,
-        speaker: { id: `bot_reply_${match.matchId}_${match.round}_${br.n}_${bot.id}`, senderId: bot.id, senderName: bot.name },
-        expect: { matchId: match.matchId, round: match.round },
-      });
+      const line = lastHumanLine(room, match, channel);
+      if (line && line.id !== match[COUNTER[channel]]?.lastId) key = `${match.matchId}:${line.id}`;
       return false;
     });
-    const j = jobs[0];
-    if (!j) return;
-    void ai
-      .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
-      .then((d) => {
-        if (d && d.kind === 'chat' && d.vi) {
-          postLine(code, j.expect, j.speaker, d.vi, d.en, false);
-          doAct(code, j.expect, j.speaker.senderId, d.act, d.vi);
+    if (!key) return;
+    const laneId = `${code}:${channel}`;
+    let lane = lanes.get(laneId);
+    if (!lane) {
+      if (lanes.size > 600) lanes.clear();
+      lanes.set(laneId, (lane = createReplyLane(o.replyQuietMs ?? 0, (fn, ms) => void setTimeout(fn, ms))));
+    }
+    lane.push(key, () => replyTurn(code, channel));
+  }
+
+  async function replyTurn(code: string, channel: ChatChannel): Promise<void> {
+    type Job = { view: BotAiView | null; bot: Player; humanText: string; humanName: string; prey: Player | null; players: Player[]; expect: { matchId: number; round: number }; id: string };
+    const jobs: Job[] = [];
+    rooms.withLive(code, (room, match) => {
+      const last = lastHumanLine(room, match, channel);
+      const field = COUNTER[channel];
+      if (!last || last.id === match[field]?.lastId) return false;
+      // The count is per round; the last answered line is not, or a new round would answer yesterday's words again.
+      const c = match[field]?.round === match.round ? match[field]! : (match[field] = { round: match.round, n: 0 });
+      c.lastId = last.id;
+      const human = match.players.find((p) => p.id === last.senderId)!;
+      const prey = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
+      for (const bot of repliers(match, channel, last.text)) {
+        // After the match the bots just banter: their in-match prompts know nothing of the result.
+        const useAi = ai.peek('online') === true && c.n < AI_REPLY_CAP && match.phase !== 'game_over';
+        c.n++;
+        let view: BotAiView | null = null;
+        if (useAi) {
+          view = channel === 'ghost' ? buildOnlineGhostView(room, match, bot) : buildOnlineBotView('chat', room, match, bot);
+          if (channel === 'main') view.replyTo = replyFrom(human.name, last.text, bot.name);
+          if (channel === 'wolf') {
+            view.wolfChannel = true;
+            view.wolfTalk = toWolfTalk(room.chatMessages);
+          }
         }
-      })
-      .finally(() => {
-        const st = replyState.get(code);
-        if (st) st.busy = false;
-        maybeReply(code);
-      });
+        jobs.push({
+          view,
+          bot,
+          humanText: last.text,
+          humanName: human.name,
+          prey: prey.length ? prey[Math.floor(Math.random() * prey.length)] : null,
+          players: match.players,
+          expect: { matchId: match.matchId, round: match.round },
+          id: `bot_${channel === 'main' ? 'reply' : channel}_${match.matchId}_${match.round}_${c.n}_${bot.id}`,
+        });
+      }
+      return false;
+    });
+    if (!jobs.length) return;
+    const main = replyState.get(code) ?? { busy: false };
+    if (channel === 'main') {
+      replyState.set(code, main);
+      main.busy = true; // bot-to-bot questions wait while a person is being answered
+    }
+    try {
+      await Promise.all(jobs.map((j, i) => answer(code, channel, j, i)));
+    } finally {
+      if (channel === 'main') main.busy = false;
+    }
+  }
+
+  async function answer(
+    code: string,
+    channel: ChatChannel,
+    j: { view: BotAiView | null; bot: Player; humanText: string; prey: Player | null; players: Player[]; expect: { matchId: number; round: number }; id: string },
+    i: number
+  ): Promise<void> {
+    const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    let d: Awaited<ReturnType<AiService['decide']>> = null;
+    if (j.view) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      d = await Promise.race([
+        ai.decide(j.view, 'online', `${code}:${j.expect.matchId}`).catch(() => null),
+        new Promise<null>((r) => (timer = setTimeout(() => r(null), REPLY_DEADLINE_MS))),
+      ]);
+      clearTimeout(timer);
+    }
+    const said = d?.kind === 'chat' && d.vi ? d : null;
+    // A canned line arrives after a moment, like somebody typing it.
+    if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
+
+    let msg: RealtimeChatMessage | null = null;
+    let speaker = j.bot;
+    let act: BotAct | null | undefined;
+    rooms.withLive(
+      code,
+      (room, m, bridge) => {
+        // The phase may have turned while the bot was thinking: the answer is still owed, within the same match.
+        if (m.matchId !== j.expect.matchId) return false;
+        const can = (p: Player) => (channel === 'wolf' ? canSeeWolfChat(p) && isInPack(m, p) : channel === 'ghost' ? canSeeGhostChat(p) : p.isAlive || m.phase === 'game_over');
+        if (channel !== 'main' && m.phase === 'game_over') return false; // the channel is gone
+        const live = m.players.find((p) => p.id === j.bot.id && can(p)) ?? m.players.find((p) => p.isBot && can(p));
+        if (!live) return false;
+        const lastBot = [...room.chatMessages].reverse().find((c) => c.senderId.startsWith('bot_') && channelOfMessage(c) === channel)?.text;
+        const own = said && live.id === j.bot.id ? said : null;
+        const line =
+          own ??
+          (m.phase === 'game_over'
+            ? scriptedAfterMatchReply(lastBot)
+            : channel === 'wolf'
+              ? scriptedWolfReply(j.humanText, j.players, j.prey, Math.random, lastBot)
+              : channel === 'ghost'
+                ? scriptedGhostReply(j.humanText, Math.random, lastBot)
+                : scriptedTableReply(j.humanText, lastBot));
+        speaker = live;
+        act = own?.act;
+        msg = {
+          id: j.id,
+          senderId: live.id,
+          senderName: channel === 'ghost' ? `👻 ${live.name}` : live.name,
+          text: line.vi!,
+          textEn: line.en,
+          timestamp: Date.now(),
+          isSystem: false,
+          isGhost: channel === 'ghost',
+          ...(channel === 'wolf' ? { isWolf: true } : {}),
+        };
+        bridge.appendChat(msg);
+        return true;
+      },
+      // Hidden channels: no version bump, see postChat.
+      { silent: channel !== 'main' }
+    );
+    if (!msg) return;
+    o.onChange(code, { chat: msg });
+    const posted = msg as RealtimeChatMessage;
+    if (channel === 'main' && said) doAct(code, j.expect, speaker.id, act, posted.text);
   }
 
   /**
@@ -430,7 +547,6 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       .finally(() => {
         const st = replyState.get(code);
         if (st) st.busy = false;
-        maybeReply(code);
       });
   }
 
@@ -506,7 +622,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           return false;
         });
         doAct(code, expect, asker.id, q.act, q.vi);
-        if (!target.isBot) return done(); // a human answers for themselves (and bots reply to humans through maybeReply)
+        if (!target.isBot) return done(); // a human answers for themselves (and bots reply to humans through answerChat)
         // The questioned bot answers from its own role, a few seconds later.
         setTimeout(() => {
           let ansView: BotAiView | null = null;
@@ -550,127 +666,6 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         }, 3000 + Math.floor(Math.random() * 3000));
       })
       .catch(done);
-  }
-
-  /**
-   * A living human wolf wrote in the pack channel at night: 1-2 living bot wolves answer inside that channel only
-   * (LLM from the pack's view, else a scripted line). Max WOLF_CHAT_BOT_CAP bot lines per night, persisted on the match.
-   */
-  function maybeWolfReply(code: string): void {
-    type Job = { view: BotAiView | null; bot: Player; humanText: string; prey: Player | null; players: Player[]; expect: { matchId: number; round: number }; id: string };
-    const jobs: Job[] = [];
-    rooms.withLive(code, (room, match) => {
-      if (match.phase !== 'night') return false;
-      if (match.botWolfChat?.round !== match.round) match.botWolfChat = { round: match.round, n: 0 };
-      const wc = match.botWolfChat;
-      const last = [...room.chatMessages].reverse().find((m) => m.isWolf);
-      if (!last || last.id === wc.lastId) return false;
-      wc.lastId = last.id;
-      const human = match.players.find((p) => p.id === last.senderId && !p.isBot && canSeeWolfChat(p));
-      if (!human) return false; // bots' own pack lines never trigger replies
-      const bots = match.players.filter((p) => p.isBot && canSeeWolfChat(p)).sort(() => Math.random() - 0.5);
-      const preyPool = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
-      const useAi = ai.peek('online') === true;
-      for (const bot of bots.slice(0, 2)) {
-        if (wc.n >= WOLF_CHAT_BOT_CAP) break;
-        wc.n++;
-        let view: BotAiView | null = null;
-        if (useAi) {
-          view = buildOnlineBotView('chat', room, match, bot);
-          view.wolfChannel = true;
-          view.wolfTalk = toWolfTalk(room.chatMessages);
-        }
-        jobs.push({
-          view,
-          bot,
-          humanText: last.text,
-          prey: preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null,
-          players: match.players,
-          expect: { matchId: match.matchId, round: match.round },
-          id: `bot_wolf_${match.matchId}_${match.round}_${wc.n}_${bot.id}`,
-        });
-      }
-      return false;
-    });
-    jobs.forEach((j, i) => {
-      const post = (vi: string, en: string | undefined) => {
-        let msg: RealtimeChatMessage | null = null;
-        rooms.withLive(code, (_r, m, bridge) => {
-          if (m.matchId !== j.expect.matchId || m.round !== j.expect.round || m.phase !== 'night') return false;
-          if (!m.players.some((p) => p.id === j.bot.id && canSeeWolfChat(p))) return false;
-          msg = { id: j.id, senderId: j.bot.id, senderName: j.bot.name, text: vi, textEn: en, timestamp: Date.now(), isSystem: false, isGhost: false, isWolf: true };
-          bridge.appendChat(msg);
-          return true;
-        }, { silent: true }); // hidden channel: no version bump, see postChat
-        if (msg) o.onChange(code, { chat: msg });
-      };
-      const scripted = () => {
-        const r = scriptedWolfReply(j.humanText, j.players, j.prey);
-        post(r.vi, r.en);
-      };
-      const after = (fn: () => void) => setTimeout(fn, 1200 + i * 1800 + Math.floor(Math.random() * 1200));
-      if (!j.view) return void after(scripted);
-      void ai
-        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
-        .then((d) => (d && d.kind === 'chat' && d.vi ? post(d.vi, d.en) : scripted()))
-        .catch(scripted);
-    });
-  }
-
-  /**
-   * A dead human wrote in the Ghost channel: 1-2 dead bots answer inside that channel only (LLM from the ghost's view,
-   * else a scripted line). No ghost bot = nobody answers. Max GHOST_CHAT_BOT_CAP bot lines per round.
-   */
-  function maybeGhostReply(code: string): void {
-    type Job = { view: BotAiView | null; bot: Player; humanText: string; expect: { matchId: number; round: number }; id: string };
-    const jobs: Job[] = [];
-    rooms.withLive(code, (room, match) => {
-      if (match.phase === 'game_over' || match.phase === 'lobby') return false;
-      if (match.botGhostChat?.round !== match.round) match.botGhostChat = { round: match.round, n: 0, lastId: match.botGhostChat?.lastId };
-      const gc = match.botGhostChat;
-      const last = [...room.chatMessages].reverse().find((m) => m.isGhost && !m.isWolf);
-      if (!last || last.id === gc.lastId) return false;
-      gc.lastId = last.id;
-      const human = match.players.find((p) => p.id === last.senderId && !p.isBot && canSeeGhostChat(p));
-      if (!human) return false; // bots' own ghost lines never trigger replies
-      const bots = match.players.filter((p) => p.isBot && canSeeGhostChat(p)).sort(() => Math.random() - 0.5);
-      const useAi = ai.peek('online') === true;
-      for (const bot of bots.slice(0, GHOST_REPLIERS)) {
-        if (gc.n >= GHOST_CHAT_BOT_CAP) break;
-        gc.n++;
-        jobs.push({
-          view: useAi ? buildOnlineGhostView(room, match, bot) : null,
-          bot,
-          humanText: last.text,
-          expect: { matchId: match.matchId, round: match.round },
-          id: `bot_ghost_${match.matchId}_${match.round}_${gc.n}_${bot.id}`,
-        });
-      }
-      return false;
-    });
-    jobs.forEach((j, i) => {
-      const post = (vi: string, en: string | undefined) => {
-        let msg: RealtimeChatMessage | null = null;
-        rooms.withLive(code, (_r, m, bridge) => {
-          if (m.matchId !== j.expect.matchId || m.phase === 'game_over') return false;
-          if (!m.players.some((p) => p.id === j.bot.id && canSeeGhostChat(p))) return false;
-          msg = { id: j.id, senderId: j.bot.id, senderName: `👻 ${j.bot.name}`, text: vi, textEn: en, timestamp: Date.now(), isSystem: false, isGhost: true };
-          bridge.appendChat(msg);
-          return true;
-        }, { silent: true }); // hidden channel: no version bump, see postChat
-        if (msg) o.onChange(code, { chat: msg });
-      };
-      const scripted = () => {
-        const r = scriptedGhostReply(j.humanText);
-        post(r.vi, r.en);
-      };
-      const after = (fn: () => void) => setTimeout(fn, 1500 + i * 2200 + Math.floor(Math.random() * 1500));
-      if (!j.view) return void after(scripted);
-      void ai
-        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
-        .then((d) => (d && d.kind === 'chat' && d.vi ? post(d.vi, d.en) : scripted()))
-        .catch(scripted);
-    });
   }
 
   /** Posts held-back scripted day lines one at a time: LLM line if available, else the scripted one. */
@@ -748,9 +743,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         });
         if (!warming) {
           pumpChat(code);
-          maybeReply(code);
-          maybeWolfReply(code);
-          maybeGhostReply(code);
+          answerChat(code, 'main');
+          answerChat(code, 'wolf');
+          answerChat(code, 'ghost');
           maybeRevote(code);
           maybeDefend(code);
         }
@@ -774,7 +769,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         replyState.set(code, st);
         if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
         const br = match.botReply;
-        if (st.busy || br.n >= REPLY_PER_ROUND) return false;
+        if (st.busy || br.n >= PROP_REACTIONS_PER_ROUND) return false;
         const pk = `${code}:${match.matchId}:${match.round}`;
         let seen = propReply.get(pk);
         if (!seen) {

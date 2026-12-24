@@ -3,8 +3,11 @@
 import { mentionsPlayer } from './autoGM.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
 
-/** Max bot lines in the wolf channel per night (keeps AI quota bounded). */
-export const WOLF_CHAT_BOT_CAP = 3;
+/**
+ * AI answers one channel gets per round; past it the canned lines answer, so nobody is ever left unanswered. Far above
+ * what one person types in a night or a day: it only keeps a runaway client from draining the match's AI budget.
+ */
+export const AI_REPLY_CAP = 40;
 
 export const isPackRole = (r: RoleId | undefined): boolean => r === 'werewolf' || r === 'wolf_pup';
 
@@ -140,6 +143,52 @@ export function soloSpeakers(
 
 export const channelOfMessage = (m: { isWolf?: boolean; isGhost?: boolean }): ChatChannel => (m.isWolf ? 'wolf' : m.isGhost ? 'ghost' : 'main');
 
+type Line = { vi: string; en: string };
+
+/** A canned line that is not the one just said in this channel. */
+function freshLine(pool: Line[], rng: () => number, avoid?: string): Line {
+  const rest = pool.filter((l) => l.vi !== avoid && l.en !== avoid);
+  const from = rest.length ? rest : pool;
+  return from[Math.floor(rng() * from.length) % from.length];
+}
+
+const ASKS_TABLE = /\?|？|(^|\s)(ai|sao|gì|nào)(\s|$|[,.!])|who|why|what|how/i;
+
+/** Scripted village answer (AI off / failed): says nothing about anybody's role. */
+export function scriptedTableReply(humanText: string, avoid?: string, rng: () => number = Math.random): Line {
+  return freshLine(
+    ASKS_TABLE.test(humanText)
+      ? [
+          { vi: 'Mình chưa dám chắc, để nghe thêm một lượt đã.', en: 'I am not sure yet, let me hear one more round.' },
+          { vi: 'Câu hỏi hay đấy. Còn bạn đang nghi ai?', en: 'Good question. Who do you suspect?' },
+          { vi: 'Theo mình cứ nhìn vào phiếu của mọi người là rõ dần.', en: 'Watch how people vote and it will get clearer.' },
+          { vi: 'Mình cũng đang thắc mắc chuyện đó đây.', en: 'I have been wondering about that too.' },
+        ]
+      : [
+          { vi: 'Ừ, mình nghe đây. Bạn nói rõ thêm được không?', en: 'I hear you. Can you say a bit more?' },
+          { vi: 'Ghi nhận nhé, để xem mọi người nghĩ sao.', en: 'Noted. Let us see what the others think.' },
+          { vi: 'Cũng có lý, nhưng mình cần thêm chút nữa mới tin.', en: 'Fair enough, but I need a bit more to be convinced.' },
+          { vi: 'Được, mình sẽ để ý chuyện đó.', en: 'Alright, I will keep an eye on that.' },
+        ],
+    rng,
+    avoid
+  );
+}
+
+/** After the match: everybody is back at one table and a bot still answers. */
+export function scriptedAfterMatchReply(avoid?: string, rng: () => number = Math.random): Line {
+  return freshLine(
+    [
+      { vi: 'Ván này căng thật, làm ván nữa không?', en: 'That was a tense one. Another round?' },
+      { vi: 'Haha, giờ biết hết vai rồi mới thấy mình bị lừa.', en: 'Haha, now that the roles are out I see I was fooled.' },
+      { vi: 'Chơi hay lắm, ván sau mình gỡ.', en: 'Well played, I will get you next time.' },
+      { vi: 'Đúng đó, xem lại diễn biến thấy buồn cười ghê.', en: 'True, the replay of that is pretty funny.' },
+    ],
+    rng,
+    avoid
+  );
+}
+
 const ASKS = /giết|cắn|ai\b|\?|kill|bite|who/i;
 
 /** Scripted pack reply (AI off / failed). `prey` = a victim the bot proposes when the teammate named none. */
@@ -147,9 +196,10 @@ export function scriptedWolfReply(
   humanText: string,
   players: Player[],
   prey: Player | null,
-  rng: () => number = Math.random
-): { vi: string; en: string } {
-  const pick = <T,>(a: T[]) => a[Math.floor(rng() * a.length) % a.length];
+  rng: () => number = Math.random,
+  avoid?: string
+): Line {
+  const pick = (a: Line[]) => freshLine(a, rng, avoid);
   const named = namedPrey(humanText, players);
   if (named) {
     const n = named.name;
@@ -169,11 +219,10 @@ export function scriptedWolfReply(
   return pick([
     { vi: 'Ừ, tôi nghe đây, bạn chọn ai thì tôi theo.', en: 'Yeah, I am listening. I will go with your pick.' },
     { vi: 'Đừng chọn người đang bị dân nghi, cắn người được tin mới có lợi.', en: 'Do not pick someone the village already suspects; bite someone they trust.' },
+    { vi: 'Ok, mình nghe. Chốt tên đi rồi cả bầy làm cho gọn.', en: 'Ok, I hear you. Name one and the pack goes for it.' },
   ]);
 }
 
-/** Max bot lines in the ghost channel per human ghost message burst window (per round, keeps AI quota bounded). */
-export const GHOST_CHAT_BOT_CAP = 6;
 /** Max bots answering ONE ghost message. */
 export const GHOST_REPLIERS = 2;
 
@@ -186,8 +235,8 @@ export function filterGhostChat<T extends { isGhost?: boolean }>(msgs: T[], view
 }
 
 /** Scripted ghost reply (AI off / failed): spectator banter, never addressed to the living. */
-export function scriptedGhostReply(humanText: string, rng: () => number = Math.random): { vi: string; en: string } {
-  const pick = <T,>(a: T[]) => a[Math.floor(rng() * a.length) % a.length];
+export function scriptedGhostReply(humanText: string, rng: () => number = Math.random, avoid?: string): Line {
+  const pick = (a: Line[]) => freshLine(a, rng, avoid);
   if (/\?|ai\b|ai là|who|why|sao\b|tại sao/i.test(humanText)) {
     return pick([
       { vi: 'Hừm, nhìn từ đây thì tôi đoán được kha khá, nhưng cứ xem tiếp đã.', en: 'Hmm, from up here I can guess a lot, but let us keep watching.' },
@@ -204,3 +253,7 @@ export function scriptedGhostReply(humanText: string, rng: () => number = Math.r
     { vi: 'Bên dưới mà biết mình đang bị ai lừa thì chắc sốc lắm.', en: 'The living would be shocked if they knew who is fooling them.' },
   ]);
 }
+
+/** Whether anybody else (bot or person) can answer in this channel. Uses only the roles this viewer was sent. */
+export const channelHasCompany = (channel: ChatChannel, meId: string, players: { id: string; isAlive: boolean; roleId?: RoleId }[], phase: Phase): boolean =>
+  players.some((p) => p.id !== meId && (channel === 'wolf' ? canSeeWolfChat(p) : channel === 'ghost' ? !p.isAlive : phase === 'game_over' || p.isAlive));

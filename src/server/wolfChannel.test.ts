@@ -5,7 +5,7 @@ import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.t
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { humanWolfWish } from './onlineMatchEngine.ts';
 import { buildBotAiPrompt, sanitizeBotAiView, toViewChat, toWolfTalk, type BotAiView } from '../game/botAi.ts';
-import { WOLF_CHAT_BOT_CAP, canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
+import { canSeeWolfChat, scriptedWolfReply } from '../game/chatChannels.ts';
 import { extractChatVoteSignals } from '../game/autoGM.ts';
 import type { Player } from '../types/game.ts';
 
@@ -139,8 +139,8 @@ test('scripted bots never read the wolf channel (no accusing the speaker)', () =
   assert.equal(Object.keys(extractChatVoteSignals(msgs.map((m) => ({ ...m, isWolf: false })), ps).suspectsByVoter).length, 1, 'control: same text in public chat IS read');
 });
 
-test('bot wolves answer the human wolf in the pack channel (AI on): per-night cap, audience = wolves only', async () => {
-  const { mgr, ai, say, code, m, sent, bw } = setup(true);
+test('bot wolves answer the human wolf in the pack channel (AI on): audience = wolves only', async () => {
+  const { mgr, ai, say, code, sent, bw } = setup(true);
   assert.ok(say('e1', `${MARK} giết ai đây?`).ok);
   await settle();
   const calls = ai.pending.filter((p) => p.view.wolfChannel);
@@ -155,13 +155,6 @@ test('bot wolves answer the human wolf in the pack channel (AI on): per-night ca
   assert.ok(sent.some((c) => c.id === reply!.id && c.isWolf), 'broadcast hook gets a wolf-flagged message');
   assert.equal(mgr.getSanitizedRoomForUser(code, 'u_v')!.chatMessages.some((c) => c.id === reply!.id), false);
   assert.equal(mgr.getSanitizedRoomForUser(code, 'u_w')!.chatMessages.some((c) => c.id === reply!.id), true);
-  // cap holds across many human messages
-  for (let i = 0; i < 6; i++) say(`e_more_${i}`, `${MARK} nữa ${i}?`);
-  await settle();
-  for (const c of ai.pending.filter((p) => p.view.wolfChannel)) c.resolve({ kind: 'chat', vi: 'ok nha', en: 'ok' });
-  await new Promise((r) => setTimeout(r, 30));
-  assert.ok(m().botWolfChat!.n <= WOLF_CHAT_BOT_CAP);
-  assert.ok(ai.pending.filter((p) => p.view.wolfChannel).length <= WOLF_CHAT_BOT_CAP);
 });
 
 test('AI off or failing: bot wolf answers with a scripted line (still inside the pack channel)', async () => {

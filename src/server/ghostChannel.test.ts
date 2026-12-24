@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView, buildOnlineGhostView } from './onlineBotAi.ts';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, toViewChat, toWolfTalk, type BotAiView } from '../game/botAi.ts';
-import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, filterGhostChat, filterWolfChat, scriptedGhostReply } from '../game/chatChannels.ts';
+import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, filterGhostChat, filterWolfChat, scriptedGhostReply } from '../game/chatChannels.ts';
 
 const MARK = 'GHOSTMARK-9';
 const settle = (ms = 8) => new Promise((r) => setTimeout(r, ms));
@@ -131,7 +131,7 @@ test('bot ghosts answer the dead human in the ghost channel (AI on): <=2 replier
   assert.equal(see('u_w'), false);
 });
 
-test('AI off: scripted ghost reply appears; AI answer that fails falls back to script; per-round cap holds', async () => {
+test('AI off: scripted ghost reply appears; AI answer that fails falls back to script', async () => {
   const { m, kill, post, sent, bots } = setup(false);
   m().phase = 'day_discussion';
   kill('u_v', bots.bs, bots.bv, bots.bv2, bots.bv3);
@@ -140,7 +140,6 @@ test('AI off: scripted ghost reply appears; AI answer that fails falls back to s
   assert.ok(sent.filter((s) => s.isGhost).length >= 1, 'a scripted reply is posted');
   assert.ok(sent.every((s) => s.isGhost && !s.isWolf));
   assert.ok(scriptedGhostReply('?').vi.length > 5 && scriptedGhostReply('hi').en.length > 5);
-  assert.ok(GHOST_CHAT_BOT_CAP >= 2 * GHOST_REPLIERS - 1);
 });
 
 test('no ghost bot: nobody answers (only the human is dead); living bots never answer ghost lines', async () => {

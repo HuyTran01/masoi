@@ -29,6 +29,7 @@ import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
+import { REPLY_QUIET_MS } from '../game/replyLane.ts';
 import { isValidSocialUserId, PresenceTracker, publicRoomCodes, redactPresence, type PresenceRecord } from './socialStore.ts';
 import { buildOnlineMatchRecords, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
 import { type MatchHistoryRecord } from './socialStore.ts';
@@ -356,6 +357,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     rooms: roomManager,
     nightThinkMs: humanNightThinkMs,
     paceMs: humanPaceMs,
+    replyQuietMs: REPLY_QUIET_MS,
     onChange(code, what) {
       scheduleSnapshotSave(true);
       if (what.chat) broadcastChatToRoom(code, what.chat);

@@ -181,7 +181,8 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_CHAT_BOT_CAP, GHOST_REPLIERS, WOLF_CHAT_BOT_CAP, canSeeGhostChat, canSeeWolfChat, scriptedGhostReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatDrafts } from './game/chatChannels';
+import { AI_REPLY_CAP, GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, scriptedAfterMatchReply, scriptedGhostReply, scriptedTableReply, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
@@ -1019,6 +1020,19 @@ export default function App() {
     return d;
   };
   const botLater = (fn: () => void, ms: number) => pausableTimeout(fn, ms, isPaused, (id) => botChatTimeoutsRef.current.push(id));
+  // Answers to the player: one turn per channel. They survive phase changes (the answer is still owed), so every job
+  // checks its own match instead of being cancelled with the table talk.
+  const replyLater = (fn: () => void, ms: number) => pausableTimeout(fn, ms, isPaused, () => {});
+  const replyLanesRef = useRef<Partial<Record<ChatChannel, ReplyLane>>>({});
+  const replyLane = (c: ChatChannel) => (replyLanesRef.current[c] ??= createReplyLane(REPLY_QUIET_MS, replyLater));
+  const replyCountRef = useRef(new Map<string, number>());
+  /** AI for one more answer in this channel this round? Past the cap the canned lines answer. */
+  const replyAi = (channel: ChatChannel) => {
+    const key = `${channel}:${matchInstanceIdRef.current}:${aiCtxRef.current.round}`;
+    const n = replyCountRef.current.get(key) ?? 0;
+    replyCountRef.current.set(key, n + 1);
+    return soloAiOn() && n < AI_REPLY_CAP;
+  };
 
   const clearScheduledBotChats = useCallback(() => {
     for (const id of botChatTimeoutsRef.current) {
@@ -1066,69 +1080,78 @@ export default function App() {
   const nightAiWaitingRef = useRef(false);
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
+  /** Resolves when every line is out. `replyTo` = an answer the player is owed: then a dead or silent speaker is replaced. */
   const scheduleBotBeats = useCallback(
-    (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }) => {
-      for (const beat of beats) {
+    (beats: ScheduledBotBeat[], allowedPhases: Phase[], scheduledMatchId: number, replyTo?: { from: string; text: string }, later = botLater) =>
+      Promise.all(beats.map((beat) => new Promise<void>((done) => {
         // a reply to a human argument counts as "being answered" until the bot has spoken (and maybe re-thought its vote)
         if (replyTo) pendingHumanReplyRef.current++;
-        botLater(async () => {
+        later(async () => {
           try {
           const stillValid = () =>
             matchInstanceIdRef.current === scheduledMatchId && allowedPhases.includes(phaseRef.current);
           if (!stillValid()) return;
-          const speakerNow = playersRef.current.find((p) => p.id === beat.speakerId);
-          if (!speakerNow || !speakerNow.isAlive) return;
+          const living = (id: string) => playersRef.current.find((p) => p.id === id && p.isBot && p.isAlive);
+          let speaker = living(beat.speakerId);
           let text = beat.text;
           let act: BotAct | null = null;
-          if (soloAiOn()) {
+          if (speaker && soloAiOn() && (!replyTo || replyAi('main'))) {
             // LLM line for this speaker; the scripted line is the fallback (error, timeout, no quota).
             const c = aiCtxRef.current;
             const view = buildSoloView('chat', {
               ...factCtx(),
               lang: c.lang,
               round: c.round,
-              bot: speakerNow,
+              bot: speaker,
               players: playersRef.current,
               messages: messagesRef.current,
               brain: aiBrainRef.current,
               mayorId: c.mayorId,
-              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[speakerNow.id] : undefined,
+              mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[speaker.id] : undefined,
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
-            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speakerNow.name);
+            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speaker.name);
             const d = await askBot(view);
-            if (!stillValid() || !playersRef.current.find((p) => p.id === beat.speakerId)?.isAlive) return;
+            if (!stillValid()) return;
             if (d?.kind === 'chat') {
               text = d[c.lang] ?? text;
               act = d.act ?? inferAct(text);
             }
           }
+          if (!speaker || !living(speaker.id)) {
+            // The speaker died meanwhile. An owed answer comes from somebody else, in words that claim nothing.
+            speaker = replyTo ? playersRef.current.find((p) => p.isBot && p.isAlive) : undefined;
+            if (!speaker) return;
+            text = scriptedTableReply(replyTo!.text)[aiCtxRef.current.lang];
+            act = null;
+          }
+          const by = speaker;
           setMessages((prev) => [
             ...prev,
             {
               id: `bot_ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              senderId: beat.speakerId,
-              senderName: beat.speakerName,
+              senderId: by.id,
+              senderName: by.name,
               text,
               timestamp: Date.now(),
             },
           ]);
           if (act) {
-            const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${beat.speakerId}`;
+            const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${by.id}`;
             const lg = botActLogRef.current.get(k) ?? { n: 0, at: 0 };
             if (lg.n < 2 && Date.now() - lg.at > 15_000) {
               botActLogRef.current.set(k, { n: lg.n + 1, at: Date.now() });
-              botActRef.current(beat.speakerId, act);
+              botActRef.current(by.id, act);
             }
           }
           // A human argued while votes are open: the bot that answered may change its vote (or abstain).
-          if (replyTo) await soloRevoteRef.current(beat.speakerId, scheduledMatchId);
+          if (replyTo) await soloRevoteRef.current(by.id, scheduledMatchId);
           } finally {
             if (replyTo) pendingHumanReplyRef.current = Math.max(0, pendingHumanReplyRef.current - 1);
+            done();
           }
         }, Math.max(0, beat.delayMs));
-      }
-    },
+      }))),
     []
   );
 
@@ -2746,20 +2769,38 @@ export default function App() {
     []
   );
 
+  /** After the match everybody is at one table again: any bot banters back. */
+  const answerAfterMatch = (mid: number) =>
+    new Promise<void>((done) =>
+      replyLater(() => {
+        const bots = playersRef.current.filter((p) => p.isBot);
+        const bot = bots[Math.floor(Math.random() * bots.length)];
+        if (bot && matchInstanceIdRef.current === mid) {
+          const avoid = [...messagesRef.current].reverse().find((m) => !m.isSystem && m.senderId !== me.id && !m.isWolf && !m.isGhost)?.text;
+          const text = scriptedAfterMatchReply(avoid)[aiCtxRef.current.lang];
+          setMessages((prev) => [...prev, { id: `bot_after_${Date.now()}`, senderId: bot.id, senderName: bot.name, text, timestamp: Date.now() }]);
+        }
+        done();
+      }, 900)
+    );
+
   const triggerSmartBotRepliesToHuman = useCallback(
     (text: string) => {
-      if (
-        gameMode === 'online' ||
-        !me.isAlive ||
-        !aiBrainRef.current ||
-        (phaseRef.current !== 'day_discussion' && phaseRef.current !== 'day_voting')
-      ) {
-        return;
-      }
-      const brain = aiBrainRef.current;
+      if (gameMode === 'online') return;
+      const mid = matchInstanceIdRef.current;
+      const key = `${mid}:${Date.now()}:${text}`;
+      if (phaseRef.current === 'game_over') return void replyLane('main').push(key, () => answerAfterMatch(mid));
+      if (!me.isAlive || phaseRef.current === 'night' || phaseRef.current === 'lobby') return;
       const snapshotPlayers = playersRef.current;
-      const replies = generateHumanChatResponses(brain, text, botEyes(snapshotPlayers, round), round, lang);
-      if (replies.length > 0) scheduleBotBeats(replies, ['day_discussion', 'day_voting'], matchInstanceIdRef.current, { from: me.name, text });
+      // Every line goes into the bots' memory; only the newest of a burst is answered.
+      const found = aiBrainRef.current ? generateHumanChatResponses(aiBrainRef.current, text, botEyes(snapshotPlayers, round), round, lang) : [];
+      const living = snapshotPlayers.filter((p) => p.isBot && p.isAlive);
+      const replies: ScheduledBotBeat[] = found.length || !living.length
+        ? found
+        : [{ delayMs: 1200, speakerId: living[0].id, speakerName: living[0].name, persona: 'observer', text: scriptedTableReply(text)[lang] }];
+      if (replies.length > 0) {
+        replyLane('main').push(key, () => scheduleBotBeats(replies, ['day_discussion', 'day_voting', 'hunter_revenge', 'night'], mid, { from: me.name, text }, replyLater));
+      }
       lastHumanTalkRef.current = Date.now();
       // The human argues while votes are open: up to 3 bots that already voted reconsider (named ones first, stubborn ones may sit it out),
       // and the table gets a little more time to be persuaded.
@@ -2865,109 +2906,70 @@ export default function App() {
     botLater(() => void run(0), 28_000 + Math.random() * 8000);
   }, []);
 
-  // Solo: a living bot wolf or two answer the human wolf inside the pack channel (night only, capped per night).
-  const wolfChatCapRef = useRef({ key: '', n: 0 });
-  const triggerWolfPackReplies = useCallback(
-    (text: string) => {
-      if (gameMode === 'online' || phaseRef.current !== 'night' || !canSeeWolfChat(me)) return;
-      const mid = matchInstanceIdRef.current;
-      const key = `${mid}:${aiCtxRef.current.round}`;
-      if (wolfChatCapRef.current.key !== key) wolfChatCapRef.current = { key, n: 0 };
-      const bots = playersRef.current
-        .filter((p) => p.isBot && canSeeWolfChat(p))
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 2);
-      bots.forEach((bot, i) => {
-        if (wolfChatCapRef.current.n >= WOLF_CHAT_BOT_CAP) return;
-        wolfChatCapRef.current.n++;
-        botLater(async () => {
-          const stale = () =>
-            matchInstanceIdRef.current !== mid ||
-            phaseRef.current !== 'night' ||
-            !playersRef.current.find((p) => p.id === bot.id && canSeeWolfChat(p));
+  /** One bot answer in a hidden channel: the AI's words, or a canned line unlike the channel's last one. */
+  const answerHidden = (channel: 'wolf' | 'ghost', text: string, mid: number) => {
+    const can = (p: Player) => p.isBot && (channel === 'wolf' ? canSeeWolfChat(p) : canSeeGhostChat(p));
+    const bots = playersRef.current.filter(can).sort(() => Math.random() - 0.5).slice(0, GHOST_REPLIERS);
+    return Promise.all(bots.map((bot, i) => new Promise<void>((done) => {
+      const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.some((p) => p.id === bot.id && can(p));
+      replyLater(async () => {
+        try {
           if (stale()) return;
           const c = aiCtxRef.current;
           let line: string | undefined;
-          if (soloAiOn()) {
-            const view = buildSoloView('chat', {
-              ...factCtx(),
-              lang: c.lang,
-              round: c.round,
-              bot,
-              players: playersRef.current,
-              messages: messagesRef.current,
-              brain: aiBrainRef.current,
-              mayorId: c.mayorId,
-            });
-            view.wolfChannel = true;
-            view.wolfTalk = toWolfTalk(messagesRef.current);
+          if (replyAi(channel)) {
+            let view: BotAiView;
+            if (channel === 'ghost') view = buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId });
+            else {
+              view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
+              view.wolfChannel = true;
+              view.wolfTalk = toWolfTalk(messagesRef.current);
+            }
             const d = await askBot(view);
             if (stale()) return;
             line = d?.kind === 'chat' ? d[c.lang] : undefined;
           }
           if (!line) {
+            const avoid = [...messagesRef.current].reverse().find((m) => m.senderId !== me.id && channelOfMessage(m) === channel)?.text;
             const preyPool = playersRef.current.filter((p) => p.isAlive && !canSeeWolfChat(p));
             const prey = preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null;
-            line = scriptedWolfReply(text, playersRef.current, prey)[c.lang];
+            line = (channel === 'wolf' ? scriptedWolfReply(text, playersRef.current, prey, Math.random, avoid) : scriptedGhostReply(text, Math.random, avoid))[c.lang];
           }
+          const said = line;
           setMessages((prev) => [
             ...prev,
             {
-              id: `bot_wolf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              id: `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               senderId: bot.id,
-              senderName: bot.name,
-              text: line!,
+              senderName: channel === 'ghost' ? `👻 ${bot.name}` : bot.name,
+              text: said,
               timestamp: Date.now(),
-              isWolf: true,
+              ...(channel === 'ghost' ? { isGhost: true } : { isWolf: true }),
             },
           ]);
-        }, 1200 + i * 1800);
-      });
+        } finally {
+          done();
+        }
+      }, 700 + i * 1800);
+    })));
+  };
+
+  // Solo: a living bot wolf or two answer the human wolf inside the pack channel.
+  const triggerWolfPackReplies = useCallback(
+    (text: string) => {
+      if (gameMode === 'online' || phaseRef.current !== 'night' || !canSeeWolfChat(me)) return;
+      const mid = matchInstanceIdRef.current;
+      replyLane('wolf').push(`${mid}:${Date.now()}:${text}`, () => answerHidden('wolf', text, mid));
     },
     [gameMode, me]
   );
 
-  // Solo: dead bots (ghosts) answer the dead human inside the Ghost channel only (AI view when on, else scripted; capped per round).
-  const ghostChatCapRef = useRef({ key: '', n: 0 });
+  // Solo: dead bots (ghosts) answer the dead human inside the Ghost channel only.
   const triggerGhostReplies = useCallback(
     (text: string) => {
       if (gameMode === 'online' || !canSeeGhostChat(me)) return;
       const mid = matchInstanceIdRef.current;
-      const key = `${mid}:${aiCtxRef.current.round}`;
-      if (ghostChatCapRef.current.key !== key) ghostChatCapRef.current = { key, n: 0 };
-      const bots = playersRef.current
-        .filter((p) => p.isBot && canSeeGhostChat(p))
-        .sort(() => Math.random() - 0.5)
-        .slice(0, GHOST_REPLIERS);
-      bots.forEach((bot, i) => {
-        if (ghostChatCapRef.current.n >= GHOST_CHAT_BOT_CAP) return;
-        ghostChatCapRef.current.n++;
-        botLater(async () => {
-          const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.find((p) => p.id === bot.id && canSeeGhostChat(p));
-          if (stale()) return;
-          const c = aiCtxRef.current;
-          let line: string | undefined;
-          if (soloAiOn()) {
-            const d = await askBot(
-              buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId })
-            );
-            if (stale()) return;
-            line = d?.kind === 'chat' ? d[c.lang] : undefined;
-          }
-          line ||= scriptedGhostReply(text)[c.lang];
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `bot_ghost_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              senderId: bot.id,
-              senderName: `👻 ${bot.name}`,
-              text: line!,
-              timestamp: Date.now(),
-              isGhost: true,
-            },
-          ]);
-        }, 1500 + i * 2200 + Math.random() * 1500);
-      });
+      replyLane('ghost').push(`${mid}:${Date.now()}:${text}`, () => answerHidden('ghost', text, mid));
     },
     [gameMode, me]
   );
@@ -3582,6 +3584,8 @@ export default function App() {
     nightAiTokenRef.current = '';
     sound.dropMatchSounds();
     clearScheduledBotChats();
+    replyLanesRef.current = {}; // an answer still owed to the old match must not hold up the new one
+    replyCountRef.current.clear();
     clearSkillCutscenes();
     processedOnlineCutscenesRef.current.clear();
     playedLocalCutscenesRef.current.clear();
@@ -5138,7 +5142,7 @@ export default function App() {
     voteFastForwardingRef.current = true;
     try {
       if (soloAiOn() || botVoteSlotsRef.current.pending.size > 0) {
-        for (let i = 0; i < 30 && pendingHumanReplyRef.current > 0 && live(); i++) await new Promise((r) => window.setTimeout(r, 300));
+        for (let i = 0; i < 30 && (pendingHumanReplyRef.current > 0 || replyLanesRef.current.main?.busy()) && live(); i++) await new Promise((r) => window.setTimeout(r, 300));
         if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
         if (live()) await new Promise((r) => window.setTimeout(r, 1200)); // let the table see the final board
       }

@@ -2,7 +2,7 @@ import React from 'react';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { ArrowDown, Ghost, Loader2, Lock, Mic, MicOff, Send, Users } from 'lucide-react';
 import { isVoiceMicLockedAtNight } from '../../game/agrouMechanics';
-import { canSeeWolfChat, canWriteTo, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
+import { canSeeWolfChat, canWriteTo, channelHasCompany, channelOfMessage, chatPeriods, isTalk, type ChatPeriod } from '../../game/chatChannels';
 import type { ChatMessage, DrawerTool, GameMode, Language, Phase, Player } from '../../types/game';
 import type { UITranslationSchema } from '../../utils/i18n';
 import type { UseOnlineVoiceResult } from '../../utils/useOnlineVoice';
@@ -19,6 +19,7 @@ const TEXT = {
     tab: { main: 'Làng', wolf: 'Bầy Sói', ghost: 'Hồn Ma' },
     to: { main: 'Gửi tới: Cả làng', wolf: 'Gửi tới: Bầy Sói (chỉ Sói đọc)', ghost: 'Gửi tới: Hồn Ma (người sống không thấy)' },
     write: { wolf: 'Nhắn cho bầy Sói…', ghost: 'Nhắn cho hồn ma…' },
+    alone: 'Chưa có ai ở đây',
     deadLocked: 'Bạn đã chết: làng không nghe được bạn.',
     nightLocked: 'Đêm nay cả làng im lặng.',
     goGhost: 'Sang Hồn Ma',
@@ -36,6 +37,7 @@ const TEXT = {
     tab: { main: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
     to: { main: 'To: the village', wolf: 'To: the pack (wolves only)', ghost: 'To: ghosts (the living cannot see)' },
     write: { wolf: 'Message the pack…', ghost: 'Message the ghosts…' },
+    alone: 'Nobody else is here',
     deadLocked: 'You are dead: the village cannot hear you.',
     nightLocked: 'The village is silent tonight.',
     goGhost: 'Go to Ghosts',
@@ -344,7 +346,7 @@ export function ChatPanel({
                   handleSendMessage();
                 }
               }}
-              placeholder={chatTab === 'main' ? t.chatPlaceholder : tx.write[chatTab]}
+              placeholder={!channelHasCompany(chatTab, me.id, players, phase) ? tx.alone : chatTab === 'main' ? t.chatPlaceholder : tx.write[chatTab]}
               className={`flex-1 min-w-0 h-11 rounded-cut border-2 bg-bg text-fg text-base pr-3 ${chatTab === 'main' ? 'pl-3' : 'pl-9'} ${channel.edge}`}
             />
             <button

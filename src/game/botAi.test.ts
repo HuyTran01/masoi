@@ -559,7 +559,7 @@ async function toDay(code: string, mgr: RealtimeRoomManager, ai: ReturnType<type
   return m;
 }
 
-test('online: a human accusing a bot gets an LLM answer from THAT bot, to that message; bots never answer bots; capped per round', async () => {
+test('online: a human accusing a bot gets an LLM answer from THAT bot, to that message; bots never answer bots; every line gets an answer', async () => {
   const { mgr, ai, bots } = newRoom('AI-REPLY');
   const [wolf, a, b, c] = bots;
   const roles = { u_h: 'villager', [wolf]: 'werewolf', [a]: 'villager', [b]: 'villager', [c]: 'villager' } as Record<string, RoleId>;
@@ -588,30 +588,26 @@ test('online: a human accusing a bot gets an LLM answer from THAT bot, to that m
   await settle();
   assert.equal(ai.pending.filter((p) => p.view.kind === 'chat').length, 1);
 
-  // a remark that names nobody and asks nothing is not answered
+  // a remark that names nobody and asks nothing is answered too
   ai.pending.splice(0);
   say('ok mình hiểu rồi');
   await settle();
-  assert.equal(ai.pending.length, 0);
+  assert.equal(ai.pending.length, 1);
 
-  // a general question is answered by some living bot; the LLM failing posts nothing (no scripted filler)
-  say('Mọi người nghĩ ai là sói?');
-  await settle();
-  const q = ai.pending.find((p) => p.view.kind === 'chat')!;
-  assert.ok(q);
+  // the LLM failing still gets an answer: a canned line, after a moment
   const before = mgr.getRoom('AI-REPLY')!.chatMessages.length;
-  q.resolve(null);
-  await settle();
-  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.length, before);
+  ai.pending.splice(0)[0].resolve(null);
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.length, before + 1);
 
-  // cap per round
+  // well past the old six answers a round
   for (let i = 0; i < 10; i++) {
     say(`${botName(b2)} ơi, mày nghĩ sao?`);
     await settle();
     for (const p of ai.pending.splice(0)) p.resolve({ kind: 'chat', vi: `Câu ${i}`, en: `Line ${i}` });
     await settle();
   }
-  assert.ok(mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === b2).length <= 6);
+  assert.equal(mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === b2 && x.text.startsWith('Câu ')).length, 10);
 
   // phase moved on while the LLM was thinking: the answer is dropped
   mgr.tickRoom('AI-REPLY', m().phaseEndsAt);
