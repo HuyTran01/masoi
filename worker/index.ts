@@ -10,6 +10,7 @@ import { readClosed } from '../src/server/gameClosed.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog, AiWho } from '../src/server/aiService.ts';
+import { ALARM_FAST_WAKES, alarmDelay, countStuckWake } from '../src/server/alarmBrake.ts';
 import {
   buildMatchHistoryEntry,
   recordMatchHistory,
@@ -158,6 +159,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
       mode: this.env.SNAPSHOT_FORMAT === 'blob' ? 'blob' : 'per-room',
     });
     const initialSnapshot = await this.snapshotStore.loadInitialSnapshot();
+    this.stuckWakes = (await this.ctx.storage.get<number>('alarm_stuck')) ?? 0;
     const liveSockets = this.useHibernation ? this.ctx.getWebSockets() : [];
     const customOpts = await buildOptions(liveSockets.length);
 
@@ -248,15 +250,29 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
   /** Hook run after every durable mutation, before the alarm is re-synced. */
   protected async housekeeping(): Promise<void> {}
 
-  protected async syncAlarm(fromConstructor: boolean): Promise<void> {
+  /** Alarms in a row that left work overdue (see alarmBrake). */
+  private stuckWakes = 0;
+
+  private async countWake(nextAt: number | null): Promise<void> {
+    const before = this.stuckWakes;
+    this.stuckWakes = countStuckWake(before, nextAt, Date.now());
+    // Kept only while braking: the longer waits let the object hibernate, and it must not start over fast.
+    if (this.stuckWakes > ALARM_FAST_WAKES) await this.ctx.storage.put('alarm_stuck', this.stuckWakes);
+    else if (before > ALARM_FAST_WAKES) await this.ctx.storage.delete('alarm_stuck');
+    if (this.stuckWakes === ALARM_FAST_WAKES + 1) console.warn(`[alarm] ${this.ctx.id.toString()} keeps waking with work overdue: backing off`);
+  }
+
+  /** `woke`: an alarm has just run. Only that path is braked; anything a player does schedules at once. */
+  protected async syncAlarm(fromConstructor: boolean, woke = false): Promise<void> {
     if (!fromConstructor) await this.housekeeping();
     if (!this.useHibernation) return;
     const nextAt = this.core.getNextAlarmAt();
+    if (woke) await this.countWake(nextAt);
     if (nextAt === null) {
       if (!fromConstructor) await this.ctx.storage.deleteAlarm();
       return;
     }
-    const target = Math.max(Date.now() + 50, nextAt);
+    const target = Math.max(Date.now() + (woke ? alarmDelay(this.stuckWakes) : 50), nextAt);
     const current = await this.ctx.storage.getAlarm();
     // Never clobber an already-due alarm during wake-from-hibernation constructor setup.
     if (fromConstructor && current !== null && current <= nextAt) return;
@@ -325,7 +341,7 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     await this.core.tick(Date.now());
     await this.core.flushSnapshotsNow(true);
     this.alarmDirty = false;
-    await this.syncAlarm(false);
+    await this.syncAlarm(false, true);
   }
 
   protected async handleRealtimeFetch(request: Request): Promise<Response> {
