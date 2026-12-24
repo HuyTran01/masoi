@@ -542,6 +542,9 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
   const names = players.map((p) => cleanName(p.name).replace(/ /g, '\u00a0'));
   const roles = players.map((p) => p.roleId);
   const chapters = [...story.ch].sort((a, b) => a.r - b.r || (a.k === 'night' ? -1 : 1));
+  // The last chapter ended the match: there is no next night for a Wolf Pup's legacy to happen in.
+  const end = chapters.at(-1);
+  if (end) chapters[chapters.length - 1] = { ...end, ev: end.ev.filter((e) => e.t !== 'frenzy') };
   const all = players.map((_, i) => i);
   const fallen = all.filter((i) => !players[i].isAlive);
   const survivors = all.filter((i) => players[i].isAlive);

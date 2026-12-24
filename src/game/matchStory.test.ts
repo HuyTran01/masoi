@@ -344,3 +344,13 @@ test('every story a moderator can record passes the server check unchanged, up t
   }
   assert.ok(biggest < MAX_TALE_BYTES / 2, `biggest tale ${biggest} bytes`);
 });
+
+test('a Wolf Pup who falls last promises no double bite: there is no next night', () => {
+  const players = village('villager', 'wolf_pup', 'villager', 'villager');
+  const hang = applyDayLynch(players, 'p1');
+  const story = recordDay(emptyStory(), { round: 1, before: players, after: hang.updatedPlayers, votes: [], lynchedId: 'p1', counts: {} });
+  assert.doesNotMatch(names(story, hang.updatedPlayers, 'villagers'), /cắn hai người/);
+  // one that does not end the match still does
+  const later = recordDay(story, { round: 2, before: hang.updatedPlayers, after: hang.updatedPlayers, votes: [], lynchedId: null, counts: {} });
+  assert.match(names(later, hang.updatedPlayers, 'villagers'), /cắn hai người/);
+});
