@@ -218,7 +218,8 @@ async function mountWolf(t: TestContext) {
   const server = new Set<(evt: ServerWsEvent) => void>();
   t.mock.method(realtimeClient, 'getStatus', () => 'connected' as const);
   t.mock.method(realtimeClient, 'getTransportMode', () => 'ws' as const);
-  t.mock.method(realtimeClient, 'subscribeStatus', () => () => {});
+  let onStatus: (s: 'connected' | 'disconnected') => void = () => {};
+  t.mock.method(realtimeClient, 'subscribeStatus', (fn: typeof onStatus) => ((onStatus = fn), () => {}));
   t.mock.method(realtimeClient, 'subscribeTransport', () => () => {});
   t.mock.method(realtimeClient, 'subscribeRoomDown', () => () => {});
   t.mock.method(realtimeClient, 'subscribe', (fn: (evt: ServerWsEvent) => void) => (server.add(fn), () => void server.delete(fn)));
@@ -253,7 +254,8 @@ async function mountWolf(t: TestContext) {
   await mic(false);
   const answer = (links?: number) =>
     act(async () => server.forEach((fn) => fn({ type: 'room:voice_ice', code: 'RM01', mode: 'sfu', iceServers: [], links } as unknown as ServerWsEvent)));
-  return { hook, log, mic, answer, unmount: () => act(async () => root.unmount()) };
+  const status = (s: 'connected' | 'disconnected') => act(async () => onStatus(s));
+  return { hook, log, mic, answer, status, unmount: () => act(async () => root.unmount()) };
 }
 
 test('leaving the village for the pack hands the village link exactly what a mute hands it', async (t) => {
@@ -311,6 +313,35 @@ test('the village stays low through the pauses of the private voice, then comes 
   assert.deepEqual(ducked, [true]);
   await pass(600);
   assert.deepEqual(ducked, [true, false]);
+  await v.unmount();
+});
+
+test('pack mates are not played while the village mic is open (the loudspeaker would send them on)', async (t) => {
+  const v = await mountWolf(t);
+  let silenced = false;
+  t.mock.method(SfuVoice.prototype, 'setSilenced', function (this: { channel: string }, s: boolean) {
+    if (this.channel === 'wolf') silenced = s;
+  });
+  await v.answer(2);
+  const states: boolean[] = [];
+  for (const [on, link] of [[true, 'main'], [false, 'main'], [true, 'main'], [true, 'side'], [false, 'side']] as const) {
+    await v.mic(on, link);
+    states.push(silenced);
+  }
+  assert.deepEqual(states, [true, false, true, false, false]);
+  await v.unmount();
+});
+
+test('a session built again after the mic moved to the pack is not handed the village track', async (t) => {
+  const v = await mountWolf(t);
+  await v.answer(2);
+  await v.mic(true);
+  await v.mic(true, 'side');
+  v.log.length = 0;
+  await v.status('disconnected');
+  await v.status('connected');
+  await v.answer(2);
+  assert.deepEqual(v.log.filter((l) => l.startsWith('living') && !l.endsWith(' stop')), ['living start none']);
   await v.unmount();
 });
 
