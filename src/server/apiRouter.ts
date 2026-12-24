@@ -28,8 +28,9 @@ import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
 import { claimBrowserGuests, claimedUserId, recordOnlineResults } from './guestClaim.ts';
 import { verifyGoogleIdToken } from './googleAuth.ts';
 import { createAdminApi, type AdminEnv } from './adminApi.ts';
+import { createFeedbackApi } from './feedback.ts';
 import { createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
-import { readEnv } from './stateStore.ts';
+import { readEnv, runWithKeyLock } from './stateStore.ts';
 import { isReservedName, parseClientJson } from './names.ts';
 import {
   type HostChangeInfo,
@@ -243,6 +244,13 @@ export function createApiRouter(options: ApiRouterOptions) {
     });
   const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
   const aiSource = options.aiSource ?? createLocalAiSource(store);
+  const feedback = createFeedbackApi({
+    store,
+    getSessionSecret,
+    // Netlify keeps the box in Blobs: serialise across lambdas as for accounts.
+    withLock: (fn) =>
+      isNetlify && persistRooms ? runWithRoomLock('__feedback__', fn) : runWithKeyLock(store, 'feedback', fn),
+  });
   const admin = createAdminApi({
     store,
     getSessionSecret,
@@ -254,6 +262,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     presenceTracker,
     onSessionsRevoked: (userId, changedAt) => revokeSessions(userId, changedAt),
     withAccountsLock: (fn) => withAccountsLock(fn), // declared below
+    feedback: feedback.admin,
   });
 
   async function verifyActorUserId(
@@ -761,6 +770,10 @@ export function createApiRouter(options: ApiRouterOptions) {
     if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/ai/')) {
       const res = await admin.handle(req, pathname, method, clientIp);
       if (res) return res;
+    }
+
+    if (method === 'POST' && pathname === '/api/feedback') {
+      return feedback.submit(req, clientIp, now);
     }
 
     // 1. Health

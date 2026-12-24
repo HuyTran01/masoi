@@ -127,6 +127,7 @@ function isDurableCollectionKey(key: string): boolean {
   return (
     key.startsWith('social/') ||
     key.startsWith('matches/') ||
+    key.startsWith('feedback/') ||
     key.startsWith('meta/')
   );
 }
