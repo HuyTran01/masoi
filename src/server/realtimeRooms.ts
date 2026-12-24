@@ -1106,7 +1106,9 @@ export class RealtimeRoomManager {
   /** Why this person may not take a new seat here, or null. */
   private seatRefusal(room: RealtimeRoomState, userId: string, net: string | undefined): string | null {
     const ban = this.banned.get(room.code);
-    if (ban?.ids.has(userId) || (net && ban?.nets.has(net))) return `Chủ phòng đã mời bạn ra khỏi phòng ${room.code}.`;
+    if (ban?.ids.has(userId)) return `Chủ phòng đã mời bạn ra khỏi phòng ${room.code}.`;
+    // A network is shared (4G, a café): it holds guests only, and this one may never have been in.
+    if (net && !userId.startsWith('acc_') && ban?.nets.has(net)) return `Phòng ${room.code} không nhận khách từ mạng này. Đăng nhập tài khoản để vào.`;
     const nets = this.seatNets.get(room.code);
     if (net && !userId.startsWith('acc_') && net !== nets?.get(room.hostId)) {
       const guests = room.participants.filter((p) => !p.isBot && !p.id.startsWith('acc_') && nets?.get(p.id) === net).length;
@@ -1205,7 +1207,8 @@ export class RealtimeRoomManager {
     }
     const target = room.participants.find((p) => p.id === targetId);
     if (!target) return { ok: false, error: 'Người chơi không còn trong phòng.' };
-    if (!target.isBot) {
+    // A seat whose link dropped is only cleared: hosts tidy up a friend who fell out and will be back.
+    if (!target.isBot && target.connected !== false) {
       const ban = this.banned.get(code) ?? { ids: new Set<string>(), nets: new Set<string>() };
       ban.ids.add(targetId);
       const nets = this.seatNets.get(code);

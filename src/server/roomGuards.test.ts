@@ -372,3 +372,28 @@ test('private room: asking to create it from outside is refused like a wrong cod
   assert.equal(invited.got('room:joined').length, 1);
   core.closeAll();
 });
+
+test('kick: clearing a seat whose link dropped bans nobody', () => {
+  const { mgr, join, kick } = table();
+  assert.ok(join('usr_friend', '2.2.2.2'));
+  mgr.leaveRoom('SEAT1', 'usr_friend', { isDisconnect: true });
+  kick('usr_friend');
+  assert.ok(join('usr_friend', '2.2.2.2'), 'the friend comes back');
+});
+
+test('kick: the network ban holds guests only; an account is out only when itself removed', () => {
+  const { mgr, join, kick } = table();
+  const refusal = (id: string) => {
+    const res = mgr.createOrJoinRoom('SEAT1', { id, name: id, avatar: '🐺', elo: 1500 }, { net: '2.2.2.2' });
+    return res.ok === false ? res.error : '';
+  };
+  assert.ok(join('usr_bad', '2.2.2.2'));
+  assert.ok(join('acc_bad', '2.2.2.2'));
+  kick('usr_bad');
+  assert.ok(join('acc_neighbour', '2.2.2.2'), 'same café, own account');
+  kick('acc_bad');
+  assert.equal(join('acc_bad', '3.3.3.3'), false, 'the removed account stays out');
+  assert.match(refusal('usr_stranger'), /Đăng nhập/);
+  assert.doesNotMatch(refusal('usr_stranger'), /mời bạn ra/, 'somebody who was never in is not told they were removed');
+  assert.match(refusal('usr_bad'), /mời bạn ra/);
+});
