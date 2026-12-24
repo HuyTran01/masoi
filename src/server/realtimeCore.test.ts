@@ -1839,6 +1839,80 @@ test('ELO: each try is saved, and a match the HTTP path wrote meanwhile is not w
     core.closeAll();
   }));
 
+/** Version 12's "play again": the table is a lobby while the old match is still held, until the host starts. */
+async function lobbyAfterFailedWrite(code: string, fails: number) {
+  const calls: Array<{ key: string; ids: string[] }> = [];
+  const core = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    noSnapshotTimer: true,
+    applyElo: async (_c, key, entries) => {
+      calls.push({ key, ids: entries.map((e) => e.userId) });
+      if (fails-- > 0) throw new Error('hub down');
+    },
+  });
+  await core.ready;
+  const old = await playToGameOver(core, code, FOUR);
+  await settle();
+  const room = () => core.roomManager.getRoom(code)!;
+  assert.equal(room().status, 'waiting');
+  for (const id of FOUR) assert.equal(core.roomManager.backToRoom(code, id).ok, true);
+  assert.equal(core.roomManager.getMatchState(code), old, 'the finished match is still there');
+  assert.equal(old.owedRatings?.length, 1);
+  return { core, calls, old, room };
+}
+
+test('ELO: the whole table back in the lobby and nobody starts: the retry still writes the match, once', () =>
+  quietly(async () => {
+    const { core, calls, old } = await lobbyAfterFailedWrite('ELO-LOBBY', 1);
+    await core.tick(Date.now() + 6000);
+    await settle();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], calls[0]);
+    assert.equal(old.eloApplied, true);
+    assert.deepEqual(old.owedRatings, []);
+    await core.tick(Date.now() + 100_000);
+    assert.equal(calls.length, 2);
+    core.closeAll();
+  }));
+
+test('ELO: the host starts again from the lobby before the retry: the old match is written once, the new one untouched', () =>
+  quietly(async () => {
+    const { core, calls, old } = await lobbyAfterFailedWrite('ELO-NEXT', 1);
+    assert.equal(startPast(core.roomManager, 'ELO-NEXT', 'h1').ok, true);
+    const next = core.roomManager.getMatchState('ELO-NEXT')!;
+    assert.notEqual(next, old);
+    assert.equal(next.owedRatings?.length, 1, 'the debt moved with the room');
+    await core.tick(Date.now() + 6000);
+    await settle();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], calls[0]);
+    assert.deepEqual(next.owedRatings, []);
+    assert.notEqual(next.eloApplied, true);
+    assert.notEqual(next.phase, 'game_over');
+    await core.tick(Date.now() + 100_000);
+    await settle();
+    assert.equal(calls.filter((c) => c.key === calls[0].key).length, 2);
+    core.closeAll();
+  }));
+
+test('ELO: a write that fails for ever from the lobby is given up, and no alarm of it is left', () =>
+  quietly(async () => {
+    const { core, calls, old } = await lobbyAfterFailedWrite('ELO-EVER', Infinity);
+    for (let i = 1; old.owedRatings!.length && i <= 8; i++) {
+      await core.tick(Date.now() + i * 100_000);
+      await settle();
+    }
+    assert.equal(calls.length, 5);
+    assert.deepEqual(old.owedRatings, []);
+    await core.flushSnapshotsNow(true);
+    const later = Date.now() + 1_000_000;
+    assert.equal(core.getNextAlarmAt(later), core.roomManager.getNextTickAt(later), "only the room's own clock is left");
+    await core.tick(later);
+    assert.equal(calls.length, 5);
+    core.closeAll();
+  }));
+
 test('Presence: broadcasts carry no record at all', async () => {
   const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
   await core.ready;
