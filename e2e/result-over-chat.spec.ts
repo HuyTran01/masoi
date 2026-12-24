@@ -178,6 +178,7 @@ for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) 
     // The gate runs out: night takes the news away, and the box with it, while the hands are still on the keys.
     due();
     await page.keyboard.type(' them chut nua', { delay: 100 });
+    await expect.poll(() => match.phase).toBe('night'); // tells a stuck server from a slow screen
     await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden({ timeout: 5000 });
     await expect(page.getByTestId('chat-message-input')).toBeHidden();
   });
