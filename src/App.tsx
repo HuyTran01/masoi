@@ -2065,21 +2065,19 @@ export default function App() {
     packTab: activeDrawer === 'chat' && openChannel(chatTab, chatMe, phase) === 'wolf',
     linked: gameMode !== 'online' || voiceLinked,
   });
-  const micSessionRef = useRef('');
-  const micSession = micSessionKey(
-    micSessionRef.current,
+  const [micSession, setMicSession] = useState('');
+  const nextMicSession = micSessionKey(
+    micSession,
     shellState,
     roomId,
     onlineMatchView?.matchId,
     voice.audience === 'wolf' && phase === 'night' ? 'wolf-night' : voice.audience
   );
-  // Read during render so the voice hook never sees the old choice for the new session, not even once.
-  const micSessionChanged = !keepsMic(micSessionRef.current, micSession);
-  useEffect(() => {
-    const was = micSessionRef.current;
-    micSessionRef.current = micSession;
-    if (!keepsMic(was, micSession)) setIsMicOn(false);
-  }, [micSession]);
+  // Settled during render: no frame shows, and the voice hook never sees, the old choice for the new session.
+  if (nextMicSession !== micSession) {
+    setMicSession(nextMicSession);
+    if (!keepsMic(micSession, nextMicSession)) setIsMicOn(false);
+  }
 
   const handleMicFailed = (reason: 'denied' | 'unavailable' | 'link') => {
     setIsMicOn(false);
@@ -2100,7 +2098,7 @@ export default function App() {
     else setMicNote(text);
   };
   // The pack tab on a server with no pack link: the mic has nowhere to go (never the village instead).
-  const micNowhere = isMicOn && !micSessionChanged && voice.audience === 'wolf' && voice.mic === null;
+  const micNowhere = isMicOn && voice.audience === 'wolf' && voice.mic === null;
   useEffect(() => {
     if (micNowhere) handleMicFailed('link');
   }, [micNowhere]);
@@ -2114,7 +2112,7 @@ export default function App() {
     sideChannel: voice.side,
     micLink: voice.mic,
     matchKey: onlineMatchView?.matchId,
-    isMicOn: isMicOn && !micSessionChanged,
+    isMicOn,
     onLinked: setVoiceLinked,
     onMicFailed: handleMicFailed,
   });
