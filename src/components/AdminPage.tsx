@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, LogIn, LogOut, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChevronDown, DoorClosed, DoorOpen, Eye, EyeOff, KeyRound, Lock, LockOpen, LogIn, LogOut, Pencil, RefreshCw, Save, Search, Shield, Trash2, Users, Zap } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button, IconButton } from './ui/Button';
@@ -100,6 +100,29 @@ const ADMIN_TEXT = {
     resetCodeNote: 'Chỉ hiện một lần. Hết hạn sau 24 giờ.',
     resetFailed: (status: number) => `Đặt lại thất bại (${status}).`,
     closeBtn: 'Đóng',
+    lockedBadge: 'Đang khóa',
+    lockAria: (name: string) => `Khóa ${name}`,
+    unlockAria: (name: string) => `Mở khóa ${name}`,
+    lockTitle: (name: string) => `Khóa ${name}?`,
+    unlockTitle: (name: string) => `Mở khóa ${name}?`,
+    lockNote: 'Người này bị đăng xuất và không đăng nhập được.',
+    lockBtn: 'Khóa',
+    unlockBtn: 'Mở khóa',
+    lockedNotice: (name: string) => `Đã khóa ${name}.`,
+    unlockedNotice: (name: string) => `Đã mở khóa ${name}.`,
+    renameAria: (name: string) => `Đổi tên ${name}`,
+    renameTitle: (name: string) => `Đổi tên ${name}?`,
+    renameInput: 'Tên hiển thị mới',
+    renameBtn: 'Đổi tên',
+    renamedNotice: (name: string) => `Đã đổi tên thành ${name}.`,
+    closeGameBtn: 'Tạm đóng game',
+    openGameBtn: 'Game đang đóng · Mở lại',
+    closeGameTitle: 'Tạm đóng game?',
+    openGameTitle: 'Mở lại game?',
+    closeGameNote: 'Không đăng ký, không tạo và không vào phòng. Phòng đang chơi và chơi với máy vẫn chạy.',
+    closeGameConfirm: 'Đóng game',
+    openGameConfirm: 'Mở lại',
+    actionFailed: (status: number) => `Không làm được (${status}).`,
     switchLangAria: 'Switch to English',
   },
   en: {
@@ -183,6 +206,29 @@ const ADMIN_TEXT = {
     resetCodeNote: 'Shown once. Expires in 24 hours.',
     resetFailed: (status: number) => `Reset failed (${status}).`,
     closeBtn: 'Close',
+    lockedBadge: 'Locked',
+    lockAria: (name: string) => `Lock ${name}`,
+    unlockAria: (name: string) => `Unlock ${name}`,
+    lockTitle: (name: string) => `Lock ${name}?`,
+    unlockTitle: (name: string) => `Unlock ${name}?`,
+    lockNote: 'They are signed out and cannot sign in.',
+    lockBtn: 'Lock',
+    unlockBtn: 'Unlock',
+    lockedNotice: (name: string) => `${name} is locked.`,
+    unlockedNotice: (name: string) => `${name} is unlocked.`,
+    renameAria: (name: string) => `Rename ${name}`,
+    renameTitle: (name: string) => `Rename ${name}?`,
+    renameInput: 'New display name',
+    renameBtn: 'Rename',
+    renamedNotice: (name: string) => `Renamed to ${name}.`,
+    closeGameBtn: 'Close the game',
+    openGameBtn: 'Game is closed · Reopen',
+    closeGameTitle: 'Close the game?',
+    openGameTitle: 'Reopen the game?',
+    closeGameNote: 'No sign-ups, no new rooms, no joining. Running rooms and playing against bots carry on.',
+    closeGameConfirm: 'Close it',
+    openGameConfirm: 'Reopen',
+    actionFailed: (status: number) => `That did not work (${status}).`,
     switchLangAria: 'Chuyển sang Tiếng Việt',
   },
 } as const;
@@ -240,6 +286,7 @@ interface AdminAccount {
   wins: number;
   createdAt: number;
   lastSeenAt: number;
+  locked: boolean;
   hasGoogle: boolean;
 }
 const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
@@ -375,6 +422,66 @@ function NumInput({
       }}
       data-testid={testId}
     />
+  );
+}
+
+interface Ask {
+  title: string;
+  note?: string;
+  /** Present: the dialog has a text box, starting with this. */
+  value?: string;
+  inputLabel?: string;
+  confirm: string;
+  danger?: boolean;
+  /** An error line to show, or '' when done. */
+  run: (value: string) => Promise<string>;
+}
+
+/** "Are you sure?", asked once. */
+function AskDialog({ ask, cancel, onClose }: { ask: Ask; cancel: string; onClose: () => void }) {
+  const ref = useRef<HTMLFormElement>(null);
+  useFocusTrap(true, ref);
+  const [value, setValue] = useState(ask.value ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (busy) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const failed = await ask.run(value);
+    setBusy(false);
+    if (failed) setError(failed);
+    else onClose();
+  };
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-bg/[.78] p-4" role="dialog" aria-modal="true" aria-label={ask.title} data-testid="admin-ask-modal">
+      <form ref={ref} onSubmit={go} className={`${card} w-full max-w-sm max-h-full overflow-y-auto`}>
+        <h3 className={`${heading} text-base break-words`}>{ask.title}</h3>
+        {ask.note && <p className={`text-sm ${ask.danger ? 'text-danger' : ''}`}>{ask.note}</p>}
+        {ask.value !== undefined && (
+          <input className={input} value={value} onChange={(e) => setValue(e.target.value)} maxLength={40} aria-label={ask.inputLabel} data-testid="admin-ask-input" />
+        )}
+        {error && (
+          <p role="alert" className="text-sm font-bold text-danger" data-testid="admin-ask-error">
+            {error}
+          </p>
+        )}
+        <div className="flex items-center justify-end gap-2">
+          <Button disabled={busy} onClick={onClose} data-testid="admin-ask-cancel-btn">
+            {cancel}
+          </Button>
+          <Button type="submit" variant={ask.danger ? 'danger' : 'primary'} busy={busy} data-testid="admin-ask-confirm-btn">
+            {ask.confirm}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -588,6 +695,26 @@ function Panel({
   const [busy, setBusy] = useState('');
   const [pw, setPw] = useState({ open: false, old: '', next: '' });
   const [loadFailed, setLoadFailed] = useState(false);
+  const [closed, setClosed] = useState<boolean | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const closeAsk = useCallback(() => setAsk(null), []);
+  useEffect(() => {
+    void api('/api/admin/game', token).then((r) => typeof r.data?.closed === 'boolean' && setClosed(r.data.closed));
+  }, [token]);
+  const askGame = () =>
+    setAsk({
+      title: closed ? t.openGameTitle : t.closeGameTitle,
+      note: closed ? undefined : t.closeGameNote,
+      confirm: closed ? t.openGameConfirm : t.closeGameConfirm,
+      danger: !closed,
+      run: async () => {
+        const r = await api('/api/admin/game', token, 'POST', { closed: !closed });
+        if (r.status === 401) onLogout();
+        else if (!r.data?.ok) return r.data?.error || t.actionFailed(r.status);
+        else setClosed(r.data.closed);
+        return '';
+      },
+    });
 
   const load = useCallback(async () => {
     setLoadFailed(false);
@@ -728,6 +855,14 @@ function Panel({
             </Button>
           </form>
         )}
+
+        {closed !== null && (
+          <Button variant={closed ? 'danger' : undefined} onClick={askGame} className="w-full" data-testid="admin-game-btn">
+            {closed ? <DoorClosed className="h-5 w-5" aria-hidden /> : <DoorOpen className="h-5 w-5" aria-hidden />}
+            {closed ? t.openGameBtn : t.closeGameBtn}
+          </Button>
+        )}
+        {ask && <AskDialog ask={ask} cancel={t.cancelBtn} onClose={closeAsk} />}
 
         <nav className="grid grid-cols-2 border-b-2 border-edge" role="tablist" aria-label={t.adminNavAria}>
           {(
@@ -951,6 +1086,38 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
   const resetModalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(Boolean(reset), resetModalRef);
 
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const closeAsk = useCallback(() => setAsk(null), []);
+  /** POSTs one change to an account and puts the answered row in place. */
+  const change = async (target: AdminAccount, what: 'lock' | 'rename', body: object, done: (a: AdminAccount) => string) => {
+    setError('');
+    setNotice('');
+    const r = await api(`/api/admin/accounts/${encodeURIComponent(target.id)}/${what}`, token, 'POST', body);
+    if (r.status === 401) onLogout();
+    else if (!r.data?.ok) return r.data?.error || t.actionFailed(r.status);
+    else {
+      setAccounts((prev) => prev.map((a) => (a.id === target.id ? r.data.account : a)));
+      setNotice(done(r.data.account));
+    }
+    return '';
+  };
+  const askLock = (a: AdminAccount) =>
+    setAsk({
+      title: a.locked ? t.unlockTitle(a.displayName) : t.lockTitle(a.displayName),
+      note: a.locked ? undefined : t.lockNote,
+      confirm: a.locked ? t.unlockBtn : t.lockBtn,
+      danger: !a.locked,
+      run: () => change(a, 'lock', { locked: !a.locked }, (next) => (next.locked ? t.lockedNotice : t.unlockedNotice)(next.displayName)),
+    });
+  const askRename = (a: AdminAccount) =>
+    setAsk({
+      title: t.renameTitle(a.displayName),
+      value: a.displayName,
+      inputLabel: t.renameInput,
+      confirm: t.renameBtn,
+      run: (displayName) => change(a, 'rename', { displayName }, (next) => t.renamedNotice(next.displayName)),
+    });
+
   const fetchSeqRef = useRef(0);
   const fetchAccounts = useCallback(
     async (q: string) => {
@@ -1099,13 +1266,18 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
           {accounts.map((acc) => (
             <li
               key={acc.id}
-              className="flex items-center gap-3 py-2.5"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5"
               data-testid="admin-account-row"
               data-account-id={acc.id}
             >
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="min-w-0 flex-1 max-sm:basis-full space-y-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="truncate text-base font-bold">{acc.displayName}</span>
+                  {acc.locked && (
+                    <span className="shrink-0 inline-flex items-center gap-1 rounded-cut border-2 border-danger px-1.5 text-xs font-semibold text-danger">
+                      <Lock className="h-3 w-3" aria-hidden /> {t.lockedBadge}
+                    </span>
+                  )}
                   {acc.hasGoogle && (
                     <span className="shrink-0 rounded-cut border-2 border-edge px-1.5 text-xs font-semibold text-fg-muted">
                       Google
@@ -1121,6 +1293,14 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
                   <span>{new Date(acc.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}</span>
                 </div>
               </div>
+              {/* On a phone the buttons get a row of their own */}
+              <div className="flex items-center gap-1 max-sm:ml-auto">
+              <IconButton label={t.renameAria(acc.displayName)} onClick={() => askRename(acc)} data-testid={`admin-rename-btn-${acc.id}`}>
+                <Pencil className="h-5 w-5" aria-hidden />
+              </IconButton>
+              <IconButton label={(acc.locked ? t.unlockAria : t.lockAria)(acc.displayName)} onClick={() => askLock(acc)} data-testid={`admin-lock-btn-${acc.id}`}>
+                {acc.locked ? <LockOpen className="h-5 w-5" aria-hidden /> : <Lock className="h-5 w-5" aria-hidden />}
+              </IconButton>
               {!acc.hasGoogle && (
                 <IconButton label={t.resetAria(acc.displayName)} onClick={() => setReset({ target: acc, code: '' })} data-testid={`admin-reset-btn-${acc.id}`}>
                   <KeyRound className="h-5 w-5" aria-hidden />
@@ -1132,10 +1312,13 @@ function AccountsTab({ lang, token, onLogout }: { lang: AdminLang; token: string
               <IconButton variant="danger" label={t.deleteAccountTitle(acc.displayName)} onClick={() => setConfirmTarget(acc)} data-testid={`admin-delete-btn-${acc.id}`}>
                 <Trash2 className="h-5 w-5" aria-hidden />
               </IconButton>
+              </div>
             </li>
           ))}
         </ul>
       )}
+
+      {ask && <AskDialog ask={ask} cancel={t.cancelBtn} onClose={closeAsk} />}
 
       {reset && (
         <div
