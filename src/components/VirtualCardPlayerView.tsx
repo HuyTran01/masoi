@@ -325,9 +325,6 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         const existingToken = loadStoredGMPlayerToken(code, playerUid);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (existingToken) headers['x-gm-player-token'] = existingToken;
-        // The account's own chair is given back on any device that is signed in to it.
-        const session = playerUid.startsWith('acc_') ? localStorage.getItem('werewolf_auth_token') : null;
-        if (session) headers.authorization = `Bearer ${session}`;
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(code)}/join`, {
           method: 'POST',
           headers,
