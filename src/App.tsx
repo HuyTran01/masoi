@@ -2056,12 +2056,16 @@ export default function App() {
   const onlineVoiceChannel = resolveClientVoiceChannel(me.isAlive, phase, me.roleId);
   const onlineVoiceNightMuted = isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId);
   const micSessionRef = useRef('');
+  // The lobby after a match keeps the table's voice; people who join it there get it too.
+  const [talkRoom, setTalkRoom] = useState<string | null>(null);
+  const lobbyTalk = shellState === 'title' ? talkRoom : null;
   const micSession = micSessionKey(
     micSessionRef.current,
     shellState,
     roomId,
     onlineMatchView?.matchId,
-    onlineVoiceNightMuted ? 'locked' : onlineVoiceChannel
+    onlineVoiceNightMuted ? 'locked' : onlineVoiceChannel,
+    lobbyTalk
   );
   // Read during render so the voice hook never sees the old choice for the new session, not even once.
   const micSessionChanged = micSession !== micSessionRef.current;
@@ -2073,12 +2077,12 @@ export default function App() {
 
   const onlineVoice = useOnlineVoice({
     // An online match keeps running under the pause menu, and on the result screen people want to talk it over.
-    enabled: shellState === 'playing' || shellState === 'paused' || shellState === 'gameover',
-    onlineRoomCode: gameMode === 'online' ? roomId : null,
-    userPlayerId: me.id,
-    channel: onlineVoiceChannel,
+    enabled: shellState === 'playing' || shellState === 'paused' || shellState === 'gameover' || Boolean(lobbyTalk),
+    onlineRoomCode: lobbyTalk ?? (gameMode === 'online' ? roomId : null),
+    userPlayerId: lobbyTalk ? currentUser.id : me.id,
+    channel: lobbyTalk ? 'living' : onlineVoiceChannel,
     isMicOn: isMicOn && !micSessionChanged,
-    isNightMuted: onlineVoiceNightMuted,
+    isNightMuted: !lobbyTalk && onlineVoiceNightMuted,
     onMicFailed: (reason) => {
       setIsMicOn(false);
       const text =
@@ -2090,7 +2094,7 @@ export default function App() {
           ? '🎙️ Không mở được micro (đang bận hoặc không có thiết bị). Thử bật lại.'
           : '🎙️ Could not open the microphone (busy or missing). Try again.';
       // The result screen has no tool row to stand beside.
-      if (shellState === 'gameover') setRoomStatusNotice({ tone: 'host', text });
+      if (shellState === 'gameover' || lobbyTalk) setRoomStatusNotice({ tone: 'host', text });
       else setMicNote(text);
     },
   });
@@ -6611,7 +6615,8 @@ export default function App() {
           setShellState('playing');
         }
       } else if (evt.type === 'room:state' && targetCode && evt.room.code === targetCode) {
-        applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'san_dinh', evt.room.rolePool);
+        // The host setting up the next match must not redraw the scene behind somebody still reading this one.
+        if (!(isOnlineSessionActive && evt.room.reviewing)) applyRoomConfig(isValidMapBiome(evt.room.mapBiome) ? evt.room.mapBiome : 'san_dinh', evt.room.rolePool);
         if (isOnlineSessionActive) {
           mergeOnlineChatMessages(evt.room.chatMessages);
           setPlayers((prev) =>
@@ -6960,6 +6965,33 @@ export default function App() {
   const [lobbyRoom, setLobbyRoom] = useState<RealtimeRoomState | null>(null);
   const lobbySeatsRef = useRef<Array<string | null>>([]);
   useEffect(() => realtimeClient.subscribe((evt) => { if ('room' in evt && evt.room && 'participants' in evt.room) setLobbyRoom(evt.room); }), []);
+
+  // Result screen -> this room's lobby, once the server says so (`reviewing` no longer lists me). Leaving the lobby
+  // then works like any lobby; the next deal comes through it like a first one.
+  useEffect(() => {
+    const room = lobbyRoom;
+    if (shellState !== 'gameover' || gameMode !== 'online' || room?.code !== roomId || !room.reviewing) return;
+    if (room.reviewing.includes(currentUser.id) || !room.participants.some((p) => p.id === currentUser.id)) return;
+    setTalkRoom(room.code);
+    activeOnlineRoomCodeRef.current = null; // the stored code stays: a reload finds the lobby
+    lastReceivedMatchStateRef.current = null;
+    setOnlineMatchView(null);
+    resetMatchUiState();
+    setLobbyResetKey((k) => k + 1);
+    setRestoreRoomCode(room.code);
+    setLobbyJoinCode(room.code);
+    setLobbyModalState({ isOpen: true, mode: 'online' });
+    setShellState('title');
+  }, [lobbyRoom, shellState]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Who else gets the voice: anyone seated in a lobby that follows a match, until they leave it.
+  const seatedCodeRef = useRef<string | null>(null);
+  useEffect(() => {
+    const was = seatedCodeRef.current;
+    seatedCodeRef.current = lobbyRoomCode;
+    if (lobbyRoomCode && lobbyRoom?.code === lobbyRoomCode) setTalkRoom(lobbyRoom.reviewing ? lobbyRoomCode : null);
+    else if (was && !lobbyRoomCode) setTalkRoom(null);
+  }, [lobbyRoomCode, lobbyRoom]);
   /** Online: the gate's button or waiting note, where the phase keeps its one button. */
   const onlineGate = gameMode === 'online' ? onlineMatchView?.gate : undefined;
   const gateButton = (className: string) => onlineGate && (
@@ -7803,6 +7835,7 @@ export default function App() {
           lang={lang}
           me={me}
           onOpenChat={() => setActiveDrawer('chat')}
+          onBackToRoom={gameMode === 'online' && lobbyRoom?.code === roomId && lobbyRoom.reviewing ? () => realtimeClient.backToRoom(roomId) : undefined}
           onOpenNotebook={() => setIsNotebookOpen(true)}
           moments={notebook.timeline}
           players={players}
@@ -7818,6 +7851,14 @@ export default function App() {
       <RoomLobbyModal
         key={lobbyResetKey}
         isOpen={lobbyModalState.isOpen}
+        talk={{
+          micOn: isMicOn && !micSessionChanged,
+          onToggleMic: () => {
+            onlineVoice.unlockAudio();
+            if (!isMicOn && realtimeClient.getTransportMode() === 'http') setRoomStatusNotice({ tone: 'host', text: UI_TEXT[lang].voiceHttpUnavailable });
+            setIsMicOn((on) => !on);
+          },
+        }}
         lang={lang}
         initialMode={lobbyModalState.mode}
         initialJoinCode={lobbyJoinCode}
@@ -7859,6 +7900,7 @@ export default function App() {
         onChangeTimerConfig={handleUpdateTimerConfig}
         onClose={() => {
           setLobbyJoinCode(null);
+          if (lobbyTalk) setIsMicOn(false); // its button is in the lobby: never live with it folded away
           // Closing the auto-reopened lobby after a reload means "don't resume": forget the saved room.
           if (!activeOnlineRoomCodeRef.current) setActiveOnlineRoomCode(null);
           setLobbyModalState({ ...lobbyModalState, isOpen: false });

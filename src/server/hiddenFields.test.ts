@@ -17,6 +17,8 @@ const ROOM = {
   code: true, hostId: true, villageSize: true, timerConfig: true, status: true, participants: true, chatMessages: true,
   votes: true, matchRoles: true, rolePool: true, mapBiome: true, isPrivate: true, version: true, lastHostChange: true,
   hostLastActiveAt: false, createdAt: true, updatedAt: true,
+  // Only in the lobby after a match: see afterMatch.test.ts.
+  reviewing: false,
 } satisfies Record<keyof RealtimeRoomState, boolean>;
 const PARTICIPANT = {
   id: true, name: true, avatar: true, isHost: true, isBot: true, elo: true, joinedAt: true, connected: true,
@@ -25,6 +27,7 @@ const PARTICIPANT = {
 const CHAT = {
   id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
   isNotice: true,
+  past: false,
 } satisfies Record<keyof RealtimeChatMessage, boolean>;
 const VIEW = {
   matchId: true, phase: true, round: true, serverNow: true, phaseEndsAt: true, phaseStartedAt: true, mayorId: true, elderSealActive: true,

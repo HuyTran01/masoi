@@ -2350,6 +2350,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           const res = mgr.startMatch(code, userId, { now, net: await aiNet(clientIp) });
           if (!res.ok) return jsonResponse(res, 400);
           hookKind = 'match_started';
+        } else if (action === 'back_to_lobby') {
+          const res = mgr.backToRoom(code, userId, now);
+          if (!res.ok) return jsonResponse(res, 400);
         } else if (action === 'restart') {
           const res = mgr.restartMatch(code, userId, { now, net: await aiNet(clientIp) });
           if (!res.ok) return jsonResponse(res, 400);

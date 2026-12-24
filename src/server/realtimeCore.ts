@@ -129,7 +129,6 @@ export interface RealtimeCoreOptions {
     emptyMatchGraceMs?: number;
     lobbyHostGraceMs?: number;
     emptyLobbyTtlMs?: number;
-    gameOverTtlMs?: number;
     hostAfkTransferMs?: number;
   };
   disableRateLimits?: boolean;
@@ -211,7 +210,7 @@ const WS_JOIN_DEADLINE_MS = 15_000;
 // Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
 const WS_ACT_BURST = 200;
 const WS_ACT_RATE_PER_SEC = 2;
-const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:gate_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'friend:invite']);
+const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:gate_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:back_to_lobby', 'room:advance_phase', 'friend:invite']);
 /** presence:identify, a minute: a tab sends one on connect and on each change of screen. Over it, ignored. */
 export const WS_IDENTIFY_PER_SOCKET = 40;
 export const WS_IDENTIFY_PER_NET = 600;
@@ -357,7 +356,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     emptyMatchGraceMs: opts.roomOptions?.emptyMatchGraceMs,
     lobbyHostGraceMs: opts.roomOptions?.lobbyHostGraceMs,
     emptyLobbyTtlMs: opts.roomOptions?.emptyLobbyTtlMs,
-    gameOverTtlMs: opts.roomOptions?.gameOverTtlMs,
     hostAfkTransferMs: opts.roomOptions?.hostAfkTransferMs,
   });
   const gmRoomManager = new GMRoomManager();
@@ -979,6 +977,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     only?: CoreSocket
   ) {
     syncVoiceChannelsWithMatchState(code);
+    // The match ending reopens the room: the open list has to hear of it once, whichever path ended it.
+    if (!roomManager.getRoom(code)?.reviewing) reopenedListed.delete(code);
+    else if (!reopenedListed.has(code)) {
+      reopenedListed.add(code);
+      broadcastOpenRooms(code);
+    }
     const members = only ? [only] : roomSockets.get(code);
     if (!members) return;
     const now = Date.now();
@@ -1106,6 +1110,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   // Each directory sync is a cross-DO RPC + SQLite write on the Hub: skip it when the summary did not change.
   const DIRECTORY_HEARTBEAT_MS = 5 * 60_000;
+  const reopenedListed = new Set<string>();
   const lastSyncedDirectory = new Map<string, { sig: string; at: number }>();
 
   function syncDirectory(code: string) {
@@ -2674,6 +2679,20 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             broadcastRoomState(code, 'room:match_started');
             broadcastOpenRooms(code);
             scheduleSnapshotSave();
+            return;
+          }
+
+          if (type === 'room:back_to_lobby') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta) return;
+            const res = roomManager.backToRoom(code, meta.userId!);
+            if (!res.ok) {
+              sendJson(ws, { type: 'error', message: res.error });
+              return;
+            }
+            broadcastRoomState(code, 'room:state');
+            scheduleSnapshotSave(true);
             return;
           }
 

@@ -78,6 +78,8 @@ export interface RealtimeChatMessage {
   isSystem?: boolean;
   /** A system line the village reads in the chat (who left, who is back). */
   isNotice?: boolean;
+  /** Said during a match that is over: not for people who join afterwards. */
+  past?: boolean;
 }
 
 export interface RealtimePropEvent {
@@ -142,6 +144,11 @@ export interface RealtimeRoomState {
   updatedAt: number;
   /** Not on the open-room list and not told to friends; the code, or an invite, still opens it. */
   isPrivate?: boolean;
+  /**
+   * Set once a match has ended and the room is open again: the seats still on the result screen. Its presence also
+   * tells a client that this server can take it back to the lobby.
+   */
+  reviewing?: string[];
 }
 
 export interface OpenRoomSummary {
@@ -226,7 +233,6 @@ export function normalizeRoomCode(raw: string): string {
 const HTTP_ABSENT_MS = 90_000;
 const HTTP_TOUCH_STEP_MS = 30_000;
 const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
-const GAME_OVER_TTL_MS = 10 * 60 * 1000;
 const HOST_AFK_TRANSFER_MS = 5 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
 const MAX_CHAT_MESSAGES = 120;
@@ -313,7 +319,6 @@ export class RealtimeRoomManager {
   private emptyMatchGraceMs: number;
   private lobbyHostGraceMs: number;
   private emptyLobbyTtlMs: number;
-  private gameOverTtlMs: number;
   private hostAfkTransferMs: number;
 
   constructor(options?: {
@@ -322,7 +327,6 @@ export class RealtimeRoomManager {
     emptyMatchGraceMs?: number;
     lobbyHostGraceMs?: number;
     emptyLobbyTtlMs?: number;
-    gameOverTtlMs?: number;
     hostAfkTransferMs?: number;
   }) {
     this.hostDisconnectGraceMs = Math.max(0, options?.hostDisconnectGraceMs ?? 10_000);
@@ -334,7 +338,6 @@ export class RealtimeRoomManager {
     this.lobbyHostGraceMs = Math.max(0, options?.lobbyHostGraceMs ?? 60_000);
     this.emptyLobbyTtlMs = Math.max(0, options?.emptyLobbyTtlMs ?? 10 * 60_000);
     this.emptyMatchGraceMs = Math.max(0, options?.emptyMatchGraceMs ?? 90_000);
-    this.gameOverTtlMs = Math.max(0, options?.gameOverTtlMs ?? GAME_OVER_TTL_MS);
     this.hostAfkTransferMs = Math.max(0, options?.hostAfkTransferMs ?? HOST_AFK_TRANSFER_MS);
   }
 
@@ -355,7 +358,42 @@ export class RealtimeRoomManager {
     return true;
   }
 
+  /**
+   * A finished match opens the room again at once: newcomers join, the host runs it as any lobby, and each player
+   * comes back from the result screen when they like. The match state stays for those still reading it.
+   */
+  private reopenIfOver(room: RealtimeRoomState, now: number): void {
+    if (room.reviewing) {
+      // A seat given up is a newcomer if it comes back.
+      room.reviewing = room.reviewing.filter((id) => room.participants.some((p) => p.id === id));
+      return;
+    }
+    if (room.status !== 'in_match' || this.matchStates.get(room.code)?.phase !== 'game_over') return;
+    room.status = 'waiting';
+    room.reviewing = room.participants.filter((p) => !p.isBot).map((p) => p.id);
+    room.votes = {};
+    room.hostLastActiveAt = now; // a match can outlast the AFK limit: a lobby's clock starts when it opens
+    // Whoever dropped during the match gets a lobby's grace from now, not from when they dropped.
+    for (const p of room.participants) if (p.disconnectedAt !== undefined) p.disconnectedAt = now;
+    room.chatMessages = room.chatMessages.map((m) => ({ ...m, past: true }));
+    this.pendingHostTransfers.delete(room.code);
+  }
+
+  /** This seat leaves the result screen; the others stay where they are. */
+  backToRoom(rawCode: string, userId: string, now = Date.now()): { ok: true; room: RealtimeRoomState } | { ok: false; error: string } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Phòng không tồn tại.' };
+    if (!room.participants.some((p) => !p.isBot && p.id === userId)) return { ok: false, error: 'Bạn không còn ở phòng này.' };
+    if (room.reviewing?.includes(userId)) {
+      room.reviewing = room.reviewing.filter((id) => id !== userId);
+      this.touchRoom(room, now);
+    }
+    return { ok: true, room: this.cloneRoom(room) };
+  }
+
   private touchRoom(room: RealtimeRoomState, now = Date.now()) {
+    this.reopenIfOver(room, now);
     room.version = (room.version ?? 0) + 1;
     room.updatedAt = Math.max(now, (room.updatedAt || 0) + 1);
     this.botAi?.poke(room.code);
@@ -545,6 +583,11 @@ export class RealtimeRoomManager {
     for (const p of cloned.participants) delete p.httpSeenAt;
 
     const viewer = viewerId && match ? match.players.find((p) => p.id === viewerId) : undefined;
+    if (cloned.reviewing) {
+      // The lobby after a match: roles only for those still on the result screen, none of its chat for newcomers.
+      if (!viewerId || !cloned.reviewing.includes(viewerId)) delete cloned.matchRoles;
+      if (!viewer) cloned.chatMessages = cloned.chatMessages.filter((m) => !m.past);
+    }
     const canSeeAll = !match || match.phase === 'game_over' || Boolean(viewer && !viewer.isAlive);
 
     // Ghost channel: dead players only, also after game_over (same as the wolf channel below).
@@ -597,6 +640,8 @@ export class RealtimeRoomManager {
     const match = this.matchStates.get(code);
     if (!match) return null;
     const room = this.rooms.get(code);
+    // Back in the lobby, or new to the room: the finished match is none of their business.
+    if (room?.reviewing && !room.reviewing.includes(viewerId)) return null;
     const participantLang = room?.participants.find((p) => p.id === viewerId)?.lang;
     const viewerLang: Language =
       explicitLang === 'en' || (!explicitLang && participantLang === 'en') ? 'en' : 'vi';
@@ -828,6 +873,7 @@ export class RealtimeRoomManager {
           slot.askAt += downtime;
         }
       }
+      this.reopenIfOver(room, now); // saved by a server that kept a finished room closed
       loaded += 1;
     }
     return loaded;
@@ -872,7 +918,7 @@ export class RealtimeRoomManager {
     const room = this.rooms.get(normalizeRoomCode(rawCode));
     if (!room) return null;
     // No summary for a private room: that is what keeps it off the list, the Hub directory and friends' screens.
-    if (room.isPrivate || this.matchStates.get(room.code)?.phase === 'game_over') return null;
+    if (room.isPrivate) return null;
     const humans = room.participants.filter((p) => !p.isBot);
     if (humans.length === 0) return null;
     const connectedHumanCount = humans.filter((p) => p.connected !== false).length;
@@ -921,7 +967,6 @@ export class RealtimeRoomManager {
       }
 
       const humans = room.participants.filter((p) => !p.isBot);
-      if (this.matchStates.get(code)?.phase === 'game_over') consider(room.updatedAt + this.gameOverTtlMs);
       if (
         room.status === 'waiting' &&
         humans.some((p) => p.id !== room.hostId && p.connected !== false)
@@ -1475,13 +1520,14 @@ export class RealtimeRoomManager {
     // The time keeps the key apart from an earlier room of the same code, whose matches were counted under it today.
     matchState.aiRef = { key: `${code}:${matchState.matchId}:${now.toString(36)}`, ...(options?.net ? { net: options.net } : {}) };
     room.status = 'in_match';
+    delete room.reviewing; // everybody still seated is dealt in, back in the lobby or not
     room.matchRoles = matchRoles;
     room.votes = {};
     // A new match starts with an empty log: old public/ghost chat and Dawn/Dusk lines must not carry over (same as restartMatch).
     room.chatMessages = [];
-    this.touchRoom(room, now);
     this.playerPoses.delete(code);
     this.matchStates.set(code, matchState);
+    this.touchRoom(room, now);
 
     return { ok: true, room: this.cloneRoom(room), matchState };
   }
@@ -1638,19 +1684,6 @@ export class RealtimeRoomManager {
         room: null,
         deleted: true,
         closedReason: 'Phòng đã hết thời gian chờ và tự động đóng.',
-      };
-    }
-
-    if (
-      this.matchStates.get(code)?.phase === 'game_over' &&
-      now - room.updatedAt >= this.gameOverTtlMs
-    ) {
-      this.deleteRoomInternal(code);
-      return {
-        changed: true,
-        room: null,
-        deleted: true,
-        closedReason: 'Ván đấu đã kết thúc quá 10 phút, phòng tự động đóng.',
       };
     }
 

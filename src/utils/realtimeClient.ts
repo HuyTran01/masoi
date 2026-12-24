@@ -1802,6 +1802,9 @@ class WerewolfRealtimeClient {
       case 'room:restart':
         void this.sendRoomActionHttp(code, 'restart', {});
         break;
+      case 'room:back_to_lobby':
+        void this.sendRoomActionHttp(code, 'back_to_lobby', {});
+        break;
       case 'room:chat':
         void this.sendRoomActionHttp(code, 'chat', { message: payload.message });
         break;
@@ -2072,6 +2075,11 @@ class WerewolfRealtimeClient {
 
   startMatch(code: string, requesterId: string) {
     this.send({ type: 'room:start', code, requesterId });
+  }
+
+  /** Result screen -> the room's lobby. Only servers that send `room.reviewing` know this message. */
+  backToRoom(code: string) {
+    this.send({ type: 'room:back_to_lobby', code });
   }
 
   restartMatch(code: string) {

@@ -245,7 +245,9 @@ test('back too late to a dawn: no film and no poster over the running day', asyn
     await hide(true);
     await page.waitForTimeout(14_000); // past the longest reading time of a dawn
     await hide(false);
-    await expect(board).toHaveCount(0, { timeout: 1500 });
+    await expect(page.getByTestId('night-death-cinematic-overlay')).toHaveCount(0, { timeout: 1500 });
+    // The board belongs to the talk gate: it goes when the gate opens, 30 s after dawn at the latest.
+    await expect(board).toHaveCount(0, { timeout: 20_000 });
     await expect(page.getByTestId('moon-dial')).toHaveAttribute('aria-label', /ngày/i);
     await page.reload(); // arriving late by another road
     await expect(page.getByTestId('moon-dial')).toHaveAttribute('aria-label', /ngày/i, { timeout: 30_000 });

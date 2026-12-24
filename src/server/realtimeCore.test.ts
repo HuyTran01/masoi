@@ -1249,7 +1249,7 @@ test('Step 4 per-room DO hooks: pinnedRoomCode, rejectDirectRoomJoin, directory 
 
   await rH.onClose();
   await roomCore.tick(Date.now() + 120_000);
-  assert.equal(dirEvents.at(-1)?.summary, null);
+  assert.equal((dirEvents.at(-1)?.summary as { status?: string } | null)?.status, 'waiting', 'the room reopens when its match ends');
   roomCore.closeAll();
 });
 
@@ -1331,9 +1331,9 @@ test('Wave 1: SFU session survives hibernation, directory RPC is memoized, game_
   assert.equal(dir.length, afterJoin + 1, 'changed summary syncs once');
   dCore.closeAll();
 
-  // 3. game_over rooms are hidden and auto-closed; AFK host hands over
+  // 3. AFK host hands over
   const { RealtimeRoomManager } = await import('./realtimeRooms.ts');
-  const mgr = new RealtimeRoomManager({ gameOverTtlMs: 1000, hostAfkTransferMs: 2000 });
+  const mgr = new RealtimeRoomManager({ hostAfkTransferMs: 2000 });
   mgr.createOrJoinRoom('AFK1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 });
   mgr.createOrJoinRoom('AFK1', { id: 'g', name: 'Guest', avatar: '🐺', elo: 1500 });
   const t0 = Date.now();
@@ -1342,16 +1342,6 @@ test('Wave 1: SFU session survives hibernation, directory RPC is memoized, game_
   assert.equal(afk.hostChanged?.reason, 'afk');
   assert.equal(mgr.getRoom('AFK1')!.hostId, 'g');
   assert.ok(mgr.getNextTickAt(t0)! <= t0 + 2500 + 2000);
-
-  mgr.createOrJoinRoom('OVER1', { id: 'h', name: 'Host', avatar: '🐺', elo: 1500 });
-  mgr.fillBots('OVER1', 'h');
-  startPast(mgr, 'OVER1', 'h');
-  const m = mgr.getMatchState('OVER1')!;
-  m.phase = 'game_over';
-  assert.equal(mgr.getOpenRoomSummary('OVER1'), null);
-  const tOver = mgr.getRoom('OVER1')!.updatedAt;
-  const closed = mgr.tickRoom('OVER1', tOver + 1500);
-  assert.equal(closed.deleted, true);
 });
 
 test('SFU upstream 404 (idle session reaped) drops the stored session and tells the client to rebuild', async () => {

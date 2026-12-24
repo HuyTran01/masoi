@@ -58,6 +58,8 @@ export interface GameOverModalProps {
   lang: Language;
   me: Player;
   onOpenChat?: () => void;
+  /** Online, on a server that reopens the room: everybody takes themselves back to the lobby. */
+  onBackToRoom?: () => void;
   onOpenNotebook?: () => void;
   /** The viewer's own match log (already filtered to what they saw); the last events are shown. */
   moments?: NotebookTimelineEvent[];
@@ -80,6 +82,7 @@ export function GameOverModal({
   lang,
   me,
   onOpenChat,
+  onBackToRoom,
   onOpenNotebook,
   moments = [],
   players,
@@ -99,7 +102,7 @@ export function GameOverModal({
   const winner = (gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
   const art = WINNER_ART[winner];
   const eloNote = gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
-  const waitingHost = gameMode === 'online' && !me.isHost;
+  const waitingHost = gameMode === 'online' && !me.isHost && !onBackToRoom;
 
   return (
     <div
@@ -178,7 +181,9 @@ export function GameOverModal({
               data-testid={gameMode === 'online' ? 'gameover-online-rematch-btn' : 'gameover-rematch-btn'}
               onClick={() =>
                 gameMode === 'online'
-                  ? realtimeClient.restartMatch(roomId)
+                  ? onBackToRoom
+                    ? onBackToRoom()
+                    : realtimeClient.restartMatch(roomId)
                   : // true = reveal the new role card like a fresh start
                     handleStartMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)
               }
