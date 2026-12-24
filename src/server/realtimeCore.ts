@@ -2281,7 +2281,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const forward = () =>
           opts.onForwardUserEvent ? opts.onForwardUserEvent(targetUserId, invitePayload) : deliverUserEvent(targetUserId, invitePayload);
         // A per-room object has no guest claims of its own (the check at binding passes anything), so it asks the hub.
-        if (opts.holdsGuest && !fromUserId.startsWith('acc_')) {
+        // A room socket opened before the browser's first cookie carries none, so a seat proven since (over HTTP, by
+        // the cookie) speaks for itself; only the socket that sat down in it may use that.
+        const seatProven = meta.userId === fromUserId && roomManager.isProvenGuest(roomCode, fromUserId);
+        if (opts.holdsGuest && !fromUserId.startsWith('acc_') && !seatProven) {
           return opts.holdsGuest(fromUserId, meta.cookie).then((held) => (held ? forward() : undefined));
         }
         return forward();
