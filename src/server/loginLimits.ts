@@ -39,15 +39,16 @@ const MAX_ENTRIES = 60; // beside the common one, so a row stays small
 /**
  * Counts one try against every limit, before the password is looked at, so tries sent at once cannot slip past.
  * `wait` > 0: refused for that many milliseconds, nothing counted or written. `last`: this try filled a limit.
+ * `count` false only asks.
  * ponytail: the lock is per instance; two warm Netlify lambdas can each let a try through, use an atomic counter if
  * that ever matters.
  */
-export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number): Promise<{ wait: number; last: boolean }> {
+export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number, count = true): Promise<{ wait: number; last: boolean }> {
   return runWithKeyLock(store, rowKey, async () => {
     const row = (await store.getJSON<Row>(rowKey)) ?? {};
     for (const [k, t] of Object.entries(row)) if (t.until <= now) delete row[k];
     const wait = Math.max(0, ...limits.map((l) => ((row[l.key]?.n ?? 0) >= l.max ? row[l.key].until - now : 0)));
-    if (wait) return { wait, last: false };
+    if (wait || !count) return { wait, last: false };
     let last = false;
     for (const l of limits) {
       const t = (row[l.key] ??= { n: 0, until: now + l.windowMs });
@@ -81,13 +82,33 @@ const netEntry = (net: string) => `n:${crypto.createHash('sha256').update(net).d
 
 /**
  * Sign-in, one row per account: eight tries for a network, and sixty an hour from everybody together. A browser that
- * has signed in to this account before answers for its network only, so a crowd guessing cannot shut its owner out.
+ * has signed in to this account before answers only for itself, so neither a neighbour on the same Wi-Fi nor a crowd
+ * guessing can shut its owner out. A one-time code cannot be guessed, so it is not held to the common cap either.
  */
 export const accountFailsKey = (accountId: string) => `auth/fails/${accountId}`;
-export const accountLimits = (net: string, known: boolean): Limit[] => [
-  { key: netEntry(net), max: 8, windowMs: 15 * MINUTE, lockMs: 15 * MINUTE },
-  ...(known ? [] : [{ key: COMMON, max: 60, windowMs: 60 * MINUTE }]),
-];
+export const accountLimits = (net: string, device: string | null, code: boolean): Limit[] => {
+  const own = { max: 8, windowMs: 15 * MINUTE, lockMs: 15 * MINUTE };
+  if (device) return [{ key: `d:${device}`, ...own }];
+  return [{ key: netEntry(net), ...own }, ...(code ? [] : [{ key: COMMON, max: 60, windowMs: 60 * MINUTE }])];
+};
+
+/**
+ * Over all accounts: sixty an hour for a network from browsers not seen before. It also bounds what one network can
+ * make us write. ponytail: one small row per network that ever got a password wrong, never swept.
+ */
+export const netFailsKey = (net: string) => `auth/net/${netEntry(net).slice(2)}`;
+export const NET_LIMITS: Limit[] = [{ key: 'n', max: 60, windowMs: 60 * MINUTE }];
+
+/** The password was right: only the try just counted comes back, or one good account would buy a new budget. */
+export function returnAttempt(store: StateStore, rowKey: string, limits: Limit[]): Promise<void> {
+  return runWithKeyLock(store, rowKey, async () => {
+    const row = await store.getJSON<Row>(rowKey);
+    if (!row) return;
+    for (const l of limits) if (row[l.key]) row[l.key].n = Math.max(0, row[l.key].n - 1);
+    if (Object.values(row).some((t) => t.n > 0)) await store.setJSON(rowKey, row);
+    else await store.delete(rowKey);
+  });
+}
 
 /**
  * The current password on the change form, counted apart from sign-in: eight wrong ones end every session of the

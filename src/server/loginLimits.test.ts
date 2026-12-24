@@ -85,7 +85,8 @@ test('100 networks: 60 wrong an hour, kept in one row; a browser that signed in 
     st.push((await w.login(a.username, `sai${i}`, { now })).status);
   }
   assert.deepEqual(tally(st), { 401: 60, 429: 40 });
-  assert.equal(writes.filter((k) => k.startsWith('auth/')).length, 60, 'one row write a counted try, none for a refused one');
+  const rows = (prefix: string) => writes.filter((k) => k.startsWith(prefix)).length;
+  assert.deepEqual([rows('auth/fails/'), rows('auth/net/')], [60, 60], 'two writes a counted try, none for a refused one');
   assert.equal(JSON.stringify(await w.store.getJSON(`auth/fails/${a.id}`)).includes('203.0.'), false, 'networks are kept hashed');
   assert.equal((await w.login(a.username, PW, { now })).status, 429, 'a new browser is held too');
   assert.equal((await w.login(a.username, PW, { now, cookie: a.cookie })).status, 200, 'the owner\'s browser is not');
@@ -205,4 +206,61 @@ test('a request already on its way when the sessions close gets no fresh guesses
   send();
   const res = await late;
   assert.deepEqual([res.status, ((await res.json()) as { code: string }).code], [401, 'SESSION_CLOSED']);
+});
+
+/** Accounts put straight into the store: hundreds of them without hundreds of scrypt runs. */
+async function crowd(w: ReturnType<typeof world>, count: number) {
+  const first = await w.register('mau_vat');
+  const list = await loadAccountsFromStore(w.store);
+  const mold = list.find((x) => x.id === first.id)!;
+  const names = Array.from({ length: count }, (_, i) => `nguoi_choi_${i}`);
+  await saveAccountsToStore(w.store, [...list, ...names.map((username) => ({ ...mold, id: `acc_${username}`, username }))]);
+  return names;
+}
+
+test('a shared Wi-Fi: eight wrong tries from a new browser do not hold the browser that signed in before', async () => {
+  const w = world();
+  const a = await w.register('cung_nha');
+  const now = Date.now();
+  const ip = '198.51.100.40';
+  for (let i = 0; i < 8; i++) await w.login(a.username, `sai${i}`, { ip, now });
+  assert.equal((await w.login(a.username, PW, { ip, now })).status, 429);
+  assert.equal((await w.login(a.username, PW, { ip, now, cookie: a.cookie })).status, 200);
+  const st: number[] = [];
+  for (let i = 0; i < 10; i++) st.push((await w.login(a.username, `sai${i}`, { ip, now, cookie: a.cookie })).status);
+  assert.deepEqual(tally(st), { 401: 8, 429: 2 }, 'it has its own eight');
+});
+
+test('one network over 200 accounts: 60 wrong tries an hour, then nothing is written; other networks sign in', async () => {
+  const w = world();
+  const names = await crowd(w, 200);
+  const now = Date.now();
+  let writes = 0;
+  const set = w.store.setJSON.bind(w.store);
+  w.store.setJSON = (async (k: string, v: unknown) => (k.startsWith('auth/') && writes++, set(k, v))) as typeof w.store.setJSON;
+  const st: number[] = [];
+  for (const [i, name] of names.entries()) {
+    if (i % 25 === 0) w.restart(); // forgets the in-memory 30 a minute, as sleep does
+    st.push((await w.login(name, 'sai-mat-khau', { ip: '198.51.100.41', now })).status);
+  }
+  assert.deepEqual(tally(st), { 401: 60, 429: 140 });
+  assert.equal(writes, 120, 'a row for the network and one for the account, none once refused (200 writes before)');
+  assert.equal((await w.login(names[0], PW, { now })).status, 200);
+  assert.equal((await w.login(names[0], PW, { ip: '198.51.100.41', now: now + 61 * MINUTE })).status, 200);
+});
+
+test('a right password on the way gives back its own try and no more', async () => {
+  const w = world();
+  const names = await crowd(w, 80);
+  const now = Date.now();
+  const ip = '198.51.100.42';
+  const st: number[] = [];
+  for (const [i, name] of names.entries()) {
+    if (i % 20 === 0) w.restart();
+    if (i === 30) assert.equal((await w.login('mau_vat', PW, { ip, now })).status, 200);
+    st.push((await w.login(name, 'sai-mat-khau', { ip, now })).status);
+  }
+  assert.deepEqual(tally(st), { 401: 60, 429: 20 });
+  w.restart();
+  assert.equal((await w.login('mau_vat', PW, { ip, now })).status, 429, 'a browser not seen before waits too');
 });

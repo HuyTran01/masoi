@@ -29,9 +29,12 @@ import {
   accountFailsKey,
   accountLimits,
   deviceCookie,
+  NET_LIMITS,
+  netFailsKey,
   netKey,
   readDevice,
   refundAttempt,
+  returnAttempt,
   SESSION_LIMITS,
   sessionFailsKey,
   takeAttempt,
@@ -1003,15 +1006,23 @@ export function createApiRouter(options: ApiRouterOptions) {
         // Counted only for a name that has a password: a made-up one writes nothing.
         const hash = found && (found.passwordResetHash ?? found.passwordHash);
         if (!found || !hash) return null;
-        // A one-time code cannot be guessed, so it is not held to the common cap either.
-        const known =
-          Boolean(found.passwordResetHash) ||
-          Boolean(readDevice(readHeader(req, 'cookie'), await getSessionSecret(), found.id, found.passwordHash));
-        const limits = accountLimits(clientIp, known);
+        const device = readDevice(readHeader(req, 'cookie'), await getSessionSecret(), found.id, found.passwordHash);
+        const code = Boolean(found.passwordResetHash);
+        const limits = accountLimits(clientIp, device, code);
+        // A browser not seen before also answers for its network, over all accounts. The account is only asked first
+        // so that a refused try writes nothing at all.
+        const stranger = !device && !code;
+        if (stranger) {
+          const held = await takeAttempt(store, accountFailsKey(found.id), limits, now, false);
+          if (held.wait) return { wait: held.wait };
+          const net = await takeAttempt(store, netFailsKey(clientIp), NET_LIMITS, now);
+          if (net.wait) return { wait: net.wait };
+        }
         const { wait } = await takeAttempt(store, accountFailsKey(found.id), limits, now);
         if (wait) return { wait };
         if (!(await verifyPasswordAsync(password, hash))) return null;
         await refundAttempt(store, accountFailsKey(found.id), limits);
+        if (stranger) await returnAttempt(store, netFailsKey(clientIp), NET_LIMITS);
         await store.delete(sessionFailsKey(found.id));
         if (found.passwordResetHash) {
           // Signed in with the owner's one-time code: no session until the player has set their own.
