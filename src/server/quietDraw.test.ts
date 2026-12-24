@@ -10,7 +10,7 @@ import { buildDawnGMAnnouncement, buildDuskGMAnnouncement } from '../game/autoGM
 import { buildScroll, emptyStory } from '../game/matchStory.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
-const TWO_QUIET = { vi: 'Hai ngày đêm chưa ai chết. Thêm một ngày đêm nữa là hòa.', en: 'Two days and nights without a death. One more and the match is a draw.' };
+const TWO_QUIET = { vi: 'Hai ngày đêm liền chưa ai chết. Thêm một ngày đêm nữa là hòa.', en: 'Two days and nights in a row without a death. One more and the match is a draw.' };
 const LAST_DAY = { vi: 'Hôm nay không ai chết thì ván hòa.', en: 'If nobody dies today, the match is a draw.' };
 const IDS = ['u0', 'u1', 'u2', 'u3', 'u4', 'u5'];
 const T0 = 1_700_000_000_000;
@@ -79,8 +79,8 @@ test('three quiet days and nights: warned at dusk 2 and dawn 3, drawn at dusk 3 
   assert.equal(over.round, 3);
   assert.equal(over.gameResult!.winner, 'draw');
   assert.equal(over.gameResult!.survivors, 6);
-  assert.equal(over.gameResult!.reason, 'Hòa: ba ngày đêm không ai chết');
-  assert.equal(mgr.getMatchViewForUser('QUIET-1', 'u1', over.phaseStartedAt + 1, 'en')!.gameResult!.reason, 'Draw: three days and nights without a death');
+  assert.equal(over.gameResult!.reason, 'Hòa: ba ngày đêm liền không ai chết');
+  assert.equal(mgr.getMatchViewForUser('QUIET-1', 'u1', over.phaseStartedAt + 1, 'en')!.gameResult!.reason, 'Draw: three days and nights in a row without a death');
   // no night follows, so the sheet and the voice must not send the village to sleep
   for (const [lang, night] of [['vi', /[Đđ]êm (thứ )?4/], ['en', /Night 4/]] as const) {
     const ann = dusk(mgr, 'QUIET-1', lang);
@@ -204,7 +204,7 @@ test('Solo reads the count off the public deaths in its notebook', () => {
   const evening = (round: number, last: number) => buildDuskGMAnnouncement({ round, beforePlayers: players, afterPlayers: players, lynchedVictim: null, voteCounts: {}, isTie: false, humanPlayerId: 'u1', lang: 'vi', lastDeathRound: last });
   assert.deepEqual(evening(1, 0).publicEvents, []);
   assert.deepEqual(evening(2, 0).publicEvents, [TWO_QUIET.vi]);
-  assert.ok(evening(3, 0).spokenNarration.endsWith('Ba ngày đêm không ai chết, ván đấu hòa.'));
+  assert.ok(evening(3, 0).spokenNarration.endsWith('Ba ngày đêm liền không ai chết, ván đấu hòa.'));
   assert.ok(!evening(3, 0).chatMessageText.includes('Đêm 4'));
 });
 
@@ -214,8 +214,9 @@ test('the scroll of a quiet draw does not say the village is empty', () => {
     const scroll = buildScroll(emptyStory(), players, 'draw', lang);
     const end = scroll.pages.at(-1)!;
     assert.equal(end.art.scene, 'end_quiet');
+    assert.equal(end.title, lang === 'vi' ? 'HÒA: BA ĐÊM YÊN ẮNG' : 'A DRAW: THREE QUIET NIGHTS');
     assert.deepEqual(end.seats, [0, 1, 2, 3, 4, 5]);
-    assert.equal(end.lines[0], lang === 'vi' ? 'Hòa: ba ngày đêm không ai chết.' : 'A draw: three days and nights without a death.');
+    assert.equal(end.lines[0], lang === 'vi' ? 'Hòa: ba ngày đêm liền không ai chết.' : 'A draw: three days and nights in a row without a death.');
     assert.ok(!/không còn|không người|nobody survived|not a soul|no one left/i.test(JSON.stringify(end)), JSON.stringify(end));
   }
   const empty = buildScroll(emptyStory(), players.map((p) => ({ ...p, isAlive: false })), 'draw', 'vi').pages.at(-1)!;

@@ -1058,7 +1058,7 @@ const GAME_OVER_EN: Record<string, string> = {
   lovers: 'The cross-faction Lovers win!',
   tanner: 'The Tanner tricked the village into lynching them and wins!',
   draw: 'No one is left alive. It is a draw!',
-  quiet: 'Draw: three days and nights without a death',
+  quiet: 'Draw: three days and nights in a row without a death',
 };
 
 function withSeededRandom<T>(seed: number, fn: () => T): T {
@@ -2118,7 +2118,7 @@ const WIN_REASON_EN: Record<string, string> = {
   lovers: 'The cross-faction Lovers survived together and win!',
   tanner: 'The Tanner fooled the village into hanging him and wins alone!',
   draw: 'Nobody survived. The match is a draw!',
-  quiet: 'Draw: three days and nights without a death',
+  quiet: 'Draw: three days and nights in a row without a death',
 };
 
 /** A draw with someone still standing is the quiet one. */

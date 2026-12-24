@@ -2115,15 +2115,15 @@ export function buildDuskGMAnnouncement(params: {
   const quiet = params.lastDeathRound === undefined || victims.length ? 0 : round - params.lastDeathRound;
   if (quiet >= QUIET_DRAW_ROUNDS) {
     // No night follows: nothing may send the village to sleep.
-    const end = tr(lang, { vi: 'Ba ngày đêm không ai chết, ván đấu hòa.', en: 'Three days and nights without a death: the match is a draw.' });
+    const end = tr(lang, { vi: 'Ba ngày đêm liền không ai chết, ván đấu hòa.', en: 'Three days and nights in a row without a death: the match is a draw.' });
     const nobody = tr(lang, { vi: 'Không ai bị treo cổ hôm nay.', en: 'Nobody was executed today.' });
     spokenNarration = `${tr(lang, { vi: 'Hết giờ bỏ phiếu!', en: 'Voting is closed!' })} ${nobody} ${end}`;
     gmQuote = `“${spokenNarration}”`;
     chatMessageText = `⚖️ [${tr(lang, { vi: 'Hoàng Hôn Ngày', en: 'Dusk, Day' })} ${round}] ${nobody} ${end}`;
   } else if (quiet === QUIET_DRAW_ROUNDS - 1) {
     const warning = tr(lang, {
-      vi: 'Hai ngày đêm chưa ai chết. Thêm một ngày đêm nữa là hòa.',
-      en: 'Two days and nights without a death. One more and the match is a draw.',
+      vi: 'Hai ngày đêm liền chưa ai chết. Thêm một ngày đêm nữa là hòa.',
+      en: 'Two days and nights in a row without a death. One more and the match is a draw.',
     });
     publicEvents.push(warning);
     spokenNarration = `${spokenNarration} ${warning}`;

@@ -381,7 +381,7 @@ const WIN_LINE: Record<string, [string, string]> = {
   lovers: ['Cặp đôi thắng.', 'The lovers win.'],
   tanner: ['Kẻ Chán Đời thắng.', 'The Tanner wins.'],
   draw: ['Hòa: cả làng không còn ai.', 'A draw: nobody survived.'],
-  quiet: ['Hòa: ba ngày đêm không ai chết.', 'A draw: three days and nights without a death.'],
+  quiet: ['Hòa: ba ngày đêm liền không ai chết.', 'A draw: three days and nights in a row without a death.'],
 };
 
 /** Carved across the last picture: the one that gets sent to friends. */
@@ -391,7 +391,7 @@ const WIN_BANNER: Record<keyof typeof WIN_LINE, [string, string]> = {
   lovers: ['CẶP ĐÔI THẮNG', 'THE LOVERS WIN'],
   tanner: ['CHÁN ĐỜI THẮNG', 'THE TANNER WINS'],
   draw: ['HÒA: KHÔNG CÒN AI', 'A DRAW: NO ONE LEFT'],
-  quiet: ['HÒA: KHÔNG AI CHẾT', 'A DRAW: NOBODY FELL'],
+  quiet: ['HÒA: BA ĐÊM YÊN ẮNG', 'A DRAW: THREE QUIET NIGHTS'],
 };
 
 interface Draft {

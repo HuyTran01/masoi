@@ -1088,7 +1088,7 @@ export function checkWinCondition(
     return {
       isOver: true,
       winner: 'draw',
-      reason: tr('Hòa: ba ngày đêm không ai chết', 'Draw: three days and nights without a death'),
+      reason: tr('Hòa: ba ngày đêm liền không ai chết', 'Draw: three days and nights in a row without a death'),
     };
   }
 
