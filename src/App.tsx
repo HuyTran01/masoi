@@ -442,6 +442,8 @@ export default function App() {
   const [isBgmMuted, setIsBgmMuted] = useState<boolean>(() => sound.getBgmMuted());
   const [isSfxMuted, setIsSfxMuted] = useState<boolean>(() => sound.getSfxMuted());
   const [onlineMatchView, setOnlineMatchView] = useState<OnlinePlayerMatchView | null>(null);
+  // An open gate: `phase` still says the one before, so anything that would act it out reads this first.
+  const gateKind = gameMode === 'online' ? onlineMatchView?.gate?.kind : undefined;
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [initialAccountTab, setInitialAccountTab] = useState<AccountModalTab | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(() => {
@@ -1204,7 +1206,7 @@ export default function App() {
 
   // Last 5 seconds of a day phase: server deadline online, local timer in Solo. Never at night.
   useEffect(() => {
-    if ((phase !== 'day_discussion' && phase !== 'day_voting') || (shellState !== 'playing' && shellState !== 'paused')) return;
+    if (gateKind || (phase !== 'day_discussion' && phase !== 'day_voting') || (shellState !== 'playing' && shellState !== 'paused')) return;
     if (gameMode !== 'online') {
       // Follow the countdown store directly: App no longer redraws every second.
       const key = `solo:${matchInstanceId}:${round}:${phase}`;
@@ -1587,11 +1589,11 @@ export default function App() {
       });
     }
     if (shellState === 'playing') {
-      sound.setBGMMode(phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day');
+      sound.setBGMMode(phase === 'night' ? 'night' : phase === 'day_voting' && !gateKind ? 'voting' : 'day');
     } else {
       sound.stopBGM();
     }
-  }, [shellState, phase, gameMode]);
+  }, [shellState, phase, gameMode, gateKind]);
 
   // Sync spatial biome audio soundscape whenever mapBiome changes (Title, Locker, live matches)
   const activeBiome: AgrouMapBiome =
@@ -7359,7 +7361,7 @@ export default function App() {
       ? 'dawn'
       : phase === 'night' || phase === 'lobby'
       ? 'night'
-      : phase === 'day_voting'
+      : phase === 'day_voting' && !gateKind
       ? 'voting'
       : phase === 'game_over'
       ? 'gameover'
@@ -7387,6 +7389,7 @@ export default function App() {
         players={scenePlayers}
         userPlayerId={me.id}
         phase={phase}
+        votingClosed={Boolean(gateKind)}
         round={round}
         lang={lang}
         isTitleScreen={shellState === 'title'}
@@ -7623,6 +7626,7 @@ export default function App() {
         <GameTopHud
           lang={lang}
           phase={phase}
+          gate={gateKind}
           round={round}
           countdown={countdown}
           offline={netDown}
@@ -7703,7 +7707,7 @@ export default function App() {
           {/* BOTTOM BAR: seats, tools and the one primary button (hidden while blindfolded or during a death film) */}
           {!isNightBlindfolded && !nightDeathCinematic && (
             <HudBottom voting={phase === 'day_voting'} drawer={openDrawer}>
-              <BottomSeatDock micNote={micNote} walking={walking} onReturnToSeat={isUserRoaming && me.isAlive && phase !== 'night' && shellState === 'playing' ? handleReturnToSeat : undefined} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} outs={gameMode === 'online' ? onlineMatchView?.outs : undefined} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={voteLockKey === `${matchInstanceId}:${round}`} offline={netDown} votesMap={votesMap} />
+              <BottomSeatDock micNote={micNote} walking={walking} onReturnToSeat={isUserRoaming && me.isAlive && phase !== 'night' && shellState === 'playing' ? handleReturnToSeat : undefined} onToggleWalk={canUseVirtualDpad && !(phase === 'day_voting' && !me.isAlive) ? () => (walking ? handleReturnToSeat() : setWalkPad(true)) : undefined} drawer={openDrawer} healTargetId={witchHealTargetTonightId} renderQuickFriend={renderQuickFriend} activeDrawer={activeDrawer} activePropTool={activePropTool} activeSpeakers={activeSpeakers} outs={gameMode === 'online' ? onlineMatchView?.outs : undefined} activeToolPopover={activeToolPopover} cupidLovers={cupidLovers} currentNightStep={currentNightStep} doppelgangerTargetId={doppelgangerTargetId} gameMode={gameMode} handleSelect3DPlayer={handleSelect3DPlayer} handleToggleMicSafe={handleToggleMicSafe} handleTogglePlayerSuspectTag={handleTogglePlayerSuspectTag} handleTriggerEmote={handleTriggerEmote} handleTriggerUserSpeech={handleTriggerUserSpeech} isDockCollapsed={isDockCollapsed} isMicOn={isMicOn} isPlayerAwakeAtNight={isPlayerAwakeAtNight} lang={lang} mayorId={mayorId} me={me} messages={messages} notebook={notebook} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} round={round} seatStripRef={seatStripRef} secondWolfTargetId={visibleSecondWolfTargetId} selectedTargetId={selectedTargetId} setActivePropTool={setActivePropTool} setActiveToolPopover={setActiveToolPopover} showOnboardingTour={showOnboardingTour} suspectTags={suspectTags} t={t} toggleDrawerPanel={toggleDrawerPanel} toggleToolPopoverPanel={toggleToolPopoverPanel} votes={votes} wolfPackPicks={visibleWolfPackPicks} nightLocked={Boolean(seerInspectResult) || nightTurnDone} voteLocked={Boolean(gateKind) || voteLockKey === `${matchInstanceId}:${round}`} gateKind={gateKind} offline={netDown} votesMap={votesMap} />
 
             {phase === 'night' && currentNightStep && !hudHidden && !isNightBlindfolded && (
               <NightActionConsole
@@ -7779,6 +7783,7 @@ export default function App() {
               return (
                 <DayActionBar
                   gateSlot={gateButton('flex-1')}
+                  gateKind={gateKind}
                   lang={lang}
                   phase={phase}
                   round={round}
@@ -8146,7 +8151,7 @@ export default function App() {
         phase={phase}
         selectedTargetId={selectedTargetId}
         notebook={notebook}
-        onVotePlayer={handleSelect3DPlayer}
+        onVotePlayer={gateKind ? undefined : handleSelect3DPlayer}
         onUpdatePlayerNote={handleUpdateNotebookPlayer}
         onUpdateFreeText={(freeText) =>
           setNotebook((prev) => ({ ...prev, freeText }))

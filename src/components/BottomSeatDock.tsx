@@ -79,6 +79,7 @@ export interface BottomSeatDockProps {
   offline: boolean;
   /** Solo: the vote is locked in, seats no longer take it back. */
   voteLocked: boolean;
+  gateKind?: 'start' | 'night' | 'talk';
   votes: VoteRecord[];
   votesMap: Record<string, number>;
   /** Wolves only: packmates' picks this night. */
@@ -97,7 +98,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
     secondWolfTargetId, selectedTargetId, setActivePropTool, setActiveToolPopover, showOnboardingTour, suspectTags, t,
-    toggleDrawerPanel, toggleToolPopoverPanel, offline, voteLocked, votes, votesMap, wolfPackPicks,
+    toggleDrawerPanel, toggleToolPopoverPanel, offline, voteLocked, gateKind, votes, votesMap, wolfPackPicks,
   } = props;
   const h = HUD[lang];
   const { w, h: vh, kind } = useHud();
@@ -598,7 +599,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       </div>
 
       {voting && !offline && activeToolPopover === 'none' && (entries.length > 0 || tally.abstainCount > 0) && (
-        <HudBoard phaseName={dialLabel(phase, round, lang)} clickTestId="vote-tally-btn" clickLabel={h.whoVoted} onClick={() => setTallyOpen(true)}>
+        <HudBoard phaseName={dialLabel(phase, round, lang, gateKind)} clickTestId="vote-tally-btn" clickLabel={h.whoVoted} onClick={() => setTallyOpen(true)}>
           {h.whoVoted} ›
         </HudBoard>
       )}

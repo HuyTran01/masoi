@@ -11,6 +11,8 @@ export interface MoonDialProps {
   /** Length of the step in seconds; defaults to the first value seen for this step. */
   total?: number;
   paused?: boolean;
+  /** No last-seconds drumbeat: a wait that runs out is nothing to hurry for. */
+  calm?: boolean;
   /** Called once each time the count reaches zero. */
   onZero?: () => void;
   /** Diameter in px. Default: 118 desktop, 104 portrait phone, 78 short screens. */
@@ -27,7 +29,7 @@ const RESPONSIVE = 'w-[104px] h-[104px] sm:w-[118px] sm:h-[118px] [@media(max-he
 const at = (radius: number, turn: number) => `${(Math.sin(turn * 2 * Math.PI) * radius).toFixed(2)} ${(-Math.cos(turn * 2 * Math.PI) * radius).toFixed(2)}`;
 
 /** Moon clock: the dark disc swallows the night moon, the day drum loses rays, the blood moon loses nails. */
-export function MoonDial({ source, phase, lang, label, total, paused = false, onZero, size }: MoonDialProps) {
+export function MoonDial({ source, phase, lang, label, total, paused = false, calm = false, onZero, size }: MoonDialProps) {
   const seconds = useSecondsLeft(source, paused);
   const t = TEXT[lang];
   const name = label ?? t[phase];
@@ -48,7 +50,7 @@ export function MoonDial({ source, phase, lang, label, total, paused = false, on
     before.current = seconds;
   }, [seconds, onZero]);
 
-  const urgent = !paused && seconds > 0 && seconds <= 5;
+  const urgent = !calm && !paused && seconds > 0 && seconds <= 5;
   const say = announceAt(seconds, full);
 
   // Night: the dark disc keeps its right edge on the moon's and only grows (r 35 -> 53).

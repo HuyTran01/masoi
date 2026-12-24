@@ -73,7 +73,7 @@ export function NightBlindfold({
             'radial-gradient(circle at 50% 52%, transparent 0%, color-mix(in srgb, var(--color-indigo-950) 30%, transparent) 30%, color-mix(in srgb, var(--color-indigo-950) 88%, transparent) 72%, var(--color-indigo-950) 100%)',
         }}
       />
-      {!covered && <HudBoard phaseName={dialLabel('night', round, lang)}>{offline ? h.offlineBoard : (
+      {!covered && <HudBoard phaseName={dialLabel('night', round, lang, gateSlot ? 'start' : undefined)}>{offline ? h.offlineBoard : (
         <>
           {gateSlot ? h.gateBoard : h.asleep(role)}
           {step && <span data-testid="night-step-count" className="sr-only"> · {step}</span>}

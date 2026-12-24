@@ -80,6 +80,7 @@ interface DayActionBarProps {
   offline?: boolean;
   /** An open gate: it takes the place of every other button of the phase. */
   gateSlot?: React.ReactNode;
+  gateKind?: OnlineGateView['kind'];
 }
 
 /** Day and vote: the board line plus the one button of the screen. */
@@ -110,11 +111,12 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   onOpenChat,
   offline = false,
   gateSlot,
+  gateKind,
 }) => {
   const t = UI_TEXT[lang];
   const h = HUD[lang];
   const { kind } = useHud();
-  const phaseName = dialLabel(phase, round, lang);
+  const phaseName = dialLabel(phase, round, lang, gateKind);
   const primaryCls = `w-full !px-2 ${kind === 'L' ? '!min-h-[66px] !text-name' : kind === 'P' ? '!min-h-[58px] !text-[19px]' : '!min-h-[50px] !text-[18px]'}`;
   const actionArea = '[grid-area:action] flex min-w-0 items-stretch justify-end gap-1.5 pointer-events-auto';
   const note = 'ui-panel !bg-none grid place-items-center px-2 text-body font-bold tabular-nums whitespace-nowrap';

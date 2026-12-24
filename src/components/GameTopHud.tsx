@@ -12,6 +12,8 @@ import { drawerWidth, useHud } from './hud/HudFrame';
 interface GameTopHudProps {
   lang: Language;
   phase: Phase;
+  /** An open Online gate renames and recolours the clock. */
+  gate?: 'start' | 'night' | 'talk';
   round: number;
   countdown: Countdown;
   paused: boolean;
@@ -39,6 +41,7 @@ interface GameTopHudProps {
 export const GameTopHud: React.FC<GameTopHudProps> = ({
   lang,
   phase,
+  gate,
   round,
   countdown,
   paused,
@@ -151,9 +154,10 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
       >
         <MoonDial
           source={countdown}
-          phase={phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day'}
+          phase={gate ? (gate === 'start' ? 'night' : 'day') : phase === 'night' ? 'night' : phase === 'day_voting' ? 'voting' : 'day'}
+          calm={Boolean(gate)}
           lang={lang}
-          label={dialLabel(phase, round, lang)}
+          label={dialLabel(phase, round, lang, gate)}
           paused={paused}
           // Below 78px the face has no room for the phase name; the board carries it there.
           size={kind === 'S' ? 76 : undefined}
