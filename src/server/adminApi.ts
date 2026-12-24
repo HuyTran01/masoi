@@ -367,7 +367,7 @@ export function createAdminApi(o: {
       if (!isValidSocialUserId(id)) return json({ ok: false, code: 'INVALID_ID', error: 'ID tài khoản không hợp lệ.' }, 400);
       const body = await readJson(req);
       if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
-      const name = what === 'rename' ? displayNameFor(String(body.displayName ?? '')) : null;
+      const name = what === 'rename' && typeof body.displayName === 'string' ? displayNameFor(body.displayName) : null;
       if (what === 'rename' && !name) return json({ ok: false, code: 'INVALID_NAME', error: 'Tên này không dùng được (2 đến 40 ký tự).' }, 400);
       if (what === 'lock' && typeof body.locked !== 'boolean') return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
       const at = Date.now(); // the clock tokens are signed with
