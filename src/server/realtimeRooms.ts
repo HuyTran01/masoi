@@ -28,6 +28,7 @@ import {
   type OnlinePlayerMatchView,
   tickOnlineMatchIfDue,
   nextVotingEventAt,
+  getConnectedLivingHumans,
   isInPack,
   noteVotingTalk,
 } from './onlineMatchEngine.ts';
@@ -998,9 +999,8 @@ export class RealtimeRoomManager {
 
       const match = this.matchStates.get(code);
       if (match && match.phase !== 'game_over' && match.phase !== 'lobby') {
-        const livingConnected = match.players.filter(
-          (p) => !p.isBot && p.isAlive && room.participants.find((rp) => rp.id === p.id)?.connected !== false
-        );
+        // Asked the way the tick asks: a seat left or covered by a bot is nobody to wait for.
+        const livingConnected = getConnectedLivingHumans(match, this.createBridge(room));
         if (match.gate) {
           consider(gateOpenAt(match, this.createBridge(room)));
         } else if (

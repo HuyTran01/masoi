@@ -1409,7 +1409,7 @@ function keepBotSeerKnowledge(match: OnlineMatchState, before: Player[]): Player
   return undefined;
 }
 
-function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge): Player[] {
+export function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoomBridge): Player[] {
   return match.players.filter(
     (p) =>
       p.isAlive &&
@@ -1607,7 +1607,15 @@ export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: 
     let out: OutKind | undefined;
     if (match.standIn?.[p.id] === 'left') out = 'left';
     else if (!(ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)) {
-      // No time of drop: no seat left to watch (a dead player who walked out). A reload is not worth a line.
+      // Walked out dead: no seat left to mark, and no bot to speak of.
+      if (ctx.isPlayerPresent && !ctx.isPlayerPresent(p.id)) {
+        if (was) {
+          delete match.shownOut![p.id];
+          changed = true;
+        }
+        continue;
+      }
+      // A reload is not worth a line.
       const since = ctx.disconnectedAt?.(p.id);
       if (since === undefined || now - since < OUT_SHOWN_MS || !(p.isAlive || was)) continue;
       out = match.standIn?.[p.id] ? 'away' : 'offline';

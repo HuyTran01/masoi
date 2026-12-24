@@ -356,3 +356,49 @@ test('an heir to the server-played Seer learns nothing of what that seat saw', (
   assert.deepEqual(botSeerMemory(m(), heir), { wolves: [], checked: [] });
   assert.deepEqual(buildOnlineBotView('night', mgr.getRoom('OUT')!, m(), p(heir), 'seer').seen, []);
 });
+
+// Cloudflare wakes only for the alarm getNextTickAt asks for: ticking every second would hide a missing one.
+test('the last one the table waits for leaves: the alarm is due at once, not at the deadline', () => {
+  const day = table({ p1: 'werewolf' });
+  day.until(() => day.m().phase === 'day_discussion');
+  const t = day.m().phaseStartedAt + 100;
+  for (const id of ['p1', 'p2', 'p3']) assert.ok(day.mgr.submitDayReady('OUT', id, true, t).ok);
+  day.leave('p4', t);
+  assert.ok(day.mgr.getNextTickAt(t)! <= t, 'discussion');
+  day.mgr.tickRoom('OUT', t);
+  assert.equal(day.m().phase, 'day_voting');
+  // ...and at a vote, on a table of people only
+  const vote = table({ p1: 'werewolf' }, 4, 4);
+  vote.until(() => vote.m().phase === 'day_voting');
+  const at = vote.m().phaseStartedAt + 5000;
+  for (const id of ['p1', 'p2', 'p3']) assert.ok(vote.mgr.castVote('OUT', id, id === 'p1' ? 'p2' : 'p1', at).ok);
+  vote.leave('p4', at);
+  assert.ok(vote.mgr.getNextTickAt(at)! <= vote.m().botVotePlan![0].at, 'the alarm is for the ballot the bot now casts there');
+  assert.ok(vote.m().botVotePlan![0].at < vote.m().phaseEndsAt);
+});
+
+test('the last one a gate waits for leaves: the alarm is due at once', () => {
+  const mgr = new RealtimeRoomManager();
+  for (const [i, id] of ['p1', 'p2'].entries()) mgr.createOrJoinRoom('GATE', { id, name: id, avatar: '🙂', elo: 1500 }, { villageSize: 6, now: T0, net: `10.0.0.${i}` });
+  mgr.fillBots('GATE', 'p1');
+  assert.ok(mgr.startMatch('GATE', 'p1', { now: T0 }).ok);
+  assert.ok(mgr.submitGateReady('GATE', 'p1', 'start', 1, T0 + 100).ok);
+  mgr.leaveRoom('GATE', 'p2', { now: T0 + 200 });
+  assert.ok(mgr.getNextTickAt(T0 + 200)! <= T0 + 200);
+});
+
+test('lost, died while away, then left for good: the lost-link mark goes, without a line', () => {
+  const { mgr, m, p, notices, drop, leave, until } = table({ p1: 'werewolf' });
+  until(() => m().phase === 'day_discussion');
+  const t = m().phaseStartedAt + 100;
+  Object.assign(m(), { phaseEndsAt: t + 200_000 });
+  drop('p2', t);
+  mgr.tickRoom('OUT', t + 20_000);
+  assert.equal(m().shownOut?.p2, 'offline');
+  p('p2').isAlive = false;
+  const said = notices().length;
+  leave('p2', t + 21_000);
+  mgr.tickRoom('OUT', t + 22_000);
+  assert.equal(m().shownOut?.p2, undefined);
+  assert.equal(notices().length, said);
+});
